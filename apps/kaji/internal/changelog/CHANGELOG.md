@@ -19,6 +19,38 @@ Agents you manage are now called sessions.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
 
+### Connected computers
+
+- A message that waits for a computer goes out as soon as that computer is back, whichever one the phone shows, and its conversation says that it waits.
+- Switching to a computer that does not answer no longer shows the last one's conversations as its own, and a message written there no longer gets lost.
+- A phone reaches your other computers also while the one it shows is away, instead of calling them all offline.
+- A computer that goes to sleep or drops off the network shows as offline within a minute, and since when it stopped answering, not since it connected.
+- A conversation that is up to date after a reconnect no longer says that its history could not be refreshed.
+- A notification that starts the app, or that belongs to another of your computers, opens its conversation once that computer answers.
+- The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
+- A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
+
+### Messages
+
+- A photo or a file shows in the composer while it uploads, the message waits for it, and one that cannot be uploaded says so.
+- A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
+- "Send to a new session" on a phone starts a new session with the message, set up like the one on screen, instead of giving it to that one.
+- A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
+- A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
+- A reason you wrote for a denial comes back into the message box when the denial does not reach the computer.
+- What you type into a question form now also reaches Codex, Muse and OMP.
+
+### Phone
+
+- Each open question of a form has its own field, and a question with options also takes an answer in your own words.
+- A new conversation can be sent while the keyboard is up on a phone held sideways, where a key now puts the keyboard away.
+- The files a message names keep their names in its actions, however long their folder is.
+- Back closes the find bar of a file or a terminal first, and the next file opens without it.
+- The menu of a workspace no longer offers window and tab commands.
+- Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
+- The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
+- The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
+
 ## 0.1.1 - 2026-12-25
 
 What changed since the first release.

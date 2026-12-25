@@ -343,6 +343,17 @@ func (sh *ShellUIState) showRoutes(routes []PhoneRoute) {
 	})
 }
 
+// leaveHostPages closes what shows something of the active host, and what lies over it, before the app goes to another one.
+func (sh *ShellUIState) leaveHostPages() {
+	if !sh.app.CompactLayout.GetUntracked() {
+		return
+	}
+	routes := sh.phoneRoutes.GetUntracked()
+	if i := slices.IndexFunc(routes, func(r PhoneRoute) bool { return r.ofHost() || r.ofWorkspace() }); i >= 0 {
+		sh.showRoutes(routes[:i])
+	}
+}
+
 // PhoneRoutes are the pages over the root tab, the lowest first (tracked).
 func (sh *ShellUIState) PhoneRoutes() []PhoneRoute { return sh.phoneRoutes.Get() }
 

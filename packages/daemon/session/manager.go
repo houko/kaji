@@ -746,12 +746,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	return snap, nil
 }
 
-// Steer sends a live mid-turn steering instruction to a running session (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the session is currently idle, it falls back cleanly to SendMessage.
-func (m *Manager) Steer(sessionID, text string) (protocol.SessionSnapshot, error) {
-	return m.steer(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text}, "", nil)
+// Steer sends a live mid-turn steering instruction to a running session (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the session is currently idle, it falls back cleanly to SendMessage. A ClientMessageID makes the steer idempotent.
+func (m *Manager) Steer(req protocol.SteerSessionRequest) (protocol.SessionSnapshot, error) {
+	msg := protocol.SendSessionMessageRequest{SessionID: req.SessionID, Text: req.Text, ClientMessageID: req.ClientMessageID}
+	return m.withReceipt(msg, func(messageID string) (protocol.SessionSnapshot, error) { return m.steer(msg, messageID, nil) })
 }
 
-// steer is Steer for a whole request, whose message ID and stall limit apply when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
+// steer is Steer for a whole request, without the receipt. A messageID names the message wherever it ends up: its row, its place in the queue or its own turn. The stall limit applies when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
 func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
 	sessionID, text := req.SessionID, strings.TrimSpace(req.Text)
 	if text == "" && len(req.Attachments) == 0 {
@@ -796,7 +797,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	// The lock is held until the message is in the channel, so the turn cannot end in between, and only this function writes to it, so there is room.
 	item := protocol.TimelineItem{
 		Type:   protocol.TimelineUserMessage,
-		ID:     "steer-" + uuid.NewString()[:8],
+		ID:     "steer-" + cmp.Or(messageID, uuid.NewString()[:8]),
 		TurnID: la.snap.ActiveTurnID,
 		Text:   steerRowPrefix + text,
 	}

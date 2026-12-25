@@ -71,7 +71,19 @@ func (c *phoneComposer) blur() {
 // filled reports whether there is something to send, and open whether the composer shows its options (tracked).
 func (c *phoneComposer) filled() bool {
 	app := c.t.app
-	return strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0
+	return strings.TrimSpace(app.ComposerDraft.Get()) != "" || c.carries()
+}
+
+// carries reports whether the message has attachments, also those still on their way (tracked).
+func (c *phoneComposer) carries() bool {
+	app := c.t.app
+	return len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0
+}
+
+// holds reports whether Send has to wait (tracked).
+func (c *phoneComposer) holds() bool {
+	app := c.t.app
+	return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0
 }
 
 func (c *phoneComposer) open() bool { return c.focused.Get() || c.filled() }
@@ -180,7 +192,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				}
 				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
 			}, Children: []core.Node{
-				core.Show{When: func() bool { return len(app.PendingAttachments.Get()) > 0 }, Then: c.attachments},
+				core.Show{When: c.carries, Then: c.attachments},
 				core.Show{When: idle, Then: plus},
 				core.View{StyleFunc: func() core.Style {
 					if open() {
@@ -192,7 +204,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					core.Show{When: idle, Then: c.mic},
 				}},
 				core.Show{When: func() bool {
-					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && len(app.PendingAttachments.Get()) == 0
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries()
 				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
@@ -270,7 +282,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		enter = core.SubmitBehaviorSubmit
 	}
 	height := func() core.Points {
-		limit := composerTextMax(env.Window().Height-env.KeyboardHeight(), env.SafeArea().Top, len(app.PendingAttachments.Get()) > 0)
+		limit := composerTextMax(env.Window().Height-env.KeyboardHeight(), env.SafeArea().Top, c.carries())
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
@@ -361,11 +373,14 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 	if disc {
 		size = composerField
 	}
-	return base.Button{TestID: "composer-stop", LabelFunc: func() string { return locales.SessionStop(cx) }, OnPress: func(core.PressEvent) {
+	return base.Button{TestID: "composer-stop", LabelFunc: func() string { return locales.SessionStop(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func(core.PressEvent) {
 		cx.PlayHaptic(core.HapticLight)
 		app.StopActiveSession()
 	}, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		st := phone.Pressed(cx)()
+		if !phone.Online(app) {
+			st = core.Style{Opacity: core.Alpha(.4)}
+		}
 		if disc {
 			st.Background = colors.Surface2()
 		}
@@ -376,13 +391,13 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 // sendButton sends, and holds the other things a draft can become.
 func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 	colors := c.t.colors
-	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: c.t.app.SelectedSessionMoved, OnPress: func(core.PressEvent) { c.send(cx) },
+	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: c.holds, OnPress: func(core.PressEvent) { c.send(cx) },
 		OnLongPress: func(core.PressEvent) {
 			cx.PlayHaptic(core.HapticLight)
 			c.more.Set(true)
 		},
 		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-			if c.t.app.SelectedSessionMoved() {
+			if c.holds() {
 				return core.Style{Opacity: core.Alpha(.4)}
 			}
 			return phone.Pressed(cx)()
@@ -540,6 +555,22 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 					core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: words}, theme.Icon(lucide.X, 15, colors.Faint),
 				}}
 			}),
+			core.Each(app.Chat.Uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
+				up := core.Untracked(cx, item)
+				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + up.Name }
+				cancel := func(core.PressEvent) { app.Chat.CancelUpload(up.ID) }
+				fill := func() core.Style { return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2()}) }
+				spinner := ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Text}
+				if up.Preview != nil {
+					return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+						core.Image{Source: core.ImageSource{Data: up.Preview}, ResizeMode: core.Cover, Label: up.Name, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Opacity: core.Alpha(.4)}},
+						spinner,
+					}}
+				}
+				return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(composerThumb), MaxWidth: core.Pt(230), Padding: core.Symmetric(0, 12)}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+					core.Text{Content: up.Name, MaxLines: 1, Style: phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)}, spinner,
+				}}
+			}),
 		}},
 	}}
 }
@@ -638,7 +669,7 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 		)}},
 		phone.Sheet{TestID: "composer-more-sheet", Open: c.more.Get, OnClose: func() { c.more.Set(false) }, Title: words(locales.ComposerSendOptions), NoTitle: true, Children: []core.Node{
 			phone.Actions(cx,
-				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptAndNew(app.ComposerDraft.GetUntracked()) })},
+				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),

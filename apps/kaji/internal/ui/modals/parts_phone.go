@@ -93,6 +93,14 @@ func rowWords(cx *core.Scope, text, detail func() string, detailStyle core.Style
 	return core.View{Style: phone.Grow.Merge(core.Style{Gap: 1}), Children: words}
 }
 
+// rowLabel is what assistive technology reads for a row of two lines, which is both.
+func rowLabel(text, detail func() string) func() string {
+	if detail == nil {
+		return text
+	}
+	return func() string { return phone.Spoken(text(), detail()) }
+}
+
 // rowMark is the mark a row of two lines starts with, as wide as an ActionRow's icon.
 func rowMark(mark core.Node) core.Node {
 	return core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{mark}}
@@ -105,7 +113,7 @@ func checkRow(cx *core.Scope, id string, mark core.Node, text, detail func() str
 	if mark != nil {
 		kids = append(kids, rowMark(mark))
 	}
-	return base.Checkbox{TestID: id, Checked: on, LabelFunc: text, OnChange: change,
+	return base.Checkbox{TestID: id, Checked: on, LabelFunc: rowLabel(text, detail), OnChange: change,
 		Style: core.Style{Direction: core.RowReverse, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(52), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx),
 		IndicatorStyle: core.Style{Width: core.Pt(20), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
 		Indicator:      core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }},
@@ -122,7 +130,7 @@ func choiceRow(cx *core.Scope, id string, mark core.Node, text, detail func() st
 	if on != nil {
 		kids = append(kids, core.Show{When: on, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, phone.ColorsOf(cx).AccentText) }})
 	}
-	return base.Button{TestID: id, LabelFunc: text, Selected: on, OnPress: func(core.PressEvent) { press() },
+	return base.Button{TestID: id, LabelFunc: rowLabel(text, detail), Selected: on, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(52), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: kids}
 }
 
