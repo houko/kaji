@@ -39,8 +39,6 @@ type storeCache struct {
 	// Raw JSON caches (deep isolation via json.Unmarshal on read; zero aliasing risk).
 	projectsByID   map[string][]byte
 	projectsByPath map[string][]byte
-	workspacesByID map[string][]byte
-	agentsByID     map[string][]byte
 
 	// Parsed workspace caches (deep-cloned on read via cloneWorkspace; invalidated on any workspace write/delete).
 	workspacesParsed       map[string]protocol.Workspace
@@ -52,7 +50,8 @@ type storeCache struct {
 	wsListAll              []protocol.Workspace
 	wsListAllUnreadable    []UnreadableRow
 
-	// Cached agent list raw JSON slices keyed by (workspaceID, includeArchived), invalidated on agent mutation.
+	// Parsed session caches (deep-cloned on read when flat; raw JSON fallback for complex fields).
+	agentsByID   map[string]cachedAgent
 	agentListGen uint64
 	agentLists   map[agentListKey]cachedAgentList
 
@@ -64,14 +63,20 @@ type storeCache struct {
 	timelineMaxSeq  map[string]int64 // MAX(seq) including retired
 	timelineHeadSeq map[string]int64 // MAX(seq) where retired = 0
 
-	// Bounded per-agent decoded timeline page cache (invalidated on any timeline mutation for agentID).
+	// Bounded per-agent decoded timeline page & prompt caches (invalidated on any timeline mutation for agentID).
 	timelineGen       map[string]uint64
 	timelinePages     map[timelinePageKey]cachedTimelinePage
 	timelineCachedRow int
+	timelinePrompts   map[string][]protocol.TimelineRow
+	timelineRowMeta   map[timelineRowKey]timelineRowMeta
 
-	// Bounded SearchText query cache (invalidated on any agent_search_text mutation).
+	// Bounded SearchText query cache (invalidated on any session_search_text mutation).
 	searchGen   uint64
 	searchCache map[uint64]cachedSearchResult
+
+	// Bounded SessionFiles query cache (invalidated on any session_files mutation).
+	sessionFilesGen   uint64
+	sessionFilesCache map[uint64]cachedSessionFilesResult
 
 	// Per-(parent, subagent) max sequence watermark.
 	subagentMaxSeq map[[2]string]int64
@@ -152,9 +157,8 @@ func newStoreCache() *storeCache {
 	return &storeCache{
 		projectsByID:        make(map[string][]byte),
 		projectsByPath:      make(map[string][]byte),
-		workspacesByID:      make(map[string][]byte),
 		workspacesParsed:    make(map[string]protocol.Workspace),
-		agentsByID:          make(map[string][]byte),
+		agentsByID:          make(map[string]cachedAgent),
 		agentLists:          make(map[agentListKey]cachedAgentList),
 		wsMeta:              make(map[string]wsTitleMeta),
 		agentMeta:           make(map[string]agentIndexMeta),
@@ -162,7 +166,10 @@ func newStoreCache() *storeCache {
 		timelineHeadSeq:     make(map[string]int64),
 		timelineGen:         make(map[string]uint64),
 		timelinePages:       make(map[timelinePageKey]cachedTimelinePage),
+		timelinePrompts:     make(map[string][]protocol.TimelineRow),
+		timelineRowMeta:     make(map[timelineRowKey]timelineRowMeta),
 		searchCache:         make(map[uint64]cachedSearchResult),
+		sessionFilesCache:   make(map[uint64]cachedSessionFilesResult),
 		subagentMaxSeq:      make(map[[2]string]int64),
 		botItemMaxNum:       make(map[string]int),
 		credPrincipals:      make(map[string]protocol.AccessPrincipal),
@@ -203,10 +210,33 @@ type cachedSearchResult struct {
 	hasMore  bool
 }
 
+type cachedSessionFilesResult struct {
+	queryKey string
+	files    []protocol.SessionFileTouch
+}
+
+type timelineRowKey struct {
+	sessionID string
+	seq       int64
+}
+
+type timelineRowMeta struct {
+	ts          int64
+	retired     bool
+	itemType    string
+	turnID      string
+	itemID      string
+	searchKind  string
+	searchText  string
+	hadToolFile bool
+}
+
 const (
 	maxTimelineCachedPages = 64
 	maxTimelineCachedRows  = 4096
+	maxTimelineRowMeta     = 256
 	maxSearchCacheEntries  = 64
+	maxSessionFilesEntries = 64
 )
 
 func cloneAny(v any) any {
@@ -366,6 +396,128 @@ func (c *storeCache) invalidateTimeline(agentID string) {
 			delete(c.timelinePages, k)
 		}
 	}
+	delete(c.timelinePrompts, agentID)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getTimelinePrompts(agentID string) ([]protocol.TimelineRow, bool, uint64) {
+	c.mu.RLock()
+	gen := c.timelineGen[agentID]
+	rows, ok := c.timelinePrompts[agentID]
+	if ok {
+		cloned := cloneTimelineRows(rows)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setTimelinePrompts(agentID string, gen uint64, rows []protocol.TimelineRow) {
+	if len(rows) > maxTimelineCachedRows/2 || !timelineRowsCacheable(rows) {
+		return
+	}
+	cloned := cloneTimelineRows(rows)
+	c.mu.Lock()
+	if c.timelineGen[agentID] == gen {
+		if len(c.timelinePrompts) >= maxTimelineCachedPages {
+			clear(c.timelinePrompts)
+		}
+		c.timelinePrompts[agentID] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getTimelineRowMeta(sessionID string, seq int64) (timelineRowMeta, bool) {
+	c.mu.RLock()
+	m, ok := c.timelineRowMeta[timelineRowKey{sessionID: sessionID, seq: seq}]
+	c.mu.RUnlock()
+	return m, ok
+}
+
+func (c *storeCache) setTimelineRowMeta(sessionID string, seq int64, m timelineRowMeta) {
+	c.mu.Lock()
+	if len(c.timelineRowMeta) >= maxTimelineRowMeta {
+		clear(c.timelineRowMeta)
+	}
+	c.timelineRowMeta[timelineRowKey{sessionID: sessionID, seq: seq}] = m
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateTimelineRowMetaForSession(sessionID string) {
+	c.mu.Lock()
+	for k := range c.timelineRowMeta {
+		if k.sessionID == sessionID {
+			delete(c.timelineRowMeta, k)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) clearTimelineRowMeta() {
+	c.mu.Lock()
+	clear(c.timelineRowMeta)
+	c.mu.Unlock()
+}
+
+func buildSessionFilesCacheKey(q SessionFilesQuery) (uint64, string) {
+	var b strings.Builder
+	b.Grow(64 + len(q.SessionIDs)*10 + len(q.Patterns)*24)
+	if !q.After.IsZero() {
+		b.WriteString(strconv.FormatInt(q.After.UnixNano(), 10))
+	}
+	b.WriteByte('|')
+	if !q.Before.IsZero() {
+		b.WriteString(strconv.FormatInt(q.Before.UnixNano(), 10))
+	}
+	b.WriteByte('|')
+	for _, id := range q.SessionIDs {
+		b.WriteString(id)
+		b.WriteByte(0)
+	}
+	b.WriteByte(1)
+	for _, p := range q.Patterns {
+		b.WriteString(p)
+		b.WriteByte(0)
+	}
+	keyStr := b.String()
+	h := fnv.New64a()
+	_, _ = h.Write(stringBytes(keyStr))
+	return h.Sum64(), keyStr
+}
+
+func (c *storeCache) getSessionFilesResult(hash uint64, keyStr string) ([]protocol.SessionFileTouch, bool, uint64) {
+	c.mu.RLock()
+	gen := c.sessionFilesGen
+	entry, ok := c.sessionFilesCache[hash]
+	if ok && entry.queryKey == keyStr {
+		files := slices.Clone(entry.files)
+		c.mu.RUnlock()
+		return files, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setSessionFilesResult(hash uint64, keyStr string, gen uint64, files []protocol.SessionFileTouch) {
+	cloned := slices.Clone(files)
+	c.mu.Lock()
+	if c.sessionFilesGen == gen {
+		if len(c.sessionFilesCache) >= maxSessionFilesEntries {
+			clear(c.sessionFilesCache)
+		}
+		c.sessionFilesCache[hash] = cachedSessionFilesResult{
+			queryKey: keyStr,
+			files:    cloned,
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateSessionFiles() {
+	c.mu.Lock()
+	c.sessionFilesGen++
+	clear(c.sessionFilesCache)
 	c.mu.Unlock()
 }
 
@@ -451,9 +603,73 @@ type agentListKey struct {
 	includeArchived bool
 }
 
+type cachedAgent struct {
+	snap   protocol.SessionSnapshot
+	raw    []byte // set when complex nested fields are present so callers get fresh JSON-unmarshaled copies
+	hasRaw bool
+}
+
 type cachedAgentList struct {
-	raws       [][]byte
+	entries    []cachedAgent
 	unreadable []UnreadableRow
+}
+
+func sessionCacheable(a *protocol.SessionSnapshot) bool {
+	return len(a.PendingPermissions) == 0 &&
+		len(a.PendingQuestions) == 0 &&
+		len(a.QueuedMessages) == 0 &&
+		len(a.ProviderOptions) == 0 &&
+		len(a.BackgroundWork) == 0 &&
+		len(a.ProviderSubagents) == 0 &&
+		a.WaitingOn == nil &&
+		a.UsageLimit == nil &&
+		a.Goal == nil &&
+		a.Limits == nil &&
+		a.MoveProposal == nil
+}
+
+func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
+	if a.Rules != nil {
+		a.Rules = slices.Clone(a.Rules)
+	}
+	if a.AttentionTimestamp != nil {
+		a.AttentionTimestamp = cloneTimePtr(a.AttentionTimestamp)
+	}
+	if a.Persistence != nil {
+		cp := *a.Persistence
+		if cp.Metadata != nil {
+			cp.Metadata = cloneAnyMap(cp.Metadata)
+		}
+		a.Persistence = &cp
+	}
+	if a.Usage != nil {
+		cp := *a.Usage
+		a.Usage = &cp
+	}
+	if a.Metrics != nil {
+		a.Metrics = slices.Clone(a.Metrics)
+	}
+	if a.Labels != nil {
+		a.Labels = maps.Clone(a.Labels)
+	}
+	if a.TurnStartedAt != nil {
+		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
+	}
+	if a.AutoCompact != nil {
+		cp := *a.AutoCompact
+		a.AutoCompact = &cp
+	}
+	if a.MutedUntil != nil {
+		a.MutedUntil = cloneTimePtr(a.MutedUntil)
+	}
+	return a
+}
+
+func makeCachedAgent(a protocol.SessionSnapshot, raw []byte) cachedAgent {
+	if sessionCacheable(&a) {
+		return cachedAgent{snap: cloneSessionSnapshot(a)}
+	}
+	return cachedAgent{raw: slices.Clone(raw), hasRaw: true}
 }
 
 func cloneTimePtr(t *time.Time) *time.Time {
@@ -551,7 +767,6 @@ func (c *storeCache) clearAll() {
 	defer c.mu.Unlock()
 	clear(c.projectsByID)
 	clear(c.projectsByPath)
-	clear(c.workspacesByID)
 	clear(c.workspacesParsed)
 	c.wsListGen++
 	c.wsListActiveValid = false
@@ -570,8 +785,12 @@ func (c *storeCache) clearAll() {
 	clear(c.timelineGen)
 	clear(c.timelinePages)
 	c.timelineCachedRow = 0
+	clear(c.timelinePrompts)
+	clear(c.timelineRowMeta)
 	c.searchGen++
 	clear(c.searchCache)
+	c.sessionFilesGen++
+	clear(c.sessionFilesCache)
 	clear(c.subagentMaxSeq)
 	clear(c.botItemMaxNum)
 	clear(c.credPrincipals)
@@ -694,13 +913,11 @@ func (c *storeCache) setWorkspaceList(includeArchived bool, gen uint64, list []p
 	c.mu.Unlock()
 }
 
-func (c *storeCache) setWorkspace(w protocol.Workspace, raw []byte) (metaChanged bool) {
-	cp := slices.Clone(raw)
+func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
 	cw := cloneWorkspace(w)
 	next := wsTitleMeta{title: w.Title, branch: w.Branch}
 	c.mu.Lock()
 	prev, hadMeta := c.wsMeta[w.ID]
-	c.workspacesByID[w.ID] = cp
 	c.workspacesParsed[w.ID] = cw
 	c.wsMeta[w.ID] = next
 	c.wsListGen++
@@ -724,11 +941,9 @@ func (c *storeCache) setWorkspace(w protocol.Workspace, raw []byte) (metaChanged
 	return metaChanged
 }
 
-func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace, raw []byte) {
-	cp := slices.Clone(raw)
+func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace) {
 	cw := cloneWorkspace(w)
 	c.mu.Lock()
-	c.workspacesByID[w.ID] = cp
 	c.workspacesParsed[w.ID] = cw
 	c.wsMeta[w.ID] = wsTitleMeta{title: w.Title, branch: w.Branch}
 	c.mu.Unlock()
@@ -736,7 +951,6 @@ func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace, raw []byte) {
 
 func (c *storeCache) deleteWorkspace(id string) {
 	c.mu.Lock()
-	delete(c.workspacesByID, id)
 	delete(c.workspacesParsed, id)
 	delete(c.wsMeta, id)
 	c.wsListGen++
@@ -768,26 +982,65 @@ func (c *storeCache) setWorkspaceMeta(id string, m wsTitleMeta) {
 	c.mu.Unlock()
 }
 
-func (c *storeCache) getAgent(id string) ([]byte, bool) {
+func (c *storeCache) getAgent(id string) (cachedAgent, bool) {
 	c.mu.RLock()
-	b, ok := c.agentsByID[id]
+	entry, ok := c.agentsByID[id]
 	c.mu.RUnlock()
-	return b, ok
+	if !ok {
+		return cachedAgent{}, false
+	}
+	if !entry.hasRaw {
+		entry.snap = cloneSessionSnapshot(entry.snap)
+	}
+	return entry, true
 }
 
-func (c *storeCache) getAgentList(workspaceID string, includeArchived bool) (cachedAgentList, bool, uint64) {
+func (c *storeCache) getAgentCloneMeta(id string) (workspaceID string, epoch int, ok bool) {
+	c.mu.RLock()
+	entry, found := c.agentsByID[id]
+	c.mu.RUnlock()
+	if !found || entry.hasRaw {
+		return "", 0, false
+	}
+	return entry.snap.WorkspaceID, entry.snap.Epoch, true
+}
+
+func (c *storeCache) getAgentList(workspaceID string, includeArchived bool) ([]protocol.SessionSnapshot, [][]byte, []UnreadableRow, bool, uint64) {
 	key := agentListKey{workspaceID: workspaceID, includeArchived: includeArchived}
 	c.mu.RLock()
 	gen := c.agentListGen
 	entry, ok := c.agentLists[key]
+	if !ok {
+		c.mu.RUnlock()
+		return nil, nil, nil, false, gen
+	}
+	var out []protocol.SessionSnapshot
+	var rawByIdx [][]byte
+	if n := len(entry.entries); n > 0 {
+		out = make([]protocol.SessionSnapshot, n)
+		for i := range entry.entries {
+			if entry.entries[i].hasRaw {
+				if rawByIdx == nil {
+					rawByIdx = make([][]byte, n)
+				}
+				rawByIdx[i] = entry.entries[i].raw
+			} else {
+				out[i] = cloneSessionSnapshot(entry.entries[i].snap)
+			}
+		}
+	}
+	var unreadable []UnreadableRow
+	if len(entry.unreadable) > 0 {
+		unreadable = slices.Clone(entry.unreadable)
+	}
 	c.mu.RUnlock()
-	return entry, ok, gen
+	return out, rawByIdx, unreadable, true, gen
 }
 
-func (c *storeCache) setAgentList(workspaceID string, includeArchived bool, gen uint64, raws [][]byte, unreadable []UnreadableRow) {
+func (c *storeCache) setAgentList(workspaceID string, includeArchived bool, gen uint64, entries []cachedAgent, unreadable []UnreadableRow) {
 	key := agentListKey{workspaceID: workspaceID, includeArchived: includeArchived}
 	entry := cachedAgentList{
-		raws:       raws,
+		entries:    entries,
 		unreadable: slices.Clone(unreadable),
 	}
 	c.mu.Lock()
@@ -800,17 +1053,17 @@ func (c *storeCache) setAgentList(workspaceID string, includeArchived bool, gen 
 	c.mu.Unlock()
 }
 
-func (c *storeCache) setAgent(id, workspaceID, cwd string, raw []byte, mutate bool) {
-	cp := slices.Clone(raw)
+func (c *storeCache) setAgent(a protocol.SessionSnapshot, raw []byte, mutate bool) {
+	entry := makeCachedAgent(a, raw)
 	c.mu.Lock()
-	c.agentsByID[id] = cp
-	am := c.agentMeta[id]
-	if am.workspaceID != workspaceID {
+	c.agentsByID[a.ID] = entry
+	am := c.agentMeta[a.ID]
+	if am.workspaceID != a.WorkspaceID {
 		am.hasTitle = false
 	}
-	am.workspaceID = workspaceID
-	am.cwd = cwd
-	c.agentMeta[id] = am
+	am.workspaceID = a.WorkspaceID
+	am.cwd = a.Cwd
+	c.agentMeta[a.ID] = am
 	if mutate {
 		c.agentListGen++
 		clear(c.agentLists)
@@ -858,8 +1111,16 @@ func (c *storeCache) deleteAgent(id string) {
 			delete(c.timelinePages, k)
 		}
 	}
+	delete(c.timelinePrompts, id)
+	for k := range c.timelineRowMeta {
+		if k.sessionID == id {
+			delete(c.timelineRowMeta, k)
+		}
+	}
 	c.searchGen++
 	clear(c.searchCache)
+	c.sessionFilesGen++
+	clear(c.sessionFilesCache)
 	c.agentListGen++
 	clear(c.agentLists)
 	c.mu.Unlock()
@@ -868,7 +1129,6 @@ func (c *storeCache) deleteAgent(id string) {
 func (c *storeCache) invalidateAgentsAndWorkspaces() {
 	c.mu.Lock()
 	clear(c.agentsByID)
-	clear(c.workspacesByID)
 	clear(c.workspacesParsed)
 	c.wsListGen++
 	c.wsListActiveValid = false
@@ -1693,6 +1953,22 @@ func (c *storeCache) setBotItemList(req protocol.BotItemListRequest, gen uint64,
 	c.mu.Unlock()
 }
 
+func (c *storeCache) afterSaveBotItem(botID string, num int) {
+	c.mu.Lock()
+	if cur, ok := c.botItemMaxNum[botID]; !ok || num > cur {
+		c.botItemMaxNum[botID] = num
+	}
+	c.botItemGen++
+	clear(c.botItemsByID)
+	clear(c.botItemLists)
+	c.botCountGen++
+	clear(c.botCountsByID)
+	c.botGen++
+	c.botListValid = false
+	c.botList = nil
+	c.mu.Unlock()
+}
+
 func (c *storeCache) invalidateBotItems() {
 	c.mu.Lock()
 	c.botItemGen++
@@ -1835,30 +2111,39 @@ func (c *storeCache) deletePlugin(id string) {
 // avoiding repeated SQLite SQL parsing and VDBE compilation in modernc.org/sqlite.
 type preparedStmts struct {
 	// Writer statements (on s.db, executed under s.mu)
-	insertTimeline          *sql.Stmt
-	insertTimelineBatch32   *sql.Stmt
-	updateTimelineStreaming *sql.Stmt
-	selectTimelineMeta      *sql.Stmt
-	upsertAgent             *sql.Stmt
-	upsertWorkspace         *sql.Stmt
-	upsertProject           *sql.Stmt
-	upsertSchedule          *sql.Stmt
-	upsertWorkflow          *sql.Stmt
-	upsertBoard             *sql.Stmt
-	upsertBoardCard         *sql.Stmt
-	upsertBot               *sql.Stmt
-	upsertBotItem           *sql.Stmt
-	upsertBotSuggestion     *sql.Stmt
-	upsertPlugin            *sql.Stmt
-	maxBotItemNum           *sql.Stmt
-	selectSearchText        *sql.Stmt
-	updateSearchText        *sql.Stmt
-	deleteSearchText        *sql.Stmt
-	insertSearchText        *sql.Stmt
-	insertSearchTextBatch32 *sql.Stmt
-	deleteAgentFileTool     *sql.Stmt
-	insertAgentFile         *sql.Stmt
-	insertAgentFileBatch32  *sql.Stmt
+	insertTimeline              *sql.Stmt
+	insertTimelineBatch64       *sql.Stmt
+	updateTimelineStreaming     *sql.Stmt
+	selectTimelineMeta          *sql.Stmt
+	selectTimelineMetaAndSearch *sql.Stmt
+	upsertAgent                 *sql.Stmt
+	upsertWorkspace             *sql.Stmt
+	upsertProject               *sql.Stmt
+	upsertSchedule              *sql.Stmt
+	upsertWorkflow              *sql.Stmt
+	upsertBoard                 *sql.Stmt
+	upsertBoardCard             *sql.Stmt
+	upsertBot                   *sql.Stmt
+	upsertBotItem               *sql.Stmt
+	upsertBotSuggestion         *sql.Stmt
+	upsertPlugin                *sql.Stmt
+	maxBotItemNum               *sql.Stmt
+	selectSearchText            *sql.Stmt
+	updateSearchText            *sql.Stmt
+	deleteSearchText            *sql.Stmt
+	insertSearchText            *sql.Stmt
+	insertSearchTextBatch64     *sql.Stmt
+	deleteAgentFileTool         *sql.Stmt
+	insertAgentFile             *sql.Stmt
+	insertAgentFileBatch64      *sql.Stmt
+	cloneSrcMeta                *sql.Stmt
+	cloneSrcMetaMax             *sql.Stmt
+	cloneTimelineFull           *sql.Stmt
+	cloneTimelineMax            *sql.Stmt
+	cloneSearchFull             *sql.Stmt
+	cloneSearchMax              *sql.Stmt
+	cloneFilesFull              *sql.Stmt
+	cloneFilesMax               *sql.Stmt
 
 	// Reader statements (on s.roDB(), safe for concurrent use)
 	getProject              *sql.Stmt
@@ -1891,6 +2176,8 @@ type preparedStmts struct {
 	listBotSuggestionCounts *sql.Stmt
 	searchTextFTSSingleTerm *sql.Stmt
 	selectTimelineItemJSON  *sql.Stmt
+	sessionFilesByPrefix    *sql.Stmt
+	sessionFilesBySession   *sql.Stmt
 	getSchedule             *sql.Stmt
 	listSchedules           *sql.Stmt
 	getWorkflow             *sql.Stmt
@@ -1928,9 +2215,10 @@ func (s *Store) prepareHotStmts() error {
 
 	// Writer statements
 	prep(w, &ps.insertTimeline, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
-	prep(w, &ps.insertTimelineBatch32, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, 0, ?, ?, ?, ?, ?),`, 32), `,`))
+	prep(w, &ps.insertTimelineBatch64, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, 0, ?, ?, ?, ?, ?),`, 64), `,`))
 	prep(w, &ps.updateTimelineStreaming, `UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`)
 	prep(w, &ps.selectTimelineMeta, `SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND seq = ?`)
+	prep(w, &ps.selectTimelineMetaAndSearch, `SELECT t.ts, t.retired, t.item_type, t.turn_id, t.item_id, s.kind, s.text FROM timeline_rows t LEFT JOIN session_search_text s ON s.session_id = t.session_id AND s.seq = t.seq AND s.kind != ? WHERE t.session_id = ? AND t.seq = ?`)
 	prep(w, &ps.upsertAgent, `INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertWorkspace, `INSERT INTO workspaces(id, project_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertProject, `INSERT INTO projects(id, path, name, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET path=excluded.path, name=excluded.name, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
@@ -1947,10 +2235,18 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.updateSearchText, `UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`)
 	prep(w, &ps.deleteSearchText, `DELETE FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
 	prep(w, &ps.insertSearchText, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
-	prep(w, &ps.insertSearchTextBatch32, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?),`, 32), `,`))
+	prep(w, &ps.insertSearchTextBatch64, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?),`, 64), `,`))
 	prep(w, &ps.deleteAgentFileTool, `DELETE FROM session_files WHERE session_id = ? AND turn_seq = ? AND source = ?`)
 	prep(w, &ps.insertAgentFile, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
-	prep(w, &ps.insertAgentFileBatch32, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?, ?),`, 32), `,`)+` ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.insertAgentFileBatch64, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?, ?),`, 64), `,`)+` ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.cloneSrcMeta, `SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`)
+	prep(w, &ps.cloneSrcMetaMax, `SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq <= ?`)
+	prep(w, &ps.cloneTimelineFull, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) SELECT ?, ?, seq, 0, ?, item_json, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND retired = 0 ORDER BY seq ASC`)
+	prep(w, &ps.cloneTimelineMax, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) SELECT ?, ?, seq, 0, ?, item_json, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq <= ? ORDER BY seq ASC`)
+	prep(w, &ps.cloneSearchFull, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) SELECT ?, seq, kind, text, ? FROM session_search_text WHERE session_id = ? AND kind != ? AND text != ''`)
+	prep(w, &ps.cloneSearchMax, `INSERT INTO session_search_text(session_id, seq, kind, text, ts) SELECT ?, seq, kind, text, ? FROM session_search_text WHERE session_id = ? AND kind != ? AND seq <= ? AND text != ''`)
+	prep(w, &ps.cloneFilesFull, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) SELECT ?, ?, path, turn_seq, ?, source FROM session_files WHERE session_id = ? AND source = ? ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+	prep(w, &ps.cloneFilesMax, `INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) SELECT ?, ?, path, turn_seq, ?, source FROM session_files WHERE session_id = ? AND source = ? AND turn_seq <= ? ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
 
 	// Reader statements
 	prep(r, &ps.getProject, `SELECT data FROM projects WHERE id = ?`)
@@ -1982,6 +2278,8 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listBotItemCounts, `SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
 	prep(r, &ps.listBotSuggestionCounts, `SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
 	prep(r, &ps.selectTimelineItemJSON, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND seq = ?`)
+	prep(r, &ps.sessionFilesByPrefix, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE path >= ? AND path < ? ORDER BY ts DESC, turn_seq DESC`)
+	prep(r, &ps.sessionFilesBySession, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE session_id = ? ORDER BY ts DESC, turn_seq DESC`)
 	prep(r, &ps.getSchedule, `SELECT data FROM schedules WHERE id = ?`)
 	prep(r, &ps.listSchedules, `SELECT data FROM schedules ORDER BY updated_at DESC`)
 	prep(r, &ps.getWorkflow, `SELECT data FROM workflows WHERE id = ?`)
@@ -2032,6 +2330,7 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listAgentsByWSActive, ps.listAgentsByWSAll, ps.listAgentsActive, ps.listAgentsAll,
 		ps.listWorkspacesActive, ps.listWorkspacesAll, ps.principalForCredential,
 		ps.listBotItemCounts, ps.listBotSuggestionCounts, ps.searchTextFTSSingleTerm, ps.selectTimelineItemJSON,
+		ps.sessionFilesByPrefix, ps.sessionFilesBySession,
 		ps.getSchedule, ps.listSchedules, ps.getWorkflow, ps.listWorkflows,
 		ps.getBoard, ps.listBoardsAll, ps.listBoardsByProject,
 		ps.getBoardCard, ps.listBoardCards, ps.boardCardsForSession,
@@ -2050,12 +2349,14 @@ func (ps *preparedStmts) closeWriteStmts() {
 		return
 	}
 	for _, st := range []*sql.Stmt{
-		ps.insertTimeline, ps.insertTimelineBatch32, ps.updateTimelineStreaming, ps.selectTimelineMeta,
+		ps.insertTimeline, ps.insertTimelineBatch64, ps.updateTimelineStreaming, ps.selectTimelineMeta, ps.selectTimelineMetaAndSearch,
 		ps.upsertAgent, ps.upsertWorkspace, ps.upsertProject,
 		ps.upsertSchedule, ps.upsertWorkflow, ps.upsertBoard, ps.upsertBoardCard,
 		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin, ps.maxBotItemNum,
-		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch32,
-		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch32,
+		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch64,
+		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch64,
+		ps.cloneSrcMeta, ps.cloneSrcMetaMax, ps.cloneTimelineFull, ps.cloneTimelineMax,
+		ps.cloneSearchFull, ps.cloneSearchMax, ps.cloneFilesFull, ps.cloneFilesMax,
 	} {
 		if st != nil {
 			_ = st.Close()

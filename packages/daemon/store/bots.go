@@ -131,17 +131,18 @@ func (s *Store) saveBotLocked(b protocol.Bot) (protocol.Bot, error) {
 		b.CreatedAt = now
 	}
 	b.UpdatedAt = now
-	raw, err := json.Marshal(b)
+	pb, raw, err := encodePooledJSON(&b)
 	if err != nil {
 		return b, err
 	}
+	defer putPooledJSON(pb)
 	if s.stmts != nil && s.stmts.upsertBot != nil {
-		_, err = s.stmts.upsertBot.Exec(b.ID, b.Handle, string(raw), now.UnixNano())
+		_, err = s.stmts.upsertBot.Exec(b.ID, b.Handle, bytesToString(raw), now.UnixNano())
 	} else {
 		_, err = s.db.Exec(
 			`INSERT INTO bots(id, handle, data, updated_at) VALUES(?,?,?,?)
 			 ON CONFLICT(id) DO UPDATE SET handle=excluded.handle, data=excluded.data, updated_at=excluded.updated_at`,
-			b.ID, b.Handle, string(raw), now.UnixNano(),
+			b.ID, b.Handle, bytesToString(raw), now.UnixNano(),
 		)
 	}
 	if err == nil && s.cache != nil {
@@ -355,8 +356,7 @@ func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	defer s.mu.Unlock()
 	saved, err := s.saveBotItem(item, nil)
 	if err == nil && s.cache != nil {
-		s.cache.setBotItemMaxNum(saved.BotID, saved.Number)
-		s.cache.invalidateBotItems()
+		s.cache.afterSaveBotItem(saved.BotID, saved.Number)
 	}
 	return saved, err
 }
@@ -456,29 +456,31 @@ func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem
 		}
 		item.Number = maxNum + 1
 	}
-	raw, err := json.Marshal(item)
+	pb, raw, err := encodePooledJSON(&item)
 	if err != nil {
 		return item, err
 	}
+	defer putPooledJSON(pb)
+	rawStr := bytesToString(raw)
 	if tx != nil {
 		if s.stmts != nil && s.stmts.upsertBotItem != nil {
 			st := tx.Stmt(s.stmts.upsertBotItem)
-			_, err = st.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano())
+			_, err = st.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), rawStr, now.UnixNano())
 			_ = st.Close()
 		} else {
 			_, err = tx.Exec(
 				`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
 				 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
-				item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
+				item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), rawStr, now.UnixNano(),
 			)
 		}
 	} else if s.stmts != nil && s.stmts.upsertBotItem != nil {
-		_, err = s.stmts.upsertBotItem.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano())
+		_, err = s.stmts.upsertBotItem.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), rawStr, now.UnixNano())
 	} else {
 		_, err = s.db.Exec(
 			`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
 			 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
-			item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
+			item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), rawStr, now.UnixNano(),
 		)
 	}
 	return item, err
@@ -498,8 +500,7 @@ func (s *Store) UpdateBotItem(id string, change func(*protocol.BotItem) bool) (p
 	}
 	saved, err := s.saveBotItem(item, nil)
 	if err == nil && s.cache != nil {
-		s.cache.setBotItemMaxNum(saved.BotID, saved.Number)
-		s.cache.invalidateBotItems()
+		s.cache.afterSaveBotItem(saved.BotID, saved.Number)
 	}
 	return saved, err == nil, err
 }
@@ -648,17 +649,18 @@ func (s *Store) SaveBotSuggestion(sug protocol.BotSuggestion) (protocol.BotSugge
 		sug.CreatedAt = now
 	}
 	sug.UpdatedAt = now
-	raw, err := json.Marshal(sug)
+	pb, raw, err := encodePooledJSON(&sug)
 	if err != nil {
 		return sug, err
 	}
+	defer putPooledJSON(pb)
 	if s.stmts != nil && s.stmts.upsertBotSuggestion != nil {
-		_, err = s.stmts.upsertBotSuggestion.Exec(sug.ID, sug.BotID, string(sug.Status), string(raw), now.UnixNano())
+		_, err = s.stmts.upsertBotSuggestion.Exec(sug.ID, sug.BotID, string(sug.Status), bytesToString(raw), now.UnixNano())
 	} else {
 		_, err = s.db.Exec(
 			`INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?)
 			 ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
-			sug.ID, sug.BotID, string(sug.Status), string(raw), now.UnixNano(),
+			sug.ID, sug.BotID, string(sug.Status), bytesToString(raw), now.UnixNano(),
 		)
 	}
 	if err == nil && s.cache != nil {
