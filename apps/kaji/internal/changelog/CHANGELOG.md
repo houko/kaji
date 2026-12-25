@@ -10,6 +10,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 
 ## 0.1.1 - 2026-12-25
 
@@ -33,7 +34,6 @@ What changed since the first release.
 - A session that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
-- A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - The workspace list, the phone and `kaji ls` show live whether a session is writing code, running tests, compiling, waiting or idle, and `kaji ls --watch` keeps the list up to date.
 - Workspaces in the sidebar no longer change places each time a session turns to something else.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
