@@ -128,6 +128,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	cmd.WaitDelay = harnessExitGrace
 
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -532,6 +533,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		signalDone(io.EOF)
 	}()
+	exitError := func(err error) error {
+		return harnessExitError(ctx, "codex app-server", err, cmd, conn.Drained(), &stderrBuf)
+	}
 
 	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
 	initTimeout := 8 * time.Second
@@ -545,14 +549,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
-		if routed && errors.Is(err, io.EOF) {
-			// Wait ends the copy into stderrBuf, so it can be read.
-			_ = cmd.Wait()
-			if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
-				err = errors.New(msg)
-			}
-		}
-		return TurnResult{}, true, err
+		return TurnResult{}, true, exitError(err)
 	}
 	_ = conn.Notify("initialized", nil)
 
@@ -614,7 +611,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
 	if err != nil {
-		return TurnResult{}, false, err
+		return TurnResult{}, false, exitError(err)
 	}
 	var threadResp struct {
 		Thread struct {
@@ -635,7 +632,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	if compact != nil {
-		return codexCompactThread(ctx, callRPC, threadID, turnDone, &result, &resMu)
+		res, fallback, err := codexCompactThread(ctx, callRPC, threadID, turnDone, &result, &resMu)
+		return res, fallback, exitError(err)
 	}
 
 	// 3. Build turn input (text + localImage attachments) and start turn.
@@ -658,7 +656,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	turnRaw, err := callRPC(ctx, "turn/start", turnParams)
 	if err != nil {
-		return result, false, err
+		return result, false, exitError(err)
 	}
 	var turnResp struct {
 		Turn struct {
@@ -735,17 +733,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		resMu.Lock()
 		out := result
 		resMu.Unlock()
-		if err != nil && !errors.Is(err, io.EOF) {
-			return out, false, err
-		}
-		if errors.Is(err, io.EOF) && out.LastText == "" {
-			msg := strings.TrimSpace(stderrBuf.String())
-			if msg == "" {
-				msg = "codex app-server exited before turn completed"
-			}
-			return out, false, errors.New(msg)
-		}
-		return out, false, nil
+		// A turn that completed was signaled before the output ended, so an app-server that is gone here left its turn unfinished, even one that had begun to answer.
+		return out, false, exitError(err)
 	case <-ctx.Done():
 		endSteering()
 		resMu.Lock()

@@ -32,6 +32,7 @@ What changed since the first release.
 - Codex keeps its own instructions beside Kaji's.
 - A conversation that is still loading no longer looks empty.
 - When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
+- An agent program that quits early fails its turn with the reason it gave, `kaji ls` shows why an agent failed, and a compaction that hangs is stopped like any other stuck turn.
 - Claude models are offered as Opus, Fable, Sonnet and Haiku, and your installed Claude Code picks the version, so the list no longer goes out of date.
 - Claude Code, Codex and Antigravity can run through EveryAPI: with its command line tool installed and signed in, pick them like any other agent.
 
