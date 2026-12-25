@@ -253,9 +253,20 @@ func TestCallerScopedSessionTools(t *testing.T) {
 	if created.ParentSessionID != lead.ID || created.WorkspaceID != "ws-1" || created.Cwd != dir || created.Model != "kaji-fast" {
 		t.Fatalf("subagent not scoped to caller: %+v", created)
 	}
-	// Asked before anything else, as the subagent's first turn is short and its end uses the subscription up.
-	if subs := am.FinishSubscriptions(lead.ID); len(subs) != 1 || subs[0].ChildSessionID != created.SessionID {
-		t.Fatalf("expected a finish subscription for the subagent: %+v", subs)
+	// The caller hears of the subagent's end. The subscription itself cannot be looked at, since the short first turn may have used it up already.
+	told := func() bool {
+		tl, err := am.FetchTimeline(protocol.FetchTimelineRequest{SessionID: lead.ID, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(tl.Rows, func(r protocol.TimelineRow) bool {
+			return r.Item.ToolName == "session_finished" && r.Item.Detail.Description == "Poet"
+		})
+	}
+	for deadline := time.Now().Add(10 * time.Second); !told(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the caller was not told that the subagent finished")
+		}
 	}
 	var same sessionSummary
 	call(t, cs, "create_session", map[string]any{"title": "Same", "notifyOnFinish": false}, &same)

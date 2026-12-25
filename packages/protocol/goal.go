@@ -53,7 +53,7 @@ type SessionGoal struct {
 	StartedAt time.Time `json:"startedAt"`
 	// Turns counts the goal turns sent so far, the running one included; messages the user sends during the goal do not count.
 	Turns int `json:"turns"`
-	// TokensUsed sums the input and output tokens of the goal turns.
+	// TokensUsed sums the input and output tokens of the goal turns, without the input read from the cache.
 	TokensUsed int `json:"tokensUsed,omitempty"`
 	// NoProgressStreak counts consecutive goal turns without a tool call or a valid verdict.
 	NoProgressStreak int `json:"noProgressStreak,omitempty"`

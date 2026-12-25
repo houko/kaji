@@ -395,11 +395,15 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	}
 }
 
-// applyTimelinePage merges a forward page: rows the chat holds are replaced, newer ones inserted in sequence order. Runs on the UI thread.
+// applyTimelinePage merges a forward page: rows the chat holds are replaced, newer ones inserted in sequence order, and rows the daemon took back removed. Runs on the UI thread.
 func (s *AppState) applyTimelinePage(sessionID string, resp protocol.FetchTimelineResponse) {
 	sig := s.TimelineSignal(sessionID)
-	rows := mergeTimelineRows(sig.GetUntracked(), resp.Rows)
-	if len(resp.Rows) > 0 {
+	held := sig.GetUntracked()
+	rows := mergeTimelineRows(held, resp.Rows)
+	if len(resp.RetiredSequences) > 0 {
+		rows = slices.DeleteFunc(slices.Clone(rows), func(r protocol.TimelineRow) bool { return slices.Contains(resp.RetiredSequences, r.Sequence) })
+	}
+	if len(resp.Rows) > 0 || len(rows) != len(held) {
 		sig.Set(rows)
 	}
 	t := s.tsync
@@ -611,7 +615,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	s.tsync.mu.Unlock()
 	cl := s.Client()
 	if cl == nil || w == nil || len(rows) == 0 || !view.HasOlder.GetUntracked() {
-		then(conversationMarkdown(snap, rows))
+		then(protocol.ConversationMarkdown(snap, rows))
 		return
 	}
 	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
@@ -640,7 +644,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 				s.NotifyError(err.Error())
 				return
 			}
-			then(conversationMarkdown(snap, append(older, rows...)))
+			then(protocol.ConversationMarkdown(snap, append(older, rows...)))
 		})
 	}()
 }
