@@ -21,8 +21,8 @@ import (
 // autoRunTick is how often auto-run looks for room without a card or session change, so a cap that frees up elsewhere (the schedule runner's) is noticed.
 const autoRunTick = time.Minute
 
-// startTimeout bounds creating one card's worktree workspace and session.
-const startTimeout = 2 * time.Minute
+// closeTimeout is how long Close waits for the card auto-run is starting. A closing daemon has stopped git by then.
+const closeTimeout = 2 * time.Minute
 
 // Ops is the daemon surface the dispatcher drives.
 type Ops interface {
@@ -101,7 +101,7 @@ func (d *Dispatcher) Close() {
 	d.once.Do(func() { close(d.stop) })
 	select {
 	case <-d.done:
-	case <-time.After(startTimeout):
+	case <-time.After(closeTimeout):
 	}
 }
 
@@ -624,7 +624,7 @@ func (d *Dispatcher) autoRun() {
 				break
 			}
 			tried[next.ID] = true
-			ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), protocol.WorktreeTimeout)
 			_, _ = d.StartCard(ctx, protocol.BoardCardStartRequest{CardID: next.ID})
 			cancel()
 		}

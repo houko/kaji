@@ -20,8 +20,8 @@ func newClientMessageID() string {
 	return "cm-" + uuid.NewString()
 }
 
-// creationTimeout is how long a workspace creation is waited for. The daemon answers as soon as it is done or has failed, and gives git thirty minutes for the worktree alone, so giving up any earlier would report a failure for a creation that still succeeds.
-const creationTimeout = 45 * time.Minute
+// creationTimeout is how long a workspace creation is waited for. Giving up any earlier would report a failure for a creation that still succeeds.
+const creationTimeout = protocol.WorktreeTimeout
 
 // reconnectTimeout is how long a request waits for the host to come back after the connection dropped.
 const reconnectTimeout = 2 * time.Minute

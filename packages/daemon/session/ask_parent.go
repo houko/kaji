@@ -77,16 +77,9 @@ func (m *Manager) Reply(callerID, questionID, answer string) (protocol.SessionSn
 	if parent, ok := m.Get(q.ParentSessionID); ok {
 		src.Title = parent.Title
 	}
-	subID := ""
-	if callerID != "" {
-		subID = m.SubscribeFinish(callerID, q.AskerSessionID)
-	}
 	body := fmt.Sprintf("Your parent answered %s:\n\n%s", q.ID, answer)
-	snap, err := m.sendMessage(protocol.SendSessionMessageRequest{SessionID: q.AskerSessionID, Text: body}, src)
+	snap, err := m.sendMessage(protocol.SendSessionMessageRequest{SessionID: q.AskerSessionID, Text: body, NotifyOnFinish: callerID != ""}, src)
 	if err != nil {
-		if subID != "" {
-			m.dropSubscription(subID)
-		}
 		m.restoreParentQuestion(q)
 		return protocol.SessionSnapshot{}, err
 	}

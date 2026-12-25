@@ -563,15 +563,23 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 			key := w.ID
 			row := &rowSlab[rowPos]
 			rowPos++
+			row.Key = key
+			row.Section = sec.Key
 			if rIdx, ok := rankedIdx[key]; ok {
 				r := &ranking[rIdx]
-				*row = HomeRow{Key: key, Section: sec.Key, Workspace: *w, Kind: r.Kind, Session: r.Top, Since: r.Since}
+				row.Kind = r.Kind
+				row.Session = r.Top
+				row.Since = r.Since
 				if r.HostID != "" {
 					h := remote[r.HostID]
-					row.HostID, row.Offline, row.Workspace = r.HostID, h.Status == RemoteOffline, r.Workspace
+					row.HostID = r.HostID
+					row.Offline = h.Status == RemoteOffline
+					row.Workspace = r.Workspace
+				} else {
+					row.Workspace = *w
 				}
 			} else {
-				*row = HomeRow{Key: key, Section: sec.Key, Workspace: *w}
+				row.Workspace = *w
 			}
 			if sec.Key == HomeNeedsYou {
 				de := &decisions[decIdx]
@@ -948,7 +956,7 @@ func (h *HomeState) Waiting() []RankedWorkspace {
 // waitingCount computes len(h.Waiting()) directly without allocating or sorting RankedWorkspace slices, so badge updates never force full Home ranking recomputation when Home is not shown.
 func (h *HomeState) waitingCount() int {
 	now := time.Now()
-	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now)
+	n := h.app.badgeWS.countBadge(h.app.Workspaces.Get(), h.app.Sessions.Get(), now, &h.app.lastSessionUpsert)
 	for _, rh := range h.app.RemoteHosts() {
 		if rh.Status == RemoteOffline {
 			continue

@@ -199,6 +199,8 @@ var claudeSettingsModelEnvKeys = []string{
 }
 
 type cachedClaudeSettings struct {
+	path          string
+	exists        bool
 	size          int64
 	modNano       int64
 	models        []protocol.AgentModelDefinition
@@ -240,25 +242,30 @@ func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol
 
 // readClaudeSettingsCatalog returns both the raw settings.json models and the merged catalog model list.
 func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.AgentModelDefinition, []protocol.AgentModelDefinition) {
-	p := filepath.Join(configDir, "settings.json")
+	claudeSettingsCacheMu.RLock()
+	cached, ok := claudeSettingsCache[configDir]
+	claudeSettingsCacheMu.RUnlock()
+
+	var p string
+	if ok {
+		p = cached.path
+	} else {
+		p = filepath.Join(configDir, "settings.json")
+	}
 	meta := fastStat(p)
 	if !meta.exists {
-		claudeSettingsCacheMu.RLock()
-		_, existed := claudeSettingsCache[p]
-		claudeSettingsCacheMu.RUnlock()
-		if existed {
-			claudeSettingsCacheMu.Lock()
-			delete(claudeSettingsCache, p)
-			claudeSettingsCacheMu.Unlock()
+		if ok && !cached.exists {
+			return nil, cached.catalogModels
 		}
-		return nil, claudeAliasModels()
+		base := claudeAliasModels()
+		claudeSettingsCacheMu.Lock()
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: false, catalogModels: base}
+		claudeSettingsCacheMu.Unlock()
+		return nil, base
 	}
 	sz := meta.size
 	mt := meta.modNano
-	claudeSettingsCacheMu.RLock()
-	cached, ok := claudeSettingsCache[p]
-	claudeSettingsCacheMu.RUnlock()
-	if ok && cached.size == sz && cached.modNano == mt {
+	if ok && cached.exists && cached.size == sz && cached.modNano == mt {
 		return cached.models, cached.catalogModels
 	}
 
@@ -270,7 +277,7 @@ func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.
 	if json.Unmarshal(b, &parsed) != nil {
 		base := claudeAliasModels()
 		claudeSettingsCacheMu.Lock()
-		claudeSettingsCache[p] = cachedClaudeSettings{size: sz, modNano: mt, models: nil, catalogModels: base}
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: nil, catalogModels: base}
 		claudeSettingsCacheMu.Unlock()
 		return nil, base
 	}
@@ -296,7 +303,7 @@ func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.
 	}
 	merged := buildMergedClaudeCatalogModels(c, out)
 	claudeSettingsCacheMu.Lock()
-	claudeSettingsCache[p] = cachedClaudeSettings{size: sz, modNano: mt, models: out, catalogModels: merged}
+	claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: out, catalogModels: merged}
 	claudeSettingsCacheMu.Unlock()
 	return out, merged
 }
@@ -315,38 +322,98 @@ func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) 
 
 // ListCommands scans Claude Code custom commands and skills in the user config dir and the project's .claude dir.
 func (c *ClaudeProvider) ListCommands(_ context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error) {
-	var scans [4][]protocol.SlashCommand
 	cfgDir := claudeConfigDir(launch)
-	scans[0] = scanMarkdownCommands(filepath.Join(cfgDir, "commands"))
-	scans[1] = scanSkillDirs(filepath.Join(cfgDir, "skills"))
-	nScans := 2
-	if cwd != "" {
-		projDir := filepath.Join(cwd, ".claude")
-		scans[2] = scanMarkdownCommands(filepath.Join(projDir, "commands"))
-		scans[3] = scanSkillDirs(filepath.Join(projDir, "skills"))
-		nScans = 4
-	}
-	total := 0
-	for i := 0; i < nScans; i++ {
-		total += len(scans[i])
-	}
-	if total == 0 {
-		return nil, nil
-	}
-	seen := make(map[string]struct{}, total)
-	out := make([]protocol.SlashCommand, 0, total)
-	for i := 0; i < nScans; i++ {
-		for _, cmd := range scans[i] {
-			if _, dup := seen[cmd.Name]; !dup {
-				seen[cmd.Name] = struct{}{}
-				out = append(out, cmd)
+	key := claudeCmdListKey{cfgDir: cfgDir, cwd: cwd}
+
+	claudeCmdCacheMu.RLock()
+	cachedList := claudeCmdListCache[key]
+	claudeCmdCacheMu.RUnlock()
+	if cachedList != nil {
+		allValid := true
+		for i := 0; i < cachedList.nDirs; i++ {
+			if !cachedList.scans[i].valid() {
+				allValid = false
+				break
 			}
 		}
+		if allValid {
+			if len(cachedList.merged) == 0 {
+				return nil, nil
+			}
+			return slices.Clone(cachedList.merged), nil
+		}
 	}
-	slices.SortFunc(out, func(a, b protocol.SlashCommand) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-	return out, nil
+
+	var dirPaths [4]string
+	var scans [4]*cachedCommandScan
+	nDirs := 2
+	if cachedList != nil {
+		dirPaths = cachedList.dirPaths
+		nDirs = cachedList.nDirs
+	} else {
+		dirPaths[0] = filepath.Join(cfgDir, "commands")
+		dirPaths[1] = filepath.Join(cfgDir, "skills")
+		if cwd != "" {
+			projDir := filepath.Join(cwd, ".claude")
+			dirPaths[2] = filepath.Join(projDir, "commands")
+			dirPaths[3] = filepath.Join(projDir, "skills")
+			nDirs = 4
+		}
+	}
+	scans[0] = scanMarkdownCommandsCached(dirPaths[0])
+	scans[1] = scanSkillDirsCached(dirPaths[1])
+	if nDirs == 4 {
+		scans[2] = scanMarkdownCommandsCached(dirPaths[2])
+		scans[3] = scanSkillDirsCached(dirPaths[3])
+	}
+
+	total := 0
+	for i := 0; i < nDirs; i++ {
+		total += len(scans[i].cmds)
+	}
+	var out []protocol.SlashCommand
+	if total > 0 {
+		seen := make(map[string]struct{}, total)
+		out = make([]protocol.SlashCommand, 0, total)
+		for i := 0; i < nDirs; i++ {
+			for _, cmd := range scans[i].cmds {
+				if _, dup := seen[cmd.Name]; !dup {
+					seen[cmd.Name] = struct{}{}
+					out = append(out, cmd)
+				}
+			}
+		}
+		slices.SortFunc(out, func(a, b protocol.SlashCommand) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
+	claudeCmdCacheMu.Lock()
+	if len(claudeCmdListCache) >= 128 {
+		clear(claudeCmdListCache)
+	}
+	claudeCmdListCache[key] = &cachedCommandList{
+		dirPaths: dirPaths,
+		scans:    scans,
+		nDirs:    nDirs,
+		merged:   out,
+	}
+	claudeCmdCacheMu.Unlock()
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return slices.Clone(out), nil
+}
+
+type claudeCmdListKey struct {
+	cfgDir string
+	cwd    string
+}
+
+type cachedCommandList struct {
+	dirPaths [4]string
+	scans    [4]*cachedCommandScan
+	nDirs    int
+	merged   []protocol.SlashCommand
 }
 
 type claudeDirStamp struct {
@@ -361,9 +428,10 @@ type claudeFileStamp struct {
 }
 
 type cachedCommandScan struct {
-	dirs  []claudeDirStamp
-	files []claudeFileStamp
-	cmds  []protocol.SlashCommand
+	missingDir string
+	dirs       []claudeDirStamp
+	files      []claudeFileStamp
+	cmds       []protocol.SlashCommand
 }
 
 type cachedFrontmatter struct {
@@ -377,10 +445,18 @@ var (
 	claudeCmdCacheMu    sync.RWMutex
 	claudeMarkdownCache = make(map[string]*cachedCommandScan)
 	claudeSkillDirCache = make(map[string]*cachedCommandScan)
+	claudeCmdListCache  = make(map[claudeCmdListKey]*cachedCommandList)
 	claudeFrontCache    = make(map[string]cachedFrontmatter)
 )
 
 func (c *cachedCommandScan) valid() bool {
+	if c == nil {
+		return false
+	}
+	if c.missingDir != "" {
+		meta := fastStat(c.missingDir)
+		return !meta.exists || !meta.isDir
+	}
 	for i := range c.dirs {
 		d := &c.dirs[i]
 		meta := fastStat(d.path)
@@ -400,20 +476,23 @@ func (c *cachedCommandScan) valid() bool {
 
 // scanMarkdownCommands reads `<dir>/**/<name>.md` command files; subdirectories namespace the command as `dir:name`.
 func scanMarkdownCommands(dir string) []protocol.SlashCommand {
+	return scanMarkdownCommandsCached(dir).cmds
+}
+
+func scanMarkdownCommandsCached(dir string) *cachedCommandScan {
 	claudeCmdCacheMu.RLock()
 	cached := claudeMarkdownCache[dir]
 	claudeCmdCacheMu.RUnlock()
 	if cached != nil && cached.valid() {
-		return cached.cmds
+		return cached
 	}
 
 	if meta := fastStat(dir); !meta.exists || !meta.isDir {
-		if cached != nil {
-			claudeCmdCacheMu.Lock()
-			delete(claudeMarkdownCache, dir)
-			claudeCmdCacheMu.Unlock()
-		}
-		return nil
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeMarkdownCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
 	}
 
 	var out []protocol.SlashCommand
@@ -425,7 +504,7 @@ func scanMarkdownCommands(dir string) []protocol.SlashCommand {
 		}
 		if d.IsDir() {
 			if dm := fastStat(path); dm.exists && dm.isDir {
-				dirs = append(dirs, claudeDirStamp{path: path, modNano: dm.modNano})
+				dirs = append(dirs, claudeDirStamp{path: path, modNano: settledModNano(dm.modNano)})
 			}
 			return nil
 		}
@@ -443,35 +522,39 @@ func scanMarkdownCommands(dir string) []protocol.SlashCommand {
 		out = append(out, protocol.SlashCommand{Name: "/" + name, Description: desc, Source: "provider", ArgsHint: hint})
 		return nil
 	})
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
 	claudeCmdCacheMu.Lock()
-	claudeMarkdownCache[dir] = &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeMarkdownCache[dir] = rec
 	claudeCmdCacheMu.Unlock()
-	return out
+	return rec
 }
 
 // scanSkillDirs reads `<dir>/<skill>/SKILL.md` skills.
 func scanSkillDirs(dir string) []protocol.SlashCommand {
+	return scanSkillDirsCached(dir).cmds
+}
+
+func scanSkillDirsCached(dir string) *cachedCommandScan {
 	claudeCmdCacheMu.RLock()
 	cached := claudeSkillDirCache[dir]
 	claudeCmdCacheMu.RUnlock()
 	if cached != nil && cached.valid() {
-		return cached.cmds
+		return cached
 	}
 
 	rootMeta := fastStat(dir)
 	if !rootMeta.exists || !rootMeta.isDir {
-		if cached != nil {
-			claudeCmdCacheMu.Lock()
-			delete(claudeSkillDirCache, dir)
-			claudeCmdCacheMu.Unlock()
-		}
-		return nil
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeSkillDirCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return &cachedCommandScan{missingDir: dir}
 	}
-	dirs := []claudeDirStamp{{path: dir, modNano: rootMeta.modNano}}
+	dirs := []claudeDirStamp{{path: dir, modNano: settledModNano(rootMeta.modNano)}}
 	var files []claudeFileStamp
 	var out []protocol.SlashCommand
 	for _, e := range entries {
@@ -480,7 +563,7 @@ func scanSkillDirs(dir string) []protocol.SlashCommand {
 		}
 		subDir := filepath.Join(dir, e.Name())
 		if dm := fastStat(subDir); dm.exists && dm.isDir {
-			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: dm.modNano})
+			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
 		}
 		path := filepath.Join(subDir, "SKILL.md")
 		fm := fastStat(path)
@@ -491,10 +574,11 @@ func scanSkillDirs(dir string) []protocol.SlashCommand {
 		files = append(files, claudeFileStamp{path: path, size: fm.size, modNano: fm.modNano})
 		out = append(out, protocol.SlashCommand{Name: "/" + e.Name(), Description: desc, Source: "provider", ArgsHint: hint})
 	}
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
 	claudeCmdCacheMu.Lock()
-	claudeSkillDirCache[dir] = &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeSkillDirCache[dir] = rec
 	claudeCmdCacheMu.Unlock()
-	return out
+	return rec
 }
 
 func readMarkdownFrontmatterCached(path string) (desc, hint string, size, modNano int64) {

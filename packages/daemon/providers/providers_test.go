@@ -192,11 +192,17 @@ func runFakeACPServer() {
 					"method":  "session/request_permission",
 					"params": map[string]any{
 						"toolCall": map[string]any{"toolCallId": "tc-1", "title": "run tests"},
-						"options":  []map[string]any{{"optionId": "allow_once", "kind": "allow_once"}},
+						"options":  []map[string]any{{"optionId": "always", "kind": "allow_always"}, {"optionId": "once", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}},
 					},
 				})
 			case "perm-1":
-				permDone = true
+				var r struct {
+					Outcome struct {
+						OptionID string `json:"optionId"`
+					} `json:"outcome"`
+				}
+				_ = json.Unmarshal(msg.Result, &r)
+				permDone = r.Outcome.OptionID == "once"
 				_ = enc.Encode(map[string]any{
 					"jsonrpc": "2.0",
 					"method":  "session/update",

@@ -18,8 +18,9 @@ func (d *Daemon) readCheckouts(ctx context.Context, list []protocol.Workspace) {
 	g.SetLimit(checkoutReads)
 	for i := range list {
 		g.Go(func() error {
-			st := d.git.Status(ctx, list[i].Cwd, list[i].BaseBranch)
-			list[i].CheckoutStatus = &st
+			if st, err := d.git.ReadStatus(ctx, list[i].Cwd, list[i].BaseBranch); err == nil {
+				list[i].CheckoutStatus = &st
+			}
 			return nil
 		})
 	}

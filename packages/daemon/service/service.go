@@ -144,8 +144,18 @@ const (
 	<string>` + Label + `</string>
 	<key>ProgramArguments</key>
 	<array>
-`
-	plistMid1 = `	</array>
+		<string>`
+	plistAfterBinary = `</string>
+		<string>daemon</string>
+		<string>run</string>
+		<string>--home</string>
+		<string>`
+	plistListenPrefix = `</string>
+		<string>--listen</string>
+		<string>`
+	plistMid1 = `</string>
+		<string>--service-managed</string>
+	</array>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
@@ -177,24 +187,20 @@ const (
 // RenderPlist renders the launchd LaunchAgent: start at login, restart only after a failed exit, at most every 30 seconds, with an explicit PATH and the daemon log as stdout and stderr. Stopping it leaves the detached terminal and agent workers running, which the next start takes up again.
 func RenderPlist(s Spec) string {
 	var b strings.Builder
-	b.Grow(len(plistHeader) + len(plistMid1) + len(plistMid2) + len(plistMid3) + len(plistFooter) +
-		len(s.Binary) + len(s.Home) + len(s.Listen) + 2*len(s.LogPath) + len(s.PathEnv) + 256)
-	b.WriteString(plistHeader)
-	writeArg := func(a string) {
-		b.WriteString("\t\t<string>")
-		writeXMLText(&b, a)
-		b.WriteString("</string>\n")
-	}
-	writeArg(s.Binary)
-	writeArg("daemon")
-	writeArg("run")
-	writeArg("--home")
-	writeArg(s.Home)
+	size := len(plistHeader) + len(plistAfterBinary) + len(plistMid1) + len(plistMid2) + len(plistMid3) + len(plistFooter) +
+		len(s.Binary) + len(s.Home) + 2*len(s.LogPath) + len(s.PathEnv) + 32
 	if s.Listen != "" {
-		writeArg("--listen")
-		writeArg(s.Listen)
+		size += len(plistListenPrefix) + len(s.Listen)
 	}
-	writeArg("--service-managed")
+	b.Grow(size)
+	b.WriteString(plistHeader)
+	writeXMLText(&b, s.Binary)
+	b.WriteString(plistAfterBinary)
+	writeXMLText(&b, s.Home)
+	if s.Listen != "" {
+		b.WriteString(plistListenPrefix)
+		writeXMLText(&b, s.Listen)
+	}
 	b.WriteString(plistMid1)
 	writeXMLText(&b, s.LogPath)
 	b.WriteString(plistMid2)
@@ -205,28 +211,19 @@ func RenderPlist(s Spec) string {
 	return b.String()
 }
 
-func hasSystemdSpecial(a string) bool {
+func firstSystemdSpecial(a string) int {
 	for i := 0; i < len(a); i++ {
 		switch a[i] {
 		case ' ', '\t', '"', '\'', '\\', '$', '%', ';':
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
-func needsSystemdQuote(a string) bool {
-	return a == "" || hasSystemdSpecial(a)
-}
-
-func writeSystemdQuoted(b *strings.Builder, a string) {
-	if !needsSystemdQuote(a) {
-		b.WriteString(a)
-		return
-	}
-	b.WriteByte('"')
+func writeSystemdEscapedFrom(b *strings.Builder, a string, first int) {
 	last := 0
-	for i := 0; i < len(a); i++ {
+	for i := first; i < len(a); i++ {
 		var esc string
 		switch a[i] {
 		case '\\':
@@ -249,17 +246,37 @@ func writeSystemdQuoted(b *strings.Builder, a string) {
 	if last < len(a) {
 		b.WriteString(a[last:])
 	}
+}
+
+func writeSystemdQuoted(b *strings.Builder, a string) {
+	if a == "" {
+		b.WriteString(`""`)
+		return
+	}
+	first := firstSystemdSpecial(a)
+	if first < 0 {
+		b.WriteString(a)
+		return
+	}
+	b.WriteByte('"')
+	writeSystemdEscapedFrom(b, a, first)
 	b.WriteByte('"')
 }
 
 // systemdQuote quotes one ExecStart argument when it holds characters systemd would split or expand.
 func systemdQuote(a string) string {
-	if !needsSystemdQuote(a) {
+	if a == "" {
+		return `""`
+	}
+	first := firstSystemdSpecial(a)
+	if first < 0 {
 		return a
 	}
 	var b strings.Builder
 	b.Grow(len(a) + 4)
-	writeSystemdQuoted(&b, a)
+	b.WriteByte('"')
+	writeSystemdEscapedFrom(&b, a, first)
+	b.WriteByte('"')
 	return b.String()
 }
 
@@ -290,8 +307,13 @@ WantedBy=default.target
 // RenderUnit renders the systemd user unit: start after the network, restart on failure every 30 seconds without a start limit, with an explicit PATH and the daemon log as stdout and stderr. One unit per user keeps a single daemon per Kaji home, which the daemon's own instance lock also enforces.
 func RenderUnit(s Spec) string {
 	var b strings.Builder
-	b.Grow(len(unitHeader) + len(unitEnvPrefix) + len(unitMid) + len(unitErrPrefix) + len(unitFooter) +
-		len(s.Binary) + len(s.Home) + len(s.Listen) + 2*len(s.LogPath) + len(s.PathEnv) + 80)
+	size := len(unitHeader) + len(" daemon run --home ") + len(" --service-managed") +
+		len(unitEnvPrefix) + len("PATH=") + len(unitMid) + len(unitErrPrefix) + len(unitFooter) +
+		len(s.Binary) + len(s.Home) + 2*len(s.LogPath) + len(s.PathEnv) + 16
+	if s.Listen != "" {
+		size += len(" --listen ") + len(s.Listen)
+	}
+	b.Grow(size)
 	b.WriteString(unitHeader)
 	writeSystemdQuoted(&b, s.Binary)
 	b.WriteString(" daemon run --home ")
@@ -302,35 +324,12 @@ func RenderUnit(s Spec) string {
 	}
 	b.WriteString(" --service-managed")
 	b.WriteString(unitEnvPrefix)
-	if !hasSystemdSpecial(s.PathEnv) {
+	if first := firstSystemdSpecial(s.PathEnv); first < 0 {
 		b.WriteString("PATH=")
 		b.WriteString(s.PathEnv)
 	} else {
 		b.WriteString(`"PATH=`)
-		last := 0
-		for i := 0; i < len(s.PathEnv); i++ {
-			var esc string
-			switch s.PathEnv[i] {
-			case '\\':
-				esc = `\\`
-			case '"':
-				esc = `\"`
-			case '$':
-				esc = `$$`
-			case '%':
-				esc = `%%`
-			default:
-				continue
-			}
-			if i > last {
-				b.WriteString(s.PathEnv[last:i])
-			}
-			b.WriteString(esc)
-			last = i + 1
-		}
-		if last < len(s.PathEnv) {
-			b.WriteString(s.PathEnv[last:])
-		}
+		writeSystemdEscapedFrom(&b, s.PathEnv, first)
 		b.WriteByte('"')
 	}
 	b.WriteString(unitMid)
