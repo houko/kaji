@@ -132,6 +132,7 @@ func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreads
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
+func TestKajiGitSurfaceBelongsToWorkspace(t *testing.T)   { gitops.GitSurfaceBelongsToWorkspace(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
@@ -155,6 +156,7 @@ func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopove
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }
+func TestAnyTLSHost(t *testing.T)               { hosts.AnyTLSHost(t) }
 func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop(t) }
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)

@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func NewHostCmd() *cobra.Command {
@@ -64,7 +65,7 @@ func NewHostCmd() *cobra.Command {
 	var bootstrap, asService bool
 	addCmd := &cobra.Command{
 		Use:   "add <address-or-pairing-link> | --ssh <ssh-host>",
-		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
+		Short: "Register a remote Kaji daemon host, directly, through an AnyTLS server (anytls://) or over SSH (optionally installing kaji there first with --bootstrap)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sshHost != "" {
 				return cobra.NoArgs(cmd, args)
@@ -116,7 +117,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			saved.AuthToken = ""
+			saved.AuthToken, saved.URL = "", anytls.Redact(saved.URL)
 			cmdutil.PrintOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
 			return nil
 		},
@@ -177,10 +178,10 @@ func NewHostCmd() *cobra.Command {
 	return cmd
 }
 
-// hideHostPasswords takes the stored passwords out of hosts that are printed. The daemon has to send them, because the desktop app signs in to a host with them.
+// hideHostPasswords takes the stored passwords, of the host and of an AnyTLS server on the way to it, out of hosts that are printed. The daemon has to send them, because the desktop app signs in to a host with them.
 func hideHostPasswords(hosts []protocol.ConnectedHost) {
-	for i := range hosts {
-		hosts[i].AuthToken = ""
+	for i, h := range hosts {
+		hosts[i].AuthToken, hosts[i].URL = "", anytls.Redact(h.URL)
 	}
 }
 

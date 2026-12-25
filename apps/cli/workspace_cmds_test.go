@@ -756,6 +756,14 @@ func TestCLIHostPasswordsStayStored(t *testing.T) {
 			t.Errorf("kaji %v printed %s", args, out)
 		}
 	}
+	const serverPassword = "s3rver-passw0rd"
+	home := cliJSON[protocol.ConnectedHost](t, addr, "host", "add", "anytls://"+serverPassword+"@127.0.0.1:1/?daemon=127.0.0.1:2", "--label", "Home")
+	for _, args := range [][]string{{"host", "ls"}, {"host", "update", home.ID, "--label", "Home box"}, {"hub", "status"}} {
+		if out := fmt.Sprint(home) + runCLICapture(t, addr, args...); !strings.Contains(out, home.ID) || strings.Contains(out, serverPassword) {
+			t.Errorf("kaji %v printed %s", args, out)
+		}
+	}
+	runCLICapture(t, addr, "host", "rm", home.ID)
 	cliFails(t, addr, "a host needs an address", "host", "add", "not-a-url")
 	cliFails(t, addr, "a host needs an address", "host", "update", h.ID, "--url", "ftp://build:21")
 	if list, err := d.cl.ListHubHosts(d.ctx); err != nil || len(list) != 1 || list[0].Name != "Renamed" || list[0].AuthToken != password || list[0].URL != h.URL {

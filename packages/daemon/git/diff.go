@@ -144,6 +144,10 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		base := branchBase()
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
+			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+				// Nothing has been committed yet.
+				break
+			}
 			return resp, err
 		}
 		files = tracked

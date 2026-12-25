@@ -44,6 +44,7 @@ What changed since the first release.
 - Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
+- Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
@@ -65,6 +66,7 @@ What changed since the first release.
 ### Hosts
 
 - Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
+- The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
