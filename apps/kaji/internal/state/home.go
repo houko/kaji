@@ -1,6 +1,7 @@
 package state
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -704,6 +705,8 @@ type HomeState struct {
 	// HostFilter is the one host whose workspaces Home's list shows: "" for all hosts, the active host's ID for it alone, a remote host's for that one. A host that is gone counts as all.
 	HostFilter *core.Persisted[string]
 	pinTasks   *core.Persisted[bool]
+	// workStarts is when the work of every host's workspaces began, by which ranking and the sidebar order those at work (tracked).
+	workStarts *core.Memo[map[string]workStart]
 	// ranking is the ranking of every host's workspaces (tracked).
 	ranking *core.Memo[[]RankedWorkspace]
 	// shown is the part of ranking on the hosts HostFilter keeps (tracked).
@@ -763,8 +766,13 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			}
 		})
 	})
+	var starts map[string]workStart
+	h.workStarts = core.NewMemoFunc(cx, func() map[string]workStart {
+		starts = workStarts(starts, s.Sessions.Get(), s.RemoteHosts())
+		return starts
+	}, maps.Equal[map[string]workStart])
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
-		return RankAllWorkspaces(true, s.Workspaces.Get(), s.Sessions.Get(), s.RemoteHosts(), time.Now())
+		return rankAllWorkspaces(true, s.Workspaces.Get(), s.Sessions.Get(), s.RemoteHosts(), h.workStarts.Get(), time.Now())
 	}, nil)
 	h.shown = core.NewMemoFunc(cx, func() []RankedWorkspace {
 		all := h.ranking.Get()

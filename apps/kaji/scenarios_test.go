@@ -247,6 +247,7 @@ func TestKajiEscapeInterruptsSessionOnDesktop(t *testing.T) {
 func TestKajiPaletteRedesign(t *testing.T)       { navigation.PaletteRedesign(t) }
 func TestKajiSidebarStatus(t *testing.T)         { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)   { navigation.SidebarFooterNarrow(t) }
+func TestKajiWorkingRowsHoldStill(t *testing.T)  { navigation.WorkingRowsHoldStill(t) }
 func TestKajiWaitingSessions(t *testing.T)       { navigation.WaitingSessions(t) }
 func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
 func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
