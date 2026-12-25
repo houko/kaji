@@ -306,7 +306,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 																},
 																Children: []core.Node{
-																	selectableToolLog(cx, func() string { return item().OutputTail }, nil),
+																	selectableToolLog(cx, func() string { return item().OutputTail }, func() bool { return item().Running }, nil),
 																},
 															}
 														},

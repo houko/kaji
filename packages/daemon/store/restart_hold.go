@@ -30,7 +30,7 @@ func (s *Store) AddRestartHeldSession(sessionID string) error {
 func (s *Store) TakeRestartHeldSessions() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT session_id FROM restart_held_sessions ORDER BY held_at`)
+	rows, err := s.roDB().Query(`SELECT session_id FROM restart_held_sessions ORDER BY held_at`)
 	if err != nil {
 		return nil, err
 	}

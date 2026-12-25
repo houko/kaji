@@ -3,8 +3,10 @@ package state
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
@@ -60,13 +62,114 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		pr:           core.NewSignalFunc(cx, prTimelineLoad{}, nil),
 		pending:      core.NewSignalFunc(cx, map[string]bool(nil), nil),
 	}
+	type anchoredFileStamp struct {
+		path       string
+		present    bool
+		binary     bool
+		tooLarge   bool
+		deferred   bool
+		oldContent string
+		newContent string
+	}
+	var (
+		prevSelPtr   uintptr
+		prevSelLen   int
+		prevFiles    []anchoredFileStamp
+		prevFileIdx  map[string]int
+		prevAnchored []protocol.ReviewNote
+		hasPrev      bool
+	)
 	r.anchored = core.NewMemoFunc(cx, func() []protocol.ReviewNote {
 		sel := r.Selected()
 		if len(sel) == 0 {
+			hasPrev = false
+			prevAnchored = nil
 			return nil
 		}
-		return AnchorReviewNotes(sel, r.app.DiffFiles.Get())
-	}, nil)
+		files := r.app.DiffFiles.Get()
+		selPtr := sliceDataPtr(sel)
+		if hasPrev && selPtr == prevSelPtr && len(sel) == prevSelLen {
+			// Verify only the files referenced by notes (last-wins matching AnchorReviewNotes).
+			// Track which stamped files we saw and whether each matches the last entry in files.
+			var seenBuf [32]int
+			var lastIdx []int
+			if len(prevFiles) <= len(seenBuf) {
+				lastIdx = seenBuf[:len(prevFiles)]
+			} else {
+				lastIdx = make([]int, len(prevFiles))
+			}
+			for i := range lastIdx {
+				lastIdx[i] = -1
+			}
+			for i := range files {
+				if slot, ok := prevFileIdx[files[i].Path]; ok {
+					lastIdx[slot] = i
+				}
+			}
+			unchanged := true
+			for slot := range prevFiles {
+				st := &prevFiles[slot]
+				fi := lastIdx[slot]
+				if fi < 0 {
+					if st.present {
+						unchanged = false
+						break
+					}
+					continue
+				}
+				f := &files[fi]
+				if !st.present || f.Binary != st.binary || f.TooLarge != st.tooLarge || f.Deferred != st.deferred ||
+					f.OldContent != st.oldContent || f.NewContent != st.newContent {
+					unchanged = false
+					break
+				}
+			}
+			if unchanged {
+				return prevAnchored
+			}
+		}
+		out := AnchorReviewNotes(sel, files)
+		prevSelPtr = selPtr
+		prevSelLen = len(sel)
+		if prevFileIdx == nil {
+			prevFileIdx = make(map[string]int, len(sel))
+		} else {
+			clear(prevFileIdx)
+		}
+		prevFiles = prevFiles[:0]
+		for i := range sel {
+			p := sel[i].File
+			if _, ok := prevFileIdx[p]; !ok {
+				prevFileIdx[p] = len(prevFiles)
+				prevFiles = append(prevFiles, anchoredFileStamp{path: p})
+			}
+		}
+		for i := range files {
+			if slot, ok := prevFileIdx[files[i].Path]; ok {
+				f := &files[i]
+				prevFiles[slot] = anchoredFileStamp{
+					path:       f.Path,
+					present:    true,
+					binary:     f.Binary,
+					tooLarge:   f.TooLarge,
+					deferred:   f.Deferred,
+					oldContent: f.OldContent,
+					newContent: f.NewContent,
+				}
+			}
+		}
+		prevAnchored = out
+		hasPrev = true
+		return out
+	}, func(a, b []protocol.ReviewNote) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+			return true
+		}
+		return slices.Equal(a, b)
+	})
 	r.anchoredByFile = core.NewMemoFunc(cx, func() map[string][]protocol.ReviewNote {
 		anchored := r.anchored.Get()
 		if len(anchored) == 0 {

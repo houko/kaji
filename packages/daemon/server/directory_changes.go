@@ -465,6 +465,11 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(1)
 		sh.hashValue(reflect.ValueOf(a.AutoCompact).Elem(), false)
 	}
+	if len(a.PermissionRules) == 0 {
+		sh.writeByte(0)
+	} else {
+		sh.hashValue(reflect.ValueOf(&a.PermissionRules).Elem(), true)
+	}
 	sh.writeUint64(uint64(a.CompactionCount))
 	sh.writeBool(a.Muted)
 	sh.writeTimePtr(a.MutedUntil)

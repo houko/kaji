@@ -2,6 +2,7 @@ package remotedesktop
 
 import (
 	"image"
+	"math"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ func makePatternRGBA(w, h int) *image.RGBA {
 		row := img.Pix[y*img.Stride : y*img.Stride+w*4]
 		for x := 0; x < w; x++ {
 			off := x * 4
-			row[off] = byte((x * 3 + y) & 0xff)
+			row[off] = byte((x*3 + y) & 0xff)
 			row[off+1] = byte((x + y*5) & 0xff)
 			row[off+2] = byte((x ^ y) & 0xff)
 			row[off+3] = 0xff
@@ -161,5 +162,64 @@ func TestScaleBox2xAndBilinearParity(t *testing.T) {
 	paintRect(cur, image.Rect(0, 0, 1920, 900), 3)
 	if rects, key := changedRects(prev, cur); !key || len(rects) != 1 || rects[0] != prev.Bounds() {
 		t.Fatalf("mostly dirty keyframe: got key=%v rects=%v", key, rects)
+	}
+
+	// Verify parallel band-0-clean & vertical column merging on 1080p.
+	copy(cur.Pix, prev.Pix)
+	paintRect(cur, image.Rect(64, 64, 192, 192), 5)
+	paintRect(cur, image.Rect(1856, 1024, 1920, 1080), 7) // bottom-right partial tile
+	rects, key = changedRects(prev, cur)
+	if key || len(rects) != 2 || rects[0] != image.Rect(64, 64, 192, 192) || rects[1] != image.Rect(1856, 1024, 1920, 1080) {
+		t.Fatalf("two dirty regions: got key=%v rects=%v", key, rects)
+	}
+
+	// Verify scaleBilinearRGBA matches reference fixed-point bilinear pixel-for-pixel across clamped edges & odd widths.
+	srcB := makePatternRGBA(131, 67)
+	dstB := image.NewRGBA(image.Rect(0, 0, 57, 29))
+	scaleBilinearRGBA(dstB, srcB)
+	xRatio := float64(131) / float64(57)
+	yRatio := float64(67) / float64(29)
+	for y := 0; y < 29; y++ {
+		fy := (float64(y)+0.5)*yRatio - 0.5
+		var y0, y1 int
+		var wy uint64
+		if fy <= 0 {
+			y0, y1, wy = 0, 0, 0
+		} else if fy >= 66 {
+			y0, y1, wy = 66, 66, 0
+		} else {
+			y0 = int(fy)
+			y1 = y0 + 1
+			wy = uint64(math.Round((fy - float64(y0)) * 256))
+		}
+		iwy := 256 - wy
+		for x := 0; x < 57; x++ {
+			fx := (float64(x)+0.5)*xRatio - 0.5
+			var x0, x1 int
+			var wx uint64
+			if fx <= 0 {
+				x0, x1, wx = 0, 0, 0
+			} else if fx >= 130 {
+				x0, x1, wx = 130, 130, 0
+			} else {
+				x0 = int(fx)
+				x1 = x0 + 1
+				wx = uint64(math.Round((fx - float64(x0)) * 256))
+			}
+			iwx := 256 - wx
+			o00 := srcB.PixOffset(x0, y0)
+			o01 := srcB.PixOffset(x1, y0)
+			o10 := srcB.PixOffset(x0, y1)
+			o11 := srcB.PixOffset(x1, y1)
+			do := dstB.PixOffset(x, y)
+			for c := 0; c < 4; c++ {
+				v0 := uint64(srcB.Pix[o00+c])*iwx + uint64(srcB.Pix[o01+c])*wx
+				v1 := uint64(srcB.Pix[o10+c])*iwx + uint64(srcB.Pix[o11+c])*wx
+				want := uint8((v0*iwy + v1*wy + 32768) >> 16)
+				if got := dstB.Pix[do+c]; got != want {
+					t.Fatalf("scaleBilinear (%d,%d) ch%d: got %d want %d", x, y, c, got, want)
+				}
+			}
+		}
 	}
 }
