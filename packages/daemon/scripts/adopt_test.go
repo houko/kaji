@@ -65,6 +65,10 @@ func TestAdoptedScriptIsShownAndStopped(t *testing.T) {
 	eventually(t, "the output arrives, redacted", func() bool {
 		return strings.Contains(only(t, next, cwd).OutputTail, "token "+protocol.RedactedMarker("TOKEN"))
 	})
+	out, err := next.Output(protocol.ScriptOutputRequest{WorkspaceID: "w", Cwd: cwd, ScriptID: "dev"})
+	if want := "token " + protocol.RedactedMarker("TOKEN") + "\n"; err != nil || out.Output != want || out.Skipped != 0 {
+		t.Fatalf("output %+v, %v, want %q", out, err, want)
+	}
 	// It belongs to the daemon that started it, so a third one asks that one.
 	if own := next.Own(); len(own) != 0 {
 		t.Fatalf("own scripts %+v", own)

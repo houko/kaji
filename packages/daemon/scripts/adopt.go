@@ -24,6 +24,8 @@ type Snapshot struct {
 	Status protocol.ScriptStatus `json:"status"`
 	Config protocol.ScriptConfig `json:"config"`
 	Output []byte                `json:"output,omitempty"`
+	// Written is how many bytes the script wrote so far, of which Output holds the last.
+	Written int64 `json:"written,omitempty"`
 }
 
 // Source reads the scripts that draining daemons still run or have just seen end.
@@ -45,7 +47,7 @@ func (m *Manager) Own() []Snapshot {
 		if !rs.adopted {
 			st := rs.status
 			st.OutputTail = ""
-			out = append(out, Snapshot{Status: st, Config: rs.config, Output: bytes.Clone(rs.output)})
+			out = append(out, Snapshot{Status: st, Config: rs.config, Output: bytes.Clone(rs.output), Written: rs.written})
 		}
 		rs.mu.Unlock()
 	}
@@ -72,7 +74,7 @@ func (m *Manager) Adopt(src Source) error {
 		if st.StartedAt != nil {
 			rs.startedAt = *st.StartedAt
 		}
-		rs.output = snap.Output
+		rs.setOutput(snap)
 		m.running[key] = rs
 		adopted[key] = rs
 		probed = probed || st.Health != ""
@@ -95,6 +97,12 @@ func (m *Manager) Adopt(src Source) error {
 		go m.follow(src, adopted)
 	}
 	return nil
+}
+
+// setOutput takes over the output of snap; a daemon that does not say how much was written counts as having kept all of it. The caller holds rs.mu or is the only one to know rs.
+func (rs *runningScript) setOutput(snap Snapshot) {
+	rs.output = snap.Output
+	rs.written = max(snap.Written, int64(len(snap.Output)))
 }
 
 func read(src Source) ([]Snapshot, error) {
@@ -140,8 +148,8 @@ func (m *Manager) follow(src Source, adopted map[string]*runningScript) {
 func (m *Manager) apply(rs *runningScript, snap Snapshot, found bool) (ended bool) {
 	rs.mu.Lock()
 	changed := false
-	if found && !bytes.Equal(snap.Output, rs.output) {
-		rs.output = snap.Output
+	if found && (snap.Written > rs.written || !bytes.Equal(snap.Output, rs.output)) {
+		rs.setOutput(snap)
 		changed = true
 	}
 	ended = !found || !snap.Status.Running
@@ -150,7 +158,7 @@ func (m *Manager) apply(rs *runningScript, snap Snapshot, found bool) (ended boo
 		rs.status.Running, rs.status.Healthy, rs.status.Health = false, false, ""
 		rs.status.ExitCode = snap.Status.ExitCode
 		if !found {
-			rs.output = append(rs.output, "\n[kaji] lost the daemon that ran this script\n"...)
+			rs.appendOutputLocked([]byte("\n[kaji] lost the daemon that ran this script\n"))
 		}
 		close(rs.exited)
 	}
