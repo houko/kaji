@@ -305,13 +305,17 @@ func TestFetchUpstream(t *testing.T) {
 		t.Fatalf("behind before the fetch = %d, want what the last fetch saw", st.Behind)
 	}
 
-	fetch := func(dir string, want bool) {
+	moved := protocol.CheckoutFetchUpstreamResponse{Moved: true}
+	skipped := func(why string) protocol.CheckoutFetchUpstreamResponse {
+		return protocol.CheckoutFetchUpstreamResponse{Skipped: why}
+	}
+	fetch := func(dir string, want protocol.CheckoutFetchUpstreamResponse) {
 		t.Helper()
-		if moved, err := r.svc.FetchUpstream(r.ctx, dir); err != nil || moved != want {
-			t.Fatalf("FetchUpstream = %v, %v; want %v", moved, err, want)
+		if res, err := r.svc.FetchUpstream(r.ctx, dir); err != nil || res != want {
+			t.Fatalf("FetchUpstream = %+v, %v; want %+v", res, err, want)
 		}
 	}
-	fetch(r.dir, true)
+	fetch(r.dir, moved)
 	if got := r.git("rev-parse", "origin/main"); got != latest {
 		t.Fatalf("origin/main = %s, want %s", got, latest)
 	}
@@ -325,30 +329,31 @@ func TestFetchUpstream(t *testing.T) {
 	// The next minutes trust that fetch; after them the remote is asked again.
 	r.gitIn(r.other, "checkout", "-q", "main")
 	latest = r.pushFromOther("main", "later.txt")
-	fetch(r.dir, false)
+	fetch(r.dir, skipped(protocol.FetchSkippedRecent))
 	if got := r.git("rev-parse", "origin/main"); got == latest {
 		t.Fatal("fetched again right away")
 	}
 	for key, at := range r.svc.fetchedAt {
 		r.svc.fetchedAt[key] = at.Add(-upstreamFetchInterval)
 	}
-	fetch(r.dir, true)
+	fetch(r.dir, moved)
 
 	// Nothing to fetch: a branch without an upstream, one that tracks a local branch, and a detached checkout.
 	r.git("checkout", "-q", "-b", "feat/new")
-	fetch(r.dir, false)
+	fetch(r.dir, skipped(protocol.FetchSkippedNoUpstream))
 	r.git("branch", "-q", "--set-upstream-to=main")
-	fetch(r.dir, false)
+	fetch(r.dir, skipped(protocol.FetchSkippedNoUpstream))
 	r.git("checkout", "-q", "--detach")
-	fetch(r.dir, false)
+	fetch(r.dir, skipped(protocol.FetchSkippedDetached))
+	fetch(t.TempDir(), skipped(protocol.FetchSkippedNotGitRepo))
 }
 
 func TestFetchUpstreamReportsAFailure(t *testing.T) {
 	r := newRemoteRepo(t)
 	r.git("remote", "set-url", "origin", filepath.Join(r.root, "gone.git"))
 	for range 2 {
-		if moved, err := r.svc.FetchUpstream(r.ctx, r.dir); err == nil || moved {
-			t.Fatalf("FetchUpstream from a missing remote = %v, %v", moved, err)
+		if res, err := r.svc.FetchUpstream(r.ctx, r.dir); err == nil || res.Moved {
+			t.Fatalf("FetchUpstream from a missing remote = %+v, %v", res, err)
 		}
 	}
 }
