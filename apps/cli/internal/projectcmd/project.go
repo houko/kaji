@@ -219,6 +219,9 @@ func NewWorkspaceCmd() *cobra.Command {
 			if err := issue.check(); err != nil {
 				return err
 			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
+				return err
+			}
 			cwd := path
 			if cwd != "" || project == "" {
 				abs, err := cmdutil.WorkingDir(cwd)
@@ -230,7 +233,7 @@ func NewWorkspaceCmd() *cobra.Command {
 			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
 				isolation = "worktree"
 			}
-			req, err := cmdutil.WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
+			req, err := cmdutil.WorkspaceRequest("--isolation", "--mode", cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
 			if err != nil {
 				return err
 			}
@@ -261,7 +264,7 @@ func NewWorkspaceCmd() *cobra.Command {
 	cf.StringVar(&isolation, "isolation", "", "local or worktree (implied by worktree options)")
 	cf.StringVar(&mode, "mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
 	cf.StringVar(&slug, "worktree-slug", "", "Managed worktree directory slug")
-	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off)")
+	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off), or a name for the checked-out branch (checkout-pr)")
 	cf.StringVar(&base, "base", "", "Base ref (branch-off)")
 	cf.StringVar(&branch, "branch", "", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")

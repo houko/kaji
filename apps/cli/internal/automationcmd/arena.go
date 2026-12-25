@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -239,7 +238,7 @@ func newArenaAdoptCmd() *cobra.Command {
 		Long:  "Merge an arena entry's branch into the branch checked out in the repository and archive the other entries' workspaces. Only committed work is merged, so an entry with uncommitted changes or with nothing to merge is refused, and no entry is archived then.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				ws, err := cmdutil.FindWorkspace(ctx, cl, args[0])
 				if err != nil {
 					return err
