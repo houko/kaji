@@ -198,3 +198,20 @@ func TestStashingAnEditEndsIt(t *testing.T) {
 		t.Fatalf("after the stash the composer holds %q", s.ComposerDraft.GetUntracked())
 	}
 }
+
+func TestAnEditWaitsForAFileOnItsWay(t *testing.T) {
+	s, d, _ := newResendTest(t)
+	s.Chat.EditMessage("se-1", sentRow(s, 3))
+	s.Chat.uploads.Set([]ComposerUpload{{ID: "up-1", Name: "photo.png", key: s.Chat.SessionDraftKey("se-1")}})
+	if !s.sendEdit(s.Chat.SessionDraftKey("se-1"), "se-1", "second, corrected", nil) {
+		t.Fatal("the composer does not change a message")
+	}
+	select {
+	case sm := <-d.requests:
+		t.Fatalf("sent %s without the file", sm.Type)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if !s.Chat.EditingMessage("se-1") {
+		t.Fatal("the edit is gone")
+	}
+}

@@ -80,10 +80,10 @@ func (u *ChatUXState) endEdit(key string) {
 	}
 }
 
-// sendEdit sends text in the place of the message composer key changes. It reports whether that composer changes one.
+// sendEdit sends text in the place of the message composer key changes, unless a file is still on its way into it. It reports whether that composer changes one.
 func (s *AppState) sendEdit(key, sessionID, text string, attachments []protocol.SessionAttachment) bool {
 	e, ok := s.Chat.edit(key)
-	if ok {
+	if ok && !s.Chat.waitsForUpload(key) {
 		s.ResendMessage(MessageResend{SessionID: sessionID, Seq: e.Seq, Text: text, Attachments: attachments, Edit: true})
 	}
 	return ok
