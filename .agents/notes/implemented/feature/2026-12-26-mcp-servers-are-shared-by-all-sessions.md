@@ -26,7 +26,7 @@ The daemon keeps a list of MCP servers for itself and one for each project (`sto
 
 ## Consequences
 
-- A server that an agent also has in its own configuration under another name appears twice. Under the same name the one from Kaji applies in Claude Code and Codex, which take it over their own.
+- A server that an agent also has in its own configuration under another name appears twice. When both have the same name, the agent decides which one applies.
 - A server that does not start costs the agent its own waiting time at the start of a turn.
 
 ## Verification
