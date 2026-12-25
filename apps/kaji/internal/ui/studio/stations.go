@@ -48,7 +48,26 @@ func installAtriumExhibits(doc *sceneformat.SceneDoc, company string) {
 	}
 }
 
+func indexRoomProps(scene *scenemodel.Built) map[string][]*scene3d.Node {
+	byRoom := make(map[string][]*scene3d.Node, 16)
+	for id, n := range scene.Objects {
+		rest, ok := strings.CutPrefix(id, "prop_")
+		if !ok {
+			continue
+		}
+		if i := strings.LastIndexByte(rest, '_'); i > 0 {
+			room := rest[:i]
+			byRoom[room] = append(byRoom[room], n)
+		}
+	}
+	return byRoom
+}
+
 func equipRoom(scene *scenemodel.Built, r roomLayout, company string) {
+	equipRoomWith(scene, r, company, nil)
+}
+
+func equipRoomWith(scene *scenemodel.Built, r roomLayout, company string, props []*scene3d.Node) {
 	if !island(r) {
 		return
 	}
@@ -101,32 +120,55 @@ func equipRoom(scene *scenemodel.Built, r roomLayout, company string) {
 			}
 		}
 	}
-	for id, n := range scene.Objects {
-		if !strings.HasPrefix(id, "prop_"+r.ID+"_") {
-			continue
-		}
+	checkProp := func(n *scene3d.Node) {
 		p := n.Local.Pos
 		if r.Kind == "meeting" && n.FindByName("round_table") != nil || r.Kind == "desk" && absf(p.Z+.3) < .55 {
 			n.SetVisible(false)
+		}
+	}
+	if props != nil {
+		for _, n := range props {
+			checkProp(n)
+		}
+		return
+	}
+	prefix := "prop_" + r.ID + "_"
+	for id, n := range scene.Objects {
+		if strings.HasPrefix(id, prefix) {
+			checkProp(n)
 		}
 	}
 }
 
 // vacateSeats hides the furniture of the seats the company does not staff (roomLayout.furnished): each one's chair and, at a bench, its desk and monitors. A shared island stays whole.
 func vacateSeats(scene *scenemodel.Built, r roomLayout) {
-	for _, s := range r.Seats[r.furnished():] {
+	vacateSeatsWith(scene, r, nil)
+}
+
+func vacateSeatsWith(scene *scenemodel.Built, r roomLayout, props []*scene3d.Node) {
+	vacant := r.Seats[r.furnished():]
+	if len(vacant) == 0 {
+		return
+	}
+	roomNodes := scene.Models["room_"+r.ID].Nodes
+	if props == nil {
+		prefix := "prop_" + r.ID + "_"
+		for id, n := range scene.Objects {
+			if strings.HasPrefix(id, prefix) {
+				props = append(props, n)
+			}
+		}
+	}
+	for _, s := range vacant {
 		desk := s.desk()
 		// The bench desk is a group at the top of the room model, as kaji-assets/studio/models/build.py desk_station places it.
-		for _, n := range scene.Models["room_"+r.ID].Nodes {
+		for _, n := range roomNodes {
 			p := n.Local.Pos
 			if strings.HasPrefix(n.Name, "part") && !strings.Contains(n.Name, "_") && len(n.Children()) > 0 && absf(p.X-desk[0]) < .02 && absf(p.Z-desk[1]) < .02 {
 				n.SetVisible(false)
 			}
 		}
-		for id, n := range scene.Objects {
-			if !strings.HasPrefix(id, "prop_"+r.ID+"_") {
-				continue
-			}
+		for _, n := range props {
 			p := n.Local.Pos
 			chair := n.FindByName("chair") != nil && absf(p.X-s.Pos[0]) < .02 && absf(p.Z-s.Pos[1]) < .02
 			screen := slices.ContainsFunc(n.Children(), func(c *scene3d.Node) bool { return strings.HasPrefix(c.Name, "monitor") }) && absf(p.X-desk[0]) < .45 && absf(p.Z-desk[1]) < .35

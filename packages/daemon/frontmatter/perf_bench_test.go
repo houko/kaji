@@ -1,8 +1,11 @@
 package frontmatter
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 var (
@@ -122,6 +125,60 @@ func TestFieldsFastPathEdgeCases(t *testing.T) {
 				if got[k] != v {
 					t.Fatalf("key %q = %q, want %q", k, got[k], v)
 				}
+			}
+		})
+	}
+}
+
+func refFieldsYAML(content []byte) (map[string]string, []byte, error) {
+	front, body, ok := Split(content)
+	if !ok {
+		return map[string]string{}, body, nil
+	}
+	var nodes map[string]yaml.Node
+	if err := yaml.Unmarshal(front, &nodes); err != nil {
+		if retryErr := yaml.Unmarshal(quoteInvalidValues(front), &nodes); retryErr != nil {
+			return map[string]string{}, body, err
+		}
+	}
+	out := make(map[string]string, len(nodes))
+	for key, node := range nodes {
+		out[key] = nodeText(&node)
+	}
+	return out, body, nil
+}
+
+func TestFieldsFastPathReferenceParity(t *testing.T) {
+	docs := []struct {
+		name string
+		doc  string
+	}{
+		{"invalid_cmd", string(benchInvalidDoc)},
+		{"empty_and_nulls", "---\na:\nb: ~\nc: NULL\nd: value\n---\nbody"},
+		{"flow_seq_canonical", "---\ntools: [Bash, Read, Edit]\n---\n"},
+		{"flow_seq_unspaced", "---\ntools: [Bash,  Read ,Edit]\nempty: []\n---\n"},
+		{"flow_seq_yaml_keywords", "---\nflags: [yes, no, true, false, null, on, off]\n---\n"},
+		{"flow_seq_quoted_item", "---\ntools: [\"Bash\", 'Read']\n---\n"},
+		{"bracket_invalid_trailing", "---\nhint: [pr-number] [priority]\n---\n"},
+		{"bracket_with_comment", "---\ntools: [Bash, Read] # comment\n---\n"},
+		{"colon_in_desc", "---\ndescription: Step 1: check logs: fix bug\n---\n"},
+		{"nested_block", "---\nmeta:\n  inner: 1\nname: outer\n---\n"},
+		{"duplicate_keys", "---\nname: a\nname: b\n---\n"},
+		{"unclosed_bracket", "---\nhint: [unclosed\n---\n"},
+		{"trailing_colon", "---\nkey: value:\n---\n"},
+	}
+	for _, tc := range docs {
+		t.Run(tc.name, func(t *testing.T) {
+			got, gotBody, gotErr := Fields([]byte(tc.doc))
+			want, wantBody, wantErr := refFieldsYAML([]byte(tc.doc))
+			if (gotErr != nil) != (wantErr != nil) {
+				t.Fatalf("err mismatch: got=%v want=%v", gotErr, wantErr)
+			}
+			if string(gotBody) != string(wantBody) {
+				t.Fatalf("body mismatch: got=%q want=%q", gotBody, wantBody)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("fields mismatch:\ngot =%#v\nwant=%#v", got, want)
 			}
 		})
 	}

@@ -138,9 +138,32 @@ func (b *limitedBuffer) String() string {
 
 func copyProxyStream(dst io.Writer, src io.Reader) (int64, error) {
 	bp := proxyCopyBufPool.Get().(*[]byte)
-	n, err := io.CopyBuffer(dst, src, *bp)
-	proxyCopyBufPool.Put(bp)
-	return n, err
+	buf := *bp
+	var written int64
+	for {
+		nr, er := src.Read(buf)
+		if nr > 0 {
+			nw, ew := dst.Write(buf[:nr])
+			if nw > 0 {
+				written += int64(nw)
+			}
+			if ew != nil {
+				proxyCopyBufPool.Put(bp)
+				return written, ew
+			}
+			if nr != nw {
+				proxyCopyBufPool.Put(bp)
+				return written, io.ErrShortWrite
+			}
+		}
+		if er != nil {
+			proxyCopyBufPool.Put(bp)
+			if er == io.EOF {
+				return written, nil
+			}
+			return written, er
+		}
+	}
 }
 
 func (p *Proxy) serve(conn net.Conn) {

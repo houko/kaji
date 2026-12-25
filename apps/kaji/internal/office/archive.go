@@ -178,22 +178,21 @@ func (a *archive) bytes() ([]byte, error) {
 // link is a relationship of one part to another.
 type link struct{ kind, target string }
 
-// links returns the relationships of part by ID, external ones left out. The package itself is the part "".
-func (a *archive) links(part string) map[string]link {
-	if cached, ok := a.rels[part]; ok {
-		return cached
-	}
-	out := map[string]link{}
+// readLinks parses the relationships of part without mutating a.rels (safe for concurrent readers).
+func (a *archive) readLinks(part string) map[string]link {
 	relPart := "_rels/.rels"
 	if part != "" {
 		relPart = path.Join(path.Dir(part), "_rels", path.Base("/"+part)+".rels")
 	}
+	if a.files[relPart] == nil {
+		return nil
+	}
 	data, release, err := a.readPooled(relPart)
 	if err != nil {
-		a.rels[part] = out
-		return out
+		return nil
 	}
 	defer release()
+	out := make(map[string]link, 4)
 	baseDir := path.Dir(part)
 	sc := newXMLScanner(data)
 	depth := 0
@@ -206,24 +205,34 @@ func (a *archive) links(part string) map[string]link {
 		case xmlStart:
 			depth++
 			if depth == 2 && string(name) == "Relationship" {
-				if mode, ok := xmlAttrRaw(attrs, "TargetMode", false); ok && equalFoldASCII(mode, "External") {
+				idB, typB, targetB, modeB := scanRelAttrs(attrs)
+				if len(modeB) > 0 && equalFoldASCII(modeB, "External") {
 					continue
 				}
-				target := xmlAttr(attrs, "Target")
+				target := xmlUnescapeString(targetB)
 				if strings.HasPrefix(target, "/") {
 					target = strings.TrimPrefix(path.Clean(target), "/")
 				} else {
 					target = path.Join(baseDir, target)
 				}
-				out[xmlAttr(attrs, "Id")] = link{path.Base(xmlAttr(attrs, "Type")), target}
+				out[xmlUnescapeString(idB)] = link{path.Base(xmlUnescapeString(typB)), target}
 			}
 		case xmlEnd:
 			depth--
 		}
 	}
 	if sc.err != nil {
-		out = map[string]link{}
+		return nil
 	}
+	return out
+}
+
+// links returns the relationships of part by ID, external ones left out. The package itself is the part "".
+func (a *archive) links(part string) map[string]link {
+	if cached, ok := a.rels[part]; ok {
+		return cached
+	}
+	out := a.readLinks(part)
 	a.rels[part] = out
 	return out
 }
