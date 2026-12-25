@@ -76,19 +76,20 @@ func (u *ChatUXState) stashUntracked() []PromptStashEntry {
 
 // StashComposer moves the composer's text and attachments into the stash and clears the composer. It reports whether anything was stashed.
 func (u *ChatUXState) StashComposer() bool {
-	return u.stash(u.app.ComposerDraft, u.app.PendingAttachments)
+	return u.stash(u.activeKey, u.app.ComposerDraft, u.app.PendingAttachments)
 }
 
 // StashSplitComposer sets the split composer's content aside, as StashComposer does the main composer's.
 func (u *ChatUXState) StashSplitComposer() bool {
-	return u.stash(u.app.SplitDraft, u.app.SplitAttachments)
+	return u.stash(u.splitKey, u.app.SplitDraft, u.app.SplitAttachments)
 }
 
-func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.SessionAttachment]) bool {
+func (u *ChatUXState) stash(key string, draft *core.Signal[string], attachments *core.Signal[[]protocol.SessionAttachment]) bool {
 	s := u.app
 	text := draft.GetUntracked()
 	atts := attachments.GetUntracked()
-	if strings.TrimSpace(text) == "" && len(atts) == 0 {
+	// A file on its way would come into the emptied composer instead of the stash.
+	if strings.TrimSpace(text) == "" && len(atts) == 0 || u.waitsForUpload(key) {
 		return false
 	}
 	entries := u.stashUntracked()

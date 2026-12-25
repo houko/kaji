@@ -478,6 +478,12 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
+	return composerChip(cx, testID, icon, colors.Muted, label, onRemove)
+}
+
+// composerChip is a removable chip over a prompt editor, with actions before the button that removes it.
+func composerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: testID,
 		Style: core.Style{
@@ -492,8 +498,9 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			theme.Icon(icon, 11, colors.Muted),
+			theme.Icon(icon, 11, tint),
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Group(actions),
 			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,
@@ -504,11 +511,23 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 	}
 }
 
-// uploadChips are the files still on their way into a draft.
+// uploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
 func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
 	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
 		up := core.Untracked(cx, item)
-		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
+		remove := func() { app.Chat.CancelUpload(up.ID) }
+		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
+			return composerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
+				TestID:    "composer-upload-retry",
+				Icon:      lucide.RotateCcw,
+				Size:      16,
+				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
+				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
+				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
+			})
+		}, Else: func(cx *core.Scope) core.Node {
+			return composerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
+		}}
 	})
 }
 

@@ -4571,6 +4571,10 @@ composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerAttachmentUploading:
   message: An attachment is still uploading. Send again once it is there.
+composerAttachmentMissing:
+  message: "{name} was not attached. Try again or remove it first."
+composerAttachmentRetry:
+  message: "Try again"
 composerAttachmentFailed:
   message: "{name} was not attached: {error}"
 composerStash:
