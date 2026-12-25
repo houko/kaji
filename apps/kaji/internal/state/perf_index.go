@@ -297,12 +297,29 @@ type sessionTreeIndex struct {
 }
 
 func buildSessionTreeIndex(sessions []protocol.SessionSnapshot) *sessionTreeIndex {
+	ix := &sessionTreeIndex{}
+	ix.reset(sessions)
+	return ix
+}
+
+// reset rebuilds ix in-place over sessions, reusing existing map buckets and slice backing arrays.
+func (ix *sessionTreeIndex) reset(sessions []protocol.SessionSnapshot) {
 	n := len(sessions)
-	ix := &sessionTreeIndex{
-		sessions: sessions,
-		wsSpan:   make(map[string]idxSpan, n/2+1),
-		wsNext:   make([]int, n),
+	ix.sessions = sessions
+	if ix.wsSpan == nil {
+		ix.wsSpan = make(map[string]idxSpan, n/2+1)
+	} else {
+		clear(ix.wsSpan)
 	}
+	if len(ix.childSpan) > 0 {
+		clear(ix.childSpan)
+	}
+	if cap(ix.wsNext) < n {
+		ix.wsNext = make([]int, n)
+	} else {
+		ix.wsNext = ix.wsNext[:n]
+	}
+	hasChild := false
 	for i := range sessions {
 		ix.wsNext[i] = -1
 		a := &sessions[i]
@@ -316,9 +333,16 @@ func buildSessionTreeIndex(sessions []protocol.SessionSnapshot) *sessionTreeInde
 			}
 		}
 		if p := a.ParentSessionID; p != "" {
-			if ix.childSpan == nil {
-				ix.childSpan = make(map[string]idxSpan, n/2+1)
-				ix.childNext = make([]int, n)
+			if !hasChild {
+				hasChild = true
+				if ix.childSpan == nil {
+					ix.childSpan = make(map[string]idxSpan, n/2+1)
+				}
+				if cap(ix.childNext) < n {
+					ix.childNext = make([]int, n)
+				} else {
+					ix.childNext = ix.childNext[:n]
+				}
 				for j := range ix.childNext {
 					ix.childNext[j] = -1
 				}
@@ -332,7 +356,12 @@ func buildSessionTreeIndex(sessions []protocol.SessionSnapshot) *sessionTreeInde
 			}
 		}
 	}
-	return ix
+}
+
+func (ix *sessionTreeIndex) clearForPool() {
+	ix.sessions = nil
+	clear(ix.wsSpan)
+	clear(ix.childSpan)
 }
 
 // scopeIndices appends to buf the indices in ix.agents belonging to wsID or reachable via ParentSessionID from any session in wsID, in original slice order.
@@ -474,14 +503,36 @@ func containsLower(s, lowerQuery string) bool {
 	}
 	qlen := len(lowerQuery)
 	limit := len(s) - qlen
-	for i := 0; i <= limit; i++ {
-		b := s[i]
-		if b != first && b != firstUpper {
-			if b >= 0x80 {
-				return strings.Contains(strings.ToLower(s), lowerQuery)
+	for i := 0; i <= limit; {
+		rem := s[i : limit+1]
+		var idx int
+		if first == firstUpper {
+			idx = strings.IndexByte(rem, first)
+		} else {
+			iLo := strings.IndexByte(rem, first)
+			switch {
+			case iLo == 0:
+				idx = 0
+			case iLo > 0:
+				if iHi := strings.IndexByte(rem[:iLo], firstUpper); iHi >= 0 {
+					idx = iHi
+				} else {
+					idx = iLo
+				}
+			default:
+				idx = strings.IndexByte(rem, firstUpper)
 			}
-			continue
 		}
+		if idx < 0 {
+			// Check whether s contains any non-ASCII byte that could case-fold to lowerQuery (e.g. U+212A 'K' -> 'k').
+			for k := i; k < len(s); k++ {
+				if s[k] >= 0x80 {
+					return strings.Contains(strings.ToLower(s), lowerQuery)
+				}
+			}
+			return false
+		}
+		i += idx
 		matched := true
 		for j := 1; j < qlen; j++ {
 			c := s[i+j]
@@ -498,6 +549,7 @@ func containsLower(s, lowerQuery string) bool {
 		if matched {
 			return true
 		}
+		i++
 	}
 	return false
 }

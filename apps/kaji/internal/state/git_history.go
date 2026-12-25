@@ -61,7 +61,9 @@ func (h *GitHistoryState) Retry() {
 // clear forgets the history shown, which another one is about to replace.
 func (h *GitHistoryState) clear() {
 	h.of = historyScope{}
-	h.app.GitCommits.Set(nil)
+	if len(h.app.GitCommits.GetUntracked()) > 0 {
+		h.app.GitCommits.Set(nil)
+	}
 	h.Error.Set("")
 	h.Loading.Set(true)
 }

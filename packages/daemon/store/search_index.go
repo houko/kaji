@@ -109,11 +109,31 @@ func searchEntry(item protocol.TimelineItem) (kind, text string) {
 		}
 		return protocol.SearchKindMessage, item.Text
 	case protocol.TimelineToolCall:
-		parts := []string{item.ToolName}
-		if d := item.Detail; d != nil {
-			parts = append(parts, d.Description, d.Command, d.Query, d.URL, d.FilePath)
+		d := item.Detail
+		if d == nil {
+			return protocol.SearchKindTool, item.ToolName
 		}
-		return protocol.SearchKindTool, strings.Join(parts, " ")
+		if d.Description == "" && d.Command == "" && d.Query == "" && d.URL == "" {
+			if d.FilePath == "" {
+				return protocol.SearchKindTool, item.ToolName
+			}
+			if item.ToolName == "" {
+				return protocol.SearchKindTool, d.FilePath
+			}
+			return protocol.SearchKindTool, item.ToolName + " " + d.FilePath
+		}
+		var b strings.Builder
+		b.Grow(len(item.ToolName) + len(d.Description) + len(d.Command) + len(d.Query) + len(d.URL) + len(d.FilePath) + 5)
+		b.WriteString(item.ToolName)
+		for _, part := range [...]string{d.Description, d.Command, d.Query, d.URL, d.FilePath} {
+			if part != "" {
+				if b.Len() > 0 {
+					b.WriteByte(' ')
+				}
+				b.WriteString(part)
+			}
+		}
+		return protocol.SearchKindTool, b.String()
 	}
 	return "", ""
 }
@@ -137,6 +157,10 @@ func toolFilePath(item protocol.TimelineItem, cwd string) string {
 	}
 	p := item.Detail.FilePath
 	if filepath.IsAbs(p) && cwd != "" {
+		if len(p) > len(cwd) && strings.HasPrefix(p, cwd) && p[len(cwd)] == filepath.Separator &&
+			!strings.Contains(p, "..") && !strings.Contains(p, "//") && !strings.Contains(p, "\\") {
+			return protocol.CleanSearchPath(p[len(cwd)+1:])
+		}
 		if rel, err := filepath.Rel(cwd, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			p = rel
 		}
@@ -161,9 +185,8 @@ func (s *Store) sessionWorkspaceAndCwd(q sqlRunner, sessionID string) (workspace
 }
 
 // indexNewTimelineRow indexes a freshly appended row (no prior entries can exist for seq, so DELETEs are skipped).
-func (s *Store) indexNewTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, item protocol.TimelineItem, kind, normText string, needsFile bool) error {
+func (s *Store) indexNewTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, item protocol.TimelineItem, kind, normText string, needsFile bool) (fileInserted bool, err error) {
 	if normText != "" {
-		var err error
 		if s.stmts != nil && s.stmts.insertSearchText != nil {
 			ins := tx.Stmt(s.stmts.insertSearchText)
 			_, err = ins.Exec(sessionID, seq, kind, normText, ts.UnixNano())
@@ -172,62 +195,52 @@ func (s *Store) indexNewTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts 
 			_, err = tx.Exec(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`, sessionID, seq, kind, normText, ts.UnixNano())
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	if !needsFile {
-		return nil
+		return false, nil
 	}
 	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(tx, sessionID)
 	if err != nil || !ok {
-		return err
+		return false, err
 	}
 	p := toolFilePath(item, cwd)
 	if p == "" {
-		return nil
+		return false, nil
 	}
 	if s.stmts != nil && s.stmts.insertAgentFile != nil {
 		ins := tx.Stmt(s.stmts.insertAgentFile)
 		_, err = ins.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
 		_ = ins.Close()
-		return err
+		return err == nil, err
 	}
 	_, err = tx.Exec(`
 		INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(session_id, path, turn_seq) DO NOTHING
 	`, sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
-	return err
+	return err == nil, err
 }
 
-// indexUpdatedTimelineRow updates search & file index entries for an existing timeline row, skipping FTS5 deletes/inserts when the normalized text did not change.
-func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64, ts time.Time, retired bool, item protocol.TimelineItem, oldType string) error {
-	var wantKind, wantText string
-	if !retired {
-		if k, raw := searchEntry(item); k != "" {
-			if norm := protocol.NormalizeSearchText(raw); norm != "" {
-				wantKind, wantText = k, norm
-			}
-		}
-	}
-	// Check existing search entry via PK lookup to avoid redundant FTS5 trigram rebuilds
-	// (e.g. tool call completion updating only ToolStatus/Output, which are not indexed).
-	var curKind, curText string
-	var selErr error
-	if s.stmts != nil && s.stmts.selectSearchText != nil {
-		sel := tx.Stmt(s.stmts.selectSearchText)
-		selErr = sel.QueryRow(sessionID, seq, protocol.SearchKindTitle).Scan(&curKind, &curText)
-		_ = sel.Close()
-	} else {
-		selErr = tx.QueryRow(`SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`, sessionID, seq, protocol.SearchKindTitle).Scan(&curKind, &curText)
-	}
-	hasExisting := selErr == nil
-	if selErr != nil && !errors.Is(selErr, sql.ErrNoRows) {
-		return selErr
-	}
-	if !hasExisting || curKind != wantKind || curText != wantText {
+// indexUpdatedTimelineRowWithCur updates search & file index entries for an existing timeline row
+// using pre-fetched current search state, avoiding redundant SELECTs and FTS5 trigram rebuilds.
+func (s *Store) indexUpdatedTimelineRowWithCur(
+	tx *sql.Tx,
+	sessionID string,
+	seq int64,
+	ts time.Time,
+	retired bool,
+	item protocol.TimelineItem,
+	oldType string,
+	hasExisting bool,
+	curKind, curText string,
+	wantKind, wantText string,
+	knowNoToolFile bool,
+) (searchChanged, hasToolFileNow, fileTouched bool, err error) {
+	if (!hasExisting && wantText != "") || (hasExisting && (curKind != wantKind || curText != wantText)) {
+		searchChanged = true
 		if hasExisting && curKind == wantKind && wantText != "" {
 			// In-place UPDATE fires session_search_text_au once without PK B-tree delete+reinsert.
-			var err error
 			if s.stmts != nil && s.stmts.updateSearchText != nil {
 				upd := tx.Stmt(s.stmts.updateSearchText)
 				_, err = upd.Exec(wantText, ts.UnixNano(), sessionID, seq, wantKind)
@@ -236,11 +249,10 @@ func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64,
 				_, err = tx.Exec(`UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`, wantText, ts.UnixNano(), sessionID, seq, wantKind)
 			}
 			if err != nil {
-				return err
+				return false, false, false, err
 			}
 		} else {
 			if hasExisting {
-				var err error
 				if s.stmts != nil && s.stmts.deleteSearchText != nil {
 					del := tx.Stmt(s.stmts.deleteSearchText)
 					_, err = del.Exec(sessionID, seq, protocol.SearchKindTitle)
@@ -249,11 +261,10 @@ func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64,
 					_, err = tx.Exec(`DELETE FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`, sessionID, seq, protocol.SearchKindTitle)
 				}
 				if err != nil {
-					return err
+					return false, false, false, err
 				}
 			}
 			if wantText != "" {
-				var err error
 				if s.stmts != nil && s.stmts.insertSearchText != nil {
 					ins := tx.Stmt(s.stmts.insertSearchText)
 					_, err = ins.Exec(sessionID, seq, wantKind, wantText, ts.UnixNano())
@@ -262,7 +273,7 @@ func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64,
 					_, err = tx.Exec(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`, sessionID, seq, wantKind, wantText, ts.UnixNano())
 				}
 				if err != nil {
-					return err
+					return false, false, false, err
 				}
 			}
 		}
@@ -272,11 +283,11 @@ func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64,
 	wasTool := oldType == string(protocol.TimelineToolCall)
 	isTool := item.Type == protocol.TimelineToolCall
 	if !wasTool && !isTool {
-		return nil
+		return searchChanged, false, false, nil
 	}
-	mayHaveToolFile := !isTool || item.Detail == nil || item.Detail.Type == protocol.ToolDetailEdit || item.Detail.Type == protocol.ToolDetailWrite
+	mayHaveToolFile := !knowNoToolFile && (!isTool || item.Detail == nil || item.Detail.Type == protocol.ToolDetailEdit || item.Detail.Type == protocol.ToolDetailWrite)
 	if wasTool && mayHaveToolFile {
-		var err error
+		fileTouched = true
 		if s.stmts != nil && s.stmts.deleteAgentFileTool != nil {
 			del := tx.Stmt(s.stmts.deleteAgentFileTool)
 			_, err = del.Exec(sessionID, seq, protocol.SessionFileSourceTool)
@@ -285,31 +296,31 @@ func (s *Store) indexUpdatedTimelineRow(tx *sql.Tx, sessionID string, seq int64,
 			_, err = tx.Exec(`DELETE FROM session_files WHERE session_id = ? AND turn_seq = ? AND source = ?`, sessionID, seq, protocol.SessionFileSourceTool)
 		}
 		if err != nil {
-			return err
+			return searchChanged, false, fileTouched, err
 		}
 	}
 	if retired || !isToolFileCandidate(item) {
-		return nil
+		return searchChanged, false, fileTouched, nil
 	}
 	workspaceID, cwd, ok, err := s.sessionWorkspaceAndCwd(tx, sessionID)
 	if err != nil || !ok {
-		return err
+		return searchChanged, false, fileTouched, err
 	}
 	p := toolFilePath(item, cwd)
 	if p == "" {
-		return nil
+		return searchChanged, false, fileTouched, nil
 	}
 	if s.stmts != nil && s.stmts.insertAgentFile != nil {
 		ins := tx.Stmt(s.stmts.insertAgentFile)
 		_, err = ins.Exec(sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
 		_ = ins.Close()
-		return err
+		return searchChanged, err == nil, true, err
 	}
 	_, err = tx.Exec(`
 		INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(session_id, path, turn_seq) DO NOTHING
 	`, sessionID, workspaceID, p, seq, ts.UnixNano(), protocol.SessionFileSourceTool)
-	return err
+	return searchChanged, err == nil, true, err
 }
 
 // indexTimelineRow replaces a row's index entries: its searchable text and, for an edit or write tool call, the file it changed. A retired row only loses its entries.
@@ -572,7 +583,13 @@ func (s *Store) RecordSessionFiles(sessionID string, turnSeq int64, ts time.Time
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.invalidateSessionFiles()
+	}
+	return nil
 }
 
 // SearchTextQuery is a text search over the index, run after the caller narrowed the sessions it may read and filtered them by fields. Terms and Exclude are normalized; an entry matches when it holds every term and none of the excluded ones.
@@ -741,7 +758,7 @@ func (s *Store) SearchText(q SearchTextQuery) ([]SearchHit, bool, error) {
 		h.Timestamp = time.Unix(0, ts).UTC()
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := json.Unmarshal(stringBytes(itemJSON), &item); err != nil {
+			if err := unmarshalTimelineItemFast(itemJSON, &item, nil); err != nil {
 				return nil, false, err
 			}
 			h.ItemType = string(item.Type)
@@ -912,7 +929,7 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 		}
 		if len(itemJSON) > 0 {
 			var item protocol.TimelineItem
-			if err := json.Unmarshal(stringBytes(itemJSON), &item); err != nil {
+			if err := unmarshalTimelineItemFast(itemJSON, &item, nil); err != nil {
 				return nil, false, err
 			}
 			out[i].ItemType = string(item.Type)
@@ -936,8 +953,19 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 	if len(q.SessionIDs) == 0 || len(q.Patterns) == 0 {
 		return nil, nil
 	}
-	var where []string
-	var args []any
+	var (
+		cacheHash uint64
+		cacheKey  string
+		cacheGen  uint64
+	)
+	if s.cache != nil {
+		cacheHash, cacheKey = buildSessionFilesCacheKey(q)
+		if cached, hit, gen := s.cache.getSessionFilesResult(cacheHash, cacheKey); hit {
+			return cached, nil
+		} else {
+			cacheGen = gen
+		}
+	}
 	// Patterns that all sit under a literal directory narrow the scan via B-tree range lookup on idx_session_files_path.
 	var prefixes []string
 	for _, p := range q.Patterns {
@@ -948,33 +976,73 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 		}
 		prefixes = append(prefixes, prefix)
 	}
-	if len(prefixes) > 0 {
-		var ors []string
-		for _, prefix := range prefixes {
-			if upper, ok := prefixUpperBound(prefix); ok {
-				ors = append(ors, `(path >= ? AND path < ?)`)
-				args = append(args, prefix, upper)
-			} else {
-				ors = append(ors, `substr(path, 1, ?) = ?`)
-				args = append(args, len(prefix), prefix)
-			}
-		}
-		where = append(where, `(`+strings.Join(ors, " OR ")+`)`)
-	}
-	var err error
-	where, args, err = appendSessionIDClause("session_id", q.SessionIDs, where, args)
-	if err != nil {
-		return nil, err
-	}
+
+	var (
+		rows            *sql.Rows
+		err             error
+		filterInGo      bool
+		allowedSessions map[string]struct{}
+		hasAfter        bool
+		hasBefore       bool
+		afterNano       int64
+		beforeNano      int64
+	)
 	if !q.After.IsZero() {
-		where = append(where, `ts >= ?`)
-		args = append(args, q.After.UnixNano())
+		hasAfter = true
+		afterNano = q.After.UnixNano()
 	}
 	if !q.Before.IsZero() {
-		where = append(where, `ts < ?`)
-		args = append(args, q.Before.UnixNano())
+		hasBefore = true
+		beforeNano = q.Before.UnixNano()
 	}
-	rows, err := s.roDB().Query(`SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE `+strings.Join(where, " AND ")+` ORDER BY ts DESC, turn_seq DESC`, args...)
+
+	// Prepared fast paths avoid per-call SQL parsing, json.Marshal(SessionIDs), and json_each virtual table scans.
+	if len(q.SessionIDs) == 1 && s.stmts != nil && s.stmts.sessionFilesBySession != nil && len(prefixes) == 0 {
+		rows, err = s.stmts.sessionFilesBySession.Query(q.SessionIDs[0])
+		filterInGo = true
+	} else if len(prefixes) == 1 && s.stmts != nil && s.stmts.sessionFilesByPrefix != nil {
+		if upper, ok := prefixUpperBound(prefixes[0]); ok {
+			rows, err = s.stmts.sessionFilesByPrefix.Query(prefixes[0], upper)
+			filterInGo = true
+			if len(q.SessionIDs) > 1 {
+				allowedSessions = make(map[string]struct{}, len(q.SessionIDs))
+				for _, id := range q.SessionIDs {
+					allowedSessions[id] = struct{}{}
+				}
+			}
+		}
+	}
+
+	if rows == nil && err == nil {
+		var where []string
+		var args []any
+		if len(prefixes) > 0 {
+			var ors []string
+			for _, prefix := range prefixes {
+				if upper, ok := prefixUpperBound(prefix); ok {
+					ors = append(ors, `(path >= ? AND path < ?)`)
+					args = append(args, prefix, upper)
+				} else {
+					ors = append(ors, `substr(path, 1, ?) = ?`)
+					args = append(args, len(prefix), prefix)
+				}
+			}
+			where = append(where, `(`+strings.Join(ors, " OR ")+`)`)
+		}
+		where, args, err = appendSessionIDClause("session_id", q.SessionIDs, where, args)
+		if err != nil {
+			return nil, err
+		}
+		if hasAfter {
+			where = append(where, `ts >= ?`)
+			args = append(args, afterNano)
+		}
+		if hasBefore {
+			where = append(where, `ts < ?`)
+			args = append(args, beforeNano)
+		}
+		rows, err = s.roDB().Query(`SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE `+strings.Join(where, " AND ")+` ORDER BY ts DESC, turn_seq DESC`, args...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -982,11 +1050,32 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 	seen := make(map[[2]string]bool, 64)
 	out := make([]protocol.SessionFileTouch, 0, 64)
 	compiled := compilePathPatterns(q.Patterns)
+	singleSession := ""
+	if filterInGo && len(q.SessionIDs) == 1 {
+		singleSession = q.SessionIDs[0]
+	}
 	for rows.Next() {
 		var r protocol.SessionFileTouch
 		var ts int64
 		if err := rows.Scan(&r.SessionID, &r.WorkspaceID, &r.Path, &r.TurnSeq, &ts, &r.Source); err != nil {
 			return nil, err
+		}
+		if filterInGo {
+			if singleSession != "" {
+				if r.SessionID != singleSession {
+					continue
+				}
+			} else if allowedSessions != nil {
+				if _, ok := allowedSessions[r.SessionID]; !ok {
+					continue
+				}
+			}
+			if hasAfter && ts < afterNano {
+				continue
+			}
+			if hasBefore && ts >= beforeNano {
+				continue
+			}
 		}
 		key := [2]string{r.SessionID, r.Path}
 		if seen[key] || !matchCompiledPatterns(compiled, r.Path) {
@@ -996,7 +1085,13 @@ func (s *Store) SessionFiles(q SessionFilesQuery) ([]protocol.SessionFileTouch, 
 		r.Timestamp = time.Unix(0, ts).UTC()
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setSessionFilesResult(cacheHash, cacheKey, cacheGen, out)
+	}
+	return out, nil
 }
 
 type compiledPathPattern struct {
@@ -1140,7 +1235,7 @@ func (s *Store) indexBackfillRows(cursor int64) (last int64, finished bool, diff
 			return 0, false, nil, err
 		}
 		p.retired, p.ts = retired != 0, time.Unix(0, ts).UTC()
-		if json.Unmarshal([]byte(itemJSON), &p.item) != nil {
+		if unmarshalTimelineItemFast(itemJSON, &p.item, nil) != nil {
 			continue
 		}
 		batch = append(batch, p)
@@ -1175,7 +1270,9 @@ func (s *Store) indexBackfillRows(cursor int64) (last int64, finished bool, diff
 		if finished {
 			s.cache.invalidateSearchTitles()
 		}
+		s.cache.clearTimelineRowMeta()
 		s.cache.invalidateSearch()
+		s.cache.invalidateSessionFiles()
 	}
 	return last, finished, diffs, nil
 }

@@ -224,3 +224,40 @@ func TestCaptureRawLinesParity(t *testing.T) {
 		}
 	}
 }
+
+func TestOSCScannerChunkBoundariesAndCSIInterleaving(t *testing.T) {
+	stream := []byte(
+		"\x1b[32mgreen [bracket] ]\x1b[0m" +
+			"\x1b]2;my title\x07" +
+			"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\" +
+			"\x1b]633;C\x07" +
+			"\x1b[1;33mrunning]command\x1b[0m" +
+			"\x1b]633;D;42\x07" +
+			"\x1b]0;st title\x1b\\",
+	)
+	for _, chunkSize := range []int{1, 2, 3, 7, 16, 64, len(stream)} {
+		var titles []string
+		var markers []byte
+		var codes []int
+		sc := oscScanner{
+			onTitle: func(title string) { titles = append(titles, title) },
+			onCommand: func(m byte, code *int) {
+				markers = append(markers, m)
+				if code != nil {
+					codes = append(codes, *code)
+				} else {
+					codes = append(codes, -1)
+				}
+			},
+		}
+		for off := 0; off < len(stream); off += chunkSize {
+			sc.write(stream[off:min(off+chunkSize, len(stream))])
+		}
+		if len(titles) != 2 || titles[0] != "my title" || titles[1] != "st title" {
+			t.Fatalf("chunkSize=%d titles=%v", chunkSize, titles)
+		}
+		if len(markers) != 2 || markers[0] != 'C' || markers[1] != 'D' || codes[0] != -1 || codes[1] != 42 {
+			t.Fatalf("chunkSize=%d markers=%v codes=%v", chunkSize, markers, codes)
+		}
+	}
+}

@@ -22,7 +22,51 @@ const (
 
 // scanCleanASCIIBytes advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
 func scanCleanASCIIBytes(b []byte, i int) int {
-	for i+8 <= len(b) {
+	n := len(b)
+	for i+32 <= n {
+		_ = b[i+31]
+		w0 := binary.LittleEndian.Uint64(b[i : i+8])
+		x10 := w0 ^ swarESC
+		x20 := w0 ^ swarCR
+		x30 := w0 ^ swarBS
+		m0 := (w0 & swarHigh) |
+			((x10 - swarOnes) &^ x10 & swarHigh) |
+			((x20 - swarOnes) &^ x20 & swarHigh) |
+			((x30 - swarOnes) &^ x30 & swarHigh)
+
+		w1 := binary.LittleEndian.Uint64(b[i+8 : i+16])
+		x11 := w1 ^ swarESC
+		x21 := w1 ^ swarCR
+		x31 := w1 ^ swarBS
+		m1 := (w1 & swarHigh) |
+			((x11 - swarOnes) &^ x11 & swarHigh) |
+			((x21 - swarOnes) &^ x21 & swarHigh) |
+			((x31 - swarOnes) &^ x31 & swarHigh)
+
+		w2 := binary.LittleEndian.Uint64(b[i+16 : i+24])
+		x12 := w2 ^ swarESC
+		x22 := w2 ^ swarCR
+		x32 := w2 ^ swarBS
+		m2 := (w2 & swarHigh) |
+			((x12 - swarOnes) &^ x12 & swarHigh) |
+			((x22 - swarOnes) &^ x22 & swarHigh) |
+			((x32 - swarOnes) &^ x32 & swarHigh)
+
+		w3 := binary.LittleEndian.Uint64(b[i+24 : i+32])
+		x13 := w3 ^ swarESC
+		x23 := w3 ^ swarCR
+		x33 := w3 ^ swarBS
+		m3 := (w3 & swarHigh) |
+			((x13 - swarOnes) &^ x13 & swarHigh) |
+			((x23 - swarOnes) &^ x23 & swarHigh) |
+			((x33 - swarOnes) &^ x33 & swarHigh)
+
+		if (m0 | m1 | m2 | m3) != 0 {
+			break
+		}
+		i += 32
+	}
+	for i+8 <= n {
 		w := binary.LittleEndian.Uint64(b[i : i+8])
 		x1 := w ^ swarESC
 		x2 := w ^ swarCR
@@ -36,7 +80,7 @@ func scanCleanASCIIBytes(b []byte, i int) int {
 		}
 		i += 8
 	}
-	for i < len(b) {
+	for i < n {
 		c := b[i]
 		if c >= 0x80 || c == 0x1b || c == '\r' || c == '\b' {
 			break
@@ -44,6 +88,34 @@ func scanCleanASCIIBytes(b []byte, i int) int {
 		i++
 	}
 	return i
+}
+
+const (
+	swarBEL = 0x0707070707070707
+	swarCAN = 0x1818181818181818
+	swarSUB = 0x1a1a1a1a1a1a1a1a
+)
+
+// scanOSCBodyBytes advances j past bytes that cannot end or abort an OSC sequence (not BEL, ESC, CAN, SUB, or >=0x80).
+func scanOSCBodyBytes(s []byte, j int) int {
+	n := len(s)
+	for j+8 <= n {
+		w := binary.LittleEndian.Uint64(s[j : j+8])
+		x1 := w ^ swarBEL
+		x2 := w ^ swarESC
+		x3 := w ^ swarCAN
+		x4 := w ^ swarSUB
+		mask := (w & swarHigh) |
+			((x1 - swarOnes) &^ x1 & swarHigh) |
+			((x2 - swarOnes) &^ x2 & swarHigh) |
+			((x3 - swarOnes) &^ x3 & swarHigh) |
+			((x4 - swarOnes) &^ x4 & swarHigh)
+		if mask != 0 {
+			break
+		}
+		j += 8
+	}
+	return j
 }
 
 // scanCleanASCII advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
@@ -153,6 +225,10 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 						j := i + 2
 						fastOK := true
 						for j < len(s) {
+							j = scanOSCBodyBytes(s, j)
+							if j >= len(s) {
+								break
+							}
 							c := s[j]
 							if c == 0x07 {
 								i = j + 1

@@ -36,7 +36,10 @@ func (h *desktopHistory) visit(host string, loc desktopLocation) {
 		h.entries = h.entries[:h.index+1]
 	}
 	if len(h.entries) == 64 {
-		h.entries = h.entries[1:]
+		copy(h.entries, h.entries[1:])
+		h.entries[63] = loc
+		h.index = 63
+		return
 	}
 	h.entries = append(h.entries, loc)
 	h.index = len(h.entries) - 1

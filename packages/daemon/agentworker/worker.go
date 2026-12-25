@@ -362,7 +362,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		_ = r.Reply(struct{}{}, err)
 	case methodAck:
 		w.mu.Lock()
-		if w.agentScopedCount == 0 {
+		if w.sessionScopedCount == 0 {
 			w.mu.Unlock()
 			return
 		}
