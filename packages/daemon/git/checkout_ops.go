@@ -474,6 +474,10 @@ func (s *Service) resetMerge(ctx context.Context, cwd, other string, unmerged []
 		specs := make([]string, len(names))
 		for i, name := range names {
 			specs[i] = ":(top,literal)" + name
+			if name == "." {
+				// Taken literally, a dot names no file.
+				specs[i] = ":(top)"
+			}
 		}
 		return specs
 	}

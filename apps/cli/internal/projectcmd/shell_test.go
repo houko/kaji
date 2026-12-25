@@ -27,7 +27,10 @@ func TestNewFolderParent(t *testing.T) {
 	}
 	cmdutil.FlagOn = "studio"
 	defer func() { cmdutil.FlagOn = "" }()
-	if got, err := newFolderParent("code"); err != nil || got != "code" {
+	if got, err := newFolderParent("/srv/code"); err != nil || got != "/srv/code" {
 		t.Errorf("on another host = %q, %v", got, err)
+	}
+	if got, err := newFolderParent("code"); err == nil {
+		t.Errorf("a relative parent on another host became %q", got)
 	}
 }

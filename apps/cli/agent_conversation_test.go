@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,8 @@ func (f *conversationFixture) ok(out any, args ...string) {
 	f.t.Helper()
 	text := runCLICapture(f.t, f.d.Addr(), args...)
 	if out != nil {
+		// Fields left out of the answer must not keep what an earlier one set.
+		reflect.ValueOf(out).Elem().SetZero()
 		if err := json.Unmarshal([]byte(text), out); err != nil {
 			f.t.Fatalf("kaji %v printed %q: %v", args, text, err)
 		}

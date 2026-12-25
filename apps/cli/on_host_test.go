@@ -208,12 +208,16 @@ func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	linkHost(t, d, remote, buildServer)
 	agent := cliJSON[agentcmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").AgentID
-	clients := func() int {
+	clients := func() map[string]bool {
 		snap, err := remote.cl.ListConnectedClients(remote.ctx, true, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(snap.Sessions)
+		ids := map[string]bool{}
+		for _, s := range snap.Sessions {
+			ids[s.SessionID] = true
+		}
+		return ids
 	}
 	before := clients()
 	type result struct {
@@ -225,7 +229,15 @@ func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
 		out, err := runCLI(t, onBuildServer("--host", d.Addr(), "-o", "json", "logs", agent, "--follow", "--tail", "0")...)
 		done <- result{out, err}
 	}()
-	waitUntil(t, "logs to reach the host", func() bool { return clients() > before })
+	waitUntil(t, "logs to reach the host", func() bool { 
+		// The session of the run above may still be there, or end meanwhile.
+		for id := range clients() {
+			if !before[id] {
+				return true
+			}
+		}
+		return false
+	})
 	if _, err := remote.cl.SendMessage(remote.ctx, protocol.SendAgentMessageRequest{AgentID: agent, Text: "please ask a question about storage"}); err != nil {
 		t.Fatal(err)
 	}
