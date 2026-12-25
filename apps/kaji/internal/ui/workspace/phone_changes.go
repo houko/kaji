@@ -617,7 +617,7 @@ func (c *phoneChanges) scopeRows(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(app.DiffReview.Turns.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, saying(cx, locales.DiffTurnsGroup), nil),
-				core.Each(app.DiffReview.Turns.Get, func(t state.TurnDiff) string { return t.TurnID }, func(cx *core.Scope, t func() state.TurnDiff, _ func() int) core.Node {
+				core.EachFunc(app.DiffReview.Turns.Get, func(t state.TurnDiff) string { return t.TurnID }, equalTurnDiff, func(cx *core.Scope, t func() state.TurnDiff, _ func() int) core.Node {
 					id := core.Untracked(cx, t).TurnID
 					r := row("turn-"+id, func() string { return locales.DiffTurnOption(cx, strconv.Itoa(t().Number), t().Prompt) }, protocol.DiffModeTurn, id)
 					r.Value = func() string {
@@ -785,7 +785,7 @@ func (c *phoneChanges) commentRows(cx *core.Scope) core.Node {
 				return locales.DiffCommentsEmpty(cx)
 			}, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, 0)}), colors.Muted, 0))
 		}},
-		core.Each(notes.Comments, func(m state.ReviewComment) string { return m.ID() }, func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
+		core.EachFunc(notes.Comments, func(m state.ReviewComment) string { return m.ID() }, equalReviewComment, func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 			id := core.Untracked(cx, item).ID()
 			return core.Group{base.Button{TestID: "review-comment-" + id, LabelFunc: func() string { return item().Location() + ", " + item().Body() }, OnPress: func(core.PressEvent) { c.show(id) },
 				Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(10, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
@@ -912,7 +912,7 @@ func (c *phoneChanges) commentActions(cx *core.Scope) core.Node {
 func (c *phoneChanges) targetRows(cx *core.Scope) core.Node {
 	app, notes := c.app, c.app.ReviewNotes
 	return core.Group{
-		core.Each(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
+		core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id, provider := core.Untracked(cx, a).ID, func() string { return a().Provider }
 			return core.Group{closing(c.targets, phone.ActionRow{TestID: "review-send-session-" + id, Leading: phone.TileAvatar{Size: 24, Tint: func() core.Color { return theme.ProviderFill(provider(), app.ProviderExtends(provider())) }, Provider: provider, Extends: func() string { return app.ProviderExtends(provider()) }}, Text: func() string { return cmp.Or(a().Title, a().Provider) }, Checked: func() bool { return app.SelectedSessionID.Get() == id }, OnPress: func() { notes.SendTo(id) }}), phone.Hairline(cx, 50)}
 		}),

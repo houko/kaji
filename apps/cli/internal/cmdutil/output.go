@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -843,7 +844,152 @@ func PrintTable(headers []string, rows [][]string) {
 	writeTable(os.Stdout, headers, rows)
 }
 
+var tableBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 4096)
+		return &b
+	},
+}
+
+const tableSpaces = "                                                                "
+
+func appendSpaces(dst []byte, n int) []byte {
+	for n > len(tableSpaces) {
+		dst = append(dst, tableSpaces...)
+		n -= len(tableSpaces)
+	}
+	if n > 0 {
+		dst = append(dst, tableSpaces[:n]...)
+	}
+	return dst
+}
+
+// cellRuneWidth returns the rune count of s (matching text/tabwriter's cell width) and false if s
+// contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
+func cellRuneWidth(s string) (int, bool) {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
+			return 0, false
+		}
+		if c >= utf8.RuneSelf {
+			ascii = false
+		}
+	}
+	if ascii {
+		return len(s), true
+	}
+	return utf8.RuneCountInString(s), true
+}
+
 func writeTable(w io.Writer, headers []string, rows [][]string) {
+	if writeTableFast(w, headers, rows) {
+		return
+	}
+	writeTableTabwriter(w, headers, rows)
+}
+
+func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
+	cols := 0
+	if !FlagNoHeaders {
+		cols = len(headers)
+	} else if len(rows) > 0 {
+		cols = len(rows[0])
+	}
+	if cols == 0 {
+		if !FlagNoHeaders {
+			_, _ = io.WriteString(w, "\n")
+		}
+		for range rows {
+			_, _ = io.WriteString(w, "\n")
+		}
+		return true
+	}
+	var widthsBuf [16]int
+	var widths []int
+	if cols <= len(widthsBuf) {
+		widths = widthsBuf[:cols]
+	} else {
+		widths = make([]int, cols)
+	}
+	totalBytes := 0
+	if !FlagNoHeaders {
+		for j, c := range headers {
+			cw, ok := cellRuneWidth(c)
+			if !ok {
+				return false
+			}
+			if j < cols-1 && cw > widths[j] {
+				widths[j] = cw
+			}
+			totalBytes += len(c)
+		}
+		totalBytes += cols*2 + 1
+	}
+	for _, r := range rows {
+		if len(r) != cols {
+			return false
+		}
+		for j, c := range r {
+			cw, ok := cellRuneWidth(c)
+			if !ok {
+				return false
+			}
+			if j < cols-1 && cw > widths[j] {
+				widths[j] = cw
+			}
+			totalBytes += len(c)
+		}
+		totalBytes += cols*2 + 1
+	}
+	// Account for padding bytes across rows.
+	rowCount := len(rows)
+	if !FlagNoHeaders {
+		rowCount++
+	}
+	padEst := 0
+	for j := 0; j < cols-1; j++ {
+		padEst += widths[j] + 2
+	}
+	est := max(totalBytes, rowCount*(padEst+16))
+
+	bp := tableBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	if cap(buf) < est {
+		buf = make([]byte, 0, est)
+	}
+	appendRow := func(cells []string) {
+		for j, c := range cells {
+			buf = append(buf, c...)
+			if j < cols-1 {
+				cw := len(c)
+				for k := 0; k < len(c); k++ {
+					if c[k] >= utf8.RuneSelf {
+						cw = utf8.RuneCountInString(c)
+						break
+					}
+				}
+				buf = appendSpaces(buf, widths[j]-cw+2)
+			}
+		}
+		buf = append(buf, '\n')
+	}
+	if !FlagNoHeaders {
+		appendRow(headers)
+	}
+	for _, r := range rows {
+		appendRow(r)
+	}
+	_, _ = w.Write(buf)
+	if cap(buf) <= 1<<20 {
+		*bp = buf[:0]
+		tableBufPool.Put(bp)
+	}
+	return true
+}
+
+func writeTableTabwriter(w io.Writer, headers []string, rows [][]string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	var line []byte
 	writeRow := func(cells []string) {

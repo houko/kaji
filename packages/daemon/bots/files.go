@@ -76,34 +76,6 @@ func EnsureBotFiles(dir, soul, initialMemory string) error {
 	return nil
 }
 
-type fileFingerprint struct {
-	path   string
-	exists bool
-	info   os.FileInfo
-}
-
-func statFingerprint(path string) fileFingerprint {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fileFingerprint{path: path}
-	}
-	return fileFingerprint{path: path, exists: true, info: info}
-}
-
-func (fp fileFingerprint) valid() bool {
-	info, err := os.Stat(fp.path)
-	if err != nil {
-		return !fp.exists
-	}
-	if !fp.exists {
-		return false
-	}
-	return os.SameFile(fp.info, info) &&
-		fp.info.Size() == info.Size() &&
-		fp.info.ModTime().Equal(info.ModTime()) &&
-		fp.info.IsDir() == info.IsDir()
-}
-
 type cachedMemorySnapshot struct {
 	soul      fileFingerprint
 	memory    fileFingerprint
@@ -112,7 +84,6 @@ type cachedMemorySnapshot struct {
 	memDir    fileFingerprint
 	topics    []fileFingerprint
 	skillsDir fileFingerprint
-	skillDirs []fileFingerprint
 	skills    []fileFingerprint
 	snap      protocol.BotMemorySnapshot
 }
@@ -123,11 +94,6 @@ func (c *cachedMemorySnapshot) valid() bool {
 	}
 	for i := range c.topics {
 		if !c.topics[i].valid() {
-			return false
-		}
-	}
-	for i := range c.skillDirs {
-		if !c.skillDirs[i].valid() {
 			return false
 		}
 	}
@@ -207,9 +173,9 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 			snap.Memory = string(b)
 		}
 	}
-	if entry.prev.exists && !entry.prev.info.IsDir() {
+	if entry.prev.exists && !entry.prev.isDirectory() {
 		snap.CanUndoMemory = true
-		t := entry.prev.info.ModTime().UTC()
+		t := entry.prev.modTimeUTC()
 		snap.LastMemoryAt = &t
 	}
 	if entry.diff.exists {
@@ -219,7 +185,7 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 	}
 
 	// Read topic memory files.
-	if entry.memDir.exists && entry.memDir.info.IsDir() {
+	if entry.memDir.exists && entry.memDir.isDirectory() {
 		if entries, err := os.ReadDir(memDirPath); err == nil {
 			for _, e := range entries {
 				if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
@@ -233,7 +199,7 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 				}
 				var mod time.Time
 				if fp.exists {
-					mod = fp.info.ModTime().UTC()
+					mod = fp.modTimeUTC()
 					entry.topics = append(entry.topics, fp)
 				}
 				slug := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
@@ -248,16 +214,16 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 	}
 
 	// Read skills/<slug>/SKILL.md files.
-	if entry.skillsDir.exists && entry.skillsDir.info.IsDir() {
+	if entry.skillsDir.exists && entry.skillsDir.isDirectory() {
 		if entries, err := os.ReadDir(skillsDirPath); err == nil {
 			for _, e := range entries {
 				if !e.IsDir() {
 					continue
 				}
-				subDir := filepath.Join(skillsDirPath, e.Name())
-				entry.skillDirs = append(entry.skillDirs, statFingerprint(subDir))
-				skillPath := filepath.Join(subDir, "SKILL.md")
+				skillPath := filepath.Join(skillsDirPath, e.Name(), "SKILL.md")
 				fp := statFingerprint(skillPath)
+				// Track both existing and missing SKILL.md paths so creating, editing, or deleting SKILL.md invalidates the cache.
+				entry.skills = append(entry.skills, fp)
 				if !fp.exists {
 					continue
 				}
@@ -265,11 +231,10 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 				if err != nil {
 					continue
 				}
-				entry.skills = append(entry.skills, fp)
 				snap.Skills = append(snap.Skills, protocol.BotSkillFile{
 					Slug:      e.Name(),
 					Content:   string(data),
-					UpdatedAt: fp.info.ModTime().UTC(),
+					UpdatedAt: fp.modTimeUTC(),
 				})
 			}
 			sort.Slice(snap.Skills, func(i, j int) bool { return snap.Skills[i].Slug < snap.Skills[j].Slug })

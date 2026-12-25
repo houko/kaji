@@ -8279,6 +8279,20 @@ placementSessions:
   message: "会话 {running}/{max}"
 placementQueued:
   message: "{count} 个排队中"
+placementOutdated:
+  message: "不接收自动任务：守护进程需要更新"
+placementNotLinked:
+  message: "不接收自动任务：未与当前电脑连接"
+placementLimits:
+  message: "上限：CPU {cpu}，内存 {memory}，保留磁盘 {disk}"
+nodeDrainTitle:
+  message: "要排空 {host} 上 PID 为 {pid} 的守护进程吗？"
+nodeRollBackTitle:
+  message: "要将 {host} 回退到 v{version} 吗？"
+nodeUpdateTitle:
+  message: "要立即更新 {host} 上的守护进程吗？"
+nodeUpdateText:
+  message: "Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。"
 settingsPlacement:
   message: "自动任务"
 settingsPlacementAccept:

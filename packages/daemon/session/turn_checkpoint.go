@@ -154,6 +154,7 @@ func (m *Manager) settleTurnCheckpoint(la *liveSession, turnID string) {
 	if err := m.store.UpdateTimelineRow(row); err != nil {
 		return
 	}
+	m.invalidateTimelineView(sessionID)
 	// The files the turn changed join the files index under the row that opened it, so search can find this session by file.
 	if names, err := turnDiffNames(m.checkpoints.ctx, cwd, state.startRef, end); err == nil {
 		if err := m.store.RecordSessionFiles(sessionID, row.Sequence, time.Now().UTC(), names, protocol.SessionFileSourceDiff); err != nil {

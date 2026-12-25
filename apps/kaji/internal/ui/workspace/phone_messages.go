@@ -97,9 +97,9 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					t.older(cx),
 					t.earlierWork(cx),
 					t.rules(cx),
-					core.Each(t.entries.Get, func(e chatview.PhoneEntry) string {
+					core.EachFunc(t.entries.Get, func(e chatview.PhoneEntry) string {
 						return app.ActiveHostID.Get() + "/" + t.sessionID() + "/" + e.Key
-					}, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
+					}, equalPhoneEntry, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
 						return t.entry(cx, item)
 					}),
 					t.empty(cx),

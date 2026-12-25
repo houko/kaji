@@ -358,7 +358,9 @@ func (s *managerSink) addRowLocked(item protocol.TimelineItem) (protocol.Timelin
 		if item.Type == protocol.TimelineAssistantMessage || item.Type == protocol.TimelineReasoning {
 			row.Item.Text = item.Text
 			row.Item.Streaming = item.Streaming
-			return row, s.mgr.store.UpdateTimelineRow(row)
+			err := s.mgr.store.UpdateTimelineRow(row)
+			s.mgr.invalidateTimelineView(s.sessionID)
+			return row, err
 		}
 		return row, nil
 	}

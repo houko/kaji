@@ -43,6 +43,7 @@ func (m *Manager) settleOpenRows(sessionID, turnID string) {
 		if row.Item.TurnID != turnID || !settleOpenRow(&row.Item) || m.store.UpdateTimelineRow(row) != nil {
 			continue
 		}
+		m.invalidateTimelineView(sessionID)
 		m.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: sessionID, TurnID: turnID, Row: &row, Timestamp: time.Now().UTC()})
 	}
 }

@@ -113,7 +113,7 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 		if err != nil {
 			return nil, err
 		}
-		doc = &Document{Kind: kind, pkg: pkg, texts: map[string]*Paragraph{}}
+		doc = &Document{Kind: kind, pkg: pkg, texts: make(map[string]*Paragraph, 64)}
 		if kind == KindDocument {
 			err = doc.loadWord(edits)
 		} else {

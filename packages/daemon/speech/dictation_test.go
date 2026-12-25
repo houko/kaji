@@ -421,7 +421,24 @@ func TestResamplerAcrossChunks(t *testing.T) {
 	if got := parsePCMRate("audio/pcm;rate=44100;bits=16", 16000); got != 44100 {
 		t.Fatalf("rate = %d", got)
 	}
+	if got := parsePCMRate("audio/pcm; RATE = 24000 , bits=16", 16000); got != 24000 {
+		t.Fatalf("spaced uppercase rate = %d", got)
+	}
+	if got := parsePCMRate("audio/pcm;bitrate=48000", 16000); got != 16000 {
+		t.Fatalf("bitrate must not match rate, got %d", got)
+	}
 	if got := parsePCMRate("audio/pcm", 16000); got != 16000 {
 		t.Fatalf("fallback rate = %d", got)
+	}
+}
+
+func TestScalePCM16SampleExact(t *testing.T) {
+	const scale = 32767.0 / 32768.0
+	for i := math.MinInt16; i <= math.MaxInt16; i++ {
+		s := int16(i)
+		want := int16(math.Round(float64(s) * scale))
+		if got := scalePCM16Sample(s); got != want {
+			t.Fatalf("scalePCM16Sample(%d) = %d, want %d", s, got, want)
+		}
 	}
 }

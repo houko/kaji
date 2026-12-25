@@ -70,7 +70,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{When: func() bool { return len(rows()) == 0 && !running() }, Then: func(cx *core.Scope) core.Node {
 						return phone.Pad(0, phone.Label(saying(cx, locales.SideChatEmpty), phone.TypeBody, phone.ColorsOf(cx).Muted, 0))
 					}},
-					core.Each(steps, func(s chatview.Step) string { return s.Key }, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
+					core.EachFunc(steps, func(s chatview.Step) string { return s.Key }, equalStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
 						if core.Untracked(cx, step).Row().Item.Type != protocol.TimelineUserMessage {
 							return subagentStep(cx, app, step)
 						}

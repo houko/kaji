@@ -17,6 +17,26 @@ import (
 
 var errWorkerGone = errors.New("the agent's worker process ended unexpectedly")
 
+var entryQueuePool = sync.Pool{
+	New: func() any {
+		s := make([]entry, 0, 512)
+		return &s
+	},
+}
+
+func getEntryQueue() []entry {
+	return (*entryQueuePool.Get().(*[]entry))[:0]
+}
+
+func putEntryQueue(s []entry) {
+	if cap(s) == 0 || cap(s) > 32768 {
+		return
+	}
+	clear(s[:len(s)])
+	s = s[:0]
+	entryQueuePool.Put(&s)
+}
+
 func isShuttingDown(err error) bool {
 	var rpc *stdiorpc.Error
 	return errors.As(err, &rpc) && rpc.Code == codeShuttingDown
@@ -114,8 +134,11 @@ func (c *client) receive(r *stdiorpc.Request) {
 		return
 	}
 	c.mu.Lock()
+	if c.queue == nil {
+		c.queue = getEntryQueue()
+	}
 	c.queue = append(c.queue, batch...)
-	c.cond.Broadcast()
+	c.cond.Signal()
 	c.mu.Unlock()
 }
 
@@ -386,13 +409,23 @@ func isOutputEntry(e *entry) bool {
 
 // run applies the worker's events in order.
 func (c *client) run() {
-	var work []entry
+	work := getEntryQueue()
+	defer func() {
+		putEntryQueue(work)
+	}()
 	var smallBatch [64]entry
 	for {
 		c.mu.Lock()
+		if c.queue == nil && !c.over {
+			c.queue = getEntryQueue()
+		}
 		for {
 			if c.over {
+				q := c.queue
+				c.queue = nil
+				c.qHead = 0
 				c.mu.Unlock()
+				putEntryQueue(q)
 				return
 			}
 			if c.qHead < len(c.queue) && c.readyLocked(&c.queue[c.qHead]) {
@@ -475,8 +508,8 @@ func (c *client) run() {
 		if skip {
 			clear(batch)
 			if usedWork {
-				if cap(work) > 16384 {
-					work = nil
+				if cap(work) > 32768 {
+					work = getEntryQueue()
 				} else {
 					work = work[:0]
 				}
@@ -494,8 +527,8 @@ func (c *client) run() {
 			batch[i] = entry{}
 		}
 		if usedWork {
-			if cap(work) > 16384 {
-				work = nil
+			if cap(work) > 32768 {
+				work = getEntryQueue()
 			} else {
 				work = work[:0]
 			}
@@ -595,9 +628,9 @@ func applyOutput(sink providers.EventSink, e *entry) {
 	case kindAssistant:
 		sink.OnAssistantDelta(e.Text)
 	case kindToolStart:
-		sink.OnToolCallStart(e.CallID, e.Tool, e.detail())
+		sink.OnToolCallStart(e.callID(), e.tool(), e.detail())
 	case kindToolEnd:
-		sink.OnToolCallUpdate(e.CallID, e.status(), e.detail())
+		sink.OnToolCallUpdate(e.callID(), e.status(), e.detail())
 	case kindTodos:
 		sink.OnTodos(e.todos())
 	case kindNotice:

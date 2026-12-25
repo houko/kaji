@@ -156,8 +156,9 @@ func badge(cx *core.Scope, status *core.Memo[state.PetStatus], press func(), men
 		StyleFunc: func() core.Style {
 			return core.Style{Background: theme.AttentionColor(kindOf(status.Get()), false, core.RGB(0x6b7280))}
 		},
-		Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			return core.Icon{SVG: theme.AttentionGlyph(kindOf(status.Get()))(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.RGB(0xffffff)}}
-		})},
+		Children: []core.Node{core.Icon{
+			SVGFunc: func() *core.SVG { return theme.AttentionGlyph(kindOf(status.Get()))() },
+			Style:   core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.RGB(0xffffff)},
+		}},
 	}
 }

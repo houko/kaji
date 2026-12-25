@@ -10,10 +10,10 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"golang.org/x/text/cases"
-	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 )
@@ -385,57 +385,255 @@ func isFoldedMark(r rune) bool {
 	return unicode.Is(unicode.Mn, r) && r != 0x3099 && r != 0x309A
 }
 
-var searchFolderPool = sync.Pool{
+const maxPooledSearchBytes = 64 * 1024
+
+type searchNormScratch struct {
+	iterNFKD norm.Iter
+	iterNFC  norm.Iter
+	clean    []byte
+	nfc      []byte
+	folded   []byte
+	caser    transform.Transformer
+}
+
+var searchNormPool = sync.Pool{
 	New: func() any {
-		return transform.Chain(norm.NFKD, runes.Remove(runes.Predicate(isFoldedMark)), norm.NFC, cases.Fold())
+		return &searchNormScratch{
+			caser: cases.Fold(),
+		}
 	},
+}
+
+func getSearchNormScratch() *searchNormScratch {
+	return searchNormPool.Get().(*searchNormScratch)
+}
+
+func putSearchNormScratch(sc *searchNormScratch) {
+	if cap(sc.clean) > maxPooledSearchBytes {
+		sc.clean = nil
+	}
+	if cap(sc.nfc) > maxPooledSearchBytes {
+		sc.nfc = nil
+	}
+	if cap(sc.folded) > maxPooledSearchBytes {
+		sc.folded = nil
+	}
+	searchNormPool.Put(sc)
+}
+
+type snippetScratch struct {
+	norm []byte
+	from []int32
+}
+
+var snippetScratchPool = sync.Pool{
+	New: func() any { return &snippetScratch{} },
+}
+
+func putSnippetScratch(sc *snippetScratch) {
+	if cap(sc.norm) > maxPooledSearchBytes {
+		sc.norm = nil
+	}
+	if cap(sc.from) > maxPooledSearchBytes/2 {
+		sc.from = nil
+	}
+	snippetScratchPool.Put(sc)
+}
+
+// foldString runs NFKD -> strip folded combining marks -> NFC -> Unicode case fold
+// into sc.folded using pooled buffers and norm.Iter with zero heap allocations on steady-state inputs.
+// Pure ASCII bytes not followed by a non-ASCII byte (which could be a combining mark) bypass NFKD/NFC/cases.Fold.
+func (sc *searchNormScratch) foldString(s string) []byte {
+	out := sc.folded[:0]
+	if cap(out) < len(s) {
+		out = make([]byte, 0, len(s)+16)
+	}
+	i := 0
+	for i < len(s) {
+		// Fast-path ASCII bytes that cannot be base characters for a following combining mark.
+		if s[i] < utf8.RuneSelf && (i+1 == len(s) || s[i+1] < utf8.RuneSelf) {
+			c := s[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			out = append(out, c)
+			i++
+			continue
+		}
+		// Non-ASCII run (possibly starting with 1 ASCII base character before a combining mark).
+		start := i
+		if s[i] < utf8.RuneSelf {
+			i++
+		}
+		for i < len(s) {
+			if s[i] < utf8.RuneSelf {
+				// Stop before an ASCII byte that is not followed by a non-ASCII byte.
+				if i+1 == len(s) || s[i+1] < utf8.RuneSelf {
+					break
+				}
+				i++
+				continue
+			}
+			_, sz := utf8.DecodeRuneInString(s[i:])
+			i += sz
+		}
+		sc.iterNFKD.InitString(norm.NFKD, s[start:i])
+		seg := sc.finishFold(i - start)
+		out = append(out, seg...)
+	}
+	sc.folded = out
+	return out
+}
+
+func (sc *searchNormScratch) foldBytes(b []byte) []byte {
+	sc.iterNFKD.Init(norm.NFKD, b)
+	return sc.finishFold(len(b))
+}
+
+func (sc *searchNormScratch) finishFold(sizeHint int) []byte {
+	clean := sc.clean[:0]
+	if cap(clean) < sizeHint {
+		clean = make([]byte, 0, sizeHint+16)
+	}
+	hasNonASCII := false
+	for !sc.iterNFKD.Done() {
+		seg := sc.iterNFKD.Next()
+		for i := 0; i < len(seg); {
+			c := seg[i]
+			if c < utf8.RuneSelf {
+				clean = append(clean, c)
+				i++
+				continue
+			}
+			r, sz := utf8.DecodeRune(seg[i:])
+			if !isFoldedMark(r) {
+				hasNonASCII = true
+				clean = append(clean, seg[i:i+sz]...)
+			}
+			i += sz
+		}
+	}
+	sc.clean = clean
+	if !hasNonASCII {
+		for i, c := range clean {
+			if c >= 'A' && c <= 'Z' {
+				clean[i] = c + ('a' - 'A')
+			}
+		}
+		return clean
+	}
+	nfc := sc.nfc[:0]
+	if cap(nfc) < len(clean) {
+		nfc = make([]byte, 0, len(clean))
+	}
+	sc.iterNFC.Init(norm.NFC, clean)
+	for !sc.iterNFC.Done() {
+		nfc = append(nfc, sc.iterNFC.Next()...)
+	}
+	sc.nfc = nfc
+	return sc.caseFoldIntoScratch(nfc)
+}
+
+func (sc *searchNormScratch) caseFoldIntoScratch(src []byte) []byte {
+	sc.caser.Reset()
+	need := len(src) + len(src)/4 + 16
+	if cap(sc.clean) < need {
+		sc.clean = make([]byte, need)
+	}
+	dst := sc.clean[:cap(sc.clean)]
+	nDst, nSrc := 0, 0
+	for {
+		nd, ns, err := sc.caser.Transform(dst[nDst:], src[nSrc:], true)
+		nDst += nd
+		nSrc += ns
+		if err == nil {
+			sc.clean = dst[:nDst]
+			return sc.clean
+		}
+		if err != transform.ErrShortDst {
+			sc.clean = append(sc.clean[:0], strings.ToLower(string(src))...)
+			return sc.clean
+		}
+		grown := make([]byte, max(len(dst)*2, nDst+len(src)-nSrc+32))
+		copy(grown, dst[:nDst])
+		dst = grown
+	}
 }
 
 func isASCIISpace(c byte) bool {
 	return c == ' ' || (c >= '\t' && c <= '\r')
 }
 
-// collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
-func collapseWhitespace(s string) string {
-	var b strings.Builder
+// writeCollapsedWhitespace writes s with Unicode whitespace runs collapsed to single spaces and ends trimmed.
+func writeCollapsedWhitespace(b *strings.Builder, s string) {
 	inSpace := true
 	started := false
-	for i := 0; i < len(s); {
-		if s[i] < utf8.RuneSelf {
-			c := s[i]
-			i++
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c < utf8.RuneSelf {
 			if isASCIISpace(c) {
 				inSpace = true
+				i++
 				continue
+			}
+			runStart := i
+			i++
+			for i < len(s) && s[i] < utf8.RuneSelf && !isASCIISpace(s[i]) {
+				i++
 			}
 			if started && inSpace {
 				b.WriteByte(' ')
 			}
-			if !started {
-				b.Grow(len(s) - i + 1)
-				started = true
-			}
-			b.WriteByte(c)
+			started = true
+			b.WriteString(s[runStart:i])
 			inSpace = false
 			continue
 		}
 		r, sz := utf8.DecodeRuneInString(s[i:])
-		i += sz
 		if unicode.IsSpace(r) {
 			inSpace = true
+			i += sz
 			continue
+		}
+		runStart := i
+		i += sz
+		for i < len(s) {
+			if s[i] < utf8.RuneSelf {
+				if isASCIISpace(s[i]) {
+					break
+				}
+				i++
+				continue
+			}
+			nr, nsz := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(nr) {
+				break
+			}
+			i += nsz
 		}
 		if started && inSpace {
 			b.WriteByte(' ')
 		}
-		if !started {
-			b.Grow(len(s) - i + sz)
-			started = true
-		}
-		b.WriteRune(r)
+		started = true
+		b.WriteString(s[runStart:i])
 		inSpace = false
 	}
+}
+
+// collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
+func collapseWhitespace(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	writeCollapsedWhitespace(&b, s)
 	return b.String()
+}
+
+func collapseWhitespaceBytes(s []byte) string {
+	if len(s) == 0 {
+		return ""
+	}
+	return collapseWhitespace(unsafe.String(unsafe.SliceData(s), len(s)))
 }
 
 // NormalizeSearchText is the form both the search index and queries are compared in: compatibility-decomposed, accents removed, Unicode case-folded and with whitespace runs collapsed to one space, so "Café" and "cafe" match.
@@ -496,36 +694,41 @@ func NormalizeSearchText(s string) string {
 		return b.String()
 	}
 
-	tr := searchFolderPool.Get().(transform.Transformer)
-	tr.Reset()
-	folded, _, err := transform.String(tr, s)
-	searchFolderPool.Put(tr)
-	if err != nil {
-		folded = strings.ToLower(s)
-	}
-	return collapseWhitespace(folded)
+	sc := getSearchNormScratch()
+	folded := sc.foldString(s)
+	out := collapseWhitespaceBytes(folded)
+	putSearchNormScratch(sc)
+	return out
 }
 
 // SearchSnippet cuts about maxRunes of text around the first of terms (normalized) it contains, or from the start when none is found, with whitespace collapsed and ellipses where the text was cut.
 func SearchSnippet(text string, terms []string, maxRunes int) string {
 	at := -1
-	if len(terms) > 0 {
-		// Normalize rune by rune, remembering where each normalized byte came from, so a match maps back to the original text.
-		var b strings.Builder
-		b.Grow(len(text))
-		from := make([]int, 0, len(text))
-		var tr transform.Transformer
+	if len(terms) > 0 && len(text) > 0 {
+		// Normalize rune by rune into pooled buffers, remembering where each normalized byte came from, so a match maps back to the original text.
+		sn := snippetScratchPool.Get().(*snippetScratch)
+		normBuf := sn.norm[:0]
+		if cap(normBuf) < len(text) {
+			normBuf = make([]byte, 0, len(text))
+		}
+		from := sn.from[:0]
+		if cap(from) < len(text) {
+			from = make([]int32, 0, len(text))
+		}
+		var foldSc *searchNormScratch
 		var runeBuf [utf8.UTFMax]byte
 		space := true
-		for off, r := range text {
-			if r < utf8.RuneSelf {
-				c := byte(r)
+		for i := 0; i < len(text); {
+			c := text[i]
+			if c < utf8.RuneSelf {
+				off := int32(i)
+				i++
 				if isASCIISpace(c) {
 					if space {
 						continue
 					}
 					space = true
-					b.WriteByte(' ')
+					normBuf = append(normBuf, ' ')
 					from = append(from, off)
 					continue
 				}
@@ -533,83 +736,100 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 				if c >= 'A' && c <= 'Z' {
 					c += 'a' - 'A'
 				}
-				b.WriteByte(c)
+				normBuf = append(normBuf, c)
 				from = append(from, off)
 				continue
 			}
+			off := int32(i)
+			r, sz := utf8.DecodeRuneInString(text[i:])
+			i += sz
 			if unicode.IsSpace(r) {
 				if space {
 					continue
 				}
 				space = true
-				b.WriteByte(' ')
+				normBuf = append(normBuf, ' ')
 				from = append(from, off)
 				continue
 			}
-			if tr == nil {
-				tr = searchFolderPool.Get().(transform.Transformer)
+			if foldSc == nil {
+				foldSc = getSearchNormScratch()
 			}
-			tr.Reset()
 			n := utf8.EncodeRune(runeBuf[:], r)
-			p, _, err := transform.String(tr, string(runeBuf[:n]))
-			if err != nil || p == "" {
+			p := foldSc.foldBytes(runeBuf[:n])
+			if len(p) == 0 {
 				continue
 			}
 			space = false
-			b.WriteString(p)
+			normBuf = append(normBuf, p...)
 			for range len(p) {
 				from = append(from, off)
 			}
 		}
-		if tr != nil {
-			searchFolderPool.Put(tr)
+		if foldSc != nil {
+			putSearchNormScratch(foldSc)
 		}
-		normalized := b.String()
-		for _, t := range terms {
-			if i := strings.Index(normalized, t); i >= 0 && (at < 0 || from[i] < at) {
-				at = from[i]
+		if len(normBuf) > 0 {
+			normalized := unsafe.String(unsafe.SliceData(normBuf), len(normBuf))
+			for _, t := range terms {
+				if idx := strings.Index(normalized, t); idx >= 0 {
+					orig := int(from[idx])
+					if at < 0 || orig < at {
+						at = orig
+					}
+				}
 			}
 		}
+		sn.norm = normBuf
+		sn.from = from
+		putSnippetScratch(sn)
 	}
 
-	// Slice [start, end] in rune coordinates without allocating []rune(text).
-	startRune := 0
-	if at > 0 {
-		startRune = utf8.RuneCountInString(text[:at]) - maxRunes/3
-		if startRune < 0 {
-			startRune = 0
-		}
-	}
+	// Slice [start, end] in rune coordinates without allocating []rune(text) or scanning text[:at] twice.
 	byteStart := 0
-	runeIdx := 0
-	for byteStart < len(text) && runeIdx < startRune {
-		if text[byteStart] < utf8.RuneSelf {
-			byteStart++
-		} else {
-			_, sz := utf8.DecodeRuneInString(text[byteStart:])
-			byteStart += sz
+	if at > 0 {
+		back := maxRunes / 3
+		pos := at
+		for back > 0 && pos > 0 {
+			if text[pos-1] < utf8.RuneSelf {
+				pos--
+			} else {
+				_, sz := utf8.DecodeLastRuneInString(text[:pos])
+				pos -= sz
+			}
+			back--
 		}
-		runeIdx++
+		byteStart = pos
 	}
 	byteEnd := byteStart
-	endRune := startRune + maxRunes
-	for byteEnd < len(text) && runeIdx < endRune {
+	for rem := maxRunes; byteEnd < len(text) && rem > 0; rem-- {
 		if text[byteEnd] < utf8.RuneSelf {
 			byteEnd++
 		} else {
 			_, sz := utf8.DecodeRuneInString(text[byteEnd:])
 			byteEnd += sz
 		}
-		runeIdx++
 	}
-	snippet := collapseWhitespace(text[byteStart:byteEnd])
-	if startRune > 0 {
-		snippet = "…" + snippet
+	leading := byteStart > 0
+	trailing := byteEnd < len(text)
+	window := text[byteStart:byteEnd]
+	var out strings.Builder
+	extra := 0
+	if leading {
+		extra += len("…")
 	}
-	if byteEnd < len(text) {
-		snippet += "…"
+	if trailing {
+		extra += len("…")
 	}
-	return snippet
+	out.Grow(len(window) + extra)
+	if leading {
+		out.WriteString("…")
+	}
+	writeCollapsedWhitespace(&out, window)
+	if trailing {
+		out.WriteString("…")
+	}
+	return out.String()
 }
 
 // MatchSearchPath reports whether a recorded file path matches a file: pattern: the same path, a directory holding it, or a doublestar glob (src/**/*.go). A pattern without a slash also matches the file's base name, so file:manager.go finds pkg/agent/manager.go.

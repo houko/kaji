@@ -27,7 +27,6 @@ const (
 
 // PhoneEntry is one line of the phone's conversation.
 type PhoneEntry struct {
-	Kind PhoneKind
 	// Key is stable while a turn runs and once it is done.
 	Key string
 	// Row is the row of a PhoneRow, and for PhoneFiles the one that carries the turn's diff.
@@ -35,11 +34,12 @@ type PhoneEntry struct {
 	// Turn is the sequence of the row the turn of a PhoneWork starts with, and Steps what the session did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer.
 	Turn  int64
 	Steps []protocol.TimelineRow
-	// Live marks the work the session is doing now.
-	Live bool
 	// Elapsed is how long a finished turn took.
 	Elapsed time.Duration
 	At      time.Time
+	Kind    PhoneKind
+	// Live marks the work the session is doing now.
+	Live bool
 }
 
 // PhoneTurns lays rows out for the phone's conversation. open says the session is still on its latest turn, and working that it does not wait for the user. A finished turn folds into one row of work and its last reply, except the ones unfolded names, which the user may be reading.

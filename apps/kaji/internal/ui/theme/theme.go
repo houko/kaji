@@ -58,23 +58,77 @@ func DeriveIdentityName(key string) string {
 }
 
 func IdentityFill(name string) core.Color {
-	if c, ok := identityFillMap[name]; ok {
-		return c
+	switch name {
+	case "violet":
+		return core.RGB(0x7a6aa8)
+	case "sky":
+		return core.RGB(0x3d7ea6)
+	case "emerald":
+		return core.RGB(0x388068)
+	case "orange":
+		return core.RGB(0xa4673a)
+	case "pink":
+		return core.RGB(0xb05c80)
+	case "teal":
+		return core.RGB(0x368080)
+	case "red":
+		return core.RGB(0xb06260)
+	case "amber":
+		return core.RGB(0x8f7838)
+	case "blue":
+		return core.RGB(0x5179b0)
+	default:
+		return core.RGB(0x6a70b8)
 	}
-	return identityFillMap["indigo"]
 }
 
 func IdentityForeground(name string, dark bool) core.Color {
 	if dark {
-		if c, ok := identityFgDark[name]; ok {
-			return c
+		switch name {
+		case "violet":
+			return core.RGB(0xa392d5)
+		case "sky":
+			return core.RGB(0x6aa6ce)
+		case "emerald":
+			return core.RGB(0x6cae96)
+		case "orange":
+			return core.RGB(0xcc8f64)
+		case "pink":
+			return core.RGB(0xd87da3)
+		case "teal":
+			return core.RGB(0x6cacab)
+		case "red":
+			return core.RGB(0xd88381)
+		case "amber":
+			return core.RGB(0xb29d64)
+		case "blue":
+			return core.RGB(0x7ba1d5)
+		default:
+			return core.RGB(0x9299d5)
 		}
-		return identityFgDark["indigo"]
 	}
-	if c, ok := identityFgLight[name]; ok {
-		return c
+	switch name {
+	case "violet":
+		return core.RGB(0x6d49b5)
+	case "sky":
+		return core.RGB(0x3d6985)
+	case "emerald":
+		return core.RGB(0x3e6e5d)
+	case "orange":
+		return core.RGB(0x845838)
+	case "pink":
+		return core.RGB(0x974168)
+	case "teal":
+		return core.RGB(0x3e6d6c)
+	case "red":
+		return core.RGB(0x9c4243)
+	case "amber":
+		return core.RGB(0x716239)
+	case "blue":
+		return core.RGB(0x39649e)
+	default:
+		return core.RGB(0x5251c2)
 	}
-	return identityFgLight["indigo"]
 }
 
 func IdentityTint(name string, dark bool) core.Color {

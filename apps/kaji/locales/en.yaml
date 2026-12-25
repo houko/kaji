@@ -8388,6 +8388,20 @@ placementSessions:
   message: "{running} of {max} sessions"
 placementQueued:
   message: "{count} queued"
+placementOutdated:
+  message: "No automatic tasks: its daemon needs an update"
+placementNotLinked:
+  message: "No automatic tasks: not linked to the current computer"
+placementLimits:
+  message: "Limits: CPU {cpu}, memory {memory}, {disk} disk free"
+nodeDrainTitle:
+  message: "Drain the daemon with PID {pid} on {host}?"
+nodeRollBackTitle:
+  message: "Roll back {host} to v{version}?"
+nodeUpdateTitle:
+  message: "Update the daemon on {host} now?"
+nodeUpdateText:
+  message: "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
 settingsPlacement:
   message: "Automatic tasks"
 settingsPlacementAccept:

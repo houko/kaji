@@ -48,7 +48,7 @@ func phoneTerminalPage(cx *core.Scope, app *state.AppState) core.Node {
 		),
 		phone.OfflineBar(cx, app),
 		core.Show{When: func() bool { return len(app.Terminals.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
-			return phoneStrip(cx, "terminal-tabs", core.Each(app.Terminals.Get, func(i protocol.TerminalInfo) string { return i.ID }, func(cx *core.Scope, i func() protocol.TerminalInfo, _ func() int) core.Node {
+			return phoneStrip(cx, "terminal-tabs", core.EachFunc(app.Terminals.Get, func(i protocol.TerminalInfo) string { return i.ID }, equalTerminalInfo, func(cx *core.Scope, i func() protocol.TerminalInfo, _ func() int) core.Node {
 				id := core.Untracked(cx, i).ID
 				return stripTab{TestID: "terminal-tab-" + id, Text: func() string { return i().Title }, On: func() bool { return app.ActiveTerminalID.Get() == id }, OnPress: func() { app.AttachTerminal(core.Untracked(cx, i)) }, Lead: terminalActivityDot(cx, i)}
 			}), nil)

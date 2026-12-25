@@ -33,8 +33,8 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
+      # The NSGo command signs the standalone commands as well, and the workspace does not build it without this module.
       - uses: ./.github/actions/voice
-        if: env.DESKTOP_TARGETS != ''
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
       - name: Verify tag and build NSGo
@@ -186,7 +186,7 @@ jobs:
             echo "::warning::$current is newer, so $GITHUB_REF_NAME is not published as the latest release."
             latest=false
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME · $(date -u +%F)" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

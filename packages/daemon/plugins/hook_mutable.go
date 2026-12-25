@@ -29,13 +29,33 @@ var lifecycleHookNames = []string{
 
 // activeHooks lists the hooks p answers now, as participants() would find it, with its priority for each.
 func (m *Manager) activeHooks(p protocol.PluginManifest) []protocol.PluginHook {
-	if !m.active(p) {
+	return m.activeHooksWithGlobal(p, m.GlobalEnabled())
+}
+
+func (m *Manager) activeHooksWithGlobal(p protocol.PluginManifest, global bool) []protocol.PluginHook {
+	if !activeWithGlobal(p, global) {
 		return nil
 	}
 	proc := m.process(p.ID)
+	var contrib Contributions
+	if proc != nil {
+		contrib = proc.contributions()
+	}
+	var dirScripts map[string]string
+	if p.Source != "builtin" {
+		dirScripts = hookDirScripts(p.Path)
+	}
 	var out []protocol.PluginHook
 	for _, name := range lifecycleHookNames {
-		if (proc != nil && proc.contributions().hasHook(name)) || (p.Source != "builtin" && scriptHookPath(p, name) != "") {
+		has := proc != nil && contrib.hasHook(name)
+		if !has && p.Source != "builtin" {
+			if p.Hooks != nil && strings.TrimSpace(p.Hooks[name]) != "" {
+				has = true
+			} else if dirScripts != nil && dirScripts[name] != "" {
+				has = true
+			}
+		}
+		if has {
 			out = append(out, protocol.PluginHook{Name: name, Priority: hookPriority(p, name)})
 		}
 	}

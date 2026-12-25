@@ -49,6 +49,7 @@ type (
 type line struct {
 	Line
 	points []Point
+	inline [24]Point
 }
 
 type job struct {
@@ -76,9 +77,22 @@ type Board struct {
 	width, height int
 	clock         time.Duration
 	workers       []*Worker
+	active        int // non-gone workers
 	lines         []*line
+	lineSlab      []line
 	joined        []WorkerInfo // joined or left since the last frame
 	viewers       map[chan Frame]bool
+}
+
+func (b *Board) newLine(meta Line) *line {
+	if len(b.lineSlab) == 0 {
+		b.lineSlab = make([]line, 32)
+	}
+	l := &b.lineSlab[0]
+	b.lineSlab = b.lineSlab[1:]
+	l.Line = meta
+	l.points = l.inline[:0]
+	return l
 }
 
 func NewBoard(width, height int) *Board {
@@ -96,12 +110,13 @@ func (b *Board) Size() (width, height int) {
 func (b *Board) Clear(width, height int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.width, b.height, b.lines = width, height, nil
+	b.width, b.height, b.lines, b.lineSlab = width, height, nil, nil
 	for _, w := range b.workers {
 		w.dropJobs()
 		w.pos = Point{min(w.pos[0], float64(width)), min(w.pos[1], float64(height))}
 	}
 	b.workers = slices.DeleteFunc(b.workers, func(w *Worker) bool { return w.info.Gone })
+	b.active = len(b.workers)
 	for i, w := range b.workers {
 		w.info.ID = i
 	}
@@ -113,13 +128,7 @@ func (b *Board) Clear(width, height int) {
 func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	here := 0
-	for _, w := range b.workers {
-		if !w.info.Gone {
-			here++
-		}
-	}
-	if here >= MaxWorkers {
+	if b.active >= MaxWorkers {
 		return nil, fmt.Errorf("the canvas already has %d workers", MaxWorkers)
 	}
 	id := len(b.workers)
@@ -127,17 +136,29 @@ func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	_, at := math.Modf(float64(id)*math.Phi + .5)
 	w := &Worker{b: b, info: WorkerInfo{ID: id, SessionID: sessionID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
 	b.workers = append(b.workers, w)
+	b.active++
 	b.joined = append(b.joined, w.info)
 	return w, nil
 }
 
+const hexDigits = "0123456789abcdef"
+
 // hue is the color at t (0 to 1) around the color wheel, readable on light and dark.
 func hue(t float64) string {
-	c := func(n float64) int {
+	c := func(n float64) byte {
 		k := math.Mod(n+t*12, 12)
-		return int(math.Round(255 * (.5 - .375*max(-1, min(k-3, 9-k, 1)))))
+		return byte(int(math.Round(255 * (.5 - .375*max(-1, min(k-3, 9-k, 1))))))
 	}
-	return fmt.Sprintf("#%02x%02x%02x", c(0), c(8), c(4))
+	r, g, b := c(0), c(8), c(4)
+	var buf [7]byte
+	buf[0] = '#'
+	buf[1] = hexDigits[r>>4]
+	buf[2] = hexDigits[r&0xf]
+	buf[3] = hexDigits[g>>4]
+	buf[4] = hexDigits[g&0xf]
+	buf[5] = hexDigits[b>>4]
+	buf[6] = hexDigits[b&0xf]
+	return string(buf[:])
 }
 
 var closedCh = func() chan struct{} {
@@ -165,8 +186,6 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 		return nil, fmt.Errorf("draw 1 to %d strokes at a time, not %d", maxStrokes, len(strokes))
 	}
 	total := 0
-	out := make([]Stroke, len(strokes))
-	fw, fh := float64(width), float64(height)
 	for i, s := range strokes {
 		total += len(s.Points)
 		switch {
@@ -181,15 +200,25 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 		case total > maxPoints:
 			return nil, fmt.Errorf("draw at most %d points at a time", maxPoints)
 		}
-		pts := make([]Point, len(s.Points))
 		for j, p := range s.Points {
 			if math.IsNaN(p[0]+p[1]) || math.IsInf(p[0]+p[1], 0) {
 				return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
 			}
+		}
+	}
+	out := make([]Stroke, len(strokes))
+	allPts := make([]Point, total)
+	fw, fh := float64(width), float64(height)
+	off := 0
+	for i, s := range strokes {
+		end := off + len(s.Points)
+		pts := allPts[off:end:end]
+		for j, p := range s.Points {
 			pts[j] = Point{min(max(p[0], 0), fw), min(max(p[1], 0), fh)}
 		}
 		s.Points = pts
 		out[i] = s
+		off = end
 	}
 	return out, nil
 }
@@ -248,7 +277,10 @@ func (w *Worker) dropJobs() {
 }
 
 func (w *Worker) gone() {
-	w.info.Gone = true
+	if !w.info.Gone {
+		w.info.Gone = true
+		w.b.active--
+	}
 	w.b.joined = append(w.b.joined, w.info)
 }
 
@@ -278,13 +310,19 @@ func (b *Board) Step(dt time.Duration) Frame {
 	b.clock += dt
 	f := Frame{T: b.clock.Milliseconds(), Workers: b.joined}
 	b.joined = nil
+	var inkSlab []float64
+	active := b.active
+	dtSec := dt.Seconds()
 	for _, w := range b.workers {
 		if w.info.Gone {
 			continue
 		}
 		pos, state := w.pos, w.state
-		w.advance(dt.Seconds(), &f)
+		w.advance(dtSec, &f, &inkSlab, active)
 		if w.pos != pos || w.state != state {
+			if f.Cursors == nil && active > 0 {
+				f.Cursors = make([][4]float64, 0, active)
+			}
 			f.Cursors = append(f.Cursors, w.cursor())
 		}
 	}
@@ -312,31 +350,22 @@ func (w *Worker) cursor() [4]float64 {
 func round(v float64) float64 { return math.Round(v*10) / 10 }
 
 // advance spends left seconds on the worker's jobs. The caller holds the board's lock.
-func (w *Worker) advance(left float64, f *Frame) {
-	var ink []float64
-	flush := func() {
-		if len(ink) > 0 {
-			f.Ink = append(f.Ink, Ink{Line: w.pen.ID, Points: ink})
-			ink = nil
-		}
-	}
-	add := func(p Point) {
-		p = Point{round(p[0]), round(p[1])}
-		w.pen.points = append(w.pen.points, p)
-		ink = append(ink, p[0], p[1])
-	}
-	defer func() {
-		if w.pen != nil {
-			flush()
-		}
-	}()
+func (w *Worker) advance(left float64, f *Frame, inkSlab *[]float64, activeHint int) {
+	inkStart := len(*inkSlab)
 	w.state = stateIdle
 	for len(w.jobs) > 0 && left > 0 {
 		j := w.jobs[0]
 		if j.leave {
+			if w.pen != nil && len(*inkSlab) > inkStart {
+				if f.Ink == nil && activeHint > 0 {
+					f.Ink = make([]Ink, 0, activeHint)
+				}
+				f.Ink = append(f.Ink, Ink{Line: w.pen.ID, Points: (*inkSlab)[inkStart:len(*inkSlab):len(*inkSlab)]})
+			}
 			close(j.done)
 			w.jobs = nil
 			w.info.Gone = true
+			w.b.active--
 			f.Workers = append(f.Workers, w.info)
 			return
 		}
@@ -363,23 +392,46 @@ func (w *Worker) advance(left float64, f *Frame) {
 			k := speed * left / dist
 			w.pos = Point{w.pos[0] + dx*k, w.pos[1] + dy*k}
 			if w.pen != nil {
-				add(w.pos)
+				p := Point{round(w.pos[0]), round(w.pos[1])}
+				w.pen.points = append(w.pen.points, p)
+				if *inkSlab == nil && activeHint > 0 {
+					*inkSlab = make([]float64, 0, activeHint*4)
+				}
+				*inkSlab = append(*inkSlab, p[0], p[1])
 			}
-			return
+			break
 		}
 		left -= dist / speed
 		w.pos = to
 		if w.point == 0 {
-			w.pen = &line{Line: Line{ID: len(w.b.lines), Worker: w.info.ID, Color: s.Color, Width: s.Width, Layer: s.Layer}}
+			w.pen = w.b.newLine(Line{ID: len(w.b.lines), Worker: w.info.ID, Color: s.Color, Width: s.Width, Layer: s.Layer})
 			w.b.lines = append(w.b.lines, w.pen)
 			f.Lines = append(f.Lines, w.pen.Line)
+			inkStart = len(*inkSlab)
 		}
-		add(to)
+		p := Point{round(to[0]), round(to[1])}
+		w.pen.points = append(w.pen.points, p)
+		if *inkSlab == nil && activeHint > 0 {
+			*inkSlab = make([]float64, 0, activeHint*4)
+		}
+		*inkSlab = append(*inkSlab, p[0], p[1])
 		if w.point++; w.point == len(s.Points) {
-			flush()
+			if len(*inkSlab) > inkStart {
+				if f.Ink == nil && activeHint > 0 {
+					f.Ink = make([]Ink, 0, activeHint)
+				}
+				f.Ink = append(f.Ink, Ink{Line: w.pen.ID, Points: (*inkSlab)[inkStart:len(*inkSlab):len(*inkSlab)]})
+				inkStart = len(*inkSlab)
+			}
 			w.pen, w.point = nil, 0
 			w.stroke++
 		}
+	}
+	if w.pen != nil && len(*inkSlab) > inkStart {
+		if f.Ink == nil && activeHint > 0 {
+			f.Ink = make([]Ink, 0, activeHint)
+		}
+		f.Ink = append(f.Ink, Ink{Line: w.pen.ID, Points: (*inkSlab)[inkStart:len(*inkSlab):len(*inkSlab)]})
 	}
 }
 
@@ -411,6 +463,9 @@ func (b *Board) whole() Frame {
 	f := Frame{T: b.clock.Milliseconds(), Width: b.width, Height: b.height}
 	if len(b.workers) > 0 {
 		f.Workers = make([]WorkerInfo, len(b.workers))
+		if b.active > 0 {
+			f.Cursors = make([][4]float64, 0, b.active)
+		}
 		for i, w := range b.workers {
 			f.Workers[i] = w.info
 			if !w.info.Gone {
@@ -421,13 +476,21 @@ func (b *Board) whole() Frame {
 	if len(b.lines) > 0 {
 		f.Lines = make([]Line, len(b.lines))
 		f.Ink = make([]Ink, len(b.lines))
+		totalPts := 0
+		for _, l := range b.lines {
+			totalPts += len(l.points)
+		}
+		allPts := make([]float64, 2*totalPts)
+		off := 0
 		for i, l := range b.lines {
 			f.Lines[i] = l.Line
-			pts := make([]float64, 2*len(l.points))
+			end := off + 2*len(l.points)
+			pts := allPts[off:end:end]
 			for j, p := range l.points {
 				pts[2*j], pts[2*j+1] = p[0], p[1]
 			}
 			f.Ink[i] = Ink{Line: l.ID, Points: pts}
+			off = end
 		}
 	}
 	return f

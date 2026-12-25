@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,124 @@ func TestSessionConfigBelowTheRootOnly(t *testing.T) {
 	}
 	if got := classifyWrite(filepath.Join(root, ".claude", "settings.json"), []string{root}, reasonOutsideWorkspace); got.Outcome != Review {
 		t.Fatalf("edit of the workspace's own .claude settings = %v, want review", got.Outcome)
+	}
+}
+
+func TestMatchesCredentialPathParity(t *testing.T) {
+	refPatterns := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)(?:^|/)\.env(?:\.[^/]+)?$`),
+		regexp.MustCompile(`(?i)(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|azure)(?:/|$)`),
+		regexp.MustCompile(`(?i)(?:^|/)\.(?:netrc|npmrc|pgpass|pypirc|git-credentials)$`),
+		regexp.MustCompile(`(?i)/\.cargo/credentials(?:\.toml)?$`),
+		regexp.MustCompile(`(?i)/\.config/(?:gh|hub|glab|op|gcloud)(?:/|$)`),
+		regexp.MustCompile(`(?i)(?:^|/)(?:credentials\.json|application_default_credentials\.json)$`),
+		regexp.MustCompile(`(?i)(?:^|/)(?:\.claude|\.codex)/(?:\.credentials\.json|auth\.json)$`),
+		regexp.MustCompile(`(?i)/Library/Keychains(?:/|$)`),
+		regexp.MustCompile(`(?i)(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$`),
+		regexp.MustCompile(`(?i)\.(?:pem|p12|pfx|key|keychain|keychain-db)$`),
+		regexp.MustCompile(`^/proc/[^/]+/environ$`),
+	}
+	refMatch := func(p string) bool {
+		slashed := filepath.ToSlash(p)
+		for _, re := range refPatterns {
+			if re.MatchString(slashed) {
+				return true
+			}
+		}
+		return false
+	}
+	cases := []string{
+		"",
+		"/workspace/src/main.go",
+		"/workspace/.env",
+		"/workspace/.env.local",
+		"/workspace/.env.production",
+		"/workspace/.env.",
+		"/workspace/.envrc",
+		".env",
+		".ENV.PROD",
+		"/home/u/.ssh/config",
+		"/home/u/.SSH",
+		".aws/credentials",
+		"/home/u/.gnupg/pubring.kbx",
+		"/home/u/.kube/config",
+		"/home/u/.docker/config.json",
+		"/home/u/.azure/accessTokens.json",
+		"/home/u/.netrc",
+		"/home/u/.npmrc",
+		"/home/u/.pgpass",
+		"/home/u/.pypirc",
+		"/home/u/.git-credentials",
+		"/home/u/.cargo/credentials",
+		"/home/u/.cargo/credentials.toml",
+		".cargo/credentials",
+		"/home/u/.config/gh/hosts.yml",
+		"/home/u/.config/gcloud/credentials.db",
+		".config/gh/hosts.yml",
+		"/app/credentials.json",
+		"/app/application_default_credentials.json",
+		"/home/u/.claude/.credentials.json",
+		"/home/u/.codex/auth.json",
+		".claude/auth.json",
+		"/home/u/.claude/settings.json",
+		"/Users/u/Library/Keychains/login.keychain-db",
+		"Library/Keychains/login",
+		"/home/u/id_rsa",
+		"/home/u/id_ed25519",
+		"/home/u/id_ecdsa",
+		"/home/u/id_dsa",
+		"/home/u/id_rsa.pub",
+		"/certs/server.pem",
+		"/certs/client.P12",
+		"/certs/cert.pfx",
+		"/certs/priv.key",
+		"/certs/a.keychain",
+		"/certs/a.keychain-db",
+		".pem",
+		"/proc/1234/environ",
+		"/proc/self/environ",
+		"/PROC/self/environ",
+		"/proc/1234/sub/environ",
+		"/proc//environ",
+	}
+	for _, p := range cases {
+		got := matchesCredentialPath(p)
+		want := refMatch(p)
+		if got != want {
+			t.Errorf("matchesCredentialPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestClassifyWriteInvalidatesDirCacheOnSymlinkSwap(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "repo")
+	outside := filepath.Join(base, "outside")
+	sub := filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "file.go")
+	if err := os.WriteFile(target, []byte("package b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Prime the directory cache.
+	if v := classifyWrite(target, []string{root}, reasonOutsideWorkspace); v.Outcome != Allow {
+		t.Fatalf("initial classifyWrite = %+v, want Allow", v)
+	}
+	// Move ancestor dir out of root and symlink it back (same inode for b!).
+	movedA := filepath.Join(outside, "a")
+	if err := os.Rename(filepath.Join(root, "a"), movedA); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(movedA, filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	// Must detect symlink escape immediately even though sub kept its inode.
+	if v := classifyWrite(target, []string{root}, reasonOutsideWorkspace); v.Outcome != Review {
+		t.Fatalf("classifyWrite after ancestor rename+symlink = %+v, want Review", v)
 	}
 }

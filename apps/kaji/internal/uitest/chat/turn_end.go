@@ -31,9 +31,9 @@ func TurnEnds(t *testing.T) {
 		}
 		fixture.RevealRow(app, res.Workspace.ID)
 		app.Press("id:ws-row-" + res.Workspace.ID)
-		app.WaitFor("id:agent-conversation >> text:/tail -f build.log/ >> nth=0", 8*time.Second)
-		app.Press("id:agent-composer >> label:Stop")
-		app.WaitFor("id:agent-conversation >> id:turn-interrupted >> text:/^Stopped after /", 8*time.Second)
+		app.WaitFor("id:session-conversation >> text:/tail -f build.log/ >> nth=0", 8*time.Second)
+		app.Press("id:session-composer >> label:Stop")
+		app.WaitFor("id:session-conversation >> id:turn-interrupted >> text:/^Stopped after /", 8*time.Second)
 		app.WaitForGone("id:turn-elapsed", 8*time.Second)
 		app.Settle()
 		app.Screenshot("turn-ends/01-stopped")
@@ -47,7 +47,7 @@ func TurnEnds(t *testing.T) {
 		app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 		fixture.RevealRow(app, "ws-harbor")
 		app.Press("id:ws-row-ws-harbor")
-		app.WaitFor("id:agent-conversation >> id:turn-interrupted >> text:Kaji quit unexpectedly before this turn was done", 8*time.Second)
+		app.WaitFor("id:session-conversation >> id:turn-interrupted >> text:Kaji quit unexpectedly before this turn was done", 8*time.Second)
 		if app.Exists("id:turn-elapsed") {
 			t.Error("the turn that was cut off still counts its time")
 		}

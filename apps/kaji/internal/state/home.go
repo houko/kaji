@@ -249,7 +249,7 @@ func (c SlotCard) Summary() string {
 	return ""
 }
 
-// ErrorText is an session's LastError as the user reads it: Kaji's own reason in their language, a provider's as it was given.
+// ErrorText is a session's LastError as the user reads it: Kaji's own reason in their language, a provider's as it was given.
 func ErrorText(cx *core.Scope, lastError string) string {
 	if lastError == protocol.TurnCutByExitText {
 		return locales.TurnCutByExit(cx)
