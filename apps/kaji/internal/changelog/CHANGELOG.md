@@ -33,6 +33,9 @@ What changed since the first release.
 - New worktrees start from the latest state of the base branch on origin.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
+- Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
+- An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
@@ -59,6 +62,7 @@ What changed since the first release.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
 - `kaji hub sync` compares files by content, never deletes what it leaves out, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
+- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
 
 ### Everything else
