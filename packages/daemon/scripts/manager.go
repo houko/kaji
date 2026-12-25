@@ -91,6 +91,45 @@ func scopeOf(workspaceID, cwd string) string {
 	return filepath.Clean(cwd)
 }
 
+// workspaceScope is scopeOf for a request. Scripts started in a directory before it became this workspace are handed over to it, or nobody could see or stop them anymore.
+func (m *Manager) workspaceScope(workspaceID, cwd string) string {
+	scope, dir := scopeOf(workspaceID, cwd), scopeOf("", cwd)
+	if scope == dir || dir == "" {
+		return scope
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, rs := range m.running {
+		id, ok := strings.CutPrefix(key, dir+":")
+		if !ok || rs.config.ID != id {
+			continue
+		}
+		if own := m.running[scope+":"+id]; own != nil && own.alive() {
+			continue
+		}
+		rs.mu.Lock()
+		rs.status.WorkspaceID, rs.status.Cwd = workspaceID, ""
+		rs.mu.Unlock()
+		delete(m.running, key)
+		m.running[scope+":"+id] = rs
+		if port, ok := m.ports[key]; ok {
+			delete(m.ports, key)
+			m.ports[scope+":"+id] = port
+		}
+	}
+	if plan := m.servicePlans[dir]; plan != nil && m.servicePlans[scope] == nil {
+		delete(m.servicePlans, dir)
+		m.servicePlans[scope] = plan
+	}
+	return scope
+}
+
+func (rs *runningScript) alive() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.status.Running
+}
+
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
 	return &Manager{
 		running:      make(map[string]*runningScript),
@@ -240,7 +279,7 @@ func IsService(sc protocol.ScriptConfig) bool {
 // ListStatuses lists the workspace's scripts with their state. When they cannot be read it returns the error along with the scripts still running, so those can be watched and stopped while the file is broken.
 func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
 	configs, err := m.Discover(cwd)
-	scope := scopeOf(workspaceID, cwd)
+	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	status := func(rs *runningScript) protocol.ScriptStatus {
@@ -297,7 +336,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		return protocol.ScriptStatus{}, fmt.Errorf("script %q not found", scriptID)
 	}
 	// A restart must release the old process group (and its port) before the new one binds.
-	scope := scopeOf(workspaceID, cwd)
+	scope := m.workspaceScope(workspaceID, cwd)
 	<-m.stop(scope, scriptID)
 
 	// Typed services get Paseo's planned ports and PASEO_* peer env first, so the generic port plan below reuses those ports.
@@ -520,7 +559,7 @@ func sortedKeys(m map[string]string) []string {
 
 // Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
 func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
-	scope := scopeOf(workspaceID, cwd)
+	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
 	_, ok := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
@@ -533,8 +572,9 @@ func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
 
 // StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
 func (m *Manager) StopRun(workspaceID, cwd, scriptID string, started time.Time) error {
+	scope := m.workspaceScope(workspaceID, cwd)
 	m.mu.RLock()
-	rs := m.running[scopeOf(workspaceID, cwd)+":"+scriptID]
+	rs := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if rs == nil {
 		return fmt.Errorf("script %q is no longer running", scriptID)

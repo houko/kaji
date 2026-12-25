@@ -171,8 +171,8 @@ func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.Scri
 	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.withWorkspaceSecrets(workspaceID, o.d.mergedWorkspaceEnv(workspaceID, cwd)))
 }
 
-func (o daemonOps) StopScript(workspaceID, scriptID string) error {
-	return o.d.scripts.Stop(workspaceID, "", scriptID)
+func (o daemonOps) StopScript(workspaceID, cwd, scriptID string) error {
+	return o.d.scripts.Stop(workspaceID, cwd, scriptID)
 }
 
 func (o daemonOps) ListSchedules() ([]protocol.Schedule, error) { return o.d.schedules.List() }
