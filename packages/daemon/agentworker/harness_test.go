@@ -5,6 +5,7 @@ package agentworker_test
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 
 type obj = map[string]any
 
-// fakeHarness speaks the protocol of the harness kind ("codex", "acp" or "pi"). Its turns follow fakeClaude's: "steps" says one thing before and one after go-steps, "ask" asks for a permission, "steer" waits for a message, and anything else is repeated with the session it ran in.
+// fakeHarness speaks the protocol of the harness kind ("codex", "acp" or "pi"). Its turns follow fakeClaude's: "steps" says one thing before and one after go-steps, "ask" asks for a permission, "steer" waits for a message, "outage" fails halfway as if the model's service were down and does "steps" when it is asked to go on, and anything else is repeated with the session it ran in.
 func fakeHarness(kind string) {
 	h := &harness{enc: json.NewEncoder(os.Stdout), session: "sess-1", answers: make(chan string, 1), steered: make(chan string, 1)}
 	handle := map[string]func(obj){"codex": h.codex, "acp": h.acp, "pi": h.pi}[kind]
@@ -52,9 +53,12 @@ func (h *harness) reply(msg obj, result obj) {
 }
 
 // turn runs one prompt with a protocol's ways to speak, to show a tool call and to ask for a permission.
-func (h *harness) turn(prompt string, say func(string), tool func(done bool), ask func()) {
+func (h *harness) turn(prompt string, say func(string), tool func(done bool), ask func()) error {
 	switch {
-	case strings.HasPrefix(prompt, "steps"):
+	case prompt == "outage":
+		say("half")
+		return errors.New("unexpected status 503 Service Unavailable")
+	case strings.HasPrefix(prompt, "steps"), strings.HasPrefix(prompt, "The last request to the model failed"):
 		say("before ")
 		tool(false)
 		for {
@@ -74,6 +78,7 @@ func (h *harness) turn(prompt string, say func(string), tool func(done bool), as
 	default:
 		say(prompt + " in " + h.session)
 	}
+	return nil
 }
 
 func at(v any, path ...string) any {
@@ -119,7 +124,7 @@ func (h *harness) codex(msg obj) {
 	case "turn/start":
 		h.reply(msg, obj{"turn": obj{"id": "t-1"}})
 		go func() {
-			h.turn(promptText(at(params, "input")),
+			err := h.turn(promptText(at(params, "input")),
 				func(text string) { notify("item/agentMessage/delta", obj{"delta": text}) },
 				func(done bool) {
 					item := obj{"type": "commandExecution", "id": "tool-1", "command": "ls"}
@@ -133,6 +138,10 @@ func (h *harness) codex(msg obj) {
 				func() {
 					h.emit(obj{"jsonrpc": "2.0", "id": "p-1", "method": "item/commandExecution/requestApproval", "params": obj{"itemId": "tool-1", "command": "make"}})
 				})
+			if err != nil {
+				notify("turn/completed", obj{"turn": obj{"id": "t-1", "status": "failed", "error": obj{"message": err.Error()}}})
+				return
+			}
 			notify("turn/completed", obj{"turn": obj{"id": "t-1", "status": "completed"}})
 		}()
 	}
@@ -153,7 +162,7 @@ func (h *harness) acp(msg obj) {
 		update(obj{"sessionUpdate": "available_commands_update", "availableCommands": []obj{{"name": "from-session", "description": "Seen in a turn"}}})
 	case "session/prompt":
 		go func() {
-			h.turn(promptText(at(params, "prompt")),
+			_ = h.turn(promptText(at(params, "prompt")),
 				func(text string) {
 					update(obj{"sessionUpdate": "agent_message_chunk", "content": obj{"type": "text", "text": text}})
 				},
@@ -193,7 +202,7 @@ func (h *harness) pi(msg obj) {
 	case "prompt":
 		respond(nil)
 		go func() {
-			h.turn(fmt.Sprint(msg["message"]),
+			_ = h.turn(fmt.Sprint(msg["message"]),
 				func(text string) {
 					h.emit(obj{"type": "message_update", "assistantMessageEvent": obj{"type": "text_delta", "delta": text}})
 				},
@@ -300,7 +309,7 @@ func TestSteeringReachesTheWorker(t *testing.T) {
 			if restart {
 				f.restart()
 			}
-			if _, err := f.cl.SteerSession(f.ctx, id, "left"); err != nil {
+			if _, err := f.cl.SteerSession(f.ctx, protocol.SteerSessionRequest{SessionID: id, Text: "left"}); err != nil {
 				t.Fatal(err)
 			}
 			a := f.await(id, "the turn to end", idle)
@@ -370,5 +379,38 @@ func TestCommandsOfAWorkersSessionAreListed(t *testing.T) {
 	}
 	if !slices.ContainsFunc(cmds, func(c protocol.SlashCommand) bool { return c.Name == "/from-session" }) {
 		t.Fatalf("the commands the session advertised are missing: %+v", cmds)
+	}
+}
+
+// A turn that failed for a passing reason runs again in its worker, and what the worker replays after a restart lands on the rows of the last try.
+func TestRetriedTurnGoesOnAcrossARestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	id := f.sessionOf("codex", "outage")
+	const wait = "notification: The model could not be reached. Trying again in 15 s (1 of 5): unexpected status 503 Service Unavailable"
+	f.expect(id, "user_message: outage", "assistant_message: half", wait)
+	f.awaitLines(id, 5)
+	before := f.workers()
+	f.restart()
+	f.expect(id, "user_message: outage", "assistant_message: half", wait, "assistant_message: before ", "tool tool-1 running")
+	f.release("go-steps")
+	f.await(id, "the turn to end", idle)
+	f.expect(id, "user_message: outage", "assistant_message: half", wait, "assistant_message: before ", "tool tool-1 completed", "assistant_message: after")
+	if after := f.workers(); len(before) != 1 || !slices.Equal(before, after) {
+		t.Fatalf("the turn must stay in its worker: %v then %v", before, after)
+	}
+}
+
+// A daemon that ends while a turn waits for its next try leaves nothing running, so the next daemon asks the session to continue.
+func TestSessionWaitingToRetryContinuesAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	id := f.sessionOf("codex", "outage")
+	f.awaitLines(id, 3)
+	f.release("go-steps")
+	f.restart()
+	a := f.await(id, "the session to continue", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) > 3 })
+	if a.Persistence == nil || a.Persistence.ProviderSessionID != "sess-1" {
+		t.Fatalf("the session to resume: %+v", a.Persistence)
 	}
 }

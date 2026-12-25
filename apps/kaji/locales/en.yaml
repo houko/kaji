@@ -393,6 +393,12 @@ sessionTurnStalled:
 sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+turnRetrySeconds:
+  message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
+  description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
+turnRetryMinutes:
+  message: "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
+  description: The same notice as turnRetrySeconds for a wait of a minute or more.
 turnLimitTimeNotice:
   message: "Turn time limit: {left} of {limit} minutes left"
   description: Timeline warning when a turn used most of its wall-time limit.
@@ -435,6 +441,12 @@ sessionNoMessagesHint:
   message: Describe a task, reference files with @, or run a slash command.
 composerPlaceholder:
   message: Ask a session to work on this workspace...
+composerQueues:
+  message: "{enter} queues a message for after this turn"
+composerQueuesOrSteers:
+  message: "{enter} queues a message, {steer} steers the running turn"
+composerSteers:
+  message: "{steer} steers the running turn"
 composerProvider:
   message: Provider
 composerModel:
@@ -465,6 +477,23 @@ permissionAllowOnce:
   message: Allow once
 permissionAllowAlways:
   message: Allow always
+permissionAllowAlwaysCommand:
+  message: "Always allow {command}"
+  description: "command is what the command does, such as 'go test'; other arguments are covered too."
+permissionAllowAlwaysExact:
+  message: "Always allow this command"
+permissionAllowAlwaysAny:
+  message: "Always allow any {tool}"
+  description: "tool is the name of an agent tool, such as 'Bash'; whatever it runs is covered."
+permissionRuleAny:
+  message: "any {tool}"
+  description: "One entry of composerAllowed: every use of the tool."
+composerAllowed:
+  message: "Always allowed: {what}"
+  description: "What the session may do without asking; what is commands such as 'go test' and permissionRuleAny."
+composerAllowedRevoke:
+  message: "Ask again"
+  description: "Beside an entry of composerAllowed: pressing takes the permission back."
 permissionDeny:
   message: Deny
 attentionFocus:
@@ -875,6 +904,8 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+settingsEnterToSendOffDetail:
+  message: "Return starts a new line; {key} sends"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -927,6 +958,8 @@ settingsProviderCustom:
   message: Add custom ACP provider
 settingsProviderCustomInvalid:
   message: "Invalid command: {error}"
+settingsProviderPathSaved:
+  message: "Saved the binary path of {name}"
 settingsPluginInstall:
   message: Install plugin
 settingsPluginEmpty:
@@ -2941,6 +2974,8 @@ notifyTitleTerminalNeedsInput:
   message: Terminal needs input
 notifyTerminalNeedsInputDetail:
   message: When an agent in a terminal is waiting for input
+notifyTargetNotFound:
+  message: "Not found on {host}"
 notifyTitleTerminalFinished:
   message: Terminal finished
 notifyTerminalFinishedDetail:
@@ -3755,6 +3790,16 @@ explorerFilterFiles:
   message: Filter files...
 explorerNoMatches:
   message: No matching files
+explorerGitAdded:
+  message: Added
+explorerGitModified:
+  message: Modified
+explorerGitDeleted:
+  message: Deleted
+explorerGitRenamed:
+  message: Renamed
+explorerGitUntracked:
+  message: Untracked
 terminalAttentionFinished:
   message: Terminal finished
 terminalAttentionNeedsInput:
@@ -4555,6 +4600,10 @@ shareFilesUnsupported:
   message: files cannot be shared into this version of Kaji
 composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
+composerAttachmentUploading:
+  message: An attachment is still uploading. Send again once it is there.
+composerAttachmentFailed:
+  message: "{name} was not attached: {error}"
 composerStash:
   message: Stash prompt
 composerStashFull:
@@ -5621,6 +5670,10 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserForwardDenied:
+  message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
+browserForwardFailed:
+  message: "Port {port} of {host} did not open: {error}"
 voiceSTTEndpoint:
   message: STT Endpoint
 voiceTTSEndpoint:

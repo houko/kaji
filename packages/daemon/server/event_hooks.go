@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -17,35 +18,47 @@ const (
 	eventHookIdleDelay = time.Second
 	// eventHookCloseGrace is how long a closing daemon still sends queued events.
 	eventHookCloseGrace = 2 * time.Second
+	// eventLogSize is how many events a control center can catch up on after its link dropped.
+	eventLogSize = 1024
 )
 
-// eventHooks turns what sessions and the host do into events of the outbound webhook (protocol.EventWebhookConfig).
+// eventHooks turns what sessions and the host do into events. They go to the outbound webhook (protocol.EventWebhookConfig) and, through a log, to the control centers: this daemon's own, and those of the daemons that watch it over their link.
 type eventHooks struct {
 	d      *Daemon
 	sender *eventhooks.Sender
 	unsub  func()
 
-	mu     sync.Mutex
-	states map[string]string
+	// mu is taken before logMu.
+	mu       sync.Mutex
+	sessions map[string]protocol.ControlSession
 	// idle holds the timers of sessions that turned idle but are not reported yet.
 	idle map[string]*time.Timer
 
-	// The last reported pressure; only the resource monitor's callback uses them, one call at a time.
-	pressureKind, pressureLevel string
+	// load is the last reported pressure, nil before the first.
+	load *protocol.HookHost
+
+	logMu    sync.Mutex
+	closed   bool
+	epoch    string
+	seq      int64
+	log      []protocol.ControlEvent
+	watchers map[*wsClient]struct{}
 }
 
 // startEventHooks follows the sessions from their current state on, so a daemon start reports no changes by itself. It runs without a configured webhook too, as one can be set at any time.
 func (d *Daemon) startEventHooks() {
 	h := &eventHooks{
-		d:             d,
-		sender:        eventhooks.New(d.cfgMgr.ServerID(), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
-		states:        map[string]string{},
-		idle:          map[string]*time.Timer{},
-		pressureLevel: protocol.PressureNone,
+		d:        d,
+		sender:   eventhooks.New(d.cfgMgr.ServerID(), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
+		sessions: map[string]protocol.ControlSession{},
+		idle:     map[string]*time.Timer{},
+		epoch:    uuid.NewString(),
+		watchers: map[*wsClient]struct{}{},
 	}
 	for _, snap := range d.sessions.List("", true) {
-		h.states[snap.ID] = protocol.SessionHookState(snap)
+		h.sessions[snap.ID] = controlSession(snap)
 	}
+	d.control = newControlCenter(d, h.activeSessionsLocked())
 	h.unsub = d.sessions.Subscribe("event-hooks", session.Listener{
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) { h.sessionChanged(snap.ID, false) },
 		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
@@ -53,7 +66,7 @@ func (d *Daemon) startEventHooks() {
 				return
 			}
 			if snap, ok := d.sessions.Get(ev.SessionID); ok {
-				h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionStarted, Session: webhookSession(snap), Turn: &protocol.HookTurn{ID: ev.TurnID}})
+				h.publish(protocol.HookEvent{Type: protocol.HookSessionStarted, Session: webhookSession(snap), Turn: &protocol.HookTurn{ID: ev.TurnID}})
 			}
 		},
 		OnTurnSettled: h.turnSettled,
@@ -61,7 +74,12 @@ func (d *Daemon) startEventHooks() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.stopIdleLocked(sessionID)
-			delete(h.states, sessionID)
+			s, ok := h.sessions[sessionID]
+			delete(h.sessions, sessionID)
+			// To a control center a deleted session is as gone as an archived one. The event webhook does not report deletions.
+			if ok && s.State != protocol.HookStateArchived {
+				h.record(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State}, false)
+			}
 		},
 	})
 	d.eventHooks = h
@@ -75,7 +93,73 @@ func (h *eventHooks) close() {
 		h.stopIdleLocked(id)
 	}
 	h.mu.Unlock()
+	h.logMu.Lock()
+	h.closed = true
+	h.logMu.Unlock()
+	// Both webhooks get the same time.
+	var wg sync.WaitGroup
+	wg.Go(h.d.control.close)
 	h.sender.Close(eventHookCloseGrace)
+	wg.Wait()
+}
+
+// publish sends ev to the event webhook and to the control centers.
+func (h *eventHooks) publish(ev protocol.HookEvent) { h.record(ev, true) }
+
+// record logs ev and passes it to the control centers, and to the event webhook if webhook is set.
+func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
+	if h.closed {
+		return
+	}
+	h.seq++
+	ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
+	if webhook {
+		h.sender.Emit(ev)
+	}
+	ce := protocol.ControlEvent{Epoch: h.epoch, Sequence: h.seq, Event: ev}
+	if len(h.log) == eventLogSize {
+		h.log = h.log[1:]
+	}
+	h.log = append(h.log, ce)
+	h.d.control.localEvent(ev)
+	for c := range h.watchers {
+		c.mu.Lock()
+		gone := c.closed
+		c.mu.Unlock()
+		if gone {
+			delete(h.watchers, c)
+			continue
+		}
+		h.d.sendEvent(c, protocol.MsgControlEvent, ce)
+	}
+}
+
+// watch sends client every event from now on. The state and the missed events in the answer end where those begin.
+func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) protocol.ControlWatchResponse {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
+	h.watchers[client] = struct{}{}
+	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load}
+	missed := h.seq - req.After
+	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(len(h.log)) {
+		res.Resumed = true
+		res.Missed = append(res.Missed, h.log[int64(len(h.log))-missed:]...)
+	}
+	return res
+}
+
+func (h *eventHooks) activeSessionsLocked() []protocol.ControlSession {
+	out := []protocol.ControlSession{}
+	for _, s := range h.sessions {
+		if s.State != protocol.HookStateArchived {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (h *eventHooks) stopIdleLocked(sessionID string) {
@@ -83,6 +167,10 @@ func (h *eventHooks) stopIdleLocked(sessionID string) {
 		t.Stop()
 		delete(h.idle, sessionID)
 	}
+}
+
+func controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
+	return protocol.ControlSession{HookSession: *webhookSession(a), State: protocol.SessionHookState(a)}
 }
 
 func webhookSession(a protocol.SessionSnapshot) *protocol.HookSession {
@@ -97,7 +185,7 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	case ev.Canceled:
 		turn.Outcome = protocol.HookTurnCanceled
 	}
-	h.sender.Emit(protocol.HookEvent{Type: typ, Session: webhookSession(ev.Session), Turn: turn})
+	h.publish(protocol.HookEvent{Type: typ, Session: webhookSession(ev.Session), Turn: turn})
 }
 
 // sessionChanged reports the session's state when it is another than the last reported one. A session that turned idle is reported once it stayed so for eventHookIdleDelay (settled).
@@ -109,8 +197,9 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	if !ok {
 		return
 	}
-	prev, known := h.states[sessionID]
-	state := protocol.SessionHookState(snap)
+	last, known := h.sessions[sessionID]
+	next := controlSession(snap)
+	prev, state := last.State, next.State
 	if known && state == protocol.HookStateIdle && state != prev && !settled {
 		if h.idle[sessionID] == nil {
 			h.idle[sessionID] = time.AfterFunc(eventHookIdleDelay, func() { h.sessionChanged(sessionID, true) })
@@ -121,30 +210,43 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	if state == prev {
 		return
 	}
-	h.states[sessionID] = state
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: webhookSession(snap), State: state, PreviousState: prev}
-	h.sender.Emit(ev)
+	h.sessions[sessionID] = next
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev}
+	h.publish(ev)
 	// A new session that waits for its first message did not become idle.
 	if known && state == protocol.HookStateIdle {
 		ev.Type = protocol.HookSessionIdle
-		h.sender.Emit(ev)
+		h.publish(ev)
 	}
 }
 
-// hostPressure reports a sample of the resource monitor when the kind or the severity of the pressure changed.
+// hostPressure reports a sample of the resource monitor when the kind or the severity of the pressure changed. The monitor calls it one sample at a time.
 func (h *eventHooks) hostPressure(p *protocol.HostPressure) {
-	kind, level := "", protocol.PressureNone
+	next := &protocol.HookHost{Level: protocol.PressureNone, Pressure: p}
 	if p != nil {
-		kind, level = p.Kind, p.Severity
+		next.Level = p.Severity
 	}
-	if kind == h.pressureKind && level == h.pressureLevel {
-		return
+	h.mu.Lock()
+	last := h.load
+	h.mu.Unlock()
+	if last == nil {
+		last = &protocol.HookHost{Level: protocol.PressureNone}
 	}
-	h.pressureKind, h.pressureLevel = kind, level
-	if !h.sender.Wants(protocol.HookHostPressure) {
+	if next.Level == last.Level && pressureKind(p) == pressureKind(last.Pressure) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	h.sender.Emit(protocol.HookEvent{Type: protocol.HookHostPressure, Host: &protocol.HookHost{Level: level, Pressure: p, Machine: h.d.resources.MachineStatus(ctx)}})
+	next.Machine = h.d.resources.MachineStatus(ctx)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.load = next
+	h.publish(protocol.HookEvent{Type: protocol.HookHostPressure, Host: next})
+}
+
+func pressureKind(p *protocol.HostPressure) string {
+	if p == nil {
+		return ""
+	}
+	return p.Kind
 }

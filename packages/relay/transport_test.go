@@ -3,6 +3,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -83,5 +84,68 @@ func TestNoiseNKOverWebSocket(t *testing.T) {
 	}
 	if mt != websocket.MessageText || string(gotReply) != replyMsg {
 		t.Fatalf("unexpected decrypted reply: mt=%v got=%q", mt, string(gotReply))
+	}
+}
+
+// A large frame reports its pieces while it arrives, over either transport.
+func TestReadReportsAFrameWhileItArrives(t *testing.T) {
+	kp, err := GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Repeat([]byte("kaji"), 50*1024)
+	for name, c := range map[string]struct {
+		server, client func(context.Context, *websocket.Conn) (Transport, error)
+	}{
+		"plain": {
+			func(_ context.Context, conn *websocket.Conn) (Transport, error) { return RawTransport{conn}, nil },
+			func(_ context.Context, conn *websocket.Conn) (Transport, error) { return RawTransport{conn}, nil },
+		},
+		"encrypted": {
+			func(ctx context.Context, conn *websocket.Conn) (Transport, error) {
+				return HandshakeServer(ctx, conn, kp)
+			},
+			func(ctx context.Context, conn *websocket.Conn) (Transport, error) {
+				return HandshakeClient(ctx, conn, kp.PublicKey)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				if transport, err := c.server(ctx, conn); err == nil {
+					_ = transport.Write(ctx, websocket.MessageBinary, want)
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			conn.SetReadLimit(-1)
+			transport, err := c.client(ctx, conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pieces := 0
+			_, got, err := transport.Read(WithReadProgress(ctx, func() { pieces++ }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("read %d bytes, want %d", len(got), len(want))
+			}
+			if least := len(want) / (16 * 1024); pieces < least {
+				t.Fatalf("a frame of %d bytes reported %d pieces, want at least %d", len(want), pieces, least)
+			}
+		})
 	}
 }
