@@ -137,11 +137,20 @@ func SessionRecap(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:session-recap-text", 10*time.Second)
-	if got := app.Find("id:session-recap-text").Text; got != recapSentence {
-		t.Fatalf("recap = %q", got)
+	if got := app.Find("id:session-recap-text"); got.Text != recapSentence || got.Frame.Size.Height < 13 {
+		t.Fatalf("recap = %q, %g high", got.Text, got.Frame.Size.Height)
 	}
 	app.Settle()
 	app.Screenshot("session-recap/shown")
+
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: "se-webhooks", Text: "No, end it there."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.WaitForFinish(ctx, "se-webhooks", 20000); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("text:A declined card now ends the checkout without a retry.", 5*time.Second)
+	app.WaitForGone("id:session-recap", 3*time.Second)
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
@@ -155,14 +164,4 @@ func SessionRecap(t *testing.T) {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.MetadataGeneration.SkipRecaps
 	})
-
-	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: "se-webhooks", Text: "No, end it there."}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cl.WaitForFinish(ctx, "se-webhooks", 20000); err != nil {
-		t.Fatal(err)
-	}
-	app.Press("id:ws-row-ws-payments")
-	app.WaitFor("text:A declined card now ends the checkout without a retry.", 5*time.Second)
-	app.WaitForGone("id:session-recap", 3*time.Second)
 }

@@ -36,7 +36,7 @@ func sessionRecap(cx *core.Scope, app *state.AppState) core.Node {
 								TestID:      "session-recap-text",
 								ContentFunc: text,
 								Selectable:  core.SelectableOn,
-								Style:       core.Style{FontSize: 13, LineHeight: 1.4, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+								Style:       core.Style{FontSize: 13, LineHeight: 18, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 						},
