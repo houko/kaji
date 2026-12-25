@@ -407,9 +407,9 @@ func TestNoNodeIsAskedBeforeTheUpload(t *testing.T) {
 		r.Target = target
 		done := make(chan error, 1)
 		go func() { done <- r.Watch(ctx) }()
-		time.Sleep(time.Second)
+		pause(time.Second)
 		f.head = "c1"
-		time.Sleep(10 * time.Minute)
+		pause(10 * time.Minute)
 		st := state(t, dir)
 		if len(node.calls) != 0 || st.Rollout.Phase != PhaseUploading || st.Rollout.Error != "upload to the shelf: offline" || st.Pending == nil {
 			t.Fatalf("calls %v, state %+v, rollout %+v", node.calls, st, st.Rollout)
@@ -420,7 +420,7 @@ func TestNoNodeIsAskedBeforeTheUpload(t *testing.T) {
 		// A build that cannot be uploaded does not hold back the next merge.
 		f.head = "c2"
 		target.err = nil
-		time.Sleep(4 * time.Minute)
+		pause(4 * time.Minute)
 		cancel()
 		if err := <-done; err != nil {
 			t.Fatal(err)

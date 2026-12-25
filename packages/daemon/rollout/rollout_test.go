@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -51,8 +52,13 @@ type fixture struct {
 
 func (f *fixture) runner(t *testing.T, dir string) *Runner {
 	return &Runner{
-		Dir:   dir,
-		Head:  func(context.Context) (string, error) { return f.head, f.headErr },
+		Dir: dir,
+		Head: func(context.Context) (string, error) {
+			// Each look at the branch starts here, after what the test changed before its pause.
+			handoff.Lock()
+			defer handoff.Unlock()
+			return f.head, f.headErr
+		},
 		Fetch: func(context.Context) error { return f.fetchErr },
 		Build: func(_ context.Context, commit string) (Build, error) {
 			if f.buildErr != nil {
@@ -100,15 +106,15 @@ func TestWatchWaitsUntilMergesPause(t *testing.T) {
 		dir, node := t.TempDir(), rolled()
 		f := &fixture{head: "c0", nodes: []Node{node}, start: time.Now()}
 		f.watch(t, dir, func() {
-			time.Sleep(time.Hour)
+			pause(time.Hour)
 			if len(f.builds) != 0 {
 				t.Fatalf("built %v although nothing was merged", f.builds)
 			}
 			for _, c := range []string{"c1", "c2", "c3"} {
 				f.head = c
-				time.Sleep(time.Minute)
+				pause(time.Minute)
 			}
-			time.Sleep(3 * time.Minute)
+			pause(3 * time.Minute)
 		})
 		if fmt.Sprint(f.builds) != "[c3]" {
 			t.Fatalf("built %v", f.builds)
@@ -123,10 +129,10 @@ func TestWatchDoesNotWaitForeverWhileMergesKeepComing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
 		f.watch(t, t.TempDir(), func() {
-			time.Sleep(time.Second)
+			pause(time.Second)
 			for i := range 11 {
 				f.head = fmt.Sprintf("m%d", i)
-				time.Sleep(time.Minute)
+				pause(time.Minute)
 			}
 		})
 		if len(f.builds) != 1 || f.builtAt[0] < 10*time.Minute || f.builtAt[0] > 11*time.Minute {
@@ -139,14 +145,14 @@ func TestWatchPicksUpWhatWasMergedWhileItWasDown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		f := &fixture{head: "c0", nodes: []Node{rolled()}}
-		f.watch(t, dir, func() { time.Sleep(time.Minute) })
+		f.watch(t, dir, func() { pause(time.Minute) })
 		f.head = "c1"
 		// It stops again while c1 waits, and the commit is not forgotten.
-		f.watch(t, dir, func() { time.Sleep(time.Minute) })
+		f.watch(t, dir, func() { pause(time.Minute) })
 		if p := state(t, dir).Pending; p == nil || p.Commit != "c1" || len(f.builds) != 0 {
 			t.Fatalf("pending %+v, built %v", p, f.builds)
 		}
-		f.watch(t, dir, func() { time.Sleep(3 * time.Minute) })
+		f.watch(t, dir, func() { pause(3 * time.Minute) })
 		if fmt.Sprint(f.builds) != "[c1]" {
 			t.Fatalf("built %v", f.builds)
 		}
@@ -160,9 +166,9 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 		last := rolled()
 		f := &fixture{head: "c0", nodes: []Node{bad, last}}
 		f.watch(t, dir, func() {
-			time.Sleep(time.Second)
+			pause(time.Second)
 			f.head = "c1"
-			time.Sleep(time.Hour)
+			pause(time.Hour)
 			if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(bad.calls) != 1 || len(last.calls) != 0 {
 				t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
 			}
@@ -170,7 +176,7 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 			if err := Request(dir); err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(time.Minute)
+			pause(time.Minute)
 		})
 		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || bad.calls[1] != "c1 new" || len(last.calls) != 1 {
 			t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
@@ -186,13 +192,13 @@ func TestBusyNodeIsTriedAgain(t *testing.T) {
 		other.id = "other"
 		f := &fixture{head: "c0", nodes: []Node{busy, other}}
 		f.watch(t, dir, func() {
-			time.Sleep(time.Second)
+			pause(time.Second)
 			f.head = "c1"
-			time.Sleep(2*time.Minute + 30*time.Second)
+			pause(2*time.Minute + 30*time.Second)
 			if ro := state(t, dir).Rollout; ro.Phase != PhaseWaiting || ro.Nodes[1].Outcome != Rolled {
 				t.Fatalf("rollout %+v", ro)
 			}
-			time.Sleep(3 * time.Minute)
+			pause(3 * time.Minute)
 		})
 		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || ro.Nodes[0].Outcome != Rolled || ro.Nodes[1].Outcome != Rolled {
 			t.Fatalf("rollout %+v", ro)
@@ -211,9 +217,9 @@ func TestFinishedRolloutIsChecked(t *testing.T) {
 		node := &fakeNode{id: "a", results: []Result{{Outcome: Rolled}, {Outcome: Current}, {Outcome: Failed, Detail: "went back"}}}
 		f := &fixture{head: "c0", nodes: []Node{node}}
 		f.watch(t, dir, func() {
-			time.Sleep(time.Second)
+			pause(time.Second)
 			f.head = "c1"
-			time.Sleep(time.Hour)
+			pause(time.Hour)
 		})
 		if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || len(node.calls) != 3 {
 			t.Fatalf("rollout %+v, calls %v", ro, node.calls)
@@ -226,19 +232,19 @@ func TestBuildAndFetchFailures(t *testing.T) {
 		dir, node := t.TempDir(), rolled()
 		f := &fixture{head: "c0", nodes: []Node{node}, fetchErr: errors.New("offline")}
 		f.watch(t, dir, func() {
-			time.Sleep(time.Second)
+			pause(time.Second)
 			f.head = "c1"
-			time.Sleep(10 * time.Minute)
+			pause(10 * time.Minute)
 			if st := state(t, dir); st.Pending == nil || st.Rollout != nil {
 				t.Fatalf("a commit that could not be fetched: %+v", st)
 			}
 			f.fetchErr, f.buildErr = nil, errors.New("does not compile")
-			time.Sleep(time.Minute)
+			pause(time.Minute)
 			if st := state(t, dir); st.Pending != nil || st.Rollout.Phase != PhaseFailed || len(node.calls) != 0 {
 				t.Fatalf("a commit that does not compile: %+v, calls %v", st, node.calls)
 			}
 			f.head, f.buildErr = "c2", nil
-			time.Sleep(3 * time.Minute)
+			pause(3 * time.Minute)
 		})
 		if ro := state(t, dir).Rollout; ro.Commit != "c2" || ro.Phase != PhaseDone {
 			t.Fatalf("rollout %+v", ro)
@@ -309,4 +315,15 @@ func TestLoadStateRejectsADamagedFile(t *testing.T) {
 	if _, err := LoadState(dir); err == nil {
 		t.Fatal("a damaged state was accepted")
 	}
+}
+
+// handoff tells the race detector that the watch reads the fixture after the test wrote it, which fake time alone does not.
+var handoff sync.Mutex
+
+// pause lets fake time pass and the watch finish what was due, so that the test can look at the fixture and change it.
+func pause(d time.Duration) {
+	handoff.Lock()
+	handoff.Unlock() //nolint:staticcheck // only the order counts
+	time.Sleep(d)
+	synctest.Wait()
 }
