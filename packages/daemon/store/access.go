@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS access_invitations (
 	expires_at INTEGER NOT NULL,
 	used_at INTEGER
 );
+CREATE INDEX IF NOT EXISTS idx_access_invitations_active ON access_invitations(expires_at DESC) WHERE used_at IS NULL;
 `
 
 func (s *Store) migrateAccess() error {
@@ -67,19 +68,19 @@ func (s *Store) CreateInvitation(inv protocol.PairingInvitation, token string) e
 
 // ListInvitations returns unredeemed, unexpired invitations, newest first.
 func (s *Store) ListInvitations(now time.Time) ([]protocol.PairingInvitation, error) {
-	rows, err := s.db.Query(`SELECT data FROM access_invitations WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`, now.UnixNano())
+	rows, err := s.roDB().Query(`SELECT data FROM access_invitations WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`, now.UnixNano())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []protocol.PairingInvitation{}
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var inv protocol.PairingInvitation
-		if err := json.Unmarshal([]byte(raw), &inv); err != nil {
+		if err := json.Unmarshal(raw, &inv); err != nil {
 			return nil, err
 		}
 		out = append(out, inv)
@@ -145,7 +146,13 @@ func (s *Store) RedeemInvitation(token string, principal protocol.AccessPrincipa
 	if _, err := tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, HashSecret(credential), principal.ID, now.UnixNano()); err != nil {
 		return principal, err
 	}
-	return principal, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return principal, err
+	}
+	if s.cache != nil {
+		s.cache.setPrincipalForCred(credential, principal)
+	}
+	return principal, nil
 }
 
 // CreatePrincipal stores a principal issued directly (an outside MCP client) together with its bearer credential.
@@ -168,13 +175,30 @@ func (s *Store) CreatePrincipal(principal protocol.AccessPrincipal, credential s
 	if _, err := tx.Exec(`INSERT INTO access_credentials(token_hash, principal_id, created_at) VALUES (?, ?, ?)`, HashSecret(credential), principal.ID, principal.CreatedAt.UnixNano()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.setPrincipalForCred(credential, principal)
+	}
+	return nil
 }
 
 // PrincipalForCredential resolves a device or MCP client credential to its principal.
 func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrincipal, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT p.data FROM access_credentials c JOIN access_principals p ON p.id = c.principal_id WHERE c.token_hash = ?`, HashSecret(credential)).Scan(&raw)
+	if s.cache != nil {
+		if p, ok := s.cache.getPrincipalForCred(credential); ok {
+			return p, true, nil
+		}
+	}
+	var raw []byte
+	var err error
+	hash := HashSecret(credential)
+	if s.stmts != nil && s.stmts.principalForCredential != nil {
+		err = s.stmts.principalForCredential.QueryRow(hash).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT p.data FROM access_credentials c JOIN access_principals p ON p.id = c.principal_id WHERE c.token_hash = ?`, hash).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.AccessPrincipal{}, false, nil
 	}
@@ -182,13 +206,19 @@ func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrinci
 		return protocol.AccessPrincipal{}, false, err
 	}
 	var p protocol.AccessPrincipal
-	return p, true, json.Unmarshal([]byte(raw), &p)
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return p, true, err
+	}
+	if s.cache != nil {
+		s.cache.setPrincipalForCred(credential, p)
+	}
+	return p, true, nil
 }
 
 // GetPrincipal loads one principal by ID.
 func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM access_principals WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM access_principals WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.AccessPrincipal{}, false, nil
 	}
@@ -196,7 +226,7 @@ func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) 
 		return protocol.AccessPrincipal{}, false, err
 	}
 	var p protocol.AccessPrincipal
-	return p, true, json.Unmarshal([]byte(raw), &p)
+	return p, true, json.Unmarshal(raw, &p)
 }
 
 // SavePrincipal updates an existing principal's stored record.
@@ -215,24 +245,27 @@ func (s *Store) SavePrincipal(p protocol.AccessPrincipal) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errors.New("principal not found")
 	}
+	if s.cache != nil {
+		s.cache.clearCredPrincipals()
+	}
 	return nil
 }
 
 // ListPrincipals returns every paired principal, oldest first.
 func (s *Store) ListPrincipals() ([]protocol.AccessPrincipal, error) {
-	rows, err := s.db.Query(`SELECT data FROM access_principals ORDER BY created_at ASC`)
+	rows, err := s.roDB().Query(`SELECT data FROM access_principals ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []protocol.AccessPrincipal{}
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var p protocol.AccessPrincipal
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -257,5 +290,11 @@ func (s *Store) RevokePrincipal(id string) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
-	return n > 0, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if s.cache != nil {
+		s.cache.clearCredPrincipals()
+	}
+	return n > 0, nil
 }

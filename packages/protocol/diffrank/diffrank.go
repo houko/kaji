@@ -2,10 +2,10 @@
 package diffrank
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -21,40 +21,158 @@ const (
 	tierGenerated
 )
 
-// entryNames are base names, extension dropped, of files a program or package starts from.
-var entryNames = map[string]bool{"main": true, "index": true, "app": true, "server": true, "cli": true}
+// asciiLower returns c lowercased if it is an ASCII uppercase letter.
+func asciiLower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
 
-// interfaceExts are extensions of interface, protocol and schema definitions.
-var interfaceExts = map[string]bool{".proto": true, ".graphql": true, ".gql": true, ".thrift": true, ".avsc": true, ".avdl": true, ".fbs": true, ".capnp": true, ".smithy": true}
+// equalFoldASCII reports whether s equals lower (which must be all lowercase ASCII).
+func equalFoldASCII(s, lower string) bool {
+	if len(s) != len(lower) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if asciiLower(s[i]) != lower[i] {
+			return false
+		}
+	}
+	return true
+}
 
-// docExts are extensions of prose documentation.
-var docExts = map[string]bool{".md": true, ".mdx": true, ".rst": true, ".adoc": true, ".txt": true}
+// hasSuffixFoldASCII reports whether s ends with lower (all lowercase ASCII).
+func hasSuffixFoldASCII(s, lower string) bool {
+	if len(s) < len(lower) {
+		return false
+	}
+	return equalFoldASCII(s[len(s)-len(lower):], lower)
+}
 
-// IsTestPath reports whether a changed file is a test: *_test.go, *.test.* and *.spec.*, and anything under a test, tests or __tests__ folder (t3code useHideTestFiles).
-func IsTestPath(p string) bool {
-	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
-	base := path.Base(p)
-	if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
+// hasPrefixFoldASCII reports whether s starts with lower (all lowercase ASCII).
+func hasPrefixFoldASCII(s, lower string) bool {
+	if len(s) < len(lower) {
+		return false
+	}
+	return equalFoldASCII(s[:len(lower)], lower)
+}
+
+// containsFoldASCII reports whether s contains lower (all lowercase ASCII).
+func containsFoldASCII(s, lower string) bool {
+	n := len(lower)
+	if n == 0 {
 		return true
 	}
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		switch seg {
-		case "test", "tests", "__tests__":
+	if len(s) < n {
+		return false
+	}
+	first := lower[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		if asciiLower(s[i]) == first && equalFoldASCII(s[i:i+n], lower) {
 			return true
 		}
 	}
 	return false
 }
 
-// testSubject is the base name of the source file a test covers: foo.go for foo_test.go, foo.ts for foo.test.ts or foo.spec.ts, foo.py for test_foo.py or foo_test.py, and the test's own name for a test in a tests folder.
-func testSubject(p string) string {
-	base := path.Base(strings.ReplaceAll(p, "\\", "/"))
-	ext := path.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	for _, marker := range []string{".test", ".spec", "_test"} {
-		if s, ok := strings.CutSuffix(stem, marker); ok {
-			return s + ext
+// splitDirBase splits p into its directory portion (without trailing slash, "" if none) and base name,
+// handling both '/' and '\\' separators without allocating.
+func splitDirBase(p string) (dir, base string) {
+	end := len(p)
+	for end > 0 && (p[end-1] == '/' || p[end-1] == '\\') {
+		end--
+	}
+	if end == 0 {
+		return "", ""
+	}
+	for i := end - 1; i >= 0; i-- {
+		if p[i] == '/' || p[i] == '\\' {
+			return p[:i], p[i+1 : end]
 		}
+	}
+	return "", p[:end]
+}
+
+// pathExt returns the extension of base (including leading '.'), or "".
+func pathExt(base string) string {
+	for i := len(base) - 1; i >= 0; i-- {
+		if base[i] == '.' {
+			return base[i:]
+		}
+	}
+	return ""
+}
+
+// dirHasTestSegment reports whether any segment in dir is "test", "tests", or "__tests__" (case-insensitive).
+func dirHasTestSegment(dir string) bool {
+	for start := 0; start < len(dir); {
+		end := start
+		for end < len(dir) && dir[end] != '/' && dir[end] != '\\' {
+			end++
+		}
+		seg := dir[start:end]
+		if equalFoldASCII(seg, "test") || equalFoldASCII(seg, "tests") || equalFoldASCII(seg, "__tests__") {
+			return true
+		}
+		start = end + 1
+	}
+	return false
+}
+
+// dirHasSegment2 reports whether any segment in dir equals a or b (case-insensitive).
+func dirHasSegment2(dir, a, b string) bool {
+	for start := 0; start < len(dir); {
+		end := start
+		for end < len(dir) && dir[end] != '/' && dir[end] != '\\' {
+			end++
+		}
+		seg := dir[start:end]
+		if equalFoldASCII(seg, a) || equalFoldASCII(seg, b) {
+			return true
+		}
+		start = end + 1
+	}
+	return false
+}
+
+// dirHasExactSegment reports whether any segment in dir equals target exactly.
+func dirHasExactSegment(dir, target string) bool {
+	for start := 0; start < len(dir); {
+		end := start
+		for end < len(dir) && dir[end] != '/' && dir[end] != '\\' {
+			end++
+		}
+		if dir[start:end] == target {
+			return true
+		}
+		start = end + 1
+	}
+	return false
+}
+
+// IsTestPath reports whether a changed file is a test: *_test.go, *.test.* and *.spec.*, and anything under a test, tests or __tests__ folder (t3code useHideTestFiles).
+func IsTestPath(p string) bool {
+	dir, base := splitDirBase(p)
+	if hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") {
+		return true
+	}
+	return dirHasTestSegment(dir)
+}
+
+// testSubjectFromBase is the base name of the source file a test covers: foo.go for foo_test.go, foo.ts for foo.test.ts or foo.spec.ts, foo.py for test_foo.py or foo_test.py, and the test's own name for a test in a tests folder.
+func testSubjectFromBase(base string) string {
+	ext := pathExt(base)
+	stem := base[:len(base)-len(ext)]
+	if s, ok := strings.CutSuffix(stem, ".test"); ok {
+		return s + ext
+	}
+	if s, ok := strings.CutSuffix(stem, ".spec"); ok {
+		return s + ext
+	}
+	if s, ok := strings.CutSuffix(stem, "_test"); ok {
+		return s + ext
 	}
 	if s, ok := strings.CutPrefix(stem, "test_"); ok {
 		return s + ext
@@ -62,111 +180,148 @@ func testSubject(p string) string {
 	return base
 }
 
-func isDoc(p string) bool {
-	lower := strings.ToLower(p)
-	if docExts[path.Ext(lower)] {
+func isDocSplit(dir, base string) bool {
+	ext := pathExt(base)
+	if equalFoldASCII(ext, ".md") || equalFoldASCII(ext, ".mdx") || equalFoldASCII(ext, ".rst") || equalFoldASCII(ext, ".adoc") || equalFoldASCII(ext, ".txt") {
 		return true
 	}
-	for _, seg := range strings.Split(path.Dir(lower), "/") {
-		if seg == "docs" || seg == "doc" {
-			return true
-		}
-	}
-	return false
+	return dirHasSegment2(dir, "docs", "doc")
 }
 
-func isInterface(p string) bool {
-	lower := strings.ToLower(p)
-	base := path.Base(lower)
-	if interfaceExts[path.Ext(base)] || strings.HasSuffix(base, ".d.ts") {
+func isInterfaceSplit(dir, base string) bool {
+	ext := pathExt(base)
+	if equalFoldASCII(ext, ".proto") || equalFoldASCII(ext, ".graphql") || equalFoldASCII(ext, ".gql") ||
+		equalFoldASCII(ext, ".thrift") || equalFoldASCII(ext, ".avsc") || equalFoldASCII(ext, ".avdl") ||
+		equalFoldASCII(ext, ".fbs") || equalFoldASCII(ext, ".capnp") || equalFoldASCII(ext, ".smithy") ||
+		hasSuffixFoldASCII(base, ".d.ts") {
 		return true
 	}
-	if strings.HasPrefix(base, "openapi") || strings.HasPrefix(base, "swagger") || strings.Contains(base, "schema") {
+	if hasPrefixFoldASCII(base, "openapi") || hasPrefixFoldASCII(base, "swagger") || containsFoldASCII(base, "schema") {
 		return true
 	}
-	for _, seg := range strings.Split(path.Dir(lower), "/") {
-		if seg == "migrations" || seg == "proto" {
-			return true
-		}
-	}
-	return false
+	return dirHasSegment2(dir, "migrations", "proto")
 }
 
-func isEntry(p string) bool {
-	p = strings.ReplaceAll(p, "\\", "/")
-	base := path.Base(p)
-	if entryNames[strings.ToLower(strings.TrimSuffix(base, path.Ext(base)))] {
+func isEntrySplit(dir, base string) bool {
+	ext := pathExt(base)
+	stem := base[:len(base)-len(ext)]
+	if equalFoldASCII(stem, "main") || equalFoldASCII(stem, "index") || equalFoldASCII(stem, "app") || equalFoldASCII(stem, "server") || equalFoldASCII(stem, "cli") {
 		return true
 	}
-	return slices.Contains(strings.Split(path.Dir(p), "/"), "cmd")
+	return dirHasExactSegment(dir, "cmd")
 }
 
-func tierOf(f protocol.CheckoutDiffRankFile) int {
+func tierOfSplit(generated bool, dir, base string) int {
 	switch {
-	case f.Generated:
+	case generated:
 		return tierGenerated
-	case IsTestPath(f.Path):
+	case hasSuffixFoldASCII(base, "_test.go") || containsFoldASCII(base, ".test.") || containsFoldASCII(base, ".spec.") || dirHasTestSegment(dir):
 		return tierTest
-	case isDoc(f.Path):
+	case isDocSplit(dir, base):
 		return tierDocs
-	case isInterface(f.Path):
+	case isInterfaceSplit(dir, base):
 		return tierInterface
-	case isEntry(f.Path):
+	case isEntrySplit(dir, base):
 		return tierEntry
 	}
 	return tierSource
 }
 
+type rankedFile struct {
+	path  string
+	dir   string
+	base  string
+	tier  int
+	lines int
+}
+
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
 func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
-	sorted := slices.Clone(files)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		a, b := sorted[i], sorted[j]
-		if ta, tb := tierOf(a), tierOf(b); ta != tb {
-			return ta < tb
+	n := len(files)
+	if n == 0 {
+		return []string{}
+	}
+	ranked := make([]rankedFile, n)
+	for i, f := range files {
+		dir, base := splitDirBase(f.Path)
+		ranked[i] = rankedFile{
+			path:  f.Path,
+			dir:   dir,
+			base:  base,
+			tier:  tierOfSplit(f.Generated, dir, base),
+			lines: f.Additions + f.Deletions,
 		}
-		if la, lb := a.Additions+a.Deletions, b.Additions+b.Deletions; la != lb {
-			return la > lb
+	}
+	slices.SortStableFunc(ranked, func(a, b rankedFile) int {
+		if a.tier != b.tier {
+			return cmp.Compare(a.tier, b.tier)
 		}
-		return a.Path < b.Path
+		if a.lines != b.lines {
+			return cmp.Compare(b.lines, a.lines)
+		}
+		return cmp.Compare(a.path, b.path)
 	})
 
 	// Pair each test with a changed source of the same name, preferring one in the same folder.
-	sources := map[string][]string{}
-	for _, f := range sorted {
-		if t := tierOf(f); t == tierEntry || t == tierSource || t == tierInterface {
-			base := path.Base(f.Path)
-			sources[base] = append(sources[base], f.Path)
-		}
+	type dirBaseKey struct {
+		dir  string
+		base string
 	}
-	testsOf := map[string][]string{}
-	paired := map[string]bool{}
-	for _, f := range sorted {
-		if tierOf(f) != tierTest {
-			continue
-		}
-		candidates := sources[testSubject(f.Path)]
-		if len(candidates) == 0 {
-			continue
-		}
-		src := candidates[0]
-		for _, c := range candidates {
-			if path.Dir(c) == path.Dir(f.Path) {
-				src = c
-				break
+	firstByBase := make(map[string]string, n)
+	firstByDirBase := make(map[dirBaseKey]string, n)
+	for i := range ranked {
+		f := &ranked[i]
+		if f.tier == tierEntry || f.tier == tierSource || f.tier == tierInterface {
+			// Normalize base/dir for path.Base / path.Dir parity when paths have leading/trailing slashes.
+			b := f.base
+			d := f.dir
+			if b == "" {
+				b = path.Base(f.path)
+				d = path.Dir(f.path)
+			}
+			if _, exists := firstByBase[b]; !exists {
+				firstByBase[b] = f.path
+			}
+			k := dirBaseKey{dir: d, base: b}
+			if _, exists := firstByDirBase[k]; !exists {
+				firstByDirBase[k] = f.path
 			}
 		}
-		testsOf[src] = append(testsOf[src], f.Path)
-		paired[f.Path] = true
 	}
 
-	out := make([]string, 0, len(sorted))
-	for _, f := range sorted {
-		if paired[f.Path] {
+	var testsOf map[string][]string
+	var paired map[string]bool
+	for i := range ranked {
+		f := &ranked[i]
+		if f.tier != tierTest {
 			continue
 		}
-		out = append(out, f.Path)
-		out = append(out, testsOf[f.Path]...)
+		subj := testSubjectFromBase(f.base)
+		src, ok := firstByDirBase[dirBaseKey{dir: f.dir, base: subj}]
+		if !ok {
+			src, ok = firstByBase[subj]
+		}
+		if !ok {
+			continue
+		}
+		if testsOf == nil {
+			testsOf = make(map[string][]string)
+			paired = make(map[string]bool)
+		}
+		testsOf[src] = append(testsOf[src], f.path)
+		paired[f.path] = true
+	}
+
+	out := make([]string, 0, n)
+	for i := range ranked {
+		p := ranked[i].path
+		if paired[p] {
+			continue
+		}
+		out = append(out, p)
+		if ts := testsOf[p]; len(ts) > 0 {
+			out = append(out, ts...)
+		}
 	}
 	return out
 }
