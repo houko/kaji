@@ -26,6 +26,7 @@ jobs:
           cache: false
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: .github/scripts/next-version_test.sh
+      - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
 
   backend:
