@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"encoding/base64"
 	"maps"
 	"strconv"
 	"strings"
@@ -463,9 +464,41 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 	}
 }
 
+// composerPicture is the thumbnail of the picture att, which opens it whole, or fallback until it is read and when it cannot be shown.
+func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, fallback core.Node) core.Node {
+	data := pictureData(cx, app, cwd, att)
+	broken := core.NewSignal(cx, false)
+	return core.Show{
+		When: func() bool { return len(data.Get()) > 0 && !broken.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return motion.Button{
+				TestID:    "composer-attachment-picture",
+				LabelFunc: func() string { return att.Name },
+				Tooltip:   core.Text{Content: att.Name},
+				OnPress: func(core.PressEvent) {
+					// The lightbox reads in the workspace on screen, which need not be where this picture is.
+					whole := att
+					whole.Data = base64.StdEncoding.EncodeToString(data.GetUntracked())
+					app.LightboxAttachment.Set(&whole)
+				},
+				Style: core.Style{CornerRadius: 5, Overflow: core.Hidden, FlexShrink: core.NoShrink},
+				Children: []core.Node{core.Image{
+					Source:         core.ImageSource{Data: data.GetUntracked()},
+					ResizeMode:     core.Cover,
+					Still:          true,
+					Style:          core.Style{Width: core.Pt(24), Height: core.Pt(24)},
+					ElementsHidden: true,
+					OnError:        func(error) { broken.Set(true) },
+				}},
+			}
+		},
+		Else: func(*core.Scope) core.Node { return fallback },
+	}
+}
+
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-// ComposerAttachmentChip displays a removable reference in any prompt editor.
-func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRemove func()) core.Node {
+// ComposerAttachmentChip displays a removable reference in any prompt editor. A picture, which is read in the directory cwd, shows small and opens whole.
+func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
 	if protocol.IsForgeAttachment(att) {
@@ -477,6 +510,10 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 	}
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
+	}
+	var mark core.Node = theme.Icon(icon, 11, colors.Muted)
+	if IsPicture(att) {
+		mark = composerPicture(cx, app, cwd, att, mark)
 	}
 	return core.View{
 		TestID: testID,
@@ -492,7 +529,7 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
-			theme.Icon(icon, 11, colors.Muted),
+			mark,
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,

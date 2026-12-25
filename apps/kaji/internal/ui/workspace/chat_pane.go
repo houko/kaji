@@ -211,7 +211,11 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 								Children: []core.Node{
 									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-											return ComposerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
+											cwd := ""
+											if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+												cwd = ws.Cwd
+											}
+											return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.RemovePendingAttachment(item()) })
 										}),
 								},
 							}

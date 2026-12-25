@@ -100,6 +100,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
+func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }

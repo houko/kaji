@@ -170,7 +170,11 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
 												func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-													return ComposerAttachmentChip(cx, item(), func() { app.RemoveSplitAttachment(item()) })
+													cwd := ""
+													if a := core.Untracked(cx, app.SplitSession); a != nil {
+														cwd = a.Cwd
+													}
+													return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.RemoveSplitAttachment(item()) })
 												}),
 										},
 									}
