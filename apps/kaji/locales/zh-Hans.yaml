@@ -4045,6 +4045,8 @@ hostSetupErrForwarding:
   message: "主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）"
 hostSetupErrHostKey:
   message: "主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥"
+hostSetupErrHostKeyUnverified:
+  message: "SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因"
 hostSetupErrAuth:
   message: "SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置"
 hostSetupErrUnreachable:
