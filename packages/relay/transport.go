@@ -44,10 +44,13 @@ func (r RawTransport) Close(code websocket.StatusCode, reason string) error {
 // SecureTransport tunnels WebSocket text/binary frames over Noise_NK_25519_ChaChaPoly_SHA256
 // with chunked authenticated records so payloads larger than 64 KiB work seamlessly.
 type SecureTransport struct {
-	conn    *websocket.Conn
-	ch      *SecureChannel
-	writeMu sync.Mutex
-	readMu  sync.Mutex
+	conn        *websocket.Conn
+	ch          *SecureChannel
+	writeMu     sync.Mutex
+	writePlain  []byte
+	writeCipher []byte
+	readMu      sync.Mutex
+	readPlain   []byte
 }
 
 // HandshakeClient upgrades an existing WebSocket connection into an E2EE Noise NK SecureTransport
@@ -121,13 +124,12 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 	}
 	total := len(data)
 	if total == 0 {
-		rec := make([]byte, 5)
-		rec[0] = recordFlagFirst | recordFlagFinal
-		binary.BigEndian.PutUint32(rec[1:5], 0)
-		sealed, err := s.ch.Seal(kind, rec)
+		sealed, plain, err := s.ch.sealRecordTo(s.writeCipher, s.writePlain, kind, recordFlagFirst|recordFlagFinal, 0, nil)
+		s.writePlain = plain
 		if err != nil {
 			return err
 		}
+		s.writeCipher = sealed
 		return s.conn.Write(ctx, websocket.MessageBinary, sealed)
 	}
 	for off := 0; off < total; off += MaxRecordChunkSize {
@@ -139,15 +141,12 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 		if end == total {
 			flags |= recordFlagFinal
 		}
-		chunk := data[off:end]
-		rec := make([]byte, 5+len(chunk))
-		rec[0] = flags
-		binary.BigEndian.PutUint32(rec[1:5], uint32(total))
-		copy(rec[5:], chunk)
-		sealed, err := s.ch.Seal(kind, rec)
+		sealed, plain, err := s.ch.sealRecordTo(s.writeCipher, s.writePlain, kind, flags, uint32(total), data[off:end])
+		s.writePlain = plain
 		if err != nil {
 			return err
 		}
+		s.writeCipher = sealed
 		if err := s.conn.Write(ctx, websocket.MessageBinary, sealed); err != nil {
 			return err
 		}
@@ -173,7 +172,21 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		if msgType != websocket.MessageBinary {
 			continue
 		}
-		k, rec, err := s.ch.Open(raw)
+		var (
+			k   FrameKind
+			rec []byte
+		)
+		if !started {
+			// First chunk: decrypt into a fresh buffer so single-chunk frames can be returned zero-copy.
+			k, rec, err = s.ch.Open(raw)
+		} else {
+			// Continuation chunks: decrypt into reusable readPlain to avoid per-chunk allocations.
+			var backing []byte
+			k, rec, backing, err = s.ch.openTo(s.readPlain, raw)
+			if backing != nil {
+				s.readPlain = backing
+			}
+		}
 		if err != nil {
 			return 0, nil, fmt.Errorf("relay decrypt: %w", err)
 		}
@@ -189,6 +202,17 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 			}
 			kind = k
 			expected = total
+			// Fast path: single-chunk message can return chunk directly with zero extra copy.
+			if flags&recordFlagFinal != 0 {
+				if uint32(len(chunk)) != expected {
+					return 0, nil, fmt.Errorf("relay length mismatch: got %d want %d", len(chunk), expected)
+				}
+				wsType := websocket.MessageText
+				if kind == FrameBinary {
+					wsType = websocket.MessageBinary
+				}
+				return wsType, chunk, nil
+			}
 			assembled = make([]byte, 0, total)
 			started = true
 		}

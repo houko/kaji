@@ -157,16 +157,8 @@ func (rt *RouteTransport) Write(ctx context.Context, typ websocket.MessageType, 
 	} else {
 		f.Text = string(data)
 	}
-	raw, err := protocol.MarshalSessionPayload(f)
-	if err != nil {
-		return err
-	}
 	// Frames are fire-and-forget session messages (no request id); a failed write comes back as hub.route.closed.
-	smBytes, err := json.Marshal(protocol.SessionMessage{Type: protocol.MsgHubRouteFrame, Data: raw})
-	if err != nil {
-		return err
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+	envBytes, err := encodeSessionFrame(protocol.MsgHubRouteFrame, "", f)
 	if err != nil {
 		return err
 	}

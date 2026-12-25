@@ -3,6 +3,7 @@
 package agentworker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/signal"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -61,10 +63,12 @@ var errClosing = &jsonrpc2.Error{Code: codeShuttingDown, Message: "the agent wor
 type worker struct {
 	opts Options
 
-	mu       sync.Mutex
-	cond     *sync.Cond // signals new log entries and connection changes
-	log      []entry
-	seq      uint64
+	mu               sync.Mutex
+	cond             *sync.Cond // signals new log entries and connection changes
+	log              []entry
+	agentScopedCount int
+	askEntryCount    int
+	seq              uint64
 	turns    map[string]*workerTurn
 	order    []string // turn IDs, oldest first
 	asks     map[string]chan answerParams
@@ -80,6 +84,8 @@ type worker struct {
 	background []providers.BackgroundWorkInput
 	subagents  map[string]bool // running
 	harness    []providers.HarnessProcess
+	// turnEnded is when the last turn ended.
+	turnEnded time.Time
 }
 
 type workerTurn struct {
@@ -99,6 +105,7 @@ func Run(opts Options) error {
 	if opts.IdleExit <= 0 {
 		opts.IdleExit = idleExit
 	}
+	lowerSession()
 	ln, err := net.Listen("unix", opts.SocketPath)
 	if err != nil {
 		return err
@@ -195,9 +202,9 @@ func (w *worker) watch() {
 		}
 		procs := providers.HarnessProcesses()
 		w.mu.Lock()
-		if !reflect.DeepEqual(pids(procs), pids(w.harness)) {
+		if (len(procs) != 0 || len(w.harness) != 0) && !slices.Equal(pids(procs), pids(w.harness)) {
 			w.harness = procs
-			w.appendLocked(entry{Kind: kindHarness, Harness: procs})
+			w.appendLocked(entry{Kind: kindHarness, extra: &entryExtra{Harness: procs}})
 		}
 		running := len(procs) > 0
 		for _, turn := range w.turns {
@@ -235,8 +242,30 @@ func pids(procs []providers.HarnessProcess) []int {
 func (w *worker) appendLocked(e entry) {
 	w.seq++
 	e.Seq = w.seq
+	if e.agentScoped() {
+		w.agentScopedCount++
+	}
+	if e.Kind == kindPermission || e.Kind == kindQuestion {
+		w.askEntryCount++
+	}
 	w.log = append(w.log, e)
 	w.cond.Broadcast()
+}
+
+// deleteLogLocked removes every entry matching drop and keeps w.agentScopedCount and w.askEntryCount accurate. Caller holds w.mu.
+func (w *worker) deleteLogLocked(drop func(e entry) bool) {
+	w.log = slices.DeleteFunc(w.log, func(e entry) bool {
+		if !drop(e) {
+			return false
+		}
+		if e.agentScoped() {
+			w.agentScopedCount--
+		}
+		if e.Kind == kindPermission || e.Kind == kindQuestion {
+			w.askEntryCount--
+		}
+		return true
+	})
 }
 
 func (w *worker) append(e entry) {
@@ -284,11 +313,17 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		}
 		w.conn, w.lost = conn, lost
 		w.compactLocked()
-		w.log = slices.DeleteFunc(w.log, func(e entry) bool { return e.Kind == kindReplayed })
+		if w.agentScopedCount > 0 {
+			w.deleteLogLocked(func(e entry) bool { return e.Kind == kindReplayed })
+		}
 		w.appendLocked(entry{Kind: kindReplayed})
 		state := attachState{Wire: wireVersion, Build: w.opts.Build, PID: os.Getpid(), Background: w.background, Harness: w.harness}
+		state.IdleSince = w.turnEnded
 		for _, id := range w.order {
 			t := w.turns[id]
+			if !t.done {
+				state.IdleSince = time.Time{}
+			}
 			state.Turns = append(state.Turns, turnState{ID: id, ProfileID: t.profileID, Autonomous: t.autonomous})
 		}
 		for id := range w.subagents {
@@ -328,7 +363,9 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 	case methodAck:
 		p, _ := decode[ackParams](r.Params)
 		w.mu.Lock()
-		w.log = slices.DeleteFunc(w.log, func(e entry) bool { return e.agentScoped() && e.Seq <= p.Seq })
+		if w.agentScopedCount > 0 {
+			w.deleteLogLocked(func(e entry) bool { return e.agentScoped() && e.Seq <= p.Seq })
+		}
 		w.mu.Unlock()
 	case methodStop:
 		p, err := decode[stopParams](r.Params)
@@ -374,7 +411,7 @@ func (w *worker) send(conn *stdiorpc.Conn) {
 				w.mu.Unlock()
 				return
 			}
-			i, _ := slices.BinarySearchFunc(w.log, sent+1, func(e entry, seq uint64) int { return int(int64(e.Seq) - int64(seq)) })
+			i, _ := slices.BinarySearchFunc(w.log, sent+1, func(e entry, seq uint64) int { return cmp.Compare(e.Seq, seq) })
 			if i < len(w.log) {
 				batch = slices.Clone(w.log[i:min(len(w.log), i+64)])
 				break
@@ -391,16 +428,38 @@ func (w *worker) send(conn *stdiorpc.Conn) {
 
 // compactLocked joins neighbouring text chunks of a turn, so a daemon that connects late replays messages instead of chunks. Only call it while no connection has read part of the log. Caller holds w.mu.
 func (w *worker) compactLocked() {
-	out := w.log[:0]
-	for _, e := range w.log {
-		if n := len(out); n > 0 && (e.Kind == kindAssistant || e.Kind == kindReasoning) && out[n-1].Kind == e.Kind && out[n-1].TurnID == e.TurnID {
-			out[n-1].Text += e.Text
-			out[n-1].Seq = e.Seq
-			continue
+	log := w.log
+	n := len(log)
+	out := log[:0]
+	for i := 0; i < n; {
+		e := &log[i]
+		if e.Kind == kindAssistant || e.Kind == kindReasoning {
+			kind, turnID := e.Kind, e.TurnID
+			j := i + 1
+			if j < n && log[j].Kind == kind && log[j].TurnID == turnID {
+				totalLen := len(e.Text) + len(log[j].Text)
+				j++
+				for j < n && log[j].Kind == kind && log[j].TurnID == turnID {
+					totalLen += len(log[j].Text)
+					j++
+				}
+				var b strings.Builder
+				b.Grow(totalLen)
+				for k := i; k < j; k++ {
+					b.WriteString(log[k].Text)
+				}
+				merged := *e
+				merged.Seq = log[j-1].Seq
+				merged.Text = b.String()
+				out = append(out, merged)
+				i = j
+				continue
+			}
 		}
-		out = append(out, e)
+		out = append(out, *e)
+		i++
 	}
-	clear(w.log[len(out):])
+	clear(log[len(out):])
 	w.log = out
 }
 
@@ -454,7 +513,7 @@ func (w *worker) start(p startParams) error {
 			// The request keeps its ID across daemons.
 			r.ID = "perm-" + uuid.NewString()[:8]
 		}
-		a, err := w.ask(ctx, turn, entry{Kind: kindPermission, Permission: &r})
+		a, err := w.ask(ctx, turn, entry{Kind: kindPermission, extra: &entryExtra{Permission: &r}})
 		if err != nil || a.Permission == nil {
 			return protocol.PermissionResponseRequest{AgentID: r.AgentID, PermissionID: r.ID, Decision: protocol.PermissionDeny}, err
 		}
@@ -469,7 +528,7 @@ func (w *worker) start(p startParams) error {
 			if r.ID == "" {
 				r.ID = "qst-" + uuid.NewString()[:8]
 			}
-			a, err := w.ask(ctx, turn, entry{Kind: kindQuestion, Question: &r})
+			a, err := w.ask(ctx, turn, entry{Kind: kindQuestion, extra: &entryExtra{Question: &r}})
 			if err != nil || a.Question == nil {
 				return protocol.QuestionAnswerRequest{}, err
 			}
@@ -504,11 +563,12 @@ func (w *worker) finish(turn *workerTurn, res providers.TurnResult, err error) {
 		return
 	}
 	turn.done = true
+	w.turnEnded = time.Now().UTC()
 	// The provider returned, so what is left waits for nobody.
 	for range len(turn.steer) {
 		res.Undelivered = append(res.Undelivered, <-turn.steer)
 	}
-	w.appendLocked(entry{Kind: kindDone, TurnID: turn.id, Result: &res, Err: errorToWire(err)})
+	w.appendLocked(entry{Kind: kindDone, TurnID: turn.id, extra: &entryExtra{Result: &res, Err: errorToWire(err)}})
 }
 
 // steer hands a message to a running turn.
@@ -540,18 +600,22 @@ func (w *worker) settle(id string) {
 	}
 	delete(w.turns, id)
 	w.order = slices.DeleteFunc(w.order, func(o string) bool { return o == id })
-	w.log = slices.DeleteFunc(w.log, func(e entry) bool { return e.TurnID == id })
+	w.deleteLogLocked(func(e entry) bool { return e.TurnID == id })
 }
 
 // ask logs a prompt and waits for its answer, however many daemons come and go meanwhile.
 func (w *worker) ask(ctx context.Context, turn *workerTurn, e entry) (answerParams, error) {
-	e.AskID = "ask-" + uuid.NewString()
+	if e.extra == nil {
+		e.extra = &entryExtra{}
+	}
+	askID := "ask-" + uuid.NewString()
+	e.extra.AskID = askID
 	ch := make(chan answerParams, 1)
 	w.mu.Lock()
 	if w.turns[turn.id] == turn && !turn.done {
 		e.TurnID = turn.id
 	}
-	w.asks[e.AskID] = ch
+	w.asks[askID] = ch
 	w.appendLocked(e)
 	w.mu.Unlock()
 	select {
@@ -561,19 +625,21 @@ func (w *worker) ask(ctx context.Context, turn *workerTurn, e entry) (answerPara
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.dropAskLocked(e.AskID)
+	w.dropAskLocked(askID)
 	// The turn may be settled by now; then nobody shows the prompt any more.
 	if e.TurnID == "" || w.turns[e.TurnID] != nil {
-		w.appendLocked(entry{Kind: kindAskCancel, TurnID: e.TurnID, AskID: e.AskID})
+		w.appendLocked(entry{Kind: kindAskCancel, TurnID: e.TurnID, extra: &entryExtra{AskID: askID}})
 	}
 	return answerParams{}, ctx.Err()
 }
 
 func (w *worker) dropAskLocked(askID string) {
 	delete(w.asks, askID)
-	w.log = slices.DeleteFunc(w.log, func(e entry) bool {
-		return e.AskID == askID && (e.Kind == kindPermission || e.Kind == kindQuestion)
-	})
+	if w.askEntryCount > 0 {
+		w.deleteLogLocked(func(e entry) bool {
+			return e.askID() == askID && (e.Kind == kindPermission || e.Kind == kindQuestion)
+		})
+	}
 }
 
 func (w *worker) answer(p answerParams) {
@@ -599,7 +665,7 @@ func (r *reporter) OnBackgroundWork(items []providers.BackgroundWorkInput) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.background = items
-	w.appendLocked(entry{Kind: kindBackground, Background: items})
+	w.appendLocked(entry{Kind: kindBackground, extra: &entryExtra{Background: items}})
 }
 
 func (r *reporter) OnSubagent(ev providers.SubagentEvent) {
@@ -613,7 +679,7 @@ func (r *reporter) OnSubagent(ev providers.SubagentEvent) {
 			w.subagents[ev.ID] = true
 		}
 	}
-	w.appendLocked(entry{Kind: kindSubagent, Subagent: &ev})
+	w.appendLocked(entry{Kind: kindSubagent, extra: &entryExtra{Subagent: &ev}})
 }
 
 // StartAutonomousTurn opens a turn the harness started on its own. The connected daemon decides whether the agent can take it; without one the turn goes ahead and the next daemon receives it.
@@ -682,22 +748,30 @@ func (s *logSink) add(e entry) {
 func (s *logSink) OnReasoningDelta(text string) { s.add(entry{Kind: kindReasoning, Text: text}) }
 func (s *logSink) OnAssistantDelta(text string) { s.add(entry{Kind: kindAssistant, Text: text}) }
 func (s *logSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
-	s.add(entry{Kind: kindToolStart, CallID: callID, Tool: name, Detail: detail})
+	var extra *entryExtra
+	if detail != nil {
+		extra = &entryExtra{Detail: detail}
+	}
+	s.add(entry{Kind: kindToolStart, CallID: callID, Tool: name, extra: extra})
 }
 func (s *logSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail) {
-	s.add(entry{Kind: kindToolEnd, CallID: callID, Status: status, Detail: detail})
+	s.add(entry{Kind: kindToolEnd, CallID: callID, extra: &entryExtra{Status: status, Detail: detail}})
 }
-func (s *logSink) OnTodos(todos []protocol.TodoItem) { s.add(entry{Kind: kindTodos, Todos: todos}) }
+func (s *logSink) OnTodos(todos []protocol.TodoItem) {
+	s.add(entry{Kind: kindTodos, extra: &entryExtra{Todos: todos}})
+}
 func (s *logSink) OnNotice(severity, text string) {
-	s.add(entry{Kind: kindNotice, Severity: severity, Text: text})
+	s.add(entry{Kind: kindNotice, Text: text, extra: &entryExtra{Severity: severity}})
 }
-func (s *logSink) OnUsage(u protocol.AgentUsage) { s.add(entry{Kind: kindUsage, Usage: &u}) }
+func (s *logSink) OnUsage(u protocol.AgentUsage) {
+	s.add(entry{Kind: kindUsage, extra: &entryExtra{Usage: &u}})
+}
 func (s *logSink) OnUsageObserved(obs usage.Observation) {
-	s.add(entry{Kind: kindObserved, Observed: &obs})
+	s.add(entry{Kind: kindObserved, extra: &entryExtra{Observed: &obs}})
 }
 func (s *logSink) OnCommands(cmds []protocol.SlashCommand) {
-	s.add(entry{Kind: kindCommands, Commands: cmds})
+	s.add(entry{Kind: kindCommands, extra: &entryExtra{Commands: cmds}})
 }
 func (s *logSink) OnSessionInfo(info providers.SessionInfo) {
-	s.add(entry{Kind: kindInfo, Info: &info})
+	s.add(entry{Kind: kindInfo, extra: &entryExtra{Info: &info}})
 }

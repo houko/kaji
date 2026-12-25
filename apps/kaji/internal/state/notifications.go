@@ -69,15 +69,65 @@ func retireNotifications(live map[string]string, agents []protocol.AgentSnapshot
 
 // initNotificationRetirement closes the OS notification and the in-app toast of every agent and terminal whose attention clears, wherever it was answered or read.
 func (s *AppState) initNotificationRetirement(cx *core.Scope) {
-	var live map[string]string
+	type liveEntry struct {
+		kind string
+		gen  uint64
+	}
+	liveAgents := make(map[string]liveEntry)
+	liveTerms := make(map[string]string)
+	var gen uint64
 	reconciled := false
 	cx.Effect(func() {
 		agents, terminals := s.Agents.Get(), s.Terminals.Get()
 		cx.Untrack(func() {
 			reconcile := !reconciled && len(agents) > 0
 			reconciled = reconciled || reconcile
+			gen++
 			var retired []string
-			retired, live = retireNotifications(live, agents, terminals, reconcile)
+			matched := 0
+			for i := range agents {
+				a := &agents[i]
+				kind := ""
+				if a.AttentionRequired && !a.Archived {
+					kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
+				}
+				prev, seen := liveAgents[a.ID]
+				if seen {
+					matched++
+				}
+				if (prev.kind != "" && prev.kind != kind) || (reconcile && !seen && kind == "") {
+					retired = append(retired, protocol.AgentNotificationID(a.ID))
+				}
+				liveAgents[a.ID] = liveEntry{kind: kind, gen: gen}
+			}
+			if matched < len(liveAgents) {
+				for id, prev := range liveAgents {
+					if prev.gen == gen {
+						continue
+					}
+					if prev.kind != "" {
+						retired = append(retired, protocol.AgentNotificationID(id))
+					}
+					delete(liveAgents, id)
+				}
+			}
+			if len(terminals) > 0 {
+				for i := range terminals {
+					t := &terminals[i]
+					id := protocol.TerminalNotificationID(t.WorkspaceID, t.ID)
+					reason := ""
+					if t.Activity != nil {
+						reason = t.Activity.AttentionReason
+					}
+					if was := liveTerms[id]; was != "" && was != reason {
+						retired = append(retired, id)
+					}
+					liveTerms[id] = reason
+				}
+			}
+			if len(retired) > 1 {
+				sort.Strings(retired)
+			}
 			for _, id := range retired {
 				cx.CloseNotification(id)
 				s.Toasts.Dismiss(id)
@@ -91,7 +141,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 func (s *AppState) initBadge(cx *core.Scope) {
 	last := -1
 	cx.Effect(func() {
-		n := len(s.Home.Waiting())
+		n := s.Home.waitingCount()
 		cx.Untrack(func() {
 			if n != last {
 				last = n

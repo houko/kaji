@@ -181,15 +181,25 @@ func (d *Daemon) baseRefFor(cwd, named string) string {
 // storedBaseRef returns the base branch recorded on the workspace whose checkout holds cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
 func (d *Daemon) storedBaseRef(cwd string) string {
 	list, err := d.store.ListWorkspaces(false)
-	if err != nil {
+	if err != nil || len(list) == 0 {
 		return ""
 	}
-	bases := map[string]string{}
+	var bases map[string]string
 	for _, ws := range list {
-		root, base := absRoot(ws.Cwd), strings.TrimSpace(ws.BaseBranch)
+		base := strings.TrimSpace(ws.BaseBranch)
+		if base == "" {
+			continue
+		}
+		if bases == nil {
+			bases = make(map[string]string)
+		}
+		root := absRoot(ws.Cwd)
 		if bases[root] == "" {
 			bases[root] = base
 		}
+	}
+	if len(bases) == 0 {
+		return ""
 	}
 	for dir := absRoot(cwd); ; dir = filepath.Dir(dir) {
 		if base := bases[dir]; base != "" {
@@ -208,8 +218,9 @@ func (d *Daemon) syncWorkspaceBranch(cwd, branch string) {
 	if err != nil {
 		return
 	}
+	target := absRoot(cwd)
 	for _, ws := range list {
-		if absRoot(ws.Cwd) != absRoot(cwd) || ws.Branch == branch {
+		if absRoot(ws.Cwd) != target || ws.Branch == branch {
 			continue
 		}
 		ws.Branch = branch
@@ -235,12 +246,10 @@ func (d *Daemon) setWorkspaceBaseBranch(ctx context.Context, req protocol.Worksp
 	if !check.Exists {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: "branch not found: " + ref, Workspace: ws}
 	}
-	ws.BaseBranch = check.ResolvedRef
-	saved, err := d.store.SaveWorkspace(ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.BaseBranch = check.ResolvedRef })
 	if err != nil {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: err.Error(), Workspace: ws}
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return protocol.WorkspaceSetBaseBranchResponse{Accepted: true, BaseRef: saved.BaseBranch, Workspace: saved}
 }
 

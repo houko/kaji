@@ -59,8 +59,8 @@ func newDaemonSwapCmd(bundledCLI func(home string) (string, error)) *cobra.Comma
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmdutil.FlagHost != "" {
-				return errors.New("daemon swap only operates on a local daemon (omit --host)")
+			if err := refuseRemoteHost("daemon swap"); err != nil {
+				return err
 			}
 			var binary string
 			if bundled {
@@ -112,8 +112,8 @@ func newDaemonUpgradeCmd() *cobra.Command {
 		Use:   "upgrade",
 		Short: "Build only the backend daemon from a Kaji repo and hot-swap it without restarting the UI",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmdutil.FlagHost != "" {
-				return errors.New("daemon upgrade only operates on a local daemon (omit --host)")
+			if err := refuseRemoteHost("daemon upgrade"); err != nil {
+				return err
 			}
 			if from == "" {
 				return errors.New("--from <repo> is required")

@@ -127,6 +127,26 @@ paneBrowser:
   message: Browser
 paneScripts:
   message: Scripts
+paneRepository:
+  message: "Repository"
+repositoryUnavailable:
+  message: "No repository view for this workspace"
+repositoryAgentTitle:
+  message: "An agent is working here"
+repositoryAgentDesc:
+  message: "{agents} is running in this checkout. This changes its files or history."
+repositoryAgentContinue:
+  message: "Continue anyway"
+repositoryAgentHeld:
+  message: "Held back while an agent is working"
+repositoryFileChanged:
+  message: "The file changed meanwhile, so it was left alone"
+repositoryStashLeft:
+  message: "The connection was lost. If your changes are missing, look in the newest stash."
+repositoryOutsideWorkspace:
+  message: "{path} is outside this workspace's folder"
+repositoryNoWorkspace:
+  message: "No workspace is open for {path}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -1511,6 +1531,32 @@ visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
   message: "Open"
+workerTitle:
+  message: "Worker"
+workerNone:
+  message: "None"
+workerRunning:
+  message: "Working"
+workerBackground:
+  message: "Background work"
+workerIdle:
+  message: "Idle"
+workerDetail:
+  message: "The process that runs this agent. Kaji starts and ends it by itself."
+workerNoneDetail:
+  message: "No worker runs for this agent. Its next turn starts one if it needs it."
+workerState:
+  message: "State"
+workerTurn:
+  message: "Current turn"
+workerVersion:
+  message: "Version"
+workerProcess:
+  message: "Process"
+workerDaemon:
+  message: "Attached to daemon"
+workerOutdated:
+  message: "The daemon runs another build. Once this worker has no work left, the next turn starts a new one."
 contextWindowTitle:
   message: Context Window Breakdown
 contextWindowUsage:
@@ -2763,6 +2809,24 @@ attentionWaitingAgents:
 attentionWaitingLock:
   message: "Waiting for lock {name}"
   description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
+activityWriting:
+  message: "Writing code"
+  description: "Status of an agent that changes files. Shown in the narrow workspace list, so keep it short."
+activityTesting:
+  message: "Running tests"
+  description: "Status of an agent that runs tests. Shown in the narrow workspace list, so keep it short."
+activityBuilding:
+  message: "Compiling"
+  description: "Status of an agent that compiles or bundles. Shown in the narrow workspace list, so keep it short."
+activityReading:
+  message: "Reading"
+  description: "Status of an agent that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."
+activityCommand:
+  message: "Running command"
+  description: "Status of an agent that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short."
+activityWaiting:
+  message: "Waiting"
+  description: "Status of an agent that goes on once a subagent, another agent or a command it waits for is done. Shown in the narrow workspace list, so keep it short."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
@@ -2901,6 +2965,47 @@ notifyActionNotDelivered:
   message: "Could not reach the daemon. Open the agent to answer."
 notifyActionStale:
   message: "This request was already handled or has changed."
+widgetAgentsName:
+  message: "Agents"
+  description: "The name of the Home Screen widget in the system widget gallery."
+widgetAgentsDescription:
+  message: "Agents that are running or waiting for you."
+  description: "What the widget shows, in the system widget gallery."
+liveActivity:
+  message: "Live Activity"
+  description: "Setting: keep the running agents on the Lock Screen and in the Dynamic Island, as Apple calls it; an ongoing notification on Android."
+liveActivityDetail:
+  message: "Shows running agents by title on the Lock Screen"
+liveApprovals:
+  message: "Approve from the Lock Screen"
+liveApprovalsDetail:
+  message: "Shows short commands there, with Allow once and Deny"
+liveApprovalsDetailUnlocked:
+  message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
+  description: "Android only, where the system lets anyone holding the phone press the buttons."
+liveWaitingApproval:
+  message: "Waiting for approval"
+liveWaitingAnswer:
+  message: "Waiting for an answer"
+liveFinished:
+  message: "Finished"
+liveSending:
+  message: "Sending…"
+  description: "Shown on the Lock Screen while an Allow once or Deny is on its way to the computer."
+liveUnconfirmed:
+  message: "Not confirmed. Open Kaji to answer."
+  description: "Shown on the Lock Screen when Allow once or Deny did not reach the computer, or it did not reply."
+liveMore:
+  message: "{count} more running"
+  description: "count is how many other agents run."
+liveAsOf:
+  message: "as of {time}"
+  description: "When the Lock Screen or a widget last heard from the computer; time is a time of day, as 15:04."
+liveWhileRunning:
+  message: "while Kaji runs"
+  description: "In the title of the Android notification that asks to allow a command, after the time: its buttons do nothing once Kaji is closed. Keep it as short as this."
+liveNone:
+  message: "No agents running"
 settingsAgentTools:
   message: Agent tools
 settingsKajiTools:
@@ -3946,6 +4051,8 @@ daemonBusyKilnJobs:
   message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
 daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
+daemonBusyGitCommands:
+  message: "{count, plural, one {# Git command} other {# Git commands}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4004,6 +4111,90 @@ daemonRunAsService:
   message: "Run as a login service"
 daemonRunAsServiceDetail:
   message: "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
+clusterTitle:
+  message: "Running daemons"
+clusterBalancer:
+  message: "Load balancer"
+clusterBalancerDetail:
+  message: "Clients and workers connect only to it, and it picks the daemon for each of them"
+clusterAlone:
+  message: "Does all work, without a load balancer"
+clusterActive:
+  message: "Active"
+clusterDraining:
+  message: "Draining"
+clusterUpdating:
+  message: "Updating"
+clusterWaiting:
+  message: "Waiting"
+clusterFailed:
+  message: "Failed"
+clusterNewWork:
+  message: "The load balancer sends all work here"
+clusterDrainingDetail:
+  message: "The load balancer sends no work here; leaves when its scripts end"
+clusterStandbyDetail:
+  message: "Starting; the load balancer sends work here once it is ready"
+clusterUptime:
+  message: "up {time}"
+clusterWorkers:
+  message: "{count, plural, one {# worker} other {# workers}}"
+clusterTerminals:
+  message: "{count, plural, one {# terminal} other {# terminals}}"
+clusterScripts:
+  message: "{count, plural, one {# script} other {# scripts}}"
+clusterLastChange:
+  message: "Last change"
+clusterRolloutRunning:
+  message: "The load balancer is moving work from v{from} to v{to}"
+clusterRolloutWaiting:
+  message: "The load balancer moves work to v{to} once the daemon is free ({reason})"
+clusterRolloutFailed:
+  message: "The load balancer did not move work to v{to}: {reason}"
+clusterRolloutDone:
+  message: "The load balancer moved work from v{from} to v{to}"
+clusterUpdates:
+  message: "Daemon updates"
+clusterUnmanaged:
+  message: "This daemon is updated by the app that started it"
+clusterUpdateOwnBuild:
+  message: "This is not an official release, so it does not update itself"
+clusterUpdateChecking:
+  message: "Looking for a newer release"
+clusterUpdateInstalling:
+  message: "Installing v{version}"
+clusterUpdateCurrent:
+  message: "This is the newest release"
+clusterUpdateWaiting:
+  message: "v{version} waits until the daemon is free"
+clusterUpdateSkipped:
+  message: "v{version} did not work here and is skipped until you choose Update now"
+clusterUpdateError:
+  message: "Could not look for a release: {reason}"
+clusterUpdateOff:
+  message: "Automatic updates are off"
+clusterUpdatePinned:
+  message: "A local build is selected and stays"
+clusterUpdateSoon:
+  message: "The first check runs soon"
+clusterUpdateNow:
+  message: "Update now"
+clusterDrain:
+  message: "Drain"
+clusterRollBack:
+  message: "Roll back"
+clusterStopScripts:
+  message: "Stop scripts"
+clusterDrainTitle:
+  message: "Drain this daemon?"
+clusterDrainActiveText:
+  message: "The load balancer moves all work to a fresh daemon of the same version. Agents, terminals and scripts go on, and open connections reconnect."
+clusterDrainScriptsText:
+  message: "{count, plural, one {This stops the # script it still runs, and the daemon leaves.} other {This stops the # scripts it still runs, and the daemon leaves.}}"
+clusterRollBackTitle:
+  message: "Roll back to v{version}?"
+clusterRollBackText:
+  message: "The load balancer moves all work to the previous version, and automatic updates skip the current one. Agents, terminals and scripts go on, but your database stays as the newer version left it."
 daemonLogs:
   message: "Logs"
 daemonViewLogs:
@@ -5747,6 +5938,14 @@ designWaiting:
   message: "Waiting for the agent’s file"
 designInvalid:
   message: "Cannot preview this HTML file."
+designStopped:
+  message: "The agent stopped without this file"
+designRetry:
+  message: "Try again"
+designMissing:
+  message: "This file is no longer in the workspace."
+designTooLarge:
+  message: "HTML files over {limit} cannot be previewed."
 designClear:
   message: "Clear selection"
 designStyle:
@@ -8067,6 +8266,18 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+paneCanvas:
+  message: "Canvas"
+canvasPainting:
+  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+canvasLeft:
+  message: "{count, plural, one {# done} other {# done}}"
+canvasNames:
+  message: "Show names"
+canvasNone:
+  message: "No swarm is painting in this workspace."
+canvasFailed:
+  message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
 nodeActive:
@@ -8103,3 +8314,83 @@ nodeTerminals:
   message: "{count, plural, one {# terminal} other {# terminals}}"
 nodeLoadMinute:
   message: "1 min avg"
+homeAutomatic:
+  message: "Automatic"
+homeAutomaticComputer:
+  message: "Choose the computer automatically"
+homeStartedOn:
+  message: "Started on {host}"
+placementNext:
+  message: "Next task goes here"
+placementReady:
+  message: "Has room for tasks"
+placementOff:
+  message: "No automatic tasks: turned off"
+placementRestarting:
+  message: "No automatic tasks: restarting"
+placementFull:
+  message: "No automatic tasks: {max} agents run already"
+placementCPU:
+  message: "No automatic tasks: CPU is over {limit}"
+placementMemory:
+  message: "No automatic tasks: memory is over {limit}"
+placementDisk:
+  message: "No automatic tasks: less than {size} of disk free"
+placementSilent:
+  message: "No automatic tasks: no answer"
+placementUsed:
+  message: "{percent} of its limits"
+placementAgents:
+  message: "{running} of {max} agents"
+placementQueued:
+  message: "{count} queued"
+settingsPlacement:
+  message: "Automatic tasks"
+settingsPlacementAccept:
+  message: "Accept automatic tasks"
+settingsPlacementAcceptDetail:
+  message: "Kaji starts tasks on the least busy computer. These limits keep room for the other work on this one."
+settingsPlacementAgents:
+  message: "Agents at once"
+settingsPlacementCPU:
+  message: "CPU limit"
+settingsPlacementMemory:
+  message: "Memory limit"
+settingsPlacementDisk:
+  message: "Free disk space to keep"
+settingsPlacementDefault:
+  message: "Default"
+officeLoading:
+  message: "Opening document…"
+officeProtected:
+  message: "This document is password-protected or in an older Office format, so it can’t be shown."
+officeTooLarge:
+  message: "This document is too large to show. The limit is {limit}."
+officeOpenFailed:
+  message: "Can’t open this document: {error}"
+officeOffline:
+  message: "This document has no offline copy."
+officeHostTooOld:
+  message: "Update Kaji on this host to save Office documents."
+officeSlide:
+  message: "Slide {number}"
+officeNotes:
+  message: "Speaker notes"
+officeChart:
+  message: "Chart (not shown)"
+officePicture:
+  message: "Picture (not shown)"
+officeObject:
+  message: "Object (not shown)"
+officeSlideFailed:
+  message: "This slide can’t be shown."
+officeSheetFailed:
+  message: "This sheet can’t be shown."
+officeSheets:
+  message: "Sheets"
+officeCell:
+  message: "Cell {cell}"
+officeCellPlaceholder:
+  message: "Value or =formula"
+officeEditText:
+  message: "Edit text"

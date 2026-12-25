@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -17,7 +18,7 @@ import (
 var ErrBusy = errors.New("busy")
 
 func IdleAgents(agents []protocol.AgentSnapshot) ([]string, error) {
-	var ids []string
+	ids := make([]string, 0, len(agents))
 	for _, a := range agents {
 		if a.Status == protocol.AgentStatusInitializing || a.Status == protocol.AgentStatusRunning || len(a.PendingQuestions)+len(a.PendingPermissions)+len(a.QueuedMessages) > 0 {
 			return nil, fmt.Errorf("%w: agent %s", ErrBusy, a.ID)
@@ -42,24 +43,43 @@ func Idle(ctx context.Context, cl *client.Client) ([]string, error) {
 
 // idleProjects checks that no script runs and, with terminals, that no terminal is busy.
 func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error {
-	workspaces, err := cl.ListWorkspaces(ctx, false)
-	if err != nil {
-		return err
-	}
-	for _, w := range workspaces {
-		scripts, _, err := cl.ListScripts(ctx, w.ID, w.Cwd)
+	checkedScripts := false
+	if cl.ServerInfo().Features.RunningScripts {
+		running, err := cl.RunningScripts(ctx)
 		if err != nil {
 			return err
 		}
-		for _, s := range scripts {
+		for _, s := range running {
 			if s.Running {
 				return fmt.Errorf("%w: script %s", ErrBusy, s.Name)
 			}
 		}
+		checkedScripts = true
 		if !terminals {
-			continue
+			return nil
 		}
-		open, err := cl.ListTerminals(ctx, w.ID)
+	}
+
+	workspaces, err := cl.ListWorkspaces(ctx, false)
+	if err != nil {
+		return err
+	}
+	checkWorkspace := func(wctx context.Context, w protocol.Workspace) error {
+		if !checkedScripts {
+			scripts, _, err := cl.ListScripts(wctx, w.ID, w.Cwd)
+			if err != nil {
+				return err
+			}
+			for _, s := range scripts {
+				if s.Running {
+					return fmt.Errorf("%w: script %s", ErrBusy, s.Name)
+				}
+			}
+		}
+		if !terminals {
+			return nil
+		}
+		open, err := cl.ListTerminals(wctx, w.ID)
 		if err != nil {
 			return err
 		}
@@ -68,8 +88,46 @@ func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error 
 				return fmt.Errorf("%w: terminal %s", ErrBusy, term.Title)
 			}
 		}
+		return nil
 	}
-	return nil
+
+	if len(workspaces) <= 1 {
+		for _, w := range workspaces {
+			if err := checkWorkspace(ctx, w); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	const maxConcurrency = 8
+	sem := make(chan struct{}, min(maxConcurrency, len(workspaces)))
+	var (
+		wg       sync.WaitGroup
+		firstErr error
+		errOnce  sync.Once
+	)
+	for _, w := range workspaces {
+		if wctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(w protocol.Workspace) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := checkWorkspace(wctx, w); err != nil {
+				errOnce.Do(func() {
+					firstErr = err
+					cancel()
+				})
+			}
+		}(w)
+	}
+	wg.Wait()
+	return firstErr
 }
 
 func prepare(ctx context.Context, cl *client.Client) error {

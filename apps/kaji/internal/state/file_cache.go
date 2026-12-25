@@ -11,6 +11,7 @@ import (
 
 	"github.com/elastic/go-freelru"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -21,7 +22,7 @@ const (
 	viewedFileMaxBytes  = 2 * 1024 * 1024
 )
 
-// What a viewed-file cache entry holds: a file as the editor read it, or an image's bytes for its preview.
+// What a viewed-file cache entry holds: a file as the editor read it, or the bytes of an image or an Office document.
 const (
 	viewedText  = "text"
 	viewedImage = "image"
@@ -183,7 +184,7 @@ func (c *FileCacheState) PutRead(hostID, cwd string, res protocol.FileReadRespon
 	c.put(viewedText, hostID, cwd, res.Path, res.Size, res, []byte(res.Content))
 }
 
-// PutImage keeps an image's bytes for its preview.
+// PutImage keeps the bytes of an image or an Office document for its preview.
 func (c *FileCacheState) PutImage(hostID, cwd, path string, data []byte) {
 	c.put(viewedImage, hostID, cwd, path, int64(len(data)), protocol.FileReadResponse{}, data)
 }
@@ -216,7 +217,7 @@ func (c *FileCacheState) lookup(kind, hostID, cwd, path string) (ViewedFile, []b
 	return v, data, true
 }
 
-// Offline returns the cached copy of a file as the editor opens it: its read with the content, its image bytes when it has a preview, and when it was fetched. It reads the disk, so it runs off the UI goroutine.
+// Offline returns the cached copy of a file as the editor opens it: its read with the content, the bytes of an image or an Office document, and when it was fetched. It reads the disk, so it runs off the UI goroutine.
 func (c *FileCacheState) Offline(hostID, cwd, path string) (protocol.FileReadResponse, []byte, time.Time, bool) {
 	v, data, ok := c.lookup(viewedText, hostID, cwd, path)
 	if !ok {
@@ -225,7 +226,7 @@ func (c *FileCacheState) Offline(hostID, cwd, path string) (protocol.FileReadRes
 	res := v.Read
 	res.Content = string(data)
 	var img []byte
-	if isImagePath(path) {
+	if isImagePath(path) || office.KindOf(path) != "" {
 		if iv, idata, ok := c.lookup(viewedImage, hostID, cwd, path); ok {
 			img = idata
 			if iv.FetchedAt.Before(v.FetchedAt) {

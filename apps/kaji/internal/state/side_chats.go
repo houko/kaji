@@ -59,10 +59,10 @@ func (s *AppState) agentUntracked(id string) *protocol.AgentSnapshot {
 	if id == "" {
 		return nil
 	}
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == id {
-			return &a
-		}
+	list := s.Agents.GetUntracked()
+	if idx := s.agentIdx.findAgent(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -25,11 +24,11 @@ func NewOpenCmd() *cobra.Command {
 		Long:  "Register a directory as a workspace and open it in the Kaji desktop app. When --host, --home, --app or the environment chooses the daemon, only a running app that uses that daemon opens the directory.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			target := "."
+			target := ""
 			if len(args) == 1 {
 				target = args[0]
 			}
-			abs, err := filepath.Abs(target)
+			abs, err := cmdutil.WorkingDir(target)
 			if err != nil {
 				return err
 			}

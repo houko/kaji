@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,6 +49,8 @@ type DiffOptions struct {
 	// Paths narrows the diff to these files; LoadGenerated loads large generated files' contents instead of leaving them Deferred, and with Paths also the files a full diff has no room for.
 	Paths         []string
 	LoadGenerated bool
+	// StatOnly skips loading patches, file contents, blobs, and generated-file attributes, returning only file paths, status, and line counts.
+	StatOnly bool
 }
 
 // diffSpec is one tracked comparison: args are the git diff arguments that select both sides, oldRef/newRef read file contents (newRef "" is the working tree, ":0" the index).
@@ -58,6 +62,9 @@ type diffSpec struct {
 	paths  []string
 	// loadGenerated keeps the contents of generated files above generatedDiffMaxLines changed lines.
 	loadGenerated bool
+	statOnly      bool
+	// keepBlobs preserves OldBlob/NewBlob on all entries so parallel diff phases can reconcile a shared budget before stripping them.
+	keepBlobs bool
 }
 
 type numstatEntry struct {
@@ -94,22 +101,130 @@ func (b *diffBudget) give(n int) {
 	b.remaining += n
 }
 
-// DiffWithOptions returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
+func diffOptionsFlightKey(topLevel string, mode protocol.CheckoutDiffMode, opts DiffOptions) string {
+	var b strings.Builder
+	b.Grow(len(topLevel) + len(mode) + len(opts.BaseRef) + len(opts.FromRef) + len(opts.ToRef) + 32)
+	b.WriteString(topLevel)
+	b.WriteByte(0)
+	b.WriteString(string(mode))
+	b.WriteByte(0)
+	b.WriteString(opts.BaseRef)
+	b.WriteByte(0)
+	b.WriteString(opts.FromRef)
+	b.WriteByte(0)
+	b.WriteString(opts.ToRef)
+	b.WriteByte(0)
+	if opts.IgnoreWhitespace {
+		b.WriteByte('w')
+	}
+	if opts.LoadGenerated {
+		b.WriteByte('g')
+	}
+	if opts.StatOnly {
+		b.WriteByte('s')
+	}
+	for _, p := range opts.Paths {
+		b.WriteByte(0)
+		b.WriteString(p)
+	}
+	return b.String()
+}
+
+// reconcilePhaseBudget enforces the shared diff budget across a phase that ran in parallel with its own
+// tentative budget, deferring any tail entries that exceed the remaining shared budget and stripping
+// blob IDs from finalized non-deferred entries.
+func reconcilePhaseBudget(cwd string, files []protocol.CheckoutDiffFile, isWorktree bool, initCap int, phaseBudget, shared *diffBudget) []protocol.CheckoutDiffFile {
+	if len(files) == 0 {
+		return files
+	}
+	phaseUsed := initCap - phaseBudget.remaining
+	if !shared.exhausted && !phaseBudget.exhausted && phaseUsed <= shared.remaining {
+		shared.remaining -= phaseUsed
+		for i := range files {
+			f := &files[i]
+			if !f.Deferred && !f.TooLarge && !isBinaryImage(f) {
+				f.OldBlob, f.NewBlob = "", ""
+			}
+		}
+		return files
+	}
+	for i := range files {
+		f := &files[i]
+		if f.Binary || f.TooLarge {
+			if !f.TooLarge && !isBinaryImage(f) {
+				f.OldBlob, f.NewBlob = "", ""
+			}
+			continue
+		}
+		if f.Deferred {
+			if !f.Generated {
+				shared.exhausted = true
+			}
+			continue
+		}
+		cost := len(f.Patch) + len(f.OldContent) + len(f.NewContent)
+		if !shared.take(cost) {
+			f.Deferred = true
+			f.Patch, f.OldContent, f.NewContent = "", "", ""
+			if isWorktree && f.Status != diffStatusDeleted && f.NewBlob == "" {
+				if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+					f.NewBlob = blobID(raw)
+				}
+			}
+			continue
+		}
+		if !isBinaryImage(f) {
+			f.OldBlob, f.NewBlob = "", ""
+		}
+	}
+	return files
+}
+
+// DiffWithOptions names files from the repository root, wherever cwd is in it. It returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
 func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
 	mode := opts.Mode
 	if mode == "" {
 		mode = protocol.DiffModeWorkingTree
 	}
 	resp := protocol.CheckoutDiffResponse{Cwd: cwd, Mode: mode}
-	if !s.IsGitRepo(ctx, cwd) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		resp.Problem = cwd + " is not a git repository"
 		return resp, nil
 	}
+	topLevel := layout.topLevel
+	opts.Paths = slices.Clone(opts.Paths)
+	for i, p := range opts.Paths {
+		opts.Paths[i] = rootName(p)
+	}
+	if ctx.Err() != nil {
+		return s.diffWithOptionsUncached(ctx, cwd, topLevel, mode, opts)
+	}
+	key := diffOptionsFlightKey(topLevel, mode, opts)
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.diffFlight.DoChan(key, func() (any, error) {
+		return s.diffWithOptionsUncached(runCtx, topLevel, topLevel, mode, opts)
+	})
+	select {
+	case res := <-ch:
+		out := res.Val.(protocol.CheckoutDiffResponse)
+		out.Cwd = cwd
+		if out.Files != nil {
+			out.Files = slices.Clone(out.Files)
+		}
+		return out, res.Err
+	case <-ctx.Done():
+		return resp, ctx.Err()
+	}
+}
+
+func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd string, mode protocol.CheckoutDiffMode, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
+	resp := protocol.CheckoutDiffResponse{Cwd: respCwd, Mode: mode}
 	budget := newDiffBudget(opts.Paths, opts.LoadGenerated)
 	ws := opts.IgnoreWhitespace
 	// narrow applies the requested paths and generated-file loading to one comparison.
 	narrow := func(spec diffSpec) diffSpec {
-		spec.paths, spec.loadGenerated = opts.Paths, opts.LoadGenerated
+		spec.paths, spec.loadGenerated, spec.statOnly = opts.Paths, opts.LoadGenerated, opts.StatOnly
 		return spec
 	}
 
@@ -153,11 +268,31 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 
 	case protocol.DiffModeAll:
 		base := branchBase()
-		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree}), ws, budget)
-		if err != nil {
-			return resp, err
+		initCap := budget.remaining
+		trackedBudget := &diffBudget{remaining: initCap}
+		untrackedBudget := &diffBudget{remaining: initCap}
+		var (
+			tracked    []protocol.CheckoutDiffFile
+			trackedErr error
+			untracked  []protocol.CheckoutDiffFile
+			wg         sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			spec := narrow(diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree, keepBlobs: true})
+			tracked, trackedErr = s.trackedDiff(ctx, cwd, spec, ws, trackedBudget)
+		}()
+		go func() {
+			defer wg.Done()
+			untracked = s.untrackedFiles(ctx, cwd, opts, untrackedBudget)
+		}()
+		wg.Wait()
+		if trackedErr != nil {
+			return resp, trackedErr
 		}
-		untracked := s.untrackedFiles(ctx, cwd, opts, budget)
+		tracked = reconcilePhaseBudget(cwd, tracked, true, initCap, trackedBudget, budget)
+		untracked = reconcilePhaseBudget(cwd, untracked, true, initCap, untrackedBudget, budget)
 		files = mergeUntrackedIntoAll(tracked, untracked)
 
 	default:
@@ -165,14 +300,46 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 
 	case protocol.DiffModeWorkingTree: // staged + unstaged + untracked
 		head := s.headOrEmptyTree(ctx, cwd)
-		if staged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true}), ws, budget); err == nil {
+		initCap := budget.remaining
+		stagedBudget := &diffBudget{remaining: initCap}
+		unstagedBudget := &diffBudget{remaining: initCap}
+		untrackedBudget := &diffBudget{remaining: initCap}
+		var (
+			staged    []protocol.CheckoutDiffFile
+			stagedErr error
+			unstaged  []protocol.CheckoutDiffFile
+			unstErr   error
+			untracked []protocol.CheckoutDiffFile
+			wg        sync.WaitGroup
+		)
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			spec := narrow(diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true, keepBlobs: true})
+			staged, stagedErr = s.trackedDiff(ctx, cwd, spec, ws, stagedBudget)
+		}()
+		go func() {
+			defer wg.Done()
+			spec := narrow(diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree, keepBlobs: true})
+			unstaged, unstErr = s.trackedDiff(ctx, cwd, spec, ws, unstagedBudget)
+		}()
+		go func() {
+			defer wg.Done()
+			untracked = s.untrackedFiles(ctx, cwd, opts, untrackedBudget)
+		}()
+		wg.Wait()
+		if stagedErr == nil && len(staged) > 0 {
+			staged = reconcilePhaseBudget(cwd, staged, false, initCap, stagedBudget, budget)
 			files = append(files, staged...)
 		}
-		unstaged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree}), ws, budget)
-		if err == nil {
+		if unstErr == nil && len(unstaged) > 0 {
+			unstaged = reconcilePhaseBudget(cwd, unstaged, true, initCap, unstagedBudget, budget)
 			files = append(files, unstaged...)
 		}
-		files = append(files, s.untrackedFiles(ctx, cwd, opts, budget)...)
+		if len(untracked) > 0 {
+			untracked = reconcilePhaseBudget(cwd, untracked, true, initCap, untrackedBudget, budget)
+			files = append(files, untracked...)
+		}
 	}
 	resp.Files = files
 	resp.Truncated = budget.exhausted
@@ -187,6 +354,10 @@ func (s *Service) missingPaths(ctx context.Context, cwd string, paths []string, 
 	var missing []string
 	for _, p := range paths {
 		if slices.ContainsFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == p || f.OldPath == p }) {
+			continue
+		}
+		if p != "" && !filepath.IsLocal(filepath.FromSlash(p)) {
+			missing = append(missing, p)
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(cwd, p)); err == nil {
@@ -205,6 +376,14 @@ func (s *Service) missingPaths(ctx context.Context, cwd string, paths []string, 
 // rootPath is the pathspec of one file named from the repository root, as diffs name them.
 func rootPath(p string) string { return ":(top,literal)" + p }
 
+// rootName is p the way git names files, "" for the root itself. git does not clean the paths given to rootPath, such as ./main.go.
+func rootName(p string) string {
+	if p = path.Clean(filepath.ToSlash(p)); p == "." {
+		return ""
+	}
+	return p
+}
+
 // comparisonBase resolves the commit the branch comparisons start from: the branch point from baseRef (default branch when empty), or baseRef itself, the local branch before origin's, without a common history. A base that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing; found is then false.
 func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base string, found bool) {
 	if strings.TrimSpace(baseRef) == "" {
@@ -213,7 +392,7 @@ func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
 		return point, true
 	}
-	for _, ref := range []string{baseRef, "origin/" + baseRef} {
+	for _, ref := range []string{s.branchRef(ctx, cwd, baseRef), "refs/remotes/origin/" + baseRef} {
 		if s.resolvesToCommit(ctx, cwd, ref) {
 			return ref, true
 		}
@@ -223,10 +402,35 @@ func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base
 
 // branchPoint returns the commit where HEAD left base: its merge base with the local base or with origin's copy of it, whichever is newer. The local base is often behind origin, and the commits HEAD took from origin in the meantime are not its own.
 func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, error) {
-	local, err := mergeBase(ctx, cwd, base)
-	remote, remoteErr := mergeBase(ctx, cwd, "refs/remotes/origin/"+base)
-	if remoteErr != nil || (err == nil && !s.IsAncestor(ctx, cwd, local, remote)) {
+	localRef := s.branchRef(ctx, cwd, base)
+	remoteRef := "refs/remotes/origin/" + base
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if exists, directOK := readDirectRefExists(layout, remoteRef); directOK && !exists {
+			return mergeBase(ctx, cwd, localRef)
+		}
+	}
+	var (
+		local, remote  string
+		err, remoteErr error
+		wg             sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		local, err = mergeBase(ctx, cwd, localRef)
+	}()
+	go func() {
+		defer wg.Done()
+		remote, remoteErr = mergeBase(ctx, cwd, remoteRef)
+	}()
+	wg.Wait()
+	if remoteErr != nil {
 		return local, err
+	}
+	if err == nil {
+		if local == remote || !s.IsAncestor(ctx, cwd, local, remote) {
+			return local, nil
+		}
 	}
 	return remote, nil
 }
@@ -245,6 +449,11 @@ func (s *Service) resolvesToCommit(ctx context.Context, cwd, ref string) bool {
 
 // headOrEmptyTree returns HEAD, or git's empty tree in a repository without commits.
 func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if h, ok := readDirectHeadOrEmptyTree(layout); ok {
+			return h
+		}
+	}
 	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return emptyTreeObjectID
 	}
@@ -262,30 +471,93 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		}
 		return args
 	}
-	nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--no-abbrev", "-z", "-M")
-	out, err := runGit(ctx, cwd, withPaths(nameArgs)...)
-	if err != nil {
-		return nil, err
-	}
-	files := parseRawZ(out, spec.staged)
-	if len(files) == 0 {
-		return nil, nil
-	}
-	numArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--numstat", "-z", "-M")
-	if ignoreWhitespace {
-		numArgs = append(numArgs, "-w")
-	}
-	stats := map[string]numstatEntry{}
-	numOK := false
-	if numOut, err := runGit(ctx, cwd, withPaths(numArgs)...); err == nil {
-		stats = parseNumstatZ(numOut)
+	var (
+		files []protocol.CheckoutDiffFile
+		stats map[string]numstatEntry
+		numOK bool
+		gen   *generatedIndex
+	)
+	if !ignoreWhitespace {
+		// Combine --raw and --numstat into a single git invocation.
+		combArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--numstat", "--no-abbrev", "-z", "-M")
+		out, err := runGit(ctx, cwd, withPaths(combArgs)...)
+		if err != nil {
+			return nil, err
+		}
+		files, stats = parseRawAndNumstatZ(out, spec.staged)
+		if len(files) == 0 {
+			return nil, nil
+		}
 		numOK = true
+	} else {
+		nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--no-abbrev", "-z", "-M")
+		out, err := runGit(ctx, cwd, withPaths(nameArgs)...)
+		if err != nil {
+			return nil, err
+		}
+		files = parseRawZ(out, spec.staged)
+		if len(files) == 0 {
+			return nil, nil
+		}
+		numArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--numstat", "-z", "-M", "-w")
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if numOut, err := runGit(ctx, cwd, withPaths(numArgs)...); err == nil {
+				stats = parseNumstatZ(numOut)
+				numOK = true
+			}
+		}()
+		if !spec.statOnly {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				gen = newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
+			}()
+		}
+		wg.Wait()
+	}
+	if stats == nil {
+		stats = map[string]numstatEntry{}
 	}
 
-	gen := newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
+	// Check whether any file could be deferred by generated-file rules before loading contents.
+	needGenEarly := false
+	if !spec.statOnly && gen == nil {
+		if !spec.loadGenerated {
+			for _, f := range files {
+				if st, ok := stats[f.Path]; ok && !st.binary && st.add+st.del > generatedDiffMaxLines {
+					needGenEarly = true
+					break
+				}
+			}
+		}
+		if needGenEarly {
+			gen = newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
+		}
+	}
+
+	// If gen is not needed to defer before fetching contents, run check-attr concurrently with the first batch!
+	var genWg sync.WaitGroup
+	if !spec.statOnly && gen == nil {
+		genPaths := make([]string, len(files))
+		for i, f := range files {
+			genPaths[i] = f.Path
+		}
+		genWg.Add(1)
+		go func() {
+			defer genWg.Done()
+			gen = newGeneratedIndexFromPaths(ctx, cwd, genPaths, spec.loadGenerated)
+		}()
+	}
+
 	kept := files[:0]
+	var activeIdx []int
 	for _, f := range files {
-		gen.markByPath(&f)
+		if needGenEarly && gen != nil {
+			gen.markByPath(&f)
+		}
 		st, ok := stats[f.Path]
 		if ok && st.binary {
 			f.Binary = true
@@ -299,23 +571,223 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		if ok {
 			f.Additions, f.Deletions = st.add, st.del
 		}
-		if gen.defers(&f) {
+		if needGenEarly && gen != nil && gen.defers(&f) {
 			f.Deferred = true
 			kept = append(kept, f)
 			continue
 		}
-		content := s.populateDiffContents(ctx, cwd, &f, spec, ignoreWhitespace, budget)
-		gen.markByHeader(&f, content, budget)
+		if !spec.statOnly {
+			activeIdx = append(activeIdx, len(kept))
+		}
 		kept = append(kept, f)
 	}
+
+	if spec.statOnly {
+		for i := range kept {
+			kept[i].OldBlob, kept[i].NewBlob = "", ""
+		}
+		return kept, nil
+	}
+
+	// Process active files in chunks, batching git diff and git cat-file --batch in parallel.
+	worktreeRaw := map[int][]byte{}
+	for start := 0; start < len(activeIdx); start += diffBatchChunkSize {
+		end := min(start+diffBatchChunkSize, len(activeIdx))
+		chunk := activeIdx[start:end]
+		if budget.exhausted {
+			for _, idx := range chunk {
+				kept[idx].Deferred = true
+			}
+			continue
+		}
+
+		// Collect blob specs and batchable patch files for this chunk.
+		blobSpecs := make([]string, 0, len(chunk)*2)
+		oldSpecs := make([]string, len(chunk))
+		newSpecs := make([]string, len(chunk))
+		var patchBatch []protocol.CheckoutDiffFile
+		for ci, idx := range chunk {
+			f := &kept[idx]
+			oldPath := f.Path
+			if f.OldPath != "" {
+				oldPath = f.OldPath
+			}
+			if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID {
+				sp := f.OldBlob
+				if sp == "" {
+					sp = refObjectSpec(spec.oldRef, oldPath)
+				}
+				oldSpecs[ci] = sp
+				blobSpecs = append(blobSpecs, sp)
+			}
+			if f.Status != diffStatusDeleted && spec.newRef != diffRefWorktree {
+				sp := f.NewBlob
+				if sp == "" {
+					sp = refObjectSpec(spec.newRef, f.Path)
+				}
+				newSpecs[ci] = sp
+				blobSpecs = append(blobSpecs, sp)
+			}
+			if f.Additions+f.Deletions <= diffBatchMaxLineChange && canBatchDiffPath(oldPath) && canBatchDiffPath(f.Path) {
+				patchBatch = append(patchBatch, *f)
+			}
+		}
+
+		var (
+			blobs   map[string]batchedBlob
+			patches map[string]string
+			wtBytes [][]byte
+			cwg     sync.WaitGroup
+		)
+		if len(blobSpecs) > 0 {
+			cwg.Add(1)
+			go func() {
+				defer cwg.Done()
+				blobs = batchReadBlobs(ctx, cwd, blobSpecs, nil)
+			}()
+		}
+		if len(patchBatch) > 1 {
+			cwg.Add(1)
+			go func() {
+				defer cwg.Done()
+				patches = batchReadPatches(ctx, cwd, spec, ignoreWhitespace, patchBatch)
+			}()
+		}
+		if spec.newRef == diffRefWorktree {
+			wtBytes = make([][]byte, len(chunk))
+			cwg.Add(1)
+			go func() {
+				defer cwg.Done()
+				for ci, idx := range chunk {
+					f := &kept[idx]
+					if f.Status != diffStatusDeleted {
+						if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+							wtBytes[ci] = raw
+						}
+					}
+				}
+			}()
+		}
+		cwg.Wait()
+		if start == 0 {
+			genWg.Wait()
+			if !needGenEarly && gen != nil {
+				for i := range kept {
+					gen.markByPath(&kept[i])
+				}
+			}
+		}
+
+		for ci, idx := range chunk {
+			f := &kept[idx]
+			if budget.exhausted {
+				f.Deferred = true
+				continue
+			}
+			patch, hasPatch := patches[f.Path]
+			if !hasPatch {
+				patch = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
+			}
+			if len(patch) > perFileDiffMaxBytes {
+				f.TooLarge = true
+				if spec.newRef == diffRefWorktree && wtBytes[ci] != nil {
+					worktreeRaw[idx] = wtBytes[ci]
+				}
+				continue
+			}
+
+			oldPath := f.Path
+			if f.OldPath != "" {
+				oldPath = f.OldPath
+			}
+			var oldContent, newContent, headerCheckContent string
+			var tooLarge bool
+
+			if oldSpecs[ci] != "" {
+				if b, ok := blobs[oldSpecs[ci]]; ok {
+					if b.tooLarge {
+						tooLarge = true
+					} else if b.found {
+						oldContent = b.content
+					}
+				} else {
+					oldContent = s.readRefFile(ctx, cwd, spec.oldRef, oldPath)
+					if len(oldContent) > fileContentMaxBytes {
+						tooLarge = true
+					}
+				}
+			}
+			if f.Status != diffStatusDeleted {
+				if spec.newRef == diffRefWorktree {
+					if raw := wtBytes[ci]; raw != nil {
+						worktreeRaw[idx] = raw
+						if len(raw) > fileContentMaxBytes {
+							tooLarge = true
+							headerCheckContent = string(raw[:min(len(raw), generatedHeaderSniff)])
+						} else {
+							newContent = string(raw)
+							headerCheckContent = newContent
+						}
+					}
+				} else if newSpecs[ci] != "" {
+					if b, ok := blobs[newSpecs[ci]]; ok {
+						if b.tooLarge {
+							tooLarge = true
+							headerCheckContent = b.headerSample
+						} else if b.found {
+							newContent = b.content
+							headerCheckContent = newContent
+						}
+					} else {
+						newContent = s.readRefFile(ctx, cwd, spec.newRef, f.Path)
+						headerCheckContent = newContent
+						if len(newContent) > fileContentMaxBytes {
+							tooLarge = true
+						}
+					}
+				}
+			}
+
+			carriedOld, carriedNew := oldContent, newContent
+			if tooLarge || max(len(oldContent), len(newContent)) > fileContentMaxBytes {
+				tooLarge = true
+				carriedOld, carriedNew = "", ""
+			}
+			if !budget.take(len(patch) + len(carriedOld) + len(carriedNew)) {
+				f.Deferred = true
+				gen.markByHeader(f, headerCheckContent, budget)
+				continue
+			}
+			f.TooLarge = tooLarge
+			f.Patch, f.OldContent, f.NewContent = patch, carriedOld, carriedNew
+			if f.Additions == 0 && f.Deletions == 0 {
+				f.Additions, f.Deletions = countPatchLines(patch)
+			}
+			gen.markByHeader(f, headerCheckContent, budget)
+		}
+	}
+
+	genWg.Wait()
+	if !needGenEarly && gen != nil && len(activeIdx) == 0 {
+		for i := range kept {
+			gen.markByPath(&kept[i])
+		}
+	}
+
 	// The blob ids stand in for contents left out. git's own id of a working tree file is not used: it is missing for a file changed since it was staged, and names the content after line ending conversion.
 	for i := range kept {
 		f := &kept[i]
 		if !f.Deferred && !f.TooLarge && !isBinaryImage(f) {
-			f.OldBlob, f.NewBlob = "", ""
+			if !spec.keepBlobs {
+				f.OldBlob, f.NewBlob = "", ""
+			} else if spec.newRef == diffRefWorktree {
+				f.NewBlob = ""
+			}
 		} else if spec.newRef == diffRefWorktree && f.Status != diffStatusDeleted {
 			f.NewBlob = ""
-			if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+			if raw, ok := worktreeRaw[i]; ok {
+				f.NewBlob = blobID(raw)
+			} else if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
 				f.NewBlob = blobID(raw)
 			}
 		}
@@ -323,12 +795,14 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 	return kept, nil
 }
 
-// populateDiffContents loads f's patch and contents, and returns its whole new content. A file with a side over fileContentMaxBytes is TooLarge and carries its patch alone, and one the budget has no room for is Deferred.
-func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) string {
-	if budget.exhausted {
-		f.Deferred = true
-		return ""
+func refObjectSpec(ref, path string) string {
+	if ref == diffRefIndex {
+		return ":0:" + path
 	}
+	return ref + ":" + path
+}
+
+func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) string {
 	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
 	if ignoreWhitespace {
 		patchArgs = append(patchArgs, "-w")
@@ -339,40 +813,7 @@ func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *proto
 	}
 	patchArgs = append(patchArgs, rootPath(f.Path))
 	patch, _ := runGit(ctx, cwd, patchArgs...)
-	if len(patch) > perFileDiffMaxBytes {
-		f.TooLarge = true
-		return ""
-	}
-	oldPath := f.Path
-	if f.OldPath != "" {
-		oldPath = f.OldPath
-	}
-	var oldContent, newContent string
-	if f.Status != diffStatusAdded && spec.oldRef != "" && spec.oldRef != emptyTreeObjectID {
-		oldContent = s.readRefFile(ctx, cwd, spec.oldRef, oldPath)
-	}
-	if f.Status != diffStatusDeleted {
-		if spec.newRef == diffRefWorktree {
-			newContent = readWorktreeFile(filepath.Join(cwd, f.Path))
-		} else {
-			newContent = s.readRefFile(ctx, cwd, spec.newRef, f.Path)
-		}
-	}
-	carriedOld, carriedNew := oldContent, newContent
-	tooLarge := max(len(oldContent), len(newContent)) > fileContentMaxBytes
-	if tooLarge {
-		carriedOld, carriedNew = "", ""
-	}
-	if !budget.take(len(patch) + len(carriedOld) + len(carriedNew)) {
-		f.Deferred = true
-		return newContent
-	}
-	f.TooLarge = tooLarge
-	f.Patch, f.OldContent, f.NewContent = patch, carriedOld, carriedNew
-	if f.Additions == 0 && f.Deletions == 0 {
-		f.Additions, f.Deletions = countPatchLines(patch)
-	}
-	return newContent
+	return patch
 }
 
 func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {
@@ -392,7 +833,7 @@ func (s *Service) BlobText(ctx context.Context, cwd, id string) (string, error) 
 	return runGit(ctx, cwd, "cat-file", "blob", id)
 }
 
-// FileVersion reads the version of path with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
+// FileVersion reads the version of path, named from the repository root as in a diff, with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
 func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit int64) ([]byte, error) {
 	if !blobIDPattern.MatchString(blob) {
 		return nil, errors.New("invalid blob id")
@@ -407,6 +848,13 @@ func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit
 			return nil, errors.New("this version is in Git LFS")
 		}
 		return []byte(content), err
+	}
+	cwd, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return nil, err
+	}
+	if s.ownFile(cwd, filepath.Join(cwd, path)) {
+		return nil, errOwnFile
 	}
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
@@ -448,25 +896,63 @@ func blobID(content []byte) string {
 
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
 func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) []protocol.CheckoutDiffFile {
-	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	args := []string{"ls-files", "--others", "--exclude-standard", "-z", "--"}
+	for _, p := range opts.Paths {
+		args = append(args, rootPath(p))
+	}
+	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
 		return nil
 	}
-	var paths []string
-	for _, rel := range strings.Split(out, "\x00") {
-		if rel != "" && (len(opts.Paths) == 0 || slices.Contains(opts.Paths, rel)) {
-			paths = append(paths, rel)
-		}
+	paths := nulList(out)
+	if len(paths) == 0 {
+		return nil
 	}
 	listed := make([]protocol.CheckoutDiffFile, len(paths))
 	for i, rel := range paths {
 		listed[i] = protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
 	}
-	gen := newGeneratedIndex(ctx, cwd, listed, opts.LoadGenerated)
+	if opts.StatOnly {
+		for i := range listed {
+			f := &listed[i]
+			raw, err := s.readUntracked(cwd, f.Path)
+			if err != nil {
+				continue
+			}
+			if isBinaryContent(raw) {
+				f.Binary = true
+				continue
+			}
+			if len(raw) > perFileDiffMaxBytes {
+				f.TooLarge = true
+				continue
+			}
+			f.Additions = countLines(raw)
+		}
+		return listed
+	}
+	var (
+		gen      *generatedIndex
+		rawFiles = make([][]byte, len(listed))
+		readErrs = make([]error, len(listed))
+		uwg      sync.WaitGroup
+	)
+	uwg.Add(2)
+	go func() {
+		defer uwg.Done()
+		gen = newGeneratedIndex(ctx, cwd, listed, opts.LoadGenerated)
+	}()
+	go func() {
+		defer uwg.Done()
+		for i := range listed {
+			rawFiles[i], readErrs[i] = s.readUntracked(cwd, listed[i].Path)
+		}
+	}()
+	uwg.Wait()
 	var files []protocol.CheckoutDiffFile
-	for _, f := range listed {
+	for i, f := range listed {
 		gen.markByPath(&f)
-		raw, err := readWorkingFile(filepath.Join(cwd, f.Path))
+		raw, err := rawFiles[i], readErrs[i]
 		if err != nil {
 			files = append(files, f)
 			continue
@@ -542,6 +1028,87 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Path < out[b].Path })
 	return out
+}
+
+// parseRawAndNumstatZ parses combined `git diff --raw --numstat --no-abbrev -z` output in a single pass.
+func parseRawAndNumstatZ(out string, staged bool) ([]protocol.CheckoutDiffFile, map[string]numstatEntry) {
+	parts := strings.Split(out, "\x00")
+	var files []protocol.CheckoutDiffFile
+	i := 0
+	for i < len(parts) {
+		if parts[i] == "" {
+			i++
+			continue
+		}
+		if parts[i][0] != ':' {
+			break
+		}
+		fields := strings.Fields(parts[i])
+		if len(fields) != 5 {
+			break
+		}
+		f := protocol.CheckoutDiffFile{Staged: staged}
+		if strings.Trim(fields[2], "0") != "" {
+			f.OldBlob = fields[2]
+		}
+		if strings.Trim(fields[3], "0") != "" {
+			f.NewBlob = fields[3]
+		}
+		code := fields[4]
+		switch code[0] {
+		case 'R', 'C':
+			if i+2 >= len(parts) {
+				return files, map[string]numstatEntry{}
+			}
+			f.OldPath, f.Path = parts[i+1], parts[i+2]
+			f.Status = diffStatusRenamed
+			if code[0] == 'C' {
+				f.OldPath = ""
+				f.Status = diffStatusAdded
+			}
+			i += 3
+		default:
+			if i+1 >= len(parts) {
+				return files, map[string]numstatEntry{}
+			}
+			f.Path = parts[i+1]
+			switch code[0] {
+			case 'A':
+				f.Status = diffStatusAdded
+			case 'D':
+				f.Status = diffStatusDeleted
+			default:
+				f.Status = diffStatusModified
+			}
+			i += 2
+		}
+		files = append(files, f)
+	}
+	stats := make(map[string]numstatEntry, len(files))
+	for ; i < len(parts); i++ {
+		rec := parts[i]
+		if rec == "" {
+			continue
+		}
+		fields := strings.SplitN(rec, "\t", 3)
+		if len(fields) < 3 {
+			continue
+		}
+		p := fields[2]
+		if p == "" && i+2 < len(parts) {
+			p = parts[i+2]
+			i += 2
+		}
+		var e numstatEntry
+		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
+			e.binary = true
+		} else {
+			e.add, _ = strconv.Atoi(fields[0])
+			e.del, _ = strconv.Atoi(fields[1])
+		}
+		stats[p] = e
+	}
+	return files, stats
 }
 
 // parseRawZ parses `git diff --raw --no-abbrev -z`: ":<old mode> <new mode> <old blob> <new blob> <code>\0<path>\0" or, for renames and copies, "...<code>\0<old>\0<new>\0". A blob id of zeros, a side without the file or one git has not hashed, is left empty.

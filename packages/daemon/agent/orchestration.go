@@ -68,13 +68,22 @@ type DeliveryReceipt struct {
 }
 
 type orchestration struct {
-	mu          sync.Mutex
-	secret      []byte
-	tools       RuntimeTools
-	launch      map[string]store.AgentLaunchConfig
-	subs        map[string]store.FinishSubscription
-	timers      map[string]*time.Timer
-	followLimit time.Duration
+	mu     sync.Mutex
+	secret []byte
+	tools  RuntimeTools
+	launch map[string]store.AgentLaunchConfig
+	subs   map[string]store.FinishSubscription
+	subsByChild  map[string]map[string]struct{}
+	subsByCaller map[string]map[string]struct{}
+	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.
+	following   map[string]bool
+	remotePoll  time.Duration
+	fetchBranch BranchFetcher
+	// swarms holds the swarms whose results are not out yet, by group ID; swarmChanged is told when one of their workers ends.
+	swarms       map[string]store.Swarm
+	swarmChanged func(swarmID, childID string)
+	timers       map[string]*time.Timer
+	followLimit  time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
 	ownTurnGrace time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
@@ -92,11 +101,16 @@ func newOrchestration() *orchestration {
 		panic(fmt.Sprintf("agent token secret: %v", err))
 	}
 	return &orchestration{
-		secret:      secret,
-		launch:      make(map[string]store.AgentLaunchConfig),
-		subs:        make(map[string]store.FinishSubscription),
-		timers:      make(map[string]*time.Timer),
-		followLimit: FollowLimit,
+		secret:       secret,
+		launch:       make(map[string]store.AgentLaunchConfig),
+		subs:         make(map[string]store.FinishSubscription),
+		subsByChild:  make(map[string]map[string]struct{}),
+		subsByCaller: make(map[string]map[string]struct{}),
+		timers:       make(map[string]*time.Timer),
+		followLimit:  FollowLimit,
+		following:    make(map[string]bool),
+		swarms:       make(map[string]store.Swarm),
+		remotePoll:   remotePollInterval,
 
 		ownTurnGrace:      ownTurnGrace,
 		waitCheckInterval: waitCheckInterval,
@@ -138,18 +152,18 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if m.Gone(sub.CallerAgentID) || m.Gone(sub.ChildAgentID) {
+		if m.Gone(sub.CallerAgentID) || (sub.Remote == nil && sub.Queued == nil && m.Gone(sub.ChildAgentID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		if _, ok := m.Get(sub.CallerAgentID); !ok {
 			continue
 		}
-		if _, ok := m.Get(sub.ChildAgentID); !ok {
+		if _, ok := m.Get(sub.ChildAgentID); !ok && sub.Remote == nil && sub.Queued == nil {
 			continue
 		}
 		m.orch.mu.Lock()
-		m.orch.subs[sub.ID] = sub
+		m.orch.putSubLocked(sub)
 		m.orch.mu.Unlock()
 		if sub.FollowingSince != nil {
 			m.armFollowLimit(sub)
@@ -159,6 +173,9 @@ func (m *Manager) loadOrchestration() error {
 		if sub.GroupID != "" {
 			groups[sub.GroupID] = true
 		}
+	}
+	if err := m.loadSwarms(groups); err != nil {
+		return err
 	}
 	for id := range groups {
 		// The daemon may have stopped between the last child's end and the message about it.
@@ -463,14 +480,15 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		snap protocol.AgentSnapshot
 		err  error
 	)
-	switch {
-	case running && behavior == protocol.ActiveTurnSteer && canSteer:
-		snap, err = m.steer(req.AgentID, req.Text, src)
-	case running && behavior != protocol.ActiveTurnQueue:
-		snap, err = m.interruptWith(req, src)
-	default:
-		snap, err = m.sendMessage(req, src)
-	}
+	snap, err = m.withReceipt(req, func(messageID string) (protocol.AgentSnapshot, error) {
+		switch {
+		case running && behavior == protocol.ActiveTurnSteer && canSteer:
+			return m.steer(req, messageID, src)
+		case running && behavior != protocol.ActiveTurnQueue:
+			return m.interruptWith(req, messageID, src)
+		}
+		return m.deliverMessage(req, messageID, src)
+	})
 	if err != nil && subID != "" {
 		m.dropSubscription(subID)
 	}
@@ -496,7 +514,7 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 }
 
 // interruptWith puts the message at the front of the queue and cancels the running turn, which then dispatches it.
-func (m *Manager) interruptWith(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+func (m *Manager) interruptWith(req protocol.SendAgentMessageRequest, messageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.agents[req.AgentID]
 	m.mu.RUnlock()
@@ -507,14 +525,15 @@ func (m *Manager) interruptWith(req protocol.SendAgentMessageRequest, src *proto
 	cancel := la.cancelTurn
 	if cancel == nil {
 		la.mu.Unlock()
-		return m.sendMessage(req, src)
+		return m.deliverMessage(req, messageID, src)
 	}
 	msg := protocol.QueuedMessage{
-		ID:          "q-" + uuid.NewString()[:8],
-		Text:        req.Text,
-		Attachments: req.Attachments,
-		CreatedAt:   time.Now().UTC(),
-		Source:      src,
+		ID:              "q-" + uuid.NewString()[:8],
+		Text:            req.Text,
+		Attachments:     req.Attachments,
+		CreatedAt:       time.Now().UTC(),
+		ClientMessageID: messageID,
+		Source:          src,
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
 	}
@@ -641,8 +660,60 @@ func formatAgentMessage(id string, src *protocol.AgentMessageSource, text string
 	return b.String()
 }
 
+var xmlAttrReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+
 func escapeXMLAttr(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;").Replace(s)
+	return xmlAttrReplacer.Replace(s)
+}
+
+func (o *orchestration) putSubLocked(sub store.FinishSubscription) {
+	if prev, ok := o.subs[sub.ID]; ok {
+		if prev.ChildAgentID != sub.ChildAgentID {
+			if m := o.subsByChild[prev.ChildAgentID]; m != nil {
+				delete(m, sub.ID)
+				if len(m) == 0 {
+					delete(o.subsByChild, prev.ChildAgentID)
+				}
+			}
+		}
+		if prev.CallerAgentID != sub.CallerAgentID {
+			if m := o.subsByCaller[prev.CallerAgentID]; m != nil {
+				delete(m, sub.ID)
+				if len(m) == 0 {
+					delete(o.subsByCaller, prev.CallerAgentID)
+				}
+			}
+		}
+	}
+	o.subs[sub.ID] = sub
+	if o.subsByChild[sub.ChildAgentID] == nil {
+		o.subsByChild[sub.ChildAgentID] = make(map[string]struct{})
+	}
+	o.subsByChild[sub.ChildAgentID][sub.ID] = struct{}{}
+	if o.subsByCaller[sub.CallerAgentID] == nil {
+		o.subsByCaller[sub.CallerAgentID] = make(map[string]struct{})
+	}
+	o.subsByCaller[sub.CallerAgentID][sub.ID] = struct{}{}
+}
+
+func (o *orchestration) deleteSubLocked(id string) {
+	sub, ok := o.subs[id]
+	if !ok {
+		return
+	}
+	delete(o.subs, id)
+	if m := o.subsByChild[sub.ChildAgentID]; m != nil {
+		delete(m, id)
+		if len(m) == 0 {
+			delete(o.subsByChild, sub.ChildAgentID)
+		}
+	}
+	if m := o.subsByCaller[sub.CallerAgentID]; m != nil {
+		delete(m, id)
+		if len(m) == 0 {
+			delete(o.subsByCaller, sub.CallerAgentID)
+		}
+	}
 }
 
 // ---- finish subscriptions ----
@@ -654,11 +725,12 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	}
 	groupID := ""
 	m.orch.mu.Lock()
-	for id, sub := range m.orch.subs {
-		if sub.CallerAgentID == callerID && sub.ChildAgentID == childID {
+	for id := range m.orch.subsByChild[childID] {
+		sub := m.orch.subs[id]
+		if sub.CallerAgentID == callerID {
 			// More work for a gathered child keeps its group waiting for it.
 			groupID = sub.GroupID
-			delete(m.orch.subs, id)
+			m.orch.deleteSubLocked(id)
 			m.stopFollowTimerLocked(id)
 			_ = m.store.DeleteFinishSubscription(id)
 		}
@@ -670,7 +742,7 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 		GroupID:       groupID,
 		CreatedAt:     time.Now().UTC(),
 	}
-	m.orch.subs[sub.ID] = sub
+	m.orch.putSubLocked(sub)
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(sub)
 	return sub.ID
@@ -680,11 +752,13 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 func (m *Manager) FinishSubscriptions(callerID string) []store.FinishSubscription {
 	m.orch.mu.Lock()
 	defer m.orch.mu.Unlock()
-	var out []store.FinishSubscription
-	for _, sub := range m.orch.subs {
-		if sub.CallerAgentID == callerID {
-			out = append(out, sub)
-		}
+	ids := m.orch.subsByCaller[callerID]
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]store.FinishSubscription, 0, len(ids))
+	for id := range ids {
+		out = append(out, m.orch.subs[id])
 	}
 	return out
 }
@@ -692,9 +766,14 @@ func (m *Manager) FinishSubscriptions(callerID string) []store.FinishSubscriptio
 func (m *Manager) subsForChild(childID string) []store.FinishSubscription {
 	m.orch.mu.Lock()
 	defer m.orch.mu.Unlock()
+	ids := m.orch.subsByChild[childID]
+	if len(ids) == 0 {
+		return nil
+	}
 	var out []store.FinishSubscription
-	for _, sub := range m.orch.subs {
-		if sub.ChildAgentID == childID && !sub.Done {
+	for id := range ids {
+		sub := m.orch.subs[id]
+		if !sub.Done {
 			out = append(out, sub)
 		}
 	}
@@ -710,11 +789,12 @@ func (m *Manager) dropSubscription(id string) {
 
 func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
-	groupID = m.orch.subs[id].GroupID
-	delete(m.orch.subs, id)
+	groupID, childID := m.orch.subs[id].GroupID, m.orch.subs[id].ChildAgentID
+	m.orch.deleteSubLocked(id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	m.tellSwarm(groupID, childID)
 	return groupID
 }
 
@@ -784,8 +864,9 @@ func (m *Manager) markReported(child protocol.AgentSnapshot, callerID string) {
 func (m *Manager) markTurnReported(childID, callerID, turnID string) {
 	m.orch.mu.Lock()
 	var changed []store.FinishSubscription
-	for id, sub := range m.orch.subs {
-		if sub.ChildAgentID == childID && sub.CallerAgentID == callerID {
+	for id := range m.orch.subsByChild[childID] {
+		sub := m.orch.subs[id]
+		if sub.CallerAgentID == callerID {
 			sub.ReportedTurnID = turnID
 			m.orch.subs[id] = sub
 			changed = append(changed, sub)
@@ -814,10 +895,17 @@ type finishNotice struct {
 	permission  *protocol.AgentPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
+	// lastReply is the last response of a child on another host, whose timeline is not here.
+	lastReply string
+	// work says where the commits of a swarm worker are.
+	work string
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
 func (m *Manager) notifyFinishSettled(child protocol.AgentSnapshot, turnID string, turnErr error, pendingWork bool) {
+	if !pendingWork {
+		m.releaseSwarmWorker(child)
+	}
 	for _, sub := range m.subsForChild(child.ID) {
 		switch {
 		case errors.Is(turnErr, context.Canceled) && pendingWork:
@@ -919,6 +1007,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 	m.closeParentQuestions(agentID)
 	for _, sub := range m.FinishSubscriptions(agentID) {
 		m.forgetSubscription(sub.ID)
+		m.forgetSwarm(sub.GroupID)
 	}
 	m.orch.mu.Lock()
 	delete(m.orch.launch, agentID)
@@ -1012,6 +1101,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Age
 }
 
 func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, lastAssistant string) string {
+	lastAssistant = cmp.Or(n.lastReply, lastAssistant)
 	sections := []string{fmt.Sprintf("Agent %s (%s) %s.", child.ID, child.Title, n.reason)}
 	if n.reason == "errored" && child.LastError != "" {
 		sections = append(sections, "Error: "+child.LastError)
@@ -1024,6 +1114,9 @@ func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, 
 	}
 	if n.held != nil {
 		sections = append(sections, n.held.Text()+". Messages sent to it wait until its limit is raised with `set_agent_limits`.")
+	}
+	if n.work != "" {
+		sections = append(sections, n.work)
 	}
 	if n.permission != nil {
 		payload := fmt.Sprintf("{\n  \"agentId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)

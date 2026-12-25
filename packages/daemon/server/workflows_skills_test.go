@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,83 @@ states:
 			t.Fatalf("run did not complete: %+v", runs[0])
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A workflow checks a pull request out as `kaji pr checkout` does: code from outside the repository gets no local files and runs nothing until it is trusted.
+func TestWorkflowPullRequestCheckoutIsNotSetUp(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	origin := filepath.Join(filepath.Dir(repo), "origin.git")
+	lifecycleGit(t, filepath.Dir(repo), "init", "-q", "--bare", "-b", "main", origin)
+	lifecycleGit(t, repo, "remote", "add", "origin", origin)
+	for name, content := range map[string]string{".gitignore": ".env\n", ".worktreeinclude": ".env\n", ".env": "TOKEN=secret\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lifecycleGit(t, repo, "add", "-A")
+	lifecycleGit(t, repo, "commit", "-q", "-m", "Share .env")
+	lifecycleGit(t, repo, "push", "-q", "origin", "main")
+	lifecycleGit(t, repo, "switch", "-q", "-c", "work")
+	commitFile(t, repo, "fork.txt")
+	lifecycleGit(t, repo, "push", "-q", "origin", "work:refs/pull/9/head")
+	lifecycleGit(t, repo, "switch", "-q", "main")
+
+	for _, c := range []struct {
+		target, branch, file string
+		setUp                bool
+	}{
+		{"mode: checkout-pr\n        pr_number: \"#9\"", "kaji-pr-9", "fork.txt", false},
+		{"mode: branch-off\n        new_branch: feat/own\n        base: main", "feat/own", ".gitignore", true},
+	} {
+		wf, err := cl.SaveWorkflow(t.Context(), protocol.WorkflowSpec{Cwd: repo, YAMLSource: `
+id: on-` + strings.ReplaceAll(c.branch, "/", "-") + `
+initial: look
+states:
+  look:
+    provider: demo
+    prompt: "hello"
+    target:
+      worktree:
+        ` + c.target + `
+    on:
+      "*": done
+`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.RunWorkflow(t.Context(), wf.ID, repo, nil); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			runs, err := cl.ListWorkflowRuns(t.Context(), wf.ID, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(runs) == 1 && runs[0].Status == "completed" {
+				break
+			}
+			if len(runs) == 1 && runs[0].FinishedAt != nil || time.Now().After(deadline) {
+				t.Fatalf("runs = %+v", runs)
+			}
+		}
+		list, err := cl.ListWorktrees(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(list, func(w protocol.WorktreeEntry) bool { return w.Branch == c.branch })
+		if i < 0 {
+			t.Fatalf("no worktree on %s: %+v", c.branch, list)
+		}
+		dir := list[i].Path
+		if _, err := os.Stat(filepath.Join(dir, c.file)); err != nil {
+			t.Fatalf("%s is not checked out: %v", c.branch, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".env")); (err == nil) != c.setUp {
+			t.Fatalf("local files in the worktree on %s: %v", c.branch, err)
+		}
+		if _, err := cl.StartScript(t.Context(), "", dir, "dev"); (err != nil && strings.Contains(err.Error(), "blocked for PR #9")) == c.setUp {
+			t.Fatalf("starting a script on %s: %v", c.branch, err)
+		}
 	}
 }

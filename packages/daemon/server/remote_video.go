@@ -102,9 +102,7 @@ func (d *Daemon) attachRemoteVideo(socket *wsClient, env protocol.Envelope) {
 
 // releaseSocket takes a socket that carries another protocol from now on off the session clients; what it carries owns the transport.
 func (d *Daemon) releaseSocket(client *wsClient) {
-	d.mu.Lock()
-	delete(d.clients, client.id)
-	d.mu.Unlock()
+	d.removeClient(client)
 	client.mu.Lock()
 	defer client.mu.Unlock()
 	if !client.closed {

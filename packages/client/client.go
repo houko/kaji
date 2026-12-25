@@ -1,11 +1,13 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,9 +70,9 @@ type EventHandlers struct {
 	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
 	// Orca Bots push events.
-	OnBotChanged           func(protocol.BotChangedEvent)
-	OnBotItemChanged       func(protocol.BotItem)
-	OnBotGroupChanged      func(protocol.BotGroupChangedEvent)
+	OnBotChanged            func(protocol.BotChangedEvent)
+	OnBotItemChanged        func(protocol.BotItem)
+	OnBotGroupChanged       func(protocol.BotGroupChangedEvent)
 	OnBotGroupMessage       func(protocol.BotGroupMessage)
 	OnBotSuggestionChanged  func(protocol.BotSuggestion)
 	OnKilnProgress          func(protocol.KilnProgressEvent)
@@ -79,6 +81,112 @@ type EventHandlers struct {
 
 type pendingRPC struct {
 	ch chan protocol.SessionMessage
+}
+
+var encodeBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 512))
+	},
+}
+
+// noCopyRaw captures raw JSON bytes by sub-slicing the input buffer without allocating a copy.
+// Safe on readLoop frames where transport.Read returns a freshly owned slice per message.
+type noCopyRaw []byte
+
+func (r *noCopyRaw) UnmarshalJSON(b []byte) error {
+	*r = b
+	return nil
+}
+
+type incomingSessionEnvelope struct {
+	Type    protocol.EnvelopeType `json:"type"`
+	Payload struct {
+		Type           string    `json:"type"`
+		RequestID      string    `json:"requestId"`
+		SubscriptionID string    `json:"subscriptionId"`
+		Subscribe      bool      `json:"subscribe"`
+		Error          string    `json:"error"`
+		Code           string    `json:"code"`
+		Data           noCopyRaw `json:"data"`
+	} `json:"payload"`
+}
+
+func isSimpleJSONString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func writeJSONString(buf *bytes.Buffer, s string) error {
+	if isSimpleJSONString(s) {
+		buf.WriteByte('"')
+		buf.WriteString(s)
+		buf.WriteByte('"')
+		return nil
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	buf.Write(b)
+	return nil
+}
+
+// encodeSessionFrame encodes Envelope{Type: "session", Payload: SessionMessage{Type, RequestID, Data}}
+// in a single pass, avoiding the 3x marshal + 2x RawMessage re-scan/copy overhead.
+func encodeSessionFrame(msgType, reqID string, data any) ([]byte, error) {
+	buf := encodeBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	buf.WriteString(`{"type":"session","payload":{"type":`)
+	if err := writeJSONString(buf, msgType); err != nil {
+		if buf.Cap() <= 64<<10 {
+			encodeBufPool.Put(buf)
+		}
+		return nil, err
+	}
+	if reqID != "" {
+		buf.WriteString(`,"requestId":`)
+		if err := writeJSONString(buf, reqID); err != nil {
+			if buf.Cap() <= 64<<10 {
+				encodeBufPool.Put(buf)
+			}
+			return nil, err
+		}
+	}
+	if data != nil {
+		buf.WriteString(`,"data":`)
+		if raw, ok := data.(json.RawMessage); ok {
+			if len(raw) == 0 {
+				buf.WriteString("null")
+			} else {
+				buf.Write(raw)
+			}
+		} else {
+			enc := json.NewEncoder(buf)
+			if err := enc.Encode(data); err != nil {
+				if buf.Cap() <= 64<<10 {
+					encodeBufPool.Put(buf)
+				}
+				return nil, err
+			}
+			// json.Encoder.Encode always appends a trailing newline.
+			b := buf.Bytes()
+			if len(b) > 0 && b[len(b)-1] == '\n' {
+				buf.Truncate(len(b) - 1)
+			}
+		}
+	}
+	buf.WriteString(`}}`)
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	if buf.Cap() <= 64<<10 {
+		encodeBufPool.Put(buf)
+	}
+	return out, nil
 }
 
 type pendingFileStream struct {
@@ -97,7 +205,9 @@ type Client struct {
 	closed       bool
 	lost         bool // the read loop ended, so nothing would ever answer a request
 	cancel       context.CancelFunc
+	pendingMu    sync.Mutex
 	pending      map[string]*pendingRPC
+	nextReqID    atomic.Uint64
 	termSlots    map[uint8]*TerminalConn
 	termEarlyBuf map[uint8][][]byte
 	// termSlotOf is the slot of each terminal attached since the last connection, by terminal ID.
@@ -256,10 +366,12 @@ func (c *Client) Close() error {
 	c.termSlots = make(map[uint8]*TerminalConn)
 	c.termEarlyBuf = make(map[uint8][][]byte)
 	c.termSlotOf = make(map[string]uint8)
+	c.pendingMu.Lock()
 	for id, p := range c.pending {
 		close(p.ch)
 		delete(c.pending, id)
 	}
+	c.pendingMu.Unlock()
 	for id, fs := range c.fileStreams {
 		close(fs.ch)
 		delete(c.fileStreams, id)
@@ -323,10 +435,10 @@ func (c *Client) pingLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			b, _ := json.Marshal(protocol.Envelope{
-				Type:      protocol.EnvelopePing,
-				Timestamp: time.Now().UnixMilli(),
-			})
+			var pingBuf [64]byte
+			b := append(pingBuf[:0], `{"type":"ping","timestamp":`...)
+			b = strconv.AppendInt(b, time.Now().UnixMilli(), 10)
+			b = append(b, '}')
 			// A ping that cannot be written in time closes the dead connection, so it does not go through writeRaw.
 			c.writeMu.Lock()
 			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -364,10 +476,12 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.termSlots = make(map[uint8]*TerminalConn)
 			c.termEarlyBuf = make(map[uint8][][]byte)
 			c.termSlotOf = make(map[string]uint8)
+			c.pendingMu.Lock()
 			for id, p := range c.pending {
 				close(p.ch)
 				delete(c.pending, id)
 			}
+			c.pendingMu.Unlock()
 			for id, fs := range c.fileStreams {
 				close(fs.ch)
 				delete(c.fileStreams, id)
@@ -386,6 +500,38 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 		}
 		if msgType == websocket.MessageBinary {
 			c.dispatchBinary(data)
+			continue
+		}
+		if gotInfo {
+			var in incomingSessionEnvelope
+			if err := json.Unmarshal(data, &in); err != nil {
+				continue
+			}
+			if in.Type != protocol.EnvelopeSession {
+				continue
+			}
+			sm := protocol.SessionMessage{
+				Type:           in.Payload.Type,
+				RequestID:      in.Payload.RequestID,
+				SubscriptionID: in.Payload.SubscriptionID,
+				Subscribe:      in.Payload.Subscribe,
+				Error:          in.Payload.Error,
+				Code:           in.Payload.Code,
+				Data:           json.RawMessage(in.Payload.Data),
+			}
+			if sm.RequestID != "" {
+				c.pendingMu.Lock()
+				p, ok := c.pending[sm.RequestID]
+				if ok {
+					delete(c.pending, sm.RequestID)
+				}
+				c.pendingMu.Unlock()
+				if ok {
+					p.ch <- sm
+					continue
+				}
+			}
+			c.dispatchEvent(sm)
 			continue
 		}
 		var env protocol.Envelope
@@ -421,12 +567,12 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 				continue
 			}
 			if sm.RequestID != "" {
-				c.mu.Lock()
+				c.pendingMu.Lock()
 				p, ok := c.pending[sm.RequestID]
 				if ok {
 					delete(c.pending, sm.RequestID)
 				}
-				c.mu.Unlock()
+				c.pendingMu.Unlock()
 				if ok {
 					p.ch <- sm
 					continue
@@ -466,18 +612,25 @@ func (c *Client) dispatchBinary(raw []byte) {
 		return
 	}
 	if frame.Opcode == protocol.TerminalOpOutput || frame.Opcode == protocol.TerminalOpReplayData {
-		c.mu.Lock()
+		c.mu.RLock()
 		tc := c.termSlots[frame.Slot]
+		c.mu.RUnlock()
+		if tc != nil {
+			// frame.Payload is already a fresh copy from DecodeTerminalFrame.
+			tc.pushOutputOwned(frame.Payload)
+			return
+		}
+		c.mu.Lock()
+		tc = c.termSlots[frame.Slot]
 		if tc == nil {
-			bufCopy := append([]byte(nil), frame.Payload...)
 			if len(c.termEarlyBuf[frame.Slot]) < 64 {
-				c.termEarlyBuf[frame.Slot] = append(c.termEarlyBuf[frame.Slot], bufCopy)
+				c.termEarlyBuf[frame.Slot] = append(c.termEarlyBuf[frame.Slot], frame.Payload)
 			}
 			c.mu.Unlock()
 			return
 		}
 		c.mu.Unlock()
-		tc.pushOutput(frame.Payload)
+		tc.pushOutputOwned(frame.Payload)
 	}
 }
 
@@ -709,40 +862,22 @@ func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protoc
 		ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 	}
-	reqID := "rpc-" + uuid.NewString()[:8]
-	var data json.RawMessage
-	if req != nil {
-		var err error
-		data, err = protocol.MarshalSessionPayload(req)
-		if err != nil {
-			return protocol.SessionMessage{}, err
-		}
-	}
-	smBytes, err := json.Marshal(protocol.SessionMessage{
-		Type:      msgType,
-		RequestID: reqID,
-		Data:      data,
-	})
-	if err != nil {
-		return protocol.SessionMessage{}, err
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{
-		Type:    protocol.EnvelopeSession,
-		Payload: smBytes,
-	})
+	var idBuf [20]byte
+	reqID := string(strconv.AppendUint(append(idBuf[:0], "rpc-"...), c.nextReqID.Add(1), 36))
+	envBytes, err := encodeSessionFrame(msgType, reqID, req)
 	if err != nil {
 		return protocol.SessionMessage{}, err
 	}
 
 	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
-	c.mu.Lock()
+	c.pendingMu.Lock()
 	c.pending[reqID] = p
-	c.mu.Unlock()
+	c.pendingMu.Unlock()
 
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
-		c.mu.Lock()
+		c.pendingMu.Lock()
 		delete(c.pending, reqID)
-		c.mu.Unlock()
+		c.pendingMu.Unlock()
 		if ctx.Err() != nil {
 			return protocol.SessionMessage{}, err
 		}
@@ -759,9 +894,9 @@ func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protoc
 		}
 		return resp, nil
 	case <-ctx.Done():
-		c.mu.Lock()
+		c.pendingMu.Lock()
 		delete(c.pending, reqID)
-		c.mu.Unlock()
+		c.pendingMu.Unlock()
 		return protocol.SessionMessage{}, ctx.Err()
 	}
 }
@@ -918,6 +1053,12 @@ func (c *Client) ForkAgent(ctx context.Context, req protocol.ForkAgentRequest) (
 func (c *Client) WaitForFinish(ctx context.Context, agentID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
 	var out protocol.WaitForFinishResponse
 	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs}, &out)
+}
+
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the agent's queue: it also ends, with Withdrawn set, once that message is withdrawn. A daemon that does not report this waits as WaitForFinish does.
+func (c *Client) WaitForQueuedMessage(ctx context.Context, agentID, messageID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
+	var out protocol.WaitForFinishResponse
+	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs, QueuedMessageID: messageID}, &out)
 }
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
@@ -1120,12 +1261,15 @@ func (c *Client) OpenTerminalConn(ctx context.Context, terminalID string) (*Term
 }
 
 func (t *TerminalConn) pushOutput(data []byte) {
+	t.pushOutputOwned(append([]byte(nil), data...))
+}
+
+func (t *TerminalConn) pushOutputOwned(buf []byte) {
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
 		return
 	}
-	buf := append([]byte(nil), data...)
 	select {
 	case t.outCh <- buf:
 	default:
@@ -1173,6 +1317,28 @@ func (t *TerminalConn) closeLocal() {
 
 // UploadFile streams raw file bytes over the binary file transfer protocol into cwd/relPath.
 func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, data []byte) error {
+	_, err := c.upload(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, MimeType: mimeType}, data)
+	return err
+}
+
+// SaveFileData is SaveFile for content that need not be text. It fails on a host that would overwrite the file without checking its version.
+func (c *Client) SaveFileData(ctx context.Context, cwd, relPath string, data []byte, expectedRevision string) (protocol.FileSaveResult, error) {
+	var out protocol.FileSaveResult
+	if !c.ServerInfo().Features.SaveFileData {
+		return out, ErrSaveFileDataUnsupported
+	}
+	answer, err := c.upload(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Save: true, ExpectedRevision: expectedRevision}, data)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(answer, &out)
+}
+
+// ErrSaveFileDataUnsupported is SaveFileData's error for a host whose Kaji is too old.
+var ErrSaveFileDataUnsupported = errors.New("the host's Kaji is too old to save this kind of file")
+
+// upload sends data as begin describes and returns what the daemon's end frame carries.
+func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data []byte) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 8)}
 	c.mu.Lock()
@@ -1184,39 +1350,34 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 		c.mu.Unlock()
 	}()
 
-	meta, err := json.Marshal(protocol.FileBeginMeta{
-		Cwd:       cwd,
-		Path:      relPath,
-		Size:      int64(len(data)),
-		MimeType:  mimeType,
-		Direction: "upload",
-	})
+	begin.Direction, begin.Size = "upload", int64(len(data))
+	meta, err := json.Marshal(begin)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
-		return err
+		return nil, err
 	}
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		end := min(off+protocol.FileTransferChunkSize, len(data))
 		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, data[off:end])); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)); err != nil {
-		return err
+		return nil, err
 	}
 	select {
 	case frame, ok := <-fs.ch:
 		if !ok {
-			return errors.New("connection closed during upload")
+			return nil, errors.New("connection closed during upload")
 		}
 		if frame.Opcode == protocol.FileOpError {
-			return errors.New(string(frame.Payload))
+			return nil, errors.New(string(frame.Payload))
 		}
-		return nil
+		return frame.Payload, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
@@ -1326,6 +1487,15 @@ func (c *Client) RunningScripts(ctx context.Context) ([]protocol.ScriptStatus, e
 	}
 	var out []protocol.ScriptStatus
 	return out, c.Call(ctx, protocol.MsgScriptRunningReq, nil, &out)
+}
+
+// ScriptOutput reads what a script's current or last run wrote from req.Offset on.
+func (c *Client) ScriptOutput(ctx context.Context, req protocol.ScriptOutputRequest) (protocol.ScriptOutputResponse, error) {
+	var out protocol.ScriptOutputResponse
+	if !c.ServerInfo().Features.ScriptOutput {
+		return out, errors.New("this daemon cannot follow the output of a script; update it")
+	}
+	return out, c.Call(ctx, protocol.MsgScriptOutputReq, req, &out)
 }
 
 func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {

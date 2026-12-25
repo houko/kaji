@@ -18,7 +18,7 @@ import (
 func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
-	count := func() int { return len(app.Home.Waiting()) }
+	count := func() int { return app.Home.WaitingCount() }
 	homeLabel := func() string {
 		if n := count(); n > 0 {
 			return locales.NavHome(cx) + ", " + strconv.Itoa(n)
