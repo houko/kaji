@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web test test-app check build cli verify-notes archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -44,6 +44,26 @@ build:
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
+
+# The decision notes in .agents/notes. The scripts need Node 22.18 or later, which runs TypeScript as it is.
+NOTES_RUNNER ?= node
+NOTES_SCRIPTS := .agents/skills/write-notes-like-deepseek/scripts
+
+# The seals of archived notes are compared with those at the commit where this branch left main, since a seal rewritten in a commit always equals the one at HEAD.
+verify-notes:
+	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/verify-agent-note-tree.ts
+	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/verify-agent-note-format.ts
+	AGENT_NOTE_ARCHIVE_BASE_REF="$$(git merge-base origin/main HEAD 2>/dev/null || echo HEAD)" $(NOTES_RUNNER) $(NOTES_SCRIPTS)/verify-archived-agent-notes.ts
+
+archive-note:
+	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/archive-agent-note.ts "$(NOTE)" $(if $(SUPERSEDED_BY),--superseded-by "$(SUPERSEDED_BY)")
+
+notes-board:
+	@mkdir -p .dev
+	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/build-board.ts --bundle .agents/notes .dev/notes.html "Kaji decisions"
+
+note-anchors:
+	$(NOTES_RUNNER) $(NOTES_SCRIPTS)/check-note-anchors.ts
 
 site-dev:
 	pnpm --dir apps/site dev
