@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -135,7 +137,9 @@ func TestDownloadPathTakesNoFileAway(t *testing.T) {
 	s, app := startLinks(t, "local", nsgotest.UserDirs(map[core.StandardDir]string{core.DownloadsDir: dir}))
 	place := func(name string) string {
 		var path string
-		app.Post(func() { path = s.Browser.DownloadPath(core.WebDownloadRequest{SuggestedFilename: name}) })
+		app.Post(func() {
+			path = s.Browser.DownloadPath(uuid.NewString(), core.WebDownloadRequest{SuggestedFilename: name})
+		})
 		app.Settle()
 		return path
 	}
@@ -166,6 +170,66 @@ func TestDownloadPathTakesNoFileAway(t *testing.T) {
 		if got := place(name); got != filepath.Join(dir, want) {
 			t.Fatalf("%q goes to %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestDownloadName(t *testing.T) {
+	long := strings.Repeat("長", 100)
+	for _, c := range []struct{ suggested, want, windows string }{
+		{"report.pdf", "report.pdf", "report.pdf"},
+		{"a/b\\c.txt", "c.txt", "c.txt"},
+		{"photo\u202egpj.exe", "photogpj.exe", "photogpj.exe"},
+		{"in\u200bvoice\x00\r\n.pdf\u2028", "invoice.pdf", "invoice.pdf"},
+		{"photo.jpg\u200e. .", "photo.jpg", "photo.jpg"},
+		{"notes.txt:run.exe", "notes.txt:run.exe", "notes.txt_run.exe"},
+		{`what "is" <this>?.txt`, `what "is" <this>?.txt`, "what _is_ _this__.txt"},
+		{"con", "con", "_con"},
+		{"Aux.tar.gz", "Aux.tar.gz", "_Aux.tar.gz"},
+		{"nul .txt", "nul .txt", "_nul .txt"},
+		{"COM¹.log", "COM¹.log", "_COM¹.log"},
+		{"console.log", "console.log", "console.log"},
+		{long + ".tar.gz", long[:171] + ".tar.gz", long[:171] + ".tar.gz"},
+		{"a." + long, "a." + long[:177], "a." + long[:177]},
+		{"\u202e", "download", "download"},
+		{". .", "download", "download"},
+	} {
+		if got := downloadName(c.suggested, false); got != c.want {
+			t.Errorf("%q becomes %q, want %q", c.suggested, got, c.want)
+		}
+		if got := downloadName(c.suggested, true); got != c.windows {
+			t.Errorf("%q becomes %q on Windows, want %q", c.suggested, got, c.windows)
+		}
+	}
+}
+
+// TestManyDownloadsAskOnce lets the pages of a tab give a few files, then asks once and refuses the rest until the user allows more. Other tabs go on.
+func TestManyDownloadsAskOnce(t *testing.T) {
+	s, app := startLinks(t, "local", nsgotest.UserDirs(map[core.StandardDir]string{core.DownloadsDir: t.TempDir()}))
+	give := func(tab string, n int) (kept int) {
+		app.Post(func() {
+			for range n {
+				if s.Browser.DownloadPath(tab, core.WebDownloadRequest{SuggestedFilename: "a.csv"}) != "" {
+					kept++
+				}
+			}
+		})
+		app.Settle()
+		return kept
+	}
+	if kept := give("shop", 3); kept != 3 || app.Exists("text:Allow") {
+		t.Fatalf("%d of the first files were kept, or the user was asked", kept)
+	}
+	if kept := give("shop", 20); kept != downloadsUnasked-3 {
+		t.Fatalf("%d more files were kept", kept)
+	}
+	app.WaitFor("text:Allow", 3*time.Second)
+	if kept := give("docs", 1); kept != 1 {
+		t.Fatal("another tab was held back too")
+	}
+	// It finds one button only.
+	app.Press("text:Allow")
+	if kept := give("shop", 1); kept != 1 {
+		t.Fatal("the page was held back after the user allowed it")
 	}
 }
 

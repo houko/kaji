@@ -23,7 +23,7 @@ func webLinkMenu(cx *core.Scope, app *state.AppState) func(string, []core.MenuIt
 				open = []core.MenuItem{own, system}
 			}
 			// The last built-in item copies the link.
-			return append(open, items[len(items)-1])
+			return append(open, items[max(len(items)-1, 0):]...)
 		})
 	}
 }

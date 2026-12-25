@@ -4439,6 +4439,11 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserDownloadsHeld:
+  message: "{address} wants to download more files"
+  description: "A page gave several files already; the message has an Allow button."
+browserDownloadsAllow:
+  message: "Allow"
 browserDownloading:
   message: "Downloading…"
 browserDownloadEnded:

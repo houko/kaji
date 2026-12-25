@@ -4369,6 +4369,10 @@ browserDownloadFailed:
   message: "无法下载 {name}：{error}"
 browserDownloadPageClosed:
   message: "网页已关闭"
+browserDownloadsHeld:
+  message: "{address} 想要下载更多文件"
+browserDownloadsAllow:
+  message: "允许"
 browserDownloading:
   message: "正在下载…"
 browserDownloadEnded:

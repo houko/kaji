@@ -31,8 +31,8 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 		cx.Cleanup(func() { br.EndDownloads(id) })
 		// A web view with no choice of place saves into the app's own folder.
 		var place func(core.WebDownloadRequest, func(string))
-		if br.KeepsDownloads() {
-			place = func(req core.WebDownloadRequest, decide func(string)) { decide(br.DownloadPath(req)) }
+		if br.PlacesDownloads() {
+			place = func(req core.WebDownloadRequest, decide func(string)) { decide(br.DownloadPath(id, req)) }
 		}
 		return core.WebView{
 			TestID:                          "browser-webview-" + id,

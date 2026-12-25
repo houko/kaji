@@ -85,6 +85,8 @@ type BrowserState struct {
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	// given counts the files each tab's pages gave since the user was last asked.
+	given map[string]int
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
@@ -107,6 +109,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
 		forwards:   map[string][]shownForward{},
+		given:      map[string]int{},
 	}
 	if !b.KeepsDownloads() {
 		// Nothing leads to the files of the last run any more.
@@ -216,6 +219,7 @@ func (b *BrowserState) CloseTab(id string) {
 	b.dropForwards(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
+	delete(b.given, id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {
 		next := ""
 		for _, t := range b.Tabs.GetUntracked() {

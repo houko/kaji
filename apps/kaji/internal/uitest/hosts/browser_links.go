@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -190,7 +192,7 @@ func BrowserLinks(t *testing.T) {
 
 // browserLinksInAPage presses the links of a page that really runs.
 func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, remote *server.Daemon, downloads string, finish chan struct{}) {
-	exec := func(cmd protocol.BrowserAutomationCommand) *protocol.BrowserAutomationResult {
+	run := func(cmd protocol.BrowserAutomationCommand) *protocol.BrowserAutomationResult {
 		t.Helper()
 		ch := make(chan protocol.BrowserAutomationResponse, 1)
 		go func() {
@@ -213,25 +215,33 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 		return res.Result
 	}
 	tab := fixture.ReadState(app, func() string { return st.Browser.Tabs.GetUntracked()[0].ID })
-	exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "3 orders are ready", TimeoutMs: 15000})
+	run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "3 orders are ready", TimeoutMs: 15000})
 	app.Settle()
 	app.Screenshot("browser-links/after-page")
 	press := func(link string) {
 		t.Helper()
-		snap := exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: tab}).Snapshot
+		snap := run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdSnapshot, BrowserID: tab}).Snapshot
 		_, rest, ok := strings.Cut(snap, `- link "`+link+`"`)
 		_, rest, found := strings.Cut(rest, "ref=")
 		ref, _, end := strings.Cut(rest, "]")
 		if !ok || !found || !end {
 			t.Fatalf("no link %q in\n%s", link, snap)
 		}
-		exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tab, Ref: ref})
+		run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tab, Ref: ref})
 	}
 
 	press("Save as CSV")
 	app.WaitFor("text:Downloaded orders.csv", 15*time.Second)
 	if got, err := os.ReadFile(filepath.Join(downloads, "orders.csv")); err != nil || string(got) != linksCSV {
 		t.Fatalf("the download holds %q: %v", got, err)
+	}
+	if runtime.GOOS == "darwin" {
+		// Gatekeeper checks what carries this mark before it first runs.
+		mark, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", filepath.Join(downloads, "orders.csv")).CombinedOutput()
+		if err != nil {
+			t.Fatalf("the download is not marked as one: %s", mark)
+		}
+		t.Logf("the download's mark: %s", mark)
 	}
 	fixture.ExpireToasts(app)
 
@@ -253,7 +263,7 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 	fixture.ExpireToasts(app)
 
 	app.Post(func() { st.ActivePane.Set(state.PaneBrowser) })
-	exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "3 orders are ready", TimeoutMs: 15000})
+	run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "3 orders are ready", TimeoutMs: 15000})
 	press("Order 1042")
 	app.WaitUntil(15*time.Second, func() bool {
 		tabs := st.Browser.Tabs.GetUntracked()

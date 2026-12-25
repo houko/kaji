@@ -4369,6 +4369,10 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserDownloadsHeld:
+  message: "{address} がさらにファイルをダウンロードしようとしています"
+browserDownloadsAllow:
+  message: "許可"
 browserDownloading:
   message: "ダウンロード中…"
 browserDownloadEnded:
