@@ -13,8 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,6 +157,15 @@ func immutableTailString(slab []byte) string {
 	return unsafe.String(unsafe.SliceData(slab[start:]), len(slab)-start)
 }
 
+type discoverCacheEntry struct {
+	kajiPath  string
+	paseoPath string
+	pkgPath   string
+	goModPath string
+	sigs      [4]fileSig
+	configs   []protocol.ScriptConfig
+}
+
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
 	mu       sync.RWMutex
@@ -167,6 +176,9 @@ type Manager struct {
 	servicePlans map[string]map[string]int
 	bindHost     string
 	listenHost   string
+
+	discoverMu    sync.RWMutex
+	discoverCache map[string]*discoverCacheEntry
 
 	monitorOnce sync.Once
 	closeOnce   sync.Once
@@ -211,6 +223,9 @@ func (m *Manager) outputTail(rs *runningScript) string {
 	}
 	red := m.secretsOf(rs)
 	if red == nil {
+		if !rs.tailDirty && rs.tailRedactor == nil && len(rs.tailSlab) > 0 {
+			return immutableTailString(rs.tailSlab)
+		}
 		b := rs.output
 		if len(b) > maxScriptTailBytes {
 			b = b[len(b)-maxScriptTailBytes:]
@@ -346,63 +361,113 @@ func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 	if cwd == "" {
 		return nil, nil
 	}
+	m.discoverMu.RLock()
+	cached := m.discoverCache[cwd]
+	m.discoverMu.RUnlock()
+	if cached != nil {
+		if statFileSig(cached.kajiPath) == cached.sigs[0] &&
+			statFileSig(cached.paseoPath) == cached.sigs[1] &&
+			statFileSig(cached.pkgPath) == cached.sigs[2] &&
+			statFileSig(cached.goModPath) == cached.sigs[3] {
+			return slices.Clone(cached.configs), nil
+		}
+	}
+	kajiPath := filepath.Join(cwd, "kaji.yaml")
+	paseoPath := filepath.Join(cwd, "paseo.json")
+	pkgPath := filepath.Join(cwd, "package.json")
+	goModPath := filepath.Join(cwd, "go.mod")
+	sigs := [4]fileSig{
+		statFileSig(kajiPath),
+		statFileSig(paseoPath),
+		statFileSig(pkgPath),
+		statFileSig(goModPath),
+	}
+	configs, err := discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath, sigs)
+	if err != nil {
+		return nil, err
+	}
+	m.discoverMu.Lock()
+	if m.discoverCache == nil {
+		m.discoverCache = make(map[string]*discoverCacheEntry, 8)
+	} else if len(m.discoverCache) >= 128 {
+		clear(m.discoverCache)
+	}
+	m.discoverCache[cwd] = &discoverCacheEntry{
+		kajiPath:  kajiPath,
+		paseoPath: paseoPath,
+		pkgPath:   pkgPath,
+		goModPath: goModPath,
+		sigs:      sigs,
+		configs:   slices.Clone(configs),
+	}
+	m.discoverMu.Unlock()
+	return configs, nil
+}
+
+func discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath string, sigs [4]fileSig) ([]protocol.ScriptConfig, error) {
 	// 1. kaji.yaml
-	if list, err := kajiYAMLScripts(cwd); err != nil || len(list) > 0 {
-		return list, err
+	if sigs[0].exists {
+		if list, err := kajiYAMLScripts(cwd); err != nil || len(list) > 0 {
+			return list, err
+		}
 	}
 	// 2. paseo.json
-	if b, err := os.ReadFile(filepath.Join(cwd, "paseo.json")); err == nil {
-		var cfg struct {
-			Scripts map[string]any `json:"scripts"`
-		}
-		if json.Unmarshal(b, &cfg) == nil && len(cfg.Scripts) > 0 {
-			var out []protocol.ScriptConfig
-			for name, raw := range cfg.Scripts {
-				switch v := raw.(type) {
-				case string:
-					out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: v})
-				case map[string]any:
-					cmdStr, _ := v["command"].(string)
-					if cmdStr == "" {
-						continue
-					}
-					sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
-					sc.Type, _ = v["type"].(string)
-					if port, ok := v["port"].(float64); ok && port > 0 && port <= 65535 {
-						sc.ServicePort = int(port)
-					}
-					out = append(out, sc)
-				}
+	if sigs[1].exists {
+		if b, err := os.ReadFile(paseoPath); err == nil {
+			var cfg struct {
+				Scripts map[string]any `json:"scripts"`
 			}
-			if len(out) > 0 {
-				sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-				return out, nil
+			if json.Unmarshal(b, &cfg) == nil && len(cfg.Scripts) > 0 {
+				var out []protocol.ScriptConfig
+				for name, raw := range cfg.Scripts {
+					switch v := raw.(type) {
+					case string:
+						out = append(out, protocol.ScriptConfig{ID: name, Name: name, Command: v})
+					case map[string]any:
+						cmdStr, _ := v["command"].(string)
+						if cmdStr == "" {
+							continue
+						}
+						sc := protocol.ScriptConfig{ID: name, Name: name, Command: cmdStr}
+						sc.Type, _ = v["type"].(string)
+						if port, ok := v["port"].(float64); ok && port > 0 && port <= 65535 {
+							sc.ServicePort = int(port)
+						}
+						out = append(out, sc)
+					}
+				}
+				if len(out) > 0 {
+					sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+					return out, nil
+				}
 			}
 		}
 	}
 	// 3. package.json fallback
-	if b, err := os.ReadFile(filepath.Join(cwd, "package.json")); err == nil {
-		var pkg struct {
-			Scripts map[string]string `json:"scripts"`
-		}
-		if json.Unmarshal(b, &pkg) == nil {
-			var out []protocol.ScriptConfig
-			for _, preferred := range []string{"dev", "start", "test", "build", "lint"} {
-				if cmd, ok := pkg.Scripts[preferred]; ok && cmd != "" {
-					sc := protocol.ScriptConfig{ID: preferred, Name: preferred, Command: "npm run " + preferred}
-					if preferred == "dev" {
-						sc.Type = "service"
-					}
-					out = append(out, sc)
-				}
+	if sigs[2].exists {
+		if b, err := os.ReadFile(pkgPath); err == nil {
+			var pkg struct {
+				Scripts map[string]string `json:"scripts"`
 			}
-			if len(out) > 0 {
-				return out, nil
+			if json.Unmarshal(b, &pkg) == nil {
+				var out []protocol.ScriptConfig
+				for _, preferred := range []string{"dev", "start", "test", "build", "lint"} {
+					if cmd, ok := pkg.Scripts[preferred]; ok && cmd != "" {
+						sc := protocol.ScriptConfig{ID: preferred, Name: preferred, Command: "npm run " + preferred}
+						if preferred == "dev" {
+							sc.Type = "service"
+						}
+						out = append(out, sc)
+					}
+				}
+				if len(out) > 0 {
+					return out, nil
+				}
 			}
 		}
 	}
 	// 4. go.mod fallback
-	if _, err := os.Stat(filepath.Join(cwd, "go.mod")); err == nil {
+	if sigs[3].exists {
 		return []protocol.ScriptConfig{
 			{ID: "test", Name: "go test", Command: "go test ./..."},
 			{ID: "vet", Name: "go vet", Command: "go vet ./..."},
@@ -680,11 +745,30 @@ func (m *Manager) planPortsLocked(scope string, configs []protocol.ScriptConfig)
 	return out
 }
 
-var serviceEnvNameRe = regexp.MustCompile(`[^A-Z0-9]+`)
-
 // ServiceEnvName normalizes a script ID into the KAJI_SERVICE_<NAME>_* env var segment.
 func ServiceEnvName(scriptID string) string {
-	return strings.Trim(serviceEnvNameRe.ReplaceAllString(strings.ToUpper(scriptID), "_"), "_")
+	var buf [64]byte
+	out := buf[:0]
+	if len(scriptID) > len(buf) {
+		out = make([]byte, 0, len(scriptID))
+	}
+	needSep := false
+	for i := 0; i < len(scriptID); i++ {
+		c := scriptID[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			if needSep && len(out) > 0 {
+				out = append(out, '_')
+			}
+			out = append(out, c)
+			needSep = false
+		} else {
+			needSep = true
+		}
+	}
+	return string(out)
 }
 
 // buildServiceEnv exposes the script's own URL plus every sibling service's port and URL (Paseo's workspace-service-env).

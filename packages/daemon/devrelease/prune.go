@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/shirou/gopsutil/v4/process"
 )
 
 // pruneGrace keeps a version that was just installed: it may be waiting for the daemon to switch to it.
@@ -83,26 +81,56 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 
 func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]string, error) {
 	var candidates []string
-	for _, pattern := range []string{
-		filepath.Join(storeRoot, "versions", "*"),
-		// The CLIs downloaded for SSH hosts of another platform, before the directory they are in.
-		filepath.Join(storeRoot, "downloads", "*", "*-*"),
-		filepath.Join(storeRoot, "downloads", "*"),
-		filepath.Join(home, "server", "*"),
-	} {
-		found, err := filepath.Glob(pattern)
+	scanDir := func(parent string, checkPlatformSubdirs bool) {
+		entries, err := os.ReadDir(parent)
 		if err != nil {
-			return nil, err
+			return
 		}
-		for _, dir := range found {
-			if filepath.Base(dir) == tag || filepath.Base(filepath.Dir(dir)) == tag {
+		var selfCandidates []string
+		for _, e := range entries {
+			name := e.Name()
+			if name == "" || name[0] == '.' || name == tag {
+				continue
+			}
+			if !e.IsDir() {
+				continue
+			}
+			dir := filepath.Join(parent, name)
+			if checkPlatformSubdirs {
+				subEntries, err := os.ReadDir(dir)
+				if err == nil {
+					for _, sub := range subEntries {
+						subName := sub.Name()
+						if subName == "" || subName[0] == '.' || subName == tag || strings.IndexByte(subName, '-') < 0 {
+							continue
+						}
+						if !sub.IsDir() {
+							continue
+						}
+						subDir := filepath.Join(dir, subName)
+						if isPruneCandidate(subDir, now) {
+							candidates = append(candidates, subDir)
+						}
+					}
+				}
+				selfCandidates = append(selfCandidates, dir)
 				continue
 			}
 			if isPruneCandidate(dir, now) {
 				candidates = append(candidates, dir)
 			}
 		}
+		for _, dir := range selfCandidates {
+			if isPruneCandidate(dir, now) {
+				candidates = append(candidates, dir)
+			}
+		}
 	}
+
+	scanDir(filepath.Join(storeRoot, "versions"), false)
+	// The CLIs downloaded for SSH hosts of another platform, before the directory they are in.
+	scanDir(filepath.Join(storeRoot, "downloads"), true)
+	scanDir(filepath.Join(home, "server"), false)
 	return candidates, nil
 }
 
@@ -176,32 +204,4 @@ func hasPathPrefix(path, dir string) bool {
 		return false
 	}
 	return len(path) == len(dir) || path[len(dir)] == filepath.Separator
-}
-
-// runningExecutables lists the executables under home of the processes this user may inspect.
-func runningExecutables(ctx context.Context, home string) ([]os.FileInfo, error) {
-	procs, err := process.ProcessesWithContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	realHome, _ := filepath.EvalSymlinks(home)
-	var files []os.FileInfo
-	seen := make(map[string]struct{}, 16)
-	for _, p := range procs {
-		exe, err := p.ExeWithContext(ctx)
-		if err != nil || exe == "" {
-			continue
-		}
-		if filepath.IsAbs(exe) && !hasPathPrefix(exe, home) && !hasPathPrefix(exe, realHome) {
-			continue
-		}
-		if _, ok := seen[exe]; ok {
-			continue
-		}
-		seen[exe] = struct{}{}
-		if info, err := os.Stat(exe); err == nil {
-			files = append(files, info)
-		}
-	}
-	return files, ctx.Err()
 }

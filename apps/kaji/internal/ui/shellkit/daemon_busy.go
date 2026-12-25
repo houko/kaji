@@ -13,7 +13,8 @@ import (
 
 // DaemonBusySummary names the active host's work that a daemon restart would cut short ("2 running sessions, 1 schedule run"), or "" when there is none. A daemon without the busy report counts its running sessions.
 func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
-	var parts []string
+	var buf [7]string
+	parts := buf[:0]
 	add := func(n int, label func(*core.Scope, int) string) {
 		if n > 0 {
 			parts = append(parts, label(cx, n))
