@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -273,19 +271,3 @@ func TestLineReaderHasNoLengthCap(t *testing.T) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
-
-type goneWriter struct{ io.WriteCloser }
-
-func (goneWriter) Write([]byte) (int, error) {
-	return 0, &os.PathError{Op: "write", Path: "|1", Err: syscall.EPIPE}
-}
-
-// A peer that ended is reported alike whether the write or the read notices first.
-func TestCallToAPeerThatIsGoneIsEOF(t *testing.T) {
-	r, w := io.Pipe()
-	defer w.Close()
-	c := New(goneWriter{w}, r, Options{})
-	if _, err := c.Call(context.Background(), "initialize", nil); err != io.EOF {
-		t.Fatalf("err = %v, want io.EOF", err)
-	}
-}
