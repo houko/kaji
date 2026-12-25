@@ -249,6 +249,25 @@ func TestUndoOnAnotherHostAsksItForNothing(t *testing.T) {
 	}
 }
 
+// A worktree that was to go once the undo window closed stays when the app has moved to another computer by then, which has to be said.
+func TestArchiveSaysTheWorktreeStaysOnTheHostTheAppLeft(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	s.Shell.ArchiveWorkspacesNow(s.Workspaces.GetUntracked(), true, true)
+	app.WaitUntil(5*time.Second, func() bool { return s.Shell.undo != nil })
+	s.ActiveHostID.Set("other")
+	s.Workspaces.Set(nil)
+	app.Advance(undoWindow + time.Second)
+	title := "text:" + locales.WorktreeRemovalFailed(s.Scope, "a")
+	app.WaitFor(title, 5*time.Second)
+	app.Settle()
+	app.Press("text:" + locales.CleanupRetry(s.Scope))
+	app.WaitFor("text:"+locales.DaemonNotConnected(s.Scope), 5*time.Second)
+	time.Sleep(200 * time.Millisecond)
+	if got := d.removals(); len(got) != 0 {
+		t.Fatalf("asked the other computer to delete the worktrees of %v", got)
+	}
+}
+
 func TestArchiveNowSaysWhyItFailed(t *testing.T) {
 	app, s, d := startArchiveApp(t, "a", "b")
 	d.refuse = "disk full"

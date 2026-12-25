@@ -180,7 +180,8 @@ func (s *AppState) noteWorktreeRemoval(prev *protocol.Workspace, now protocol.Wo
 	if failure == nil && (prev == nil || prev.WorktreeRemovalError == nil) {
 		return
 	}
-	key := hostDraftKey(s.ActiveHostID.GetUntracked(), now.ID)
+	host := s.ActiveHostID.GetUntracked()
+	key := hostDraftKey(host, now.ID)
 	told := maps.Clone(s.Shell.removalsTold.GetUntracked())
 	if failure == nil {
 		delete(told, key)
@@ -200,14 +201,14 @@ func (s *AppState) noteWorktreeRemoval(prev *protocol.Workspace, now protocol.Wo
 	}
 	told[key] = at
 	_ = s.Shell.removalsTold.Set(told)
-	s.showWorktreeRemovalFailure(now, *failure)
+	s.showWorktreeRemovalFailure(host, now, *failure)
 }
 
 // removalNoticeDuration gives the notices about a worktree that was not deleted, which come long after the archive, time to be read.
 const removalNoticeDuration = 20 * time.Second
 
-// showWorktreeRemovalFailure says why the worktree of the archived workspace w is still on disk, and offers to try again and, on the device that has it, to show it.
-func (s *AppState) showWorktreeRemovalFailure(w protocol.Workspace, failure protocol.WorktreeRemovalError) {
+// showWorktreeRemovalFailure says why the worktree of the archived workspace w of host is still on disk, and offers to try again and, on the device that has it, to show it.
+func (s *AppState) showWorktreeRemovalFailure(host string, w protocol.Workspace, failure protocol.WorktreeRemovalError) {
 	reason := removalReason(failure.Message)
 	if failure.Partial {
 		reason = locales.WorktreeRemovalPartial(s.Scope) + "\n" + reason
@@ -219,9 +220,9 @@ func (s *AppState) showWorktreeRemovalFailure(w protocol.Workspace, failure prot
 		Description: reason,
 		Duration:    removalNoticeDuration,
 		Action:      locales.CleanupRetry(s.Scope),
-		OnAction:    func() { s.retryWorktreeRemoval(w, failure.Force) },
+		OnAction:    func() { s.retryWorktreeRemoval(host, w, failure.Force) },
 	}
-	if s.FilesOnThisDevice() {
+	if host == s.ActiveHostID.GetUntracked() && s.FilesOnThisDevice() {
 		toast.Trailing = ui.Button{
 			TestID:   "worktree-removal-reveal",
 			TextFunc: func() string { return locales.ShellRevealInFiles(s.Scope) },
@@ -248,10 +249,10 @@ func removalReason(message string) string {
 	return clipRunes(strings.Join(lines, "\n"), 300)
 }
 
-// retryWorktreeRemoval has the host delete the worktree of the archived workspace w again, uncommitted work included when force is set.
-func (s *AppState) retryWorktreeRemoval(w protocol.Workspace, force bool) {
+// retryWorktreeRemoval has host delete the worktree of the archived workspace w again, uncommitted work included when force is set.
+func (s *AppState) retryWorktreeRemoval(host string, w protocol.Workspace, force bool) {
 	cl := s.Client()
-	if cl == nil {
+	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
@@ -261,7 +262,7 @@ func (s *AppState) retryWorktreeRemoval(w protocol.Workspace, force bool) {
 		defer cancel()
 		if _, err := cl.ArchiveWorkspace(ctx, w.ID, true, force); err != nil {
 			s.Scope.Post(func() {
-				s.showWorktreeRemovalFailure(w, protocol.WorktreeRemovalError{Message: err.Error(), Force: force})
+				s.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: err.Error(), Force: force})
 			})
 		}
 	}()

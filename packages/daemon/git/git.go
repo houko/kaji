@@ -657,8 +657,16 @@ func worktreeRecord(worktreeDir string) string {
 	return record
 }
 
-// FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays.
-func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string) error {
+// FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays. Without force it refuses while git still finds changed or new files.
+func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	// git may have been stopped while it was still looking for work that would be lost, and files may have changed since. Without its record git has been through the files.
+	if record := worktreeRecord(worktreeDir); !force && record != "" {
+		if _, err := os.Stat(record); err == nil {
+			if err := s.refuseLosingWork(ctx, worktreeDir); err != nil {
+				return &PartialRemovalError{Err: err}
+			}
+		}
+	}
 	entries, err := os.ReadDir(worktreeDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return &PartialRemovalError{Err: err}
@@ -675,6 +683,33 @@ func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeD
 		return &PartialRemovalError{Err: err}
 	}
 	return s.PruneWorktrees(ctx, repoRoot)
+}
+
+// refuseLosingWork fails when worktreeDir, whose removal was cut short, has changed or new files. A tracked file that is missing went with the removal, which git begins only once it has found no such files; a .gitignore may be gone too then, so new files say nothing any more.
+func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) error {
+	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
+	if err != nil {
+		return err
+	}
+	out, err := runGit(ctx, worktreeDir, "status", "--porcelain")
+	var begun, changed, untracked bool
+	for line := range strings.Lines(out) {
+		switch {
+		case strings.HasPrefix(line, " D "):
+			begun = true
+		case strings.HasPrefix(line, "?? "):
+			untracked = true
+		default:
+			changed = true
+		}
+	}
+	if err == nil && (changed || untracked && !begun) {
+		err = errors.New("the worktree has modified or untracked files")
+	}
+	if err != nil {
+		restoreSharedLinks(links)
+	}
+	return err
 }
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)

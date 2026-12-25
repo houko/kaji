@@ -21,6 +21,8 @@ import (
 type removalFixture struct {
 	t       *testing.T
 	ctx     context.Context
+	d       *server.Daemon
+	home    string
 	cl      *client.Client
 	repo    string
 	ws      protocol.Workspace
@@ -29,12 +31,13 @@ type removalFixture struct {
 
 func newRemovalFixture(t *testing.T, teardown string) *removalFixture {
 	t.Helper()
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	f := &removalFixture{t: t, repo: filepath.Join(t.TempDir(), "shop"), updates: make(chan protocol.Workspace, 256)}
+	f := &removalFixture{t: t, d: d, home: home, repo: filepath.Join(t.TempDir(), "shop"), updates: make(chan protocol.Workspace, 256)}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	f.ctx = ctx
@@ -236,5 +239,30 @@ func TestUndoWhileTheTeardownFailsLeavesNoFailure(t *testing.T) {
 		if got := f.current(); got.Archived || got.WorktreeRemovalError != nil {
 			t.Fatalf("after undo the workspace is archived=%v with %+v", got.Archived, got.WorktreeRemovalError)
 		}
+	}
+}
+
+func TestWorktreeRemovalADaemonStopCutsShortIsTold(t *testing.T) {
+	started := filepath.Join(t.TempDir(), "started")
+	f := newRemovalFixture(t, "touch '"+started+"'; sleep 50")
+	f.archive(true)
+	waitFor(t, "the teardown to start", func() bool { _, err := os.Stat(started); return err == nil })
+	begun := time.Now()
+	f.d.Close()
+	if took := time.Since(begun); took > 20*time.Second {
+		t.Fatalf("the daemon took %s to stop", took)
+	}
+	d, err := server.Start(server.Options{HomeDir: f.home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	f.cl = connectTestClient(t, f.ctx, d, client.EventHandlers{})
+	got := f.current().WorktreeRemovalError
+	if got == nil || got.Partial || !strings.Contains(got.Message, "stopped") {
+		t.Fatalf("failure = %+v, want the stop with nothing deleted", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.ws.Cwd, "README.md")); err != nil {
+		t.Fatal(err)
 	}
 }

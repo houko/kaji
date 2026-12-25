@@ -613,22 +613,26 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			if len(failures) > 0 {
 				app.NotifyError(strings.Join(failures, "\n"))
 			}
-			if len(archived) == 0 || app.ActiveHostID.GetUntracked() != host {
+			if len(archived) == 0 {
+				return
+			}
+			var worktrees []protocol.Workspace
+			for _, ws := range archived {
+				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
+					worktrees = append(worktrees, ws)
+					sh.pendingWorktreeRemoval[ws.ID] = true
+				}
+			}
+			if app.ActiveHostID.GetUntracked() != host {
 				// The workspaces of another computer have no place in the list of the one the app moved to meanwhile.
+				sh.finishArchive(host, worktrees, force)
 				return
 			}
 			ids := make([]string, 0, len(archived))
-			var worktrees []string
 			for _, ws := range archived {
 				app.upsertWorkspace(ws)
 				sh.PurgeWorkspaceLayout(ws.ID)
 				ids = append(ids, ws.ID)
-				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
-					worktrees = append(worktrees, ws.ID)
-				}
-			}
-			for _, id := range worktrees {
-				sh.pendingWorktreeRemoval[id] = true
 			}
 			sh.leaveArchived(ids, needs)
 			title := locales.ShellArchivedCount(app.Scope, len(ids))
@@ -651,7 +655,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			}, Duration: undoWindow, OnClose: func() {
 				sh.closeUndo(seq)
 				if !undone {
-					sh.finishArchive(worktrees, force)
+					sh.finishArchive(host, worktrees, force)
 				}
 			}})
 		})
@@ -681,39 +685,38 @@ func (sh *ShellUIState) leaveArchived(ids, needs []string) {
 	app.SelectWorkspace(next)
 }
 
-// finishArchive removes the worktrees of an archive whose undo window closed that are still archived.
-func (sh *ShellUIState) finishArchive(worktrees []string, force bool) {
+// finishArchive removes the worktrees of an archive on host whose undo window closed that are still archived, and says which it could not.
+func (sh *ShellUIState) finishArchive(host string, worktrees []protocol.Workspace, force bool) {
 	app := sh.app
+	away := app.ActiveHostID.GetUntracked() != host
 	archived := map[string]bool{}
 	for _, w := range app.Workspaces.GetUntracked() {
 		archived[w.ID] = w.Archived
 	}
-	var remove []string
-	for _, id := range worktrees {
-		if sh.pendingWorktreeRemoval[id] && archived[id] {
-			remove = append(remove, id)
+	var remove []protocol.Workspace
+	for _, w := range worktrees {
+		if sh.pendingWorktreeRemoval[w.ID] && (away || archived[w.ID]) {
+			remove = append(remove, w)
 		}
-		delete(sh.pendingWorktreeRemoval, id)
+		delete(sh.pendingWorktreeRemoval, w.ID)
 	}
-	kept := func(id, message string) {
-		if w := app.workspaceByID(id); w != nil {
-			app.showWorktreeRemovalFailure(*w, protocol.WorktreeRemovalError{Message: message, Force: force})
-		}
+	kept := func(w protocol.Workspace, message string) {
+		app.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: message, Force: force})
 	}
 	cl := app.Client()
-	if cl == nil {
-		for _, id := range remove {
-			kept(id, locales.DaemonNotConnected(app.Scope))
+	if cl == nil || away {
+		for _, w := range remove {
+			kept(w, locales.DaemonNotConnected(app.Scope))
 		}
 		return
 	}
 	go func() {
-		for _, id := range remove {
+		for _, w := range remove {
 			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
-			_, err := cl.ArchiveWorkspace(ctx, id, true, force)
+			_, err := cl.ArchiveWorkspace(ctx, w.ID, true, force)
 			cancel()
 			if err != nil {
-				app.Scope.Post(func() { kept(id, err.Error()) })
+				app.Scope.Post(func() { kept(w, err.Error()) })
 			}
 		}
 	}()

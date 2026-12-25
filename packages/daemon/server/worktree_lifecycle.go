@@ -45,8 +45,8 @@ type lifecycleOp struct {
 const (
 	// worktreeRemovalTimeout is how long deleting a worktree may take. One with build output holds hundreds of thousands of files.
 	worktreeRemovalTimeout = 10 * time.Minute
-	// removalStopGrace is how long a daemon that stops waits for a worktree being deleted.
-	removalStopGrace = 30 * time.Second
+	// removalStopGrace is how long a daemon that stops waits for a worktree being deleted. The app kills a daemon that has not stopped after eight seconds, and nothing would say then that the worktree is half deleted.
+	removalStopGrace = 4 * time.Second
 )
 
 func (l *worktreeLifecycle) ensure() {
@@ -574,6 +574,13 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 			rmCancel()
 			close(op.done)
 		}()
+		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
+		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
+			if !cur.Archived {
+				return
+			}
+			ws = cur
+		}
 		// The teardown of a worktree already half deleted has run, and would miss files now.
 		partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
 		if !partial {
@@ -596,7 +603,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		rmCtx, timeoutCancel := context.WithTimeout(rmCtx, worktreeRemovalTimeout)
 		defer timeoutCancel()
 		if partial {
-			d.recordWorktreeRemoval(ws, force, d.git.FinishWorktreeRemoval(rmCtx, proj.Path, ws.Cwd))
+			d.recordWorktreeRemoval(ws, force, d.git.FinishWorktreeRemoval(rmCtx, proj.Path, ws.Cwd, force))
 			return
 		}
 		d.recordWorktreeRemoval(ws, force, d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force))
