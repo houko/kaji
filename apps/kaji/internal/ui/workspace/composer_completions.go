@@ -69,49 +69,83 @@ const (
 	triggerForge   = "#"
 )
 
-// containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
-func containsFold(s, lowerQuery string) bool {
+// foldQuery precomputes ASCII case-insensitive search metadata for an already-lowercased query so matching across thousands of workspace files avoids repeating per-query work.
+type foldQuery struct {
+	q                string
+	ascii            bool
+	firstLo, firstHi byte
+	lastLo           byte
+}
+
+func newFoldQuery(lowerQuery string) foldQuery {
+	fq := foldQuery{q: lowerQuery}
 	if lowerQuery == "" {
-		return true
-	}
-	if len(s) < len(lowerQuery) {
-		return false
+		fq.ascii = true
+		return fq
 	}
 	if !isASCIIString(lowerQuery) {
-		return strings.Contains(strings.ToLower(s), lowerQuery)
+		return fq
 	}
+	fq.ascii = true
 	firstLo := lowerQuery[0]
-	firstHi := firstLo
+	fq.firstLo = firstLo
 	if firstLo >= 'a' && firstLo <= 'z' {
-		firstHi = firstLo - ('a' - 'A')
+		fq.firstHi = firstLo - ('a' - 'A')
+	} else {
+		fq.firstHi = firstLo
 	}
-	n := len(lowerQuery)
-	for i := 0; i <= len(s)-n; {
+	fq.lastLo = lowerQuery[len(lowerQuery)-1]
+	return fq
+}
+
+func (fq foldQuery) matches(s string) bool {
+	n := len(fq.q)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	if !fq.ascii {
+		return strings.Contains(strings.ToLower(s), fq.q)
+	}
+	firstLo, firstHi, lastLo := fq.firstLo, fq.firstHi, fq.lastLo
+	q := fq.q
+	limit := len(s) - n
+	for i := 0; i <= limit; {
+		rem := s[i : limit+1]
 		var idx int
 		if firstLo == firstHi {
-			idx = strings.IndexByte(s[i:len(s)-n+1], firstLo)
+			idx = strings.IndexByte(rem, firstLo)
 		} else {
-			rem := s[i : len(s)-n+1]
 			iLo := strings.IndexByte(rem, firstLo)
-			iHi := strings.IndexByte(rem, firstHi)
 			switch {
-			case iLo < 0:
-				idx = iHi
-			case iHi < 0:
-				idx = iLo
-			case iLo < iHi:
-				idx = iLo
+			case iLo == 0:
+				idx = 0
+			case iLo > 0:
+				if iHi := strings.IndexByte(rem[:iLo], firstHi); iHi >= 0 {
+					idx = iHi
+				} else {
+					idx = iLo
+				}
 			default:
-				idx = iHi
+				idx = strings.IndexByte(rem, firstHi)
 			}
 		}
 		if idx < 0 {
 			return false
 		}
 		i += idx
+		if n == 1 {
+			return true
+		}
+		if asciiLowerByte(s[i+n-1]) != lastLo {
+			i++
+			continue
+		}
 		matched := true
-		for j := 1; j < n; j++ {
-			if asciiLowerByte(s[i+j]) != lowerQuery[j] {
+		for j := 1; j < n-1; j++ {
+			if asciiLowerByte(s[i+j]) != q[j] {
 				matched = false
 				break
 			}
@@ -124,19 +158,26 @@ func containsFold(s, lowerQuery string) bool {
 	return false
 }
 
+// containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
+func containsFold(s, lowerQuery string) bool {
+	return newFoldQuery(lowerQuery).matches(s)
+}
+
 // completions lists the rows the trigger offers for the query typed after it.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
+	fq := newFoldQuery(q)
 	var out []completion
 	switch trigger {
 	case triggerMention:
 		n := 0
-		for _, f := range src.Files {
+		for i := range src.Files {
 			if n == completionFiles {
 				break
 			}
-			if q == "" || containsFold(f.Path, q) {
-				out = append(out, completion{Kind: completionFile, File: f})
+			f := &src.Files[i]
+			if q == "" || fq.matches(f.Path) {
+				out = append(out, completion{Kind: completionFile, File: *f})
 				n++
 			}
 		}
@@ -156,7 +197,7 @@ func completions(trigger, query string, src completionSources) []completion {
 				break
 			}
 			name := strings.TrimPrefix(cmd.Name, "/")
-			if seen[name] || q != "" && !containsFold(name, q) {
+			if seen[name] || q != "" && !fq.matches(name) {
 				continue
 			}
 			seen[name] = true
@@ -182,7 +223,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("issue", q) || forgeItemMatches(it, q) {
+			if strings.HasPrefix("issue", q) || forgeItemMatchesFold(it, fq) {
 				out = append(out, completion{Kind: completionForgeItem, Forge: it})
 				n++
 			}
@@ -192,7 +233,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("board", q) || containsFold(c.Title, q) {
+			if strings.HasPrefix("board", q) || fq.matches(c.Title) {
 				out = append(out, completion{Kind: completionBoardCard, Card: c})
 				n++
 			}
@@ -202,7 +243,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionSkills {
 				break
 			}
-			if q == "" || containsFold(sk.Name, q) {
+			if q == "" || fq.matches(sk.Name) {
 				out = append(out, completion{Kind: completionSkill, Skill: sk})
 			}
 		}
@@ -211,12 +252,16 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionForge {
 				break
 			}
-			if forgeItemMatches(it, q) {
+			if forgeItemMatchesFold(it, fq) {
 				out = append(out, completion{Kind: completionForgeItem, Forge: it})
 			}
 		}
 	}
 	return out
+}
+
+func forgeItemMatchesFold(it protocol.ForgeItem, fq foldQuery) bool {
+	return fq.q == "" || strings.HasPrefix(strconv.Itoa(it.Number), fq.q) || fq.matches(it.Title)
 }
 
 // forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.

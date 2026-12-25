@@ -169,12 +169,12 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	return sh.sidebarSectionsProject()
 }
 
-func workspaceMatchesProjectQuery(w protocol.Workspace, query string, hasSpace bool) bool {
-	if containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(w.Comment, query) {
+func workspaceMatchesProjectQuery(w *protocol.Workspace, qm lowerQueryMatcher, hasSpace bool) bool {
+	if qm.matches(w.Title) || qm.matches(w.Branch) || qm.matches(w.Cwd) || qm.matches(w.Comment) {
 		return true
 	}
 	if hasSpace {
-		return strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query)
+		return strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), qm.query)
 	}
 	return false
 }
@@ -185,6 +185,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	sessions := app.Sessions.Get()
 	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
 	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+	qm := newLowerQueryMatcher(query)
 	labelID := app.SelectedLabelID.Get()
 	showArch := app.ShowArchived.Get()
 	activeFirst := app.SidebarActiveFirst.Get()
@@ -194,23 +195,23 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 
 	var pinned, regular []protocol.Workspace
 	for i := range all {
-		w := all[i]
+		w := &all[i]
 		if w.Archived != showArch {
 			continue
 		}
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !workspaceMatchesProjectQuery(w, query, queryHasSpace) {
+		if query != "" && !workspaceMatchesProjectQuery(w, qm, queryHasSpace) {
 			continue
 		}
-		if prov.hiddenWorkspace(w) {
+		if prov.hiddenWorkspace(*w) {
 			continue
 		}
 		if w.Pinned {
-			pinned = append(pinned, w)
+			pinned = append(pinned, *w)
 		} else {
-			regular = append(regular, w)
+			regular = append(regular, *w)
 		}
 	}
 	if activeFirst && len(regular) > 1 {
@@ -227,7 +228,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 			if ok && cur == 0 {
 				continue
 			}
-			if protocol.SessionNeedsInput(*a) {
+			if sessionNeedsInputPtr(a) {
 				urgencyByWS[wsID] = 0
 				continue
 			}

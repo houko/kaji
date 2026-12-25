@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -214,12 +215,25 @@ func (c *controlPage) build() controlView {
 	return next
 }
 
+var (
+	controlByKeyPool = sync.Pool{
+		New: func() any {
+			return make(map[string]int, 128)
+		},
+	}
+	controlInDeckPool = sync.Pool{
+		New: func() any {
+			return make(map[string]struct{}, 64)
+		},
+	}
+)
+
 // frozen is v with every row and card where it is, each saying what it says now. One that has left keeps its last words.
 func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch) controlView {
 	if len(v.Rows) > 0 {
 		outRows := make([]state.ControlRow, len(v.Rows))
 		if len(rows) > 0 {
-			byKey := make(map[string]int, len(rows))
+			byKey := controlByKeyPool.Get().(map[string]int)
 			for j := range rows {
 				if _, exists := byKey[rows[j].Key]; !exists {
 					byKey[rows[j].Key] = j
@@ -232,6 +246,8 @@ func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch)
 					outRows[i] = v.Rows[i]
 				}
 			}
+			clear(byKey)
+			controlByKeyPool.Put(byKey)
 		} else {
 			copy(outRows, v.Rows)
 		}
@@ -240,7 +256,7 @@ func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch)
 	if len(v.Tasks) > 0 {
 		outTasks := make([]state.HomeDispatch, len(v.Tasks))
 		if len(tasks) > 0 {
-			byKey := make(map[string]int, len(tasks))
+			byKey := controlByKeyPool.Get().(map[string]int)
 			for j := range tasks {
 				if _, exists := byKey[tasks[j].Key]; !exists {
 					byKey[tasks[j].Key] = j
@@ -253,6 +269,8 @@ func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch)
 					outTasks[i] = v.Tasks[i]
 				}
 			}
+			clear(byKey)
+			controlByKeyPool.Put(byKey)
 		} else {
 			copy(outTasks, v.Tasks)
 		}
@@ -266,7 +284,11 @@ func controlFront(last controlView, deck []state.ControlRequest, at string) stri
 	if len(deck) == 0 {
 		return ""
 	}
-	inDeck := make(map[string]struct{}, len(deck))
+	inDeck := controlInDeckPool.Get().(map[string]struct{})
+	defer func() {
+		clear(inDeck)
+		controlInDeckPool.Put(inDeck)
+	}()
 	for i := range deck {
 		inDeck[deck[i].Key] = struct{}{}
 	}

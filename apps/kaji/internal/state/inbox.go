@@ -22,6 +22,7 @@ type inboxScratch struct {
 	nextIdx     []int
 	previewBest map[string]inboxPrevEntry
 	metas       []rankMeta
+	sortedMetas []rankMeta
 	bucketOf    []uint8
 	idxSlab     []int
 }
@@ -152,6 +153,7 @@ type InboxInput struct {
 func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+	qm := newLowerQueryMatcher(query)
 
 	sc := inboxScratchPool.Get().(*inboxScratch)
 	defer func() {
@@ -205,7 +207,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		}
 		if query != "" {
 			preview := previewBest[w.ID].text
-			matched := containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(preview, query)
+			matched := qm.matches(w.Title) || qm.matches(w.Branch) || qm.matches(w.Cwd) || qm.matches(preview)
 			if !matched && queryHasSpace {
 				matched = strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+preview), query)
 			}
@@ -216,7 +218,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		metas = append(metas, rankWorkspaceMeta(0, wi, w, in.Sessions, wsSpan, nextIdx, nil, in.Now, false))
 	}
 	sc.metas = metas
-	sortRankMetas(metas)
+	metas = sortRankMetasBucketed(metas, &sc.sortedMetas)
 
 	// Map each ranked workspace to its inbox bucket index [0..7] without copying protocol.Workspace structs yet.
 	const (
