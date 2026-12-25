@@ -20,6 +20,13 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - Brand logos for AI providers and agents come from `github.com/yldm-ai/ai-logo/nsgo`.
 - List every new module in the pull request with its version and what it is used for.
 
+## Decision Notes
+
+- Before you change a design, search `.agents/notes` for the module or mechanism (`rg --hidden <keyword> .agents/notes`), so that a rejected path is not taken again.
+- A non-trivial change (behavior, architecture, a contract between modules, tooling, test strategy, or a wire, disk or configuration format) carries a note in the same pull request, written as `.agents/skills/write-notes-like-deepseek/SKILL.md` describes. When a note already owns the decision, update that note instead.
+- Formatting, renames, dependency patches and fixes that the diff explains by itself need none.
+- Run `make verify-notes` after you write or change a note.
+
 ## Release Notes
 
 - A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new".

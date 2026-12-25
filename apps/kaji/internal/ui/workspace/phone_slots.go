@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// stopped is an order that broke off, with what brings it on. Its agent's own error stands in the transcript.
+// stopped is an order that broke off, with what brings it on. Its session's own error stands in the transcript.
 func (t *phoneThread) stopped(cx *core.Scope) core.Node {
 	app := t.app
 	mission := func() protocol.BotItem {
@@ -55,47 +55,47 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 		c := core.Untracked(cx, card)
 		switch c.Kind {
 		case state.SlotTurnLimit:
-			return phoneTurnLimit(cx, app, c.Agent.ID)
+			return phoneTurnLimit(cx, app, c.Session.ID)
 		case state.SlotGitRecovery:
 			return phoneGitRecovery(cx, app)
 		case state.SlotUsageLimit:
-			return phoneUsageLimit(cx, app, c.Agent.ID)
+			return phoneUsageLimit(cx, app, c.Session.ID)
 		case state.SlotCompactHandoff:
 			return stopCard{TestID: "compact-handoff-card", Icon: lucide.FoldVertical, Title: func() string { return locales.CompactUnsupportedTitle(cx) }, Text: func() string { return locales.CompactUnsupportedMessage(cx) }, Buttons: []phone.Button{
 				{TestID: "compact-handoff-cancel", Text: func() string { return locales.ActionCancel(cx) }, OnPress: func() { app.Compaction.HandoffOffer.Set("") }},
 				{TestID: "compact-handoff-confirm", Kind: phone.Primary, Text: func() string { return locales.CompactStartFresh(cx) }, OnPress: func() {
 					app.Compaction.HandoffOffer.Set("")
-					app.StartFreshWithHandoff(c.Agent.ID)
+					app.StartFreshWithHandoff(c.Session.ID)
 				}},
 			}}
 		case state.SlotMoveProposal:
-			proposal := func() protocol.AgentMoveProposal {
-				if a := app.Agent(c.Agent.ID); a != nil && a.MoveProposal != nil {
+			proposal := func() protocol.SessionMoveProposal {
+				if a := app.Session(c.Session.ID); a != nil && a.MoveProposal != nil {
 					return *a.MoveProposal
 				}
-				return protocol.AgentMoveProposal{}
+				return protocol.SessionMoveProposal{}
 			}
-			return stopCard{TestID: "agent-move-proposal", Icon: lucide.ArrowRightLeft, Title: func() string {
-				if p := proposal(); p.Mode == protocol.AgentMoveModeCopy {
-					return locales.AgentMoveProposalCopy(cx, p.HostName)
+			return stopCard{TestID: "session-move-proposal", Icon: lucide.ArrowRightLeft, Title: func() string {
+				if p := proposal(); p.Mode == protocol.SessionMoveModeCopy {
+					return locales.SessionMoveProposalCopy(cx, p.HostName)
 				}
-				return locales.AgentMoveProposalMove(cx, proposal().HostName)
+				return locales.SessionMoveProposalMove(cx, proposal().HostName)
 			}, Text: func() string { return proposal().Reason }, Buttons: []phone.Button{
-				{TestID: "agent-move-proposal-dismiss", Text: func() string { return locales.AgentMoveProposalDismiss(cx) }, OnPress: func() { app.AgentMove.DismissProposal(c.Agent.ID) }},
-				{TestID: "agent-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.AgentMoveProposalReview(cx) }, OnPress: func() { app.AgentMove.Review(c.Agent.ID, core.Untracked(cx, proposal)) }},
+				{TestID: "session-move-proposal-dismiss", Text: func() string { return locales.SessionMoveProposalDismiss(cx) }, OnPress: func() { app.SessionMove.DismissProposal(c.Session.ID) }},
+				{TestID: "session-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.SessionMoveProposalReview(cx) }, OnPress: func() { app.SessionMove.Review(c.Session.ID, core.Untracked(cx, proposal)) }},
 			}}
 		case state.SlotMoved:
 			moved := func() (server, id, host string, ok bool) {
-				if a := app.Agent(c.Agent.ID); a != nil {
-					return protocol.AgentMovedTo(*a)
+				if a := app.Session(c.Session.ID); a != nil {
+					return protocol.SessionMovedTo(*a)
 				}
 				return "", "", "", false
 			}
 			host := func() string { _, _, h, _ := moved(); return h }
-			return stopCard{TestID: "agent-moved-banner", Icon: lucide.ArrowRightLeft, Title: func() string { return locales.AgentMovedBanner(cx, host()) }, Buttons: []phone.Button{
-				{TestID: "agent-moved-open", Kind: phone.Primary, Text: func() string { return locales.AgentMoveOpen(cx, host()) }, OnPress: func() {
+			return stopCard{TestID: "session-moved-banner", Icon: lucide.ArrowRightLeft, Title: func() string { return locales.SessionMovedBanner(cx, host()) }, Buttons: []phone.Button{
+				{TestID: "session-moved-open", Kind: phone.Primary, Text: func() string { return locales.SessionMoveOpen(cx, host()) }, OnPress: func() {
 					if server, id, _, ok := moved(); ok {
-						app.AgentMove.OpenMovedAgent(server, id)
+						app.SessionMove.OpenMovedSession(server, id)
 					}
 				}},
 			}}
@@ -144,11 +144,11 @@ func (s stopCard) Render(cx *core.Scope) core.Node {
 // phoneTurnLimit is a turn a limit stopped: go on once, or with a higher limit.
 func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 	var lim protocol.TurnLimit
-	if a := core.Untracked(cx, func() *protocol.AgentSnapshot { return app.Agent(id) }); a != nil && a.Limits != nil && a.Limits.Stop != nil {
+	if a := core.Untracked(cx, func() *protocol.SessionSnapshot { return app.Session(id) }); a != nil && a.Limits != nil && a.Limits.Stop != nil {
 		lim = *a.Limits.Stop
 	}
-	current := func() *protocol.AgentSnapshot {
-		if a := app.Agent(id); a != nil && a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID == lim.StopID {
+	current := func() *protocol.SessionSnapshot {
+		if a := app.Session(id); a != nil && a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID == lim.StopID {
 			return a
 		}
 		return nil
@@ -165,7 +165,7 @@ func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 		cx.Untrack(func() { v, ok = value() })
 		if a := core.Untracked(cx, current); a != nil && ok {
 			raising.Set(false)
-			app.SetAgentLimits(raiseLimitRequest(*a, lim, v))
+			app.SetSessionLimits(raiseLimitRequest(*a, lim, v))
 		}
 	}
 	off := func() bool { return !phone.Online(app) }
@@ -174,7 +174,7 @@ func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 			{TestID: "turn-limit-raise", Disabled: off, Text: saying(cx, locales.TurnLimitRaise), OnPress: func() { raising.Set(true) }},
 			{TestID: "turn-limit-continue", Kind: phone.Primary, Disabled: off, Text: saying(cx, locales.TurnLimitContinueOnce), OnPress: func() {
 				if a := core.Untracked(cx, current); a != nil {
-					app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: a.ID, StopID: lim.StopID, ContinueOnce: true})
+					app.SetSessionLimits(protocol.SessionLimitsSetRequest{SessionID: a.ID, StopID: lim.StopID, ContinueOnce: true})
 				}
 			}},
 		}},
@@ -190,15 +190,15 @@ func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 
 // phoneUsageLimit is an account that ran out: wait for its reset, or go on now.
 func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
-	limit := func() protocol.AgentUsageLimit {
-		if a := app.Agent(id); a != nil && a.UsageLimit != nil {
+	limit := func() protocol.SessionUsageLimit {
+		if a := app.Session(id); a != nil && a.UsageLimit != nil {
 			return *a.UsageLimit
 		}
-		return protocol.AgentUsageLimit{}
+		return protocol.SessionUsageLimit{}
 	}
 	act := func(auto *bool, now bool) {
 		if l := core.Untracked(cx, limit); l.RunID != "" {
-			app.SetAgentUsageLimit(id, l.RunID, auto, now)
+			app.SetSessionUsageLimit(id, l.RunID, auto, now)
 		}
 	}
 	return stopCard{TestID: "usage-limit-card", Icon: lucide.Hourglass, Title: func() string { return locales.UsageLimitBannerTitle(cx) }, Text: func() string {
@@ -211,7 +211,7 @@ func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 				lines = append(lines, locales.UsageLimitResetsAt(cx, at))
 			}
 		}
-		if a := app.Agent(id); a != nil && a.LastError != "" {
+		if a := app.Session(id); a != nil && a.LastError != "" {
 			lines = append(lines, a.LastError)
 		}
 		return strings.Join(lines, "\n")
@@ -224,7 +224,7 @@ func phoneUsageLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 	}}, Buttons: []phone.Button{{TestID: "usage-limit-resume-now", Text: func() string { return locales.UsageLimitResumeNow(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { act(nil, true) }}}}
 }
 
-// phoneGitRecovery is a commit, a push or a merge that git refused, which an agent can put right.
+// phoneGitRecovery is a commit, a push or a merge that git refused, which a session can put right.
 func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 	rec := app.GitRecovery
 	failure := func() state.GitFailure {
@@ -235,12 +235,12 @@ func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	picking := core.NewSignal(cx, false)
 	target := func() string {
-		for _, a := range rec.TargetAgents() {
+		for _, a := range rec.TargetSessions() {
 			if a.ID == rec.EffectiveTarget() {
 				return nonEmpty(a.Title, a.Provider)
 			}
 		}
-		return locales.AgentNew(cx)
+		return locales.SessionNew(cx)
 	}
 	details := func() string {
 		if f := failure(); f.Output != "" {
@@ -263,10 +263,10 @@ func phoneGitRecovery(cx *core.Scope, app *state.AppState) core.Node {
 				return phone.ActionRow{TestID: "git-recovery-target-" + id, Text: text, Checked: func() bool { return rec.EffectiveTarget() == id }, OnPress: func() { rec.Target.Set(id); picking.Set(false) }}
 			}
 			var rows []core.Node
-			for _, a := range rec.TargetAgents() {
+			for _, a := range rec.TargetSessions() {
 				rows = append(rows, pick(a.ID, func() string { return nonEmpty(a.Title, a.Provider) }))
 			}
-			return phone.Actions(cx, append(rows, pick(state.GitRecoveryNewAgent, func() string { return locales.AgentNew(cx) }))...)
+			return phone.Actions(cx, append(rows, pick(state.GitRecoveryNewSession, func() string { return locales.SessionNew(cx) }))...)
 		})}},
 	}
 }

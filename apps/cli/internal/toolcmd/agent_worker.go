@@ -17,7 +17,7 @@ func NewAgentWorkerCmd() *cobra.Command {
 			return agentworker.Run(opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.AgentID, "agent", "", "Agent ID")
+	cmd.Flags().StringVar(&opts.SessionID, "session", "", "Session ID")
 	cmd.Flags().StringVar(&opts.SocketPath, "socket", "", "Unix domain socket path")
 	cmd.Flags().StringVar(&opts.MetaPath, "meta", "", "Worker metadata JSON path")
 	cmd.Flags().StringVar(&opts.Build, "build", "", "Build the worker runs")

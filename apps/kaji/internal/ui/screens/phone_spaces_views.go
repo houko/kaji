@@ -119,7 +119,7 @@ func settingsBoardWorkspace(cx *core.Scope, app *state.AppState, item func() pro
 	return core.View{TestID: "kanban-card-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: kids}
 }
 
-// settingsArenas are the prompts that several agents work on side by side, each with its workspaces, newest first (tracked).
+// settingsArenas are the prompts that several sessions work on side by side, each with its workspaces, newest first (tracked).
 func settingsArenas(app *state.AppState) []arenaGroupView {
 	var out []arenaGroupView
 	at := map[string]int{}
@@ -141,7 +141,7 @@ func settingsArenas(app *state.AppState) []arenaGroupView {
 // PhoneArenaCount is how many prompts are being compared (tracked).
 func PhoneArenaCount(app *state.AppState) int { return len(settingsArenas(app)) }
 
-// PhoneArenas compares what several agents made of one prompt: each attempt opens its conversation, and one of them is kept.
+// PhoneArenas compares what several sessions made of one prompt: each attempt opens its conversation, and one of them is kept.
 func PhoneArenas(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	launch := func() { app.ArenaLauncherOpen.Set(true) }

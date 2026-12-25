@@ -5,7 +5,6 @@ package workspaces
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,12 +38,7 @@ func seedSharedDirsRepo(t *testing.T) string {
 	write("kaji.yaml", "worktree:\n  sharedDirectories:\n    - docs\n")
 	write("docs/guide.md", "# Guide\n")
 	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "-A"}, {"commit", "-m", "chore: bootstrap acme store"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@example.com", "GIT_COMMITTER_NAME=Kaji", "GIT_COMMITTER_EMAIL=kaji@example.com")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+		fixture.RunGitT(t, dir, args...)
 	}
 	write("node_modules/react/index.js", "module.exports = {}\n")
 	write(".env", "API_URL=https://api.acme.example\n")
@@ -106,7 +100,7 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("after-02-project-shared-directories")
 
-	// 3. An agent edited .env and created a local database: archiving names them and offers Archive anyway.
+	// 3. A session edited .env and created a local database: archiving names them and offers Archive anyway.
 	for rel, body := range map[string]string{".env": "API_URL=http://localhost:4000\n", "data/orders.db": "orders\n"} {
 		p := filepath.Join(risky.Workspace.Cwd, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -148,18 +142,12 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.WaitForGone(cleanRow, 5*time.Second)
 	// The worktrees go once the undo window, the archive toast's lifetime on the app's clock, has passed.
 	app.Advance(7 * time.Second)
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	if !fixture.PollSettle(app, 20*time.Second, func() bool {
 		_, errA := os.Stat(risky.Workspace.Cwd)
 		_, errB := os.Stat(clean.Workspace.Cwd)
-		if os.IsNotExist(errA) && os.IsNotExist(errB) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("worktrees still on disk after the undo window passed")
-		}
-		app.Settle()
-		time.Sleep(200 * time.Millisecond)
+		return os.IsNotExist(errA) && os.IsNotExist(errB)
+	}) {
+		t.Fatal("worktrees still on disk after the undo window passed")
 	}
 	if _, err := os.Stat(filepath.Join(repo, "node_modules", "react", "index.js")); err != nil {
 		t.Fatalf("archiving deleted the shared node_modules: %v", err)

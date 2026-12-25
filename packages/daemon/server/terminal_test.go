@@ -118,11 +118,11 @@ func TestTerminalActivityRenameInputAndCapture(t *testing.T) {
 			t.Fatalf("needs-input event = %+v", ev)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("no terminal_attention_required when the agent waits for input")
+		t.Fatal("no terminal_attention_required when the session waits for input")
 	}
 
-	renamed, err := cl.RenameTerminal(ctx, info.ID, "Agent")
-	if err != nil || renamed.Title != "Agent" {
+	renamed, err := cl.RenameTerminal(ctx, info.ID, "Session")
+	if err != nil || renamed.Title != "Session" {
 		t.Fatalf("RenameTerminal = %+v, %v", renamed, err)
 	}
 	if _, err := cl.RenameTerminal(ctx, info.ID, " "); err == nil {

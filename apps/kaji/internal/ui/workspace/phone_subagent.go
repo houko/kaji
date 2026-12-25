@@ -27,7 +27,7 @@ func subagentTranscriptSheet(cx *core.Scope, app *state.AppState) core.Node {
 		if ref.SubagentID == "" {
 			return nil
 		}
-		return chatview.Steps(app.SubagentTimelineSignal(ref.ParentAgentID, ref.SubagentID).Get())
+		return chatview.Steps(app.SubagentTimelineSignal(ref.ParentSessionID, ref.SubagentID).Get())
 	}, nil).Get
 	return phone.Sheet{TestID: "subagent-transcript-dialog", Open: func() bool { return viewer.Get().SubagentID != "" }, OnClose: func() { viewer.Set(state.SubagentRef{}) }, Title: func() string {
 		label, _ := subagentLabel(subagent())

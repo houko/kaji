@@ -17,14 +17,14 @@ const quitConfirmWindow = 2 * time.Second
 
 const quitGuardToastID = "quit-guard"
 
-// installQuitGuard keeps an accidental quit from stopping running agents: when quitting would stop the local daemon (inside the app, or managed without keep-running) while agents run, the first request is canceled with a toast and a second one within quitConfirmWindow quits. For a managed daemon the toast's action keeps it running and quits at once.
+// installQuitGuard keeps an accidental quit from stopping running sessions: when quitting would stop the local daemon (inside the app, or managed without keep-running) while sessions run, the first request is canceled with a toast and a second one within quitConfirmWindow quits. For a managed daemon the toast's action keeps it running and quits at once.
 func installQuitGuard(cx *core.Scope, app *state.AppState) {
 	var firstAsk time.Time
 	desktop.OnQuitRequest(cx, func(q *desktop.QuitRequest) {
 		if q.Forced() || !app.Lifecycle.QuitGuard.Get() {
 			return
 		}
-		n := app.AgentsStoppedByQuit()
+		n := app.SessionsStoppedByQuit()
 		if n == 0 {
 			return
 		}
@@ -38,7 +38,7 @@ func installQuitGuard(cx *core.Scope, app *state.AppState) {
 		toast := ui.ToastContent{
 			ID:          quitGuardToastID,
 			Type:        ui.ToastWarning,
-			Title:       locales.QuitGuardAgentsRunning(cx, n),
+			Title:       locales.QuitGuardSessionsRunning(cx, n),
 			Description: locales.QuitGuardPressAgain(cx, shortcuts.Display(cx, "mod+q")),
 		}
 		// Only a daemon the app runs out of process can outlive it.

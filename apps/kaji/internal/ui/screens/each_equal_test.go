@@ -16,7 +16,7 @@ func TestEqualScreensTypes(t *testing.T) {
 		Rows: []state.HomeRow{{
 			Key:       "ws-1",
 			Workspace: protocol.Workspace{ID: "ws-1", Title: "A", UpdatedAt: now},
-			Agent:     protocol.AgentSnapshot{ID: "ag-1", Status: protocol.AgentStatusRunning, UpdatedAt: now},
+			Session:   protocol.SessionSnapshot{ID: "ag-1", Status: protocol.SessionStatusRunning, UpdatedAt: now},
 			Since:     now,
 		}},
 	}
@@ -25,9 +25,9 @@ func TestEqualScreensTypes(t *testing.T) {
 	if !equalHomeSectionView(sec1, sec2) {
 		t.Fatal("expected equal HomeSectionView")
 	}
-	sec2.Rows[0].Agent.Status = protocol.AgentStatusIdle
+	sec2.Rows[0].Session.Status = protocol.SessionStatusIdle
 	if equalHomeSectionView(sec1, sec2) {
-		t.Fatal("expected nested Agent.Status change to be detected")
+		t.Fatal("expected nested Session.Status change to be detected")
 	}
 
 	c1 := state.ControlRow{

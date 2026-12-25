@@ -28,27 +28,27 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// scriptedAgent runs a function of the test as its turn. It answers a request for a commit message or other metadata with meta, and fails it when that is empty.
-type scriptedAgent struct {
+// scriptedSession runs a function of the test as its turn. It answers a request for a commit message or other metadata with meta, and fails it when that is empty.
+type scriptedSession struct {
 	meta    string
 	mu      sync.Mutex
 	turn    func(context.Context, providers.TurnRequest) error
 	prompts []string
 }
 
-func (*scriptedAgent) ID() string { return "gitscript" }
-func (*scriptedAgent) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+func (*scriptedSession) ID() string { return "gitscript" }
+func (*scriptedSession) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: "gitscript", Label: "Scripted", Status: protocol.ProviderStatusReady, Enabled: true,
 		Models: []protocol.AgentModelDefinition{{Provider: "gitscript", ID: "script", Label: "Script", IsDefault: true}}}
 }
-func (*scriptedAgent) Capabilities() protocol.AgentCapabilityFlags {
+func (*scriptedSession) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{SupportsMcpServers: true}
 }
-func (*scriptedAgent) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (*scriptedSession) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
-func (a *scriptedAgent) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	if strings.HasPrefix(r.AgentID, "metadata-") {
+func (a *scriptedSession) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if strings.HasPrefix(r.SessionID, "metadata-") {
 		a.mu.Lock()
 		meta := a.meta
 		a.mu.Unlock()
@@ -71,13 +71,13 @@ func (a *scriptedAgent) RunTurn(ctx context.Context, r providers.TurnRequest, si
 	return providers.TurnResult{LastText: "Done."}, nil
 }
 
-func (a *scriptedAgent) script(turn func(context.Context, providers.TurnRequest) error) {
+func (a *scriptedSession) script(turn func(context.Context, providers.TurnRequest) error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.turn = turn
 }
 
-func (a *scriptedAgent) got(text string) bool {
+func (a *scriptedSession) got(text string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return strings.Contains(strings.Join(a.prompts, "\n"), text)
@@ -97,12 +97,12 @@ func startGitCLI(t *testing.T, provs ...providers.Provider) shipCLI {
 	return shipCLI{t, d.Addr()}
 }
 
-// answerMetadata makes agent the only model that writes commit messages and pull request text, with meta as its answer.
-func answerMetadata(t *testing.T, c shipCLI, agent *scriptedAgent, meta string) {
+// answerMetadata makes session the only model that writes commit messages and pull request text, with meta as its answer.
+func answerMetadata(t *testing.T, c shipCLI, session *scriptedSession, meta string) {
 	t.Helper()
-	agent.mu.Lock()
-	agent.meta = meta
-	agent.mu.Unlock()
+	session.mu.Lock()
+	session.meta = meta
+	session.mu.Unlock()
 	cl := client.New(client.Options{URL: "ws://" + c.addr + "/ws"}, client.EventHandlers{})
 	if err := cl.Connect(t.Context()); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func answerMetadata(t *testing.T, c shipCLI, agent *scriptedAgent, meta string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: agent.ID()}}
+	cfg.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: session.ID()}}
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -380,9 +380,9 @@ func TestCheckoutMergeCLI(t *testing.T) {
 func TestGenerateNeedsAModel(t *testing.T) {
 	gh := installReviewGH(t)
 	repo, _ := newShipRepo(t)
-	agent := &scriptedAgent{}
-	c := startGitCLI(t, agent)
-	answerMetadata(t, c, agent, "")
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
+	answerMetadata(t, c, session, "")
 	eventually(t, "the sign-in", func() bool {
 		var info protocol.ForgeInfo
 		c.run(&info, "forge", "info", "--cwd", repo)
@@ -404,7 +404,7 @@ func TestGenerateNeedsAModel(t *testing.T) {
 		t.Fatalf("a pull request was opened:\n%s", calls)
 	}
 
-	answerMetadata(t, c, agent, `{"message":"Add new.txt"}`)
+	answerMetadata(t, c, session, `{"message":"Add new.txt"}`)
 	hash := runCLICapture(t, c.addr, append(commit, "-o", "table", "-q")...)
 	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Add new.txt" {
 		t.Fatalf("committed %q", got)
@@ -412,7 +412,7 @@ func TestGenerateNeedsAModel(t *testing.T) {
 	if head := testGit(t, repo, "rev-parse", "HEAD"); hash != head+"\n" {
 		t.Errorf("commit -q printed %q, want %s", hash, head)
 	}
-	answerMetadata(t, c, agent, `{"title":"Generated","body":"By a model."}`)
+	answerMetadata(t, c, session, `{"title":"Generated","body":"By a model."}`)
 	c.run(&map[string]any{}, append(pr, "--title", "Mine")...)
 	if calls, _ := os.ReadFile(filepath.Join(gh, "calls")); !strings.Contains(string(calls), "pr create --title Mine --body By a model.") {
 		t.Fatalf("the pull request was not opened with the texts:\n%s", calls)
@@ -578,23 +578,23 @@ func TestPullRequestCLI(t *testing.T) {
 	}
 	c.refused("between 1 and 30", "forge", "repos", "rocket", "--limit", "31")
 
-	// The practice agent repeats its prompt, so it refers to the pull request named there.
-	var refs []protocol.AgentPRRef
+	// The practice session repeats its prompt, so it refers to the pull request named there.
+	var refs []protocol.SessionPRRef
 	if out := strings.TrimSpace(runCLICapture(t, c.addr, "pr", "refs")); out != "[]" {
-		t.Fatalf("refs before any agent = %s", out)
+		t.Fatalf("refs before any session = %s", out)
 	}
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "demo", "--cwd", repo, "look at https://github.com/acme/rocket/pull/7 please")
 	eventually(t, "the pull request reference", func() bool {
-		c.run(&refs, "pr", "refs", "--agent", run.AgentID)
+		c.run(&refs, "pr", "refs", "--session", run.SessionID)
 		return len(refs) == 1
 	})
-	if refs[0].Number != 7 || refs[0].AgentID != run.AgentID {
+	if refs[0].Number != 7 || refs[0].SessionID != run.SessionID {
 		t.Fatalf("refs = %+v", refs)
 	}
-	c.refused("agent not found", "pr", "refs", "--agent", "nosuch")
+	c.refused("session not found", "pr", "refs", "--session", "nosuch")
 }
 
 type bearerTransport map[string]string
@@ -607,10 +607,10 @@ func (h bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// reviewAsAgent leaves one finding and a verdict through the tools the daemon hands its reviewer.
-func reviewAsAgent(ctx context.Context, r providers.TurnRequest) error {
+// reviewAsSession leaves one finding and a verdict through the tools the daemon hands its reviewer.
+func reviewAsSession(ctx context.Context, r providers.TurnRequest) error {
 	for _, srv := range r.McpServers {
-		if !strings.Contains(srv.URL, "/mcp/agents") {
+		if !strings.Contains(srv.URL, "/mcp/sessions") {
 			continue
 		}
 		tr := &sdkmcp.StreamableClientTransport{Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearerTransport(srv.Headers)}}
@@ -638,8 +638,8 @@ func reviewAsAgent(ctx context.Context, r providers.TurnRequest) error {
 }
 
 func TestReviewNotesCLI(t *testing.T) {
-	agent := &scriptedAgent{}
-	c := startGitCLI(t, agent)
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
 	repo, _ := newGitRepo(t)
 	var created []protocol.Workspace
 	var ws protocol.Workspace
@@ -705,26 +705,26 @@ func TestReviewNotesCLI(t *testing.T) {
 	}
 
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
-	c.refused("--agent", note("send")...)
-	c.run(&done, note("send", n.ID, "--agent", run.AgentID)...)
+	c.refused("--session", note("send")...)
+	c.run(&done, note("send", n.ID, "--session", run.SessionID)...)
 	if l := list(); l[0].SentAt.IsZero() || !l[1].SentAt.IsZero() {
 		t.Fatalf("sent state = %+v", l)
 	}
-	eventually(t, "the notes to reach the agent", func() bool { return agent.got("`main.go:4`: Say hello") })
-	c.run(&done, "wait", run.AgentID, "--timeout", "30s")
+	eventually(t, "the notes to reach the session", func() bool { return session.got("`main.go:4`: Say hello") })
+	c.run(&done, "wait", run.SessionID, "--timeout", "30s")
 	c.run(&done, note("rm", old.ID)...)
 	c.refused("delete canceled", note("rm", "--all")...)
 	c.run(&done, note("rm", "--all", "--yes")...)
 	if l := list("--all"); len(l) != 0 {
 		t.Fatalf("notes left = %+v", l)
 	}
-	c.refused("no open notes", note("send", "--agent", run.AgentID)...)
+	c.refused("no open notes", note("send", "--session", run.SessionID)...)
 
-	agent.script(func(ctx context.Context, r providers.TurnRequest) error {
-		err := reviewAsAgent(ctx, r)
+	session.script(func(ctx context.Context, r providers.TurnRequest) error {
+		err := reviewAsSession(ctx, r)
 		if err != nil {
 			t.Errorf("reviewer: %v", err)
 		}
@@ -734,8 +734,8 @@ func TestReviewNotesCLI(t *testing.T) {
 		Run      protocol.ReviewRun    `json:"run"`
 		Findings []protocol.ReviewNote `json:"findings"`
 	}
-	c.run(&res, "review", "--agent", run.AgentID, "--scope", "working_tree", "--wait", "--wait-timeout", "60s")
-	agent.script(nil)
+	c.run(&res, "review", "--session", run.SessionID, "--scope", "working_tree", "--wait", "--wait-timeout", "60s")
+	session.script(nil)
 	if res.Run.Verdict != protocol.ReviewVerdictChangesRequested || len(res.Findings) != 1 {
 		t.Fatalf("review = %+v", res)
 	}
@@ -744,7 +744,7 @@ func TestReviewNotesCLI(t *testing.T) {
 	c.refused("nosuch", "review", "ack", "nosuch")
 	var sent protocol.ReviewRun
 	c.run(&sent, "review", "send", id)
-	eventually(t, "the finding to reach the agent", func() bool { return agent.got("Prints nothing") })
+	eventually(t, "the finding to reach the session", func() bool { return session.got("Prints nothing") })
 	c.run(&sent, "review", "ack", id)
 	var runs []protocol.ReviewRun
 	c.run(&runs, "review", "ls", "--workspace", ws.ID)
@@ -754,8 +754,8 @@ func TestReviewNotesCLI(t *testing.T) {
 }
 
 func TestWorkspaceGitCLI(t *testing.T) {
-	agent := &scriptedAgent{}
-	c := startGitCLI(t, agent)
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
 	repo, _ := newGitRepo(t)
 	writeRepoFile(t, repo, ".gitignore", ".env\n")
 	testGit(t, repo, "add", "-A")
@@ -805,7 +805,7 @@ func TestWorkspaceGitCLI(t *testing.T) {
 	}
 	head := testGit(t, ws.Cwd, "rev-parse", "HEAD")
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
 	var restacks []protocol.Restack
@@ -814,7 +814,7 @@ func TestWorkspaceGitCLI(t *testing.T) {
 		t.Fatalf("restacks = %+v", restacks)
 	}
 	c.refused("workspace not found", "workspace", "restacks", "nosuch")
-	agent.script(func(_ context.Context, r providers.TurnRequest) error {
+	session.script(func(_ context.Context, r providers.TurnRequest) error {
 		if err := os.WriteFile(filepath.Join(r.Cwd, "a.txt"), []byte("other\n"), 0o644); err != nil {
 			return err
 		}
@@ -845,7 +845,7 @@ func TestWorkspaceGitCLI(t *testing.T) {
 		}
 		c.refused("only a restack", "workspace", "restack-resolve", id, flag, "--yes")
 	}
-	agent.script(nil)
+	session.script(nil)
 	head = testGit(t, ws.Cwd, "rev-parse", "HEAD")
 
 	if out := strings.TrimSpace(runCLICapture(t, c.addr, "workspace", "cleanup", "kept-branches")); out != "[]" {
@@ -941,7 +941,7 @@ func TestRelativePathForARemoteDaemon(t *testing.T) {
 		{"pr", "checkout", "7", "--cwd", "app"},
 		{"clone", "acme/rocket", "--dir", "code/rocket"},
 		{"open", "app"},
-		{"mirror", "ag-1", "app"},
+		{"mirror", "se-1", "app"},
 		{"hub", "sync", "app", "/srv/app"},
 		{"hub", "sync", "/srv/app", "app"},
 		{"bot", "import", "scan", "helper"},
@@ -1081,8 +1081,8 @@ func TestWorktreeArchiveDetachedCLI(t *testing.T) {
 
 // Notes name files from the repository root, as the diff does, also when the workspace is a folder below it.
 func TestReviewNotesBelowRepositoryRoot(t *testing.T) {
-	agent := &scriptedAgent{}
-	c := startGitCLI(t, agent)
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
 	repo, _ := newGitRepo(t)
 	sub := filepath.Join(repo, "sub")
 	writeRepoFile(t, sub, "main.go", "package sub\n\nfunc old() {}\n")
@@ -1142,12 +1142,12 @@ func TestReviewNotesBelowRepositoryRoot(t *testing.T) {
 	}
 
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
-	c.run(&map[string]any{}, note("send", "--agent", run.AgentID)...)
+	c.run(&map[string]any{}, note("send", "--session", run.SessionID)...)
 	for _, want := range []string{"`sub/main.go:4`", "Above the sub function.", "`main.go:4`", "Above the root function."} {
-		eventually(t, want+" to reach the agent", func() bool { return agent.got(want) })
+		eventually(t, want+" to reach the session", func() bool { return session.got(want) })
 	}
 }
 
@@ -1225,8 +1225,8 @@ func (c shipCLI) answerOffline(args ...string) string {
 }
 
 func TestConfirmationsHoldNoConnection(t *testing.T) {
-	agent := &scriptedAgent{}
-	c := startGitCLI(t, agent)
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
 	repo, _ := newGitRepo(t)
 	var list []protocol.Workspace
 	c.run(&list, "workspace", "create", "--path", repo)
@@ -1240,27 +1240,27 @@ func TestConfirmationsHoldNoConnection(t *testing.T) {
 	}
 
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
 	runCLICapture(t, c.addr, "project", "update", ws.ProjectID, "--ship-mode", "trunk")
 	c.refused("ship canceled", "workspace", "ship", ws.ID)
 	var shipped protocol.WorkspaceShipResponse
-	if out := c.answerOffline("workspace", "ship", ws.ID); json.Unmarshal([]byte(out), &shipped) != nil || shipped.Agent == nil || shipped.Agent.ID != run.AgentID {
+	if out := c.answerOffline("workspace", "ship", ws.ID); json.Unmarshal([]byte(out), &shipped) != nil || shipped.Session == nil || shipped.Session.ID != run.SessionID {
 		t.Fatalf("ship printed %q", out)
 	}
 
 	c.run(&run, "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")
-	c.run(&map[string]any{}, "send", run.AgentID, "go on")
+	c.run(&map[string]any{}, "send", run.SessionID, "go on")
 	var prompts []protocol.TimelinePrompt
-	c.run(&prompts, "agent", "prompts", run.AgentID)
+	c.run(&prompts, "session", "prompts", run.SessionID)
 	if len(prompts) != 2 {
 		t.Fatalf("prompts = %+v", prompts)
 	}
 	second := strconv.FormatInt(prompts[1].Seq, 10)
-	c.refused("rewind canceled", "agent", "rewind", run.AgentID, "--to", second)
-	c.answerOffline("agent", "rewind", run.AgentID, "--to", second)
-	if c.run(&prompts, "agent", "prompts", run.AgentID); len(prompts) != 1 {
+	c.refused("rewind canceled", "session", "rewind", run.SessionID, "--to", second)
+	c.answerOffline("session", "rewind", run.SessionID, "--to", second)
+	if c.run(&prompts, "session", "prompts", run.SessionID); len(prompts) != 1 {
 		t.Fatalf("prompts after the rewind = %+v", prompts)
 	}
 

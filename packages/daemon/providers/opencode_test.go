@@ -14,9 +14,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestOpenCodeTurnsCarryTheAgentsMcpServers(t *testing.T) {
+func TestOpenCodeTurnsCarryTheSessionsMcpServers(t *testing.T) {
 	bin := writeHelperWrapper(t, "opencode-v2")
-	servers := map[string]protocol.McpServerConfig{"kaji": {Type: "http", URL: "http://127.0.0.1:1/mcp?callerAgentId=a", Headers: map[string]string{"Authorization": "Bearer token-a"}}}
+	servers := map[string]protocol.McpServerConfig{"kaji": {Type: "http", URL: "http://127.0.0.1:1/mcp?callerSessionId=a", Headers: map[string]string{"Authorization": "Bearer token-a"}}}
 	for name, tc := range map[string]struct {
 		conf   protocol.ProviderUserConf
 		launch LaunchOverride
@@ -26,11 +26,11 @@ func TestOpenCodeTurnsCarryTheAgentsMcpServers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			res, err := NewOpenCodeProvider(tc.conf).RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi", McpServers: servers, Launch: tc.launch}, newRecordingSink())
-			want := "hi|kaji http://127.0.0.1:1/mcp?callerAgentId=a Authorization=Bearer token-a"
+			want := "hi|kaji http://127.0.0.1:1/mcp?callerSessionId=a Authorization=Bearer token-a"
 			if err != nil || res.LastText != want {
 				t.Fatalf("reply = %q, %v; want %q", res.LastText, err, want)
 			}
-			if res.Persistence == nil || res.Persistence.Provider != "opencode" || res.Persistence.SessionID != "ses_2" {
+			if res.Persistence == nil || res.Persistence.Provider != "opencode" || res.Persistence.ProviderSessionID != "ses_2" {
 				t.Fatalf("persistence = %+v", res.Persistence)
 			}
 		})
@@ -39,13 +39,13 @@ func TestOpenCodeTurnsCarryTheAgentsMcpServers(t *testing.T) {
 
 func TestOpenCodeCompactRunsTheCompactCommand(t *testing.T) {
 	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "opencode-v2")})
-	session := &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: "ses_2"}
+	session := &protocol.SessionPersistenceHandle{Provider: "opencode", ProviderSessionID: "ses_2"}
 	res, err := oc.Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{Cwd: t.TempDir(), Resume: session, SystemPrompt: "rules"}}, newRecordingSink())
 	if err != nil || res.LastText != "/compact|" {
 		t.Fatalf("compact prompt = %q, %v", res.LastText, err)
 	}
 	if _, err := oc.Compact(context.Background(), CompactRequest{}, newRecordingSink()); err == nil {
-		t.Fatal("an agent without a session has nothing to compact")
+		t.Fatal("a session without a provider session has nothing to compact")
 	}
 }
 
@@ -96,8 +96,8 @@ func TestOpenCodeSnapshotFollowsAnUpgrade(t *testing.T) {
 
 func TestOpenCodeListsAndReadsSessions(t *testing.T) {
 	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "opencode-v2")})
-	list, err := oc.ListSessions(context.Background(), t.TempDir())
-	if err != nil || len(list) != 1 || list[0].SessionID != "ses_2" || list[0].Title != "Repo tour" || list[0].UpdatedAt.IsZero() {
+	list, err := oc.ListProviderSessions(context.Background(), t.TempDir())
+	if err != nil || len(list) != 1 || list[0].ProviderSessionID != "ses_2" || list[0].Title != "Repo tour" || list[0].UpdatedAt.IsZero() {
 		t.Fatalf("sessions = %+v, %v; want the parent session only", list, err)
 	}
 	items, err := oc.ReadSessionHistory(context.Background(), "ses_2", t.TempDir())
@@ -114,8 +114,8 @@ func TestOpenCodeListsAndReadsSessions(t *testing.T) {
 
 func TestOpenCodeRewindFallsBackToTheTranscript(t *testing.T) {
 	p := newProfileProvider("opencode", "opencode", NewOpenCodeProvider(protocol.ProviderUserConf{}), protocol.ProviderUserConf{})
-	session := &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: "ses_2"}
-	if _, err := p.RewindConversation(context.Background(), RewindRequest{Mode: "both", Session: session, DropTurns: 1}); !errors.Is(err, ErrRewindUnsupported) {
+	session := &protocol.SessionPersistenceHandle{Provider: "opencode", ProviderSessionID: "ses_2"}
+	if _, err := p.RewindConversation(context.Background(), RewindRequest{Mode: "both", ProviderSession: session, DropTurns: 1}); !errors.Is(err, ErrRewindUnsupported) {
 		t.Fatalf("rewind err = %v, want ErrRewindUnsupported", err)
 	}
 }
@@ -132,7 +132,7 @@ func TestACPResumeDoesNotRepeatHistory(t *testing.T) {
 			t.Setenv("FAKE_NO_RESUME", tc.noResume)
 			p := NewACPProvider(ACPProviderSpec{ID: "x", Label: "X", Command: writeHelperWrapper(t, "opencode-v2"), Args: []string{"acp"}}, protocol.ProviderUserConf{})
 			sink := newRecordingSink()
-			res, err := p.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "next", Resume: &protocol.AgentPersistenceHandle{SessionID: "ses_2"}}, sink)
+			res, err := p.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "next", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "ses_2"}}, sink)
 			if err != nil || res.LastText != "next|" || sink.assistant != "next|" {
 				t.Fatalf("reply = %q, streamed %q, %v", res.LastText, sink.assistant, err)
 			}

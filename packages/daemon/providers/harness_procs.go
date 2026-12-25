@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// HarnessProcess is a harness process a provider started for an agent; the resource sampler attributes its process tree to the agent.
+// HarnessProcess is a harness process a provider started for a session; the resource sampler attributes its process tree to the session.
 type HarnessProcess struct {
 	PID       int
-	AgentID   string
+	SessionID string
 	StartedAt time.Time
 }
 
@@ -20,13 +20,13 @@ var harnessProcs = struct {
 	byID map[int]HarnessProcess
 }{byID: make(map[int]HarnessProcess)}
 
-// trackHarness records a started harness process of agentID. The provider calls untrackHarness once it has waited for the process; the sampler also drops entries whose process is gone or was replaced.
-func trackHarness(cmd *exec.Cmd, agentID string) {
-	if cmd.Process == nil || agentID == "" {
+// trackHarness records a started harness process of sessionID. The provider calls untrackHarness once it has waited for the process; the sampler also drops entries whose process is gone or was replaced.
+func trackHarness(cmd *exec.Cmd, sessionID string) {
+	if cmd.Process == nil || sessionID == "" {
 		return
 	}
 	harnessProcs.mu.Lock()
-	harnessProcs.byID[cmd.Process.Pid] = HarnessProcess{PID: cmd.Process.Pid, AgentID: agentID, StartedAt: time.Now()}
+	harnessProcs.byID[cmd.Process.Pid] = HarnessProcess{PID: cmd.Process.Pid, SessionID: sessionID, StartedAt: time.Now()}
 	harnessProcs.mu.Unlock()
 }
 
@@ -56,17 +56,17 @@ func ForgetHarnessProcess(pid int) {
 	harnessProcs.mu.Unlock()
 }
 
-// SetHarnessProcesses replaces the harness processes recorded for agentID with those its worker process reports.
-func SetHarnessProcesses(agentID string, procs []HarnessProcess) {
+// SetHarnessProcesses replaces the harness processes recorded for sessionID with those its worker process reports.
+func SetHarnessProcesses(sessionID string, procs []HarnessProcess) {
 	harnessProcs.mu.Lock()
 	defer harnessProcs.mu.Unlock()
 	for pid, p := range harnessProcs.byID {
-		if p.AgentID == agentID {
+		if p.SessionID == sessionID {
 			delete(harnessProcs.byID, pid)
 		}
 	}
 	for _, p := range procs {
-		p.AgentID = agentID
+		p.SessionID = sessionID
 		harnessProcs.byID[p.PID] = p
 	}
 }

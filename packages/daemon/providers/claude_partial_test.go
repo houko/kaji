@@ -320,25 +320,25 @@ done
 		return with, without
 	}
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	req := TurnRequest{Cwd: dir, Prompt: "hi", AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	req := TurnRequest{Cwd: dir, Prompt: "hi", AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}}
-	for i, agent := range []string{"ag-1", "ag-2"} {
-		t.Cleanup(func() { cl.CloseSession(agent) })
-		req.AgentID = agent
+	for i, session := range []string{"se-1", "se-2"} {
+		t.Cleanup(func() { cl.CloseSession(session) })
+		req.SessionID = session
 		sink := newRecordingSink()
 		res, err := cl.RunTurn(t.Context(), req, sink)
 		if err != nil || res.LastText != "Hello" || sink.said() != "Hello" {
-			t.Fatalf("%s: %q, shown %q, %v", agent, res.LastText, sink.said(), err)
+			t.Fatalf("%s: %q, shown %q, %v", session, res.LastText, sink.said(), err)
 		}
 		if with, without := starts(); with != 1 || without != i+1 {
-			t.Fatalf("%s: %d starts with the flag and %d without, want 1 and %d", agent, with, without, i+1)
+			t.Fatalf("%s: %d starts with the flag and %d without, want 1 and %d", session, with, without, i+1)
 		}
 	}
 
 	fresh := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	t.Cleanup(func() { fresh.CloseSession("ag-3") })
-	req.AgentID = "ag-3"
+	t.Cleanup(func() { fresh.CloseSession("se-3") })
+	req.SessionID = "se-3"
 	if _, err := fresh.Compact(t.Context(), CompactRequest{TurnRequest: req}, newRecordingSink()); err != nil {
 		t.Fatalf("compaction: %v", err)
 	}
@@ -360,9 +360,9 @@ exit 1
 	}
 	t.Setenv("PROMPT_LOG", prompts)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	t.Cleanup(func() { cl.CloseSession("ag-1") })
+	t.Cleanup(func() { cl.CloseSession("se-1") })
 	sink := newRecordingSink()
-	_, err := cl.RunTurn(t.Context(), TurnRequest{AgentID: "ag-1", Cwd: dir, Prompt: "hi", AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	_, err := cl.RunTurn(t.Context(), TurnRequest{SessionID: "se-1", Cwd: dir, Prompt: "hi", AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}}, sink)
 	if err == nil || !strings.Contains(err.Error(), "out of memory") {

@@ -19,7 +19,7 @@ import (
 // maxRestackFiles caps the files a mismatched restack lists.
 const maxRestackFiles = 100
 
-// ErrRestackDirty refuses a restack while the worktree has uncommitted changes to tracked files: the agent's rewrite could sweep them into a commit, and a reset to the old head would discard them.
+// ErrRestackDirty refuses a restack while the worktree has uncommitted changes to tracked files: the session's rewrite could sweep them into a commit, and a reset to the old head would discard them.
 var ErrRestackDirty = errors.New("the worktree has uncommitted changes; commit or stash them before restacking")
 
 // ErrRestackResetDirty refuses to reset a restack while tracked files have uncommitted changes, which a hard reset would discard.
@@ -91,7 +91,7 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 	}
 	r.NewHead = head
 	since := r.MergeBase
-	// An agent that replayed the branch onto a newer base moved the merge base; the new commits are counted from where the branch now leaves its base.
+	// A session that replayed the branch onto a newer base moved the merge base; the new commits are counted from where the branch now leaves its base.
 	if point, err := s.branchPoint(ctx, r.Cwd, r.Base); err == nil {
 		since = point
 	}
@@ -164,7 +164,7 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	return err
 }
 
-// DeleteRestackRef drops the backup ref of a restack that never reached its agent or rewrote nothing.
+// DeleteRestackRef drops the backup ref of a restack that never reached its session or rewrote nothing.
 func (s *Service) DeleteRestackRef(ctx context.Context, r protocol.Restack) {
 	if r.BackupRef != "" {
 		// The restack may have failed because its client went away.

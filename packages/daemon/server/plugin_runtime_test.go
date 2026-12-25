@@ -116,15 +116,15 @@ func TestDaemonPluginRuntimeRPCs(t *testing.T) {
 		t.Fatalf("directory sources cannot update: %+v %v", previews, err)
 	}
 
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: repoDir, Config: protocol.AgentConfig{Provider: "demo"}})
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: repoDir, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := cl.AppendPluginTimeline(ctx, protocol.AgentTimelineAppendRequest{AgentID: ag.ID, PluginID: "placement", Title: "Placed", Text: "Worktree placed"})
+	row, err := cl.AppendPluginTimeline(ctx, protocol.SessionTimelineAppendRequest{SessionID: ag.ID, PluginID: "placement", Title: "Placed", Text: "Worktree placed"})
 	if err != nil || row.Item.Type != protocol.TimelinePlugin || row.Item.PluginID != "placement" {
 		t.Fatalf("timeline append: %+v %v", row, err)
 	}
-	if _, err := cl.AppendPluginTimeline(ctx, protocol.AgentTimelineAppendRequest{AgentID: ag.ID, PluginID: "not-installed", Title: "x"}); err == nil {
+	if _, err := cl.AppendPluginTimeline(ctx, protocol.SessionTimelineAppendRequest{SessionID: ag.ID, PluginID: "not-installed", Title: "x"}); err == nil {
 		t.Fatal("expected an unknown plugin to be rejected")
 	}
 

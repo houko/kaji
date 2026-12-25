@@ -10,10 +10,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WatchAgentWorker loads the worker of the open agent while cx lives: when another agent opens and after each connect, as a new daemon may have taken over. Changes in between arrive as agent.worker.update events.
+// WatchAgentWorker loads the worker of the open session while cx lives: when another session opens and after each connect, as a new daemon may have taken over. Changes in between arrive as session.worker.update events.
 func (s *AppState) WatchAgentWorker(cx *core.Scope) {
 	cx.Effect(func() {
-		id := s.SelectedAgentID.Get()
+		id := s.SelectedSessionID.Get()
 		_ = s.ConnGen.Get()
 		if id == "" || s.ConnStatus.Get() != "connected" || !s.ServerInfo.Get().Features.AgentWorker {
 			return
@@ -51,12 +51,12 @@ func (s *AppState) ApplyAgentWorker(st protocol.AgentWorkerStatus) {
 	if next == nil {
 		next = make(map[string]protocol.AgentWorkerStatus)
 	}
-	next[st.AgentID] = st
+	next[st.SessionID] = st
 	s.agentWorkers.Set(next)
 }
 
-// SelectedAgentWorker is the process that runs the open agent's sessions, nil while it has none; known is false until the host said so (tracked).
+// SelectedAgentWorker is the process that runs the open session's sessions, nil while it has none; known is false until the host said so (tracked).
 func (s *AppState) SelectedAgentWorker() (w *protocol.AgentWorker, known bool) {
-	st, ok := s.agentWorkers.Get()[s.SelectedAgentID.Get()]
+	st, ok := s.agentWorkers.Get()[s.SelectedSessionID.Get()]
 	return st.Worker, ok
 }

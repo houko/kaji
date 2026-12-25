@@ -74,7 +74,7 @@ func NSGoBotSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.AgentConfig{Provider: protocol.NSGoBotProviderID}, Prompt: "How many photos are there?"}); err != nil {
+	if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.SessionConfig{Provider: protocol.NSGoBotProviderID}, Prompt: "How many photos are there?"}); err != nil {
 		t.Fatal(err)
 	}
 	app.Press("id:provider-detail-close")

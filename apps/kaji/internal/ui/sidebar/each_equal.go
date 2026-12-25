@@ -141,14 +141,14 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.ArenaGroupID == b.ArenaGroupID &&
 		a.ArenaPrompt == b.ArenaPrompt &&
 		equalCheckoutStatusPtr(a.CheckoutStatus, b.CheckoutStatus) &&
-		slices.Equal(a.ActiveAgentIDs, b.ActiveAgentIDs) &&
+		slices.Equal(a.ActiveSessionIDs, b.ActiveSessionIDs) &&
 		a.Sequence == b.Sequence &&
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		equalTimePtr(a.ArchivedAt, b.ArchivedAt) &&
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
-		slices.Equal(a.ArchivedAgentIDs, b.ArchivedAgentIDs) &&
+		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
@@ -159,7 +159,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		equalTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
 		a.ParentWorkspaceID == b.ParentWorkspaceID &&
 		a.CreatedBy == b.CreatedBy &&
-		a.CreatorAgentID == b.CreatorAgentID &&
+		a.CreatorSessionID == b.CreatorSessionID &&
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
 		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
@@ -187,7 +187,7 @@ func equalHostWorkspace(a, b state.HostWorkspace) bool {
 }
 
 func equalTaskEntry(a, b state.TaskEntry) bool {
-	return a.AgentID == b.AgentID &&
+	return a.SessionID == b.SessionID &&
 		a.TranscriptID == b.TranscriptID &&
 		a.Title == b.Title &&
 		a.Kind == b.Kind &&
@@ -210,7 +210,7 @@ func equalBot(a, b protocol.Bot) bool {
 		a.IsPrimary == b.IsPrimary &&
 		a.TemplateID == b.TemplateID &&
 		a.Dir == b.Dir &&
-		a.HomeAgentID == b.HomeAgentID &&
+		a.HomeSessionID == b.HomeSessionID &&
 		a.LookAroundEnabled == b.LookAroundEnabled &&
 		a.LookAroundHours == b.LookAroundHours &&
 		a.MemoryUpkeep == b.MemoryUpkeep &&
@@ -235,7 +235,7 @@ func equalBotGroup(a, b protocol.BotGroup) bool {
 		a.DisableAutoHandoff == b.DisableAutoHandoff &&
 		a.ReadOnly == b.ReadOnly &&
 		a.Dir == b.Dir &&
-		maps.Equal(a.MemberAgents, b.MemberAgents) &&
+		maps.Equal(a.MemberSessions, b.MemberSessions) &&
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt)
 }

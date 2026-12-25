@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
-// ScriptsConfigDesktop covers a kaji.yaml that cannot be used: the Scripts pane says why instead of guessing, and a workspace without scripts hands their setup to an agent.
+// ScriptsConfigDesktop covers a kaji.yaml that cannot be used: the Scripts pane says why instead of guessing, and a workspace without scripts hands their setup to a session.
 func ScriptsConfigDesktop(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

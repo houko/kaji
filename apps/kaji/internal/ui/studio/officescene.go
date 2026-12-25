@@ -21,8 +21,8 @@ import (
 type officeScene struct {
 	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
 	crewScratch [13]Crew
-	feeds    map[string]*roomFeed
-	displays map[string][]*scenemodel.Material
+	feeds       map[string]*roomFeed
+	displays    map[string][]*scenemodel.Material
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
 	rigid  []*scene3d.Node

@@ -21,7 +21,7 @@ func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Attachments()) > 0 || h.Uploading() }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{Behavior: phone.Typing, TestID: "home-attachments", Style: core.Style{MaxHeight: core.Pt(3 * phone.Target), FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Children: []core.Node{
-			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 				name := func() string { return item().Name }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
 					theme.Icon(lucide.Paperclip, 18, colors.Muted),
@@ -58,7 +58,7 @@ func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 							core.Show{When: func() bool { return unavailable() && item().ProjectName != "" }, Then: func(cx *core.Scope) core.Node {
 								return button("home-dispatch-project-", func(*core.Scope) string { return item().ProjectName }, nil, func() { h.SetProject(item().ProjectID) })
 							}},
-							button("home-retry-", locales.AgentMoveRetry, unavailable, func() { h.RetryDispatch(key) }),
+							button("home-retry-", locales.SessionMoveRetry, unavailable, func() { h.RetryDispatch(key) }),
 							button("home-restore-", locales.ComposerRestorePrompt, func() bool {
 								return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0
 							}, func() { h.RestoreDispatch(key) }),

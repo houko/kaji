@@ -20,7 +20,7 @@ func TestEqualChatEntryDetectsChanges(t *testing.T) {
 		Kind: chatview.EntryRow,
 		Key:  "r:1",
 		Row: protocol.TimelineRow{
-			AgentID:   "ag-1",
+			SessionID: "ag-1",
 			Sequence:  1,
 			Timestamp: now,
 			Item: protocol.TimelineItem{
@@ -99,7 +99,7 @@ func TestEachFuncChatEntryO1Invalidation(t *testing.T) {
 			Kind: chatview.EntryRow,
 			Key:  fmt.Sprintf("r:%d", i+1),
 			Row: protocol.TimelineRow{
-				AgentID:   "ag-1",
+				SessionID: "ag-1",
 				Sequence:  int64(i + 1),
 				Timestamp: now,
 				Item: protocol.TimelineItem{

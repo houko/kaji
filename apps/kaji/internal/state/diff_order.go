@@ -74,13 +74,13 @@ func (d *DiffReviewState) RankScope() string {
 	return scope
 }
 
-// RankSettled reports whether the diff the pane shows has stopped changing for now, which is when ranking it is worth asking for: a turn diff once the turn ended, any other diff while the agent on screen is not running a turn. It tracks the selection.
+// RankSettled reports whether the diff the pane shows has stopped changing for now, which is when ranking it is worth asking for: a turn diff once the turn ended, any other diff while the session on screen is not running a turn. It tracks the selection.
 func (d *DiffReviewState) RankSettled() bool {
 	if d.app.DiffMode.Get() == protocol.DiffModeTurn {
 		t := d.SelectedTurn()
 		return t != nil && !t.Running()
 	}
-	return !d.app.SelectedAgentRunning()
+	return !d.app.SelectedSessionRunning()
 }
 
 // Ranked is the ranking stored for a scope, if any.

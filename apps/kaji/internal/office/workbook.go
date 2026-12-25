@@ -25,8 +25,21 @@ type Sheet struct {
 	// Err says why a sheet has no rows, such as a sheet that is a chart.
 	Err error
 
-	book   *workbook
-	merged map[string]string // cell that a merged one covers -> the merged cell
+	book      *workbook
+	prefix    string // Name + "!"
+	merges    []mergeRange
+	widths    map[int]float64
+	cellLooks map[cellPos]Look
+}
+
+type mergeRange struct {
+	fromCol, fromRow int
+	toCol, toRow     int
+	start            string
+}
+
+type cellPos struct {
+	row, col int
 }
 
 // Look is how a cell is formatted.
@@ -37,9 +50,12 @@ type Look struct {
 }
 
 type workbook struct {
-	file  *excelize.File
-	looks map[int]Look
-	dates map[int]bool
+	file          *excelize.File
+	looks         map[int]Look
+	dates         map[int]bool
+	textFmt       map[int]bool
+	date1904Known bool
+	isDate1904    bool
 }
 
 func (d *Document) loadWorkbook(data []byte, edits Edits) error {
@@ -48,7 +64,7 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 	if err != nil {
 		return err
 	}
-	b := &workbook{file: f, looks: map[int]Look{}, dates: map[int]bool{}}
+	b := &workbook{file: f, looks: map[int]Look{}, dates: map[int]bool{}, textFmt: map[int]bool{}}
 	d.book = b
 	if err := b.apply(edits); err != nil {
 		return err
@@ -64,16 +80,42 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 	return nil
 }
 
+// mergeStart returns the top-left cell axis of the merge covering (col, row) (1-indexed), or "" if not merged.
+func (s *Sheet) mergeStart(col, row int) (start string, isCoveredNonOrigin bool) {
+	for _, m := range s.merges {
+		if col >= m.fromCol && col <= m.toCol && row >= m.fromRow && row <= m.toRow {
+			return m.start, col != m.fromCol || row != m.fromRow
+		}
+	}
+	return "", false
+}
+
+// appendCellName appends the Excel cell name (e.g. "AB12") for 1-indexed (col, row) to dst.
+func appendCellName(dst []byte, col, row int) []byte {
+	var letters [8]byte
+	i := len(letters)
+	for col > 0 {
+		col--
+		i--
+		letters[i] = byte('A' + col%26)
+		col /= 26
+	}
+	dst = append(dst, letters[i:]...)
+	return strconv.AppendInt(dst, int64(row), 10)
+}
+
 // CellKey is the key of a cell in Edits; row and column count from 0. The cells of a merged one share its key.
 func (s *Sheet) CellKey(row, column int) string {
-	cell, err := excelize.CoordinatesToCellName(column+1, row+1)
-	if err != nil {
+	if row < 0 || column < 0 || column >= excelize.MaxColumns || row >= excelize.TotalRows {
 		return ""
 	}
-	if m, ok := s.merged[cell]; ok {
-		cell = m
+	if start, _ := s.mergeStart(column+1, row+1); start != "" {
+		return s.prefix + start
 	}
-	return s.Name + "!" + cell
+	var buf [64]byte
+	out := append(buf[:0], s.prefix...)
+	out = appendCellName(out, column+1, row+1)
+	return string(out)
 }
 
 // defaultWidth is the width of a column whose own width cannot be read.
@@ -81,28 +123,51 @@ const defaultWidth = 75
 
 // Width is the width of a column in points. A character gets a little more room than in Excel, because the app's font is wider than Calibri and a cut number misleads.
 func (s *Sheet) Width(column int) float64 {
-	name, err := excelize.ColumnNumberToName(column + 1)
-	if err != nil || s.Err != nil {
+	if s.Err != nil || column < 0 {
 		return defaultWidth
 	}
-	chars, err := s.book.file.GetColWidth(s.Name, name)
+	if w, ok := s.widths[column]; ok {
+		return w
+	}
+	name, err := excelize.ColumnNumberToName(column + 1)
 	if err != nil {
 		return defaultWidth
 	}
-	return min(max(chars*8+8, 24), 480)
+	chars, err := s.book.file.GetColWidth(s.Name, name)
+	w := float64(defaultWidth)
+	if err == nil {
+		w = min(max(chars*8+8, 24), 480)
+	}
+	if s.widths == nil {
+		s.widths = make(map[int]float64, 16)
+	}
+	s.widths[column] = w
+	return w
 }
 
 // Look returns the formatting of a cell.
 func (s *Sheet) Look(row, column int) Look {
+	if s.Err != nil || row < 0 || column < 0 {
+		return Look{}
+	}
+	pos := cellPos{row: row, col: column}
+	if l, ok := s.cellLooks[pos]; ok {
+		return l
+	}
 	cell, err := excelize.CoordinatesToCellName(column+1, row+1)
-	if err != nil || s.Err != nil {
+	if err != nil {
 		return Look{}
 	}
 	id, err := s.book.file.GetCellStyle(s.Name, cell)
 	if err != nil {
 		return Look{}
 	}
-	return s.book.looks[id]
+	look := s.book.readStyle(id)
+	if s.cellLooks == nil {
+		s.cellLooks = make(map[cellPos]Look, 64)
+	}
+	s.cellLooks[pos] = look
+	return look
 }
 
 // ColumnName is the letters of a column that counts from 0.
@@ -119,11 +184,12 @@ func splitKey(key string) (sheet, cell string) {
 }
 
 func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
-	s := &Sheet{Name: name, book: b, merged: map[string]string{}}
+	s := &Sheet{Name: name, book: b, prefix: name + "!"}
 	if s.Rows, s.Err = b.file.GetRows(name); s.Err != nil {
 		return s
 	}
-	if merged, err := b.file.GetMergeCells(name, true); err == nil {
+	if merged, err := b.file.GetMergeCells(name, true); err == nil && len(merged) > 0 {
+		s.merges = make([]mergeRange, 0, len(merged))
 		covered := 0
 		for _, m := range merged {
 			fromColumn, fromRow, err1 := excelize.CellNameToCoordinates(m.GetStartAxis())
@@ -132,32 +198,27 @@ func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
 			if covered += (toColumn - fromColumn + 1) * (toRow - fromRow + 1); err1 != nil || err2 != nil || covered > 100_000 {
 				break
 			}
-			for r := fromRow; r <= toRow; r++ {
-				for c := fromColumn; c <= toColumn; c++ {
-					if cell, err := excelize.CoordinatesToCellName(c, r); err == nil {
-						s.merged[cell] = m.GetStartAxis()
-					}
-				}
-			}
+			s.merges = append(s.merges, mergeRange{
+				fromCol: fromColumn,
+				fromRow: fromRow,
+				toCol:   toColumn,
+				toRow:   toRow,
+				start:   m.GetStartAxis(),
+			})
 		}
 	}
+	var cellBuf [16]byte
 	for r, row := range s.Rows {
 		s.Columns = max(s.Columns, len(row))
 		for c, text := range row {
-			cell, err := excelize.CoordinatesToCellName(c+1, r+1)
-			if err != nil {
-				continue
-			}
-			if id, err := b.file.GetCellStyle(name, cell); err == nil {
-				b.readStyle(id)
-			}
 			if text != "" {
 				continue
 			}
 			// A cell without a text may hold a formula whose result the file lacks, as files written by programs other than Excel do.
-			if m, ok := s.merged[cell]; ok && m != cell {
+			if _, covered := s.mergeStart(c+1, r+1); covered {
 				continue
 			}
+			cell := string(appendCellName(cellBuf[:0], c+1, r+1))
 			formula, err := b.file.GetCellFormula(name, cell)
 			if err != nil || formula == "" {
 				continue
@@ -177,14 +238,14 @@ func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
 }
 
 // readStyle keeps the look of style id, and whether its numbers are dates.
-func (b *workbook) readStyle(id int) {
-	if _, ok := b.looks[id]; ok {
-		return
+func (b *workbook) readStyle(id int) Look {
+	if look, ok := b.looks[id]; ok {
+		return look
 	}
 	b.looks[id] = Look{}
 	style, err := b.file.GetStyle(id)
 	if err != nil || style == nil {
-		return
+		return Look{}
 	}
 	var look Look
 	if style.Font != nil {
@@ -203,6 +264,8 @@ func (b *workbook) readStyle(id int) {
 	}
 	b.looks[id] = look
 	b.dates[id] = dated(style)
+	b.textFmt[id] = style.NumFmt == 49
+	return look
 }
 
 // solid returns a color of a style as RRGGBB.
@@ -276,14 +339,21 @@ func (b *workbook) input(key string) string {
 }
 
 func (b *workbook) date1904() bool {
-	props, err := b.file.GetWorkbookProps()
-	return err == nil && props.Date1904 != nil && *props.Date1904
+	if !b.date1904Known {
+		props, err := b.file.GetWorkbookProps()
+		b.isDate1904 = err == nil && props.Date1904 != nil && *props.Date1904
+		b.date1904Known = true
+	}
+	return b.isDate1904
 }
+
+var dateLayouts = [...]string{dateLayout, dateTimeLayout, "2006-01-02 15:04"}
 
 // value reads what was typed into a cell as Excel does: a number, a percentage, TRUE or FALSE, a date as 2026-01-31, else text. Numbers that would lose digits, such as 007 or a card number, stay text.
 func (b *workbook) value(sheet, cell, text string) any {
 	if id, err := b.file.GetCellStyle(sheet, cell); err == nil {
-		if style, err := b.file.GetStyle(id); err == nil && style != nil && style.NumFmt == 49 {
+		b.readStyle(id)
+		if b.textFmt[id] {
 			return text
 		}
 	}
@@ -293,17 +363,37 @@ func (b *workbook) value(sheet, cell, text string) any {
 	case "FALSE", "false":
 		return false
 	}
-	for _, layout := range []string{dateLayout, dateTimeLayout, "2006-01-02 15:04"} {
-		if t, err := time.Parse(layout, text); err == nil && t.Year() >= 1900 {
-			return t
+	if len(text) >= 10 && text[4] == '-' && text[7] == '-' {
+		for _, layout := range dateLayouts {
+			if len(text) == len(layout) {
+				if t, err := time.Parse(layout, text); err == nil && t.Year() >= 1900 {
+					return t
+				}
+			}
 		}
 	}
 	digits, percent := strings.CutSuffix(text, "%")
-	unsigned := strings.TrimLeft(digits, "+-")
-	if unsigned == "" || strings.Trim(digits, "0123456789.eE+-") != "" || len(digits)-len(unsigned) > 1 {
+	if digits == "" {
 		return text
 	}
-	if len(unsigned) > 1 && unsigned[0] == '0' && unsigned[1] != '.' || len(strings.Trim(strings.Replace(unsigned, ".", "", 1), "0")) > 15 {
+	unsigned := digits
+	if unsigned[0] == '+' || unsigned[0] == '-' {
+		unsigned = unsigned[1:]
+	}
+	if unsigned == "" || unsigned[0] == '+' || unsigned[0] == '-' {
+		return text
+	}
+	for i := 0; i < len(digits); i++ {
+		c := digits[i]
+		if !((c >= '0' && c <= '9') || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-') {
+			return text
+		}
+	}
+	if len(unsigned) > 1 && unsigned[0] == '0' && unsigned[1] != '.' {
+		return text
+	}
+	// Count significant digits (after stripping one '.', leading and trailing '0's) without allocating.
+	if significantDigits(unsigned) > 15 {
 		return text
 	}
 	n, err := strconv.ParseFloat(digits, 64)
@@ -317,6 +407,39 @@ func (b *workbook) value(sheet, cell, text string) any {
 		}
 	}
 	return n
+}
+
+func significantDigits(unsigned string) int {
+	// Matches len(strings.Trim(strings.Replace(unsigned, ".", "", 1), "0")) without allocating.
+	start, end := 0, len(unsigned)
+	dotSkipped := false
+	for start < end {
+		c := unsigned[start]
+		if c == '0' {
+			start++
+		} else if c == '.' && !dotSkipped {
+			dotSkipped = true
+			start++
+		} else {
+			break
+		}
+	}
+	for end > start {
+		c := unsigned[end-1]
+		if c == '0' {
+			end--
+		} else if c == '.' && !dotSkipped {
+			dotSkipped = true
+			end--
+		} else {
+			break
+		}
+	}
+	count := end - start
+	if !dotSkipped && strings.IndexByte(unsigned[start:end], '.') >= 0 {
+		count--
+	}
+	return count
 }
 
 // apply types the edits into their cells.
@@ -376,12 +499,10 @@ func (b *workbook) formulas(sheet string) map[string]string {
 	if err != nil {
 		return out
 	}
+	var cellBuf [16]byte
 	for r, row := range rows {
 		for c := range row {
-			cell, err := excelize.CoordinatesToCellName(c+1, r+1)
-			if err != nil {
-				continue
-			}
+			cell := string(appendCellName(cellBuf[:0], c+1, r+1))
 			if f, err := b.file.GetCellFormula(sheet, cell); err == nil && f != "" {
 				out[cell] = f
 			}

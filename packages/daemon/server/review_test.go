@@ -43,8 +43,8 @@ func TestReviewRPCs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Review", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Writer"}})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Review", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Writer"}})
+	if err != nil || res.Session == nil {
 		t.Fatalf("workspace: %+v %v", res, err)
 	}
 	wsID := res.Workspace.ID
@@ -54,7 +54,7 @@ func TestReviewRPCs(t *testing.T) {
 		t.Fatalf("checks = %+v, %v", checks, err)
 	}
 
-	started, err := cl.RunReview(ctx, protocol.ReviewRunRequest{AgentID: res.Agent.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"})
+	started, err := cl.RunReview(ctx, protocol.ReviewRunRequest{SessionID: res.Session.ID, Scope: protocol.ReviewScopeWorkingTree, Focus: "hang forever"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,11 +75,11 @@ func TestReviewRPCs(t *testing.T) {
 	}
 
 	// A client's note keeps no reviewer authorship, even when it claims one.
-	u, err := cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{{File: "main.go", Body: "mine", ReviewID: started.Run.ID, AuthorAgentID: started.Run.ReviewerAgentID, Severity: protocol.ReviewSeverityError}})
-	if err != nil || len(u.Notes) != 1 || u.Notes[0].AuthorAgentID != "" || u.Notes[0].ReviewID != "" || u.Notes[0].Severity != "" {
+	u, err := cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{{File: "main.go", Body: "mine", ReviewID: started.Run.ID, AuthorSessionID: started.Run.ReviewerSessionID, Severity: protocol.ReviewSeverityError}})
+	if err != nil || len(u.Notes) != 1 || u.Notes[0].AuthorSessionID != "" || u.Notes[0].ReviewID != "" || u.Notes[0].Severity != "" {
 		t.Fatalf("client note = %+v, %v", u, err)
 	}
-	if err := cl.AbortAgent(ctx, started.Run.ReviewerAgentID); err != nil {
+	if err := cl.AbortSession(ctx, started.Run.ReviewerSessionID); err != nil {
 		t.Fatal(err)
 	}
 

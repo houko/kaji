@@ -74,7 +74,7 @@ const takeoverWait = 10 * time.Second
 
 // Find returns the daemon published for home when its process, or the balancer in front of it, is alive. Healthy reports whether /health answered with the same server ID.
 func Find(home string) (Instance, bool, error) {
-	mgr, err := config.Open(home)
+	mgr, err := config.OpenRecords(home)
 	if err != nil {
 		return Instance{}, false, err
 	}
@@ -187,7 +187,7 @@ func startFailure(logPath string, werr error) error {
 
 // Stop asks the daemon for home to exit, first over RequestShutdown and otherwise by signal, and waits for it to go away.
 func Stop(home string, opts StopOptions) (StopResult, error) {
-	mgr, err := config.Open(home)
+	mgr, err := config.OpenRecords(home)
 	if err != nil {
 		return StopResult{}, err
 	}

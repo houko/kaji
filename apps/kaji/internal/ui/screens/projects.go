@@ -176,7 +176,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																	Variant:  ui.ButtonGhost,
 																	OnPress:  func() { openAddProject(state.AddProjectFolder) },
 																}),
-															// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
+															// Folders the user already ran sessions in (Paseo project-suggestions in the projects empty state).
 															motion.FormSection{
 																TitleFunc: func() string { return locales.ShellSuggested(cx) },
 																Children: []core.Node{

@@ -88,7 +88,7 @@ func equalRestackPtr(a, b *protocol.Restack) bool {
 	}
 	return a.ID == b.ID &&
 		a.WorkspaceID == b.WorkspaceID &&
-		a.AgentID == b.AgentID &&
+		a.SessionID == b.SessionID &&
 		a.MessageID == b.MessageID &&
 		a.Cwd == b.Cwd &&
 		a.Branch == b.Branch &&
@@ -147,7 +147,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 }
 
 func equalTimelineRow(a, b protocol.TimelineRow) bool {
-	return a.AgentID == b.AgentID &&
+	return a.SessionID == b.SessionID &&
 		a.Epoch == b.Epoch &&
 		a.Sequence == b.Sequence &&
 		a.Retired == b.Retired &&
@@ -194,9 +194,9 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		equalPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
-func equalPermissionRequest(a, b protocol.AgentPermissionRequest) bool {
+func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
-		a.AgentID == b.AgentID &&
+		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
@@ -209,16 +209,16 @@ func equalPermissionRequest(a, b protocol.AgentPermissionRequest) bool {
 		equalPtr(a.AutoReview, b.AutoReview)
 }
 
-func equalQuestionItem(a, b protocol.AgentQuestionItem) bool {
+func equalQuestionItem(a, b protocol.SessionQuestionItem) bool {
 	return a.Header == b.Header &&
 		a.Question == b.Question &&
 		a.MultiSelect == b.MultiSelect &&
 		slices.Equal(a.Options, b.Options)
 }
 
-func equalQuestionRequest(a, b protocol.AgentQuestionRequest) bool {
+func equalQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 	return a.ID == b.ID &&
-		a.AgentID == b.AgentID &&
+		a.SessionID == b.SessionID &&
 		a.Kind == b.Kind &&
 		a.Title == b.Title &&
 		a.PlanText == b.PlanText &&
@@ -227,7 +227,7 @@ func equalQuestionRequest(a, b protocol.AgentQuestionRequest) bool {
 		a.Resolved == b.Resolved
 }
 
-func equalPersistencePtr(a, b *protocol.AgentPersistenceHandle) bool {
+func equalPersistencePtr(a, b *protocol.SessionPersistenceHandle) bool {
 	if a == b {
 		return true
 	}
@@ -235,7 +235,7 @@ func equalPersistencePtr(a, b *protocol.AgentPersistenceHandle) bool {
 		return false
 	}
 	return a.Provider == b.Provider &&
-		a.SessionID == b.SessionID &&
+		a.ProviderSessionID == b.ProviderSessionID &&
 		a.NativeHandle == b.NativeHandle &&
 		equalAnyMap(a.Metadata, b.Metadata)
 }
@@ -253,7 +253,7 @@ func equalBackgroundWorkItem(a, b protocol.BackgroundWorkItem) bool {
 
 func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 	return a.ID == b.ID &&
-		a.ParentAgentID == b.ParentAgentID &&
+		a.ParentSessionID == b.ParentSessionID &&
 		a.ParentSubagentID == b.ParentSubagentID &&
 		a.Provider == b.Provider &&
 		a.Title == b.Title &&
@@ -268,17 +268,17 @@ func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 		equalTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalWaitingOnPtr(a, b *protocol.AgentWaitingOn) bool {
+func equalWaitingOnPtr(a, b *protocol.SessionWaitingOn) bool {
 	if a == b {
 		return true
 	}
 	if a == nil || b == nil {
 		return false
 	}
-	return slices.Equal(a.AgentIDs, b.AgentIDs) && a.Subagents == b.Subagents && a.Lock == b.Lock
+	return slices.Equal(a.SessionIDs, b.SessionIDs) && a.Subagents == b.Subagents && a.Lock == b.Lock
 }
 
-func equalUsageLimitPtr(a, b *protocol.AgentUsageLimit) bool {
+func equalUsageLimitPtr(a, b *protocol.SessionUsageLimit) bool {
 	if a == b {
 		return true
 	}
@@ -291,7 +291,7 @@ func equalUsageLimitPtr(a, b *protocol.AgentUsageLimit) bool {
 		a.Mode == b.Mode
 }
 
-func equalAgentGoalPtr(a, b *protocol.AgentGoal) bool {
+func equalSessionGoalPtr(a, b *protocol.SessionGoal) bool {
 	if a == b {
 		return true
 	}
@@ -312,7 +312,7 @@ func equalAgentGoalPtr(a, b *protocol.AgentGoal) bool {
 		a.RunID == b.RunID
 }
 
-func equalAgentLimitsPtr(a, b *protocol.AgentLimits) bool {
+func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
 	if a == b {
 		return true
 	}
@@ -327,7 +327,7 @@ func equalAgentLimitsPtr(a, b *protocol.AgentLimits) bool {
 		equalPtr(a.Stop, b.Stop)
 }
 
-func equalMoveProposalPtr(a, b *protocol.AgentMoveProposal) bool {
+func equalMoveProposalPtr(a, b *protocol.SessionMoveProposal) bool {
 	if a == b {
 		return true
 	}
@@ -341,7 +341,7 @@ func equalMoveProposalPtr(a, b *protocol.AgentMoveProposal) bool {
 		equalTime(a.RequestedAt, b.RequestedAt)
 }
 
-func equalAgentSnapshot(a, b protocol.AgentSnapshot) bool {
+func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 	return a.ID == b.ID &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.ProjectID == b.ProjectID &&
@@ -354,7 +354,7 @@ func equalAgentSnapshot(a, b protocol.AgentSnapshot) bool {
 		a.ThinkingOption == b.ThinkingOption &&
 		a.Status == b.Status &&
 		a.ActiveTurnID == b.ActiveTurnID &&
-		a.ParentAgentID == b.ParentAgentID &&
+		a.ParentSessionID == b.ParentSessionID &&
 		a.Archived == b.Archived &&
 		a.AttentionRequired == b.AttentionRequired &&
 		a.AttentionReason == b.AttentionReason &&
@@ -379,8 +379,8 @@ func equalAgentSnapshot(a, b protocol.AgentSnapshot) bool {
 		slices.EqualFunc(a.ProviderSubagents, b.ProviderSubagents, equalProviderSubagent) &&
 		equalWaitingOnPtr(a.WaitingOn, b.WaitingOn) &&
 		equalUsageLimitPtr(a.UsageLimit, b.UsageLimit) &&
-		equalAgentGoalPtr(a.Goal, b.Goal) &&
-		equalAgentLimitsPtr(a.Limits, b.Limits) &&
+		equalSessionGoalPtr(a.Goal, b.Goal) &&
+		equalSessionLimitsPtr(a.Limits, b.Limits) &&
 		a.LastUserText == b.LastUserText &&
 		a.LastAssistantText == b.LastAssistantText &&
 		a.SideChatOf == b.SideChatOf &&
@@ -443,7 +443,7 @@ func equalSlotCard(a, b state.SlotCard) bool {
 		a.ServerID == b.ServerID &&
 		a.Key == b.Key &&
 		a.Kind == b.Kind &&
-		equalAgentSnapshot(a.Agent, b.Agent) &&
+		equalSessionSnapshot(a.Session, b.Session) &&
 		equalPermissionRequest(a.Permission, b.Permission) &&
 		equalQuestionRequest(a.Question, b.Question) &&
 		equalTime(a.Since, b.Since)
@@ -451,7 +451,7 @@ func equalSlotCard(a, b state.SlotCard) bool {
 
 func equalOutboxEntry(a, b state.OutboxEntry) bool {
 	if a.ID != b.ID ||
-		a.AgentID != b.AgentID ||
+		a.SessionID != b.SessionID ||
 		a.WorkspaceID != b.WorkspaceID ||
 		a.Text != b.Text ||
 		!slices.Equal(a.Attachments, b.Attachments) ||
@@ -537,7 +537,7 @@ func equalBotItem(a, b protocol.BotItem) bool {
 		a.WaitReason != b.WaitReason ||
 		a.AssigneeType != b.AssigneeType ||
 		a.AssigneeID != b.AssigneeID ||
-		a.AgentID != b.AgentID ||
+		a.SessionID != b.SessionID ||
 		a.WorkspaceID != b.WorkspaceID ||
 		!slices.Equal(a.SuggestedReplies, b.SuggestedReplies) ||
 		!slices.Equal(a.Links, b.Links) ||

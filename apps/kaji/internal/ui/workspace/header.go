@@ -225,8 +225,8 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	label := func() string {
 		if ws := app.SelectedWorkspace(); ws != nil && kind() == state.AttentionWorking {
-			_, top, _ := state.WorkspaceAttention(*ws, app.Agents.Get(), cx.Now())
-			if doing := theme.WorkingLabel(cx, app.Agents.Get(), ws.ID, top); doing != "" {
+			_, top, _ := state.WorkspaceAttention(*ws, app.Sessions.Get(), cx.Now())
+			if doing := theme.WorkingLabel(cx, app.Sessions.Get(), ws.ID, top); doing != "" {
 				return doing
 			}
 		}
@@ -258,14 +258,14 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 			}
 		})
 	}
-	withAgent := func(run func(agentID string)) func() {
+	withSession := func(run func(sessionID string)) func() {
 		return closeThen(func() {
-			if ag := app.SelectedAgent(); ag != nil {
+			if ag := app.SelectedSession(); ag != nil {
 				run(ag.ID)
 			}
 		})
 	}
-	noAgent := func() bool { return app.SelectedAgent() == nil }
+	noSession := func() bool { return app.SelectedSession() == nil }
 	return []core.Node{
 		boardStatusSubmenu(cx, app, closeThen),
 		core.Show{
@@ -311,15 +311,15 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 			TestID:   "ws-more-export",
 			TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
 			Icon:     lucide.Download,
-			Disabled: noAgent,
+			Disabled: noSession,
 			OnSelect: closeThen(app.CopyActiveConversation),
 		},
 		motion.MenuItem{
 			TestID:   "ws-more-copy-link",
-			TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
+			TextFunc: func() string { return locales.ComposerCopySessionLink(cx) },
 			Icon:     lucide.Link,
-			Disabled: noAgent,
-			OnSelect: withAgent(app.CopyAgentLink),
+			Disabled: noSession,
+			OnSelect: withSession(app.CopySessionLink),
 		},
 		motion.MenuItem{
 			TestID:   "ws-more-import-session",
@@ -491,12 +491,12 @@ func splitItems(cx *core.Scope, app *state.AppState) []core.Node {
 			OnSelect: func() { app.ToggleReviewSplit() },
 		},
 		motion.MenuItem{
-			TestID:   "split-agent",
-			TextFunc: func() string { return locales.AgentSplitToggle(cx) },
+			TestID:   "split-session",
+			TextFunc: func() string { return locales.SessionSplitToggle(cx) },
 			Icon:     lucide.Columns2,
-			Shortcut: app.Shell.ShortcutCombo("agent.split.toggle"),
-			Checked:  func() bool { return app.SplitPane.Get() == state.PaneAgentChat },
-			OnSelect: app.ToggleAgentSplit,
+			Shortcut: app.Shell.ShortcutCombo("session.split.toggle"),
+			Checked:  func() bool { return app.SplitPane.Get() == state.PaneSessionChat },
+			OnSelect: app.ToggleSessionSplit,
 		},
 		ui.MenuSeparator{},
 		motion.MenuItem{

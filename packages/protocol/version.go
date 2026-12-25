@@ -4,9 +4,9 @@ import "fmt"
 
 const (
 	// ProtocolVersion is the newest WebSocket wire protocol version this build speaks.
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 	// MinProtocolVersion is the oldest one it still speaks. Raise it only together with dropping the code for the versions below.
-	MinProtocolVersion = 1
+	MinProtocolVersion = 2
 )
 
 // ProtocolRange is the span of wire protocol versions one side of a connection speaks.

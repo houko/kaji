@@ -50,14 +50,14 @@ func TestParseProbeOutputIgnoresBannersAndReadsStatus(t *testing.T) {
 		probeUname, "Linux x86_64",
 		probeVersion, `{"version":"0.1.0","os":"linux","arch":"amd64"}`, "",
 		probeSHA, "ABCDEF",
-		probeStatus, `{"process":{"running":true,"healthy":true,"serviceManaged":true},"rpc":{"version":"0.1.0","runningAgents":2,"terminals":1}}`, "",
+		probeStatus, `{"process":{"running":true,"healthy":true,"serviceManaged":true},"rpc":{"version":"0.1.0","runningSessions":2,"terminals":1}}`, "",
 		probeEnd,
 	}, "\n")
 	got, err := ParseProbeOutput(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ProbeResult{Uname: "Linux x86_64", Platform: Platform{"linux", "amd64"}, Installed: true, Version: "0.1.0", SHA256: "abcdef", DaemonRunning: true, DaemonHealthy: true, ServiceManaged: true, DaemonVersion: "0.1.0", RunningAgents: 2, Terminals: 1}
+	want := ProbeResult{Uname: "Linux x86_64", Platform: Platform{"linux", "amd64"}, Installed: true, Version: "0.1.0", SHA256: "abcdef", DaemonRunning: true, DaemonHealthy: true, ServiceManaged: true, DaemonVersion: "0.1.0", RunningSessions: 2, Terminals: 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
@@ -65,11 +65,11 @@ func TestParseProbeOutputIgnoresBannersAndReadsStatus(t *testing.T) {
 		t.Fatal("a daemon without a busy report keeps nothing alive")
 	}
 	for report, want := range map[string]string{
-		`{"busy":false,"detachedTurns":2,"terminals":1}`:            "",
-		`{"busy":true,"runningTurns":1,"reasons":["1 agent move"]}`: "1 agent move",
+		`{"busy":false,"detachedTurns":2,"terminals":1}`:              "",
+		`{"busy":true,"runningTurns":1,"reasons":["1 session move"]}`: "1 session move",
 	} {
 		got, err := ParseProbeOutput(strings.Replace(out, probeEnd, probeBusy+"\n"+report+"\n\n"+probeEnd, 1))
-		if err != nil || got.RunningAgents != 2 || got.BlockingWork() != want {
+		if err != nil || got.RunningSessions != 2 || got.BlockingWork() != want {
 			t.Fatalf("%s: %+v, %v", report, got, err)
 		}
 	}
@@ -133,7 +133,7 @@ func TestPlanInstallUpdatesAndProtectsLiveSessions(t *testing.T) {
 		t.Fatalf("same version, other build is replaced: %+v, %v", p, err)
 	}
 	old := current
-	old.Version, old.DaemonVersion, old.RunningAgents = "0.1.0", "0.1.0", 1
+	old.Version, old.DaemonVersion, old.RunningSessions = "0.1.0", "0.1.0", 1
 	_, err := PlanInstall(old, opts)
 	var be *BootstrapError
 	if !errors.As(err, &be) || be.Code != ErrSessionsBlockUpdate {
@@ -193,7 +193,7 @@ func TestPlanInstallKeepsANewerHost(t *testing.T) {
 	desktop := newer
 	desktop.Version, desktop.DesktopManaged = "0.2.0", true
 	busy := newer
-	busy.Busy = &BusyReport{Busy: true, Reasons: []string{"1 running agent"}}
+	busy.Busy = &BusyReport{Busy: true, Reasons: []string{"1 running session"}}
 	for name, host := range map[string]ProbeResult{"running": newer, "stopped": stopped, "desktop": desktop, "busy": busy} {
 		for _, force := range []bool{false, true} {
 			opts.Force = force

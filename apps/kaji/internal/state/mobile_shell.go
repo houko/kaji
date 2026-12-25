@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// The compact (phone) layout: three root tabs, Control, Spaces and Team, and a stack of pages pushed over them. The pages follow the signals the rest of the app navigates with (ActiveNav, SelectedWorkspaceID, ActivePane and the ones below), so a notification, a link or a shortcut opens its page without knowing about the stack. Back only navigates; no agent stops.
+// The compact (phone) layout: three root tabs, Control, Spaces and Team, and a stack of pages pushed over them. The pages follow the signals the rest of the app navigates with (ActiveNav, SelectedWorkspaceID, ActivePane and the ones below), so a notification, a link or a shortcut opens its page without knowing about the stack. Back only navigates; no session stops.
 
 // MobileTab is a root page of the compact layout.
 type MobileTab string
@@ -123,7 +123,7 @@ func (sh *ShellUIState) place() phonePlace {
 		p.noWorkspace = true
 	case nav == NavWorkspace:
 		switch pane := app.ActivePane.Get(); pane {
-		case "", PaneChat, PaneSideChat, PaneAgentChat:
+		case "", PaneChat, PaneSideChat, PaneSessionChat:
 			p.under = PhoneRoute{Page: PhoneThread}
 		default:
 			p.under = PhoneRoute{Page: PhonePane, ID: string(pane)}

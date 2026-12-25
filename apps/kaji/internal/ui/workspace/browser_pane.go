@@ -382,7 +382,7 @@ return 'design-mode-disabled';
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
 		empty: func() bool {
 			t, ok := activeTab()
-			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.ByAgent
+			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
 		},
 		loaded: func(id string) {
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
@@ -396,7 +396,7 @@ return 'design-mode-disabled';
 func (b *browserModel) stack(cx *core.Scope) core.Node {
 	app, br := b.app, b.app.Browser
 	empty, wsID, activeID := b.empty, b.wsID, b.activeID
-	// Every tab keeps a live web view so agents can drive background tabs; only the workspace's shown tab is visible.
+	// Every tab keeps a live web view so sessions can drive background tabs; only the workspace's shown tab is visible.
 	return core.View{
 		TestID: "browser-tab-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},
@@ -467,7 +467,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 												func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
 													isActive := func() bool { return activeID() == item().ID }
 													tabIcon := lucide.Globe
-													if core.Untracked(cx, item).ByAgent {
+													if core.Untracked(cx, item).BySession {
 														tabIcon = lucide.Bot
 													}
 													return core.View{
@@ -489,8 +489,8 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 															motion.Button{
 																TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
 																LabelFunc: func() string {
-																	if item().ByAgent {
-																		return item().Label() + " · " + locales.BrowserAgentTab(cx)
+																	if item().BySession {
+																		return item().Label() + " · " + locales.BrowserSessionTab(cx)
 																	}
 																	return item().Label()
 																},
@@ -801,7 +801,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 														Size:     ui.SizeSmall,
 														OnPress: func() {
 															if p := app.BrowserPickedElement.GetUntracked(); p != nil {
-																app.SendDesignPickToAgent(*p, designInstruction.GetUntracked())
+																app.SendDesignPickToSession(*p, designInstruction.GetUntracked())
 																designInstruction.Set("")
 															}
 														},
@@ -842,7 +842,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 			// Native WebView surface
 			core.View{StyleFunc: func() core.Style {
 				if empty() {
-					// Behind the start page, hidden but full size: the background tabs an agent drives keep a real viewport, where a collapsed surface would give their pages no height, so no element of theirs could ever be hit and every click or fill would wait for one until it timed out.
+					// Behind the start page, hidden but full size: the background tabs a session drives keep a real viewport, where a collapsed surface would give their pages no height, so no element of theirs could ever be hit and every click or fill would wait for one until it timed out.
 					return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Overflow: core.Hidden, Visibility: core.VisibilityHidden}
 				}
 				return core.Style{FlexGrow: 1}

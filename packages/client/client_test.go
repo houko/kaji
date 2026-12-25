@@ -28,9 +28,9 @@ func TestClientSDKFullFlow(t *testing.T) {
 	}
 	defer d.Close()
 
-	streamEvents := make(chan protocol.AgentStreamEvent, 64)
+	streamEvents := make(chan protocol.SessionStreamEvent, 64)
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
 			select {
 			case streamEvents <- ev:
 			default:
@@ -58,21 +58,21 @@ func TestClientSDKFullFlow(t *testing.T) {
 		t.Fatalf("unexpected file read: %+v", readResp)
 	}
 
-	// Create workspace + agent + wait for finish
+	// Create workspace + session + wait for finish
 	wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           workDir,
-		Title:         "SDK Test WS",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-		InitialPrompt: "Inspect README.md",
+		Cwd:            workDir,
+		Title:          "SDK Test WS",
+		InitialSession: &protocol.SessionConfig{Provider: "demo"},
+		InitialPrompt:  "Inspect README.md",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wsResp.Agent == nil {
-		t.Fatal("expected initial agent")
+	if wsResp.Session == nil {
+		t.Fatal("expected initial session")
 	}
 
-	waitRes, err := cl.WaitForFinish(ctx, wsResp.Agent.ID, 5000)
+	waitRes, err := cl.WaitForFinish(ctx, wsResp.Session.ID, 5000)
 	if err != nil {
 		t.Fatal(err)
 	}

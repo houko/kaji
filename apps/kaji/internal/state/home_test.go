@@ -128,8 +128,8 @@ func TestMigrateShortcutOverrides(t *testing.T) {
 	}
 }
 
-// homeFixture is a host with a workspace in each of Home's sections, an archived one and a read idle one; "asking" has two agents waiting on the user.
-func homeFixture(now time.Time) ([]protocol.Workspace, []protocol.AgentSnapshot) {
+// homeFixture is a host with a workspace in each of Home's sections, an archived one and a read idle one; "asking" has two sessions waiting on the user.
+func homeFixture(now time.Time) ([]protocol.Workspace, []protocol.SessionSnapshot) {
 	at := func(m int) time.Time { return now.Add(time.Duration(m) * time.Minute) }
 	soon, later := at(30), at(90)
 	workspaces := []protocol.Workspace{
@@ -142,24 +142,24 @@ func homeFixture(now time.Time) ([]protocol.Workspace, []protocol.AgentSnapshot)
 		{ID: "asking"},
 		{ID: "archived", Archived: true},
 	}
-	agents := []protocol.AgentSnapshot{
-		{ID: "a-ready", WorkspaceID: "ready", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-10)), UpdatedAt: at(-10)},
-		{ID: "a-running", WorkspaceID: "running", Status: protocol.AgentStatusRunning, UpdatedAt: at(-3)},
-		{ID: "a-failed", WorkspaceID: "failed", Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: at(-2)},
-		{ID: "a-ask", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q", AgentID: "a-ask", Kind: "question", CreatedAt: at(-4)}}, UpdatedAt: at(-1)},
-		{ID: "a-perm", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p", AgentID: "a-perm", CreatedAt: at(-6)}}, UpdatedAt: at(-1)},
-		{ID: "a-snoozed", WorkspaceID: "snoozed-late", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-50)},
-		{ID: "a-archived", WorkspaceID: "archived", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-5)},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "a-ready", WorkspaceID: "ready", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, AttentionTimestamp: new(at(-10)), UpdatedAt: at(-10)},
+		{ID: "a-running", WorkspaceID: "running", Status: protocol.SessionStatusRunning, UpdatedAt: at(-3)},
+		{ID: "a-failed", WorkspaceID: "failed", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: at(-2)},
+		{ID: "a-ask", WorkspaceID: "asking", Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q", SessionID: "a-ask", Kind: "question", CreatedAt: at(-4)}}, UpdatedAt: at(-1)},
+		{ID: "a-perm", WorkspaceID: "asking", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", SessionID: "a-perm", CreatedAt: at(-6)}}, UpdatedAt: at(-1)},
+		{ID: "a-snoozed", WorkspaceID: "snoozed-late", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-50)},
+		{ID: "a-archived", WorkspaceID: "archived", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-5)},
 	}
-	return workspaces, agents
+	return workspaces, sessions
 }
 
 func TestHomeSections(t *testing.T) {
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	workspaces, agents := homeFixture(now)
+	workspaces, sessions := homeFixture(now)
 	got := map[string][]string{}
 	var order []string
-	for _, sec := range HomeSections(RankWorkspaces(workspaces, agents, now)) {
+	for _, sec := range HomeSections(RankWorkspaces(workspaces, sessions, now)) {
 		order = append(order, sec.Key)
 		for _, w := range sec.Workspaces {
 			got[sec.Key] = append(got[sec.Key], w.ID)
@@ -191,8 +191,8 @@ func TestHomeSections(t *testing.T) {
 
 func TestHomeView(t *testing.T) {
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
-	workspaces, agents := homeFixture(now)
-	ranking := RankWorkspaces(workspaces, agents, now)
+	workspaces, sessions := homeFixture(now)
+	ranking := RankWorkspaces(workspaces, sessions, now)
 	sections := HomeSections(ranking)
 	keys := func(view []HomeSectionView) map[string][]string {
 		out := map[string][]string{}
@@ -204,7 +204,7 @@ func TestHomeView(t *testing.T) {
 		return out
 	}
 
-	view := HomeView(sections, ranking, agents, nil, nil)
+	view := HomeView(sections, ranking, sessions, nil, nil)
 	rows := keys(view)
 	if len(rows[HomeWorking]) != 0 || len(rows[HomeSnoozed]) != 0 {
 		t.Fatalf("Working and Snoozed start collapsed: %v", rows)
@@ -215,11 +215,11 @@ func TestHomeView(t *testing.T) {
 		}
 	}
 	asking := view[0].Rows[0]
-	if !asking.HasCard || asking.Card.Kind != SlotPermission || asking.Agent.ID != "a-perm" || len(asking.Subs) != 1 || asking.Subs[0].Agent.ID != "a-ask" {
-		t.Fatalf("the Needs you row shows its most urgent card and one sub card per other agent: %+v", asking)
+	if !asking.HasCard || asking.Card.Kind != SlotPermission || asking.Session.ID != "a-perm" || len(asking.Subs) != 1 || asking.Subs[0].Session.ID != "a-ask" {
+		t.Fatalf("the Needs you row shows its most urgent card and one sub card per other session: %+v", asking)
 	}
 
-	expanded := keys(HomeView(sections, ranking, agents, nil, []string{HomeWorking, "asking", HomeReady}))
+	expanded := keys(HomeView(sections, ranking, sessions, nil, []string{HomeWorking, "asking", HomeReady}))
 	if !reflect.DeepEqual(expanded[HomeNeedsYou], []string{"asking", homeSubKey("asking", "a-ask")}) {
 		t.Fatalf("an expanded row shows its sub-rows: %v", expanded[HomeNeedsYou])
 	}

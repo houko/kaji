@@ -5,6 +5,7 @@ package workspace
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"runtime"
@@ -49,8 +50,15 @@ type daemonHost struct {
 	// write is the write of the view that is under way.
 	write repositoryWrite
 	// known are the file contents read last, by path, together at most maxKnownBytes.
-	known      map[string][]byte
+	known      map[string]knownFile
 	knownBytes int
+	// lookPaths caches resolved program paths on this daemon host.
+	lookPaths map[string]string
+}
+
+type knownFile struct {
+	data []byte
+	sum  [32]byte
 }
 
 // repositoryWrite is one operation of the view, which may take several commands.
@@ -271,41 +279,65 @@ func (h *daemonHost) onConnection(ctx context.Context, again bool, do func(conte
 }
 
 func (h *daemonHost) LookPath(ctx context.Context, name string) (string, error) {
+	h.mu.Lock()
+	if cached, ok := h.lookPaths[name]; ok {
+		h.mu.Unlock()
+		return cached, nil
+	}
+	h.mu.Unlock()
 	resp, err := h.file(ctx, protocol.GitHostFileRequest{Op: protocol.GitHostLookPath, Path: name})
+	if err == nil && resp.Path != "" {
+		h.mu.Lock()
+		if h.lookPaths == nil {
+			h.lookPaths = map[string]string{}
+		}
+		h.lookPaths[name] = resp.Path
+		h.mu.Unlock()
+	}
 	return resp.Path, err
 }
 
 func (h *daemonHost) ReadFile(ctx context.Context, path string) (data []byte, err error) {
 	h.mu.Lock()
-	known := h.known[path]
+	entry, hasKnown := h.known[path]
 	h.mu.Unlock()
+	var knownSum []byte
+	if hasKnown && len(entry.data) > 0 {
+		knownSum = entry.sum[:]
+	}
 	err = h.onConnection(ctx, true, func(ctx context.Context, cl *client.Client) error {
-		data, err = cl.GitHostReadFile(ctx, h.workspaceID, path, known)
+		data, err = cl.GitHostReadFileHashed(ctx, h.workspaceID, path, entry.data, knownSum)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.remember(path, data)
+	if !hasKnown || len(data) != len(entry.data) || (len(data) > 0 && &data[0] != &entry.data[0]) {
+		h.remember(path, data)
+	}
 	return slices.Clone(data), nil
 }
 
 // remember keeps the content of a file for the next time it is read: the view reads every untracked file again on each reload, to count its lines.
 func (h *daemonHost) remember(path string, data []byte) {
+	var sum [32]byte
+	if len(data) > 0 {
+		sum = sha256.Sum256(data)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.knownBytes += len(data) - len(h.known[path])
+	h.knownBytes += len(data) - len(h.known[path].data)
 	if h.known == nil {
-		h.known = map[string][]byte{}
+		h.known = map[string]knownFile{}
 	}
-	h.known[path] = data
+	h.known[path] = knownFile{data: data, sum: sum}
 	for other, content := range h.known {
 		if h.knownBytes <= maxKnownBytes {
 			break
 		}
 		if other != path {
 			delete(h.known, other)
-			h.knownBytes -= len(content)
+			h.knownBytes -= len(content.data)
 		}
 	}
 }
@@ -317,7 +349,7 @@ func (h *daemonHost) WriteFile(ctx context.Context, path string, data []byte, pe
 	a, done := newAllowance(ctx)
 	defer done()
 	if !h.isTemp(path) {
-		// The view writes whole files, so a write takes back what an agent did to the file while the user was being asked.
+		// The view writes whole files, so a write takes back what a session did to the file while the user was being asked.
 		before, beforeErr := h.ReadFile(a, path)
 		waited, err := h.ask(a, "")
 		if err != nil {

@@ -101,8 +101,10 @@ func (m *Manager) Adopt(src Source) error {
 
 // setOutput takes over the output of snap; a daemon that does not say how much was written counts as having kept all of it. The caller holds rs.mu or is the only one to know rs.
 func (rs *runningScript) setOutput(snap Snapshot) {
+	rs.outputBuf = snap.Output
 	rs.output = snap.Output
 	rs.written = max(snap.Written, int64(len(snap.Output)))
+	rs.tailDirty = true
 }
 
 func read(src Source) ([]Snapshot, error) {

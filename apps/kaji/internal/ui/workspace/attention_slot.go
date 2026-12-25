@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AttentionSlot is the one place above the composer where the selected workspace waits on the user (state.AttentionSlotState): a card at a time, naming the agent that asks, with a stepper through the others. It takes the keyboard focus when AppState.OpenAttention or attention.focus asks for it, and while it has the focus its keys decide the card (state.ScopeSlot). Once the last card goes it offers the next workspace that needs the user.
+// AttentionSlot is the one place above the composer where the selected workspace waits on the user (state.AttentionSlotState): a card at a time, naming the session that asks, with a stepper through the others. It takes the keyboard focus when AppState.OpenAttention or attention.focus asks for it, and while it has the focus its keys decide the card (state.ScopeSlot). Once the last card goes it offers the next workspace that needs the user.
 func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 	slot := app.Slot
 	colors := ui.ColorsOf(cx)
@@ -111,7 +111,7 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// slotHeader names the agent the card on show comes from and, with the count of cards, steps through them.
+// slotHeader names the session the card on show comes from and, with the count of cards, steps through them.
 func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 	slot := app.Slot
 	colors := ui.ColorsOf(cx)
@@ -127,7 +127,7 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 					if c.Kind == state.SlotGitRecovery {
 						return "Git"
 					}
-					return nonEmpty(c.Agent.Title, c.Agent.Provider, c.Agent.ID)
+					return nonEmpty(c.Session.Title, c.Session.Provider, c.Session.ID)
 				},
 				MaxLines:  1,
 				Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
@@ -183,22 +183,22 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 	case state.SlotQuestion:
 		return questionCard(cx, app, c, focused)
 	case state.SlotTurnLimit:
-		return turnLimitCard(cx, app, c.Agent.ID)
+		return turnLimitCard(cx, app, c.Session.ID)
 	case state.SlotGitRecovery:
 		return gitRecoveryCard(cx, app)
 	case state.SlotUsageLimit:
-		return usageLimitCard(cx, app, c.Agent.ID)
+		return usageLimitCard(cx, app, c.Session.ID)
 	case state.SlotCompactHandoff:
-		return compactHandoffCard(cx, app, c.Agent.ID)
+		return compactHandoffCard(cx, app, c.Session.ID)
 	case state.SlotMoveProposal:
-		return agentMoveProposalCard(cx, app, c.Agent.ID)
+		return sessionMoveProposalCard(cx, app, c.Session.ID)
 	case state.SlotMoved:
-		return agentMovedCard(cx, app, c.Agent.ID)
+		return sessionMovedCard(cx, app, c.Session.ID)
 	}
 	return core.Group{}
 }
 
-// slotCardTone is the color of a card's edge: amber for what the user must decide or continue, red for a git failure, the accent for an offer and the border for a moved agent.
+// slotCardTone is the color of a card's edge: amber for what the user must decide or continue, red for a git failure, the accent for an offer and the border for a moved session.
 func slotCardTone(cx *core.Scope, k state.SlotCardKind) core.Color {
 	colors := ui.ColorsOf(cx)
 	switch k {
@@ -212,7 +212,7 @@ func slotCardTone(cx *core.Scope, k state.SlotCardKind) core.Color {
 	return colors.Accent()
 }
 
-// permissionCard is a permission request of agent agentID, with the decision buttons answering it.
+// permissionCard is a permission request of session sessionID, with the decision buttons answering it.
 func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
 	p := c.Permission
 	colors := ui.ColorsOf(cx)
@@ -273,7 +273,7 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 		id := app.Slot.Next.Get()
 		for _, w := range app.Workspaces.Get() {
 			if w.ID == id {
-				kind, _, _ := state.WorkspaceAttention(w, app.Agents.Get(), time.Now())
+				kind, _, _ := state.WorkspaceAttention(w, app.Sessions.Get(), time.Now())
 				return w, kind
 			}
 		}

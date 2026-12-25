@@ -99,9 +99,9 @@ func NewClusterCmd() *cobra.Command {
 						}
 					}
 					rows = append(rows, []string{strconv.Itoa(m.PID), m.Version, m.State, newWork, time.Since(m.StartedAt).Round(time.Second).String(),
-						strconv.Itoa(m.Workers), strconv.Itoa(m.RunningAgents), strconv.Itoa(m.Terminals), strconv.Itoa(m.Scripts)})
+						strconv.Itoa(m.Workers), strconv.Itoa(m.RunningSessions), strconv.Itoa(m.Terminals), strconv.Itoa(m.Scripts)})
 				}
-				cmdutil.PrintTable([]string{"PID", "VERSION", "STATE", "NEW WORK", "UPTIME", "WORKERS", "AGENTS", "TERMINALS", "SCRIPTS"}, rows)
+				cmdutil.PrintTable([]string{"PID", "VERSION", "STATE", "NEW WORK", "UPTIME", "WORKERS", "SESSIONS", "TERMINALS", "SCRIPTS"}, rows)
 				if st.BalancerPID == 0 {
 					fmt.Println("\nThis daemon runs without a load balancer, so it cannot be rolled from here.")
 				}

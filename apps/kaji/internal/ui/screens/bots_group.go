@@ -185,12 +185,12 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 		return out
 	}, nil)
 
-	activeAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
+	activeSessions := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		g := app.Bots.SelectedGroup()
 		if g == nil {
 			return nil
 		}
-		return app.Bots.GroupActiveAgents(g.ID)
+		return app.Bots.GroupActiveSessions(g.ID)
 	}, nil)
 
 	groupNeedsYouCount := core.NewMemo(cx, func() int {
@@ -203,7 +203,7 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 		return n
 	}).Get
 
-	return botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeAgents, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember}
+	return botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeSessions, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember}
 }
 
 func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[groupConfirm]) core.Node {
@@ -366,7 +366,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 												Then: func(cx *core.Scope) core.Node {
 													return motion.Action{
 														TestID:   "bot-group-stop-btn",
-														TextFunc: func() string { return locales.AgentStop(cx) },
+														TextFunc: func() string { return locales.SessionStop(cx) },
 														Variant:  ui.ButtonSecondary,
 														Size:     ui.SizeSmall,
 														OnPress: func() {
@@ -542,8 +542,8 @@ func groupMentions(cx *core.Scope, draft string, members []protocol.Bot) []group
 	return out
 }
 
-// botLabelForAgent names the bot whose turn in a group ag runs (tracked).
-func botLabelForAgent(app *state.AppState, ag protocol.AgentSnapshot) (name, handle string) {
+// botLabelForSession names the bot whose turn in a group ag runs (tracked).
+func botLabelForSession(app *state.AppState, ag protocol.SessionSnapshot) (name, handle string) {
 	bid := ""
 	if ag.Labels != nil {
 		bid = ag.Labels["kaji.bot_id"]
@@ -560,9 +560,9 @@ func botLabelForAgent(app *state.AppState, ag protocol.AgentSnapshot) (name, han
 	return ag.Title, ""
 }
 
-// latestTurnStream is what agentID has written since the last message to it, and its last three tool calls (tracked).
-func latestTurnStream(app *state.AppState, agentID string) (text string, tools []protocol.TimelineItem) {
-	rows := app.TimelineSignal(agentID).Get()
+// latestTurnStream is what sessionID has written since the last message to it, and its last three tool calls (tracked).
+func latestTurnStream(app *state.AppState, sessionID string) (text string, tools []protocol.TimelineItem) {
+	rows := app.TimelineSignal(sessionID).Get()
 	if len(rows) == 0 {
 		return "", nil
 	}
@@ -594,7 +594,7 @@ func botGroupChatTab(
 	draft *core.Signal[string],
 	replyTo *core.Signal[*protocol.BotGroupMessage],
 	members *core.Memo[[]protocol.Bot],
-	activeAgents *core.Memo[[]protocol.AgentSnapshot],
+	activeSessions *core.Memo[[]protocol.SessionSnapshot],
 	appendMention func(string),
 	sendGroup func(),
 ) core.Node {
@@ -697,7 +697,7 @@ func botGroupChatTab(
 						Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Top: 18, Right: 24, Bottom: 24, Left: 24}, Gap: 12},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return len(app.Bots.GroupMessages.Get()) == 0 && len(activeAgents.Get()) == 0 },
+								When: func() bool { return len(app.Bots.GroupMessages.Get()) == 0 && len(activeSessions.Get()) == 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Padding: core.Symmetric(28, 12), AlignItems: core.AlignCenter, Gap: 6},
@@ -925,14 +925,14 @@ func botGroupChatTab(
 
 							// Live Streaming Active Bot Turn Cards
 							core.Show{
-								When: func() bool { return len(activeAgents.Get()) > 0 },
+								When: func() bool { return len(activeSessions.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										TestID: "bot-group-live-turns",
 										Style:  core.Style{Gap: 10},
 										Children: []core.Node{
-											core.EachFunc(activeAgents.Get, func(ag protocol.AgentSnapshot) string { return ag.ID }, equalAgentSnapshot,
-												func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+											core.EachFunc(activeSessions.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, equalSessionSnapshot,
+												func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 													ag0 := item()
 													return core.View{
 														TestID: "bot-group-live-" + ag0.ID,
@@ -950,7 +950,7 @@ func botGroupChatTab(
 																			theme.Icon(lucide.Bot, 14, colors.Accent),
 																			core.Text{
 																				ContentFunc: func() string {
-																					name, _ := botLabelForAgent(app, item())
+																					name, _ := botLabelForSession(app, item())
 																					return name
 																				},
 																				Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
@@ -958,7 +958,7 @@ func botGroupChatTab(
 																			},
 																			core.Text{
 																				ContentFunc: func() string {
-																					_, handle := botLabelForAgent(app, item())
+																					_, handle := botLabelForSession(app, item())
 																					if handle != "" {
 																						return "@" + handle
 																					}
@@ -977,10 +977,10 @@ func botGroupChatTab(
 																	},
 																	motion.Action{
 																		TestID:   "bot-group-live-stop-" + ag0.ID,
-																		TextFunc: func() string { return locales.AgentStop(cx) },
+																		TextFunc: func() string { return locales.SessionStop(cx) },
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,
-																		OnPress:  func() { app.Bots.StopAgent(item().ID) },
+																		OnPress:  func() { app.Bots.StopSession(item().ID) },
 																	},
 																},
 															},
@@ -990,9 +990,9 @@ func botGroupChatTab(
 																	return core.View{
 																		Style: core.Style{Gap: 6},
 																		Children: []core.Node{
-																			core.EachFunc(func() []protocol.AgentPermissionRequest { return item().PendingPermissions },
-																				func(p protocol.AgentPermissionRequest) string { return p.ID }, equalPermissionRequest,
-																				func(cx *core.Scope, pItem func() protocol.AgentPermissionRequest, _ func() int) core.Node {
+																			core.EachFunc(func() []protocol.SessionPermissionRequest { return item().PendingPermissions },
+																				func(p protocol.SessionPermissionRequest) string { return p.ID }, equalPermissionRequest,
+																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, _ func() int) core.Node {
 																					p0 := pItem()
 																					return core.View{
 																						TestID: "bot-group-perm-" + p0.ID,

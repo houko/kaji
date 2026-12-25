@@ -15,52 +15,52 @@ import (
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TestMuteSilencesInAppNotifications checks the in-app side of mute: a muted workspace or agent finishes and fails without telling the present client to notify, its prompts still go out marked muted, and a mute whose end passed clears itself on the next check.
+// TestMuteSilencesInAppNotifications checks the in-app side of mute: a muted workspace or session finishes and fails without telling the present client to notify, its prompts still go out marked muted, and a mute whose end passed clears itself on the next check.
 func TestMuteSilencesInAppNotifications(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	events := make(chan protocol.AgentAttentionEvent, 16)
+	events := make(chan protocol.SessionAttentionEvent, 16)
 	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "mute"}, client.EventHandlers{
-		OnAgentAttention: func(ev protocol.AgentAttentionEvent) { events <- ev },
+		OnSessionAttention: func(ev protocol.SessionAttentionEvent) { events <- ev },
 	})
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
-	// Present but looking at another agent, so a finish would normally notify this client.
-	if err := cl.SendClientHeartbeat(ctx, protocol.ClientHeartbeat{DeviceType: "desktop", AppVisible: true, LastActivityAt: time.Now().UTC(), FocusedAgentID: "elsewhere"}); err != nil {
+	// Present but looking at another session, so a finish would normally notify this client.
+	if err := cl.SendClientHeartbeat(ctx, protocol.ClientHeartbeat{DeviceType: "desktop", AppVisible: true, LastActivityAt: time.Now().UTC(), FocusedSessionID: "elsewhere"}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Mute", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Summarize this workspace"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Mute", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Summarize this workspace"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	next := func() protocol.AgentAttentionEvent {
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
+	next := func() protocol.SessionAttentionEvent {
 		t.Helper()
 		select {
 		case ev := <-events:
 			return ev
 		case <-ctx.Done():
-			t.Fatal("timed out waiting for agent_attention_required")
+			t.Fatal("timed out waiting for session_attention_required")
 		}
-		return protocol.AgentAttentionEvent{}
+		return protocol.SessionAttentionEvent{}
 	}
 	if first := next(); !first.ShouldNotify || first.Muted {
 		t.Fatalf("unmuted finish: %+v", first)
 	}
-	snap, err := cl.GetAgent(ctx, agentID)
+	snap, err := cl.GetSession(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatch := func(reason string) protocol.AgentAttentionEvent {
+	dispatch := func(reason string) protocol.SessionAttentionEvent {
 		t.Helper()
-		d.dispatchAgentAttention(agent.AttentionSignal{Agent: snap, Reason: reason})
+		d.dispatchSessionAttention(session.AttentionSignal{Session: snap, Reason: reason})
 		return next()
 	}
 
@@ -99,23 +99,23 @@ func TestMuteSilencesInAppNotifications(t *testing.T) {
 		t.Fatalf("expired mute not cleared: %+v", stored)
 	}
 
-	// Muting one agent silences it while its workspace keeps notifying.
-	a, err := cl.SetAgentMute(ctx, protocol.AgentMuteRequest{AgentID: agentID, Muted: true})
+	// Muting one session silences it while its workspace keeps notifying.
+	a, err := cl.SetSessionMute(ctx, protocol.SessionMuteRequest{SessionID: sessionID, Muted: true})
 	if err != nil || !a.IsMuted(time.Now()) {
-		t.Fatalf("agent mute: %+v %v", a, err)
+		t.Fatalf("session mute: %+v %v", a, err)
 	}
 	if ev := dispatch(protocol.AttentionFinished); ev.ShouldNotify || !ev.Muted {
-		t.Fatalf("muted agent notified: %+v", ev)
+		t.Fatalf("muted session notified: %+v", ev)
 	}
-	if a, err = cl.SetAgentMute(ctx, protocol.AgentMuteRequest{AgentID: agentID, Muted: false}); err != nil || a.Muted {
-		t.Fatalf("agent unmute: %+v %v", a, err)
+	if a, err = cl.SetSessionMute(ctx, protocol.SessionMuteRequest{SessionID: sessionID, Muted: false}); err != nil || a.Muted {
+		t.Fatalf("session unmute: %+v %v", a, err)
 	}
 	if ev := dispatch(protocol.AttentionFinished); !ev.ShouldNotify || ev.Muted {
-		t.Fatalf("unmuted agent: %+v", ev)
+		t.Fatalf("unmuted session: %+v", ev)
 	}
 }
 
-// TestMuteSuppressesPushAndBodies checks the push side: a muted workspace's finish sends no push, its prompt does until the device turns MutedAllowUrgent off, and a finish push is titled "<workspace> · <agent>" with the workspace status or the reply's first sentence as its body.
+// TestMuteSuppressesPushAndBodies checks the push side: a muted workspace's finish sends no push, its prompt does until the device turns MutedAllowUrgent off, and a finish push is titled "<workspace> · <session>" with the workspace status or the reply's first sentence as its body.
 func TestMuteSuppressesPushAndBodies(t *testing.T) {
 	var mu sync.Mutex
 	var pushes []map[string]any
@@ -146,7 +146,7 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 	}
 	defer cl.Close()
 	prefs := protocol.DefaultNotificationPreferences()
-	prefs.Events.AgentFinished = true
+	prefs.Events.SessionFinished = true
 	register := func() {
 		t.Helper()
 		if _, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: "hook-1", Platform: "webhook", EndpointURL: hook.URL, Preferences: &prefs}); err != nil {
@@ -154,15 +154,15 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 		}
 	}
 	register()
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Payments API", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Fix refunds"}, InitialPrompt: "Summarize this workspace"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Payments API", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Fix refunds"}, InitialPrompt: "Summarize this workspace"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	if _, err := cl.WaitForFinish(ctx, agentID, 15000); err != nil {
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
+	if _, err := cl.WaitForFinish(ctx, sessionID, 15000); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := cl.GetAgent(ctx, agentID)
+	snap, err := cl.GetSession(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 		return take()
 	}
 	dispatch := func(reason string) []map[string]any {
-		d.dispatchAgentAttention(agent.AttentionSignal{Agent: snap, Reason: reason})
+		d.dispatchSessionAttention(session.AttentionSignal{Session: snap, Reason: reason})
 		return settle()
 	}
 	// The first turn's own finish push goes out on its own goroutine; wait for it so it does not count below.
@@ -184,7 +184,7 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 		}
 	}
 
-	// The finish push names the workspace and the agent and says the reply's first sentence.
+	// The finish push names the workspace and the session and says the reply's first sentence.
 	got := dispatch(protocol.AttentionFinished)
 	if len(got) != 1 || got[0]["title"] != "Payments API · Fix refunds" {
 		t.Fatalf("finish push: %+v", got)
@@ -192,7 +192,7 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 	if body, _ := got[0]["body"].(string); body == "" || utf8.RuneCountInString(body) > protocol.FinishedNotificationBodyRunes {
 		t.Fatalf("finish push body: %q", body)
 	}
-	// A status the agent wrote since the turn started becomes the body.
+	// A status the session wrote since the turn started becomes the body.
 	status := "Refund retries reproduced; testing the idempotency key fix"
 	if _, err := d.setWorkspaceStatus(protocol.WorkspaceStatusRequest{WorkspaceID: wsID, Comment: &status}); err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestMuteSuppressesPushAndBodies(t *testing.T) {
 	}
 }
 
-// TestEditWorkspaceLabelsByName checks the daemon path agents (set_workspace_labels), plugins and the CLI share: names are trimmed, lowercased and de-duplicated, an existing label matches whatever its case, and a new name creates one label with an unused palette colour.
+// TestEditWorkspaceLabelsByName checks the daemon path sessions (set_workspace_labels), plugins and the CLI share: names are trimmed, lowercased and de-duplicated, an existing label matches whatever its case, and a new name creates one label with an unused palette colour.
 func TestEditWorkspaceLabelsByName(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ws, err := d.store.SaveWorkspace(protocol.Workspace{ID: "ws-1", Title: "Labels", Cwd: t.TempDir()})

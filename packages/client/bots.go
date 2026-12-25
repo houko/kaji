@@ -64,7 +64,7 @@ func (c *Client) ListBotTemplates(ctx context.Context) ([]protocol.BotTemplate, 
 	return out.Templates, err
 }
 
-// ChatBot sends a prompt to a bot's home agent session.
+// ChatBot sends a prompt to a bot's home session.
 func (c *Client) ChatBot(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
 	var out protocol.BotChatResponse
 	err := c.Call(ctx, protocol.MsgBotChatReq, req, &out)
@@ -232,7 +232,7 @@ func (c *Client) SendBotGroupMessage(ctx context.Context, req protocol.BotGroupS
 	return out, err
 }
 
-// StopBotGroup stops all running bot agents in a group and cancels pending handoffs.
+// StopBotGroup stops all running bot sessions in a group and cancels pending handoffs.
 func (c *Client) StopBotGroup(ctx context.Context, groupID string) (int, error) {
 	var out struct {
 		Stopped int `json:"stopped"`
@@ -241,7 +241,7 @@ func (c *Client) StopBotGroup(ctx context.Context, groupID string) (int, error) 
 	return out.Stopped, err
 }
 
-// ClearBotGroupMessages clears a group's transcript and rotates its member group agents.
+// ClearBotGroupMessages clears a group's transcript and rotates its member group sessions.
 func (c *Client) ClearBotGroupMessages(ctx context.Context, groupID string) (protocol.BotGroup, error) {
 	var out protocol.BotGroup
 	err := c.Call(ctx, protocol.MsgBotGroupClearReq, map[string]any{"groupId": groupID}, &out)

@@ -34,7 +34,7 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 							core.Show{When: unavailable, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
 							}},
-							motion.Action{TestID: "home-retry-" + key, TextFunc: func() string { return locales.AgentMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
+							motion.Action{TestID: "home-retry-" + key, TextFunc: func() string { return locales.SessionMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
 							core.Show{When: func() bool { return item().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "home-repair-" + key, TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { h.Repair(key) }}
 							}},
@@ -66,8 +66,8 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 func dispatchStatus(cx *core.Scope, h *state.HomeState, r state.HomeDispatch) string {
 	step := locales.CreatingWorkspace(cx)
 	switch r.Stage {
-	case protocol.CreationStageAgent:
-		step = locales.StartingAgent(cx)
+	case protocol.CreationStageSession:
+		step = locales.StartingSession(cx)
 	case protocol.CreationStagePrompt:
 		step = locales.SendingPrompt(cx)
 	}

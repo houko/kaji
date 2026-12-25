@@ -25,7 +25,7 @@ type liveDiffKey struct {
 	ignoreWhitespace bool
 	// fromRef and toRef are a turn diff's checkpoints; a running turn's end checkpoint arriving resubscribes.
 	fromRef, toRef string
-	// noTurn is a turn scope while the agent has no turn with a checkpoint: there is nothing to subscribe to.
+	// noTurn is a turn scope while the session has no turn with a checkpoint: there is nothing to subscribe to.
 	noTurn bool
 	// connected and connGen re-key the subscription on reconnect: daemon subscriptions die with the old connection.
 	connected bool

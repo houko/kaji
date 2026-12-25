@@ -59,7 +59,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		resp, err := d.prompts.Run(ctx, req, prompts.RunOptions{})
 		d.sendSessionReply(client, protocol.MsgPromptRunResp, sm.RequestID, resp, err)
-		d.wakeOnUserInput(resp.Agent, err, resp.Text)
+		d.wakeOnUserInput(resp.Session, err, resp.Text)
 	default:
 		return false
 	}

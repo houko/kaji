@@ -15,7 +15,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-// KeyFileName is the host key's file in the Kaji home. It is never sent to a client, and diagnostics and agent moves leave it out.
+// KeyFileName is the host key's file in the Kaji home. It is never sent to a client, and diagnostics and session moves leave it out.
 const KeyFileName = "secrets.key"
 
 // ErrUnreadable is returned when a sealed value does not open under the host key: the key changed or the row was tampered with. Nothing is returned in its place.

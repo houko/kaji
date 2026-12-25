@@ -89,11 +89,11 @@ func TestSavedPromptRPCs(t *testing.T) {
 		t.Fatalf("render = %+v", out)
 	}
 
-	run, err := cl.RunPrompt(ctx, protocol.PromptRunRequest{Name: "triage", WorkspaceID: wsID, NewAgent: true, Fields: map[string]string{"ticket": "ENG-8"}, Defaults: protocol.PromptRunSettings{Provider: "demo"}})
+	run, err := cl.RunPrompt(ctx, protocol.PromptRunRequest{Name: "triage", WorkspaceID: wsID, NewSession: true, Fields: map[string]string{"ticket": "ENG-8"}, Defaults: protocol.PromptRunSettings{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !run.Created || run.Agent.WorkspaceID != wsID || run.Agent.Provider != "demo" || run.Agent.Title != "Triage" || run.Text != "Triage ENG-8 in Prompts." {
+	if !run.Created || run.Session.WorkspaceID != wsID || run.Session.Provider != "demo" || run.Session.Title != "Triage" || run.Text != "Triage ENG-8 in Prompts." {
 		t.Fatalf("run = %+v", run)
 	}
 
@@ -125,6 +125,6 @@ func TestSavedPromptPermissions(t *testing.T) {
 	}
 	hub := newSessionPermissions([]protocol.DaemonPermission{protocol.PermHubExecute})
 	if !hub.allowsInbound(protocol.MsgPromptRunReq) {
-		t.Fatal("hub clients run prompts on agents")
+		t.Fatal("hub clients run prompts on sessions")
 	}
 }

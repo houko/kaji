@@ -27,11 +27,11 @@ func TestAppendTimelineRowsBatchAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveAgent(protocol.AgentSnapshot{
+	if _, err := st.SaveSession(protocol.SessionSnapshot{
 		ID:          "ag-batch",
 		WorkspaceID: ws.ID,
 		Cwd:         "/repo",
-		Title:       "Batch Agent",
+		Title:       "Batch Session",
 		Provider:    "claude",
 	}); err != nil {
 		t.Fatal(err)
@@ -85,18 +85,18 @@ func TestAppendTimelineRowsBatchAndCaches(t *testing.T) {
 
 	// Verify FTS search index sees batch-inserted messages.
 	hits, hasMore, err := st.SearchText(SearchTextQuery{
-		AgentIDs: []string{"ag-batch"},
-		Terms:    []string{"reconnection"},
-		Limit:    10,
+		SessionIDs: []string{"ag-batch"},
+		Terms:      []string{"reconnection"},
+		Limit:      10,
 	})
 	if err != nil || hasMore || len(hits) != 2 {
 		t.Fatalf("hits=%+v hasMore=%v err=%v", hits, hasMore, err)
 	}
 
-	// Verify agent_files recorded the completed Edit and skipped the failed Write.
-	files, err := st.AgentFiles(AgentFilesQuery{
-		AgentIDs: []string{"ag-batch"},
-		Patterns: []string{"pkg/net/**"},
+	// Verify session_files recorded the completed Edit and skipped the failed Write.
+	files, err := st.SessionFiles(SessionFilesQuery{
+		SessionIDs: []string{"ag-batch"},
+		Patterns:   []string{"pkg/net/**"},
 	})
 	if err != nil || len(files) != 1 || files[0].Path != "pkg/net/ws.go" {
 		t.Fatalf("files=%+v err=%v", files, err)
@@ -161,7 +161,7 @@ func BenchmarkAppendTimelineRows_1000Rows(b *testing.B) {
 
 	b.Run("PerRow", func(b *testing.B) {
 		st := openBenchStore(b)
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: "ag-p", WorkspaceID: "ws-1", Cwd: "/repo"}); err != nil {
+		if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "ag-p", WorkspaceID: "ws-1", Cwd: "/repo"}); err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()
@@ -177,7 +177,7 @@ func BenchmarkAppendTimelineRows_1000Rows(b *testing.B) {
 
 	b.Run("BatchSingleTx", func(b *testing.B) {
 		st := openBenchStore(b)
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: "ag-b", WorkspaceID: "ws-1", Cwd: "/repo"}); err != nil {
+		if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "ag-b", WorkspaceID: "ws-1", Cwd: "/repo"}); err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()

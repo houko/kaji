@@ -872,7 +872,7 @@ func (s *Service) Pull(ctx context.Context, cwd string) error {
 	return err
 }
 
-// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
+// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()

@@ -30,7 +30,16 @@ const EveryAPIShimCommand = "_everyapi-shim"
 // everyAPIPrograms maps the tools of `everyapi use` that Kaji runs to the programs EveryAPI starts for them.
 var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy"}
 
-// everyAPIProfile is a built-in provider that runs an agent through EveryAPI.
+var (
+	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
+	everyAPIMissingToolErr = map[string]error{
+		"claude":      errors.New("claude CLI not found on PATH; EveryAPI starts the installed one"),
+		"codex":       errors.New("codex CLI not found on PATH; EveryAPI starts the installed one"),
+		"antigravity": errors.New("agy CLI not found on PATH; EveryAPI starts the installed one"),
+	}
+)
+
+// everyAPIProfile is a built-in provider that runs a session through EveryAPI.
 type everyAPIProfile struct {
 	id      string
 	extends string
@@ -76,14 +85,19 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 	}
 	p := r.newProfile(e.id, kind, base, conf)
 	p.routed = true
+	p.everyAPIExtends = e.extends
 	return p
 }
 
 // describeEveryAPI presents the adapter's snapshot as the routed profile. The adapter describes a program Kaji does not start here.
 func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry, resolved, found bool) {
-	for _, e := range everyAPIProfiles {
-		if e.id == p.id {
-			snap.Extends = e.extends
+	if p.everyAPIExtends != "" {
+		snap.Extends = p.everyAPIExtends
+	} else {
+		for _, e := range everyAPIProfiles {
+			if e.id == p.id {
+				snap.Extends = e.extends
+			}
 		}
 	}
 	if p.conf.Description == "" {
@@ -100,16 +114,19 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry,
 
 // everyAPIProblem says why a launch through EveryAPI cannot work, nil for any other launch. found tells whether the launcher itself is installed.
 func (p *profileProvider) everyAPIProblem(found bool) error {
-	tool := everyAPITool(p.launch.Command)
+	tool := p.everyAPIToolStr
 	switch {
 	case tool == "":
 		return nil
 	case !found:
-		return errors.New("everyapi CLI not found on PATH")
+		return errEveryAPICLINotFound
 	case p.launchErr != nil:
 		return p.launchErr
 	}
 	if _, ok := lookupBinary(everyAPIPrograms[tool], ""); !ok {
+		if err, known := everyAPIMissingToolErr[tool]; known {
+			return err
+		}
 		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", everyAPIPrograms[tool])
 	}
 	return nil
@@ -145,7 +162,7 @@ func everyAPITool(command []string) string {
 }
 
 // everyAPINeedsShim reports whether tool has to be started through a shim. EveryAPI puts its own flags before the tool's arguments:
-//   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji agent is in;
+//   - with its dangerous mode on, a flag that turns off the tool's approvals and sandbox, whatever mode the Kaji session is in;
 //   - for Codex, --profile, which `codex app-server` refuses.
 //
 // Claude needs none: EveryAPI leaves its permissions alone when --permission-mode is given.
@@ -159,7 +176,7 @@ func SetEveryAPIShimLauncher(exe string) { everyAPIShimLauncher = []string{exe, 
 // everyAPIShims writes one shim per tool that needs it into the daemon's data directory and returns their folder. Put first on EveryAPI's PATH, they are what it starts instead of the tool.
 func everyAPIShims(home string) (string, error) {
 	if len(everyAPIShimLauncher) == 0 || home == "" {
-		return "", errors.New("running this agent through EveryAPI needs the daemon of the kaji CLI")
+		return "", errors.New("running this session through EveryAPI needs the daemon of the kaji CLI")
 	}
 	dir, err := filepath.Abs(filepath.Join(home, "everyapi-shims"))
 	if err != nil {
@@ -205,7 +222,7 @@ func RunEveryAPIShim(args []string) error {
 		return errors.New("usage: " + EveryAPIShimCommand + " <shim folder> <program> [args...]")
 	}
 	dir, program := args[0], args[1]
-	// Without the shim folder on PATH the program is found, and what the agent runs later finds it too.
+	// Without the shim folder on PATH the program is found, and what the session runs later finds it too.
 	if err := os.Setenv("PATH", withoutPath(os.Getenv("PATH"), dir)); err != nil {
 		return err
 	}

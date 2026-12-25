@@ -25,7 +25,7 @@ type botGroupPage struct {
 	editName, editDesc *core.Signal[string]
 	memDraft           *core.Signal[string]
 	members            *core.Memo[[]protocol.Bot]
-	active             *core.Memo[[]protocol.AgentSnapshot]
+	active             *core.Memo[[]protocol.SessionSnapshot]
 	needsYou           func() int
 	mention            func(handle string)
 	send               func()
@@ -65,7 +65,7 @@ func botGroupPhoneChat(cx *core.Scope, app *state.AppState, g botGroupPage) core
 			core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, equalBotGroupMessage, func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
 				return botGroupPhoneMessage(cx, app, g, item)
 			}),
-			core.EachFunc(g.active.Get, func(ag protocol.AgentSnapshot) string { return ag.ID }, equalAgentSnapshot, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+			core.EachFunc(g.active.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, equalSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 				return botGroupPhoneTurn(cx, app, item)
 			}),
 		}},
@@ -197,11 +197,11 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g botGroupPage, i
 }
 
 // botGroupPhoneTurn is a member's running turn: what it asks, what it ran and what it has written so far.
-func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol.AgentSnapshot) core.Node {
+func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol.SessionSnapshot) core.Node {
 	id := item().ID
 	from := func() protocol.Bot { return botNamed(app, item().Labels["kaji.bot_id"]) }
 	text := func() string { t, _ := latestTurnStream(app, id); return t }
-	asks := agentRequest(cx, app, func() []state.ControlRequest { return agentRequests(app, item()) })
+	asks := sessionRequest(cx, app, func() []state.ControlRequest { return sessionRequests(app, item()) })
 	work := func() []protocol.TimelineRow {
 		var out []protocol.TimelineRow
 		for _, r := range app.TimelineSignal(id).Get() {
@@ -215,16 +215,16 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 		return out
 	}
 	return core.View{TestID: "bot-group-live-" + id, Children: []core.Node{
-		botGroupLine(cx, "", botAvatar(app, from, phone.AvatarThread, func() phone.Badge { return agentBadge(item()) }), func() string { name, _ := botLabelForAgent(app, item()); return name }, nil,
+		botGroupLine(cx, "", botAvatar(app, from, phone.AvatarThread, func() phone.Badge { return sessionBadge(item()) }), func() string { name, _ := botLabelForSession(app, item()); return name }, nil,
 			core.Show{When: func() bool { return len(work()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return workspace.WorkLine(cx, "bot-group-work-"+id, work)
 			}},
 			core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phoneMarkdown(text) }},
 		),
 		core.Show{When: func() bool { return len(asks()) > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCard(app, "bot-group-perm", asks)}}
+			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{sessionCard(app, "bot-group-perm", asks)}}
 		}},
-		botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-group-live-stop-"+id, func() { app.Bots.StopAgent(id) }, phone.TextEdge),
+		botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-group-live-stop-"+id, func() { app.Bots.StopSession(id) }, phone.TextEdge),
 	}}
 }
 

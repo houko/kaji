@@ -39,7 +39,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	running := func() bool {
 		side := app.SideChat()
-		return side != nil && (side.Status == protocol.AgentStatusRunning || side.Status == protocol.AgentStatusInitializing)
+		return side != nil && (side.Status == protocol.SessionStatusRunning || side.Status == protocol.SessionStatusInitializing)
 	}
 	awaitingInput := func() bool {
 		side := app.SideChat()
@@ -133,7 +133,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 												Children: []core.Node{
 													ui.Spinner{Size: 12},
-													theme.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12, ui.Regular, colors.Muted),
+													theme.Textf(func() string { return locales.SessionStatusRunning(cx) }, 12, ui.Regular, colors.Muted),
 												},
 											}
 										},
@@ -177,8 +177,8 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnDraftChange:   draft.Set,
 						Label:           locales.SideChatPlaceholder(cx),
 						PlaceholderFunc: func() string { return locales.SideChatPlaceholder(cx) },
-						SendLabel:       locales.AgentSend(cx),
-						StopLabel:       locales.AgentStop(cx),
+						SendLabel:       locales.SessionSend(cx),
+						StopLabel:       locales.SessionStop(cx),
 						Running:         running,
 						OnSend:          send,
 						OnStop:          func() { app.StopSideChat(app.SideChatID.GetUntracked()) },
@@ -211,8 +211,8 @@ func sideChatRow(cx *core.Scope, item func() protocol.TimelineRow) core.Node {
 	}
 }
 
-// sideChatsPanel lists the selected agent's side chats in the composer track, each opening in the side pane.
-func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []protocol.AgentSnapshot) core.Node {
+// sideChatsPanel lists the selected session's side chats in the composer track, each opening in the side pane.
+func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []protocol.SessionSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: "track-panel-side-chats",
@@ -225,8 +225,8 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(sideChats, func(a protocol.AgentSnapshot) string { return a.ID }, equalAgentSnapshot,
-								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return motion.Button{
 										TestID:    "side-chat-row-" + id,

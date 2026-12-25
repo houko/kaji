@@ -81,15 +81,15 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 // pending are the messages on their way: those the host has not got yet, and those that wait for the turn to end. Each opens what can still be done about it.
 func (t *phoneThread) pending(cx *core.Scope) core.Node {
 	app := t.app
-	owner := func() string { return t.agentID() }
+	owner := func() string { return t.sessionID() }
 	queued := func() []protocol.QueuedMessage {
-		if a := t.Agent(); a != nil {
+		if a := t.Session(); a != nil {
 			return a.QueuedMessages
 		}
 		return nil
 	}
 	recovered := func() []state.ComposerDraftEntry {
-		return app.Chat.Recovered(app.ActiveHostID.Get() + "/agent:" + owner())
+		return app.Chat.Recovered(app.ActiveHostID.Get() + "/session:" + owner())
 	}
 	return core.Group{
 		core.Show{When: func() bool { return owner() != "" && len(recovered()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -99,17 +99,17 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 				}
 				return ""
 			}, Disabled: func() bool { return app.ComposerDraft.Get() != "" || len(app.PendingAttachments.Get()) > 0 }, OnPress: func() {
-				app.Chat.RestoreQueued(core.Untracked(cx, func() string { return app.ActiveHostID.Get() + "/agent:" + owner() }), 0)
+				app.Chat.RestoreQueued(core.Untracked(cx, func() string { return app.ActiveHostID.Get() + "/session:" + owner() }), 0)
 			}}
 		}},
 		core.EachFunc(queued, func(m protocol.QueuedMessage) string { return app.ActiveHostID.Get() + owner() + m.ID }, equalQueuedMessage, func(cx *core.Scope, msg func() protocol.QueuedMessage, index func() int) core.Node {
-			agent, m := core.Untracked(cx, owner), core.Untracked(cx, msg)
-			busy := func() bool { return app.QueueMoving(agent) || app.SelectedAgentMoved() || !phone.Online(app) }
+			session, m := core.Untracked(cx, owner), core.Untracked(cx, msg)
+			busy := func() bool { return app.QueueMoving(session) || app.SelectedSessionMoved() || !phone.Online(app) }
 			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, func(cx *core.Scope) []phone.ActionRow {
 				move := func(id string, icon phone.Icon, text func(*core.Scope) string, by int) phone.ActionRow {
 					return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Disabled: busy, OnPress: func() {
 						if all, i := core.Untracked(cx, queued), core.Untracked(cx, index)+by; i >= 0 && i < len(all) {
-							app.MoveQueuedMessage(agent, m.ID, all[i].ID)
+							app.MoveQueuedMessage(session, m.ID, all[i].ID)
 						}
 					}}
 				}
@@ -119,9 +119,9 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 							return locales.QueueStopAndSend(cx)
 						}
 						return locales.PhThreadSendNow(cx)
-					}, Disabled: busy, OnPress: func() { app.SendQueuedMessageNow(agent, m.ID) }},
+					}, Disabled: busy, OnPress: func() { app.SendQueuedMessageNow(session, m.ID) }},
 					{TestID: "queue-edit", Icon: lucide.Pencil, Text: func() string { return locales.PhThreadEdit(cx) }, Disabled: busy, OnPress: func() {
-						app.EditQueuedMessage(agent, core.Untracked(cx, msg))
+						app.EditQueuedMessage(session, core.Untracked(cx, msg))
 						app.Shell.FocusComposer.Set(true)
 					}},
 				}
@@ -131,7 +131,7 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 				if index() < len(queued())-1 {
 					rows = append(rows, move("queue-down", lucide.ArrowDown, locales.QueueDown, 1))
 				}
-				return append(rows, phone.ActionRow{TestID: "queue-withdraw", Icon: lucide.X, Danger: true, Text: func() string { return locales.PhThreadWithdraw(cx) }, Disabled: busy, OnPress: func() { app.RemoveQueuedMessage(agent, core.Untracked(cx, msg)) }})
+				return append(rows, phone.ActionRow{TestID: "queue-withdraw", Icon: lucide.X, Danger: true, Text: func() string { return locales.PhThreadWithdraw(cx) }, Disabled: busy, OnPress: func() { app.RemoveQueuedMessage(session, core.Untracked(cx, msg)) }})
 			})
 		}),
 		core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, equalOutboxEntry, func(cx *core.Scope, entry func() state.OutboxEntry, _ func() int) core.Node {
@@ -143,7 +143,7 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 	}
 }
 
-func attachmentNames(all []protocol.AgentAttachment) []string {
+func attachmentNames(all []protocol.SessionAttachment) []string {
 	out := make([]string, len(all))
 	for i, a := range all {
 		out[i] = cmp.Or(a.Name, state.ContextAttachmentLabel(a))
@@ -183,11 +183,11 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 
 // asideCount is how many things go on beside the turn: a goal, work in the background, sub-agents and side chats (tracked).
 func (t *phoneThread) asideCount() int {
-	a := t.Agent()
+	a := t.Session()
 	if a == nil {
 		return 0
 	}
-	n := len(a.BackgroundWork) + len(childAgents(t.app, a.ID)) + len(visibleProviderSubagents(a)) + len(t.app.SideChatsOf(a.ID))
+	n := len(a.BackgroundWork) + len(childSessions(t.app, a.ID)) + len(visibleProviderSubagents(a)) + len(t.app.SideChatsOf(a.ID))
 	if a.Goal != nil {
 		n++
 	}
@@ -199,7 +199,7 @@ func (t *phoneThread) beside(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return t.asideCount() > 0 }, Then: func(cx *core.Scope) core.Node {
 		return threadLine{TestID: "thread-beside", Icon: lucide.Workflow, Tint: t.colors.Muted, Text: func() string {
 			// A single one says what it is.
-			if a := t.Agent(); a != nil && t.asideCount() == 1 {
+			if a := t.Session(); a != nil && t.asideCount() == 1 {
 				switch subs := visibleProviderSubagents(a); {
 				case a.Goal != nil:
 					return a.Goal.Objective
@@ -209,7 +209,7 @@ func (t *phoneThread) beside(cx *core.Scope) core.Node {
 					label, _ := subagentLabel(subs[0])
 					return label
 				}
-				if all := append(childAgents(t.app, a.ID), t.app.SideChatsOf(a.ID)...); len(all) > 0 && strings.TrimSpace(all[0].Title) != "" {
+				if all := append(childSessions(t.app, a.ID), t.app.SideChatsOf(a.ID)...); len(all) > 0 && strings.TrimSpace(all[0].Title) != "" {
 					return all[0].Title
 				}
 			}
@@ -253,25 +253,25 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	}}
 }
 
-// besideSheet lists the goal, the work in the background, the sub-agents and the side chats of the agent.
+// besideSheet lists the goal, the work in the background, the sub-agents and the side chats of the session.
 func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 	app, colors := t.app, t.colors
-	agent := func() protocol.AgentSnapshot {
-		if a := t.Agent(); a != nil {
+	session := func() protocol.SessionSnapshot {
+		if a := t.Session(); a != nil {
 			return *a
 		}
-		return protocol.AgentSnapshot{}
+		return protocol.SessionSnapshot{}
 	}
 	leave := func(run func()) func() { return func() { t.asides.Set(false); run() } }
 	icon := func(i phone.Icon) core.Node { return theme.Icon(i, 20, colors.Text) }
 	return phone.Sheet{TestID: "thread-beside-sheet", Open: func() bool { return t.asides.Get() && t.asideCount() > 0 && t.onTop() }, OnClose: func() { t.asides.Set(false) }, Title: func() string { return locales.PhThreadBeside(cx) }, Children: []core.Node{
-		core.Show{When: func() bool { return agent().Goal != nil }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return session().Goal != nil }, Then: func(cx *core.Scope) core.Node {
 			now := everySecond(cx)
-			goal := func() protocol.AgentGoal {
-				if g := agent().Goal; g != nil {
+			goal := func() protocol.SessionGoal {
+				if g := session().Goal; g != nil {
 					return *g
 				}
-				return protocol.AgentGoal{}
+				return protocol.SessionGoal{}
 			}
 			return core.Group{
 				asideRow{TestID: "goal-row", Icon: icon(lucide.Goal), Text: func() string { return goal().Objective }, Detail: func() string {
@@ -287,13 +287,13 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 					}
 					return locales.GoalResume(cx)
 				}, OnPress: func() {
-					app.SetAgentGoalPaused(core.Untracked(cx, agent).ID, core.Untracked(cx, goal).Status == protocol.GoalActive)
+					app.SetSessionGoalPaused(core.Untracked(cx, session).ID, core.Untracked(cx, goal).Status == protocol.GoalActive)
 				}},
-				phone.ActionRow{TestID: "goal-clear", Icon: lucide.X, Danger: true, Text: func() string { return locales.GoalClear(cx) }, OnPress: func() { app.ClearAgentGoal(core.Untracked(cx, agent).ID) }},
+				phone.ActionRow{TestID: "goal-clear", Icon: lucide.X, Danger: true, Text: func() string { return locales.GoalClear(cx) }, OnPress: func() { app.ClearSessionGoal(core.Untracked(cx, session).ID) }},
 				phone.Hairline(cx, stepEdge),
 			}
 		}},
-		core.EachFunc(func() []protocol.BackgroundWorkItem { return agent().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, equalBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.BackgroundWorkItem { return session().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, equalBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 			now, stopping := everySecond(cx), core.NewSignal(cx, false)
 			first := core.Untracked(cx, it)
 			row := asideRow{Icon: icon(backgroundKindIcon(first.Kind)), Text: func() string { return backgroundTitle(cx, it()) }, Detail: func() string {
@@ -307,21 +307,21 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 					return locales.BackgroundWorkStop(cx)
 				}, stopping.Get, func() {
 					stopping.Set(true)
-					app.StopBackgroundWork(core.Untracked(cx, agent).ID, core.Untracked(cx, it), func() { stopping.Set(false) })
+					app.StopBackgroundWork(core.Untracked(cx, session).ID, core.Untracked(cx, it), func() { stopping.Set(false) })
 				})
 			}
 			return row
 		}),
-		core.EachFunc(func() []protocol.AgentSnapshot { return childAgents(app, t.agentID()) }, func(a protocol.AgentSnapshot) string { return a.ID }, equalAgentSnapshot, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.SessionSnapshot { return childSessions(app, t.sessionID()) }, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			first := core.Untracked(cx, a)
 			row := asideRow{TestID: "subagent-open-" + first.ID, Icon: theme.ProviderMark{Provider: first.Provider, Extends: app.ProviderExtends(first.Provider), Size: 20}, Text: func() string { return nonEmpty(a().Title, a().Provider) }, Detail: func() string { return childStatusLabel(cx, a()) },
-				OnPress: leave(func() { app.OpenTaskEntry(state.TaskEntry{AgentID: first.ID}) })}
+				OnPress: leave(func() { app.OpenTaskEntry(state.TaskEntry{SessionID: first.ID}) })}
 			row.Action = core.Show{When: func() bool { return childIsFinished(a()) }, Then: func(cx *core.Scope) core.Node {
-				return phone.IconButton{TestID: "subagent-archive-" + first.ID, Icon: lucide.Archive, Tint: colors.Muted, Label: func() string { return locales.SubagentArchive(cx) }, OnPress: func() { app.ArchiveAgent(first.ID) }}
+				return phone.IconButton{TestID: "subagent-archive-" + first.ID, Icon: lucide.Archive, Tint: colors.Muted, Label: func() string { return locales.SubagentArchive(cx) }, OnPress: func() { app.ArchiveSession(first.ID) }}
 			}}
 			return row
 		}),
-		core.EachFunc(func() []protocol.ProviderSubagent { a := agent(); return visibleProviderSubagents(&a) }, func(s protocol.ProviderSubagent) string { return s.ID }, equalProviderSubagent, func(cx *core.Scope, s func() protocol.ProviderSubagent, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.ProviderSubagent { a := session(); return visibleProviderSubagents(&a) }, func(s protocol.ProviderSubagent) string { return s.ID }, equalProviderSubagent, func(cx *core.Scope, s func() protocol.ProviderSubagent, _ func() int) core.Node {
 			first := core.Untracked(cx, s)
 			return asideRow{TestID: "provider-subagent-open-" + first.ID, Icon: icon(lucide.Workflow), Text: func() string { l, _ := subagentLabel(s()); return l }, Detail: func() string {
 				text := subagentStatusLabel(cx, s().Status)
@@ -329,24 +329,24 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 					text += " · " + kind
 				}
 				return text
-			}, OnPress: leave(func() { app.OpenSubagentTranscript(first.ParentAgentID, first.ID) }), Action: core.Show{When: func() bool { return s().Status.Finished() }, Then: func(cx *core.Scope) core.Node {
-				return phone.IconButton{TestID: "provider-subagent-dismiss-" + first.ID, Icon: lucide.X, Tint: colors.Muted, Label: func() string { return locales.SubagentDismiss(cx) }, OnPress: func() { app.DismissProviderSubagent(first.ParentAgentID, first.ID) }}
+			}, OnPress: leave(func() { app.OpenSubagentTranscript(first.ParentSessionID, first.ID) }), Action: core.Show{When: func() bool { return s().Status.Finished() }, Then: func(cx *core.Scope) core.Node {
+				return phone.IconButton{TestID: "provider-subagent-dismiss-" + first.ID, Icon: lucide.X, Tint: colors.Muted, Label: func() string { return locales.SubagentDismiss(cx) }, OnPress: func() { app.DismissProviderSubagent(first.ParentSessionID, first.ID) }}
 			}}}
 		}),
-		core.EachFunc(func() []protocol.AgentSnapshot { return app.SideChatsOf(t.agentID()) }, func(a protocol.AgentSnapshot) string { return a.ID }, equalAgentSnapshot, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.SessionSnapshot { return app.SideChatsOf(t.sessionID()) }, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			id := core.Untracked(cx, a).ID
 			return asideRow{TestID: "side-chat-open-" + id, Icon: icon(lucide.MessagesSquare), Text: func() string { return nonEmpty(a().Title, locales.SideChatTitle(cx)) }, Detail: func() string { return childStatusLabel(cx, a()) }, OnPress: leave(func() { app.OpenSideChat(id) })}
 		}),
 		core.Show{When: func() bool {
 			n := 0
-			for _, a := range childAgents(app, t.agentID()) {
+			for _, a := range childSessions(app, t.sessionID()) {
 				if childIsFinished(a) {
 					n++
 				}
 			}
 			return n > 1
 		}, Then: func(cx *core.Scope) core.Node {
-			return phone.ActionRow{TestID: "subagents-archive-finished", Icon: lucide.Archive, Text: func() string { return locales.SubagentsArchiveFinished(cx) }, OnPress: func() { app.ArchiveFinishedSubagents(core.Untracked(cx, t.agentID)) }}
+			return phone.ActionRow{TestID: "subagents-archive-finished", Icon: lucide.Archive, Text: func() string { return locales.SubagentsArchiveFinished(cx) }, OnPress: func() { app.ArchiveFinishedSubagents(core.Untracked(cx, t.sessionID)) }}
 		}},
 	}}
 }

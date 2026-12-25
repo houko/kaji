@@ -46,7 +46,7 @@ type ResponseError struct {
 }
 
 func (e *ResponseError) Error() string {
-	return "agent response did not match the required JSON schema: " + strings.Join(e.ValidationErrors, "; ")
+	return "session response did not match the required JSON schema: " + strings.Join(e.ValidationErrors, "; ")
 }
 
 // TimeoutError reports that the shared generation deadline passed.
@@ -338,7 +338,7 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 	return zero, &FallbackError{Attempts: attempts}
 }
 
-// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback agents or project files.
+// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback sessions or project files.
 func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.ProviderVerifyRequest) protocol.ProviderVerification {
 	p, ok := src.Get(req.Provider)
 	if !ok || req.Provider == "demo" {
@@ -403,14 +403,14 @@ func providerCaller(p providers.Provider, cwd string, c Candidate) Caller {
 			defer closer.CloseSession(id)
 		}
 		res, err := p.RunTurn(ctx, providers.TurnRequest{
-			AgentID:        id,
+			SessionID:      id,
 			TurnID:         "turn-" + uuid.NewString()[:8],
 			Cwd:            cwd,
 			Prompt:         prompt,
 			Model:          c.Model,
 			ThinkingOption: c.ThinkingOptionID,
 			Mode:           "plan",
-			AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 				return protocol.PermissionDeny, nil
 			},
 		}, sink)
@@ -433,4 +433,4 @@ func (s *collectSink) OnToolCallStart(string, string, *protocol.ToolCallDetail) 
 func (s *collectSink) OnToolCallUpdate(string, protocol.ToolCallStatus, *protocol.ToolCallDetail) {}
 func (s *collectSink) OnTodos([]protocol.TodoItem)                                                {}
 func (s *collectSink) OnNotice(string, string)                                                    {}
-func (s *collectSink) OnUsage(protocol.AgentUsage)                                                {}
+func (s *collectSink) OnUsage(protocol.SessionUsage)                                              {}

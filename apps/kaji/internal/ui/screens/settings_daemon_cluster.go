@@ -195,7 +195,7 @@ func clusterStateName(cx *core.Scope, st string) string {
 	return locales.ClusterUpdating(cx)
 }
 
-// clusterMemberDetail says what the load balancer sends a daemon, how long it runs and what it holds, with its PID among several. Agents and terminals belong to the active daemon; a draining one only has scripts.
+// clusterMemberDetail says what the load balancer sends a daemon, how long it runs and what it holds, with its PID among several. Sessions and terminals belong to the active daemon; a draining one only has scripts.
 func clusterMemberDetail(cx *core.Scope, m protocol.ClusterMember, managed bool) string {
 	uptime := locales.ClusterUptime(cx, shellkit.ShortDuration(time.Since(m.StartedAt)))
 	pid := ""
@@ -204,7 +204,7 @@ func clusterMemberDetail(cx *core.Scope, m protocol.ClusterMember, managed bool)
 	}
 	switch m.State {
 	case protocol.ClusterActive:
-		work := []string{uptime, locales.ClusterWorkers(cx, m.Workers), locales.DaemonBusyTurns(cx, m.RunningAgents), locales.ClusterTerminals(cx, m.Terminals)}
+		work := []string{uptime, locales.ClusterWorkers(cx, m.Workers), locales.DaemonBusyTurns(cx, m.RunningSessions), locales.ClusterTerminals(cx, m.Terminals)}
 		if m.Scripts > 0 {
 			work = append(work, locales.ClusterScripts(cx, m.Scripts))
 		}

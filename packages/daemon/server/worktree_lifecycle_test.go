@@ -194,14 +194,14 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 		return err == nil && len(f) == 3 && f[0] != f[1] && f[2] == "127.0.0.1"
 	})
 
-	// 5. Archive takes down agents, runs teardown and removes the worktree in the background.
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.AgentConfig{Provider: "demo"}})
+	// 5. Archive takes down sessions, runs teardown and removes the worktree in the background.
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: ws.Cwd, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	archived, err := cl.ArchiveWorkspace(ctx, ws.ID, true, true)
-	if err != nil || !archived.Archived || len(archived.ArchivedAgentIDs) != 1 || archived.ArchivedAgentIDs[0] != ag.ID {
-		t.Fatalf("expected archived workspace with its agent recorded, got %+v err=%v", archived, err)
+	if err != nil || !archived.Archived || len(archived.ArchivedSessionIDs) != 1 || archived.ArchivedSessionIDs[0] != ag.ID {
+		t.Fatalf("expected archived workspace with its session recorded, got %+v err=%v", archived, err)
 	}
 	waitFor(t, "worktree removal", func() bool {
 		_, err := os.Stat(ws.Cwd)
@@ -210,14 +210,14 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(markerDir, "teardown.txt")); err != nil || !strings.Contains(string(b), "torn-down") {
 		t.Fatalf("expected teardown to run before removal: %q %v", b, err)
 	}
-	agents, _ := cl.ListAgents(ctx, ws.ID, true)
-	for _, a := range agents {
+	sessions, _ := cl.ListSessions(ctx, ws.ID, true)
+	for _, a := range sessions {
 		if a.ID == ag.ID && !a.Archived {
-			t.Fatal("expected workspace agent to be archived")
+			t.Fatal("expected workspace session to be archived")
 		}
 	}
 
-	// 6. Recovery inspect offers restore; undo recreates the worktree on its branch and unarchives the agent.
+	// 6. Recovery inspect offers restore; undo recreates the worktree on its branch and unarchives the session.
 	st, err := cl.InspectWorkspaceRecovery(ctx, ws.ID)
 	if err != nil || st.Kind != protocol.RecoveryKindRecoverable || st.Action != protocol.RecoveryRestore || st.Branch != "feat/cart" {
 		t.Fatalf("expected restore recovery, got %+v err=%v", st, err)
@@ -229,9 +229,9 @@ func TestWorktreeLifecycleSetupGateTeardownAndRestore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("expected worktree recreated: %v", err)
 	}
-	agents, _ = cl.ListAgents(ctx, ws.ID, false)
-	if len(agents) != 1 || agents[0].ID != ag.ID {
-		t.Fatalf("expected the archived agent restored, got %+v", agents)
+	sessions, _ = cl.ListSessions(ctx, ws.ID, false)
+	if len(sessions) != 1 || sessions[0].ID != ag.ID {
+		t.Fatalf("expected the archived session restored, got %+v", sessions)
 	}
 
 	// 7. A worktree deleted outside Kaji is recoverable via workspace.recovery.restore.

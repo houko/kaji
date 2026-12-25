@@ -47,11 +47,11 @@ func runFakeCodexInstructionsServer() {
 
 // Kaji's instructions join the ones Codex works by and the user's own, on a new thread and on a resumed one; without any, the thread stays as configured.
 func TestCodexKeepsItsOwnInstructions(t *testing.T) {
-	resume := &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: "codex-app-1"}
+	resume := &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: "codex-app-1"}
 	const both = `{"developerInstructions":"From config.toml.\n\nFrom Kaji."}`
 	for name, tc := range map[string]struct {
 		prompt string
-		resume *protocol.AgentPersistenceHandle
+		resume *protocol.SessionPersistenceHandle
 		want   string
 	}{
 		"start":                      {prompt: "From Kaji.", want: both},

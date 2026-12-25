@@ -120,9 +120,7 @@ func dropRetiredKeys(tree map[string]any) {
 
 func (m *Manager) cachedMaskedTreeRLocked() (map[string]any, error) {
 	cfgSig := statFile(m.configPath())
-	m.treeCacheMu.Lock()
-	cached := m.treeCache
-	m.treeCacheMu.Unlock()
+	cached := m.treeCache.Load()
 	if cached != nil && cached.configSig == cfgSig {
 		if !cached.hasRef || m.statAgentStorage() == cached.agentSigs {
 			return cached.tree, nil
@@ -140,9 +138,7 @@ func (m *Manager) cachedMaskedTreeRLocked() (map[string]any, error) {
 		agentSigs: agentSigs,
 		tree:      tree,
 	}
-	m.treeCacheMu.Lock()
-	m.treeCache = entry
-	m.treeCacheMu.Unlock()
+	m.treeCache.Store(entry)
 	return tree, nil
 }
 

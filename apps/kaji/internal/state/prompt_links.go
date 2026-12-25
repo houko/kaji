@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// --- Prompt links (kaji://new?prompt=…, kaji://h/<serverId>/agent/<agentId>?prompt=…), ported from T3 Code docs/user/prompt-links.md and packages/shared/src/promptLinks.ts ---
+// --- Prompt links (kaji://new?prompt=…, kaji://h/<serverId>/session/<sessionId>?prompt=…), ported from T3 Code docs/user/prompt-links.md and packages/shared/src/promptLinks.ts ---
 
 // PromptLinkMaxChars caps a linked prompt, in characters; a longer one is refused rather than cut.
 const PromptLinkMaxChars = 8000
@@ -27,14 +27,14 @@ var (
 	ErrPromptLinkRepo       = errors.New("prompt link: unreadable repository")
 )
 
-// PromptLink is a link that opens a prefilled draft. It never sends the prompt and never changes the permission mode, branch or worktree. With AgentID set it prefills that agent's composer on ServerID; otherwise it opens a new-agent draft in the most recent project matching Repo (owner/name), with Provider and Model when they are available.
+// PromptLink is a link that opens a prefilled draft. It never sends the prompt and never changes the permission mode, branch or worktree. With SessionID set it prefills that session's composer on ServerID; otherwise it opens a new-session draft in the most recent project matching Repo (owner/name), with Provider and Model when they are available.
 type PromptLink struct {
-	Prompt   string
-	Repo     string
-	Provider string
-	Model    string
-	ServerID string
-	AgentID  string
+	Prompt    string
+	Repo      string
+	Provider  string
+	Model     string
+	ServerID  string
+	SessionID string
 	// Hidden counts the invisible characters stripped from the prompt.
 	Hidden int
 }
@@ -101,7 +101,7 @@ func ParseRepoRef(raw string) (string, bool) {
 	return owner + "/" + name, true
 }
 
-// ParsePromptLink parses kaji://new?prompt=&repo=&provider=&model= and kaji://h/<serverId>/agent/<agentId>?prompt=. It returns nil and no error for a link that is not a prompt link, and an error for a prompt link it refuses.
+// ParsePromptLink parses kaji://new?prompt=&repo=&provider=&model= and kaji://h/<serverId>/session/<sessionId>?prompt=. It returns nil and no error for a link that is not a prompt link, and an error for a prompt link it refuses.
 func ParsePromptLink(raw string) (*PromptLink, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "kaji" || u.User != nil || u.Port() != "" || u.Fragment != "" {
@@ -124,11 +124,11 @@ func ParsePromptLink(raw string) (*PromptLink, error) {
 		link.Provider = strings.TrimSpace(q.Get("provider"))
 		link.Model = strings.TrimSpace(q.Get("model"))
 	case u.Host == "h" && q.Has("prompt"):
-		agentLink := ParseAgentDeepLink((&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String())
-		if agentLink == nil {
+		sessionLink := ParseSessionDeepLink((&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String())
+		if sessionLink == nil {
 			return nil, nil
 		}
-		link.ServerID, link.AgentID = agentLink.ServerID, agentLink.AgentID
+		link.ServerID, link.SessionID = sessionLink.ServerID, sessionLink.SessionID
 	default:
 		return nil, nil
 	}
@@ -141,16 +141,16 @@ func ParsePromptLink(raw string) (*PromptLink, error) {
 			return nil, ErrPromptLinkOnlyHidden
 		}
 	}
-	if link.AgentID != "" && link.Prompt == "" {
+	if link.SessionID != "" && link.Prompt == "" {
 		return nil, nil
 	}
 	return &link, nil
 }
 
-// BuildPromptLink returns the link that opens l: the agent form when it names an agent, else the new-agent form.
+// BuildPromptLink returns the link that opens l: the session form when it names a session, else the new-session form.
 func BuildPromptLink(l PromptLink) string {
-	if l.AgentID != "" {
-		return BuildAgentDeepLink(l.ServerID, l.AgentID) + "?" + url.Values{"prompt": {l.Prompt}}.Encode()
+	if l.SessionID != "" {
+		return BuildSessionDeepLink(l.ServerID, l.SessionID) + "?" + url.Values{"prompt": {l.Prompt}}.Encode()
 	}
 	q := url.Values{}
 	if l.Prompt != "" {
@@ -190,7 +190,7 @@ func projectRepo(p protocol.Project) string {
 	return repo
 }
 
-// pickPromptLinkWorkspace chooses where a new-agent prompt link opens. Without a repository it is the selected workspace, else the most recently updated one; with one it is the most recently updated workspace of a project whose origin is that repository. project is the matching project when it has no open workspace yet.
+// pickPromptLinkWorkspace chooses where a new-session prompt link opens. Without a repository it is the selected workspace, else the most recently updated one; with one it is the most recently updated workspace of a project whose origin is that repository. project is the matching project when it has no open workspace yet.
 func pickPromptLinkWorkspace(repo, selectedWS string, projects []protocol.Project, workspaces []protocol.Workspace) (ws *protocol.Workspace, project *protocol.Project) {
 	matches := func(w protocol.Workspace) bool { return true }
 	if repo != "" {
@@ -238,18 +238,18 @@ func pickPromptLinkWorkspace(repo, selectedWS string, projects []protocol.Projec
 	return nil, project
 }
 
-// OpenPromptLink opens a prompt link's draft: the agent's composer for an agent link, else a new-agent draft in the matching project. It asks before replacing a draft that holds other text.
+// OpenPromptLink opens a prompt link's draft: the session's composer for a session link, else a new-session draft in the matching project. It asks before replacing a draft that holds other text.
 func (s *AppState) OpenPromptLink(l PromptLink) {
 	if l.Hidden > 0 {
 		s.Toasts.Show(uiWarning(locales.PromptLinkHiddenStripped(s.Scope, l.Hidden)))
 	}
-	if l.AgentID != "" {
-		s.OpenAgentDeepLink(AgentDeepLink{ServerID: l.ServerID, AgentID: l.AgentID})
-		// The draft belongs to the link's host, which OpenAgentDeepLink may still be connecting to.
-		key := s.Chat.AgentDraftKey(l.AgentID)
+	if l.SessionID != "" {
+		s.OpenSessionDeepLink(SessionDeepLink{ServerID: l.ServerID, SessionID: l.SessionID})
+		// The draft belongs to the link's host, which OpenSessionDeepLink may still be connecting to.
+		key := s.Chat.SessionDraftKey(l.SessionID)
 		for _, h := range s.Hosts.GetUntracked() {
 			if h.ID == l.ServerID {
-				key = hostDraftKey(h.ID, "agent:"+l.AgentID)
+				key = hostDraftKey(h.ID, "session:"+l.SessionID)
 				break
 			}
 		}
@@ -312,14 +312,14 @@ func (s *AppState) WatchPendingPromptLinks(cx *core.Scope) {
 	})
 }
 
-// applyPromptLink opens ws on a new-agent draft with the link's provider and model, falling back with a notice to what is configured, and offers the prompt as the draft.
+// applyPromptLink opens ws on a new-session draft with the link's provider and model, falling back with a notice to what is configured, and offers the prompt as the draft.
 func (s *AppState) applyPromptLink(l PromptLink, ws protocol.Workspace) {
 	s.ActiveNav.Set(NavWorkspace)
 	if s.SelectedWorkspaceID.GetUntracked() != ws.ID {
 		s.SelectWorkspace(ws.ID)
 	}
 	s.ActivePane.Set(PaneChat)
-	s.StartNewAgentDraft()
+	s.StartNewSessionDraft()
 	if l.Provider != "" {
 		p := s.ProviderByID(l.Provider)
 		if p == nil || !p.Enabled || p.Status == protocol.ProviderStatusUnavailable {
@@ -336,7 +336,7 @@ func (s *AppState) applyPromptLink(l PromptLink, ws protocol.Workspace) {
 		}
 	}
 	if l.Prompt != "" {
-		s.Chat.OfferDraft(s.Chat.NewAgentDraftKey(ws.ID), ComposerDraftEntry{Text: l.Prompt}, "")
+		s.Chat.OfferDraft(s.Chat.NewSessionDraftKey(ws.ID), ComposerDraftEntry{Text: l.Prompt}, "")
 	}
 }
 
@@ -354,7 +354,7 @@ func (s *AppState) findComposerModel(name string) string {
 	return ""
 }
 
-// ComposerPromptLink returns a new-agent prompt link for the composer's text with the selected workspace's repository and the composer's provider and model, or "" for an empty composer.
+// ComposerPromptLink returns a new-session prompt link for the composer's text with the selected workspace's repository and the composer's provider and model, or "" for an empty composer.
 func (s *AppState) ComposerPromptLink() string {
 	text := strings.TrimSpace(s.ComposerDraft.GetUntracked())
 	if text == "" {
@@ -363,11 +363,11 @@ func (s *AppState) ComposerPromptLink() string {
 	return BuildPromptLink(PromptLink{Prompt: text, Repo: s.workspaceRepo(s.SelectedWorkspaceID.GetUntracked()), Provider: s.ComposerProvider.GetUntracked(), Model: s.ComposerModel.GetUntracked()})
 }
 
-// MessagePromptLink returns a new-agent prompt link for a prompt an agent was sent, with the agent's repository, provider and model.
-func (s *AppState) MessagePromptLink(agentID, text string) string {
+// MessagePromptLink returns a new-session prompt link for a prompt a session was sent, with the session's repository, provider and model.
+func (s *AppState) MessagePromptLink(sessionID, text string) string {
 	l := PromptLink{Prompt: strings.TrimSpace(text)}
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID {
 			l.Repo, l.Provider, l.Model = s.workspaceRepo(a.WorkspaceID), a.Provider, a.Model
 			break
 		}

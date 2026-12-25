@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// promptCanceledRow is the timeline line of a prompt a plugin's agent.turn.before dropped before it reached the agent, naming the plugin and its reason.
+// promptCanceledRow is the timeline line of a prompt a plugin's session.turn.before dropped before it reached the session, naming the plugin and its reason.
 func promptCanceledRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
