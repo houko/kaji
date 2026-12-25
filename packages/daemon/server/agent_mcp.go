@@ -113,6 +113,9 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 			return protocol.Workspace{}, fmt.Errorf("git could not tell whether worktree %s has uncommitted changes: %s", filepath.Base(ws.Cwd), askUser)
 		case st.Status.Dirty || len(st.Status.ConflictFiles) > 0:
 			return protocol.Workspace{}, fmt.Errorf("worktree %s has uncommitted changes or new files: %s", filepath.Base(ws.Cwd), askUser)
+		case st.Status.Branch == "(detached)" && st.Unpushed > 0:
+			// No branch keeps them once the worktree is gone.
+			return protocol.Workspace{}, fmt.Errorf("worktree %s is on no branch and has commits that may exist nowhere else: %s", filepath.Base(ws.Cwd), askUser)
 		}
 	}
 	saved, err := o.d.archiveWorkspace(ws, removeWorktree, false)
@@ -175,6 +178,9 @@ func (o daemonOps) ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus
 }
 
 func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
+	if err := o.d.assertWorkspaceAutomationAllowed(workspaceID, cwd); err != nil {
+		return protocol.ScriptStatus{}, err
+	}
 	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.workspaceProcessEnv(workspaceID, cwd))
 }
 

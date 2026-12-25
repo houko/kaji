@@ -144,6 +144,11 @@ func TestAgentArchivesAWorkspaceLikeTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	gitCmd(t, f.ws.Cwd, "checkout", "--detach")
+	gitCmd(t, f.ws.Cwd, "commit", "--allow-empty", "-m", "try")
+	f.refused("a commit on no branch", "no branch")
+	gitCmd(t, f.ws.Cwd, "checkout", "feat/cart")
+
 	if ws, err := f.ops.ArchiveWorkspace(f.ctx, f.ws.ID, true); err != nil || !ws.Archived {
 		t.Fatalf("archive: %+v, %v", ws, err)
 	}
@@ -229,6 +234,23 @@ func TestAgentStartsScriptsWithTheUsersEnvironment(t *testing.T) {
 		text, err := f.ops.CaptureTerminal(term.ID)
 		return err == nil && strings.Contains(text, "port:"+strconv.Itoa(f.ws.WorktreePort)+":")
 	})
+}
+
+// Only the user can trust a workspace that came from a fork.
+func TestAgentCannotStartScriptsOfAnUntrustedWorkspace(t *testing.T) {
+	f := newParityFixture(t)
+	if _, _, err := f.d.store.UpdateWorkspace(f.ws.ID, func(ws *protocol.Workspace) bool {
+		ws.UntrustedSource = &protocol.UntrustedWorkspaceSource{Forge: "github", Number: 9, HeadRepository: "contrib/shop"}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ops.StartScript(f.ws.ID, f.ws.Cwd, "web"); err == nil || !strings.Contains(err.Error(), "blocked for PR #9") {
+		t.Fatalf("script of an untrusted workspace: %v", err)
+	}
+	if running, err := f.cl.RunningScripts(f.ctx); err != nil || len(running) != 0 {
+		t.Fatalf("running scripts = %+v, %v", running, err)
+	}
 }
 
 // A turn knows the worktree's port, but not the .env: an API key in it would move the agent's CLI from a subscription to paid use. Its environment also stays the same when the branch is renamed, as a provider that keeps a process per agent replaces it when the environment changes, and ends its background work with it.
