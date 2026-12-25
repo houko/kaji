@@ -956,17 +956,12 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																					Children: []core.Node{
 																						theme.Icon(lucide.Wrench, 12, colors.Muted),
 																						core.Text{
-																							ContentFunc: func() string {
-																								it := item().Item
-																								if it.ToolStatus != "" {
-																									return fmt.Sprintf("%s · %s", it.ToolName, it.ToolStatus)
-																								}
-																								return it.ToolName
-																							},
-																							MaxLines:  1,
-																							Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
-																							StyleFunc: theme.Colored(colors.Muted),
+																							ContentFunc: func() string { return item().Item.ToolName },
+																							MaxLines:    1,
+																							Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
+																							StyleFunc:   theme.Colored(colors.Muted),
 																						},
+																						theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
 																					},
 																				}
 																			case protocol.TimelineError:

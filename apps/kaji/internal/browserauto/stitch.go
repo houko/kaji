@@ -335,11 +335,27 @@ func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) (
 		}
 	}
 	fullHeight := ys[len(frames)-1] + frames[len(frames)-1].Bounds().Dy()
-	canvas, bp := getCanvas(width, fullHeight)
-	defer putCanvas(bp)
-	if !hasOverlap {
-		for i, f := range frames {
-			blitFrame(canvas, ys[i], f)
+	useNRGBA := allNRGBA(frames)
+	var (
+		canvasRGBA  *image.RGBA
+		canvasNRGBA *image.NRGBA
+		bp          *[]byte
+	)
+	if useNRGBA {
+		canvasNRGBA, bp = getCanvasNRGBA(width, fullHeight)
+		defer putCanvas(bp)
+		if !hasOverlap {
+			for i, f := range frames {
+				blitFrameNRGBA(canvasNRGBA, ys[i], f)
+			}
+		}
+	} else {
+		canvasRGBA, bp = getCanvas(width, fullHeight)
+		defer putCanvas(bp)
+		if !hasOverlap {
+			for i, f := range frames {
+				blitFrame(canvasRGBA, ys[i], f)
+			}
 		}
 	}
 
@@ -356,10 +372,20 @@ func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) (
 		}
 		h := ys[n-1] + frames[n-1].Bounds().Dy()
 		var img image.Image
-		if !hasOverlap {
-			img = canvas.SubImage(image.Rect(0, 0, width, h))
+		if useNRGBA {
+			if !hasOverlap {
+				img = canvasNRGBA.SubImage(image.Rect(0, 0, width, h))
+			} else {
+				subCanvas := canvasNRGBA.SubImage(image.Rect(0, 0, width, h)).(*image.NRGBA)
+				for i := 0; i < n; i++ {
+					blitFrameNRGBA(subCanvas, ys[i], frames[i])
+				}
+				img = subCanvas
+			}
+		} else if !hasOverlap {
+			img = canvasRGBA.SubImage(image.Rect(0, 0, width, h))
 		} else {
-			subCanvas := canvas.SubImage(image.Rect(0, 0, width, h)).(*image.RGBA)
+			subCanvas := canvasRGBA.SubImage(image.Rect(0, 0, width, h)).(*image.RGBA)
 			for i := 0; i < n; i++ {
 				blitFrame(subCanvas, ys[i], frames[i])
 			}

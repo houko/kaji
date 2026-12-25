@@ -88,16 +88,35 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, err
+	var (
+		useDirectTx  = s.canUseDirectWriteTx() && s.stmts.cloneSrcMeta != nil
+		tx           *sql.Tx
+		directCommit bool
+		err          error
+	)
+	if useDirectTx {
+		if _, err = s.stmts.beginTx.Exec(); err != nil {
+			return 0, err
+		}
+		defer func() {
+			if !directCommit {
+				_, _ = s.stmts.rollbackTx.Exec()
+			}
+		}()
+	} else {
+		tx, err = s.db.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
 	}
-	defer tx.Rollback()
 
 	var srcCount int
 	var srcMaxSeq int64
 	if maxSeq > 0 {
-		if s.stmts != nil && s.stmts.cloneSrcMetaMax != nil {
+		if useDirectTx {
+			err = s.stmts.cloneSrcMetaMax.QueryRow(srcSessionID, maxSeq).Scan(&srcCount, &srcMaxSeq)
+		} else if s.stmts != nil && s.stmts.cloneSrcMetaMax != nil {
 			st := tx.Stmt(s.stmts.cloneSrcMetaMax)
 			err = st.QueryRow(srcSessionID, maxSeq).Scan(&srcCount, &srcMaxSeq)
 			_ = st.Close()
@@ -108,7 +127,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 			).Scan(&srcCount, &srcMaxSeq)
 		}
 	} else {
-		if s.stmts != nil && s.stmts.cloneSrcMeta != nil {
+		if useDirectTx {
+			err = s.stmts.cloneSrcMeta.QueryRow(srcSessionID).Scan(&srcCount, &srcMaxSeq)
+		} else if s.stmts != nil && s.stmts.cloneSrcMeta != nil {
 			st := tx.Stmt(s.stmts.cloneSrcMeta)
 			err = st.QueryRow(srcSessionID).Scan(&srcCount, &srcMaxSeq)
 			_ = st.Close()
@@ -126,14 +147,19 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 		return 0, nil
 	}
 
+	var qRunner sqlRunner = tx
+	if useDirectTx {
+		qRunner = s.db
+	}
+
 	var dstMaxSeq int64
 	if s.cache != nil {
 		if cached, ok := s.cache.getTimelineMaxSeq(dstSessionID); ok {
 			dstMaxSeq = cached
-		} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
+		} else if err := qRunner.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
 			return 0, err
 		}
-	} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
+	} else if err := qRunner.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
 		return 0, err
 	}
 
@@ -145,7 +171,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 			dstWorkspaceID = wsID
 			dstEpoch = ep
 		} else {
-			err = tx.QueryRow(
+			err = qRunner.QueryRow(
 				`SELECT workspace_id, COALESCE(CAST(json_extract(data, '$.epoch') AS INTEGER), 1) FROM sessions WHERE id = ?`,
 				dstSessionID,
 			).Scan(&dstWorkspaceID, &dstEpoch)
@@ -157,7 +183,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 			}
 		}
 	} else {
-		err = tx.QueryRow(
+		err = qRunner.QueryRow(
 			`SELECT workspace_id, COALESCE(CAST(json_extract(data, '$.epoch') AS INTEGER), 1) FROM sessions WHERE id = ?`,
 			dstSessionID,
 		).Scan(&dstWorkspaceID, &dstEpoch)
@@ -178,7 +204,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 	var searchRes, filesRes sql.Result
 	if contiguous {
 		if maxSeq > 0 {
-			if s.stmts != nil && s.stmts.cloneTimelineMax != nil {
+			if useDirectTx {
+				_, err = s.stmts.cloneTimelineMax.Exec(dstSessionID, dstEpoch, tsNano, srcSessionID, maxSeq)
+			} else if s.stmts != nil && s.stmts.cloneTimelineMax != nil {
 				st := tx.Stmt(s.stmts.cloneTimelineMax)
 				_, err = st.Exec(dstSessionID, dstEpoch, tsNano, srcSessionID, maxSeq)
 				_ = st.Close()
@@ -194,7 +222,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 			if err != nil {
 				return 0, err
 			}
-			if s.stmts != nil && s.stmts.cloneSearchMax != nil {
+			if useDirectTx {
+				searchRes, err = s.stmts.cloneSearchMax.Exec(dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle, maxSeq)
+			} else if s.stmts != nil && s.stmts.cloneSearchMax != nil {
 				st := tx.Stmt(s.stmts.cloneSearchMax)
 				searchRes, err = st.Exec(dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle, maxSeq)
 				_ = st.Close()
@@ -210,7 +240,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				return 0, err
 			}
 			if hasDstSession {
-				if s.stmts != nil && s.stmts.cloneFilesMax != nil {
+				if useDirectTx {
+					filesRes, err = s.stmts.cloneFilesMax.Exec(dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool, maxSeq)
+				} else if s.stmts != nil && s.stmts.cloneFilesMax != nil {
 					st := tx.Stmt(s.stmts.cloneFilesMax)
 					filesRes, err = st.Exec(dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool, maxSeq)
 					_ = st.Close()
@@ -228,7 +260,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				}
 			}
 		} else {
-			if s.stmts != nil && s.stmts.cloneTimelineFull != nil {
+			if useDirectTx {
+				_, err = s.stmts.cloneTimelineFull.Exec(dstSessionID, dstEpoch, tsNano, srcSessionID)
+			} else if s.stmts != nil && s.stmts.cloneTimelineFull != nil {
 				st := tx.Stmt(s.stmts.cloneTimelineFull)
 				_, err = st.Exec(dstSessionID, dstEpoch, tsNano, srcSessionID)
 				_ = st.Close()
@@ -244,7 +278,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 			if err != nil {
 				return 0, err
 			}
-			if s.stmts != nil && s.stmts.cloneSearchFull != nil {
+			if useDirectTx {
+				searchRes, err = s.stmts.cloneSearchFull.Exec(dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle)
+			} else if s.stmts != nil && s.stmts.cloneSearchFull != nil {
 				st := tx.Stmt(s.stmts.cloneSearchFull)
 				searchRes, err = st.Exec(dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle)
 				_ = st.Close()
@@ -260,7 +296,9 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				return 0, err
 			}
 			if hasDstSession {
-				if s.stmts != nil && s.stmts.cloneFilesFull != nil {
+				if useDirectTx {
+					filesRes, err = s.stmts.cloneFilesFull.Exec(dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool)
+				} else if s.stmts != nil && s.stmts.cloneFilesFull != nil {
 					st := tx.Stmt(s.stmts.cloneFilesFull)
 					filesRes, err = st.Exec(dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool)
 					_ = st.Close()
@@ -280,7 +318,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 		}
 	} else {
 		if maxSeq > 0 {
-			searchRes, err = tx.Exec(`
+			searchRes, err = qRunner.Exec(`
 				WITH mapped AS (
 					SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 					FROM timeline_rows
@@ -296,7 +334,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				return 0, err
 			}
 			if hasDstSession {
-				filesRes, err = tx.Exec(`
+				filesRes, err = qRunner.Exec(`
 					WITH mapped AS (
 						SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 						FROM timeline_rows
@@ -313,7 +351,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 					return 0, err
 				}
 			}
-			if _, err := tx.Exec(`
+			if _, err := qRunner.Exec(`
 				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, ? + ROW_NUMBER() OVER (ORDER BY seq ASC), 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
@@ -323,7 +361,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				return 0, err
 			}
 		} else {
-			searchRes, err = tx.Exec(`
+			searchRes, err = qRunner.Exec(`
 				WITH mapped AS (
 					SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 					FROM timeline_rows
@@ -339,7 +377,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 				return 0, err
 			}
 			if hasDstSession {
-				filesRes, err = tx.Exec(`
+				filesRes, err = qRunner.Exec(`
 					WITH mapped AS (
 						SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 						FROM timeline_rows
@@ -356,7 +394,7 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 					return 0, err
 				}
 			}
-			if _, err := tx.Exec(`
+			if _, err := qRunner.Exec(`
 				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, ? + ROW_NUMBER() OVER (ORDER BY seq ASC), 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
@@ -376,8 +414,15 @@ func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (
 		filesInserted, _ = filesRes.RowsAffected()
 	}
 
-	if err := tx.Commit(); err != nil {
-		return 0, err
+	if useDirectTx {
+		if _, err := s.stmts.commitTx.Exec(); err != nil {
+			return 0, err
+		}
+		directCommit = true
+	} else {
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
 	}
 
 	lastSeq := dstMaxSeq + int64(srcCount)

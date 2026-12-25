@@ -94,7 +94,7 @@ func scanEndpoint(row interface{ Scan(...any) error }) (WebhookEndpoint, error) 
 }
 
 func (s *Store) queryEndpoint(where string, args ...any) (WebhookEndpoint, bool, error) {
-	e, err := scanEndpoint(s.db.QueryRow(`SELECT `+endpointColumns+` FROM webhook_endpoints WHERE `+where, args...))
+	e, err := scanEndpoint(s.roDB().QueryRow(`SELECT `+endpointColumns+` FROM webhook_endpoints WHERE `+where, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return WebhookEndpoint{}, false, nil
 	}
@@ -143,7 +143,7 @@ func (s *Store) EnsureWebhookEndpoint(targetKind, targetID, preset string) (Webh
 
 // ListWebhookEndpoints returns every endpoint, oldest first.
 func (s *Store) ListWebhookEndpoints() ([]WebhookEndpoint, error) {
-	rows, err := s.db.Query(`SELECT ` + endpointColumns + ` FROM webhook_endpoints ORDER BY created_at`)
+	rows, err := s.roDB().Query(`SELECT ` + endpointColumns + ` FROM webhook_endpoints ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (s *Store) ClearScheduleTriggers(scheduleID string) error {
 
 // QueuedTriggerSchedules lists the schedules with queued events.
 func (s *Store) QueuedTriggerSchedules() ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT schedule_id FROM schedule_trigger_queue`)
+	rows, err := s.roDB().Query(`SELECT DISTINCT schedule_id FROM schedule_trigger_queue`)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (s *Store) QueuedTriggerSchedules() ([]string, error) {
 // SchedulePRTriggerState returns the last change request state a schedule's PR trigger saw (JSON owned by prwatch.Triggers).
 func (s *Store) SchedulePRTriggerState(scheduleID string) ([]byte, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM schedule_pr_triggers WHERE schedule_id = ?`, scheduleID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM schedule_pr_triggers WHERE schedule_id = ?`, scheduleID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

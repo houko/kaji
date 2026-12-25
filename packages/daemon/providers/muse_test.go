@@ -107,7 +107,12 @@ func runFakeMuseServe() {
 				answer = fmt.Sprintf("%q", a["freeText"])
 			}
 			note("session/todoListChanged", map[string]any{"sessionId": "muse-s1", "viewCursor": "c2", "items": []any{map[string]any{"text": "Run tests", "status": "completed"}, map[string]any{"text": "Ship", "status": "inProgress", "activeForm": "Shipping"}}})
-			note("session/tokenUsage", map[string]any{"sessionId": "muse-s1", "cumulative": map[string]any{"promptTokens": 120, "outputTokens": 40, "cost": map[string]any{"usd": 0.02, "partial": false}}})
+			// The count goes on over the session's turns.
+			prompt := 120
+			if resumed {
+				prompt = 200
+			}
+			note("session/tokenUsage", map[string]any{"sessionId": "muse-s1", "cumulative": map[string]any{"promptTokens": prompt, "outputTokens": 40, "cost": map[string]any{"usd": 0.02, "partial": false}}})
 			note("session/contextUsage", map[string]any{"sessionId": "muse-s1", "usedTokens": 160, "windowTokens": 200000})
 			note("item/completed", item("m1", "agentMessage", "completed", 3, map[string]any{"text": "muse-ok" + strings.TrimSpace(" ") + " answer=" + answer}))
 			note("turn/completed", map[string]any{"sessionId": "muse-s1", "turnId": "t1", "terminal": "completed"})
@@ -199,8 +204,12 @@ func TestMuseProviderTurnOverMSP(t *testing.T) {
 	// A second turn resumes the Muse session and does not repeat the system prompt.
 	resumeSink := newRecordingSink()
 	req.Resume = res.Persistence
-	if _, err := p.RunTurn(context.Background(), req, resumeSink); err != nil {
+	res, err = p.RunTurn(context.Background(), req, resumeSink)
+	if err != nil {
 		t.Fatalf("resumed RunTurn: %v", err)
+	}
+	if res.Usage.InputTokens != 80 || res.Usage.OutputTokens != 0 {
+		t.Fatalf("usage of the second turn = %+v, want only what it added", res.Usage)
 	}
 	if resumeSink.assistant != "muse-ok sys=false resumed" {
 		t.Fatalf("resumed text = %q", resumeSink.assistant)
