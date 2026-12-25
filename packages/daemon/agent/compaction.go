@@ -310,6 +310,7 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveAgent, turnID s
 // endCompaction settles a compaction its provider returned from.
 func (m *Manager) endCompaction(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, row protocol.TimelineRow, startedAt time.Time, res providers.TurnResult, err error) {
 	if errors.Is(err, providers.ErrTurnDetached) {
+		sink.leave()
 		m.leaveTurn(snap.ID, sink.turnID)
 		return
 	}

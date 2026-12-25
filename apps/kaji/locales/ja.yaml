@@ -2631,6 +2631,8 @@ sendingPrompt:
   message: プロンプトを送信中…
 timelineLoadOlder:
   message: 以前のメッセージを読み込む
+timelineLoading:
+  message: メッセージを読み込み中
 timelineUpdating:
   message: メッセージを更新中
 timelineReconnecting:
@@ -4316,7 +4318,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 実行中のターンに指示
 agentSteered:
-  message: "実行中のターンに指示しました"
+  message: "メッセージを送信しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 composerBackgroundStarted:

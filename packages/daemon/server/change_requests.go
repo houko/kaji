@@ -337,9 +337,14 @@ func workspaceAutomationBlockedError(src *protocol.UntrustedWorkspaceSource) err
 
 // assertWorkspaceAutomationAllowed rejects scripts for a workspace, or any workspace on the same checkout, that came from an untrusted fork PR.
 func (d *Daemon) assertWorkspaceAutomationAllowed(workspaceID, cwd string) error {
-	list, err := d.store.ListWorkspaces(true)
+	list, unreadable, err := d.store.ScanWorkspaces(true)
 	if err != nil {
 		return err
+	}
+	for _, ws := range unreadable {
+		if (workspaceID != "" && ws.ID == workspaceID) || (cwd != "" && sameCheckout(ws.Cwd, cwd)) {
+			return fmt.Errorf("scripts are blocked because the record of workspace %s cannot be read, so Kaji does not know whether it is trusted", ws.ID)
+		}
 	}
 	for _, ws := range list {
 		if ws.UntrustedSource == nil {
