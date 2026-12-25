@@ -40,7 +40,7 @@ func newAgentPreferencesCmd() *cobra.Command {
 			case changed("worktree") && worktree != "on" && worktree != "off":
 				return errors.New("--worktree must be on or off")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				prefs, err := cl.AgentPreferences(ctx)
 				if err != nil {
 					return err
@@ -59,10 +59,7 @@ func newAgentPreferencesCmd() *cobra.Command {
 					if thinking != "" && forModel == "" {
 						return errors.New("--thinking is kept per model, so pass --model too")
 					}
-					if err := cmdutil.CheckProviderChoice(p, forModel, thinking); err != nil {
-						return err
-					}
-					if err := cmdutil.CheckProviderMode(p, mode); err != nil {
+					if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Mode: mode, Thinking: thinking, CurrentModel: forModel}); err != nil {
 						return err
 					}
 					changes = append(changes, change)

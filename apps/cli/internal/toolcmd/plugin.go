@@ -185,7 +185,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 						proposals = append(proposals, *pv.Proposal)
 					}
 				}
-				if !cmdutil.FlagJSONOut {
+				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 					for _, pv := range previews {
 						line := fmt.Sprintf("%-28s %-12s", pv.PluginID, pv.Outcome)
 						if pv.Outcome == "available" {
@@ -199,7 +199,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 				}
 				explicit := updRef != "" || updVersion != ""
 				if updCheck || len(proposals) == 0 {
-					if cmdutil.FlagJSONOut {
+					if cmdutil.StructuredOutput() || cmdutil.FlagQuiet {
 						cmdutil.PrintOutput(previews, func() {})
 					}
 					return nil

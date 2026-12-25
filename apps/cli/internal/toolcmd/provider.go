@@ -74,7 +74,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		return protocol.ProviderSnapshotEntry{}, fmt.Errorf("unknown provider %q", id)
 	}
 
-	var thinking bool
+	var thinking, options bool
 	modelsCmd := &cobra.Command{
 		Use:   "models <provider>",
 		Short: "List a provider's models",
@@ -87,6 +87,10 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 				}
 				if p.CatalogError != "" && len(p.Models) == 0 {
 					return fmt.Errorf("failed to fetch models for %s: %s", p.Provider, p.CatalogError)
+				}
+				if options {
+					cmdutil.PrintOutput(p.Controls, func() { printProviderOptions(p.Controls) })
+					return nil
 				}
 				cmdutil.PrintOutput(p.Models, func() {
 					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -121,6 +125,8 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		},
 	}
 	modelsCmd.Flags().BoolVar(&thinking, "thinking", false, "Show thinking option ids for each model")
+	modelsCmd.Flags().BoolVar(&options, "options", false, "List the provider options that --option sets, with their values and models, instead of the models")
+	modelsCmd.MarkFlagsMutuallyExclusive("thinking", "options")
 
 	diagnosticCmd := &cobra.Command{
 		Use:   "diagnostic <provider>",
@@ -316,4 +322,37 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 
 	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, acpCmd)
 	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd())
+}
+
+// printProviderOptions lists what --option can set on a provider's agents: each option's key, its values and the models that have it.
+func printProviderOptions(controls []protocol.AgentOptionControl) {
+	if cmdutil.FlagQuiet {
+		for _, c := range controls {
+			fmt.Println(c.Key)
+		}
+		return
+	}
+	if len(controls) == 0 {
+		fmt.Println("This provider has no options.")
+		return
+	}
+	rows := make([][]string, len(controls))
+	for i, c := range controls {
+		values := "on, off"
+		if c.Type != "toggle" {
+			choices := make([]string, len(c.Choices))
+			for j, choice := range c.Choices {
+				choices[j] = choice.Value
+			}
+			values = strings.Join(choices, ", ")
+		}
+		models := strings.Join(c.Models, ", ")
+		if len(c.Models) == 0 && len(c.ModelPrefixes) == 0 {
+			models = "all"
+		} else if len(c.Models) == 0 {
+			models = strings.Join(c.ModelPrefixes, "*, ") + "*"
+		}
+		rows[i] = []string{c.Key, values, models, cmdutil.OrDash(cmdutil.FirstNonEmpty(c.Description, c.Label))}
+	}
+	cmdutil.PrintTable([]string{"OPTION", "VALUES", "MODELS", "DESCRIPTION"}, rows)
 }

@@ -76,13 +76,48 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
+// providerChange resolves a provider setting before and after a change, where an empty one stands for the next of fallbacks and at last for the daemon's default provider. It returns the new provider, and "" when the change leaves the same one.
+func providerChange(ctx context.Context, cl *client.Client, before, after string, fallbacks ...string) (string, error) {
+	resolve := func(id string) (string, error) {
+		if id = cmdutil.FirstNonEmpty(append([]string{id}, fallbacks...)...); id != "" {
+			return id, nil
+		}
+		cfg, err := cl.GetDaemonConfig(ctx)
+		return cfg.DefaultProvider, err
+	}
+	if before == after {
+		return "", nil
+	}
+	old, err := resolve(before)
+	if err != nil {
+		return "", err
+	}
+	now, err := resolve(after)
+	if err != nil || strings.EqualFold(old, now) {
+		return "", err
+	}
+	return now, nil
+}
+
+// modeOnProvider returns mode, or "" when the provider does not offer it.
+func modeOnProvider(ctx context.Context, cl *client.Client, provider, mode string) (string, error) {
+	p, err := cmdutil.FindProvider(ctx, cl, provider)
+	if err != nil {
+		return "", err
+	}
+	if len(p.Modes) > 0 && protocol.ResolveAgentMode(p.Modes, mode) == "" {
+		return "", nil
+	}
+	return mode, nil
+}
+
 func newBoardSetCmd() *cobra.Command {
 	var target boardTarget
 	var want protocol.Board
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Rename a board or change the agent settings its cards start with",
-		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Use `kaji board autorun` for auto-run.",
+		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too. Use `kaji board autorun` for auto-run.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -97,6 +132,7 @@ func newBoardSetCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				before := b.Provider
 				for flag, apply := range map[string]func(){
 					"name":              func() { b.Name = want.Name },
 					"provider":          func() { b.Provider = want.Provider },
@@ -108,6 +144,24 @@ func newBoardSetCmd() *cobra.Command {
 				} {
 					if changed(flag) {
 						apply()
+					}
+				}
+				provider, err := providerChange(ctx, cl, before, b.Provider)
+				if err != nil {
+					return err
+				}
+				if provider != "" {
+					// Models and thinking levels belong to a provider.
+					if !changed("model") {
+						b.Model = ""
+					}
+					if !changed("thinking") {
+						b.ThinkingOptionID = ""
+					}
+					if !changed("mode") {
+						if b.ModeID, err = modeOnProvider(ctx, cl, provider, b.ModeID); err != nil {
+							return err
+						}
 					}
 				}
 				saved, err := cl.UpsertBoard(ctx, b)
@@ -237,7 +291,7 @@ func newBoardEditCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <card>",
 		Short: "Change a card's title, prompt or agent settings",
-		Long:  "Change a card's title, prompt or agent settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's.",
+		Long:  "Change a card's title, prompt or agent settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. Another provider also clears the card's model, and a mode it does not have, unless they are given too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -255,7 +309,15 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("prompt") {
 					c.Prompt = want.Prompt
 				}
+				provider := ""
 				if changed("provider") {
+					res, err := cl.ListBoardCards(ctx, c.BoardID)
+					if err != nil {
+						return err
+					}
+					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, res.Board.Provider); err != nil {
+						return err
+					}
 					c.Provider = want.Provider
 				}
 				if changed("model") {
@@ -263,6 +325,17 @@ func newBoardEditCmd() *cobra.Command {
 				}
 				if changed("mode") {
 					c.ModeID = want.ModeID
+				}
+				if provider != "" {
+					// Models belong to a provider.
+					if !changed("model") {
+						c.Model = ""
+					}
+					if !changed("mode") {
+						if c.ModeID, err = modeOnProvider(ctx, cl, provider, c.ModeID); err != nil {
+							return err
+						}
+					}
 				}
 				saved, err := cl.UpsertBoardCard(ctx, c)
 				if err != nil {

@@ -5,6 +5,8 @@ package cmdutil
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,7 +45,7 @@ func (v *namedValue) Set(s string) error {
 	return nil
 }
 
-// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written, because this computer's directories mean nothing there.
+// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written, because this computer's directories mean nothing there. So is an absolute path for the computer of a remote --host, which may run another system than this one.
 func WorkingDir(explicit string) (string, error) {
 	if FlagOn != "" {
 		if explicit == "" {
@@ -54,7 +56,36 @@ func WorkingDir(explicit string) (string, error) {
 	if explicit == "" {
 		return os.Getwd()
 	}
+	if absoluteSomewhere(explicit) && targetsRemoteHost() {
+		return explicit, nil
+	}
 	return filepath.Abs(explicit)
+}
+
+// absoluteSomewhere reports whether path is absolute on Unix or on Windows, whichever this computer runs.
+func absoluteSomewhere(path string) bool {
+	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, `\\`) {
+		return true
+	}
+	return len(path) > 2 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') && (path[0]|0x20 >= 'a' && path[0]|0x20 <= 'z')
+}
+
+// targetsRemoteHost reports whether --host or $KAJI_HOST names a daemon that another computer runs.
+func targetsRemoteHost() bool {
+	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
+	if err != nil || host == "" {
+		return false
+	}
+	target, err := targetFromHost(host, "")
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(target.URL)
+	if err != nil || u.Hostname() == "" || strings.EqualFold(u.Hostname(), "localhost") {
+		return false
+	}
+	addr, err := netip.ParseAddr(u.Hostname())
+	return err != nil || !addr.IsLoopback() && !addr.IsUnspecified()
 }
 
 // hostRoute closes the connection it travels through along with itself.

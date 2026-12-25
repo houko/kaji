@@ -54,7 +54,7 @@ func newSubagentsModelCmd() *cobra.Command {
 			if len(args) == 0 && cmd.Flags().Changed("thinking") {
 				return errors.New("--thinking needs a provider and model")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				cfg, err := cl.GetDaemonConfig(ctx)
 				if err != nil {
 					return err
@@ -97,7 +97,7 @@ func childAgentModel(ctx context.Context, cl *client.Client, ref, thinking strin
 	if err != nil {
 		return protocol.ChildAgentModel{}, err
 	}
-	if err := cmdutil.CheckProviderChoice(p, model, thinking); err != nil {
+	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Thinking: thinking}); err != nil {
 		return protocol.ChildAgentModel{}, err
 	}
 	if !p.Enabled || p.Status != protocol.ProviderStatusReady {

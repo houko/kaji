@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,12 +32,12 @@ type conversationFixture struct {
 	cl  *client.Client
 }
 
-func newConversationFixture(t *testing.T) *conversationFixture {
+func newConversationFixture(t *testing.T, extra ...providers.Provider) *conversationFixture {
 	t.Helper()
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
 	t.Setenv("KAJI_AGENT_ID", "")
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: extra})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,6 +773,15 @@ func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
 	var sc protocol.Schedule
 	f.ok(&sc, create("--provider", "demo")...)
 	f.fails("has no model", "schedule", "update", sc.ID, "--model", "none")
+	f.fails("has no thinking option", "schedule", "update", sc.ID, "--thinking", "bogus")
+	f.ok(&sc, "schedule", "update", sc.ID, "--thinking", "high")
+	if sc.ThinkingOption != "high" {
+		t.Fatalf("thinking after the update = %q", sc.ThinkingOption)
+	}
+	f.ok(&sc, "schedule", "update", sc.ID, "--thinking", "")
+	if sc.ThinkingOption != "" {
+		t.Fatalf("thinking after it was cleared = %q", sc.ThinkingOption)
+	}
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}

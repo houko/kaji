@@ -24,6 +24,8 @@ type ProviderCatalog struct {
 	Modes    []protocol.AgentMode
 	Controls []protocol.AgentOptionControl
 	Commands []protocol.SlashCommand
+	// ModelsComplete says that a session ignores or refuses every model that is not in Models.
+	ModelsComplete bool
 }
 
 // CatalogProvider discovers models and modes from the provider itself (Codex model/list, OpenCode /config/providers, ACP session/new, Pi get_available_models, Claude settings.json).

@@ -499,10 +499,9 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 
 // sendMessage delivers a prompt without the queue/steer/interrupt routing of Deliver. A ClientMessageID makes the send idempotent and becomes the user row ID; a non-nil src marks a prompt sent by another agent or by the daemon.
 func (m *Manager) sendMessage(req protocol.SendAgentMessageRequest, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
-	if messageID := protocol.NormalizeClientMessageID(req.ClientMessageID); messageID != "" {
-		return m.sendWithReceipt(req, messageID, src)
-	}
-	return m.deliverMessage(req, "", src)
+	return m.withReceipt(req, func(messageID string) (protocol.AgentSnapshot, error) {
+		return m.deliverMessage(req, messageID, src)
+	})
 }
 
 // deliverMessage records and dispatches one prompt, or queues it if the agent is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another agent or by the daemon.
@@ -707,12 +706,13 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 
 // Steer sends a live mid-turn steering instruction to a running agent (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the agent is currently idle, it falls back cleanly to SendMessage.
 func (m *Manager) Steer(agentID, text string) (protocol.AgentSnapshot, error) {
-	return m.steer(agentID, text, nil)
+	return m.steer(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text}, "", nil)
 }
 
-func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
+// steer is Steer for a whole request, whose message ID and stall limit apply when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
+func (m *Manager) steer(req protocol.SendAgentMessageRequest, messageID string, src *protocol.AgentMessageSource) (protocol.AgentSnapshot, error) {
+	agentID, text := req.AgentID, strings.TrimSpace(req.Text)
+	if text == "" && len(req.Attachments) == 0 {
 		return protocol.AgentSnapshot{}, errors.New("steer text is required")
 	}
 	m.mu.RLock()
@@ -726,16 +726,22 @@ func (m *Manager) steer(agentID, text string, src *protocol.AgentMessageSource) 
 	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
 		la.mu.Unlock()
 		la.steerRowMu.Unlock()
-		return m.sendMessage(protocol.SendAgentMessageRequest{
-			AgentID: agentID,
-			Text:    text,
-		}, src)
+		req.Text = text
+		return m.deliverMessage(req, messageID, src)
 	}
 	defer la.steerRowMu.Unlock()
 
 	la.snap.MoveProposal = nil
-	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}
-	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) {
+	msg := protocol.QueuedMessage{
+		ID:               "q-" + uuid.NewString()[:8],
+		Text:             text,
+		Attachments:      req.Attachments,
+		CreatedAt:        time.Now().UTC(),
+		ClientMessageID:  messageID,
+		Source:           src,
+		TurnStallMinutes: req.TurnStallMinutes,
+	}
+	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueFirstLocked(msg)
 		saved, _ := m.store.SaveAgent(la.snap)
 		la.snap = saved
@@ -1296,6 +1302,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
+	la.compact.finishedLast = false
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
 	la.snap.PendingPermissions = nil
@@ -1552,11 +1559,7 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 		if _, exists := m.getRegistry().Get(req.Provider); !exists {
 			return protocol.AgentSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
 		}
-		model := req.Model
-		if model == "" {
-			model = current.Model
-		}
-		budget = m.handoffBudgetTokens(req.Provider, model)
+		budget = m.handoffBudgetTokens(req.Provider, req.Model)
 	}
 	la.mu.Lock()
 	oldProvider, oldModel := la.snap.Provider, la.snap.Model
@@ -1574,6 +1577,8 @@ func (m *Manager) Update(req protocol.UpdateAgentRequest) (protocol.AgentSnapsho
 	switchNow := false
 	if req.Provider != "" && req.Provider != oldProvider {
 		la.snap.Provider = req.Provider
+		// Models and thinking levels belong to a provider, so the new one starts on its own defaults unless the request names others.
+		la.snap.Model, la.snap.ThinkingOption = "", ""
 		if la.cancelTurn != nil {
 			stageProviderSwitchLocked(la, oldProvider)
 		} else {
@@ -1734,7 +1739,12 @@ func (m *Manager) waitForFinish(ctx context.Context, agentID string) (protocol.W
 		}
 		// The turn is read before its reply, so the reply is never older than the turn.
 		snap, turnID, canceled := la.snap, la.lastTurnID, la.lastTurnCanceled
+		compacted := la.compact.finishedLast
 		la.mu.Unlock()
+		if canceled && compacted {
+			// The stopped turn is over and done with: what ended last is the compaction asked for after it, which has no reply.
+			return protocol.WaitForFinishResponse{Agent: snap}, "", nil
+		}
 		res := protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastTurnReply(agentID, turnID), Canceled: canceled}
 		if canceled {
 			turnID = ""
