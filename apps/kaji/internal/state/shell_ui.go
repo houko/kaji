@@ -150,6 +150,8 @@ type ShellUIState struct {
 	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
 	SnoozeCustomWS       *core.Signal[string]
+	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.
+	SendLaterSession *core.Signal[string]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -259,6 +261,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarCursor:             core.NewSignal(cx, ""),
 		SidebarSnoozeMenu:         core.NewSignal(cx, ""),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
+		SendLaterSession:          core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		MoreOpen:                  core.NewSignal(cx, false),

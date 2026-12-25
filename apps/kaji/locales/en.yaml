@@ -8450,3 +8450,17 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+composerSendLater:
+  message: "Send later"
+trayLaterCount:
+  message: "{count, plural, one {# to send later} other {# to send later}}"
+laterCustomTitle:
+  message: "Send at"
+laterSchedule:
+  message: "Schedule"
+laterWithdrawn:
+  message: "Message withdrawn"
+laterWithdraw:
+  message: "Withdraw message"
+laterNotSent:
+  message: "Not sent: {error}"

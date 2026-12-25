@@ -111,6 +111,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
+			sendLaterMenu(cx, app, empty, func() { open.Set(false) }),
 			motion.MenuItem{
 				TestID:   "composer-stash-prompt",
 				Icon:     lucide.Archive,

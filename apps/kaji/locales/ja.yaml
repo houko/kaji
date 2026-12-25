@@ -8341,3 +8341,17 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+composerSendLater:
+  message: "後で送信"
+trayLaterCount:
+  message: "後で送信 {count} 件"
+laterCustomTitle:
+  message: "送信する時刻"
+laterSchedule:
+  message: "予約"
+laterWithdrawn:
+  message: "予約した送信を取り消しました"
+laterWithdraw:
+  message: "予約した送信を取り消す"
+laterNotSent:
+  message: "送信できませんでした: {error}"

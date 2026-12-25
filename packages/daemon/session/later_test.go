@@ -146,7 +146,9 @@ func TestLaterMessageThatCannotBeSentSaysWhy(t *testing.T) {
 	la.mu.Lock()
 	la.snap.Status = protocol.SessionStatusClosed
 	la.mu.Unlock()
-	snap := waitSession(t, mgr, id, func(s protocol.SessionSnapshot) bool { return len(s.LaterMessages) == 1 && s.LaterMessages[0].Error != "" })
+	snap := waitSession(t, mgr, id, func(s protocol.SessionSnapshot) bool {
+		return len(s.LaterMessages) == 1 && s.LaterMessages[0].Error != ""
+	})
 	if snap.LaterMessages[0].ID != msg.ID || len(p.received()) != 0 {
 		t.Fatalf("kept %+v after sending %q", snap.LaterMessages, p.received())
 	}
