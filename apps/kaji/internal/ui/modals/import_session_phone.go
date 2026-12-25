@@ -32,18 +32,7 @@ func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 			return list
 		}, nil)
 		sessions := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary {
-			all := sortedSessions.Get()
-			q := strings.ToLower(strings.TrimSpace(filter.Get()))
-			if q == "" {
-				return all
-			}
-			var out []protocol.ProviderSessionSummary
-			for _, s := range all {
-				if containsFoldLower(s.Title, q) || containsFoldLower(s.Provider, q) || containsFoldLower(s.Cwd, q) {
-					out = append(out, s)
-				}
-			}
-			return out
+			return filterSessions(sortedSessions.Get(), strings.ToLower(strings.TrimSpace(filter.Get())))
 		}, nil).Get
 		return core.Group{
 			sheetHeading(cx, title, core.Show{When: refreshing.Get, Then: func(*core.Scope) core.Node {
