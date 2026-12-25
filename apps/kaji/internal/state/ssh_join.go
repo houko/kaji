@@ -51,6 +51,13 @@ func (s *AppState) sshJoinDialing(hostID string) {
 	}
 }
 
+// leaveSSHJoin stops waiting for the current host as the app leaves it for another one: its dial ends without an answer.
+func (s *AppState) leaveSSHJoin() {
+	if j := s.SSHSetup.Join.GetUntracked(); j.HostID != "" && j.HostID == s.ActiveHostID.GetUntracked() {
+		s.SSHSetup.Join.Set(SSHJoin{})
+	}
+}
+
 // sshJoinFailed follows a dial of host that failed with err; cause carries ssh's own words when it has any, and help what brings the host back.
 func (s *AppState) sshJoinFailed(host HostEntry, help string, err, cause error) {
 	j := s.SSHSetup.Join.GetUntracked()

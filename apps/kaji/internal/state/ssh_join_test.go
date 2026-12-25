@@ -145,6 +145,25 @@ func (j *sshJoinTest) add(t *testing.T, name, target string, sshPort int, passwo
 	j.app.Settle()
 }
 
+// guard puts a daemon that asks for password behind every host that answers.
+func (j *sshJoinTest) guard(t *testing.T, password string) {
+	t.Helper()
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.SetPassword(password); err != nil {
+		t.Fatal(err)
+	}
+	guarded, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { guarded.Close() })
+	j.port = daemonPortOf(t, guarded)
+}
+
 func (j *sshJoinTest) join() SSHJoin { return j.s.SSHSetup.Join.GetUntracked() }
 
 // failed waits for the reason a connection did not come about.
@@ -255,7 +274,7 @@ func TestLateSSHFailureStaysWithItsAddress(t *testing.T) {
 	// Editing the address and closing the dialog both end the wait.
 	j.app.Post(j.s.ResetSSHSetup)
 	j.app.Settle()
-	slow := j.s.ActiveHostID.GetUntracked()
+	slow := j.sshHosts()[0].ID
 	j.touch(t, "answer")
 	j.app.WaitUntil(10*time.Second, func() bool { return j.s.ConnStatus.GetUntracked() == "error" })
 	if got := j.join(); got != (SSHJoin{}) || j.s.ActiveHostID.GetUntracked() != slow {
@@ -267,6 +286,8 @@ func TestLateSSHFailureStaysWithItsAddress(t *testing.T) {
 	}
 	j.touch(t, "running")
 	j.add(t, "", "slow-box", 0, "")
+	// A dial starts on its own goroutine, so the next one would otherwise be able to overtake it.
+	j.app.WaitUntil(10*time.Second, func() bool { return j.s.ConnStatus.GetUntracked() == "connecting" })
 	j.add(t, "", "build-box", 0, "")
 	j.touch(t, "answer")
 	j.closed(t)
@@ -279,20 +300,7 @@ func TestLateSSHFailureStaysWithItsAddress(t *testing.T) {
 func TestAddingAnSSHHostAgainWithItsPassword(t *testing.T) {
 	j := startSSHJoinTest(t)
 	j.touch(t, "running")
-	home := t.TempDir()
-	mgr, err := config.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mgr.SetPassword("example-secret"); err != nil {
-		t.Fatal(err)
-	}
-	guarded, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { guarded.Close() })
-	j.port = daemonPortOf(t, guarded)
+	j.guard(t, "example-secret")
 	j.add(t, "", "build-box", 0, "")
 	if got := j.failed(t); !got.PasswordRefused || got.NeedsInstall() {
 		t.Fatalf("a daemon that wants a password = %+v", got)
@@ -303,4 +311,37 @@ func TestAddingAnSSHHostAgainWithItsPassword(t *testing.T) {
 		h := j.sshHosts()
 		return len(h) == 1 && h[0].Token == "example-secret" && h[0].HasCredential
 	})
+}
+
+// Opening another computer, as a notification does, ends the wait: the dial it replaces never answers.
+func TestLeavingAnSSHHostEndsTheWait(t *testing.T) {
+	j := startSSHJoinTest(t)
+	j.add(t, "", "slow-box", 0, "")
+	slow := j.sshHosts()[0].ID
+	j.app.WaitUntil(5*time.Second, func() bool { return j.s.ActiveHostID.GetUntracked() == slow })
+	j.app.Post(func() {
+		local, _ := j.s.savedHost("local")
+		go j.s.ConnectHost(local)
+	})
+	j.app.WaitUntil(10*time.Second, func() bool {
+		return j.s.ActiveHostID.GetUntracked() == "local" && j.s.ConnStatus.GetUntracked() == "connected"
+	})
+	if got := j.join(); got != (SSHJoin{}) {
+		t.Fatalf("the dialog still waits for the host left behind: %+v", got)
+	}
+}
+
+// Adding a host that works with a wrong password leaves it the one it had, and connects with that.
+func TestAddingAnSSHHostWithAWrongPasswordKeepsItsOwn(t *testing.T) {
+	j := startSSHJoinTest(t)
+	j.touch(t, "running")
+	j.guard(t, "example-secret")
+	j.add(t, "", "build-box", 0, "example-secret")
+	j.closed(t)
+	kept := j.sshHosts()[0]
+	j.add(t, "", "build-box", 0, "wrong-secret")
+	j.closed(t)
+	if hosts := j.sshHosts(); len(hosts) != 1 || hosts[0].ID != kept.ID || hosts[0].Token != "example-secret" {
+		t.Fatalf("saved hosts = %+v", hosts)
+	}
 }

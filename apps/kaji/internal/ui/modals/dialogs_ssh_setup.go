@@ -321,38 +321,30 @@ func sshJoinText(cx *core.Scope, j state.SSHJoin) string {
 	return locales.HostError(cx)
 }
 
-// sshJoinResult is how the connection to the host the add dialog has saved goes, and what the user can do about it when it failed. The setup takes its place while it runs and when it failed.
+// sshJoinResult says why the connection to the host the add dialog has saved failed, and what the user can do about it. The setup takes its place while it runs and when it failed.
 func sshJoinResult(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	join := app.SSHSetup.Join.Get
 	return core.Show{
-		When: func() bool { return join().Connecting },
-		Then: func(cx *core.Scope) core.Node {
-			return theme.Textf(func() string { return locales.HostConnecting(cx) }, 12.5, ui.Regular, colors.Muted)
+		When: func() bool {
+			run := app.SSHSetup.Run.Get()
+			return join().Failed() && !run.Running && run.Err == ""
 		},
-		Else: func(cx *core.Scope) core.Node {
-			return core.Show{
-				When: func() bool {
-					run := app.SSHSetup.Run.Get()
-					return join().Failed() && !run.Running && run.Err == ""
-				},
-				Then: func(cx *core.Scope) core.Node {
-					reason := theme.Textf(func() string { return sshJoinText(cx, join()) }, 12.5, ui.Medium, colors.Danger)
-					reason.TestID = "add-host-ssh-reason"
-					return core.View{
-						TestID: "add-host-ssh-failed",
-						Style:  core.Style{Gap: 2},
-						Children: []core.Node{
-							reason,
-							core.Text{
-								ContentFunc: func() string { return join().Err },
-								MaxLines:    3,
-								Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
-								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-							},
-							core.Show{When: func() bool { return join().Command != "" }, Then: func(cx *core.Scope) core.Node { return sshKeyCommand(cx, app) }},
-						},
-					}
+		Then: func(cx *core.Scope) core.Node {
+			reason := theme.Textf(func() string { return sshJoinText(cx, join()) }, 12.5, ui.Medium, colors.Danger)
+			reason.TestID = "add-host-ssh-reason"
+			return core.View{
+				TestID: "add-host-ssh-failed",
+				Style:  core.Style{Gap: 2},
+				Children: []core.Node{
+					reason,
+					core.Text{
+						ContentFunc: func() string { return join().Err },
+						MaxLines:    3,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					core.Show{When: func() bool { return join().Command != "" }, Then: func(cx *core.Scope) core.Node { return sshKeyCommand(cx, app) }},
 				},
 			}
 		},

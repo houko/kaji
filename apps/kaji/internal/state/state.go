@@ -1111,6 +1111,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.HubHosts.Set(nil)
 			s.clearHostChoices()
 			s.hostAhead.Set(0)
+			s.leaveSSHJoin()
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
@@ -1352,11 +1353,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if err != nil {
 		var mismatch *protocol.ProtocolMismatchError
 		refusedID := ""
-		if !host.IsLocal && host.Transport != HostTransportSSH && !errors.As(err, &mismatch) && helloRefused(err) {
+		refused := !errors.As(err, &mismatch) && helloRefused(err)
+		if !host.IsLocal && host.Transport != HostTransportSSH && refused {
 			refusedID = host.ID
 		}
-		// The computer keeps the pairing it had when it does not take the new code.
-		restore := refusedID != "" && s.abandonPairing(host, seq)
+		// The computer keeps the pairing it had when it does not take the new code, and an SSH host the password it had.
+		restore := (refusedID != "" || host.Transport == HostTransportSSH && refused) && s.abandonPairing(host, seq)
 		cause := s.sshFailure(host, err)
 		stop := dialNeedsUser(host, err, cause)
 		s.Scope.Post(func() {
@@ -1368,7 +1370,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.RefusedHostID.Set(refusedID)
 			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
-			if saved, ok := s.savedHost(host.ID); restore && ok {
+			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
 		})
