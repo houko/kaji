@@ -23,6 +23,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
@@ -53,7 +54,7 @@ func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, err
 		h.ID = "host-" + uuid.NewString()[:8]
 	}
 	if strings.TrimSpace(h.Name) == "" {
-		h.Name = h.URL
+		h.Name = anytls.Redact(h.URL)
 	}
 	if h.Status == "" {
 		h.Status = "unknown"
@@ -81,6 +82,17 @@ func (m *Manager) ProbeHosts(ctx context.Context) ([]protocol.ConnectedHost, err
 				continue
 			}
 			hc, base, err := client.SSHHTTPClient(t)
+			if err != nil {
+				continue
+			}
+			hc.Timeout = 15 * time.Second
+			httpCli, healthURL = hc, base+"/health"
+		} else if anytls.IsURI(hosts[i].URL) {
+			t, err := anytls.ParseURI(hosts[i].URL)
+			if err != nil {
+				continue
+			}
+			hc, base, err := client.AnyTLSHTTPClient(t)
 			if err != nil {
 				continue
 			}

@@ -3092,6 +3092,10 @@ compactNeedsAgent:
   message: "Open an agent to compact its conversation"
 connRelayRemoved:
   message: "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
+connAnyTLSRefused:
+  message: "The AnyTLS server hung up. Check the AnyTLS password."
+connAnyTLSCertificate:
+  message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:
@@ -4072,6 +4076,18 @@ hostMethodPairing:
   message: "Pairing link"
 hostMethodSSH:
   message: "SSH"
+hostMethodAnyTLS:
+  message: "AnyTLS"
+hostAnyTLSServer:
+  message: "AnyTLS server or link"
+hostAnyTLSPassword:
+  message: "AnyTLS password"
+hostAnyTLSFingerprint:
+  message: "Certificate fingerprint (self-signed only)"
+hostAnyTLSDaemon:
+  message: "Computer's address on its network"
+hostAnyTLSCredential:
+  message: "Pairing link or daemon password"
 hostSSHTarget:
   message: "SSH host"
 hostSSHPort:
@@ -4708,7 +4724,7 @@ shellClone:
 shellCloneInto:
   message: "Clone into folder"
 shellCloneIntoPlaceholder:
-  message: "Parent folder on the host (optional)"
+  message: "Into the host's home folder (~)"
 shellCloning:
   message: "Cloning {repo}…"
 shellCloseLeft:
