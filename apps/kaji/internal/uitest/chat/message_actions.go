@@ -14,7 +14,7 @@ import (
 
 // MessageActions covers what can be done with a message the user sent: its time and actions show while the pointer is on it without moving it, it can be changed in the composer, whose draft comes back, and sending puts it in the place of the old one. An earlier message asks before it is sent again.
 func MessageActions(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 1000)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
