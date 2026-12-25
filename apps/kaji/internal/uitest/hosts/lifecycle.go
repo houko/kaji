@@ -151,7 +151,7 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Type("id:add-host-url", remote.WSURL())
 	app.Press("id:add-host-submit")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
-	app.WaitFor("text:billing-api", 10*time.Second)
+	app.WaitFor("id:left-sidebar >> text:billing-api", 10*time.Second)
 	app.WaitFor("id:sidebar-other-hosts", 10*time.Second)
 
 	// Opening a local workspace from the other-hosts list switches back to the local daemon, and the remote one keeps its host badge.

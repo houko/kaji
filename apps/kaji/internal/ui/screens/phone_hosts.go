@@ -80,13 +80,17 @@ func settingsHostStateOf(app *state.AppState, h state.HostEntry) settingsHostSta
 		}
 		return settingsHostState{Since: app.LostAt.Get()}
 	}
-	if remote, ok := app.RemoteSessions.Get()[h.ID]; ok {
-		if remote.Status == state.RemoteOnline {
-			return settingsHostState{Online: true}
-		}
+	remote, ok := app.RemoteSessions.Get()[h.ID]
+	switch {
+	case ok && remote.Status == state.RemoteOnline:
+		return settingsHostState{Online: true}
+	case app.DialingHosts.Get()[h.ID]:
+		return settingsHostState{Connecting: true}
+	case remote.Hub:
+		// One that is polled was there when its last list came.
 		return settingsHostState{Since: remote.Fetched}
 	}
-	return settingsHostState{}
+	return settingsHostState{Since: remote.Lost}
 }
 
 // settingsHostWords says how a computer is: connected and how, connecting, or since when it is offline.
@@ -243,7 +247,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
 			settingsCard(cx,
 				settingsLine{Icon: lucide.Monitor, Title: how, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
-				core.Show{When: func() bool { return !connecting() && !needsPairing() && !(current() && online()) }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return !needsPairing() && !(current() && (connecting() || online())) }, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{TestID: "settings-host-connect", Accent: true, Icon: lucide.Plug, Title: func() string {
 						if current() {
 							return locales.PhoneReconnect(cx)

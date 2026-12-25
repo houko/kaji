@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -101,6 +102,11 @@ func (h HostEntry) lacksTunnelPassword() bool {
 // canReconnect reports whether h can be dialed without the user: it has an address and the credential its pairing stored.
 func (h HostEntry) canReconnect() bool {
 	return !h.needsPairing() && !h.lacksTunnelPassword() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
+}
+
+// listedInBackground reports whether a background session keeps h listed while another host is active. Only the foreground connection may exchange an invitation for a durable device credential.
+func (h HostEntry) listedInBackground() bool {
+	return h.URL != "" && h.canReconnect() && !strings.HasPrefix(h.Token, protocol.InvitationTokenPrefix)
 }
 
 // ActiveHostNeedsPairing reports whether only pairing the current host again brings it back: it has no address left to dial, its credential is gone, or it no longer takes it (tracked).
@@ -364,13 +370,45 @@ func (s *AppState) DisconnectClient(sessionID string) {
 	}()
 }
 
+// swapHostLists gives the lists and the selection to host id, "" for none, which is about to become the active one: until it answers they hold what its background session read last. What the active host listed stays in reach among the other hosts, when a background session goes on listing it.
+func (s *AppState) swapHostLists(id string) {
+	active, next := s.ActiveHostID.GetUntracked(), s.RemoteSessions.GetUntracked()[id]
+	from, saved := s.savedHost(active)
+	left := RemoteHost{ID: from.ID, Name: nonEmptyString(from.Name, from.ID), Color: from.Color, ServerID: s.ServerInfo.GetUntracked().ServerID, Status: RemoteOffline, Lost: s.LostAt.GetUntracked()}
+	if s.ConnStatus.GetUntracked() == "connected" {
+		left.Lost = s.Scope.Now()
+	}
+	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
+	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
+
+	s.leaveWorkspace()
+	// Clones, as an update changes the list of the active host in place.
+	s.Workspaces.Set(slices.Clone(next.Workspaces))
+	s.Sessions.Set(slices.Clone(next.Sessions))
+	s.Labels.Set(nil)
+	s.Schedules.Set(nil)
+	s.Terminals.Set(nil)
+	s.Bots.StudioItems.Set(nil)
+	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
+	s.HubHosts.Set(nil)
+	// With the server ID of the host the app leaves, that one would not count among the other hosts.
+	s.ServerInfo.Set(protocol.ServerInfoPayload{})
+	s.tsync.switchHost(active, id)
+
+	if saved && from.listedInBackground() && len(left.Workspaces) > 0 {
+		s.setHostWorkspaces(from.ID, from, left.Workspaces)
+		hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+		hosts[from.ID] = left
+		s.RemoteSessions.Set(hosts)
+	}
+}
+
 // SyncBackgroundHosts keeps one session open to every saved host except the active one, so their workspaces stay listed and live (runs on the UI goroutine).
 func (s *AppState) SyncBackgroundHosts() {
 	active := s.ActiveHostID.GetUntracked()
 	want := make(map[string]HostEntry)
 	for _, h := range s.Hosts.GetUntracked() {
-		// Only the foreground connection may exchange an invitation for a durable device credential.
-		if h.ID != active && h.URL != "" && !strings.HasPrefix(h.Token, protocol.InvitationTokenPrefix) {
+		if h.ID != active && h.listedInBackground() {
 			want[h.ID] = h
 		}
 	}
@@ -384,7 +422,7 @@ func (s *AppState) SyncBackgroundHosts() {
 	if s.hostExt.bg == nil {
 		s.hostExt.bg = make(map[string]*backgroundHost)
 	}
-	var stopped []string
+	var stopped, started []string
 	for id, b := range s.hostExt.bg {
 		h, ok := want[id]
 		if !ok || hostKey(h) != hostKey(b.host) || h.TunnelPassword != b.host.TunnelPassword || h.Name != b.host.Name {
@@ -399,17 +437,56 @@ func (s *AppState) SyncBackgroundHosts() {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		s.hostExt.bg[id] = &backgroundHost{host: h, cancel: cancel}
+		started = append(started, id)
 		go s.runBackgroundHost(ctx, h)
 	}
 	s.hostExt.mu.Unlock()
 	for _, id := range stopped {
 		if _, still := want[id]; !still {
 			s.setHostWorkspaces(id, HostEntry{}, nil)
+			s.setHostDialing(id, false)
 		}
+	}
+	for _, id := range started {
+		s.setHostDialing(id, true)
 	}
 }
 
+// setHostDialing records whether the first dial of saved host id's background session is still under way.
+func (s *AppState) setHostDialing(id string, dialing bool) {
+	cur := s.DialingHosts.GetUntracked()
+	if cur[id] == dialing {
+		return
+	}
+	next := map[string]bool{}
+	maps.Copy(next, cur)
+	if dialing {
+		next[id] = true
+	} else {
+		delete(next, id)
+	}
+	s.DialingHosts.Set(next)
+}
+
+// hostUnreached records that saved host id does not answer its background session. Its rows stay, greyed and without actions, until the session is back.
+func (s *AppState) hostUnreached(id string) {
+	s.setHostDialing(id, false)
+	if h, ok := s.RemoteSessions.GetUntracked()[id]; !ok || h.Hub || h.Status == RemoteOffline {
+		return
+	}
+	s.updateRemoteHost(id, func(h *RemoteHost) { h.Status, h.Lost = RemoteOffline, s.Scope.Now() })
+}
+
+// runBackgroundHost keeps a session with host open until SyncBackgroundHosts, which also drops the host's rows, ends it.
 func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
+	// The host can be the active one, or have another session, by the time a post of an ended session runs.
+	post := func(fn func()) {
+		s.Scope.Post(func() {
+			if ctx.Err() == nil {
+				fn()
+			}
+		})
+	}
 	attempt := 0
 	for ctx.Err() == nil {
 		dialURL, err := s.resolveDialURL(host)
@@ -426,17 +503,17 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
-					s.Scope.Post(func() {
+					post(func() {
 						s.upsertHostWorkspace(host, w)
 						s.upsertRemoteWorkspace(host.ID, w)
 					})
 				},
 				// The session streams the host's sessions, which Home ranks beside the active host's (RemoteSessions).
 				OnSessionUpdate: func(a protocol.SessionSnapshot) {
-					s.Scope.Post(func() { s.upsertRemoteSession(host.ID, a) })
+					post(func() { s.upsertRemoteSession(host.ID, a) })
 				},
 				OnSessionDeleted: func(id string) {
-					s.Scope.Post(func() { s.removeRemoteSession(host.ID, id) })
+					post(func() { s.removeRemoteSession(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -463,9 +540,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				attempt = 0
 				s.setBackgroundClient(host.ID, cl, true)
 				remote := remoteHostFromSaved(host, cl)
-				s.Scope.Post(func() {
+				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					s.setHostDialing(host.ID, false)
+					s.Outbox.Flush(host.ID)
 				})
 				if host.ID == localHostID {
 					s.Scope.Post(func() { s.Mirror.load(cl) })
@@ -473,22 +552,16 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				select {
 				case <-ctx.Done():
 				case <-disconnected:
-					// The host's rows stay, greyed and without actions, until the session is back.
-					s.Scope.Post(func() { s.updateRemoteHost(host.ID, func(h *RemoteHost) { h.Status = RemoteOffline }) })
 				}
 				s.setBackgroundClient(host.ID, cl, false)
 			}
 			_ = cl.Close()
 		}
-		if ctx.Err() != nil {
-			s.Scope.Post(func() { s.setHostWorkspaces(host.ID, HostEntry{}, nil) })
-			return
-		}
+		post(func() { s.hostUnreached(host.ID) })
 		attempt++
 		delay := time.Duration(min(attempt, 30)) * time.Second
 		select {
 		case <-ctx.Done():
-			s.Scope.Post(func() { s.setHostWorkspaces(host.ID, HostEntry{}, nil) })
 			return
 		case <-time.After(delay):
 		}
@@ -507,6 +580,24 @@ func (s *AppState) setBackgroundClient(hostID string, cl *client.Client, live bo
 		}
 	}
 	s.hostExt.mu.Unlock()
+}
+
+// backgroundClient is the live session of background host id, nil while it is not connected.
+func (s *AppState) backgroundClient(id string) *client.Client {
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	if b := s.hostExt.bg[id]; b != nil {
+		return b.cli
+	}
+	return nil
+}
+
+// hostClient is the connection to saved host id, as the active host or in the background, nil while there is none.
+func (s *AppState) hostClient(id string) *client.Client {
+	if cl := s.clientOf(id); cl != nil {
+		return cl
+	}
+	return s.backgroundClient(id)
 }
 
 // backgroundServerID returns the serverId of a background host's live session, "" while it is not connected.
@@ -585,8 +676,15 @@ func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
 
 // openOnHost switches the active host to host and runs open on workspace wsID once the host lists it, within 10 seconds.
 func (s *AppState) openOnHost(host HostEntry, wsID string, open func(wsID string)) {
-	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back.
-	startNav := s.ActiveNav.GetUntracked()
+	if host.ID != s.ActiveHostID.GetUntracked() {
+		s.Scope.Batch(func() {
+			s.leaveWorkspace()
+			s.Shell.leaveHostPages()
+		})
+	}
+	// Leaving the current view while the host connects cancels the pending selection, so a late hydration never pulls the user back. The view is read once the pages left above have closed, which is not the user leaving.
+	var startNav NavSection
+	s.Scope.Post(func() { startNav = s.ActiveNav.GetUntracked() })
 	go func() {
 		s.ConnectHost(host)
 		deadline := time.Now().Add(10 * time.Second)
