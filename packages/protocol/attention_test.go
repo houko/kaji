@@ -145,3 +145,28 @@ func TestAgentAndWorkspaceStateBuckets(t *testing.T) {
 		t.Errorf("other workspaces must not count, got %q", got)
 	}
 }
+
+func TestAgentHasOwnWork(t *testing.T) {
+	sub := func(status ProviderSubagentStatus, dismissed bool) []ProviderSubagent {
+		return []ProviderSubagent{{ID: "s", Status: status, Background: true, Dismissed: dismissed}}
+	}
+	for name, tc := range map[string]struct {
+		snap AgentSnapshot
+		want bool
+	}{
+		"running turn":              {AgentSnapshot{Status: AgentStatusRunning}, true},
+		"starting":                  {AgentSnapshot{Status: AgentStatusInitializing}, true},
+		"idle":                      {AgentSnapshot{Status: AgentStatusIdle}, false},
+		"subagent outlives turn":    {AgentSnapshot{Status: AgentStatusIdle, ProviderSubagents: sub(ProviderSubagentRunning, false)}, true},
+		"subagent finished":         {AgentSnapshot{Status: AgentStatusIdle, ProviderSubagents: sub(ProviderSubagentCompleted, false)}, false},
+		"subagent dismissed":        {AgentSnapshot{Status: AgentStatusIdle, ProviderSubagents: sub(ProviderSubagentRunning, true)}, false},
+		"only a background command": {AgentSnapshot{Status: AgentStatusIdle, BackgroundWork: []BackgroundWorkItem{{ID: "b", Kind: BackgroundWorkKindShell}}}, false},
+		"waits for another agent":   {AgentSnapshot{Status: AgentStatusIdle, WaitingOn: &AgentWaitingOn{}}, false},
+		"archived with a subagent":  {AgentSnapshot{Status: AgentStatusIdle, Archived: true, ProviderSubagents: sub(ProviderSubagentRunning, false)}, false},
+		"archived in its turn":      {AgentSnapshot{Status: AgentStatusRunning, Archived: true}, true},
+	} {
+		if got := AgentHasOwnWork(tc.snap); got != tc.want {
+			t.Errorf("%s: AgentHasOwnWork = %v, want %v", name, got, tc.want)
+		}
+	}
+}

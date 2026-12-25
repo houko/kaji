@@ -142,6 +142,7 @@ func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
+func TestKajiQuitAsksAboutSubagents(t *testing.T)          { hosts.QuitAsksAboutSubagents(t) }
 func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopoverClosesWithBell(t) }
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)

@@ -29,8 +29,7 @@ func (d *Daemon) newKeepAwake() *power.Holder {
 // wireKeepAwake feeds the holder the agents that are working and the schedule runs in flight, then applies the configured mode; workflow runs report through the workflow update callback.
 func (d *Daemon) wireKeepAwake() {
 	setAgent := func(snap protocol.AgentSnapshot) {
-		working := snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing
-		d.awake.Set(awakeLeaseAgent+snap.ID, working)
+		d.awake.Set(awakeLeaseAgent+snap.ID, protocol.AgentHasOwnWork(snap))
 	}
 	d.unsubAwake = d.agents.Subscribe("keep-awake", agent.Listener{
 		OnAgentUpdate: setAgent,
