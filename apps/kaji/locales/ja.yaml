@@ -8275,6 +8275,20 @@ placementSessions:
   message: "セッション {running} / {max}"
 placementQueued:
   message: "{count} 件待機中"
+placementOutdated:
+  message: "自動タスクなし：デーモンの更新が必要"
+placementNotLinked:
+  message: "自動タスクなし：現在のコンピュータと未接続"
+placementLimits:
+  message: "上限：CPU {cpu}、メモリ {memory}、ディスクの空き {disk}"
+nodeDrainTitle:
+  message: "{host} のデーモン（PID {pid}）を入れ替えますか？"
+nodeRollBackTitle:
+  message: "{host} を v{version} に戻しますか？"
+nodeUpdateTitle:
+  message: "{host} のデーモンを今すぐ更新しますか？"
+nodeUpdateText:
+  message: "Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
 settingsPlacement:
   message: "自動タスク"
 settingsPlacementAccept:
