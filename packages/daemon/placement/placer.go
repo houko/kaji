@@ -58,13 +58,15 @@ type Placer struct {
 	// refreshing is held during a round of questions.
 	refreshing sync.Mutex
 
-	mu       sync.Mutex
-	hosts    []Host
-	readings map[string]*reading
-	gen      uint64
-	next     string
-	chosen   bool
-	asked    time.Time
+	mu               sync.Mutex
+	hosts            []Host
+	hostReadings     []*reading // aligned 1:1 with hosts to avoid per-host map lookups
+	readings         map[string]*reading
+	gen              uint64
+	next             string
+	chosen           bool
+	asked            time.Time
+	refreshingActive bool
 }
 
 func NewPlacer(src Source) *Placer {
@@ -95,19 +97,34 @@ func (p *Placer) Refresh(ctx context.Context) {
 }
 
 func (p *Placer) refresh(ctx context.Context) {
+	type askItem struct {
+		id string
+		r  *reading
+	}
 	hosts := p.src.Hosts()
+	var askBuf [32]askItem
+	toAsk := askBuf[:0]
+	if len(hosts) > len(askBuf) {
+		toAsk = make([]askItem, 0, len(hosts))
+	}
+
 	p.mu.Lock()
+	p.refreshingActive = true
 	p.hosts, p.asked = hosts, p.now()
 	p.gen++
 	gen := p.gen
-	var wg sync.WaitGroup
-	asked := 0
-	for _, h := range hosts {
+	if cap(p.hostReadings) < len(hosts) {
+		p.hostReadings = make([]*reading, len(hosts))
+	} else {
+		p.hostReadings = p.hostReadings[:len(hosts)]
+	}
+	for i, h := range hosts {
 		r := p.readings[h.ID]
 		if r == nil {
 			r = &reading{}
 			p.readings[h.ID] = r
 		}
+		p.hostReadings[i] = r
 		r.seenGen = gen
 		if !h.Online {
 			r.at = time.Time{}
@@ -117,20 +134,7 @@ func (p *Placer) refresh(ctx context.Context) {
 			continue
 		}
 		r.asking = true
-		asked++
-		wg.Add(1)
-		go func(id string, r *reading) {
-			defer wg.Done()
-			actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askTimeout)
-			defer cancel()
-			load, err := p.src.Load(actx, id)
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
-			if err == nil {
-				r.load, r.at = load, p.now()
-			}
-		}(h.ID, r)
+		toAsk = append(toAsk, askItem{id: h.ID, r: r})
 	}
 	if len(p.readings) > len(hosts) {
 		for id, r := range p.readings {
@@ -140,21 +144,47 @@ func (p *Placer) refresh(ctx context.Context) {
 		}
 	}
 	p.mu.Unlock()
-	if asked > 0 {
+
+	if len(toAsk) > 0 {
+		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askTimeout)
+		var wg sync.WaitGroup
+		wg.Add(len(toAsk))
+		for _, item := range toAsk {
+			go func(id string, r *reading) {
+				defer wg.Done()
+				load, err := p.src.Load(actx, id)
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
+				if err == nil {
+					r.load, r.at = load, p.now()
+				}
+			}(item.id, item.r)
+		}
 		done := make(chan struct{})
-		go func() { wg.Wait(); close(done) }()
-		timer := time.NewTimer(Interval)
+		go func() {
+			wg.Wait()
+			cancel()
+			close(done)
+		}()
 		select {
 		case <-done:
-			timer.Stop()
 		case <-ctx.Done():
-			timer.Stop()
-		case <-timer.C:
+		default:
+			timer := time.NewTimer(Interval)
+			select {
+			case <-done:
+				timer.Stop()
+			case <-ctx.Done():
+				timer.Stop()
+			case <-timer.C:
+			}
 		}
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.refreshingActive = false
 	p.chooseLocked(p.now())
+	p.mu.Unlock()
 }
 
 // reasonLocked says why host h gets no work, or "".
@@ -179,8 +209,8 @@ func (p *Placer) chooseLocked(now time.Time) {
 		nextValid bool
 		nextScore float64
 	)
-	for _, h := range p.hosts {
-		r := p.readings[h.ID]
+	for i, h := range p.hosts {
+		r := p.hostReadings[i]
 		if reasonFor(h, r, now) != "" {
 			continue
 		}
@@ -206,19 +236,30 @@ func (p *Placer) fresh(ctx context.Context) {
 	p.refreshing.Lock()
 	defer p.refreshing.Unlock()
 	p.mu.Lock()
-	old := p.now().Sub(p.asked) >= Interval
+	old := p.asked.IsZero() || p.now().Sub(p.asked) >= Interval
 	p.mu.Unlock()
 	if old {
 		p.refresh(ctx)
 	}
 }
 
-// Order lists the hosts in the order in which new work should try them, starting with the one that is next.
-func (p *Placer) Order(ctx context.Context) []Host {
+// lockFresh acquires p.mu after ensuring readings are fresh, skipping p.refreshing on the common fresh path.
+func (p *Placer) lockFresh(ctx context.Context) time.Time {
+	p.mu.Lock()
+	now := p.now()
+	if !p.refreshingActive && !p.asked.IsZero() && now.Sub(p.asked) < Interval {
+		return now
+	}
+	p.mu.Unlock()
 	p.fresh(ctx)
 	p.mu.Lock()
+	return p.now()
+}
+
+// Order lists the hosts in the order in which new work should try them, starting with the one that is next.
+func (p *Placer) Order(ctx context.Context) []Host {
+	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
-	now := p.now()
 
 	var stackBuf [32]scoredHost
 	var scored []scoredHost
@@ -234,8 +275,8 @@ func (p *Placer) Order(ctx context.Context) []Host {
 		nextValid bool
 		nextScore float64
 	)
-	for _, h := range p.hosts {
-		r := p.readings[h.ID]
+	for i, h := range p.hosts {
+		r := p.hostReadings[i]
 		if reasonFor(h, r, now) != "" {
 			continue
 		}
@@ -255,9 +296,21 @@ func (p *Placer) Order(ctx context.Context) []Host {
 	if !nextValid || nextScore-bestScore > switchMargin {
 		p.next, p.chosen = bestID, true
 	}
-	slices.SortStableFunc(scored, func(a, b scoredHost) int {
-		return cmp.Compare(a.score, b.score)
-	})
+	if len(scored) <= 32 {
+		for i := 1; i < len(scored); i++ {
+			cur := scored[i]
+			j := i - 1
+			for j >= 0 && cur.score < scored[j].score {
+				scored[j+1] = scored[j]
+				j--
+			}
+			scored[j+1] = cur
+		}
+	} else {
+		slices.SortStableFunc(scored, func(a, b scoredHost) int {
+			return cmp.Compare(a.score, b.score)
+		})
+	}
 
 	out := make([]Host, len(scored))
 	nextIdx := -1
@@ -296,20 +349,20 @@ func (p *Placer) Note(id string, load protocol.HostLoad) {
 
 // Status lists all hosts with their load.
 func (p *Placer) Status(ctx context.Context) protocol.PlacementStatus {
-	p.fresh(ctx)
-	p.mu.Lock()
+	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
-	now := p.now()
 	p.chooseLocked(now)
-	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, 0, len(p.hosts))}
-	for _, h := range p.hosts {
-		r := p.readings[h.ID]
+	n := len(p.hosts)
+	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, n)}
+	loads := make([]protocol.HostLoad, 0, n)
+	for i, h := range p.hosts {
+		r := p.hostReadings[i]
 		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reasonFor(h, r, now), Next: p.chosen && p.next == h.ID}
 		if r != nil && !r.at.IsZero() {
-			load := r.load
-			out.Load = &load
+			loads = append(loads, r.load)
+			out.Load = &loads[len(loads)-1]
 		}
-		st.Hosts = append(st.Hosts, out)
+		st.Hosts[i] = out
 	}
 	return st
 }

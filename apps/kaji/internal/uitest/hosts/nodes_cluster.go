@@ -123,13 +123,15 @@ func NodesCluster(t *testing.T) {
 			until := func(what string, cond func() bool) {
 				t.Helper()
 				deadline := time.Now().Add(20 * time.Second)
+				delay := 2 * time.Millisecond
 				for !cond() {
 					if time.Now().After(deadline) {
 						t.Fatalf("%s: not in time\n%s", what, app.Dump())
 					}
 					app.Advance(time.Second)
 					app.Settle()
-					time.Sleep(20 * time.Millisecond)
+					time.Sleep(delay)
+					delay = fixture.NextPollDelay(delay, 20*time.Millisecond)
 				}
 			}
 			shows := func(sel string) {

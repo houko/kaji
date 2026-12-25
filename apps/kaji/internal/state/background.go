@@ -11,18 +11,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func subagentTimelineKey(parentSessionID, subagentID string) string {
-	return parentSessionID + "\x00" + subagentID
-}
-
 // SubagentTimelineSignal returns (creating if needed) the reactive transcript of a provider subagent.
 func (s *AppState) SubagentTimelineSignal(parentSessionID, subagentID string) *core.Signal[[]protocol.TimelineRow] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.subagentTimelines == nil {
-		s.subagentTimelines = make(map[string]*core.Signal[[]protocol.TimelineRow])
+		s.subagentTimelines = make(map[SubagentRef]*core.Signal[[]protocol.TimelineRow])
 	}
-	key := subagentTimelineKey(parentSessionID, subagentID)
+	key := SubagentRef{ParentSessionID: parentSessionID, SubagentID: subagentID}
 	if sig, ok := s.subagentTimelines[key]; ok {
 		return sig
 	}

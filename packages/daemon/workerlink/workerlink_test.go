@@ -103,3 +103,17 @@ func BenchmarkDialerDown(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkDialerDialCustom(b *testing.B) {
+	errNotFound := errors.New("worker socket missing")
+	d := Dialer(func(string) (net.Conn, error) {
+		return nil, errNotFound
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := d.Dial("/tmp/w.sock"); err != errNotFound {
+			b.Fatalf("unexpected err: %v", err)
+		}
+	}
+}

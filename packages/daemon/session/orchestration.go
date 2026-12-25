@@ -467,11 +467,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		src = &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: sender.ID, Title: sender.Title}
 		m.markReported(sender, target.ID)
 	}
-	// Subscribe before dispatch so a turn that ends at once is still reported; a message that is not delivered takes its subscription back.
-	subID := ""
-	if src != nil && req.NotifyOnFinish {
-		subID = m.SubscribeFinish(src.SessionID, target.ID)
-	}
 
 	running := target.Status == protocol.SessionStatusRunning || target.Status == protocol.SessionStatusInitializing
 	canSteer := m.providerCanSteer(target.Provider)
@@ -489,9 +484,6 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		}
 		return m.deliverMessage(req, messageID, src)
 	})
-	if err != nil && subID != "" {
-		m.dropSubscription(subID)
-	}
 	receipt.Session = snap
 	if err == nil && src != nil {
 		// Each delivery allocates its own src, and a queued entry keeps that pointer, so pointer identity finds this message's entry.
@@ -542,6 +534,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
+		m.followMessage(req, src)
 	}
 	la.mu.Unlock()
 	if err != nil {
@@ -755,6 +748,13 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	return sub.ID
 }
 
+// followMessage subscribes the sender of a message that asked for it. It runs under the recipient's lock as the message joins its work: before that the end of an earlier turn would use the subscription up, and later the message's own turn could already be over.
+func (m *Manager) followMessage(req protocol.SendSessionMessageRequest, src *protocol.SessionMessageSource) {
+	if src != nil && req.NotifyOnFinish {
+		m.SubscribeFinish(src.SessionID, req.SessionID)
+	}
+}
+
 // FinishSubscriptions lists the subscriptions where sessionID is the caller.
 func (m *Manager) FinishSubscriptions(callerID string) []store.FinishSubscription {
 	m.orch.mu.RLock()
@@ -911,12 +911,15 @@ type finishNotice struct {
 	work string
 }
 
-// notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
-func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, turnID string, turnErr error, pendingWork bool) {
+// notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes. followers are the subscriptions there were as the child read as settled: whoever saw that and gave the child more work subscribed to the end of that work, not to this one.
+func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers []store.FinishSubscription, turnID string, turnErr error, pendingWork bool) {
 	if !pendingWork {
 		m.releaseSwarmWorker(child)
 	}
 	for _, sub := range m.subsForChild(child.ID) {
+		if !slices.ContainsFunc(followers, func(f store.FinishSubscription) bool { return f.ID == sub.ID }) {
+			continue
+		}
 		switch {
 		case errors.Is(turnErr, context.Canceled) && pendingWork:
 			// The turn was replaced by queued work (an interrupt); keep watching silently.

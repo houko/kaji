@@ -157,6 +157,14 @@ var asciiInitials = [128]string{
 	'u': "U", 'v': "V", 'w': "W", 'x': "X", 'y': "Y", 'z': "Z",
 }
 
+// isCommonCJKLetter reports whether r lies in the primary BMP CJK/Hiragana/Katakana/Hangul blocks (every rune in these blocks is a Unicode letter and in Han/Hiragana/Katakana/Hangul).
+func isCommonCJKLetter(r rune) bool {
+	return (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
+		(r >= 0xAC00 && r <= 0xD7A3) || // Hangul Syllables
+		(r >= 0x3041 && r <= 0x3096) || // Hiragana letters
+		(r >= 0x30A1 && r <= 0x30FA) // Katakana letters
+}
+
 // Initial is the letter an avatar shows for a name: its first, or its last character for a Chinese, Japanese or Korean name, whose first is the family's or a diminutive.
 func Initial(name string) string {
 	for i := 0; i < len(name); {
@@ -169,15 +177,26 @@ func Initial(name string) string {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(name[i:])
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
-			i += size
-			continue
+		cjk := isCommonCJKLetter(r)
+		if !cjk {
+			if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+				i += size
+				continue
+			}
+			cjk = unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 		}
-		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+		if cjk {
 			// Scan backwards to find the last letter or number without walking the middle.
 			for j := len(name); j > i; {
+				if name[j-1] < utf8.RuneSelf {
+					if asciiInitials[name[j-1]] != "" {
+						return name[j-1 : j]
+					}
+					j--
+					continue
+				}
 				lr, ls := utf8.DecodeLastRuneInString(name[:j])
-				if unicode.IsLetter(lr) || unicode.IsNumber(lr) {
+				if isCommonCJKLetter(lr) || unicode.IsLetter(lr) || unicode.IsNumber(lr) {
 					return name[j-ls : j]
 				}
 				j -= ls

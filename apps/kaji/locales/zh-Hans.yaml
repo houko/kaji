@@ -4877,6 +4877,8 @@ shellGroupByProject:
   message: "按项目分组"
 shellGroupByStatus:
   message: "按状态分组"
+shellGroupByTime:
+  message: "按时间分组"
 shellGroupFiles:
   message: "文件"
 shellGroupNavigate:

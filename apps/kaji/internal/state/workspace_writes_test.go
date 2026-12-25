@@ -82,3 +82,43 @@ func TestPushedStatusReachesTheWorkspaceRow(t *testing.T) {
 		t.Error("an older reading replaced a newer one")
 	}
 }
+
+// A status pushed while the list was read is newer than the one in the list, but says nothing about the rest of the record, nor that the workspace still exists.
+func TestMergeWorkspaceSnapshotTakesOnlyTheStatusOfAPush(t *testing.T) {
+	read := time.Now()
+	status := func(after time.Duration, dirty bool) *protocol.CheckoutStatus {
+		return &protocol.CheckoutStatus{Cwd: "/w/a", IsGitRepo: true, BaseBranch: "main", Dirty: dirty, UpdatedAt: read.Add(after)}
+	}
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx, Workspaces: core.NewSignalFunc(cx, []protocol.Workspace(nil), nil)}
+	s.Workspaces.Set([]protocol.Workspace{
+		{ID: "a", Title: "old", Cwd: "/w/a", CheckoutStatus: status(0, false)},
+		{ID: "other-host", Cwd: "/w/a", CheckoutStatus: status(0, false)},
+	})
+	since := s.workspaceWrites.count.Load()
+	s.noteCheckoutStatus("/w/a", *status(2*time.Second, true))
+
+	got := s.mergeWorkspaceSnapshot([]protocol.Workspace{{ID: "a", Title: "new", Archived: true, Cwd: "/w/a", BaseBranch: "develop", CheckoutStatus: status(time.Second, false)}}, since)
+	if len(got) != 1 {
+		t.Fatalf("merged %+v, want the one workspace of the list", got)
+	}
+	if a := got[0]; a.Title != "new" || !a.Archived || !a.CheckoutStatus.Dirty || a.CheckoutStatus.BaseBranch != "develop" {
+		t.Errorf("merged %+v with status %+v", a, *a.CheckoutStatus)
+	}
+
+	// A status read after the push wins over it.
+	got = s.mergeWorkspaceSnapshot([]protocol.Workspace{{ID: "a", Cwd: "/w/a", CheckoutStatus: status(3*time.Second, false)}}, since)
+	if got[0].CheckoutStatus.Dirty {
+		t.Error("an older push replaced the status of the list")
+	}
+
+	// A record the daemon sends after a rename carries the status it once stored.
+	s.upsertWorkspace(protocol.Workspace{ID: "a", Title: "renamed", Cwd: "/w/a", BaseBranch: "develop", CheckoutStatus: status(0, false)})
+	if a := s.workspaceByID("a"); a.Title != "renamed" || !a.CheckoutStatus.Dirty || a.CheckoutStatus.BaseBranch != "develop" {
+		t.Errorf("after a rename the row is %+v with status %+v", *a, *a.CheckoutStatus)
+	}
+	got = s.mergeWorkspaceSnapshot([]protocol.Workspace{{ID: "a", Title: "new", Cwd: "/w/a", CheckoutStatus: status(3*time.Second, false)}}, since)
+	if len(got) != 1 || got[0].Title != "renamed" || got[0].CheckoutStatus.Dirty {
+		t.Errorf("a rename during the read merged into %+v with status %+v", got[0], *got[0].CheckoutStatus)
+	}
+}

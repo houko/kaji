@@ -7,7 +7,6 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -87,7 +86,7 @@ func within(p, dir string) bool {
 
 // readGitStates reads the change marks of the workspace at absRoot, none outside a Git work tree.
 func readGitStates(absRoot string) gitStates {
-	out := gitStates{paths: make(map[string]string), dirs: make(map[string]string)}
+	var out gitStates
 	hasEnvOverride := os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_CEILING_DIRECTORIES") != ""
 	atRepoRoot := false
 	if !hasEnvOverride {
@@ -105,6 +104,7 @@ func readGitStates(absRoot string) gitStates {
 		cmd.Dir = absRoot
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		var stdout bytes.Buffer
+		stdout.Grow(4096)
 		cmd.Stdout = &stdout
 		err := cmd.Run()
 		return stdout.Bytes(), err == nil
@@ -133,8 +133,13 @@ func readGitStates(absRoot string) gitStates {
 		}()
 		wg.Wait()
 	}
-	if !prefixOK || !statusOK {
+	if !prefixOK || !statusOK || len(status) == 0 {
 		return out
+	}
+	if nRec := bytes.Count(status, []byte{0}); nRec > 0 {
+		out.paths = make(map[string]string, nRec)
+	} else {
+		out.paths = make(map[string]string)
 	}
 	prefix := bytes.TrimSuffix(prefixBytes, []byte{'\n'})
 	for len(status) > 0 {
@@ -177,11 +182,21 @@ func readGitStates(absRoot string) gitStates {
 		}
 		rel := string(relBytes)
 		out.paths[rel] = state
-		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
-			if have := out.dirs[dir]; have == "" {
-				out.dirs[dir] = state
-			} else if have != state {
-				out.dirs[dir] = "M"
+		if slash := strings.LastIndexByte(rel, '/'); slash > 0 {
+			if out.dirs == nil {
+				out.dirs = make(map[string]string, 16)
+			}
+			for dir := rel[:slash]; ; {
+				if have := out.dirs[dir]; have == "" {
+					out.dirs[dir] = state
+				} else if have != state {
+					out.dirs[dir] = "M"
+				}
+				next := strings.LastIndexByte(dir, '/')
+				if next <= 0 {
+					break
+				}
+				dir = dir[:next]
 			}
 		}
 	}

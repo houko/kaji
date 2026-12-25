@@ -37,8 +37,7 @@ layers:
       - {id: crt, material: blue.material.yaml, x: 0, "y": 1.111, posZ: 0.213, csg: {shape: box, size: [0.706, 0.512, 0.068], bevel: 0.03, bevelSegments: 3}}
       - {id: glass, material: screen.material.yaml, x: 0, "y": 1.11, posZ: 0.244, csg: {shape: box, size: [0.652, 0.464, 0.046], bevel: 0.022, bevelSegments: 3}}
       - {id: ship0, material: milk.material.yaml, x: 0, "y": 1.239, posZ: 0.27, csg: {shape: box, size: [0.032, 0.032, 0.005]}}
-      - {id: ship1, material: milk.material.yaml, x: 0, "y": 1.207, posZ: 0.27, csg: {shape: box, size: [0.096, 0.032, 0.005]}}
-      - {id: ship2, material: milk.material.yaml, x: 0, "y": 1.175, posZ: 0.27, csg: {shape: box, size: [0.096, 0.032, 0.005]}}
+      - {id: ship1, material: milk.material.yaml, x: 0, "y": 1.191, posZ: 0.27, csg: {shape: box, size: [0.096, 0.064, 0.005]}}
       - {id: ship3, material: milk.material.yaml, x: 0, "y": 1.143, posZ: 0.27, csg: {shape: box, size: [0.224, 0.032, 0.005]}}
       - {id: ship4, material: milk.material.yaml, x: 0, "y": 1.111, posZ: 0.27, csg: {shape: box, size: [0.28800000000000003, 0.032, 0.005]}}
       - {id: ship5, material: red.material.yaml, x: 0, "y": 1.079, posZ: 0.27, csg: {shape: box, size: [0.16, 0.032, 0.005]}}

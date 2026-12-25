@@ -4015,6 +4015,10 @@ func officeItems(items []protocol.BotItem, workspace string) []protocol.BotItem 
 }
 
 func officePriority(it protocol.BotItem) int {
+	return officePriorityPtr(&it)
+}
+
+func officePriorityPtr(it *protocol.BotItem) int {
 	if it.Studio == nil {
 		return -1
 	}
@@ -4366,6 +4370,10 @@ type officeFloors struct {
 
 // A pre-upgrade assignment has no storey field. Its saved workspace binding remains authoritative during lift transfers.
 func (prefs officeFloors) levelFor(item protocol.BotItem) int {
+	return prefs.levelForPtr(&item)
+}
+
+func (prefs officeFloors) levelForPtr(item *protocol.BotItem) int {
 	if (item.Studio.Level > 0 || item.Studio.Cycle != "" && item.Studio.Level == 0) && item.Studio.Level < protocol.StudioFloors {
 		return item.Studio.Level
 	}

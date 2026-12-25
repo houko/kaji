@@ -114,9 +114,17 @@ type wallStats struct {
 	levels [8]int
 }
 
+type wallOrderKey struct {
+	idx    int
+	upSec  int64
+	upNsec int32
+	crSec  int64
+	crNsec int32
+}
+
 var wallOrderPool = sync.Pool{
 	New: func() any {
-		s := make([]int, 0, 256)
+		s := make([]wallOrderKey, 0, 256)
 		return &s
 	},
 }
@@ -158,42 +166,66 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 	}
 	for i := range recent {
 		it := &recent[i]
-		if prio := officePriority(*it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
-			s.floor[prefs.levelFor(*it)][prio]++
+		if prio := officePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
+			s.floor[prefs.levelForPtr(it)][prio]++
 		}
 	}
 	if len(recent) > 1 {
-		// Sort lightweight index permutation and apply in-place via cycle permutation instead of moving 344-byte BotItem structs during sort.
-		orderPtr := wallOrderPool.Get().(*[]int)
+		// Sort lightweight L1-resident timestamp keys and apply in-place via cycle permutation instead of touching 344-byte BotItem structs during sort.
+		orderPtr := wallOrderPool.Get().(*[]wallOrderKey)
 		order := *orderPtr
 		if cap(order) < len(recent) {
-			order = make([]int, len(recent))
+			order = make([]wallOrderKey, len(recent))
 		} else {
 			order = order[:len(recent)]
 		}
-		for i := range order {
-			order[i] = i
+		for i := range recent {
+			it := &recent[i]
+			order[i] = wallOrderKey{
+				idx:    i,
+				upSec:  it.UpdatedAt.Unix(),
+				upNsec: int32(it.UpdatedAt.Nanosecond()),
+				crSec:  it.CreatedAt.Unix(),
+				crNsec: int32(it.CreatedAt.Nanosecond()),
+			}
 		}
-		slices.SortStableFunc(order, func(a, b int) int {
-			ra, rb := &recent[a], &recent[b]
-			if n := rb.UpdatedAt.Compare(ra.UpdatedAt); n != 0 {
-				return n
+		slices.SortStableFunc(order, func(a, b wallOrderKey) int {
+			if a.upSec != b.upSec {
+				if b.upSec < a.upSec {
+					return -1
+				}
+				return 1
 			}
-			if n := rb.CreatedAt.Compare(ra.CreatedAt); n != 0 {
-				return n
+			if a.upNsec != b.upNsec {
+				if b.upNsec < a.upNsec {
+					return -1
+				}
+				return 1
 			}
-			return strings.Compare(rb.ID, ra.ID)
+			if a.crSec != b.crSec {
+				if b.crSec < a.crSec {
+					return -1
+				}
+				return 1
+			}
+			if a.crNsec != b.crNsec {
+				if b.crNsec < a.crNsec {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(recent[b.idx].ID, recent[a.idx].ID)
 		})
 		for i := range order {
-			if order[i] < 0 || order[i] == i {
-				order[i] = -1
+			if order[i].idx < 0 || order[i].idx == i {
+				order[i].idx = -1
 				continue
 			}
 			tmp := recent[i]
 			dst := i
 			for {
-				src := order[dst]
-				order[dst] = -1
+				src := order[dst].idx
+				order[dst].idx = -1
 				if src == i {
 					recent[dst] = tmp
 					break
@@ -208,7 +240,7 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 	s.all = recent
 	s.recent = recent[:min(len(recent), len(s.levels))]
 	for i := range s.recent {
-		s.levels[i] = prefs.levelFor(s.recent[i])
+		s.levels[i] = prefs.levelForPtr(&s.recent[i])
 	}
 	return s
 }
