@@ -87,10 +87,14 @@ func NewForgeCmd() *cobra.Command {
 	}
 	prsCmd.Flags().StringVar(&state, "state", "open", "open | closed | merged | all")
 
+	var tracker string
 	issuesCmd := &cobra.Command{
 		Use:   "issues",
-		Short: "List issues",
+		Short: "List the repository's issues, or Linear's or Jira's with --tracker",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if tracker != "" {
+				return listTrackerIssues(tracker, state, issueLimit)
+			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
 				issues, err := cl.ListForgeIssues(ctx, dir, state, issueLimit)
 				if err != nil {
@@ -106,6 +110,7 @@ func NewForgeCmd() *cobra.Command {
 		},
 	}
 	issuesCmd.Flags().StringVar(&state, "state", "open", "open | closed | all")
+	issuesCmd.Flags().StringVar(&tracker, "tracker", "", "linear or jira: list the issues of the account set in the daemon's environment instead (LINEAR_API_TOKEN, or JIRA_BASE_URL, JIRA_USER and JIRA_API_TOKEN)")
 	issuesCmd.Flags().IntVar(&issueLimit, "limit", 30, "Maximum issues to list")
 
 	searchCmd := &cobra.Command{

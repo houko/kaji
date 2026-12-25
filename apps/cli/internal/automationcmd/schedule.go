@@ -183,6 +183,7 @@ func NewScheduleCmd() *cobra.Command {
 		newScheduleRunOnceCmd(),
 		newScheduleUpdateCmd(),
 		newScheduleHooksCmd(),
+		newScheduleRuntimeCmd(),
 	)
 	return cmd
 }

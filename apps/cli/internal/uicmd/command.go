@@ -89,7 +89,7 @@ func Command() *cobra.Command {
 		root.AddCommand(cmd)
 		return cmd
 	}
-	add("windows", "List visible Kaji windows in front-to-back order, with the daemon each app uses", cobra.NoArgs, false)
+	add("windows", "List visible Kaji windows in front-to-back order, with the daemon each app uses; panels such as the desktop pet need --window", cobra.NoArgs, false)
 	tree := add("tree", "List accessible controls, their bounds and supported actions", cobra.NoArgs, true)
 	tree.Flags().BoolVar(&o.values, "values", false, "Include non-password control values")
 	wait := add("wait", "Wait for a matching control to appear", cobra.NoArgs, true)

@@ -26,6 +26,18 @@ func TestWindowSelection(t *testing.T) {
 	}
 }
 
+func TestPanelsAreSelectedOnlyByWindow(t *testing.T) {
+	wins := []window{{PID: 1, Window: 30, Panel: true}, {PID: 1, Window: 21}}
+	for want, o := range map[int]options{21: {pid: 1}, 30: {window: 30}} {
+		if w, err := selectWindow(wins, o); err != nil || w.Window != want {
+			t.Fatalf("selection for %+v = %+v, %v", o, w, err)
+		}
+	}
+	if _, err := selectWindow(wins[:1], options{}); err == nil {
+		t.Error("a panel was taken without being named")
+	}
+}
+
 func TestKeyChords(t *testing.T) {
 	for _, s := range []string{"", "cmd+", "cmd++a", "cmd+no-such-key", "+a", "unknown+a"} {
 		if _, err := parseChord(s); err == nil {
