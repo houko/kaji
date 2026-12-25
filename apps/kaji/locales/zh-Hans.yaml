@@ -8363,3 +8363,9 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+browserReopenTab:
+  message: 重新打开关闭的浏览器标签页
+shortcutPromptPrevious:
+  message: 上一条自己发送的消息
+shortcutPromptNext:
+  message: 下一条自己发送的消息

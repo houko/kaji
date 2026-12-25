@@ -8363,3 +8363,9 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserReopenTab:
+  message: 閉じたブラウザタブを開き直す
+shortcutPromptPrevious:
+  message: 前の自分のメッセージへ
+shortcutPromptNext:
+  message: 次の自分のメッセージへ

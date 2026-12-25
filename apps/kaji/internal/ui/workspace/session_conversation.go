@@ -240,6 +240,70 @@ func (c *sessionConversation) JumpToPrompt(seq int64) {
 	}
 }
 
+// followPromptKeys goes to the previous or the next prompt when the keys for it are pressed while the conversation is the one of pane.
+func (c *sessionConversation) followPromptKeys(cx *core.Scope, pane string) {
+	cx.Effect(func() {
+		if step := c.app.Shell.StepPrompt.Get(); step.Pane == pane && step.By != 0 {
+			cx.Untrack(func() {
+				c.app.Shell.StepPrompt.Set(state.PromptStep{})
+				c.stepPrompt(step.By)
+			})
+		}
+	})
+}
+
+// promptMargin is the room left above a prompt that was gone to.
+const promptMargin core.Points = 12
+
+// stepPrompt puts the next prompt in direction by at the top of the view: before the first one that is loaded it goes to the start, which loads older turns, and after the last one to the end, which it follows again.
+func (c *sessionConversation) stepPrompt(by int) {
+	view, ok := c.conv.Scroll().Bounds()
+	content, laid := c.conv.Scroll().ContentBounds()
+	if !ok || !laid {
+		return
+	}
+	var refs []*core.Ref
+	var tops []core.Points
+	for _, p := range c.Prompts.GetUntracked() {
+		if ref := c.promptRefs[p.Sequence]; ref != nil {
+			if b, ok := ref.Bounds(); ok {
+				refs, tops = append(refs, ref), append(tops, b.Origin.Y)
+			}
+		}
+	}
+	top := view.Origin.Y + promptMargin
+	switch i := promptStep(tops, top, by); {
+	case i < 0:
+		c.conv.StopFollowing()
+		c.conv.Scroll().ScrollTo(core.Point{}, false)
+	case i == len(tops) || by > 0 && content.Origin.Y+content.Size.Height-tops[i]+promptMargin <= view.Size.Height:
+		// All that follows fits on the screen, so the prompt cannot get to the top.
+		c.conv.JumpToLatest()
+	default:
+		c.conv.StopFollowing()
+		refs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Margin: core.Edges{Top: promptMargin}})
+	}
+}
+
+// promptStep is which of the prompts, whose tops are given in order, comes next in direction by from top: -1 before the first one and len(tops) after the last. The one at top itself is where the reader is.
+func promptStep(tops []core.Points, top core.Points, by int) int {
+	const slack = 2
+	if by > 0 {
+		for i, y := range tops {
+			if y > top+slack {
+				return i
+			}
+		}
+		return len(tops)
+	}
+	for i := len(tops) - 1; i >= 0; i-- {
+		if tops[i] < top-slack {
+			return i
+		}
+	}
+	return -1
+}
+
 // Viewport renders the transcript in a chat.Conversation with its sync status floating over it and, while outline holds, the prompt outline rail; empty is what a chat without rows shows.
 func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWidth core.Points, empty func(cx *core.Scope) core.Node, outline func() bool) core.Node {
 	colors := ui.ColorsOf(cx)

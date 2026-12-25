@@ -145,6 +145,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellToggleTerminal(cx)
 	case "script.main.toggle":
 		return locales.ScriptsToggleMain(cx)
+	case "browser.tab.reopen":
+		return locales.BrowserReopenTab(cx)
+	case "chat.prompt.previous":
+		return locales.ShortcutPromptPrevious(cx)
+	case "chat.prompt.next":
+		return locales.ShortcutPromptNext(cx)
 	case "split.review":
 		return locales.PaneSplitReview(cx)
 	case "split.close":
@@ -271,6 +277,9 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			}
 			if a.Live != nil && !a.Live(app) {
 				continue
+			}
+			if a.InText {
+				opts.When = core.KeyAlways
 			}
 			id := a.ID
 			combo := app.Shell.ShortcutCombo(id)
