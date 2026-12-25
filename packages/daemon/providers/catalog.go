@@ -33,6 +33,12 @@ type CatalogProvider interface {
 	FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error)
 }
 
+// ProjectCatalogProvider is a CatalogProvider whose models and modes depend on the directory of the session, because the configuration of a project can add its own. FetchCatalog reports those outside any project.
+type ProjectCatalogProvider interface {
+	CatalogProvider
+	FetchCatalogIn(ctx context.Context, launch LaunchOverride, dir string) (ProviderCatalog, error)
+}
+
 // ModelDescriber describes a model its catalog does not list, for one that a profile or the default model names in full.
 type ModelDescriber interface {
 	DescribeModel(id string) (protocol.AgentModelDefinition, bool)

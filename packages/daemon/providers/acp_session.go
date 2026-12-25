@@ -437,8 +437,13 @@ func (p *ACPProvider) ListCommands(_ context.Context, _ string, _ LaunchOverride
 	return append([]protocol.SlashCommand(nil), p.lastCommands...), nil
 }
 
-// FetchCatalog runs a short ACP handshake (initialize + session/new in the home directory) to read the agent's models, modes, thinking levels and advertised commands.
+// FetchCatalog reads the catalog of a session in the home directory.
 func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
+	return p.FetchCatalogIn(ctx, launch, probeDir())
+}
+
+// FetchCatalogIn runs a short ACP handshake (initialize + session/new in dir) to read the agent's models, modes, thinking levels and advertised commands.
+func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride, dir string) (ProviderCatalog, error) {
 	bin, args, env, ok := p.launch(launch)
 	if !ok {
 		return ProviderCatalog{}, errNotInstalled
@@ -452,7 +457,7 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	var cmdMu sync.Mutex
 	var cmds []protocol.SlashCommand
 	gotCommands := make(chan struct{}, 1)
-	rpc, err := startStdioRPC(ctx, bin, args, probeDir(), env, func(method string, params json.RawMessage) {
+	rpc, err := startStdioRPC(ctx, bin, args, dir, env, func(method string, params json.RawMessage) {
 		if method != "session/update" {
 			return
 		}
@@ -488,7 +493,7 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 			return ProviderCatalog{}, err
 		}
 	}
-	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": probeDir(), "mcpServers": []any{}})
+	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
 	if err != nil {
 		return ProviderCatalog{}, err
 	}

@@ -251,7 +251,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: sc.Model, Mode: sc.Mode, Thinking: sc.ThinkingOption}); err != nil {
+				if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: sc.Model, Mode: sc.Mode, Thinking: sc.ThinkingOption, Dir: sc.Cwd}); err != nil {
 					return err
 				}
 				saved, err := cl.CreateSchedule(ctx, sc)
@@ -581,13 +581,20 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if changed("thinking") {
 					sc.ThinkingOption = strings.TrimSpace(thinking)
 				}
+				if changed("cwd") {
+					dir, err := cmdutil.WorkingDir(cwd)
+					if err != nil {
+						return err
+					}
+					sc.Cwd = dir
+				}
 				if changed("provider") || changed("model") || changed("mode") || changed("thinking") {
 					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
 					if err != nil {
 						return err
 					}
 					// Only what the flags change is checked, so that a choice the provider no longer lists does not keep the rest from being edited.
-					choice := cmdutil.ProviderChoice{CurrentModel: sc.Model}
+					choice := cmdutil.ProviderChoice{CurrentModel: sc.Model, Dir: sc.Cwd}
 					if changed("provider") || changed("model") {
 						choice.Model = sc.Model
 					}
@@ -600,13 +607,6 @@ func newScheduleUpdateCmd() *cobra.Command {
 					if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, choice); err != nil {
 						return err
 					}
-				}
-				if changed("cwd") {
-					dir, err := cmdutil.WorkingDir(cwd)
-					if err != nil {
-						return err
-					}
-					sc.Cwd = dir
 				}
 				if changed("isolation") {
 					sc.Isolation = isolation

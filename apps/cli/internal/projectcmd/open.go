@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -29,7 +28,7 @@ func NewOpenCmd() *cobra.Command {
 			if len(args) == 1 {
 				target = args[0]
 			}
-			abs, err := filepath.Abs(target)
+			abs, err := cmdutil.WorkingDir(target)
 			if err != nil {
 				return err
 			}

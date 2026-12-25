@@ -175,7 +175,7 @@ func newBoardAddCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
 					return err
 				}
 				card.BoardID, card.Title = b.ID, args[0]
@@ -206,15 +206,23 @@ func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, fil
 	if len(files) == 0 {
 		return nil, nil
 	}
-	list, err := cl.ListProjects(ctx)
+	dir, err := projectDir(ctx, cl, b.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == b.ProjectID })
-	if i < 0 {
-		return nil, fmt.Errorf("project not found: %s", b.ProjectID)
+	return cmdutil.Upload(ctx, cl, dir, files)
+}
+
+func projectDir(ctx context.Context, cl *client.Client, projectID string) (string, error) {
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return "", err
 	}
-	return cmdutil.Upload(ctx, cl, list[i].Path, files)
+	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == projectID })
+	if i < 0 {
+		return "", fmt.Errorf("project not found: %s", projectID)
+	}
+	return list[i].Path, nil
 }
 
 func newBoardStartCmd() *cobra.Command {

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1153,5 +1154,35 @@ func TestConfirmationsHoldNoConnection(t *testing.T) {
 	var shipped protocol.WorkspaceShipResponse
 	if out := c.answerOffline("workspace", "ship", ws.ID); json.Unmarshal([]byte(out), &shipped) != nil || shipped.Agent == nil || shipped.Agent.ID != run.AgentID {
 		t.Fatalf("ship printed %q", out)
+	}
+
+	c.run(&run, "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")
+	c.run(&map[string]any{}, "send", run.AgentID, "go on")
+	var prompts []protocol.TimelinePrompt
+	c.run(&prompts, "agent", "prompts", run.AgentID)
+	if len(prompts) != 2 {
+		t.Fatalf("prompts = %+v", prompts)
+	}
+	second := strconv.FormatInt(prompts[1].Seq, 10)
+	c.refused("rewind canceled", "agent", "rewind", run.AgentID, "--to", second)
+	c.answerOffline("agent", "rewind", run.AgentID, "--to", second)
+	if c.run(&prompts, "agent", "prompts", run.AgentID); len(prompts) != 1 {
+		t.Fatalf("prompts after the rewind = %+v", prompts)
+	}
+
+	plugin := areaRepo(t)
+	release := func(version string) {
+		writeTestFile(t, plugin, "kaji-plugin.yaml", "id: helper\nname: Helper\nversion: "+version+"\n")
+		testGit(t, plugin, "add", "-A")
+		testGit(t, plugin, "commit", "-q", "-m", version)
+	}
+	release("1.0.0")
+	c.run(&map[string]any{}, "plugin", "install", "file:///"+strings.TrimPrefix(filepath.ToSlash(plugin), "/"))
+	release("1.1.0")
+	c.refused("update declined", "plugin", "update", "helper")
+	c.answerOffline("plugin", "update", "helper")
+	var installed protocol.PluginManifest
+	if c.run(&installed, "plugin", "show", "helper"); installed.Version != "1.1.0" {
+		t.Fatalf("the plugin after the update = %+v", installed)
 	}
 }

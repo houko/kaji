@@ -41,6 +41,10 @@ type Ops interface {
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
 	MirrorWorkspaceStatus(workspaceID, cardID string, status protocol.WorkspaceBoardStatus)
+	// DefaultProvider is the provider of a card when neither it nor its board names one.
+	DefaultProvider() string
+	// ProviderModes lists the modes a provider offers, none when they are not known.
+	ProviderModes(providerID string) []protocol.AgentMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
 	ScheduleCapReached() bool
 	// Changed broadcasts a board change to clients.
@@ -133,7 +137,7 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
@@ -141,6 +145,7 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	}
 	b.BaseBranch = strings.TrimSpace(b.BaseBranch)
 	d.mu.Lock()
+	var cards []protocol.BoardCard
 	if b.ID == "" {
 		b.AutoRun = protocol.BoardAutoRun{Concurrency: b.AutoRun.EffectiveConcurrency()}
 		if !d.ops.ProjectExists(b.ProjectID) {
@@ -155,15 +160,56 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			return protocol.Board{}, err
 		}
 		b.ProjectID, b.CreatedAt, b.AutoRun = cur.ProjectID, cur.CreatedAt, cur.AutoRun
+		if cards, err = d.fitCards(cur, b); err != nil {
+			d.mu.Unlock()
+			return protocol.Board{}, err
+		}
 	}
 	saved, err := d.store.SaveBoard(b)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.Board{}, err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved})
+	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved, Cards: cards})
 	d.Kick()
 	return saved, nil
+}
+
+// fitCards clears what belongs to the old provider from the cards that follow the board to another one and have not started: their model, and a mode the new provider does not have. It returns the cards it changed.
+func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, error) {
+	if old.Provider == now.Provider {
+		return nil, nil
+	}
+	fallback := d.ops.DefaultProvider()
+	provider := nonEmpty(now.Provider, fallback)
+	if strings.EqualFold(nonEmpty(old.Provider, fallback), provider) {
+		return nil, nil
+	}
+	list, err := d.store.ListBoardCards(now.ID)
+	if err != nil {
+		return nil, err
+	}
+	modes := d.ops.ProviderModes(provider)
+	var changed []protocol.BoardCard
+	for _, c := range list {
+		if c.Provider != "" || c.Started() {
+			continue
+		}
+		mode := c.ModeID
+		if len(modes) > 0 && protocol.ResolveAgentMode(modes, mode) == "" {
+			mode = ""
+		}
+		if c.Model == "" && mode == c.ModeID {
+			continue
+		}
+		c.Model, c.ModeID = "", mode
+		saved, err := d.store.SaveBoardCard(c)
+		if err != nil {
+			return nil, err
+		}
+		changed = append(changed, saved)
+	}
+	return changed, nil
 }
 
 // DeleteBoard deletes a board and its cards; their workspaces and agents stay.

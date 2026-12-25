@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -85,11 +84,11 @@ func newArenaLaunchCmd() *cobra.Command {
 				req.Slots = append(req.Slots, slot)
 			}
 			if req.Cwd != "" {
-				abs, err := filepath.Abs(req.Cwd)
+				dir, err := cmdutil.WorkingDir(req.Cwd)
 				if err != nil {
 					return err
 				}
-				req.Cwd = abs
+				req.Cwd = dir
 			}
 			// With a key the daemon keeps the lanes that started when another one fails, and a rerun starts only the missing ones.
 			if req.IdempotencyKey == "" {

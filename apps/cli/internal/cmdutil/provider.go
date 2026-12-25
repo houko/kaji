@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -64,21 +65,58 @@ type ProviderChoice struct {
 	RemoveOptions bool
 	// CurrentModel is the model that Thinking and Options are for when Model is empty, itself empty for the provider's default. It is in use already, so it is not checked.
 	CurrentModel string
+	// Dir is where the agent will work, whose configuration can add models and modes to the listed ones; empty when that is not known.
+	Dir string
+	// CatalogAsked says that the provider was asked for its models just now (see WithCatalog), so one that still cannot tell is not asked again.
+	CatalogAsked bool
 }
 
-// CheckProviderChoice rejects what the provider does not offer and returns the options as the daemon stores them, a nil value for one to take away. A provider that has not reported its models yet is asked for them before anything is refused, and while it cannot tell there is nothing to check against. A model that is not listed is rejected only when the provider says that it runs no other.
+// defaultModel leaves the model to the provider, whether it is listed or not.
+const defaultModel = "default"
+
+// CheckProviderChoice rejects what the provider does not offer and returns the options as the daemon stores them, a nil value for one to take away. A provider that has not reported its models yet is asked for them before anything is refused, and while it cannot tell there is nothing to check against. A model that is not listed is rejected only when the provider says that it runs no other. What the configuration of a project can add is rejected only by a session in Dir, and without one it is let through with a warning.
 func CheckProviderChoice(ctx context.Context, cl *client.Client, p protocol.ProviderSnapshotEntry, c ProviderChoice) (map[string]any, error) {
 	options, err := c.check(p)
-	if err == nil || !p.CatalogPending {
-		return options, err
+	if err != nil && p.CatalogPending && !c.CatalogAsked {
+		p = WithCatalog(ctx, cl, p)
+		options, err = c.check(p)
 	}
-	if p = WithCatalog(ctx, cl, p); !p.CatalogPending {
-		return c.check(p)
+	if err == nil {
+		return options, nil
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return c.parseOptions(p)
+	if p.CatalogPending {
+		return c.parseOptions(p)
+	}
+	options, optionErr := c.parseOptions(p)
+	if optionErr != nil || !p.ProjectCatalog {
+		return nil, err
+	}
+	if c.Dir == "" {
+		fmt.Fprintf(os.Stderr, "Warning: %v. It is kept, because the configuration of a project may add it.\n", err)
+		return options, nil
+	}
+	askCtx, cancel := refreshContext(ctx)
+	defer cancel()
+	here, askErr := cl.ProviderInDirectory(askCtx, p.Provider, c.Dir)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if askErr != nil {
+		return options, nil
+	}
+	return c.check(here)
+}
+
+// refreshContext bounds asking a provider for its models. It ends before ctx does, so that a command whose provider does not answer still has the time to go on.
+func refreshContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	limit := time.Now().Add(providerRefreshTimeout)
+	if end, ok := ctx.Deadline(); ok && end.Add(-RequestTimeout).Before(limit) {
+		limit = end.Add(-RequestTimeout)
+	}
+	return context.WithDeadline(ctx, limit)
 }
 
 // WithCatalog returns p with the models its provider reports, asking for them when it has not yet; p stays pending while the provider cannot tell.
@@ -86,7 +124,7 @@ func WithCatalog(ctx context.Context, cl *client.Client, p protocol.ProviderSnap
 	if !p.CatalogPending {
 		return p
 	}
-	ctx, cancel := context.WithTimeout(ctx, providerRefreshTimeout)
+	ctx, cancel := refreshContext(ctx)
 	defer cancel()
 	if fresh, err := cl.RefreshProvider(ctx, p.Provider); err == nil {
 		return fresh
@@ -103,7 +141,7 @@ func (c ProviderChoice) check(p protocol.ProviderSnapshotEntry) (map[string]any,
 		return nil, fmt.Errorf("%s has no mode %q (available: %s)", p.Provider, c.Mode, strings.Join(ids, ", "))
 	}
 	m, listed := c.listedModel(p)
-	if !listed && c.Model != "" && (p.ModelsComplete && len(p.Models) > 0 || p.CatalogPending) {
+	if !listed && c.Model != "" && c.Model != defaultModel && (p.ModelsComplete && len(p.Models) > 0 || p.CatalogPending) {
 		return nil, fmt.Errorf("%s has no model %q (see kaji provider models %s)", p.Provider, c.Model, p.Provider)
 	}
 	if c.Thinking != "" && len(m.ThinkingOptions) > 0 && !slices.ContainsFunc(m.ThinkingOptions, func(o protocol.AgentSelectOption) bool { return o.ID == c.Thinking }) {
@@ -116,11 +154,11 @@ func (c ProviderChoice) check(p protocol.ProviderSnapshotEntry) (map[string]any,
 func (c ProviderChoice) listedModel(p protocol.ProviderSnapshotEntry) (protocol.AgentModelDefinition, bool) {
 	id := FirstNonEmpty(c.Model, c.CurrentModel)
 	i := slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool {
-		if id == "" {
-			return m.IsDefault
-		}
-		return m.ID == id || slices.Contains(m.Aliases, id)
+		return id != "" && (m.ID == id || slices.Contains(m.Aliases, id))
 	})
+	if i < 0 && (id == "" || id == defaultModel) {
+		i = slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool { return m.IsDefault })
+	}
 	if i < 0 {
 		return protocol.AgentModelDefinition{}, false
 	}

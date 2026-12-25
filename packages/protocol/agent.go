@@ -100,6 +100,8 @@ type ProviderSnapshotEntry struct {
 	ModelsComplete bool `json:"modelsComplete,omitempty"`
 	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
 	CatalogPending bool `json:"catalogPending,omitempty"`
+	// ProjectCatalog says that the listed models and modes are those of a session outside any project, and that the configuration of a project can add its own (see ProviderTargetRequest.Cwd).
+	ProjectCatalog bool `json:"projectCatalog,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.

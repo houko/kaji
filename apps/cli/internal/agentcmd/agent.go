@@ -189,8 +189,17 @@ func NewRunCmd() *cobra.Command {
 				Labels:         labels,
 				Env:            env,
 			}
+			dir, where := cwd, target
+			if o.workspace != "" {
+				where.workspaceID = o.workspace
+			}
+			if o.cwd == "" && where != (runTarget{}) {
+				if dir, err = where.dir(rctx, cl); err != nil {
+					return err
+				}
+			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
-			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, target.callerAgentID, cmd.Flags().Changed("mode"), o.options); err != nil {
+			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, dir, target.callerAgentID, cmd.Flags().Changed("mode"), o.options); err != nil {
 				return err
 			}
 			if workspaceID := o.workspace; workspaceID != "" {
@@ -735,11 +744,11 @@ func sendMessage(ctx context.Context, cl *client.Client, req protocol.SendAgentM
 	return sent, queuedMessageID(sent, req.ClientMessageID, req.Text), err
 }
 
-// queuedMessageID finds a message in the agent's queue by its client message ID, or by its text where the daemon keeps no ID with it: a new agent's prompt has none, and an older daemon drops that of a steered or interrupting message.
+// queuedMessageID finds a message in the agent's queue by its client message ID, or by its text where that ID is not known: the caller has none for the first prompt of a new agent, to which the daemon gives one of its own when the run has an idempotency key, and an older daemon drops that of a steered or interrupting message.
 func queuedMessageID(a protocol.AgentSnapshot, clientMessageID, text string) string {
 	clientMessageID = protocol.NormalizeClientMessageID(clientMessageID)
 	for _, q := range slices.Backward(a.QueuedMessages) {
-		if clientMessageID != "" && q.ClientMessageID == clientMessageID || q.ClientMessageID == "" && strings.TrimSpace(q.Text) == strings.TrimSpace(text) {
+		if clientMessageID != "" && q.ClientMessageID == clientMessageID || (clientMessageID == "" || q.ClientMessageID == "") && strings.TrimSpace(q.Text) == strings.TrimSpace(text) {
 			return q.ID
 		}
 	}
@@ -1456,18 +1465,19 @@ func checkAgentChange(ctx context.Context, cl *client.Client, a protocol.AgentSn
 			return err
 		}
 	}
-	if switched || req.Model != "" {
+	needsDefaults := switched || req.Model != ""
+	if needsDefaults {
 		// The defaults below come from the catalog, and the models known before it is there are only guesses.
 		p = cmdutil.WithCatalog(ctx, cl, p)
 	}
-	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true}
+	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true, Dir: a.Cwd, CatalogAsked: needsDefaults}
 	if !switched {
 		choice.CurrentModel = a.Model
 	}
 	if req.ProviderOptions, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice); err != nil {
 		return err
 	}
-	if !switched && req.Model == "" {
+	if !needsDefaults {
 		return nil
 	}
 	i := slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool {

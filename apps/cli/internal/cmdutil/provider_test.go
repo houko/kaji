@@ -28,6 +28,8 @@ func TestProviderChoiceAgainstTheReportedList(t *testing.T) {
 		{"unlisted model, complete list", complete, ProviderChoice{Model: "two"}, `has no model "two"`},
 		{"unlisted model in use already", complete, ProviderChoice{CurrentModel: "two", Thinking: "high"}, ""},
 		{"listed model", complete, ProviderChoice{Model: "one", Thinking: "low"}, ""},
+		{"the provider's own model by name", complete, ProviderChoice{Model: "default", Thinking: "low"}, ""},
+		{"thinking of the provider's own model", complete, ProviderChoice{Model: "default", Thinking: "high"}, `model one has no thinking option "high"`},
 		{"thinking of the default model", listed, ProviderChoice{Thinking: "high"}, `model one has no thinking option "high"`},
 		{"generic mode name", listed, ProviderChoice{Mode: "full-access"}, ""},
 		{"unknown mode", listed, ProviderChoice{Mode: "plan"}, "available: default, bypassPermissions"},

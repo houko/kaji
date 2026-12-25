@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -340,7 +339,7 @@ func newPluginRunCmd() *cobra.Command {
 		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to an agent. A script that is still running after " + plugins.ScriptTimeout.String() + " is stopped.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := filepath.Abs(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}

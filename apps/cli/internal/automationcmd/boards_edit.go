@@ -61,7 +61,7 @@ func newBoardCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: b.Model, Mode: b.ModeID, Thinking: b.ThinkingOptionID}, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, projectID, cmdutil.ProviderChoice{Model: b.Model, Mode: b.ModeID, Thinking: b.ThinkingOptionID}, b.Provider); err != nil {
 					return err
 				}
 				b.ProjectID, b.Name = projectID, args[0]
@@ -79,8 +79,8 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
-// checkBoardChoice refuses a model, mode or thinking level that the first provider named does not have; without a name it is the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
-func checkBoardChoice(ctx context.Context, cl *client.Client, choice cmdutil.ProviderChoice, providers ...string) error {
+// checkBoardChoice refuses a model, mode or thinking level that the first provider named does not have in the project; without a name it is the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
+func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, providers ...string) error {
 	if choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
 		return nil
 	}
@@ -96,6 +96,9 @@ func checkBoardChoice(ctx context.Context, cl *client.Client, choice cmdutil.Pro
 	}
 	p, err := cmdutil.FindProvider(ctx, cl, id)
 	if err != nil {
+		return err
+	}
+	if choice.Dir, err = projectDir(ctx, cl, projectID); err != nil {
 		return err
 	}
 	_, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice)
@@ -143,7 +146,7 @@ func newBoardSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Rename a board or change the agent settings its cards start with",
-		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too. Use `kaji board autorun` for auto-run.",
+		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too; the cards that have not started and name no provider of their own lose theirs as well. Use `kaji board autorun` for auto-run.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -191,7 +194,7 @@ func newBoardSetCmd() *cobra.Command {
 					}
 				}
 				// The flags left out are empty in want.
-				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, b.Provider); err != nil {
 					return err
 				}
 				saved, err := cl.UpsertBoard(ctx, b)
@@ -373,7 +376,7 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
-				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, c.Provider, res.Board.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, res.Board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, c.Provider, res.Board.Provider); err != nil {
 					return err
 				}
 				if clearAttachments {

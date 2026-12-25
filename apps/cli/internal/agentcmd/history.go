@@ -67,10 +67,11 @@ func newAgentRewindCmd() *cobra.Command {
 			if to <= 0 {
 				return errNotAPrompt
 			}
-			// The daemon gives the provider a minute and a half and git two minutes, and its answer has to arrive.
-			return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
-				if err != nil {
+			var a protocol.AgentSnapshot
+			var prompt protocol.TimelinePrompt
+			err := cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				var err error
+				if a, err = cmdutil.ResolveAgent(ctx, cl, args[0]); err != nil {
 					return err
 				}
 				// The daemon also goes back to a reply, which the app offers beside each one, so a mistyped position has to be caught here.
@@ -82,10 +83,19 @@ func newAgentRewindCmd() *cobra.Command {
 				if i < 0 {
 					return errNotAPrompt
 				}
-				if !yes && !cmdutil.Confirm(rewindQuestion(a, res.Prompts[i], mode)) {
-					return errors.New("rewind canceled (pass --yes to skip the question)")
-				}
-				a, err = cl.RewindAgent(ctx, protocol.RewindAgentRequest{AgentID: a.ID, ToSequence: to, RewindFiles: mode != "conversation", Mode: mode})
+				prompt = res.Prompts[i]
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			// The question waits for a person, so the connection is opened again after it.
+			if !yes && !cmdutil.Confirm(rewindQuestion(a, prompt, mode)) {
+				return errors.New("rewind canceled (pass --yes to skip the question)")
+			}
+			// The daemon gives the provider a minute and a half and git two minutes, and its answer has to arrive.
+			return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				a, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{AgentID: a.ID, ToSequence: to, RewindFiles: mode != "conversation", Mode: mode})
 				if err != nil {
 					return err
 				}
