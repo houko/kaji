@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS bot_items (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_items_bot ON bot_items(bot_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_items_group ON bot_items(group_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_items_bot_status ON bot_items(bot_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_items_bot_number ON bot_items(bot_id, number DESC);
 
 CREATE TABLE IF NOT EXISTS bot_groups (
 	id TEXT PRIMARY KEY,
@@ -75,6 +77,7 @@ CREATE TABLE IF NOT EXISTS bot_suggestions (
 	updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bot_suggestions_bot ON bot_suggestions(bot_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_suggestions_bot_status ON bot_suggestions(bot_id, status, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS bot_access_rules (
 	id TEXT PRIMARY KEY,
@@ -113,7 +116,7 @@ func (s *Store) SaveBot(b protocol.Bot) (protocol.Bot, error) {
 func (s *Store) UpdateBot(id string, change func(*protocol.Bot)) (protocol.Bot, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, ok, err := s.getBotLocked(id)
+	b, ok, err := s.getBot(s.db, id)
 	if err != nil || !ok {
 		return protocol.Bot{}, false, err
 	}
@@ -141,15 +144,13 @@ func (s *Store) saveBotLocked(b protocol.Bot) (protocol.Bot, error) {
 }
 
 func (s *Store) GetBot(idOrHandle string) (protocol.Bot, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.getBotLocked(idOrHandle)
+	return s.getBot(s.roDB(), idOrHandle)
 }
 
-func (s *Store) getBotLocked(idOrHandle string) (protocol.Bot, bool, error) {
-	var raw string
+func (s *Store) getBot(db *sql.DB, idOrHandle string) (protocol.Bot, bool, error) {
+	var raw []byte
 	q := strings.TrimSpace(idOrHandle)
-	err := s.db.QueryRow(`SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`, q, protocol.NormalizeBotHandle(q)).Scan(&raw)
+	err := db.QueryRow(`SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`, q, protocol.NormalizeBotHandle(q)).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.Bot{}, false, nil
 	}
@@ -157,29 +158,28 @@ func (s *Store) getBotLocked(idOrHandle string) (protocol.Bot, bool, error) {
 		return protocol.Bot{}, false, err
 	}
 	var b protocol.Bot
-	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+	if err := json.Unmarshal(raw, &b); err != nil {
 		return protocol.Bot{}, false, err
 	}
-	s.populateBotCountsLocked(&b)
+	s.populateBotCounts(db, &b)
 	return b, true, nil
 }
 
 func (s *Store) ListBots() ([]protocol.Bot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT data FROM bots ORDER BY updated_at DESC`)
+	db := s.roDB()
+	rows, err := db.Query(`SELECT data FROM bots ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]protocol.Bot, 0)
+	out := make([]protocol.Bot, 0, 16)
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var b protocol.Bot
-		if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		if err := json.Unmarshal(raw, &b); err != nil {
 			continue
 		}
 		out = append(out, b)
@@ -187,17 +187,61 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	// Populate all bot item & suggestion counts in two covering-index GROUP BY queries instead of 3*N queries.
+	type itemCounts struct{ needs, open int }
+	itemsByBot := make(map[string]itemCounts, len(out))
+	var itemRows *sql.Rows
+	if s.stmts != nil && s.stmts.listBotItemCounts != nil {
+		itemRows, err = s.stmts.listBotItemCounts.Query()
+	} else {
+		itemRows, err = db.Query(`SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
+	}
+	if err == nil {
+		for itemRows.Next() {
+			var botID string
+			var c itemCounts
+			if itemRows.Scan(&botID, &c.needs, &c.open) == nil {
+				itemsByBot[botID] = c
+			}
+		}
+		itemRows.Close()
+	}
+	sugByBot := make(map[string]int, len(out))
+	var sugRows *sql.Rows
+	if s.stmts != nil && s.stmts.listBotSuggestionCounts != nil {
+		sugRows, err = s.stmts.listBotSuggestionCounts.Query()
+	} else {
+		sugRows, err = db.Query(`SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
+	}
+	if err == nil {
+		for sugRows.Next() {
+			var botID string
+			var cnt int
+			if sugRows.Scan(&botID, &cnt) == nil {
+				sugByBot[botID] = cnt
+			}
+		}
+		sugRows.Close()
+	}
 	for i := range out {
-		s.populateBotCountsLocked(&out[i])
+		c := itemsByBot[out[i].ID]
+		out[i].NeedsYouCount = c.needs
+		out[i].OpenItemsCount = c.open
+		out[i].OpenSuggestions = sugByBot[out[i].ID]
 	}
 	return out, nil
 }
 
-func (s *Store) populateBotCountsLocked(b *protocol.Bot) {
+func (s *Store) populateBotCounts(db *sql.DB, b *protocol.Bot) {
 	var needs, openItems, openSug int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_items WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotItemNeedsYou)).Scan(&needs)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_items WHERE bot_id = ? AND status != ?`, b.ID, string(protocol.BotItemClosed)).Scan(&openItems)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotSuggestionOpen)).Scan(&openSug)
+	_ = db.QueryRow(
+		`SELECT COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != ?`,
+		string(protocol.BotItemNeedsYou), b.ID, string(protocol.BotItemClosed),
+	).Scan(&needs, &openItems)
+	_ = db.QueryRow(`SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotSuggestionOpen)).Scan(&openSug)
 	b.NeedsYouCount = needs
 	b.OpenItemsCount = openItems
 	b.OpenSuggestions = openSug
@@ -223,7 +267,13 @@ func (s *Store) DeleteBot(id string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.invalidateBotItemMaxNum(id)
+	}
+	return nil
 }
 
 // --- Bot Items ---
@@ -231,7 +281,11 @@ func (s *Store) DeleteBot(id string) error {
 func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveBotItem(item, nil)
+	saved, err := s.saveBotItem(item, nil)
+	if err == nil && s.cache != nil {
+		s.cache.setBotItemMaxNum(saved.BotID, saved.Number)
+	}
+	return saved, err
 }
 
 // SaveStudioCycle publishes all dependencies atomically before any manager can claim work.
@@ -248,7 +302,15 @@ func (s *Store) SaveStudioCycle(items []protocol.BotItem) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		for _, it := range items {
+			s.cache.setBotItemMaxNum(it.BotID, it.Number)
+		}
+	}
+	return nil
 }
 
 // SaveStudioRevision replaces a pending review and opens its successor in one transaction. A concurrent decision invalidates the observed version.
@@ -276,14 +338,17 @@ func (s *Store) SaveStudioRevision(prior, next protocol.BotItem) (protocol.BotIt
 	if next, err = s.saveBotItem(next, tx); err != nil {
 		return prior, next, err
 	}
-	return prior, next, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return prior, next, err
+	}
+	if s.cache != nil {
+		s.cache.setBotItemMaxNum(prior.BotID, prior.Number)
+		s.cache.setBotItemMaxNum(next.BotID, next.Number)
+	}
+	return prior, next, nil
 }
 
 func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem, error) {
-	query, exec := s.db.QueryRow, s.db.Exec
-	if tx != nil {
-		query, exec = tx.QueryRow, tx.Exec
-	}
 	now := time.Now().UTC()
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = now
@@ -291,8 +356,28 @@ func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem
 	item.UpdatedAt = now
 	if item.Number <= 0 {
 		var maxNum int
-		if err := query(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum); err != nil {
-			return item, err
+		var cached bool
+		if tx == nil && s.cache != nil {
+			maxNum, cached = s.cache.getBotItemMaxNum(item.BotID)
+		}
+		if !cached {
+			var err error
+			if tx != nil {
+				if s.stmts != nil && s.stmts.maxBotItemNum != nil {
+					st := tx.Stmt(s.stmts.maxBotItemNum)
+					err = st.QueryRow(item.BotID).Scan(&maxNum)
+					_ = st.Close()
+				} else {
+					err = tx.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum)
+				}
+			} else if s.stmts != nil && s.stmts.maxBotItemNum != nil {
+				err = s.stmts.maxBotItemNum.QueryRow(item.BotID).Scan(&maxNum)
+			} else {
+				err = s.db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum)
+			}
+			if err != nil {
+				return item, err
+			}
 		}
 		item.Number = maxNum + 1
 	}
@@ -300,35 +385,52 @@ func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem
 	if err != nil {
 		return item, err
 	}
-	_, err = exec(
-		`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
-		 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
-		item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
-	)
+	if tx != nil {
+		if s.stmts != nil && s.stmts.upsertBotItem != nil {
+			st := tx.Stmt(s.stmts.upsertBotItem)
+			_, err = st.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano())
+			_ = st.Close()
+		} else {
+			_, err = tx.Exec(
+				`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
+				 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
+				item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
+			)
+		}
+	} else if s.stmts != nil && s.stmts.upsertBotItem != nil {
+		_, err = s.stmts.upsertBotItem.Exec(item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano())
+	} else {
+		_, err = s.db.Exec(
+			`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
+			 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
+			item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
+		)
+	}
 	return item, err
 }
 
 func (s *Store) GetBotItem(id string) (protocol.BotItem, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.getBotItem(id)
+	return s.getBotItem(s.roDB(), id)
 }
 
 // UpdateBotItem conditionally updates the latest saved item. The callback runs under the store lock and must not call the store.
 func (s *Store) UpdateBotItem(id string, change func(*protocol.BotItem) bool) (protocol.BotItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	item, ok, err := s.getBotItem(id)
+	item, ok, err := s.getBotItem(s.db, id)
 	if err != nil || !ok || !change(&item) {
 		return item, false, err
 	}
 	saved, err := s.saveBotItem(item, nil)
+	if err == nil && s.cache != nil {
+		s.cache.setBotItemMaxNum(saved.BotID, saved.Number)
+	}
 	return saved, err == nil, err
 }
 
-func (s *Store) getBotItem(id string) (protocol.BotItem, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM bot_items WHERE id = ?`, id).Scan(&raw)
+func (s *Store) getBotItem(db *sql.DB, id string) (protocol.BotItem, bool, error) {
+	var raw []byte
+	err := db.QueryRow(`SELECT data FROM bot_items WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotItem{}, false, nil
 	}
@@ -336,15 +438,13 @@ func (s *Store) getBotItem(id string) (protocol.BotItem, bool, error) {
 		return protocol.BotItem{}, false, err
 	}
 	var item protocol.BotItem
-	if err := json.Unmarshal([]byte(raw), &item); err != nil {
+	if err := json.Unmarshal(raw, &item); err != nil {
 		return protocol.BotItem{}, false, err
 	}
 	return item, true, nil
 }
 
 func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotItem, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var (
 		clauses []string
 		args    []any
@@ -369,19 +469,19 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 		query += ` WHERE ` + strings.Join(clauses, " AND ")
 	}
 	query += ` ORDER BY CASE status WHEN 'needs_you' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 WHEN 'planned' THEN 3 ELSE 4 END, updated_at DESC`
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.roDB().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]protocol.BotItem, 0)
+	out := make([]protocol.BotItem, 0, 32)
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var item protocol.BotItem
-		if err := json.Unmarshal([]byte(raw), &item); err != nil {
+		if err := json.Unmarshal(raw, &item); err != nil {
 			continue
 		}
 		out = append(out, item)
@@ -392,8 +492,13 @@ func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotIte
 func (s *Store) DeleteBotItem(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM bot_items WHERE id = ?`, id)
-	return err
+	if _, err := s.db.Exec(`DELETE FROM bot_items WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.invalidateBotItemMaxNum("")
+	}
+	return nil
 }
 
 // --- Bot Suggestions (Look Around) ---
@@ -419,10 +524,8 @@ func (s *Store) SaveBotSuggestion(sug protocol.BotSuggestion) (protocol.BotSugge
 }
 
 func (s *Store) GetBotSuggestion(id string) (protocol.BotSuggestion, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM bot_suggestions WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM bot_suggestions WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotSuggestion{}, false, nil
 	}
@@ -430,23 +533,21 @@ func (s *Store) GetBotSuggestion(id string) (protocol.BotSuggestion, bool, error
 		return protocol.BotSuggestion{}, false, err
 	}
 	var sug protocol.BotSuggestion
-	if err := json.Unmarshal([]byte(raw), &sug); err != nil {
+	if err := json.Unmarshal(raw, &sug); err != nil {
 		return protocol.BotSuggestion{}, false, err
 	}
 	return sug, true, nil
 }
 
 func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protocol.BotSuggestion, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var (
 		rows *sql.Rows
 		err  error
 	)
 	if includeResolved {
-		rows, err = s.db.Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+		rows, err = s.roDB().Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
 	} else {
-		rows, err = s.db.Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = ? ORDER BY updated_at DESC`, botID, string(protocol.BotSuggestionOpen))
+		rows, err = s.roDB().Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = ? ORDER BY updated_at DESC`, botID, string(protocol.BotSuggestionOpen))
 	}
 	if err != nil {
 		return nil, err
@@ -454,12 +555,12 @@ func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protoc
 	defer rows.Close()
 	out := make([]protocol.BotSuggestion, 0)
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var sug protocol.BotSuggestion
-		if err := json.Unmarshal([]byte(raw), &sug); err != nil {
+		if err := json.Unmarshal(raw, &sug); err != nil {
 			continue
 		}
 		out = append(out, sug)
@@ -490,10 +591,8 @@ func (s *Store) SaveBotGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 }
 
 func (s *Store) GetBotGroup(id string) (protocol.BotGroup, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM bot_groups WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM bot_groups WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotGroup{}, false, nil
 	}
@@ -501,28 +600,26 @@ func (s *Store) GetBotGroup(id string) (protocol.BotGroup, bool, error) {
 		return protocol.BotGroup{}, false, err
 	}
 	var g protocol.BotGroup
-	if err := json.Unmarshal([]byte(raw), &g); err != nil {
+	if err := json.Unmarshal(raw, &g); err != nil {
 		return protocol.BotGroup{}, false, err
 	}
 	return g, true, nil
 }
 
 func (s *Store) ListBotGroups() ([]protocol.BotGroup, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT data FROM bot_groups ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM bot_groups ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotGroup, 0)
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var g protocol.BotGroup
-		if err := json.Unmarshal([]byte(raw), &g); err != nil {
+		if err := json.Unmarshal(raw, &g); err != nil {
 			continue
 		}
 		out = append(out, g)
@@ -565,12 +662,10 @@ func (s *Store) AppendBotGroupMessage(msg protocol.BotGroupMessage) (protocol.Bo
 }
 
 func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.db.Query(
+	rows, err := s.roDB().Query(
 		`SELECT data FROM (SELECT data, created_at FROM bot_group_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at ASC`,
 		groupID, limit,
 	)
@@ -580,12 +675,12 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 	defer rows.Close()
 	out := make([]protocol.BotGroupMessage, 0)
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var m protocol.BotGroupMessage
-		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		if err := json.Unmarshal(raw, &m); err != nil {
 			continue
 		}
 		out = append(out, m)
@@ -594,10 +689,8 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 }
 
 func (s *Store) GetBotGroupMessage(id string) (protocol.BotGroupMessage, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM bot_group_messages WHERE id = ?`, id).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM bot_group_messages WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotGroupMessage{}, false, nil
 	}
@@ -605,7 +698,7 @@ func (s *Store) GetBotGroupMessage(id string) (protocol.BotGroupMessage, bool, e
 		return protocol.BotGroupMessage{}, false, err
 	}
 	var m protocol.BotGroupMessage
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+	if err := json.Unmarshal(raw, &m); err != nil {
 		return protocol.BotGroupMessage{}, false, err
 	}
 	return m, true, nil
@@ -639,21 +732,19 @@ func (s *Store) SaveBotAccessRule(rule protocol.BotAccessRule) (protocol.BotAcce
 }
 
 func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
+	rows, err := s.roDB().Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotAccessRule, 0)
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var r protocol.BotAccessRule
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			continue
 		}
 		out = append(out, r)
@@ -703,10 +794,9 @@ func (s *Store) SaveBotConnector(conn protocol.BotConnector, webhookSecret strin
 }
 
 func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var raw, secret string
-	err := s.db.QueryRow(`SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`, id).Scan(&raw, &secret)
+	var raw []byte
+	var secret string
+	err := s.roDB().QueryRow(`SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`, id).Scan(&raw, &secret)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotConnector{}, "", false, nil
 	}
@@ -714,28 +804,26 @@ func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool,
 		return protocol.BotConnector{}, "", false, err
 	}
 	var c protocol.BotConnector
-	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+	if err := json.Unmarshal(raw, &c); err != nil {
 		return protocol.BotConnector{}, "", false, err
 	}
 	return c, secret, true, nil
 }
 
 func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+	rows, err := s.roDB().Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotConnector, 0)
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var c protocol.BotConnector
-		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		if err := json.Unmarshal(raw, &c); err != nil {
 			continue
 		}
 		out = append(out, c)
@@ -763,9 +851,7 @@ func (s *Store) SaveStudioReport(report protocol.StudioReport) error {
 }
 
 func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query("SELECT data FROM studio_reports ORDER BY id DESC LIMIT 16")
+	rows, err := s.roDB().Query("SELECT data FROM studio_reports ORDER BY id DESC LIMIT 16")
 	if err != nil {
 		return nil, err
 	}
@@ -786,9 +872,7 @@ func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
 }
 
 func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.Query("SELECT data FROM studio_employees ORDER BY room, seat")
+	rows, err := s.roDB().Query("SELECT data FROM studio_employees ORDER BY room, seat")
 	if err != nil {
 		return nil, err
 	}
@@ -851,10 +935,8 @@ func (s *Store) DeleteStudioLead(id string) error {
 
 // The Studio service serializes the read-modify-write sequence for these small account snapshots.
 func (s *Store) StudioAccount(id string, out any) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var data []byte
-	err := s.db.QueryRow("SELECT data FROM studio_accounts WHERE id=?", id).Scan(&data)
+	err := s.roDB().QueryRow("SELECT data FROM studio_accounts WHERE id=?", id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

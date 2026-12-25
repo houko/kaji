@@ -76,9 +76,11 @@ func Classify(a Action, roots []string) Verdict {
 		if len(a.Paths) == 0 {
 			return Verdict{Outcome: Review, Reason: reasonNoPath}
 		}
+		resolvedRoots := resolveRoots(roots)
 		worst := Verdict{Outcome: Allow, Reason: reasonWorkspaceEdit}
 		for _, p := range a.Paths {
-			worst = worse(worst, classifyWrite(absPath(p, a.Cwd), roots, reasonOutsideWorkspace))
+			abs := absPath(p, a.Cwd)
+			worst = worse(worst, classifyWriteResolved(abs, resolvePath(abs), resolvedRoots, reasonOutsideWorkspace))
 		}
 		return worst
 	case KindShell:
@@ -91,23 +93,38 @@ func Classify(a Action, roots []string) Verdict {
 
 // classifyWrite decides a write to an absolute path: credentials and system paths need the user, anything outside the roots, inside .git or in agent and editor configuration needs review.
 func classifyWrite(p string, roots []string, outsideReason string) Verdict {
+	return classifyWriteResolved(p, resolvePath(p), resolveRoots(roots), outsideReason)
+}
+
+func classifyWriteResolved(p, real string, resolvedRoots []string, outsideReason string) Verdict {
 	switch {
-	case isCredentialPath(p):
+	case isCredentialPathResolved(p, real):
 		return askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath)
-	case isProtectedSystemPath(p):
+	case isProtectedSystemPathResolved(p, real):
 		return askVerdict(reasonSystemPath, protocol.AutoReviewCodeSystemPath)
-	case !insideRoots(p, roots):
+	case !insideResolvedRoots(real, resolvedRoots):
 		return Verdict{Outcome: Review, Reason: outsideReason}
-	case inGitDir(p):
+	case inGitDirResolved(real):
 		return Verdict{Outcome: Review, Reason: reasonGitInternals}
-	case isAgentConfigPath(p, roots):
+	case isAgentConfigPathResolved(real, resolvedRoots):
 		return Verdict{Outcome: Review, Reason: reasonAgentConfig}
 	}
 	return Verdict{Outcome: Allow, Reason: reasonWorkspaceEdit}
 }
 
 func inGitDir(p string) bool {
-	for _, part := range strings.Split(filepath.ToSlash(resolvePath(p)), "/") {
+	return inGitDirResolved(resolvePath(p))
+}
+
+func inGitDirResolved(real string) bool {
+	s := filepath.ToSlash(real)
+	for len(s) > 0 {
+		var part string
+		if i := strings.IndexByte(s, '/'); i >= 0 {
+			part, s = s[:i], s[i+1:]
+		} else {
+			part, s = s, ""
+		}
 		if part == ".git" {
 			return true
 		}

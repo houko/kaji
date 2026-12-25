@@ -95,12 +95,12 @@ func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask)
 		}
 		if err := m.store.SaveFinishSubscription(sub); err != nil {
 			for _, id := range added {
-				delete(m.orch.subs, id)
+				m.orch.deleteSubLocked(id)
 				_ = m.store.DeleteFinishSubscription(id)
 			}
 			return err
 		}
-		m.orch.subs[sub.ID] = sub
+		m.orch.putSubLocked(sub)
 		added = append(added, sub.ID)
 	}
 	return nil
@@ -201,7 +201,7 @@ func (m *Manager) editSwarmTask(subID string, edit func(*store.FinishSubscriptio
 	if !ok || sub.Done || !edit(&sub) {
 		return false
 	}
-	m.orch.subs[subID] = sub
+	m.orch.putSubLocked(sub)
 	return m.store.SaveFinishSubscription(sub) == nil
 }
 

@@ -649,31 +649,57 @@ func (d *Dispatcher) nextAutoRunCard(boardID string) (protocol.BoardCard, bool) 
 
 // PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count). Cards whose last start failed are left for the user.
 func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCard, bool) {
+	if concurrency <= 0 {
+		return protocol.BoardCard{}, false
+	}
 	running := 0
-	var todo []protocol.BoardCard
-	for _, c := range cards {
+	bestIdx := -1
+	for i := range cards {
+		c := &cards[i]
 		switch {
 		case c.Status == protocol.BoardInProgress:
 			running++
+			if running >= concurrency {
+				return protocol.BoardCard{}, false
+			}
 		case c.Status == protocol.BoardTodo && !c.Started() && c.Error == "":
-			todo = append(todo, c)
+			if bestIdx < 0 {
+				bestIdx = i
+				continue
+			}
+			best := &cards[bestIdx]
+			if c.Order < best.Order || (c.Order == best.Order && c.CreatedAt.Before(best.CreatedAt)) {
+				bestIdx = i
+			}
 		}
 	}
-	if running >= concurrency || len(todo) == 0 {
+	if bestIdx < 0 {
 		return protocol.BoardCard{}, false
 	}
-	SortCards(todo)
-	return todo[0], true
+	return cards[bestIdx], true
 }
 
 // --- Helpers ---
 
-var columnRank = map[protocol.WorkspaceBoardStatus]int{protocol.BoardTodo: 0, protocol.BoardInProgress: 1, protocol.BoardInReview: 2, protocol.BoardDone: 3}
+func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
+	switch s {
+	case protocol.BoardTodo:
+		return 0
+	case protocol.BoardInProgress:
+		return 1
+	case protocol.BoardInReview:
+		return 2
+	case protocol.BoardDone:
+		return 3
+	default:
+		return 0
+	}
+}
 
 // SortCards orders cards by column, then Order, then age.
 func SortCards(cards []protocol.BoardCard) {
 	slices.SortStableFunc(cards, func(a, b protocol.BoardCard) int {
-		return cmp.Or(cmp.Compare(columnRank[a.Status], columnRank[b.Status]), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
+		return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
 	})
 }
 
@@ -705,14 +731,19 @@ func (d *Dispatcher) lastOrder(boardID string, status protocol.WorkspaceBoardSta
 	if err != nil {
 		return 0, err
 	}
-	var last *float64
-	for _, c := range cards {
-		if c.Status == status && c.ID != skip && (last == nil || c.Order > *last) {
-			o := c.Order
-			last = &o
+	var best float64
+	found := false
+	for i := range cards {
+		c := &cards[i]
+		if c.Status == status && c.ID != skip && (!found || c.Order > best) {
+			best = c.Order
+			found = true
 		}
 	}
-	return protocol.BoardOrderBetween(last, nil), nil
+	if !found {
+		return protocol.BoardOrderBetween(nil, nil), nil
+	}
+	return protocol.BoardOrderBetween(&best, nil), nil
 }
 
 // firstOrder is an Order before every card of a column but skip.
@@ -721,14 +752,19 @@ func (d *Dispatcher) firstOrder(boardID string, status protocol.WorkspaceBoardSt
 	if err != nil {
 		return 0, err
 	}
-	var first *float64
-	for _, c := range cards {
-		if c.Status == status && c.ID != skip && (first == nil || c.Order < *first) {
-			o := c.Order
-			first = &o
+	var best float64
+	found := false
+	for i := range cards {
+		c := &cards[i]
+		if c.Status == status && c.ID != skip && (!found || c.Order < best) {
+			best = c.Order
+			found = true
 		}
 	}
-	return protocol.BoardOrderBetween(nil, first), nil
+	if !found {
+		return protocol.BoardOrderBetween(nil, nil), nil
+	}
+	return protocol.BoardOrderBetween(nil, &best), nil
 }
 
 func (d *Dispatcher) withNeedsYou(c protocol.BoardCard) protocol.BoardCard {

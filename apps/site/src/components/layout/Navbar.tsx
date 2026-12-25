@@ -1,7 +1,7 @@
+import githubSvg from "@yldm-ai/ai-logo-static-svg/icons/github.svg?raw";
 import { useRef, useState } from "react";
 import { GITHUB_URL } from "../../data/releases";
 import type { PagePath } from "../../i18n";
-import { BrandMark } from "../brand/BrandMarks";
 import { KajiMark } from "../brand/KajiMark";
 import { pill } from "../ui/Button";
 import { CloseIcon, MenuIcon } from "../ui/icons";
@@ -61,7 +61,11 @@ export function Navbar() {
             aria-label="GitHub"
             className="hidden size-10 place-items-center rounded-full text-moon transition-colors hover:bg-white/10 hover:text-white sm:grid"
           >
-            <BrandMark id="github" className="size-5" />
+            <span
+              className="brand-svg block shrink-0 size-5"
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{ __html: githubSvg }}
+            />
           </a>
           <div className="ml-1 hidden sm:block">
             <PageLink page="/download" className={pill("white", "md")}>
