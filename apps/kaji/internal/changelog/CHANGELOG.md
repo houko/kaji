@@ -44,6 +44,7 @@ What changed since the first release.
 - Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
+- Going to another workspace clears the changes and the branch of the one you left at once, and changes that could not be read say why instead of counting as none.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.

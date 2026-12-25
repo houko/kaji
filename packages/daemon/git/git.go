@@ -363,6 +363,10 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+			// Nothing has been committed yet.
+			return nil, nil
+		}
 		return nil, err
 	}
 	var commits []protocol.GitCommit

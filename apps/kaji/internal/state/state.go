@@ -1546,8 +1546,15 @@ func (s *AppState) refreshAll(done func()) {
 		go func() {
 			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer scancel()
-			sessions, _ := cl.ListProviderSessions(sctx, "")
-			s.Scope.Post(func() { s.Sessions.Set(sessions) })
+			sessions, err := cl.ListProviderSessions(sctx, "")
+			if err != nil {
+				return
+			}
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.Sessions.Set(sessions)
+				}
+			})
 		}()
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
@@ -1656,6 +1663,11 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.WorkspaceSecrets.Set(nil)
 		s.ForgeIssues.Set(nil)
+		s.WorkspaceFiles.Set(nil)
+		s.CheckoutStatus.Set(nil)
+		s.GitBranches.Set(nil)
+		s.DiffReview.clear()
+		s.GitHistory.clear()
 		s.Shell.restoreWorkspaceSession(wsID)
 	}
 
@@ -1740,60 +1752,108 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	history := s.GitHistory.scope(cwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		files, _ := cl.ListFiles(ctx, cwd, "")
-		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
-		var diffResp protocol.CheckoutDiffResponse
-		if diffOK {
-			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
-		}
-		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
-		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
-		terms, termsErr := cl.ListTerminals(ctx, wsID)
-		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
-		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
-
-		s.Scope.Post(func() {
-			if s.Client() != cl || s.SelectedWorkspaceID.GetUntracked() != wsID {
-				return
+	// Each part is asked for and shown on its own, so that a slow one holds up no other. A part that fails leaves what showed before.
+	read := func(ask func(ctx context.Context) (show func())) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			show := ask(ctx)
+			s.Scope.Post(func() {
+				if s.Client() == cl && s.SelectedWorkspaceID.GetUntracked() == wsID {
+					show()
+				}
+			})
+		}()
+	}
+	read(func(ctx context.Context) func() {
+		files, err := cl.ListFiles(ctx, cwd, "")
+		return func() {
+			if err == nil {
+				s.WorkspaceFiles.Set(files)
 			}
-			s.WorkspaceFiles.Set(files)
-			if stErr == nil {
+		}
+	})
+	read(func(ctx context.Context) func() {
+		st, err := cl.CheckoutStatus(ctx, cwd, baseBranch)
+		return func() {
+			if err == nil {
 				s.setCheckoutStatus(st)
 			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		var resp protocol.CheckoutDiffResponse
+		var err error
+		if diffOK {
+			resp, err = cl.CheckoutDiff(ctx, diffReq)
+		}
+		return func() {
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
-				s.DiffFiles.Set(diffResp.Files)
-				s.DiffReview.Error.Set(diffResp.Error)
-				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
-				}
+			cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+			if !reflect.DeepEqual(cur, diffReq) || curOK != diffOK {
+				return
 			}
-			if notesErr == nil {
-				s.ReviewNotes.apply(notes)
+			if err != nil {
+				s.DiffReview.ReadFailed(diffReq, err)
+				return
 			}
-			if reviewsErr == nil {
-				s.Reviews.apply(reviews...)
+			s.DiffReview.Show(diffReq, resp)
+			if len(resp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+				s.SelectedDiffPath.Set(resp.Files[0].Path)
 			}
-			s.GitHistory.applyFirst(history, commits)
-			s.GitBranches.Set(branches)
-			if scriptErr == nil {
-				s.ScriptsError.Set(scriptConfigErr)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		commits, err := cl.CheckoutCommits(ctx, history.request(0, historyPage))
+		return func() { s.GitHistory.applyFirst(history, commits, err) }
+	})
+	read(func(ctx context.Context) func() {
+		branches, err := cl.CheckoutBranches(ctx, cwd)
+		return func() {
+			if err == nil {
+				s.GitBranches.Set(branches)
 			}
-			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
-				s.WorkspaceScripts.Set(scriptList)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		scripts, configErr, err := cl.ListScripts(ctx, wsID, cwd)
+		return func() {
+			if err != nil {
+				return
 			}
-			if termsErr == nil {
+			s.ScriptsError.Set(configErr)
+			if scriptsAtStart == s.scriptRevision {
+				s.WorkspaceScripts.Set(scripts)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		terms, err := cl.ListTerminals(ctx, wsID)
+		return func() {
+			if err == nil {
 				s.applyTerminalList(termsAtStart, terms)
 			}
-		})
-	}()
+		}
+	})
+	read(func(ctx context.Context) func() {
+		notes, err := cl.ListReviewNotes(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.ReviewNotes.apply(notes)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		reviews, err := cl.ListReviews(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.Reviews.apply(reviews...)
+			}
+		}
+	})
 }
 
-// setCheckoutStatus shows st unless the status shown for the same checkout was read later: a surface refresh runs several requests in turn, so its status can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
+// setCheckoutStatus shows st unless the status shown for the same checkout was read later: the status a surface refresh asked for can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
 func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(cur.UpdatedAt) {
 		return
@@ -2153,14 +2213,28 @@ func conversationMarkdown(ag protocol.AgentSnapshot, rows []protocol.TimelineRow
 func (s *AppState) StopActiveAgent() {
 	cl := s.Client()
 	agID := s.SelectedAgentID.GetUntracked()
-	if cl == nil || agID == "" {
+	if agID == "" {
+		return
+	}
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = cl.AbortAgent(ctx, agID)
+		if err := cl.AbortAgent(ctx, agID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(locales.AgentStopFailed(s.Scope, s.failureReason(err))) })
+		}
 	}()
+}
+
+// failureReason is why a request failed, for a message that says what did.
+func (s *AppState) failureReason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return locales.HostAnswerTimeout(s.Scope)
+	}
+	return err.Error()
 }
 
 func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
@@ -2796,6 +2870,14 @@ func (s *AppState) clearHostChoices() {
 	s.Providers.Set(nil)
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}
+	s.Sessions.Set(nil)
+	s.Workflows.Set(nil)
+	s.WorkflowRuns.Set(nil)
+	s.Tunnels.Set(nil)
+	s.PushDevices.Set(nil)
+	s.SpeechStatus.Set(protocol.SpeechStatus{})
+	s.Profiles.Set(nil)
+	s.Skills.Set(nil)
 	s.Shell.ProjectSuggestions.Set(nil)
 	s.Shell.ProjectSuggestionsLoaded.Set(false)
 	s.Shell.ProjectSuggestionsLoading.Set(false)
