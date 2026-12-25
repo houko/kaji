@@ -176,6 +176,7 @@ func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
+func TestRemoteDesktopShowsDevice(t *testing.T)    { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {

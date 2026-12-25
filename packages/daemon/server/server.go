@@ -98,6 +98,8 @@ type Options struct {
 	MachineLoad func() protocol.MachineStatus
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
+	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
+	RemoteDesktopDevices remotedesktop.Devices
 	// RemoteDesktopVideo replaces the video session's worker process (tests).
 	RemoteDesktopVideo func(ctx context.Context, stream io.ReadWriteCloser) error
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.

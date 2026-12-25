@@ -63,6 +63,7 @@ Agents you manage are now called sessions.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
+- Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 
 ## 0.1.1 - 2026-12-25
 
