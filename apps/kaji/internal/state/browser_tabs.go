@@ -72,6 +72,8 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// Console maps a tab ID to what its page says about its console.
+	Console *core.Signal[map[string]BrowserConsole]
 	// HostLabel is the name sessions see for this window in browser_list_hosts.
 	HostLabel  string
 	instanceID string
@@ -99,6 +101,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
+		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
@@ -206,6 +209,7 @@ func (b *BrowserState) CloseTab(id string) {
 		return out
 	})
 	b.dropForwards(id)
+	b.dropConsole(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {

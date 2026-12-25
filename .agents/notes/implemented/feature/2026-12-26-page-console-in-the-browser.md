@@ -1,0 +1,30 @@
+# Agent Note: The browser console shows what the page logs
+
+Status: implemented
+
+## Problem
+
+The browser kept the last 200 console messages and errors of a page for the session, but the console a person opens showed only the expressions they ran in it. A page that failed looked empty, and its error had to be typed or found by the session.
+
+## Decision
+
+- **The page says when its console changed.** The script that runs before each page (`browserauto.RuntimeScript`) sends the app a message with its error count, at most every 300 ms. Nothing polls. The button of the console shows the count while the console is closed.
+- **Messages are read only while the console is open**, and again with each message of the page. They stand among the user's own expressions by time.
+- **To the message**: each message of the page can be quoted, and one button adds all errors. They go into the composer as a quoted block that names the page and says that it is reference, not instructions. Nothing is sent until the user sends it.
+- **The page is not trusted.** Only numbers are taken from its message. What it wrote is read on the app's request and shown as plain text.
+- **Clear** hides what is there in this window. The page keeps its messages, as the session may still read them with `browser_logs`.
+- The quote is a `pr_context` attachment, whose text every daemon passes on, so the change needs no new daemon.
+
+## Alternatives considered
+
+- **Poll the page while the console is open**: simpler in the page, but the error count would be unknown while it is closed, which is when it helps.
+- **Send the messages themselves with each change**: a page that logs a lot would keep the app busy for a console nobody has open.
+
+## Consequences
+
+- A page in a frame has a console of its own, which is not shown.
+- Failed requests are not in the console unless the page reports them, as the web view does not tell.
+
+## Verification
+
+`browser_console_test.go` in `internal/state` covers the count, a new page, clearing and the quote, and the one in `internal/ui/workspace` the order of lines. `TestKajiBrowserConsole` opens a page with an error; its messages appear only in a real web view.

@@ -9,23 +9,40 @@ import (
 
 const consoleGlobal = "__KAJI_BROWSER_RUNTIME__"
 
-// RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. Outside commands the page's dialogs behave as usual.
+// ConsoleMessage is the type of the message a page sends the app when its console changed: page tells one load of a page from the next, and errors is how many errors it has had.
+const ConsoleMessage = "kaji-console"
+
+// RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs and the console, tells the app about new ones a few times a second at most, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. Outside commands the page's dialogs behave as usual.
 const RuntimeScript = `(() => {
   if (window.` + consoleGlobal + `) return;
   const logs = [];
   const dialogs = [];
   let active = 0;
+  let seq = 0, errors = 0, waiting = false;
+  const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const later = window.setTimeout.bind(window);
+  // A frame has a console of its own that nobody reads.
+  const notify = () => {
+    if (waiting || window.top !== window) return;
+    waiting = true;
+    later(() => {
+      waiting = false;
+      if (window.nsgo && window.nsgo.postMessage) window.nsgo.postMessage(JSON.stringify({ type: '` + ConsoleMessage + `', page, errors }));
+    }, 300);
+  };
   const describe = (v) => {
     if (typeof v === 'string') return v;
     if (v instanceof Error) return v.stack || (v.name + ': ' + v.message);
     try { const s = JSON.stringify(v); return s === undefined ? String(v) : s; } catch (e) { return String(v); }
   };
   const push = (level, message, source, line) => {
-    const entry = { level, message: String(message).slice(0, 4000), timestamp: Date.now() };
+    const entry = { id: ++seq, level, message: String(message).slice(0, 4000), timestamp: Date.now() };
     if (source) entry.source = String(source);
     if (line) entry.line = Number(line);
     logs.push(entry);
     if (logs.length > 200) logs.shift();
+    if (level === 'error') errors++;
+    notify();
   };
   for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
     const original = console[level];
@@ -55,6 +72,7 @@ const RuntimeScript = `(() => {
       end() { active = Math.max(0, active - 1); return dialogs.splice(0); }
     }
   });
+  notify();
 })()`
 
 // BeginCommandScript marks the start of an automation command so the page's dialogs are answered and recorded.
@@ -403,6 +421,9 @@ func BoundEvaluateJSON(s string) (string, bool) {
 }
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+// ConsoleScript returns the console entries the runtime kept.
+const ConsoleScript = `(window.` + consoleGlobal + ` ? window.` + consoleGlobal + `.logs : [])`
 
 // LogsScript returns the last console entries the runtime kept and the page's resource timing entries.
 func LogsScript(maxEntries int) string {
