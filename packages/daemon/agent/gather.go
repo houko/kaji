@@ -131,6 +131,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.A
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.tellSwarm(cur.GroupID, cur.ChildAgentID)
 	if tellNow {
 		m.deliverNotice(cur, child, n)
 	}
@@ -156,6 +157,7 @@ func (m *Manager) deliverGathered(groupID string) {
 	}
 	m.orch.mu.Unlock()
 	if len(group) == 0 {
+		m.forgetSwarm(groupID)
 		return
 	}
 	slices.SortFunc(group, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
@@ -164,12 +166,19 @@ func (m *Manager) deliverGathered(groupID string) {
 		reports = append(reports, fmt.Sprintf("All %d agents you gathered are done.", len(group)))
 	}
 	titles := make([]string, len(group))
+	// The reports of a large group share the space of a dozen full ones.
+	limit := max(600, 12*finishNotificationMessageLimit/len(group))
 	for i, sub := range group {
+		if r := []rune(sub.Report); len(group) > 12 && len(r) > limit {
+			sub.Report = string(r[:limit]) + "\n[shortened; use get_agent_activity for the full response]"
+		}
 		reports = append(reports, sub.Report)
 		child, _ := m.Get(sub.ChildAgentID)
 		titles[i] = child.Title
 		if sub.Remote != nil {
 			titles[i] = sub.Remote.Title
+		} else if sub.Queued != nil {
+			titles[i] = sub.Queued.Title
 		}
 		if titles[i] == "" {
 			titles[i] = sub.ChildAgentID
@@ -187,4 +196,5 @@ func (m *Manager) deliverGathered(groupID string) {
 	for _, sub := range group {
 		_ = m.store.DeleteFinishSubscription(sub.ID)
 	}
+	m.forgetSwarm(groupID)
 }

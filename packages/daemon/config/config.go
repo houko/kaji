@@ -314,6 +314,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
 	}
+	if cfg.SwarmMaxLoad < 0 {
+		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", protocol.DefaultSwarmMaxLoad)
+	}
 	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}

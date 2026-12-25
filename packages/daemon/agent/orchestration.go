@@ -77,8 +77,11 @@ type orchestration struct {
 	following   map[string]bool
 	remotePoll  time.Duration
 	fetchBranch BranchFetcher
-	timers      map[string]*time.Timer
-	followLimit time.Duration
+	// swarms holds the swarms whose results are not out yet, by group ID; swarmChanged is told when one of their workers ends.
+	swarms       map[string]store.Swarm
+	swarmChanged func(swarmID, childID string)
+	timers       map[string]*time.Timer
+	followLimit  time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
 	ownTurnGrace time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
@@ -102,6 +105,7 @@ func newOrchestration() *orchestration {
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
 		following:   make(map[string]bool),
+		swarms:      make(map[string]store.Swarm),
 		remotePoll:  remotePollInterval,
 
 		ownTurnGrace:      ownTurnGrace,
@@ -144,14 +148,14 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if m.Gone(sub.CallerAgentID) || (sub.Remote == nil && m.Gone(sub.ChildAgentID)) {
+		if m.Gone(sub.CallerAgentID) || (sub.Remote == nil && sub.Queued == nil && m.Gone(sub.ChildAgentID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		if _, ok := m.Get(sub.CallerAgentID); !ok {
 			continue
 		}
-		if _, ok := m.Get(sub.ChildAgentID); !ok && sub.Remote == nil {
+		if _, ok := m.Get(sub.ChildAgentID); !ok && sub.Remote == nil && sub.Queued == nil {
 			continue
 		}
 		m.orch.mu.Lock()
@@ -165,6 +169,9 @@ func (m *Manager) loadOrchestration() error {
 		if sub.GroupID != "" {
 			groups[sub.GroupID] = true
 		}
+	}
+	if err := m.loadSwarms(groups); err != nil {
+		return err
 	}
 	for id := range groups {
 		// The daemon may have stopped between the last child's end and the message about it.
@@ -699,11 +706,12 @@ func (m *Manager) dropSubscription(id string) {
 
 func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
-	groupID = m.orch.subs[id].GroupID
+	groupID, childID := m.orch.subs[id].GroupID, m.orch.subs[id].ChildAgentID
 	delete(m.orch.subs, id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	m.tellSwarm(groupID, childID)
 	return groupID
 }
 
@@ -912,6 +920,7 @@ func (m *Manager) releaseOrchestration(agentID string) {
 	m.closeParentQuestions(agentID)
 	for _, sub := range m.FinishSubscriptions(agentID) {
 		m.forgetSubscription(sub.ID)
+		m.forgetSwarm(sub.GroupID)
 	}
 	m.orch.mu.Lock()
 	delete(m.orch.launch, agentID)

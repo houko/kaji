@@ -48,3 +48,17 @@ func TestPlaceWorkerFollowsLoad(t *testing.T) {
 		t.Errorf("a host with a full disk has room: %q", full.full())
 	}
 }
+
+func TestPlaceWithRoomStopsAtTheCap(t *testing.T) {
+	quiet := &swarmHost{name: "quiet", status: machine(8, 25, 0, 0, 32)}
+	busy := &swarmHost{name: "busy", status: machine(8, 80, 0, 0, 32)}
+	tight := &swarmHost{name: "tight", status: machine(8, 0, 0, 0, 1)}
+	var got []string
+	for h := placeWithRoom([]*swarmHost{quiet, busy, tight}, .75); h != nil; h = placeWithRoom([]*swarmHost{quiet, busy, tight}, .75) {
+		got = append(got, h.name)
+	}
+	// 2 of 8 cores are busy and 6 may be; the tight host has memory for one worker.
+	if want := "tight quiet quiet quiet quiet"; strings.Join(got, " ") != want {
+		t.Fatalf("placed on %q, want %q", got, want)
+	}
+}

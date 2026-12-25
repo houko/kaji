@@ -5,7 +5,9 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A swarm is a group of workers an agent starts at once, each in its own worktree and some on connected hosts, whose results arrive in one message like those of gathered agents (gather.go). A worker here reports its end itself; one on another host is followed over the host link, across restarts of either daemon.
+// A swarm is a queue of tasks and the workers on them, each in its own worktree and some on connected hosts, whose results arrive in one message like those of gathered agents (gather.go). The mcp package decides when and where a queued task gets its worker. A worker here reports its end itself; one on another host is followed over the host link, across restarts of either daemon.
 
 const (
 	// remotePollInterval is the pause before a remote child that still has work, or whose host does not answer, is asked about again.
@@ -38,45 +40,254 @@ func (m *Manager) SetBranchFetcher(fn BranchFetcher) {
 	m.orch.mu.Unlock()
 }
 
-// SwarmWorker is a worker about to be created under AgentID.
+// SwarmWorker is where a queued task is about to run.
 type SwarmWorker struct {
-	AgentID string
-	Branch  string
+	Branch string
 	// Remote is set for a worker on a connected host.
 	Remote *store.RemoteChild
 }
 
-// Ref is how the caller addresses the worker.
-func (w SwarmWorker) Ref() string {
-	if w.Remote != nil {
-		return protocol.AgentRef(w.Remote.ServerID, w.AgentID)
+// ErrNoSwarm means the caller has no swarm that is still at work.
+var ErrNoSwarm = errors.New("you have no swarm at work; start one with swarm")
+
+// OpenSwarm queues the tasks of a new swarm and makes its caller hear about the end of all of them in one message. A task counts as at work while it is queued, so the message never comes early; it leaves with FailSwarmTask or CancelSwarmTasks, or gets a worker through PlaceSwarmTask and SwarmTaskStarted.
+func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swarm, error) {
+	sw.ID = "fg-" + uuid.NewString()[:8]
+	if err := m.store.SaveSwarm(sw); err != nil {
+		return sw, err
 	}
-	return w.AgentID
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	m.orch.swarms[sw.ID] = sw
+	if err := m.queueSwarmTasksLocked(sw, tasks); err != nil {
+		delete(m.orch.swarms, sw.ID)
+		_ = m.store.DeleteSwarm(sw.ID)
+		return sw, err
+	}
+	return sw, nil
 }
 
-// OpenSwarm makes callerID hear about the end of all workers in one message. It runs before the workers are created, so one that ends at once still waits for the others; a worker that could not be created leaves with UnsubscribeFinish. FollowSwarm starts asking about the remote ones.
-func (m *Manager) OpenSwarm(callerID string, workers []SwarmWorker) error {
-	groupID := "fg-" + uuid.NewString()[:8]
-	for _, w := range workers {
+// AddSwarmTasks queues more tasks for a swarm that is still at work.
+func (m *Manager) AddSwarmTasks(swarmID string, tasks []store.SwarmTask) error {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	sw, ok := m.orch.swarms[swarmID]
+	if !ok || !m.swarmAtWorkLocked(swarmID) {
+		return ErrNoSwarm
+	}
+	return m.queueSwarmTasksLocked(sw, tasks)
+}
+
+// queueSwarmTasksLocked saves all tasks or none. A task that is not saved would be lost with a restart, so that is an error.
+func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask) error {
+	now := time.Now().UTC()
+	var added []string
+	for i, t := range tasks {
 		sub := store.FinishSubscription{
 			ID:            "fs-" + uuid.NewString()[:8],
-			CallerAgentID: callerID,
-			ChildAgentID:  w.Ref(),
-			GroupID:       groupID,
-			Branch:        w.Branch,
-			Remote:        w.Remote,
-			CreatedAt:     time.Now().UTC(),
+			CallerAgentID: sw.CallerAgentID,
+			ChildAgentID:  "ag-" + uuid.NewString()[:8],
+			GroupID:       sw.ID,
+			Queued:        &t,
+			CreatedAt:     now.Add(time.Duration(i)), // keeps the order of the tasks
 		}
-		// Remote work must be found again after a restart, so an unsaved subscription is an error.
 		if err := m.store.SaveFinishSubscription(sub); err != nil {
-			for _, prev := range workers {
-				m.UnsubscribeFinish(callerID, prev.Ref())
+			for _, id := range added {
+				delete(m.orch.subs, id)
+				_ = m.store.DeleteFinishSubscription(id)
 			}
 			return err
 		}
-		m.orch.mu.Lock()
 		m.orch.subs[sub.ID] = sub
+		added = append(added, sub.ID)
+	}
+	return nil
+}
+
+func (m *Manager) swarmAtWorkLocked(swarmID string) bool {
+	for _, sub := range m.orch.subs {
+		if sub.GroupID == swarmID && !sub.Done {
+			return true
+		}
+	}
+	return false
+}
+
+// SwarmOf returns the swarm callerID started last that is still at work.
+func (m *Manager) SwarmOf(callerID string) (store.Swarm, bool) {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	var last store.Swarm
+	var at time.Time
+	for _, sub := range m.orch.subs {
+		if sw, ok := m.orch.swarms[sub.GroupID]; ok && sw.CallerAgentID == callerID && !sub.Done && sub.CreatedAt.After(at) {
+			last, at = sw, sub.CreatedAt
+		}
+	}
+	return last, last.ID != ""
+}
+
+// Swarms returns the swarms that are still at work.
+func (m *Manager) Swarms() []store.Swarm {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	var out []store.Swarm
+	for id, sw := range m.orch.swarms {
+		if m.swarmAtWorkLocked(id) {
+			out = append(out, sw)
+		}
+	}
+	return out
+}
+
+// SwarmState returns the queued tasks of a swarm in order, its workers that are at work and how many are done.
+func (m *Manager) SwarmState(swarmID string) (sw store.Swarm, queued, running []store.FinishSubscription, done int) {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	for _, sub := range m.orch.subs {
+		switch {
+		case sub.GroupID != swarmID:
+		case sub.Done:
+			done++
+		case sub.Queued != nil:
+			queued = append(queued, sub)
+		default:
+			running = append(running, sub)
+		}
+	}
+	slices.SortFunc(queued, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return m.orch.swarms[swarmID], queued, running, done
+}
+
+// SetSwarmMaxWorkers changes how many workers of a swarm run at once; running ones go on.
+func (m *Manager) SetSwarmMaxWorkers(swarmID string, n int) error {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	sw, ok := m.orch.swarms[swarmID]
+	if !ok {
+		return ErrNoSwarm
+	}
+	sw.MaxWorkers = n
+	m.orch.swarms[swarmID] = sw
+	return m.store.SaveSwarm(sw)
+}
+
+// CancelSwarmTasks drops queued tasks and returns how many. A task whose worker is just starting is not queued any more.
+func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
+	n := 0
+	for _, sub := range queued {
+		// Without its task PlaceSwarmTask refuses it, so none is dropped and started at once.
+		if m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
+			ok := s.Queued != nil && s.Branch == ""
+			s.Queued = nil
+			return ok
+		}) {
+			m.dropSubscription(sub.ID)
+			n++
+		}
+	}
+	return n
+}
+
+// DropSwarmTask forgets a task that got no worker, for a caller that learns of it some other way.
+func (m *Manager) DropSwarmTask(subID string) { m.dropSubscription(subID) }
+
+func (m *Manager) editSwarmTask(subID string, edit func(*store.FinishSubscription) bool) bool {
+	m.orch.mu.Lock()
+	defer m.orch.mu.Unlock()
+	sub, ok := m.orch.subs[subID]
+	if !ok || sub.Done || !edit(&sub) {
+		return false
+	}
+	m.orch.subs[subID] = sub
+	return m.store.SaveFinishSubscription(sub) == nil
+}
+
+// PlaceSwarmTask notes where the worker of a queued task is about to be created, so it is found again if the daemon stops right after. It returns false for a task that was canceled.
+func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
+	return m.editSwarmTask(subID, func(sub *store.FinishSubscription) bool {
+		if sub.Queued == nil {
+			return false
+		}
+		sub.Branch, sub.Remote = w.Branch, w.Remote
+		if w.Remote != nil {
+			sub.ChildAgentID = protocol.AgentRef(w.Remote.ServerID, w.Remote.AgentID)
+		}
+		return true
+	})
+}
+
+// SwarmTaskStarted notes that a task has its worker, and follows one on another host.
+func (m *Manager) SwarmTaskStarted(subID string) {
+	m.editSwarmTask(subID, func(sub *store.FinishSubscription) bool { sub.Queued = nil; return true })
+	m.orch.mu.Lock()
+	sub, ok := m.orch.subs[subID]
+	m.orch.mu.Unlock()
+	if ok {
+		m.followRemote(sub)
+	}
+}
+
+// FailSwarmTask reports a queued task that cannot get a worker.
+func (m *Manager) FailSwarmTask(sub store.FinishSubscription, reason string) {
+	child := protocol.AgentSnapshot{ID: sub.ChildAgentID}
+	if sub.Queued != nil {
+		child.Title = sub.Queued.Title
+	}
+	// Its worktree is gone again, so the report names no branch.
+	sub.Branch = ""
+	m.endSubscription(sub, child, finishNotice{reason: "could not be started: " + reason, event: protocol.AgentNotificationErrored}, "")
+}
+
+// SetSwarmListener registers who is told that a worker of a swarm ended or a task left it.
+func (m *Manager) SetSwarmListener(fn func(swarmID, childID string)) {
+	m.orch.mu.Lock()
+	m.orch.swarmChanged = fn
+	m.orch.mu.Unlock()
+}
+
+func (m *Manager) tellSwarm(groupID, childID string) {
+	m.orch.mu.Lock()
+	_, ok := m.orch.swarms[groupID]
+	fn := m.orch.swarmChanged
+	m.orch.mu.Unlock()
+	if ok && fn != nil {
+		fn(groupID, childID)
+	}
+}
+
+func (m *Manager) forgetSwarm(id string) {
+	m.orch.mu.Lock()
+	_, ok := m.orch.swarms[id]
+	delete(m.orch.swarms, id)
+	m.orch.mu.Unlock()
+	if ok {
+		_ = m.store.DeleteSwarm(id)
+	}
+}
+
+// loadSwarms restores the swarms that still have subscriptions. A task whose worker was just being created when the daemon stopped has it if the agent is there; on another host, following it tells.
+func (m *Manager) loadSwarms(groups map[string]bool) error {
+	saved, err := m.store.ListSwarms()
+	if err != nil {
+		return err
+	}
+	for _, sw := range saved {
+		if !groups[sw.ID] {
+			_ = m.store.DeleteSwarm(sw.ID)
+			continue
+		}
+		m.orch.mu.Lock()
+		m.orch.swarms[sw.ID] = sw
 		m.orch.mu.Unlock()
+		_, queued, _, _ := m.SwarmState(sw.ID)
+		for _, sub := range queued {
+			if _, ok := m.Get(sub.ChildAgentID); ok || sub.Remote != nil {
+				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.Queued = nil; return true })
+			} else if sub.Branch != "" {
+				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.Branch = ""; return true })
+			}
+		}
 	}
 	return nil
 }
@@ -99,13 +310,6 @@ func (m *Manager) ChildConfig(callerID string, cfg protocol.AgentConfig) (protoc
 	return req.Config, nil
 }
 
-// FollowSwarm starts following callerID's remote workers once they exist.
-func (m *Manager) FollowSwarm(callerID string) {
-	for _, sub := range m.FinishSubscriptions(callerID) {
-		m.followRemote(sub)
-	}
-}
-
 // followRemotes goes on following every remote child after a restart, once the host links are there.
 func (m *Manager) followRemotes() {
 	m.orch.mu.Lock()
@@ -120,7 +324,8 @@ func (m *Manager) followRemotes() {
 }
 
 func (m *Manager) followRemote(sub store.FinishSubscription) {
-	if sub.Remote == nil || sub.Done {
+	// Without host links yet, SetRemoteAgents follows it.
+	if sub.Remote == nil || sub.Done || sub.Queued != nil || m.remoteAgents() == nil {
 		return
 	}
 	m.orch.mu.Lock()

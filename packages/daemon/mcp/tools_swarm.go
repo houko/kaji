@@ -3,28 +3,25 @@
 package mcp
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
-	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
-	maxSwarmWorkers = 16
+	maxSwarmTasks = 200
+	// maxSwarmWorkers caps the workers of a swarm that run at once, whatever the hosts could carry, since they share one provider account.
+	maxSwarmWorkers = 64
 	// swarmHostTimeout bounds asking one host whether it can take workers.
 	swarmHostTimeout = 15 * time.Second
-	// swarmStartTimeout bounds starting all workers, which on a large repository is mostly checking out files.
+	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files.
 	swarmStartTimeout = 15 * time.Minute
 )
 
@@ -35,12 +32,19 @@ type swarmTask struct {
 }
 
 type swarmInput struct {
-	Tasks            []swarmTask  `json:"tasks" jsonschema:"The parts of the work, one worker each (2 to 16); they must not depend on each other"`
+	Tasks            []swarmTask  `json:"tasks" jsonschema:"The parts of the work, one worker each, as many as the work really has (up to 200); they must not depend on each other. Put first what matters most: tasks start in this order as the computers have room"`
+	MaxWorkers       int          `json:"maxWorkers,omitempty" jsonschema:"Most workers to run at once (up to 64). Omit it to let Kaji add and remove workers with the load of the computers"`
 	Provider         string       `json:"provider,omitempty" jsonschema:"Provider ID or provider/model of the workers; omitted: your own provider and model, or the ones the user chose for subagents"`
 	Model            string       `json:"model,omitempty" jsonschema:"Optional model ID"`
 	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	Budget           *budgetInput `json:"budget,omitempty" jsonschema:"What each worker may spend (turns, tokens, costUsd). Omitted: the daemon's default child budget"`
+}
+
+type swarmUpdateInput struct {
+	Add         []swarmTask `json:"add,omitempty" jsonschema:"More parts of the work, each for a worker of its own"`
+	MaxWorkers  *int        `json:"maxWorkers,omitempty" jsonschema:"New cap on the workers that run at once; 0 leaves it to the load of the computers. Running workers go on"`
+	CancelQueue bool        `json:"cancelQueue,omitempty" jsonschema:"Drop the tasks that have no worker yet; running workers go on"`
 }
 
 type swarmWorkerResult struct {
@@ -62,24 +66,20 @@ type swarmHostResult struct {
 }
 
 type swarmResult struct {
-	BaseCommit string              `json:"baseCommit"`
+	BaseCommit string              `json:"baseCommit,omitempty"`
 	Workers    []swarmWorkerResult `json:"workers"`
+	Queued     int                 `json:"queued"`
 	Hosts      []swarmHostResult   `json:"hosts"`
 	Warning    string              `json:"warning,omitempty"`
 	Guidance   string              `json:"guidance"`
 }
 
-// swarmRun is one call of the swarm tool.
-type swarmRun struct {
-	s      *Server
-	caller protocol.AgentSnapshot
-	ws     protocol.Workspace
-	base   git.SwarmBase
-	cfg    protocol.AgentConfig
-	budget *protocol.ChildBudget
-
-	mu    sync.Mutex // guards the hosts while workers are placed again
-	hosts []*swarmHost
+type swarmStatus struct {
+	Queued     int      `json:"queued"`
+	Running    []string `json:"running"`
+	Done       int      `json:"done"`
+	Canceled   int      `json:"canceled,omitempty"`
+	MaxWorkers int      `json:"maxWorkers,omitempty"`
 }
 
 func (s *Server) registerSwarmTool(c *catalog) {
@@ -89,7 +89,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	}
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
-		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Kaji places every worker on the least loaded computer among this one and the connected hosts that have the repository. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives.",
+		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 100: Kaji runs as many workers at once as this computer and the connected hosts that have the repository can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in swarmInput) (*sdkmcp.CallToolResult, any, error) {
 		// A client that stops waiting must not leave half a swarm behind; the results reach the caller by message anyway.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swarmStartTimeout)
@@ -100,286 +100,167 @@ func (s *Server) registerSwarmTool(c *catalog) {
 		}
 		return jsonTextResult(res), nil, nil
 	})
+	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
+		Name:        "update_swarm",
+		Description: "Change the swarm you started while it is at work: add tasks when the work turns out bigger, cap how many workers run at once, or drop the tasks that have not started. Without arguments it only tells how far the swarm is.",
+	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, in swarmUpdateInput) (*sdkmcp.CallToolResult, any, error) {
+		res, err := s.updateSwarm(c.caller, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(res), nil, nil
+	})
+}
+
+func checkSwarmTasks(tasks []swarmTask) ([]store.SwarmTask, error) {
+	out := make([]store.SwarmTask, len(tasks))
+	for i, t := range tasks {
+		out[i] = store.SwarmTask{Title: strings.TrimSpace(t.Title), Prompt: t.Prompt, Host: strings.TrimSpace(t.Host)}
+		if out[i].Title == "" || strings.TrimSpace(t.Prompt) == "" {
+			return nil, fmt.Errorf("task %d needs a title and a prompt", i+1)
+		}
+	}
+	return out, nil
+}
+
+func checkSwarmWorkers(n int) error {
+	if n < 0 || n > maxSwarmWorkers {
+		return fmt.Errorf("maxWorkers must be 1 to %d, or 0 for as many as the computers can carry", maxSwarmWorkers)
+	}
+	return nil
 }
 
 func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swarmResult, error) {
-	if n := len(in.Tasks); n < 2 || n > maxSwarmWorkers {
-		return swarmResult{}, fmt.Errorf("a swarm has 2 to %d tasks, not %d; use create_agent for a single one", maxSwarmWorkers, n)
+	if n := len(in.Tasks); n < 2 || n > maxSwarmTasks {
+		return swarmResult{}, fmt.Errorf("a swarm has 2 to %d tasks, not %d; use create_agent for a single one", maxSwarmTasks, n)
 	}
-	for i, t := range in.Tasks {
-		if strings.TrimSpace(t.Title) == "" || strings.TrimSpace(t.Prompt) == "" {
-			return swarmResult{}, fmt.Errorf("task %d needs a title and a prompt", i+1)
-		}
+	tasks, err := checkSwarmTasks(in.Tasks)
+	if err != nil {
+		return swarmResult{}, err
 	}
-	r := &swarmRun{s: s, budget: in.Budget.budget()}
-	var ok bool
-	if r.caller, ok = s.callerSnapshot(c); !ok {
+	if err := checkSwarmWorkers(in.MaxWorkers); err != nil {
+		return swarmResult{}, err
+	}
+	caller, ok := s.callerSnapshot(c)
+	if !ok {
 		return swarmResult{}, errCallerOnly
 	}
-	if r.ws, ok = s.callerWorkspace(c); !ok || r.ws.ProjectID == "" {
+	if ws, ok := s.callerWorkspace(c); !ok || ws.ProjectID == "" {
 		return swarmResult{}, errors.New("a swarm needs an agent that works in a project's workspace")
 	}
-	if r.budget != nil {
-		if err := r.budget.Validate(); err != nil {
+	sw := store.Swarm{CallerAgentID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers}
+	if sw.Budget != nil {
+		if err := sw.Budget.Validate(); err != nil {
 			return swarmResult{}, err
 		}
 	} else if def := s.config().ChildAgentDefaultBudget; !def.IsZero() {
 		// Another host does not know that a worker is somebody's child, so the default is spelled out.
-		r.budget = &def
+		sw.Budget = &def
 	}
-	var err error
-	if r.base, err = s.git.SwarmBase(ctx, r.caller.Cwd); err != nil {
-		return swarmResult{}, err
-	}
-	provider, model := splitProviderModel(in.Provider, in.Model)
-	r.cfg, err = s.agents.ChildConfig(c.caller, protocol.AgentConfig{Provider: provider, Model: model, Mode: in.ModeID, ThinkingOption: in.ThinkingOptionID})
+	base, err := s.git.SwarmBase(ctx, caller.Cwd)
 	if err != nil {
 		return swarmResult{}, err
 	}
-	if err := r.findHosts(ctx); err != nil {
+	sw.BaseSHA, sw.RemoteURL, sw.Pushed = base.HeadSHA, base.RemoteURL, base.Pushed
+	provider, model := splitProviderModel(in.Provider, in.Model)
+	sw.Config, err = s.agents.ChildConfig(caller.ID, protocol.AgentConfig{Provider: provider, Model: model, Mode: in.ModeID, ThinkingOption: in.ThinkingOptionID})
+	if err != nil {
 		return swarmResult{}, err
 	}
-	loads := make([]string, len(r.hosts))
-	for i, h := range r.hosts {
-		if h.skip == "" {
-			loads[i] = fmt.Sprintf("%.0f%% of %d cores", h.load()*100, h.status.Cores)
-		}
+	// A task that names a host nobody can use is an error of the call, not of the task.
+	r, err := s.newSwarmRound(ctx, sw)
+	if err != nil {
+		return swarmResult{}, err
 	}
-
-	// Pinned tasks are placed first, so the balancer counts them.
-	placed := make([]*swarmHost, len(in.Tasks))
-	for i, t := range in.Tasks {
+	for _, t := range tasks {
 		if t.Host != "" {
-			if placed[i], err = r.pinned(t.Host); err != nil {
+			if h, err := r.pinned(t.Host); err != nil {
 				return swarmResult{}, fmt.Errorf("task %q: %w", t.Title, err)
-			}
-			placed[i].placed++
-		}
-	}
-	for i := range in.Tasks {
-		if placed[i] == nil {
-			if placed[i] = placeWorker(r.hosts); placed[i] == nil {
-				return swarmResult{}, fmt.Errorf("no host can take workers: %s", r.skipped())
+			} else if h.skip != "" {
+				return swarmResult{}, fmt.Errorf("task %q: host %s cannot take workers: %s", t.Title, h.name, h.skip)
 			}
 		}
 	}
 
-	out := make([]swarmWorkerResult, len(in.Tasks))
-	each := func(fn func(i int)) {
-		var wg sync.WaitGroup
-		for i := range in.Tasks {
-			if out[i].Error == "" {
-				wg.Go(func() { fn(i) })
-			}
-		}
-		wg.Wait()
-	}
-	each(func(i int) { out[i] = r.makeWorkspace(ctx, in.Tasks[i], placed[i]) })
-
-	var workers []agent.SwarmWorker
-	refs := make([]string, len(out))
-	for i := range out {
-		if out[i].Error != "" {
-			continue
-		}
-		out[i].AgentID = "ag-" + uuid.NewString()[:8]
-		w := agent.SwarmWorker{AgentID: out[i].AgentID, Branch: out[i].Branch}
-		if out[i].ServerID != "" {
-			w.Remote = &store.RemoteChild{ServerID: out[i].ServerID, HostName: out[i].Host, AgentID: w.AgentID, WorkspaceID: out[i].WorkspaceID, Title: out[i].Title, RepoDir: r.caller.Cwd, BaseSHA: r.base.HeadSHA}
-		}
-		refs[i] = w.Ref()
-		workers = append(workers, w)
-	}
-	// Everyone is expected before anyone starts, so a worker that is done at once still waits for the others.
-	if err := s.agents.OpenSwarm(c.caller, workers); err != nil {
-		each(func(i int) { r.dropWorkspace(ctx, out[i]) })
+	if sw, err = s.agents.OpenSwarm(sw, tasks); err != nil {
 		return swarmResult{}, err
 	}
-	each(func(i int) {
-		if err := r.startWorker(ctx, in.Tasks[i], out[i], len(workers)); err != nil {
-			s.agents.UnsubscribeFinish(c.caller, refs[i])
-			r.dropWorkspace(ctx, out[i])
-			out[i] = swarmWorkerResult{Title: out[i].Title, Host: out[i].Host, Error: err.Error()}
-		}
-	})
-	s.agents.FollowSwarm(c.caller)
+	r.sw = sw
+	first := s.swarms.follow(s, r)
+	select {
+	case <-first:
+	case <-ctx.Done():
+		return swarmResult{}, ctx.Err()
+	}
 
-	res := swarmResult{BaseCommit: r.base.HeadSHA, Workers: out, Guidance: "End your turn now; one message arrives when all workers are done. Do not poll. You hear at once when a worker errors or needs permission."}
+	res := swarmResult{BaseCommit: base.HeadSHA, Workers: r.out, Hosts: r.hostResults(), Guidance: "End your turn now; one message arrives when all workers are done. Do not poll. You hear at once when a worker errors or needs permission."}
 	started := 0
-	for _, w := range out {
+	for _, w := range r.out {
 		if w.Error == "" {
 			started++
 		}
 	}
-	if started == 0 {
-		return swarmResult{}, fmt.Errorf("no worker could be started: %s", out[0].Error)
+	_, queued, _, _ := s.agents.SwarmState(sw.ID)
+	res.Queued = len(queued)
+	if started == 0 && res.Queued == 0 {
+		return swarmResult{}, fmt.Errorf("no worker could be started: %s", r.out[0].Error)
 	}
-	if started < len(out) {
-		res.Guidance = "Some workers could not be started (see error); do their part yourself or call create_agent. " + res.Guidance
+	if res.Queued > 0 {
+		res.Guidance = "The queued tasks get workers as the computers have room. If the work turns out bigger, add tasks with update_swarm. " + res.Guidance
 	}
-	if r.base.Dirty {
+	if started < len(r.out) {
+		res.Guidance = "Some workers could not be started (see error); do their part yourself or add it again with update_swarm. " + res.Guidance
+	}
+	if base.Dirty {
 		res.Warning = "Your checkout has uncommitted changes, which the workers do not see: they started from baseCommit."
-	}
-	for i, h := range r.hosts {
-		res.Hosts = append(res.Hosts, swarmHostResult{Host: h.name, Load: loads[i], Workers: h.placed, Skipped: h.skip})
 	}
 	return res, nil
 }
 
-// findHosts lists this host and every connected one with its live load, noting why a host cannot take workers.
-func (r *swarmRun) findHosts(ctx context.Context) error {
-	local := &swarmHost{name: "local", projectID: r.ws.ProjectID}
-	if r.s.deps.MachineStatus != nil {
-		local.status = r.s.deps.MachineStatus(ctx)
+func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus, error) {
+	sw, ok := s.agents.SwarmOf(callerID)
+	if !ok {
+		return swarmStatus{}, agent.ErrNoSwarm
 	}
-	r.hosts = []*swarmHost{local}
-	h := r.s.remote.get()
-	if h == nil {
-		return nil
-	}
-	saved, err := h.ListHosts()
+	tasks, err := checkSwarmTasks(in.Add)
 	if err != nil {
-		return err
+		return swarmStatus{}, err
 	}
-	var wg sync.WaitGroup
-	for _, x := range saved {
-		host := &swarmHost{id: x.ServerID, name: cmp.Or(x.Name, x.ServerID)}
-		r.hosts = append(r.hosts, host)
-		switch {
-		case x.Status != "online" || x.ServerID == "":
-			host.skip = "not connected"
-		case r.base.RemoteURL == "":
-			host.skip = "your repository has no origin remote to share with it"
-		case !r.base.Pushed:
-			host.skip = "your current commit is not pushed to origin"
-		default:
-			wg.Go(func() { host.skip = r.askHost(ctx, h, host) })
+	var res swarmStatus
+	if in.MaxWorkers != nil {
+		if err := checkSwarmWorkers(*in.MaxWorkers); err != nil {
+			return swarmStatus{}, err
 		}
 	}
-	wg.Wait()
-	return nil
-}
-
-// askHost reads a host's load and its project of the repository, and returns why it cannot take workers.
-func (r *swarmRun) askHost(ctx context.Context, h RemoteHosts, host *swarmHost) string {
-	ctx, cancel := context.WithTimeout(ctx, swarmHostTimeout)
-	defer cancel()
-	var raw json.RawMessage
-	err := h.Call(ctx, host.id, protocol.MsgMachineStatusReq, nil, &raw)
-	if err == nil {
-		host.status, err = protocol.ParseMachineStatus(raw)
-	}
-	if err != nil {
-		return "its load is unknown: " + err.Error()
-	}
-	var pre protocol.AgentImportPreflightResponse
-	if err := h.Call(ctx, host.id, protocol.MsgAgentImportPreflightReq, protocol.AgentImportPreflightRequest{RemoteURL: r.base.RemoteURL, Provider: r.cfg.Provider}, &pre); err != nil {
-		return err.Error()
-	}
-	if pre.ProjectID == "" {
-		return "it has no project of this repository"
-	}
-	host.projectID = pre.ProjectID
-	var installed []protocol.ProviderSnapshotEntry
-	if err := h.Call(ctx, host.id, protocol.MsgProvidersListReq, nil, &installed); err != nil {
-		return err.Error()
-	}
-	for _, p := range installed {
-		if p.Provider == r.cfg.Provider && p.Enabled && p.Status == protocol.ProviderStatusReady {
-			return ""
+	if len(tasks) > 0 {
+		_, queued, running, done := s.agents.SwarmState(sw.ID)
+		if n := len(queued) + len(running) + done + len(tasks); n > maxSwarmTasks {
+			return swarmStatus{}, fmt.Errorf("a swarm has at most %d tasks; this one would have %d", maxSwarmTasks, n)
 		}
 	}
-	return r.cfg.Provider + " is not ready there"
-}
-
-// pinned finds the host a task names.
-func (r *swarmRun) pinned(ref string) (*swarmHost, error) {
-	ref = strings.TrimSpace(ref)
-	for _, h := range r.hosts {
-		if strings.EqualFold(h.name, ref) || (h.id != "" && h.id == ref) || (h.id == "" && r.s.remote.isLocal(ref)) {
-			if h.skip != "" {
-				return nil, fmt.Errorf("host %s cannot take workers: %s", h.name, h.skip)
-			}
-			return h, nil
+	// Canceled before adding, so new tasks can replace the old ones; added before the last old one may leave, so the swarm does not end in between.
+	var old []store.FinishSubscription
+	if in.CancelQueue {
+		_, old, _, _ = s.agents.SwarmState(sw.ID)
+	}
+	if len(tasks) > 0 {
+		if err := s.agents.AddSwarmTasks(sw.ID, tasks); err != nil {
+			return swarmStatus{}, err
 		}
 	}
-	return nil, fmt.Errorf("connected host %q not found; call list_hosts to see the connected hosts", ref)
-}
-
-func (r *swarmRun) skipped() string {
-	var why []string
-	for _, h := range r.hosts {
-		why = append(why, h.name+": "+h.skip)
-	}
-	return strings.Join(why, "; ")
-}
-
-// replace takes a host that failed out of the swarm and places its worker again; nil when no host is left.
-func (r *swarmRun) replace(h *swarmHost, err error) *swarmHost {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	h.placed--
-	h.skip = err.Error()
-	return placeWorker(r.hosts)
-}
-
-// makeWorkspace creates a task's worktree on host, or on the next best one when that fails, unless the task names its host.
-func (r *swarmRun) makeWorkspace(ctx context.Context, t swarmTask, host *swarmHost) swarmWorkerResult {
-	for {
-		out := swarmWorkerResult{Title: strings.TrimSpace(t.Title), Host: host.name, ServerID: host.id}
-		req := protocol.CreateWorkspaceRequest{
-			ProjectID:      host.projectID,
-			Title:          out.Title,
-			CreateWorktree: true,
-			BranchName:     git.AutoBranchName(out.Title),
-			BaseBranch:     r.base.HeadSHA,
+	res.Canceled = s.agents.CancelSwarmTasks(old)
+	// A higher cap comes last, or a task that is to be canceled could still start.
+	if in.MaxWorkers != nil {
+		if err := s.agents.SetSwarmMaxWorkers(sw.ID, *in.MaxWorkers); err != nil {
+			return swarmStatus{}, err
 		}
-		var resp protocol.CreateWorkspaceResponse
-		var err error
-		if host.id == "" {
-			req.CallerAgentID, req.CreatedBy = r.caller.ID, protocol.ProvenanceMCPAgent
-			if !r.ws.Archived {
-				req.ParentWorkspaceID = r.ws.ID
-			}
-			resp, err = r.s.deps.Ops.CreateWorkspace(ctx, req)
-		} else {
-			err = r.s.remote.get().Call(ctx, host.id, protocol.MsgCreateWorkspaceReq, req, &resp)
-		}
-		if err == nil {
-			out.WorkspaceID, out.Branch = resp.Workspace.ID, resp.Workspace.Branch
-			return out
-		}
-		if t.Host == "" && ctx.Err() == nil {
-			if next := r.replace(host, err); next != nil {
-				host = next
-				continue
-			}
-		}
-		out.Error = "its worktree could not be created: " + err.Error()
-		return out
 	}
-}
+	s.swarms.wake(s, sw.ID)
 
-// startWorker creates the agent of a worker in its workspace and gives it its task.
-func (r *swarmRun) startWorker(ctx context.Context, t swarmTask, w swarmWorkerResult, n int) error {
-	cfg := r.cfg
-	cfg.Title = w.Title
-	cfg.Labels = map[string]string{agent.LabelSwarm: r.caller.ID}
-	cfg.SystemPrompt = fmt.Sprintf("You are one of %d agents that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the agent that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", n, w.Branch)
-	req := protocol.CreateAgentRequest{AgentID: w.AgentID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.budget}
-	if w.ServerID == "" {
-		req.CallerAgentID = r.caller.ID
-		_, err := r.s.agents.Create(req)
-		return err
+	now, queued, running, done := s.agents.SwarmState(sw.ID)
+	res.Queued, res.Done, res.MaxWorkers, res.Running = len(queued), done, now.MaxWorkers, []string{}
+	for _, sub := range running {
+		res.Running = append(res.Running, sub.ChildAgentID)
 	}
-	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateAgentReq, req, nil)
-}
-
-// dropWorkspace archives the workspace of a worker that never started, with its untouched worktree.
-func (r *swarmRun) dropWorkspace(ctx context.Context, w swarmWorkerResult) {
-	if w.ServerID == "" {
-		_, _ = r.s.deps.Ops.ArchiveWorkspace(ctx, w.WorkspaceID, true)
-		return
-	}
-	_ = r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": w.WorkspaceID, "removeWorktree": true}, nil)
+	return res, nil
 }

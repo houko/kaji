@@ -100,6 +100,10 @@ type Server struct {
 	deps    ExtendedDeps
 	handler http.Handler
 	remote  *remoteHostsRef
+	swarms  *swarmScheduler
+	// done is closed when the daemon stops.
+	done     chan struct{}
+	stopOnce sync.Once
 }
 
 type callerKey struct{}
@@ -117,7 +121,7 @@ func CallerFrom(ctx context.Context) string {
 
 // NewServer builds the agent MCP endpoint.
 func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...ExtendedDeps) *Server {
-	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}}
+	s := &Server{st: st, agents: am, git: gitSvc, remote: &remoteHostsRef{}, swarms: newSwarmScheduler(), done: make(chan struct{})}
 	if len(ext) > 0 {
 		s.deps = ext[0]
 	}
@@ -129,6 +133,17 @@ func NewServer(st *store.Store, am *agent.Manager, gitSvc *git.Service, ext ...E
 	}, nil)
 	return s
 }
+
+// ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
+func (s *Server) ResumeSwarms() {
+	s.agents.SetSwarmListener(func(swarmID, _ string) { s.swarms.wake(s, swarmID) })
+	for _, sw := range s.agents.Swarms() {
+		s.swarms.wake(s, sw.ID)
+	}
+}
+
+// Close stops starting swarm workers.
+func (s *Server) Close() { s.stopOnce.Do(func() { close(s.done) }) }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)

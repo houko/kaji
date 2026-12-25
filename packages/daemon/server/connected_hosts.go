@@ -90,6 +90,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.agents.SetBranchFetcher(d.fetchSwarmBranch)
 	d.agents.SetRemoteAgents(mcpRemoteHosts{d: d})
+	d.mcp.ResumeSwarms()
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})
@@ -125,6 +126,7 @@ func (d *Daemon) stopConnectedHosts() {
 	if d.conn.tailnet != nil {
 		d.conn.tailnet.Close()
 	}
+	d.mcp.Close()
 	d.conn.links.Close()
 	d.conn.net.Close()
 	d.conn.notifyMu.Lock()

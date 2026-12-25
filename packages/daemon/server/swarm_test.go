@@ -14,6 +14,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -60,10 +61,24 @@ type swarmReply struct {
 		Host, Load, Skipped string
 		Workers             int
 	} `json:"hosts"`
+	Queued  int    `json:"queued"`
 	Warning string `json:"warning"`
 }
 
+// liftLoadCap lets a swarm use this computer whatever else runs on it.
+func liftLoadCap(t *testing.T, d *Daemon) {
+	t.Helper()
+	if _, err := d.cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.SwarmMaxLoad = 1_000_000 }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func callSwarm(t *testing.T, d *Daemon, caller string, tasks ...map[string]any) (swarmReply, string) {
+	t.Helper()
+	return callSwarmWith(t, d, caller, map[string]any{"tasks": tasks})
+}
+
+func callSwarmWith(t *testing.T, d *Daemon, caller string, args map[string]any) (swarmReply, string) {
 	t.Helper()
 	ctx := context.Background()
 	st, ct := sdkmcp.NewInMemoryTransports()
@@ -75,7 +90,7 @@ func callSwarm(t *testing.T, d *Daemon, caller string, tasks ...map[string]any) 
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "swarm", Arguments: map[string]any{"tasks": tasks}})
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "swarm", Arguments: args})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +127,7 @@ func TestSwarmAcrossTwoDaemons(t *testing.T) {
 	f := newMoveFixture(t, ctx, true)
 	f.src.providers.Register(committer{})
 	f.dst.providers.Register(committer{})
+	liftLoadCap(t, f.src)
 	lead, err := f.srcCli.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: f.agent.WorkspaceID, Cwd: f.srcRepo, Config: protocol.AgentConfig{Provider: "committer", Mode: "full-access", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +185,7 @@ func TestSwarmAcrossTwoDaemons(t *testing.T) {
 		}
 		cwds[snap.Cwd] = true
 		for _, name := range d.mcp.ToolNames(w.AgentID) {
-			if name == "swarm" {
+			if name == "swarm" || name == "update_swarm" {
 				t.Errorf("worker %d can start a swarm", i)
 			}
 		}
@@ -182,6 +198,7 @@ func TestSwarmFallsBackWhenAHostCannotStartAWorker(t *testing.T) {
 	f := newMoveFixture(t, ctx, true)
 	f.src.providers.Register(committer{})
 	f.dst.providers.Register(committer{})
+	liftLoadCap(t, f.src)
 	gitT(t, f.srcRepo, "push", "--quiet", "origin", "feature/retry-invoices")
 	// The other host cannot reach origin, so it never gets the commit to start from.
 	gitT(t, f.dstRepo, "config", "url./nowhere/.pushInsteadOf", f.originRemote)
@@ -207,6 +224,48 @@ func TestSwarmFallsBackWhenAHostCannotStartAWorker(t *testing.T) {
 	}
 	waitFor(t, 60*time.Second, "the results", func() bool { return len(leadHeard(t, f.src, lead.ID)) > 0 })
 	if heard := leadHeard(t, f.src, lead.ID); len(heard) != 1 || !strings.Contains(heard[0], "All 6 agents") {
+		t.Fatalf("heard %q", heard)
+	}
+}
+
+func TestSwarmGoesOnAfterADaemonRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := filepath.Join(home, "repo")
+	gitT(t, home, "init", "--quiet", "-b", "main", repo)
+	gitT(t, repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "base")
+	daemonHome := t.TempDir()
+	d := startTestDaemon(t, daemonHome)
+	liftLoadCap(t, d)
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Cwd: repo, Config: protocol.AgentConfig{Provider: "demo", Mode: "full-access", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []map[string]any
+	for _, n := range []string{"1", "2", "3"} {
+		tasks = append(tasks, map[string]any{"title": "Part " + n, "prompt": "Say hello"})
+	}
+	res, msg := callSwarmWith(t, d, lead.ID, map[string]any{"tasks": tasks, "maxWorkers": 1})
+	if msg != "" || len(res.Workers) != 1 || res.Queued != 2 {
+		t.Fatalf("%+v %s", res, msg)
+	}
+	d.Close()
+
+	d = startTestDaemon(t, daemonHome)
+	waitFor(t, 60*time.Second, "the results", func() bool { return len(leadHeard(t, d, lead.ID)) > 0 })
+	heard := leadHeard(t, d, lead.ID)
+	if len(heard) != 1 || !strings.Contains(heard[0], "All 3 agents") {
 		t.Fatalf("heard %q", heard)
 	}
 }

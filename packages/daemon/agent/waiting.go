@@ -35,7 +35,7 @@ func (m *Manager) turnWaits(la *liveAgent, turnErr error) turnWait {
 func (m *Manager) waitsFor(agentID string, again bool) *protocol.AgentWaitingOn {
 	var w protocol.AgentWaitingOn
 	for _, sub := range m.FinishSubscriptions(agentID) {
-		if sub.Remote != nil && !sub.Done {
+		if (sub.Remote != nil || sub.Queued != nil) && !sub.Done {
 			w.AgentIDs = append(w.AgentIDs, sub.ChildAgentID)
 			continue
 		}

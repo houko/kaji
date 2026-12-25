@@ -33,14 +33,37 @@ func (h *farHost) Call(_ context.Context, _, _ string, _, out any) error {
 }
 func (h *farHost) answer(fn func() (protocol.WaitForFinishResponse, error)) { h.reply.Store(&fn) }
 
+// openSwarm starts a swarm whose workers are placed by the test: near ones are agents that exist.
+func openSwarm(t *testing.T, m *Manager, leadID string, workers map[string]SwarmWorker, order ...string) {
+	t.Helper()
+	tasks := make([]store.SwarmTask, len(order))
+	for i, id := range order {
+		tasks[i] = store.SwarmTask{Title: id, Prompt: "work"}
+	}
+	sw, err := m.OpenSwarm(store.Swarm{CallerAgentID: leadID}, tasks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, queued, _, _ := m.SwarmState(sw.ID)
+	for i, sub := range queued {
+		w := workers[order[i]]
+		if !m.PlaceSwarmTask(sub.ID, w) {
+			t.Fatal("the task is not queued")
+		}
+		if w.Remote == nil {
+			m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.ChildAgentID = order[i]; return true })
+		}
+		m.SwarmTaskStarted(sub.ID)
+	}
+}
+
 func TestSwarmCollectsRemoteWorkerAcrossRestart(t *testing.T) {
 	old, sp, st := newOrchestrationManager(t)
 	lead := createChild(t, old, "", "Lead")
 	near := createChild(t, old, lead.ID, "Near")
 	far := &store.RemoteChild{ServerID: "kaji-far", HostName: "far", AgentID: "ag-far", Title: "Far"}
-	if err := old.OpenSwarm(lead.ID, []SwarmWorker{{AgentID: near.ID, Branch: "kaji/near"}, {AgentID: "ag-far", Branch: "kaji/far", Remote: far}}); err != nil {
-		t.Fatal(err)
-	}
+	// Without host links nothing is followed yet.
+	openSwarm(t, old, lead.ID, map[string]SwarmWorker{near.ID: {Branch: "kaji/near"}, "Far": {Branch: "kaji/far", Remote: far}}, near.ID, "Far")
 
 	// The daemon restarts while the worker's host is out of reach.
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
@@ -101,6 +124,9 @@ func TestSwarmCollectsRemoteWorkerAcrossRestart(t *testing.T) {
 	if saved, err := st.ListFinishSubscriptions(); err != nil || len(saved) != 0 {
 		t.Fatalf("subscriptions left: %+v %v", saved, err)
 	}
+	if saved, err := st.ListSwarms(); err != nil || len(saved) != 0 {
+		t.Fatalf("swarms left: %+v %v", saved, err)
+	}
 }
 
 func TestRemoteWorkerThatIsGoneEndsTheWait(t *testing.T) {
@@ -112,10 +138,7 @@ func TestRemoteWorkerThatIsGoneEndsTheWait(t *testing.T) {
 	})
 	mgr.SetRemoteAgents(host)
 	lead := createChild(t, mgr, "", "Lead")
-	if err := mgr.OpenSwarm(lead.ID, []SwarmWorker{{AgentID: "ag-far", Branch: "b", Remote: &store.RemoteChild{ServerID: "kaji-far", HostName: "far", AgentID: "ag-far", Title: "Far"}}}); err != nil {
-		t.Fatal(err)
-	}
-	mgr.FollowSwarm(lead.ID)
+	openSwarm(t, mgr, lead.ID, map[string]SwarmWorker{"Far": {Branch: "b", Remote: &store.RemoteChild{ServerID: "kaji-far", HostName: "far", AgentID: "ag-far", Title: "Far"}}}, "Far")
 	waitFor(t, "the notice", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
 	if got := sp.requestsFor(lead.ID)[0].Prompt; !strings.Contains(got, "was closed on far") {
 		t.Fatalf("message: %s", got)
@@ -131,5 +154,53 @@ func TestChildConfigStaysUnderTheCaller(t *testing.T) {
 	cfg, err := mgr.ChildConfig(lead.ID, protocol.AgentConfig{Mode: protocol.AgentModeFullAccess})
 	if err != nil || cfg.Provider != "scripted" || cfg.Model != "large" || cfg.Mode != protocol.AgentModeDefault {
 		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
+func TestQueuedSwarmTasksSurviveARestart(t *testing.T) {
+	old, sp, st := newOrchestrationManager(t)
+	lead := createChild(t, old, "", "Lead")
+	worker := createChild(t, old, lead.ID, "Worker")
+	sw, err := old.OpenSwarm(store.Swarm{CallerAgentID: lead.ID, BaseSHA: "abc", MaxWorkers: 3}, []store.SwarmTask{{Title: "a"}, {Title: "b"}, {Title: "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, queued, _, _ := old.SwarmState(sw.ID)
+	// The daemon stops with a's worker just created and b's worktree just made.
+	old.editSwarmTask(queued[0].ID, func(s *store.FinishSubscription) bool { s.ChildAgentID, s.Branch = worker.ID, "x/a"; return true })
+	old.PlaceSwarmTask(queued[1].ID, SwarmWorker{Branch: "x/b"})
+
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	reg.Register(sp)
+	mgr, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := mgr.Swarms()
+	if len(all) != 1 || all[0].BaseSHA != "abc" || all[0].MaxWorkers != 3 {
+		t.Fatalf("swarms: %+v", all)
+	}
+	_, queued, running, _ := mgr.SwarmState(sw.ID)
+	if len(running) != 1 || running[0].ChildAgentID != worker.ID || len(queued) != 2 || queued[0].Queued.Title != "b" || queued[0].Branch != "" || queued[1].Queued.Title != "c" {
+		t.Fatalf("running %+v, queued %+v", running, queued)
+	}
+
+	// Canceled tasks are not started any more, a failed one is reported, and then the lead hears of all.
+	if n := mgr.CancelSwarmTasks(queued[1:]); n != 1 || mgr.PlaceSwarmTask(queued[1].ID, SwarmWorker{}) {
+		t.Fatalf("canceled %d tasks", n)
+	}
+	mgr.FailSwarmTask(queued[0], "no disk")
+	if _, err := mgr.Deliver(protocol.SendAgentMessageRequest{AgentID: worker.ID, Text: "a's work"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the results", func() bool {
+		reqs := sp.requestsFor(lead.ID)
+		return len(reqs) > 0 && strings.Contains(reqs[len(reqs)-1].Prompt, "All 2 agents")
+	})
+	if _, ok := mgr.SwarmOf(lead.ID); ok {
+		t.Fatal("the swarm is still at work")
+	}
+	if err := mgr.AddSwarmTasks(sw.ID, []store.SwarmTask{{Title: "late"}}); !errors.Is(err, ErrNoSwarm) {
+		t.Fatalf("added to a finished swarm: %v", err)
 	}
 }
