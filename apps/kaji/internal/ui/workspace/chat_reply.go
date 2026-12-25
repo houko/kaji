@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,15 +65,21 @@ func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemF
 		}
 		menu, buttons = append(menu, item), append(buttons, button)
 	}
+	firstMemo := core.NewMemo(cx, first).Get
+	lastMemo := core.NewMemo(cx, last).Get
+	replyText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
+	fileLinks := core.NewMemoFunc(cx, func() []string { return extractFileLinkTokens(replyText.Get()) }, slices.Equal)
+	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
+	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	return core.Group{
 		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
-			core.Show{When: first, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, agentID) }},
+			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, agentID) }},
 			core.View{
 				Style: core.Style{Position: core.Relative},
 				Children: []core.Node{
 					ui.TextView{
 						TestID:          "assistant-message",
-						MarkdownFunc:    func() string { return itemFn().Item.Text },
+						MarkdownFunc:    replyText.Get,
 						Options:         textview.Options{Streaming: row.Item.Streaming},
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
@@ -88,36 +95,36 @@ func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemF
 			},
 			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
 			core.Show{
-				When: func() bool { return len(extractFileLinkTokens(itemFn().Item.Text)) > 0 },
+				When: func() bool { return len(fileLinks.Get()) > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					links := extractFileLinkTokens(itemFn().Item.Text)
-					chips := make([]core.Node, 0, len(links))
-					for _, lnk := range links {
-						path := lnk
-						chips = append(chips, motion.Action{
-							Text:    path,
-							Icon:    lucide.FileCode,
-							Variant: ui.ButtonOutline,
-							Size:    ui.SizeSmall,
-							OnPress: func() { app.OpenFileLink(path) },
-						})
-					}
 					return core.View{
-						Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
-						Children: chips,
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
+						Children: []core.Node{
+							core.Each(fileLinks.Get, func(p string) string { return p },
+								func(cx *core.Scope, item func() string, _ func() int) core.Node {
+									path := item()
+									return motion.Action{
+										Text:    path,
+										Icon:    lucide.FileCode,
+										Variant: ui.ButtonOutline,
+										Size:    ui.SizeSmall,
+										OnPress: func() { app.OpenFileLink(path) },
+									}
+								}),
+						},
 					}
 				},
 			},
 			core.Show{
-				When: func() bool { return last() || turnMetrics(itemFn().Item) != "" },
+				When: func() bool { return lastMemo() || metrics.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
-							core.Show{When: last, Then: func(*core.Scope) core.Node {
+							core.Show{When: lastMemo, Then: func(*core.Scope) core.Node {
 								return core.View{TestID: "reply-actions", Style: core.Style{Direction: core.Row, Gap: 4}, Children: buttons}
 							}},
-							turnFooter(cx, app, itemFn),
+							turnFooter(cx, app, itemFn, hasDuration, metrics.Get),
 						},
 					}
 				},
@@ -141,23 +148,23 @@ func replySpeaker(cx *core.Scope, app *state.AppState, agentID func() string) co
 }
 
 // turnFooter is what the turn changed and what it took, once its final reply carries them.
-func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
+func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return itemFn().Item.TurnDurationMs > 0 },
+				When: hasDuration,
 				Then: func(cx *core.Scope) core.Node {
 					return turnDiffChip(cx, app, func() string { return itemFn().Item.TurnID })
 				},
 			},
 			core.Show{
-				When: func() bool { return turnMetrics(itemFn().Item) != "" },
+				When: func() bool { return metrics() != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return ui.Tooltip{
 						TestID:   "turn-metrics-tip",
 						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
-						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: func() string { return turnMetrics(itemFn().Item) }, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: metrics, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
 					}
 				},
 			},

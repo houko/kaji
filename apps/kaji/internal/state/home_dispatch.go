@@ -22,6 +22,7 @@ type HomeDispatch struct {
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
 	Worktree                                                  bool
+	Automatic                                                 bool
 	Count                                                     int
 	BaseWorkspaceID, BaseBranch, BaseTitle                    string
 	Revision                                                  int
@@ -135,7 +136,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
-	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
+	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
 	if p.IsGitRepo && (r.Worktree || r.Count > 1) {
 		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
 	}
@@ -166,7 +167,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
 	// Receipts from before the branch picker left the base to the daemon.
 	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
-	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree &&
+	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic &&
 		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
 		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
@@ -341,7 +342,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			} else {
 				cfg := r.config()
 				cfg.Rules = r.Rules
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				var placement *protocol.PlacementRequest
+				if r.Automatic {
+					placement = &protocol.PlacementRequest{}
+				}
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})
@@ -366,6 +371,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			}
 			h.save(b)
 			if s.ActiveHostID.GetUntracked() != r.HostID {
+				return
+			}
+			if one.Host != nil {
+				// The app stays with the daemon that places the work, so that the next task has the same choice of hosts.
+				s.notifyPlaced(*one.Host, one.Workspace.ID)
 				return
 			}
 			open := !stay && generation == h.interaction && s.HomeShown() && h.CanDispatch(r) && h.Draft() == "" && len(h.Attachments()) == 0 && !h.Uploading()

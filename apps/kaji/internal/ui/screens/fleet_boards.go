@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -36,7 +37,7 @@ func fleetBoardColumns(cx *core.Scope) []fleetBoardColumn {
 }
 
 // fleetKanbanBoard renders the board header, the compact column switcher and the four columns as drop targets.
-func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, isCompact func() bool) core.Node {
+func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, statsFn func() map[string]fleetWSStats, isCompact func() bool) core.Node {
 	boards := app.Boards
 	columns := fleetBoardColumns(cx)
 
@@ -56,22 +57,38 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 			}
 		}
 		return out
-	}, nil)
+	}, maps.Equal)
+
+	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated agent stats.
+	columnWorkspaces := core.NewMemoFunc(cx, func() map[protocol.WorkspaceBoardStatus][]protocol.Workspace {
+		ids := boardCardIDs.Get()
+		stats := statsFn()
+		grouped := make(map[protocol.WorkspaceBoardStatus][]protocol.Workspace, len(columns))
+		for _, w := range listFn() {
+			if !ids[w.BoardCardID] {
+				st := effectiveBoardStatusWith(app, w, stats)
+				grouped[st] = append(grouped[st], w)
+			}
+		}
+		return grouped
+	}, func(a, b map[protocol.WorkspaceBoardStatus][]protocol.Workspace) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for k, va := range a {
+			vb, ok := b[k]
+			if !ok || !fleetWorkspacesEqual(va, vb) {
+				return false
+			}
+		}
+		return true
+	})
 
 	colNodes := make([]core.Node, 0, len(columns))
 	for idx, col := range columns {
 		c, colIdx := col, idx
 		cards := func() []protocol.BoardCard { return boards.ColumnCards(c.Status) }
-		items := func() []protocol.Workspace {
-			var out []protocol.Workspace
-			ids := boardCardIDs.Get()
-			for _, w := range listFn() {
-				if !ids[w.BoardCardID] && app.EffectiveBoardStatus(w) == c.Status {
-					out = append(out, w)
-				}
-			}
-			return out
-		}
+		items := func() []protocol.Workspace { return columnWorkspaces.Get()[c.Status] }
 		var prev, next protocol.WorkspaceBoardStatus
 		if colIdx > 0 {
 			prev = columns[colIdx-1].Status
@@ -547,10 +564,8 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		if agentID == "" {
 			return protocol.AgentSnapshot{}, false
 		}
-		for _, a := range app.Agents.Get() {
-			if a.ID == agentID {
-				return a, true
-			}
+		if a := app.Agent(agentID); a != nil {
+			return *a, true
 		}
 		return protocol.AgentSnapshot{}, false
 	}

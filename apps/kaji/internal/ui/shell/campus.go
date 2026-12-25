@@ -310,7 +310,7 @@ func (j *journey) status(d location) string {
 	count := func(label string, n int) string { return fmt.Sprintf("%s  ·  %d", label, n) }
 	switch d.nav {
 	case state.NavHome, state.NavFleet:
-		return count(locales.FleetKpiAttention(cx), len(a.Home.Waiting()))
+		return count(locales.FleetKpiAttention(cx), a.Home.WaitingCount())
 	case state.NavProjects:
 		return count(locales.NavProjects(cx), len(a.Projects.Get()))
 	case state.NavBotHub:
@@ -384,9 +384,26 @@ func (j *journey) excursion(cx *core.Scope, normal func(*core.Scope) core.Node) 
 	}}
 }
 
+func visitorsEqual(a, b []visitor) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].name != b[i].name || a[i].line != b[i].line || len(a[i].choices) != len(b[i].choices) {
+			return false
+		}
+		for k := range a[i].choices {
+			if a[i].choices[k].title != b[i].choices[k].title {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) core.Node {
 	a, p := j.app, j.party
-	cast := core.NewMemoFunc(cx, j.visitors, nil)
+	cast := core.NewMemoFunc(cx, j.visitors, visitorsEqual)
 	// A remote update can reorder the guest list. Never let an open
 	// conversation silently target the new occupant of the same position.
 	var guestName, guestHost string
@@ -432,7 +449,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			for i, v := range cast.Get() {
 				f.Names[i] = v.name
 			}
-			if len(a.Home.Waiting()) > 0 {
+			if a.Home.HasWaiting() {
 				f.Active = 0
 			}
 			return f
@@ -446,7 +463,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 		for i, n := range cast.Get() {
 			f.Names[i] = n.name
 		}
-		if len(a.Home.Waiting()) > 0 && (room().nav == state.NavFleet || room().nav == state.NavHome) {
+		if (room().nav == state.NavFleet || room().nav == state.NavHome) && a.Home.HasWaiting() {
 			f.Active = 0
 		}
 		return f
@@ -474,16 +491,27 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 				j.outing.Set(streetEntrance)
 			})
 		}, Else: func(cx *core.Scope) core.Node {
+			type guideArtKey struct {
+				guide        string
+				compact      bool
+				portraitSize core.Points
+			}
+			artKey := core.NewMemo(cx, func() guideArtKey {
+				d := room()
+				if j.guideWidth() == 0 {
+					return guideArtKey{guide: d.guide, compact: true, portraitSize: min(108, j.bannerHeight()*.75)}
+				}
+				return guideArtKey{guide: d.guide}
+			})
 			return core.View{TestID: "journal-guide-art", Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(176, core.RGB(0x24527b), core.RGB(0x297783), ocean)}}, Children: []core.Node{
 				motion.Sky(amber),
 				core.Dynamic(func(cx *core.Scope) core.Node {
-					d := room()
-					width := j.guideWidth()
-					if width == 0 {
-						return motion.Portrait(d.guide, min(108, j.bannerHeight()*.75))
+					k := artKey.Get()
+					if k.compact {
+						return motion.Portrait(k.guide, k.portraitSize)
 					}
 					return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Overflow: core.Hidden}, Children: []core.Node{
-						motion.Backdrop("guide-"+d.guide, core.RGBA(0x101931, .42), core.Transparent, core.Transparent, core.RGBA(0x101931, .25), ocean),
+						motion.Backdrop("guide-"+k.guide, core.RGBA(0x101931, .42), core.Transparent, core.Transparent, core.RGBA(0x101931, .25), ocean),
 					}}
 				}),
 			}}

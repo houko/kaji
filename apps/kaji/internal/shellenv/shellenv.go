@@ -138,11 +138,32 @@ func loginShellOf(name string) string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		fields := strings.Split(line, ":")
-		if len(fields) >= 7 && fields[0] == name {
-			return fields[6]
+	for len(b) > 0 {
+		nl := bytes.IndexByte(b, '\n')
+		var line []byte
+		if nl < 0 {
+			line, b = b, nil
+		} else {
+			line, b = b[:nl], b[nl+1:]
 		}
+		if len(line) <= len(name) || line[len(name)] != ':' || string(line[:len(name)]) != name {
+			continue
+		}
+		// Extract the 7th colon-separated field (index 6).
+		rest := line[len(name)+1:]
+		colons := 1
+		for colons < 6 {
+			c := bytes.IndexByte(rest, ':')
+			if c < 0 {
+				return ""
+			}
+			rest = rest[c+1:]
+			colons++
+		}
+		if c := bytes.IndexByte(rest, ':'); c >= 0 {
+			rest = rest[:c]
+		}
+		return string(rest)
 	}
 	return ""
 }
@@ -175,9 +196,12 @@ func shellCommand(shell string) ([]attempt, string, string) {
 }
 
 func newMark() string {
-	b := make([]byte, 6)
-	_, _ = rand.Read(b)
-	return "KAJIENV" + hex.EncodeToString(b)
+	var raw [6]byte
+	_, _ = rand.Read(raw[:])
+	var dst [7 + 12]byte
+	copy(dst[:7], "KAJIENV")
+	hex.Encode(dst[7:], raw[:])
+	return string(dst[:])
 }
 
 func run(shell string, at attempt, command, mark string, timeout time.Duration) (map[string]string, error) {
@@ -215,8 +239,14 @@ func parse(out []byte, mark string) (map[string]string, error) {
 		return nil, errors.New("login shell output was cut before the closing marker")
 	}
 	body = body[:end]
-	env := make(map[string]string)
-	for _, entry := range bytes.Split(body, []byte{0}) {
+	env := make(map[string]string, bytes.Count(body, []byte{0})+1)
+	for len(body) > 0 {
+		var entry []byte
+		if nul := bytes.IndexByte(body, 0); nul < 0 {
+			entry, body = body, nil
+		} else {
+			entry, body = body[:nul], body[nul+1:]
+		}
 		if len(entry) == 0 {
 			continue
 		}

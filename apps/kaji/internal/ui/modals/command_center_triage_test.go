@@ -230,7 +230,7 @@ func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *sta
 func TestSettingRows(t *testing.T) {
 	_, _, rows := paletteRows(t)
 	_, cx := rows()
-	items := core.Untracked(cx, func() []base.CommandItem { return settingItems(cx, true) })
+	items := core.Untracked(cx, func() []base.CommandItem { return settingItems(cx, func(string) bool { return true }) })
 	ids := map[string]base.CommandItem{}
 	for _, it := range items {
 		ids[it.ID] = it

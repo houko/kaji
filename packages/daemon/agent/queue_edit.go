@@ -104,16 +104,50 @@ func (m *Manager) editQueue(agentID string, fn func(snap protocol.AgentSnapshot)
 		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
 	}
 	la.mu.Lock()
+	saved, err := m.editQueueLocked(la, fn)
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
+}
+
+// editQueueLocked is editQueue without the broadcast. Caller holds la.mu.
+func (m *Manager) editQueueLocked(la *liveAgent, fn func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error)) (protocol.AgentSnapshot, error) {
 	next, err := fn(la.snap)
 	if err != nil {
-		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, err
 	}
 	candidate := la.snap
 	candidate.QueuedMessages = next
 	saved, err := m.store.SaveAgent(candidate)
+	if err != nil {
+		return protocol.AgentSnapshot{}, err
+	}
+	la.snap = saved
+	return saved, nil
+}
+
+// withdrawQueued takes the message find names out of agentID's queue for good and tells its waiting sender (see WaitForQueuedMessage).
+func (m *Manager) withdrawQueued(agentID, messageID string, find func(snap protocol.AgentSnapshot) (int, error)) (protocol.AgentSnapshot, error) {
+	la, ok := m.lookup(agentID)
+	if !ok {
+		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
+	}
+	la.mu.Lock()
+	saved, err := m.editQueueLocked(la, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
+		i, err := find(snap)
+		if err != nil {
+			return nil, err
+		}
+		next := make([]protocol.QueuedMessage, 0, len(snap.QueuedMessages)-1)
+		next = append(next, snap.QueuedMessages[:i]...)
+		return append(next, snap.QueuedMessages[i+1:]...), nil
+	})
 	if err == nil {
-		la.snap = saved
+		// Under the same lock, so a waiter that misses the message in the queue can tell that it did not run.
+		close(la.withdrawnLocked(messageID))
 	}
 	la.mu.Unlock()
 	if err != nil {
@@ -121,6 +155,19 @@ func (m *Manager) editQueue(agentID string, fn func(snap protocol.AgentSnapshot)
 	}
 	m.broadcastUpdate(saved)
 	return saved, nil
+}
+
+// withdrawnLocked returns the channel that closes when the queued message is withdrawn. Caller holds la.mu.
+func (la *liveAgent) withdrawnLocked(messageID string) chan struct{} {
+	ch, ok := la.withdrawn[messageID]
+	if !ok {
+		if la.withdrawn == nil {
+			la.withdrawn = map[string]chan struct{}{}
+		}
+		ch = make(chan struct{})
+		la.withdrawn[messageID] = ch
+	}
+	return ch
 }
 
 // UpdateQueuedMessage replaces the text of a message that is still waiting; it keeps its position and ID.
@@ -152,14 +199,8 @@ func editedSource(src *protocol.AgentMessageSource) *protocol.AgentMessageSource
 
 // WithdrawQueuedMessage removes a waiting message on behalf of callerID.
 func (m *Manager) WithdrawQueuedMessage(agentID, callerID, messageID string) (protocol.AgentSnapshot, error) {
-	return m.editQueue(agentID, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
-		i, err := checkQueued(snap, callerID, messageID)
-		if err != nil {
-			return nil, err
-		}
-		next := make([]protocol.QueuedMessage, 0, len(snap.QueuedMessages)-1)
-		next = append(next, snap.QueuedMessages[:i]...)
-		return append(next, snap.QueuedMessages[i+1:]...), nil
+	return m.withdrawQueued(agentID, messageID, func(snap protocol.AgentSnapshot) (int, error) {
+		return checkQueued(snap, callerID, messageID)
 	})
 }
 

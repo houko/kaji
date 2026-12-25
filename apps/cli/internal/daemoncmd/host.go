@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,6 +38,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hideHostPasswords(hosts)
 			cmdutil.PrintOutput(hosts, func() {
 				if len(hosts) == 0 {
 					fmt.Println("No remote hosts registered.")
@@ -49,7 +49,7 @@ func NewHostCmd() *cobra.Command {
 					if h.Disabled {
 						status = "disabled"
 					}
-					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, anytls.Redact(h.URL))
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, h.URL)
 					if h.Error != "" {
 						fmt.Printf("  %s\n", h.Error)
 					}
@@ -63,7 +63,7 @@ func NewHostCmd() *cobra.Command {
 	var sshFlags sshTargetFlags
 	var bootstrap, asService bool
 	addCmd := &cobra.Command{
-		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
+		Use:   "add <address-or-pairing-link> | --ssh <ssh-host>",
 		Short: "Register a remote Kaji daemon host, directly, through an AnyTLS server (anytls://) or over SSH (optionally installing kaji there first with --bootstrap)",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sshHost != "" {
@@ -116,6 +116,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			saved.AuthToken, saved.URL = "", anytls.Redact(saved.URL)
 			cmdutil.PrintOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
 			return nil
 		},
@@ -142,6 +143,7 @@ func NewHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hideHostPasswords(hosts)
 			cmdutil.PrintOutput(hosts, func() {
 				for _, h := range hosts {
 					fmt.Printf("%-14s %-8s %4dms  %s\n", h.ID, h.Status, h.LatencyMs, h.Name)
@@ -175,6 +177,13 @@ func NewHostCmd() *cobra.Command {
 	return cmd
 }
 
+// hideHostPasswords takes the stored passwords, of the host and of an AnyTLS server on the way to it, out of hosts that are printed. The daemon has to send them, because the desktop app signs in to a host with them.
+func hideHostPasswords(hosts []protocol.ConnectedHost) {
+	for i, h := range hosts {
+		hosts[i].AuthToken, hosts[i].URL = "", anytls.Redact(h.URL)
+	}
+}
+
 func NewHubCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "hub", Short: "Multi-host hub status and directory sync"}
 
@@ -191,6 +200,7 @@ func NewHubCmd() *cobra.Command {
 			defer cl.Close()
 			st, _ := cl.DaemonStatus(ctx)
 			hosts, _ := cl.ListHubHosts(ctx)
+			hideHostPasswords(hosts)
 			tuns, _ := cl.TunnelStatus(ctx)
 			out := map[string]any{"daemon": st, "hosts": hosts, "tunnels": tuns}
 			cmdutil.PrintOutput(out, func() {
@@ -218,13 +228,13 @@ func NewHubCmd() *cobra.Command {
 			if args[0] == "" || args[1] == "" {
 				return errors.New("name both directories")
 			}
-			source, err := filepath.Abs(args[0])
+			source, err := cmdutil.WorkingDir(args[0])
 			if err != nil {
 				return err
 			}
 			target := args[1]
 			if targetHostID == "" {
-				if target, err = filepath.Abs(target); err != nil {
+				if target, err = cmdutil.WorkingDir(target); err != nil {
 					return err
 				}
 			}
@@ -255,7 +265,10 @@ func NewHubCmd() *cobra.Command {
 					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
 			})
 			if len(res.LeftOut) > 0 {
-				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another case in their place: %s\n", strings.Join(res.LeftOut, ", "))
+				fmt.Fprintf(os.Stderr, "Left out, because the target has a link, a special file or a file of the same name in another spelling in their place: %s\n", strings.Join(res.LeftOut, ", "))
+			}
+			if delExtra && res.TargetReadError != "" {
+				fmt.Fprintf(os.Stderr, "Part of the target could not be read, so extra files may be left there: %s\n", res.TargetReadError)
 			}
 			return nil
 		},
@@ -276,7 +289,7 @@ func NewOnboardCmd() *cobra.Command {
 		Use:   "onboard",
 		Short: "Configure Kaji daemon settings and display pairing link",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := config.Open(cmdutil.FlagHome)
+			mgr, err := OpenLocalConfig("onboard")
 			if err != nil {
 				return err
 			}
@@ -301,6 +314,8 @@ func NewOnboardCmd() *cobra.Command {
 				}
 				started = &res
 				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
+			} else if _, _, err := ApplyConfig(mgr.HomeDir()); err != nil {
+				return err
 			}
 			var link string
 			if started != nil {

@@ -51,6 +51,8 @@ type Sender struct {
 type delivery struct {
 	id, eventType string
 	body          []byte
+	ev            protocol.HookEvent
+	hasEvent      bool
 }
 
 // New starts a sender. config is read for every event, so a changed config applies at once.
@@ -78,21 +80,20 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
 	}
+	ev.ID, ev.Time, ev.ServerID = uuid.NewString(), time.Now().UTC(), s.serverID
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return
 	}
 	s.seq++
-	ev.ID, ev.Time, ev.ServerID, ev.Sequence = uuid.NewString(), time.Now().UTC(), s.serverID, s.seq
-	body, err := json.Marshal(ev)
-	if err != nil {
-		s.log.Error("event webhook: encode event", "event", ev.Type, "error", err)
-		return
-	}
+	ev.Sequence = s.seq
+	d := delivery{id: ev.ID, eventType: ev.Type, ev: ev, hasEvent: true}
 	select {
-	case s.queue <- delivery{id: ev.ID, eventType: ev.Type, body: body}:
+	case s.queue <- d:
+		s.mu.Unlock()
 	default:
+		s.mu.Unlock()
 		s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
 	}
 }
@@ -114,6 +115,15 @@ func (s *Sender) Close(grace time.Duration) {
 func (s *Sender) run() {
 	defer close(s.done)
 	for d := range s.queue {
+		if d.body == nil && d.hasEvent {
+			body, err := json.Marshal(&d.ev)
+			if err != nil {
+				s.log.Error("event webhook: encode event", "event", d.eventType, "error", err)
+				continue
+			}
+			d.body = body
+			d.hasEvent = false
+		}
 		if err := s.deliver(d); err != nil {
 			s.log.Warn("event webhook: event not delivered", "event", d.eventType, "id", d.id, "error", err)
 		}
@@ -124,9 +134,28 @@ func (s *Sender) deliver(d delivery) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
+	// Fast path: most deliveries succeed on the first attempt without allocating backoff machinery.
+	err := s.post(d)
+	if err == nil {
+		return nil
+	}
+	if perm, ok := errors.AsType[*backoff.PermanentError](err); ok {
+		return perm.Err
+	}
 	b := backoff.NewExponentialBackOff()
 	b.InitialInterval = s.retryDelay
-	_, err := backoff.Retry(s.ctx, func() (struct{}, error) { return struct{}{}, s.post(d) }, backoff.WithBackOff(b), backoff.WithMaxTries(maxTries))
+	delay := b.NextBackOff()
+	if delay == backoff.Stop {
+		return err
+	}
+	timer := time.NewTimer(delay)
+	select {
+	case <-s.ctx.Done():
+		timer.Stop()
+		return s.ctx.Err()
+	case <-timer.C:
+	}
+	_, err = backoff.Retry(s.ctx, func() (struct{}, error) { return struct{}{}, s.post(d) }, backoff.WithBackOff(b), backoff.WithMaxTries(maxTries-1))
 	return err
 }
 

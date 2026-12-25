@@ -206,6 +206,8 @@ type WorkspaceRecoveryState struct {
 	// Reason is one of workspace_not_found, workspace_not_archived, project_not_found, project_directory_missing, workspace_directory_missing.
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message,omitempty"`
+	// WorktreeRemovalError is why the archived workspace's worktree is still on disk although it was to be deleted.
+	WorktreeRemovalError *WorktreeRemovalError `json:"worktreeRemovalError,omitempty"`
 }
 
 const (

@@ -50,33 +50,36 @@ func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+var defaultMockModels = []protocol.AgentModelDefinition{
+	{
+		Provider:               "demo",
+		ID:                     "kaji-fast",
+		Label:                  "Kaji Demo Fast",
+		IsDefault:              true,
+		IsSelectable:           true,
+		ContextWindowMaxTokens: demoContextWindow,
+		ThinkingOptions: []protocol.AgentSelectOption{
+			{ID: "low", Label: "Low"},
+			{ID: "medium", Label: "Medium", IsDefault: true},
+			{ID: "high", Label: "High"},
+		},
+		DefaultThinkingOptionID: "medium",
+	},
+}
+
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{
-		Provider:      "demo",
-		Label:         "Kaji Demo Agent",
-		Description:   "Built-in local coding agent for instant workspace previews and tests",
-		Source:        "builtin",
-		Status:        protocol.ProviderStatusReady,
-		Enabled:       true,
-		FetchedAt:     nowISO(),
-		DefaultModeID: "default",
-		Modes:         defaultModes(),
-		Models: []protocol.AgentModelDefinition{
-			{
-				Provider:               "demo",
-				ID:                     "kaji-fast",
-				Label:                  "Kaji Demo Fast",
-				IsDefault:              true,
-				IsSelectable:           true,
-				ContextWindowMaxTokens: demoContextWindow,
-				ThinkingOptions: []protocol.AgentSelectOption{
-					{ID: "low", Label: "Low"},
-					{ID: "medium", Label: "Medium", IsDefault: true},
-					{ID: "high", Label: "High"},
-				},
-				DefaultThinkingOptionID: "medium",
-			},
-		},
+		Provider:       "demo",
+		Label:          "Kaji Demo Agent",
+		Description:    "Built-in local coding agent for instant workspace previews and tests",
+		Source:         "builtin",
+		Status:         protocol.ProviderStatusReady,
+		Enabled:        true,
+		FetchedAt:      nowISO(),
+		DefaultModeID:  "default",
+		Modes:          defaultModes(),
+		ModelsComplete: true,
+		Models:         defaultMockModels,
 	}
 }
 
@@ -117,6 +120,13 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	if m.demoOverflow(req.AgentID, req.Prompt) {
 		return TurnResult{}, errors.New(demoContextOverflowed)
+	}
+
+	if text, err := m.runDemoCanvas(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	} else if text != "" {
+		sink.OnAssistantDelta(text)
+		return TurnResult{LastText: text}, nil
 	}
 
 	// 1. Stream reasoning.

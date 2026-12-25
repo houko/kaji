@@ -32,7 +32,7 @@ const (
 // ChangeRequestCheckoutSource names a change request whose head a new worktree starts from.
 type ChangeRequestCheckoutSource struct {
 	Kind   string `json:"kind"`            // "change_request"
-	Forge  string `json:"forge,omitempty"` // "github" (default)
+	Forge  string `json:"forge,omitempty"` // "github"; empty also checks out what gh cannot look up, such as a merge request, as untrusted
 	Number int    `json:"number"`
 }
 

@@ -31,29 +31,55 @@ func orb(id string, icon func() *core.SVG, name func() string, size core.Points,
 // A phone and a desktop share these host reports. Surface the next pending
 // review without interrupting walking, conversation or a draft.
 func (j *journey) pendingReport(cx *core.Scope) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	pendingID := core.NewMemo(cx, func() string {
 		for _, item := range j.party.game.Items() {
-			if item.Status != protocol.BotItemNeedsYou || item.Studio == nil || item.Studio.Phase != "review" {
-				continue
+			if item.Status == protocol.BotItemNeedsYou && item.Studio != nil && item.Studio.Phase == "review" {
+				return item.ID
 			}
+		}
+		return ""
+	})
+	return core.Show{
+		When: func() bool { return pendingID.Get() != "" },
+		Then: func(cx *core.Scope) core.Node {
 			return badge("sky-report", lucide.MailOpen, func() string { return locales.SkyReport(cx) }, true, func() {
+				id := core.Untracked(cx, pendingID.Get)
+				if id == "" {
+					return
+				}
 				j.travel(state.NavFleet)
-				j.party.report.Set(item.ID)
+				j.party.report.Set(id)
 				j.stamp(place(state.NavFleet).room)
 				j.speaking.Set(0)
 			})
-		}
-		return core.View{}
-	})
+		},
+	}
 }
 
 // Walking and atlas travel share district names. The office has a separate entrance on the atlas.
 func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
+	type walkLayout struct {
+		room string
+		tier int // 0: <780, 1: <980, 2: <1140, 3: >=1140
+	}
+	layout := core.NewMemo(cx, func() walkLayout {
+		w := cx.Env().Window().Width
+		tier := 3
+		switch {
+		case w < 780:
+			tier = 0
+		case w < 980:
+			tier = 1
+		case w < 1140:
+			tier = 2
+		}
+		return walkLayout{room: room().room, tier: tier}
+	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		width := cx.Env().Window().Width
+		l := layout.Get()
 		var links []core.Node
 		for _, dir := range []int{-1, 1} {
-			next := studio.CampusNeighbor(room().room, dir)
+			next := studio.CampusNeighbor(l.room, dir)
 			for _, d := range campus {
 				if d.room != next {
 					continue
@@ -65,7 +91,7 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 				label := func() string { return d.title(cx) }
 				title := core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: ivory(), FlexShrink: core.Shrink(1)}}
 				items := []core.Node{theme.Icon(icon, 16, amber)}
-				if width >= 780 {
+				if l.tier >= 1 {
 					items = append(items, title)
 				}
 				if dir > 0 {
@@ -75,11 +101,11 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 					Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(12, 16), CornerRadius: 22, Background: veil, Hover: &core.Style{Background: core.RGBA(0x1c344f, .96)}}, Children: items})
 			}
 		}
-		if room().room == "plaza" {
+		if l.room == "plaza" {
 			gate := func(id string, icon func() *core.SVG, label func(*core.Scope) string, dir int) core.Node {
 				name := func() string { return label(cx) }
 				enter := func() { j.party.gate.Update(func(n int) int { return n + dir }) }
-				if width < 1140 {
+				if l.tier < 3 {
 					return orb(id, icon, name, 40, false, enter)
 				}
 				return badge(id, icon, name, false, enter)
@@ -88,7 +114,7 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 				gate("walk-studio", lucide.DoorOpen, locales.CampusStudio, -1),
 				gate("walk-city", lucide.TramFront, locales.CityTitle, 1),
 			}
-			if width < 780 {
+			if l.tier == 0 {
 				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(82), Left: core.Pt(300), Right: core.Pt(178), AlignItems: core.AlignCenter, Gap: 8, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: links},
 					core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: gates},
@@ -98,7 +124,7 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 		}
 		// Reserve space for the compass and report. On narrow windows use the row next to the equipment slots.
 		top, right := core.Points(24), core.Points(300)
-		if width < 980 {
+		if l.tier <= 1 {
 			top, right = 82, 178
 		}
 		return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(300), Right: core.Pt(right), Top: core.Pt(top), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{

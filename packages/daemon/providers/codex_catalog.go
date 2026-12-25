@@ -146,8 +146,23 @@ type codexServiceTier struct {
 	Name string `json:"name"`
 }
 
+var (
+	defaultCodexControlsPlan   = buildCodexControls(nil, true)
+	defaultCodexControlsNoPlan = buildCodexControls(nil, false)
+)
+
 // codexControls are the Speed (service tier) select and the Plan toggle from Paseo's codex-feature-definitions.ts. Flex is always offered because Codex accepts it without advertising it per model.
 func codexControls(tiers []codexServiceTier, planAvailable bool) []protocol.AgentOptionControl {
+	if len(tiers) == 0 {
+		if planAvailable {
+			return defaultCodexControlsPlan
+		}
+		return defaultCodexControlsNoPlan
+	}
+	return buildCodexControls(tiers, planAvailable)
+}
+
+func buildCodexControls(tiers []codexServiceTier, planAvailable bool) []protocol.AgentOptionControl {
 	choices := []protocol.AgentOptionChoice{{Value: "default", Label: "Normal"}}
 	seen := map[string]bool{"default": true}
 	if !containsTier(tiers, "flex") {

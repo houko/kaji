@@ -58,8 +58,9 @@ type session struct {
 	done    chan struct{}
 	version chan struct{} // closed once the server said it speaks version 2
 
-	writeMu sync.Mutex
-	packet  int
+	writeMu  sync.Mutex
+	packet   int
+	writeBuf []byte
 
 	mu        sync.Mutex
 	err       error
@@ -87,15 +88,47 @@ func newSession(conn net.Conn, password string, pad *padding, seq uint64, onIdle
 func (s *session) write(frames []byte) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	return s.writeLocked(frames)
+}
+
+func (s *session) writeLocked(frames []byte) error {
 	n := s.packet
 	s.packet++
-	for _, b := range s.pad.split(n, frames) {
+	if n >= s.pad.stop {
+		if len(frames) == 0 {
+			return nil
+		}
+		if _, err := s.conn.Write(frames); err != nil {
+			s.fail(s.explain(err))
+			return s.failure()
+		}
+		return nil
+	}
+	var piecesBuf [16][]byte
+	for _, b := range s.pad.splitInto(n, frames, piecesBuf[:0]) {
 		if _, err := s.conn.Write(b); err != nil {
 			s.fail(s.explain(err))
 			return s.failure()
 		}
 	}
 	return nil
+}
+
+// writeFrame formats one frame into the session's reusable write buffer and sends it.
+func (s *session) writeFrame(cmd byte, id uint32, payload []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	need := headerSize + len(payload)
+	if cap(s.writeBuf) < need {
+		s.writeBuf = make([]byte, need)
+	} else {
+		s.writeBuf = s.writeBuf[:need]
+	}
+	s.writeBuf[0] = cmd
+	binary.BigEndian.PutUint32(s.writeBuf[1:5], id)
+	binary.BigEndian.PutUint16(s.writeBuf[5:7], uint16(len(payload)))
+	copy(s.writeBuf[headerSize:], payload)
+	return s.writeLocked(s.writeBuf)
 }
 
 // failure is what ended the session first, or nil.
@@ -368,7 +401,7 @@ func (st *stream) Write(b []byte) (int, error) {
 		}
 		// Leaves room for the header, so that a frame fits one TLS record.
 		n := min(len(b), 16<<10-headerSize)
-		if err := st.s.write(appendFrame(make([]byte, 0, headerSize+n), cmdPSH, st.id, b[:n])); err != nil {
+		if err := st.s.writeFrame(cmdPSH, st.id, b[:n]); err != nil {
 			return total, err
 		}
 		total += n

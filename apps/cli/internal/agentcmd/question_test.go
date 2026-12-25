@@ -36,7 +36,7 @@ func TestQuestionAnswers(t *testing.T) {
 		{name: "no such option", q: form(one), args: []string{"4"}, fails: "options 1–3"},
 		{name: "no such option of several", q: form(many), args: []string{"1,0"}, fails: "options 1–3"},
 		{name: "empty", q: form(one), args: []string{" "}, fails: "empty answer"},
-		{name: "plan", q: protocol.AgentQuestionRequest{Kind: "plan"}, args: []string{"yes"}, fails: "approve or decline"},
+		{name: "plan", q: protocol.AgentQuestionRequest{Kind: "plan"}, args: []string{"yes"}, fails: "question approve or kaji question decline"},
 	} {
 		got, err := questionAnswers(c.q, c.args)
 		if c.fails != "" {

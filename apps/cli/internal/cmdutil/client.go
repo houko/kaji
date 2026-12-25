@@ -35,6 +35,9 @@ const RequestTimeout = 15 * time.Second
 // WorktreeTimeout bounds commands that create a worktree.
 const WorktreeTimeout = protocol.WorktreeTimeout
 
+// MergeTimeout bounds commands that merge. The daemon gives git two minutes each to merge, to undo a merge that failed and to return to the branch.
+const MergeTimeout = 7 * time.Minute
+
 // SignalContext returns a context canceled on Ctrl+C / SIGTERM.
 func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

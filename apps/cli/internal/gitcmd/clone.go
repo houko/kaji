@@ -5,6 +5,7 @@ package gitcmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,13 @@ func NewCloneCmd() *cobra.Command {
 		Short: "Clone a GitHub repository and register it as a Kaji project",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			target := ""
+			if strings.TrimSpace(dir) != "" {
+				var err error
+				if target, err = cmdutil.HomeOrWorkingDir(dir); err != nil {
+					return err
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -27,7 +35,7 @@ func NewCloneCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			path, proj, err := cl.CloneRepo(ctx, args[0], dir, proto)
+			path, proj, err := cl.CloneRepo(ctx, args[0], target, proto)
 			if err != nil {
 				return err
 			}

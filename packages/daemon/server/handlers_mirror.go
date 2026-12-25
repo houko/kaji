@@ -294,12 +294,12 @@ func (c *wsClient) waitOutboundBelow(limit int64) bool {
 	deadline := time.Now().Add(mirrorSendStall)
 	for {
 		c.mu.Lock()
-		closed, queued := c.closed, c.bufBytes
+		closed := c.closed
 		c.mu.Unlock()
 		if closed {
 			return false
 		}
-		if queued < limit {
+		if c.bufBytes.Load() < limit {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -1069,7 +1069,8 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 // restoreMirrorCheckout switches a mirror's checkout back to where it was before the mirror started, refusing while it has local changes.
 func (d *Daemon) restoreMirrorCheckout(ctx context.Context, rec store.MirrorRecord) error {
 	m := rec.Mirror
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	// A client that goes away would leave the checkout half restored.
+	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentMoveGitTimeout)
 	defer cancel()
 	same, err := d.checkoutUnchanged(gctx, rec)
 	if err != nil {

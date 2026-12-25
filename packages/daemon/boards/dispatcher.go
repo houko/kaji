@@ -41,6 +41,10 @@ type Ops interface {
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
 	MirrorWorkspaceStatus(workspaceID, cardID string, status protocol.WorkspaceBoardStatus)
+	// DefaultProvider is the provider of a card when neither it nor its board names one.
+	DefaultProvider() string
+	// ProviderModes lists the modes a provider offers, none when they are not known.
+	ProviderModes(providerID string) []protocol.AgentMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
 	ScheduleCapReached() bool
 	// Changed broadcasts a board change to clients.
@@ -133,7 +137,7 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
@@ -141,6 +145,7 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	}
 	b.BaseBranch = strings.TrimSpace(b.BaseBranch)
 	d.mu.Lock()
+	var cards []protocol.BoardCard
 	if b.ID == "" {
 		b.AutoRun = protocol.BoardAutoRun{Concurrency: b.AutoRun.EffectiveConcurrency()}
 		if !d.ops.ProjectExists(b.ProjectID) {
@@ -155,15 +160,56 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			return protocol.Board{}, err
 		}
 		b.ProjectID, b.CreatedAt, b.AutoRun = cur.ProjectID, cur.CreatedAt, cur.AutoRun
+		if cards, err = d.fitCards(cur, b); err != nil {
+			d.mu.Unlock()
+			return protocol.Board{}, err
+		}
 	}
 	saved, err := d.store.SaveBoard(b)
 	d.mu.Unlock()
 	if err != nil {
 		return protocol.Board{}, err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved})
+	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved, Cards: cards})
 	d.Kick()
 	return saved, nil
+}
+
+// fitCards clears what belongs to the old provider from the cards that follow the board to another one and have not started: their model, and a mode the new provider does not have. It returns the cards it changed.
+func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, error) {
+	if old.Provider == now.Provider {
+		return nil, nil
+	}
+	fallback := d.ops.DefaultProvider()
+	provider := nonEmpty(now.Provider, fallback)
+	if strings.EqualFold(nonEmpty(old.Provider, fallback), provider) {
+		return nil, nil
+	}
+	list, err := d.store.ListBoardCards(now.ID)
+	if err != nil {
+		return nil, err
+	}
+	modes := d.ops.ProviderModes(provider)
+	var changed []protocol.BoardCard
+	for _, c := range list {
+		if c.Provider != "" || c.Started() {
+			continue
+		}
+		mode := c.ModeID
+		if len(modes) > 0 && protocol.ResolveAgentMode(modes, mode) == "" {
+			mode = ""
+		}
+		if c.Model == "" && mode == c.ModeID {
+			continue
+		}
+		c.Model, c.ModeID = "", mode
+		saved, err := d.store.SaveBoardCard(c)
+		if err != nil {
+			return nil, err
+		}
+		changed = append(changed, saved)
+	}
+	return changed, nil
 }
 
 // DeleteBoard deletes a board and its cards; their workspaces and agents stay.
@@ -603,31 +649,57 @@ func (d *Dispatcher) nextAutoRunCard(boardID string) (protocol.BoardCard, bool) 
 
 // PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count). Cards whose last start failed are left for the user.
 func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCard, bool) {
+	if concurrency <= 0 {
+		return protocol.BoardCard{}, false
+	}
 	running := 0
-	var todo []protocol.BoardCard
-	for _, c := range cards {
+	bestIdx := -1
+	for i := range cards {
+		c := &cards[i]
 		switch {
 		case c.Status == protocol.BoardInProgress:
 			running++
+			if running >= concurrency {
+				return protocol.BoardCard{}, false
+			}
 		case c.Status == protocol.BoardTodo && !c.Started() && c.Error == "":
-			todo = append(todo, c)
+			if bestIdx < 0 {
+				bestIdx = i
+				continue
+			}
+			best := &cards[bestIdx]
+			if c.Order < best.Order || (c.Order == best.Order && c.CreatedAt.Before(best.CreatedAt)) {
+				bestIdx = i
+			}
 		}
 	}
-	if running >= concurrency || len(todo) == 0 {
+	if bestIdx < 0 {
 		return protocol.BoardCard{}, false
 	}
-	SortCards(todo)
-	return todo[0], true
+	return cards[bestIdx], true
 }
 
 // --- Helpers ---
 
-var columnRank = map[protocol.WorkspaceBoardStatus]int{protocol.BoardTodo: 0, protocol.BoardInProgress: 1, protocol.BoardInReview: 2, protocol.BoardDone: 3}
+func boardColumnRank(s protocol.WorkspaceBoardStatus) int {
+	switch s {
+	case protocol.BoardTodo:
+		return 0
+	case protocol.BoardInProgress:
+		return 1
+	case protocol.BoardInReview:
+		return 2
+	case protocol.BoardDone:
+		return 3
+	default:
+		return 0
+	}
+}
 
 // SortCards orders cards by column, then Order, then age.
 func SortCards(cards []protocol.BoardCard) {
 	slices.SortStableFunc(cards, func(a, b protocol.BoardCard) int {
-		return cmp.Or(cmp.Compare(columnRank[a.Status], columnRank[b.Status]), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
+		return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
 	})
 }
 
@@ -659,14 +731,19 @@ func (d *Dispatcher) lastOrder(boardID string, status protocol.WorkspaceBoardSta
 	if err != nil {
 		return 0, err
 	}
-	var last *float64
-	for _, c := range cards {
-		if c.Status == status && c.ID != skip && (last == nil || c.Order > *last) {
-			o := c.Order
-			last = &o
+	var best float64
+	found := false
+	for i := range cards {
+		c := &cards[i]
+		if c.Status == status && c.ID != skip && (!found || c.Order > best) {
+			best = c.Order
+			found = true
 		}
 	}
-	return protocol.BoardOrderBetween(last, nil), nil
+	if !found {
+		return protocol.BoardOrderBetween(nil, nil), nil
+	}
+	return protocol.BoardOrderBetween(&best, nil), nil
 }
 
 // firstOrder is an Order before every card of a column but skip.
@@ -675,14 +752,19 @@ func (d *Dispatcher) firstOrder(boardID string, status protocol.WorkspaceBoardSt
 	if err != nil {
 		return 0, err
 	}
-	var first *float64
-	for _, c := range cards {
-		if c.Status == status && c.ID != skip && (first == nil || c.Order < *first) {
-			o := c.Order
-			first = &o
+	var best float64
+	found := false
+	for i := range cards {
+		c := &cards[i]
+		if c.Status == status && c.ID != skip && (!found || c.Order < best) {
+			best = c.Order
+			found = true
 		}
 	}
-	return protocol.BoardOrderBetween(nil, first), nil
+	if !found {
+		return protocol.BoardOrderBetween(nil, nil), nil
+	}
+	return protocol.BoardOrderBetween(nil, &best), nil
 }
 
 func (d *Dispatcher) withNeedsYou(c protocol.BoardCard) protocol.BoardCard {

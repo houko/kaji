@@ -225,9 +225,10 @@ func newCheckoutSwitchCmd(cwd *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "switch <branch>",
 		Short: "Switch to a branch, or create it from the current commit with --create",
+		Long:  "Switch to a branch, or create it from the current commit with --create. A branch that only a remote has is named without the remote, and a local branch that follows it is made. - is the branch that was checked out before.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(cwd, cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if err := cl.SwitchBranch(ctx, *cwd, args[0], create); err != nil {
 					return err
 				}
@@ -237,7 +238,7 @@ func newCheckoutSwitchCmd(cwd *string) *cobra.Command {
 						branch = st.Branch
 					}
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "switched", "branch": branch, "created": create}, func() { fmt.Printf("Switched to %s\n", branch) })
+				cmdutil.PrintOutputIDs(map[string]any{"action": "switched", "branch": branch, "created": create}, []string{branch}, func() { fmt.Printf("Switched to %s\n", branch) })
 				return nil
 			})
 		},
@@ -268,7 +269,7 @@ func newCheckoutPathsCmd(cwd *string, name, done, verb, everything string, run f
 			if err := pathsOrAll(args, all); err != nil {
 				return err
 			}
-			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if err := run(cl, ctx, *cwd, args); err != nil {
 					return err
 				}
@@ -303,7 +304,7 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 				return err
 			}
 			if !yes {
-				dir, err := checkoutDir(*cwd)
+				dir, err := cmdutil.WorkingDir(*cwd)
 				if err != nil {
 					return err
 				}
@@ -315,7 +316,7 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 					return errors.New("discard canceled")
 				}
 			}
-			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if err := cl.DiscardFiles(ctx, *cwd, args); err != nil {
 					return err
 				}
@@ -350,6 +351,9 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 					if err != nil {
 						return err
 					}
+					if staged.Problem != "" {
+						return errors.New(staged.Problem)
+					}
 					if len(staged.Files) == 0 {
 						return errors.New("nothing staged to commit")
 					}
@@ -365,7 +369,7 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 					cmdutil.PrintDone("committed", "", "Committed")
 					return nil
 				}
-				cmdutil.PrintOutput(commits[0], func() { fmt.Printf("Committed %s %s\n", commits[0].ShortHash, commits[0].Subject) })
+				cmdutil.PrintOutputIDs(commits[0], []string{commits[0].Hash}, func() { fmt.Printf("Committed %s %s\n", commits[0].ShortHash, commits[0].Subject) })
 				return nil
 			})
 		},
@@ -463,7 +467,7 @@ func newCheckoutStashCmd(cwd *string) *cobra.Command {
 			Use:   use,
 			Short: short,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
+				return withCheckoutClient(cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 					out, err := cl.Stash(ctx, *cwd, use, message)
 					if err != nil {
 						return describeCheckoutError(err)
@@ -485,7 +489,7 @@ func newCheckoutStashCmd(cwd *string) *cobra.Command {
 	}
 	cmd.AddCommand(
 		action("push", "Stash every uncommitted change, untracked files too"),
-		action("pop", "Apply the newest stash and drop it"),
+		action("pop", "Apply the newest stash made on this branch and drop it"),
 		action("list", "List the stashes"),
 	)
 	return cmd
