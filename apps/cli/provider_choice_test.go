@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -285,17 +287,37 @@ func TestCLISendBehindAFailingTurn(t *testing.T) {
 // A message that interrupts goes ahead of the ones that waited, which must not be taken for it.
 func TestCLISendReportsItsOwnQueueEntry(t *testing.T) {
 	f := newConversationFixture(t)
+	probe := f.run("--cwd", t.TempDir(), "hello")
 	id := f.run("--cwd", t.TempDir(), "hello")
 	f.ok(nil, "send", id, "--no-wait", "please hang forever")
 	f.until("the turn to start", func() bool { return f.agent(id).Status == protocol.AgentStatusRunning })
-	f.ok(nil, "send", id, "--no-wait", "please hang forever again")
+	f.ok(nil, "send", id, "--no-wait", "the patient one")
+
+	// Under a restart hold the stopped turn starts nothing, so both messages stay in the queue.
+	other := client.New(client.Options{URL: f.d.WSURL()}, client.EventHandlers{})
+	if err := other.Connect(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	go func() { _, _ = other.PrepareRestart(f.ctx, time.Now().Add(time.Minute)) }()
+	f.until("the restart hold", func() bool {
+		a, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: probe, Text: "hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) > 0
+	})
 	var res struct {
 		Status  string `json:"status"`
 		Message string `json:"message"`
 	}
-	f.ok(&res, "send", id, "--behavior", "interrupt", "the urgent one")
-	if res.Status != "idle" || !strings.Contains(res.Message, "the urgent one") {
-		t.Fatalf("send --behavior interrupt = %+v", res)
+	f.failsWith(&res, "still in its queue", "send", id, "--behavior", "interrupt", "the urgent one")
+	queue := f.agent(id).QueuedMessages
+	if len(queue) != 2 || queue[0].Text != "the urgent one" || res.Status != "queued" || !strings.Contains(res.Message, "send-now "+id+" "+queue[0].ID) {
+		t.Fatalf("send --behavior interrupt = %+v, queue %+v", res, queue)
+	}
+	if _, err := f.cl.CancelPrepareRestart(f.ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -381,13 +403,41 @@ func TestCLIScheduleRunNowReportsScheduleAndRun(t *testing.T) {
 }
 
 func TestCLICreationStatusKeepsStdoutForTheResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
 	f := newConversationFixture(t)
-	f.ok(nil, "run", "--provider", "demo", "--cwd", t.TempDir(), "--idempotency-key", "k1", "hello")
-	for _, format := range []string{"json", "yaml"} {
-		out, err := runCLI(t, "--host", f.d.Addr(), "-o", format, "creation", "status", "agent", "k1", "--follow")
-		if err != nil || strings.Contains(out, "[agent k1]") {
-			t.Fatalf("creation status -o %s printed %q, %v", format, out, err)
+	repo, hooks := areaRepo(t), t.TempDir()
+	testGit(t, repo, "config", "core.hooksPath", hooks)
+	for i, args := range [][]string{{"-o", "json"}, {"-o", "yaml"}, {"-o", "table", "-q"}} {
+		key := "k" + strconv.Itoa(i)
+		started := filepath.Join(hooks, key)
+		// The worktree takes a second, so that the command finds it under way.
+		if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\ntouch '"+started+"'\nsleep 1\n"), 0o755); err != nil {
+			t.Fatal(err)
 		}
+		created := make(chan error, 1)
+		go func() {
+			_, err := f.cl.CreateWorkspace(f.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: key, CreateWorktree: true, BranchName: "feat/" + key, IdempotencyKey: key})
+			created <- err
+		}()
+		f.until("the worktree", func() bool { _, err := os.Stat(started); return err == nil })
+		out, err := runCLI(t, append([]string{"--host", f.d.Addr()}, append(args, "creation", "status", "workspace", key, "--follow")...)...)
+		cmdutil.FlagQuiet = false
+		if err != nil || strings.Contains(out, "[workspace "+key+"]") {
+			t.Errorf("creation status %v printed %q, %v", args, out, err)
+		}
+		if err := <-created; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCLIPluginUpdatePrintsYAML(t *testing.T) {
+	f := newConversationFixture(t)
+	out, err := runCLI(t, "--host", f.d.Addr(), "-o", "yaml", "plugin", "update", "--all", "--check")
+	if err != nil || strings.TrimSpace(out) != "[]" {
+		t.Fatalf("plugin update -o yaml without plugins printed %q, %v", out, err)
 	}
 }
 
