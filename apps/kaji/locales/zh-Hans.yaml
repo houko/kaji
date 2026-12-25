@@ -3375,6 +3375,10 @@ diffCopyPath:
   message: 复制路径
 diffOpenInEditor:
   message: 在编辑器中打开
+diffViewVersion:
+  message: 查看此版本
+diffVersionReadOnly:
+  message: 只读，这次改动之后的内容
 diffViewed:
   message: 已查看
 diffFileChanged:
