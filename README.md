@@ -292,7 +292,16 @@ gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stag
 gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
 ```
 
-A merge starts `release-on-main.yml`, which tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. When several merges arrive during a release, only the newest one waits and contains the others, so some tags have no release. Desktop apps offer the new version, and standalone daemons [replace themselves](#standalone-daemons) with it.
+A merge starts `release-on-main.yml`, which tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. When several merges arrive during a release, only the newest one waits and contains the others, so some tags have no release. Standalone daemons [replace themselves](#standalone-daemons) with the new version.
+
+A release builds the `kaji-cli` commands for macOS and Linux. The repository variable `KAJI_DESKTOP_TARGETS` lists the desktop apps to build as well, and desktop apps then offer the new version:
+
+```sh
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,windows_x64   # both; or only one of them
+gh variable delete KAJI_DESKTOP_TARGETS                               # none
+```
+
+A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working. The Windows command is built only together with the Windows app.
 
 When a release fails, nothing is published and all daemons stay as they are. Fix the cause with another merge, or run `gh workflow run release-on-main.yml` if a merge is not needed and the commit has no tag yet. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main`: daemons only move to higher versions.
 
