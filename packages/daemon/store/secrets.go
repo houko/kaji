@@ -60,7 +60,7 @@ func (s *Store) UpsertSecret(r SecretRow) (SecretRow, error) {
 
 // ListSecrets returns the sealed secrets of one scope ordered by name.
 func (s *Store) ListSecrets(scope, scopeID string) ([]SecretRow, error) {
-	rows, err := s.db.Query(`SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`, scope, scopeID)
+	rows, err := s.roDB().Query(`SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`, scope, scopeID)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Store) ListSecrets(scope, scopeID string) ([]SecretRow, error) {
 func (s *Store) GetSecret(scope, scopeID, name string) (SecretRow, bool, error) {
 	var r SecretRow
 	var created, updated int64
-	err := s.db.QueryRow(
+	err := s.roDB().QueryRow(
 		`SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`,
 		scope, scopeID, name,
 	).Scan(&r.ID, &r.Scope, &r.ScopeID, &r.Name, &r.Nonce, &r.Ciphertext, &created, &updated)
