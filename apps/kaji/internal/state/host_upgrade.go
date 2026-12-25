@@ -26,6 +26,8 @@ type hostSetup struct {
 	// watching is set while an automatic update waits or runs, upgrading while it runs, and settled is the version not to try again; hostExt.mu guards them.
 	watching, upgrading bool
 	settled             string
+	// failed is set when the last automatic update did not work.
+	failed bool
 	// client is the latest session with the host, nil when it could not be opened because the daemon is too old, and from its daemon's version.
 	client *client.Client
 	from   string
@@ -62,6 +64,17 @@ func (s *AppState) hostUpgrading(host HostEntry) bool {
 	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
 	return st.upgrading
+}
+
+// hostUpdateState reports whether an automatic update of an SSH host is under way, and whether the last one failed.
+func (s *AppState) hostUpdateState(host HostEntry) (upgrading, failed bool) {
+	if host.Transport != HostTransportSSH {
+		return false, false
+	}
+	st := s.hostSetupOf(host.sshTarget())
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	return st.upgrading, st.failed
 }
 
 // upgradeHost follows an attempt to connect to a host: it updates an SSH host whose daemon is older than this machine's, also when the two share no protocol version any more. It returns at once.
@@ -122,6 +135,8 @@ func (s *AppState) runHostUpgrade(host HostEntry, cl *client.Client, from string
 				if !blocked {
 					// One attempt per version: a daemon that did not come up would fail again, and a host set up another way is not ours to change.
 					st.settled, st.watching = to, false
+					var be *sshtunnel.BootstrapError
+					st.failed = err != nil && !(errors.As(err, &be) && be.Code == sshtunnel.ErrNotManaged)
 				}
 			})
 			if !blocked {
