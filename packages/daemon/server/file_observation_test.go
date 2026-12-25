@@ -3,6 +3,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -383,5 +384,64 @@ func TestWorkspaceWatcherReadsAgainWhatChangedMeanwhile(t *testing.T) {
 		}
 	case <-time.After(8 * time.Second):
 		t.Fatal("the edit made during the first report was lost")
+	}
+}
+
+// Every file of a watched folder takes a descriptor on macOS, and without any left the daemon takes no connection. Roots that do not fit together give their watches up, so the others are watched as a whole.
+func TestWorkspaceWatcherSharesOneBudget(t *testing.T) {
+	const dirs, perDir, count = 10, 5, 5
+	var roots []string
+	for range count {
+		root := t.TempDir()
+		for i := range dirs {
+			dir := filepath.Join(root, fmt.Sprintf("dir-%d", i))
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for j := range perDir {
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("file-%d", j)), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		roots = append(roots, root)
+	}
+	cost := 1 + dirs
+	if watchCountsFiles {
+		cost += dirs * perDir
+	}
+	w, err := newWorkspaceWatcher(git.NewService(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.budget = 2*cost + cost/2
+	openFiles := func() int {
+		list, _ := os.ReadDir("/dev/fd")
+		return len(list)
+	}
+	before := openFiles()
+	for _, root := range roots {
+		w.Watch(root)
+	}
+	for _, root := range roots {
+		waitForCanary(t, w, root)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	whole := 0
+	for _, wr := range w.roots {
+		switch {
+		case !wr.degraded && len(wr.dirs) == 1+dirs:
+			whole++
+		case !wr.degraded || len(wr.dirs) != 0 || wr.entries != 0:
+			t.Errorf("a root that does not fit: degraded %v with %d folders and %d entries", wr.degraded, len(wr.dirs), wr.entries)
+		}
+	}
+	if whole != 2 || w.used != 2*cost {
+		t.Errorf("%d roots are watched with %d entries, want 2 with %d", whole, w.used, 2*cost)
+	}
+	if open := openFiles() - before; watchCountsFiles && open > 2*cost+10 {
+		t.Errorf("%d files are open, want about %d", open, 2*cost)
 	}
 }

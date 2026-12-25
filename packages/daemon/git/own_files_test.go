@@ -89,6 +89,7 @@ func TestOwnHomeIsNotRemoved(t *testing.T) {
 	const secret = "row of the database\n"
 	r := newTestRepo(t)
 	r.git("config", "core.excludesFile", filepath.Join(r.root, "none"))
+	r.git("config", "status.showUntrackedFiles", "normal")
 	home := filepath.Join(r.dir, "tools", "[k] aji")
 	r.svc.Home = home
 	r.write("tools/[k] aji/config.json", "{}\n")
