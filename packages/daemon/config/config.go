@@ -317,7 +317,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}
-	if err := cfg.EventWebhook.Validate(); err != nil {
+	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

@@ -117,8 +117,9 @@ type Daemon struct {
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
 	resources *resources.Monitor
-	// eventHooks sends agent and host events to the configured webhook (see event_hooks.go).
+	// eventHooks logs what the agents and the host do, and control merges the logs of the connected hosts and posts them (see event_hooks.go, control_center.go).
 	eventHooks    *eventHooks
+	control       *controlCenter
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
@@ -573,6 +574,7 @@ func (d *Daemon) Close() {
 	d.mu.Unlock()
 	if d.eventHooks != nil {
 		d.eventHooks.close()
+		d.control.close()
 	}
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
@@ -2124,9 +2126,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook := c.PasswordHash, c.EventWebhook
+			passHash, webhook := c.PasswordHash, c.ControlCenter
 			*c = next
-			c.PasswordHash, c.EventWebhook = passHash, webhook
+			c.PasswordHash, c.ControlCenter = passHash, webhook
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -2179,7 +2181,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleControlRPC(client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

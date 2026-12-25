@@ -67,14 +67,15 @@ providers:
 
 To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
 
-### Event webhook
+### Control center
 
-Instead of polling `kaji ls`, a script or service that manages agents can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
+A script or service that manages agents on several computers does not have to poll each of them. Make one daemon the control center: connect the others to it with `kaji-cli host add`, and give it the one webhook that hears about all of them. Every daemon reports its events over that link, and only the control center posts them:
 
 ```bash
-kaji-cli daemon config set event_webhook.url http://127.0.0.1:9000/kaji
-kaji-cli daemon config set event_webhook.secret "$SECRET"                       # optional: signs each delivery
-kaji-cli daemon config set event_webhook.events '[agent.idle, agent.failed]'    # optional: all events without it
+kaji-cli daemon config set control_center.webhook_url http://127.0.0.1:9000/kaji
+kaji-cli daemon config set control_center.secret "$SECRET"                       # optional: signs each delivery
+kaji-cli daemon config set control_center.events '[agent.idle, agent.failed]'    # optional: all events without it
+kaji-cli host status                                                             # all agents and computers right now; --json for scripts
 ```
 
 | Event | Sent when |
@@ -82,12 +83,15 @@ kaji-cli daemon config set event_webhook.events '[agent.idle, agent.failed]'    
 | `agent.started` | a turn starts |
 | `agent.finished`, `agent.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn follows at once |
 | `agent.idle` | the agent has nothing left to do, with no queued message and nothing it waits for |
-| `agent.state` | the agent's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived` |
-| `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+| `agent.state` | the agent's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived` (also when it is deleted) |
+| `host.pressure` | a computer runs short of CPU, memory or disk, or no longer does; `load.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings` on that computer, which is on by default |
+| `host.offline`, `host.online` | a connected daemon could not be reached for 15 seconds, or is back |
 
-`agent.parentAgentId` names the agent that started a worker. Events carry titles, IDs and error messages, but no conversation text.
+`serverId` and `hostName` name the daemon an event is about, and `agent.parentAgentId` the agent that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+After a lost connection the control center catches up on the events it missed. When the other daemon restarted meanwhile, it reports how the agents' states differ instead. A connected daemon that runs an older Kaji reports nothing, and `host status` says so.
+
+Events arrive one at a time. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the control center, so after a gap or a restart read the current state with `kaji-cli host status --json`. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`, the generic HMAC preset of Kaji's own webhook triggers.
 
 ### Updates
 

@@ -550,8 +550,8 @@ type DaemonConfig struct {
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
-	// EventWebhook is where the daemon posts what its agents and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
-	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
+	// ControlCenter is where this daemon posts the events of itself and its connected hosts. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
+	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
 }
 
 // ChildAgentModel is a provider with one of its models and thinking levels, each its own default when empty.

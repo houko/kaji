@@ -25,18 +25,18 @@ func TestAgentHookState(t *testing.T) {
 	}
 }
 
-func TestEventWebhookConfigValidate(t *testing.T) {
-	for _, c := range []EventWebhookConfig{{}, {Secret: "s"}, {URL: "http://127.0.0.1:9/x"}, {URL: "https://example.com", Events: EventWebhookTypes}} {
+func TestControlCenterConfigValidate(t *testing.T) {
+	for _, c := range []ControlCenterConfig{{}, {Secret: "s"}, {WebhookURL: "http://127.0.0.1:9/x"}, {WebhookURL: "https://example.com", Events: HookEventTypes}} {
 		if err := c.Validate(); err != nil {
 			t.Errorf("%+v: %v", c, err)
 		}
 	}
-	for _, c := range []EventWebhookConfig{{URL: "example.com/hunter2"}, {URL: "ftp://example.com/hunter2"}, {URL: "http://%zz/hunter2"}, {Events: []string{"agent.done"}}} {
+	for _, c := range []ControlCenterConfig{{WebhookURL: "example.com/hunter2"}, {WebhookURL: "ftp://example.com/hunter2"}, {WebhookURL: "http://%zz/hunter2"}, {Events: []string{"agent.done"}}} {
 		if err := c.Validate(); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%+v: error = %v", c, err)
 		}
 	}
-	if (EventWebhookConfig{}).Wants(HookAgentIdle) {
+	if (ControlCenterConfig{}).Wants(HookAgentIdle) {
 		t.Error("events wanted without a URL")
 	}
 }

@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startHookedDaemon starts a daemon whose event webhook is the returned channel.
+// startHookedDaemon starts a daemon whose control center posts to the returned channel.
 func startHookedDaemon(t *testing.T, opts server.Options) (*server.Daemon, *client.Client, <-chan protocol.HookEvent) {
 	t.Helper()
 	events := make(chan protocol.HookEvent, 200)
@@ -36,7 +36,7 @@ func startHookedDaemon(t *testing.T, opts server.Options) (*server.Daemon, *clie
 	}))
 	t.Cleanup(srv.Close)
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("event_webhook:\n  url: "+srv.URL+"/?token=hunter2\n  secret: hunter3\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  webhook_url: "+srv.URL+"/?token=hunter2\n  secret: hunter3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	opts.HomeDir, opts.ListenAddr = home, "127.0.0.1:0"
@@ -91,7 +91,7 @@ func describe(evs []protocol.HookEvent) []string {
 
 func isIdle(ev protocol.HookEvent) bool { return ev.Type == protocol.HookAgentIdle }
 
-func TestEventWebhookReportsAgents(t *testing.T) {
+func TestControlCenterReportsAgents(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = 20 * time.Millisecond
 	_, cl, events := startHookedDaemon(t, server.Options{Providers: []providers.Provider{mock}})
@@ -133,7 +133,7 @@ func TestEventWebhookReportsAgents(t *testing.T) {
 	}
 }
 
-func TestEventWebhookReportsHostPressure(t *testing.T) {
+func TestControlCenterReportsHostPressure(t *testing.T) {
 	th := resources.DefaultThresholds()
 	// Any machine is short of memory by these, and none is past the severe threshold.
 	th.MemoryEnter, th.MemoryExit, th.MemorySevere = 2, 3, 0
@@ -150,7 +150,7 @@ func TestEventWebhookReportsHostPressure(t *testing.T) {
 		}
 	}
 	ev := next()
-	if ev.Type != protocol.HookHostPressure || ev.Host == nil || ev.Host.Level != protocol.PressureWarning || ev.Host.Pressure == nil || ev.Host.Pressure.Kind != protocol.PressureMemory || ev.Host.Machine.Cores == 0 {
+	if ev.Type != protocol.HookHostPressure || ev.Load == nil || ev.Load.Level != protocol.PressureWarning || ev.Load.Pressure == nil || ev.Load.Pressure.Kind != protocol.PressureMemory || ev.Load.Machine.Cores == 0 {
 		t.Fatalf("event = %+v", ev)
 	}
 	time.Sleep(200 * time.Millisecond) // several more samples with the same pressure
@@ -163,13 +163,13 @@ func TestEventWebhookReportsHostPressure(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if ev = next(); ev.Type != protocol.HookHostPressure || ev.Host.Level != protocol.PressureNone || ev.Host.Pressure != nil || ev.Sequence != 2 {
+	if ev = next(); ev.Type != protocol.HookHostPressure || ev.Load.Level != protocol.PressureNone || ev.Load.Pressure != nil || ev.Sequence != 2 {
 		t.Fatalf("event = %+v, want only the end of the pressure", ev)
 	}
 }
 
 // A restart takes running turns up again, so closing the daemon must not report them as ended.
-func TestEventWebhookSilentOnClose(t *testing.T) {
+func TestControlCenterSilentOnClose(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = time.Millisecond
 	d, cl, events := startHookedDaemon(t, server.Options{Providers: []providers.Provider{mock}})
@@ -186,13 +186,13 @@ func TestEventWebhookSilentOnClose(t *testing.T) {
 	}
 }
 
-func TestEventWebhookHiddenFromClients(t *testing.T) {
+func TestControlCenterHiddenFromClients(t *testing.T) {
 	_, cl, _ := startHookedDaemon(t, server.Options{})
 	cfg, err := cl.GetDaemonConfig(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := json.Marshal(cfg); strings.Contains(string(b), "hunter") || cfg.EventWebhook.URL != "" {
+	if b, _ := json.Marshal(cfg); strings.Contains(string(b), "hunter") || cfg.ControlCenter.WebhookURL != "" {
 		t.Fatalf("a client sees the webhook: %s", b)
 	}
 }

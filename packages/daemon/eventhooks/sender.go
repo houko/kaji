@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package eventhooks delivers the daemon's events to the webhook of its config.
+// Package eventhooks delivers the control center's events to its webhook.
 package eventhooks
 
 import (
@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
-	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -32,8 +31,7 @@ const (
 
 // Sender posts events one at a time, in the order they were emitted. An event that fails is retried before the next one is sent, and given up after maxTries.
 type Sender struct {
-	serverID   string
-	config     func() protocol.EventWebhookConfig
+	config     func() protocol.ControlCenterConfig
 	log        *slog.Logger
 	client     *http.Client
 	retryDelay time.Duration
@@ -54,14 +52,14 @@ type delivery struct {
 }
 
 // New starts a sender. config is read for every event, so a changed config applies at once.
-func New(serverID string, config func() protocol.EventWebhookConfig, log *slog.Logger) *Sender {
-	return newSender(serverID, config, log, queueSize, time.Second)
+func New(config func() protocol.ControlCenterConfig, log *slog.Logger) *Sender {
+	return newSender(config, log, queueSize, time.Second)
 }
 
-func newSender(serverID string, config func() protocol.EventWebhookConfig, log *slog.Logger, size int, retryDelay time.Duration) *Sender {
+func newSender(config func() protocol.ControlCenterConfig, log *slog.Logger, size int, retryDelay time.Duration) *Sender {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Sender{
-		serverID: serverID, config: config, log: log, retryDelay: retryDelay,
+		config: config, log: log, retryDelay: retryDelay,
 		// A redirect would turn the POST into a GET without the event, so it counts as a failure.
 		client: &http.Client{Timeout: attemptTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		queue:  make(chan delivery, size), ctx: ctx, cancel: cancel, done: make(chan struct{}),
@@ -70,12 +68,16 @@ func newSender(serverID string, config func() protocol.EventWebhookConfig, log *
 	return s
 }
 
-// Wants reports whether an event of this type would be sent, for callers whose events take work to build.
-func (s *Sender) Wants(eventType string) bool { return s.config().Wants(eventType) }
+// Sequence is the number of the last event emitted.
+func (s *Sender) Sequence() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq
+}
 
-// Emit queues ev, whose ID, time, server and sequence it fills in. It never blocks.
+// Emit queues ev under the next sequence number. It never blocks.
 func (s *Sender) Emit(ev protocol.HookEvent) {
-	if !s.Wants(ev.Type) {
+	if !s.config().Wants(ev.Type) {
 		return
 	}
 	s.mu.Lock()
@@ -84,7 +86,7 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 		return
 	}
 	s.seq++
-	ev.ID, ev.Time, ev.ServerID, ev.Sequence = uuid.NewString(), time.Now().UTC(), s.serverID, s.seq
+	ev.Sequence = s.seq
 	body, err := json.Marshal(ev)
 	if err != nil {
 		s.log.Error("event webhook: encode event", "event", ev.Type, "error", err)
@@ -137,7 +139,7 @@ func (s *Sender) post(d delivery) error {
 		// Switched off while the event waited.
 		return nil
 	}
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, cfg.URL, bytes.NewReader(d.body))
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, cfg.WebhookURL, bytes.NewReader(d.body))
 	if err != nil {
 		return backoff.Permanent(errors.New("invalid URL"))
 	}

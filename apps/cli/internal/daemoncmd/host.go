@@ -170,7 +170,7 @@ func NewHostCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd(), newHostWaitingCmd())
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd(), newHostWaitingCmd(), newHostStatusCmd())
 	return cmd
 }
 

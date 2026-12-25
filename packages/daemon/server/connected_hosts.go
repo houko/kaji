@@ -86,6 +86,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links = hub.NewLinkManager(d.store, d.cfgMgr.ServerID(), func() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
+		d.control.hostsChanged()
 	})
 	d.startMirrors()
 	d.conn.links.Sync()

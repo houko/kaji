@@ -475,6 +475,10 @@ func (d *Daemon) stopMirrors() {
 
 // handleLinkEvent receives a linked host's push events; a change of a mirrored workspace syncs its live mirrors.
 func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
+	if sm.Type == protocol.MsgControlEvent {
+		d.control.linkEvent(hostID, sm.Data)
+		return
+	}
 	if sm.Type != protocol.MsgWorkspaceMirrorChanged {
 		return
 	}
