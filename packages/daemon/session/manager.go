@@ -59,7 +59,7 @@ type liveSession struct {
 	deleted   bool
 	createEnv map[string]string // session.create.before env, used by the first launch only
 	opened    bool
-	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
+	// stalledTurnID and stallErr mark the turn the stall watchdog, the repeat guard or a turn limit stopped, so it settles with that error however the provider returns.
 	stalledTurnID string
 	stallErr      error
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
@@ -1027,6 +1027,7 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
+		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -1970,6 +1971,8 @@ type managerSink struct {
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
 	doing       map[string]protocol.ActivityKind
 	lingerTimer *time.Timer
+	// repeat finds a turn stuck on one tool call.
+	repeat repeatGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -2050,6 +2053,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		return
 	}
 	s.tools[callID] = &row
+	s.repeat.started(callID, detail)
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
@@ -2069,8 +2073,14 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	if !ok {
 		return
 	}
+	finished := isFinished(status) && !isFinished(row.Item.ToolStatus)
 	row.Item.ToolStatus = status
 	detail = s.red.RedactDetail(detail)
+	s.repeat.started(callID, detail)
+	if finished && s.repeat.finished(callID, row.Item.ToolName, status, detail) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{Tool: clip(row.Item.ToolName, repeatToolTextLimit), Calls: s.repeat.run})
+	}
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
 			row.Item.Detail.Output = detail.Output

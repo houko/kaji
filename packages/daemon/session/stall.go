@@ -334,13 +334,17 @@ func turnErrAfterStall(la *liveSession, turnID string, err error) error {
 	return err
 }
 
-// turnErrorItem is the timeline row of a failed turn; a turn the stall watchdog or a turn limit stopped carries its code and details for localized rendering.
+// turnErrorItem is the timeline row of a failed turn; a turn the stall watchdog, the repeat guard or a turn limit stopped carries its code and details for localized rendering.
 func turnErrorItem(turnID string, turnErr error) protocol.TimelineItem {
 	item := protocol.TimelineItem{Type: protocol.TimelineError, TurnID: turnID, Text: turnErr.Error()}
 	switch e := turnErr.(type) {
 	case *turnStalledError:
 		item.ErrorCode = protocol.ErrorCodeTurnStalled
 		item.Stall = &protocol.TurnStall{Minutes: e.minutes, InFlightTools: e.tools}
+	case *turnRepeatedError:
+		repeat := e.repeat
+		item.ErrorCode = protocol.ErrorCodeTurnRepeated
+		item.Repeat = &repeat
 	case *turnLimitError:
 		lim := e.limit
 		item.ErrorCode = protocol.ErrorCodeTurnLimit

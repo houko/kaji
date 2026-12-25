@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+sessionTurnRepeated:
+  message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnRepeatedCall:
+  message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:

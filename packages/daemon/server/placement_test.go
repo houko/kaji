@@ -226,10 +226,14 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	var old map[string]any
 	_ = json.Unmarshal(raw, &old)
 	delete(old, "placement")
+	delete(old, "turnRepeatCalls")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := d.cfgMgr.Config().Placement; got.MaxSessions != 3 || got.MaxCPUPercent != 50 {
 		t.Errorf("the caps are now %+v", got)
+	}
+	if got := d.cfgMgr.Config().TurnRepeatCalls; got != protocol.DefaultTurnRepeatCalls {
+		t.Errorf("turn_repeat_calls is now %d", got)
 	}
 }
