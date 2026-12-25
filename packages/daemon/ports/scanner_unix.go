@@ -5,7 +5,6 @@ package ports
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +13,13 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // resolveSymlinkWithCache resolves symlinks in an already-cleaned path using a per-batch prefix cache and stack-allocated syscall.Lstat to avoid repeated ancestor stats and os.FileInfo allocations.
-func resolveSymlinkWithCache(clean string, cache map[string]string) string {
+func resolveSymlinkWithCache(clean string, cache map[string]string, arena *pathArena, scratch *[512]byte, cacheLeaf bool) string {
 	if clean == "" || clean == "/" || clean[0] != '/' {
 		if r, err := filepath.EvalSymlinks(clean); err == nil {
 			return r
@@ -37,12 +37,13 @@ func resolveSymlinkWithCache(clean string, cache map[string]string) string {
 		}
 	}
 
-	// Walk remaining components forward, caching every verified prefix.
+	// Walk remaining components forward, caching every verified ancestor prefix.
 	pos := prefixLen
 	for pos < len(clean) {
 		nextSlash := strings.IndexByte(clean[pos+1:], '/')
 		var end int
-		if nextSlash < 0 {
+		isLast := nextSlash < 0
+		if isLast {
 			end = len(clean)
 		} else {
 			end = pos + 1 + nextSlash
@@ -51,14 +52,26 @@ func resolveSymlinkWithCache(clean string, cache map[string]string) string {
 		rawPrefix := clean[:end]
 
 		var candidate string
-		if resolved == "" {
+		if resolved == "" || resolved == clean[:pos] {
 			candidate = rawPrefix
-		} else if resolved == clean[:pos] {
-			candidate = rawPrefix
-		} else if resolved == "/" {
-			candidate = "/" + comp
+		} else if isLast && !cacheLeaf && scratch != nil {
+			need := len(resolved) + 1 + len(comp)
+			if resolved == "/" {
+				need = 1 + len(comp)
+			}
+			if need <= len(scratch) {
+				b := scratch[:0]
+				if resolved != "/" {
+					b = append(b, resolved...)
+				}
+				b = append(b, '/')
+				b = append(b, comp...)
+				candidate = unsafe.String(&b[0], len(b))
+			} else {
+				candidate = arena.join(resolved, comp)
+			}
 		} else {
-			candidate = resolved + "/" + comp
+			candidate = arena.join(resolved, comp)
 		}
 
 		var st syscall.Stat_t
@@ -75,7 +88,9 @@ func resolveSymlinkWithCache(clean string, cache map[string]string) string {
 		} else {
 			resolved = candidate
 		}
-		cache[rawPrefix] = resolved
+		if !isLast || cacheLeaf {
+			cache[rawPrefix] = resolved
+		}
 		pos = end
 	}
 	return resolved
@@ -119,32 +134,84 @@ func scanViaLsof(ctx context.Context) []protocol.ListeningPort {
 	if out.Len() == 0 {
 		return nil
 	}
+	return parseLsofPorts(out.Bytes())
+}
 
+func trimSpaceBytes(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r') {
+		end--
+	}
+	return b[start:end]
+}
+
+func parsePositiveIntBytes(b []byte) int {
+	if len(b) == 0 {
+		return 0
+	}
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+func parsePortFromAddrBytes(addr []byte) int {
+	if sp := bytes.IndexByte(addr, ' '); sp > 0 {
+		addr = addr[:sp]
+	}
+	colon := bytes.LastIndexByte(addr, ':')
+	if colon < 0 || colon+1 >= len(addr) {
+		return 0
+	}
+	p := parsePositiveIntBytes(addr[colon+1:])
+	if p <= 0 || p > 65535 {
+		return 0
+	}
+	return p
+}
+
+func parseLsofPorts(data []byte) []protocol.ListeningPort {
 	var (
 		res     []protocol.ListeningPort
 		curPID  int
 		curProc string
 	)
-	for _, line := range strings.Split(out.String(), "\n") {
+	for len(data) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			line = data[:nl]
+			data = data[nl+1:]
+		} else {
+			line = data
+			data = nil
+		}
 		if len(line) < 2 {
 			continue
 		}
 		switch line[0] {
 		case 'p':
-			curPID, _ = strconv.Atoi(strings.TrimSpace(line[1:]))
+			curPID = parsePositiveIntBytes(trimSpaceBytes(line[1:]))
 			curProc = ""
 		case 'c':
-			curProc = strings.TrimSpace(line[1:])
+			curProc = string(trimSpaceBytes(line[1:]))
 		case 'n':
-			addr := strings.TrimSpace(line[1:])
-			port := parsePortFromAddr(addr)
+			addrBytes := trimSpaceBytes(line[1:])
+			port := parsePortFromAddrBytes(addrBytes)
 			if port > 0 {
 				res = append(res, protocol.ListeningPort{
 					Port:    port,
 					PID:     curPID,
 					Process: curProc,
-					Address: addr,
-					URL:     fmt.Sprintf("http://127.0.0.1:%d", port),
+					Address: string(addrBytes),
+					URL:     "http://127.0.0.1:" + strconv.Itoa(port),
 				})
 			}
 		}
@@ -196,7 +263,7 @@ func scanViaSS(ctx context.Context) []protocol.ListeningPort {
 			PID:     pid,
 			Process: procName,
 			Address: addr,
-			URL:     fmt.Sprintf("http://127.0.0.1:%d", port),
+			URL:     "http://127.0.0.1:" + strconv.Itoa(port),
 		})
 	}
 	return res
@@ -250,19 +317,31 @@ func resolvePIDCwds(ctx context.Context, pidSet map[int]struct{}) map[int]string
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	_ = cmd.Run()
+	parseLsofCwds(out.Bytes(), cwds)
+	return cwds
+}
+
+func parseLsofCwds(data []byte, cwds map[int]string) {
 	curPID := 0
-	for _, line := range strings.Split(out.String(), "\n") {
+	for len(data) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			line = data[:nl]
+			data = data[nl+1:]
+		} else {
+			line = data
+			data = nil
+		}
 		if len(line) < 2 {
 			continue
 		}
 		switch line[0] {
 		case 'p':
-			curPID, _ = strconv.Atoi(strings.TrimSpace(line[1:]))
+			curPID = parsePositiveIntBytes(trimSpaceBytes(line[1:]))
 		case 'n':
 			if curPID > 0 {
-				cwds[curPID] = strings.TrimSpace(line[1:])
+				cwds[curPID] = string(trimSpaceBytes(line[1:]))
 			}
 		}
 	}
-	return cwds
 }

@@ -190,6 +190,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},
 				}},
+				core.Show{When: func() bool {
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && len(app.PendingAttachments.Get()) == 0
+				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
@@ -206,6 +209,28 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// quickReplies exposes Alma's high-frequency follow-ups while the mobile composer is empty. A choice fills the editable draft and leaves sending to the user.
+func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
+	app, colors := c.t.app, c.t.colors
+	phrases := phoneQuickReplyPhrases()
+	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
+			core.Each(func() []string { return phrases }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
+					app.UpdateComposerDraft(item())
+					c.editor.Focus()
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
+			}),
+		}},
+	}}
+}
+
+func phoneQuickReplyPhrases() []string {
+	return []string{"Continue", "OK, go ahead", "Commit and push", "Explain that again, simpler", "Stop, don't change anything yet", "Thanks!"}
 }
 
 func (c *phoneComposer) placeholder(cx *core.Scope) string {

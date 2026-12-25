@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -134,38 +135,67 @@ func systemShell() string {
 
 // loginShellOf reads the user's shell from /etc/passwd where it lists the user.
 func loginShellOf(name string) string {
-	b, err := os.ReadFile("/etc/passwd")
+	f, err := os.Open("/etc/passwd")
 	if err != nil {
 		return ""
 	}
-	for len(b) > 0 {
-		nl := bytes.IndexByte(b, '\n')
-		var line []byte
-		if nl < 0 {
-			line, b = b, nil
-		} else {
-			line, b = b[:nl], b[nl+1:]
+	defer f.Close()
+
+	// Stream /etc/passwd through a fixed stack buffer to avoid allocating the entire file on the heap.
+	var buf [8192]byte
+	pending := 0
+	for {
+		n, readErr := f.Read(buf[pending:])
+		data := buf[:pending+n]
+		for {
+			nl := bytes.IndexByte(data, '\n')
+			if nl < 0 {
+				break
+			}
+			if shell, ok := matchPasswdLine(data[:nl], name); ok {
+				return shell
+			}
+			data = data[nl+1:]
 		}
-		if len(line) <= len(name) || line[len(name)] != ':' || string(line[:len(name)]) != name {
+		if readErr != nil {
+			if readErr == io.EOF && len(data) > 0 {
+				if shell, ok := matchPasswdLine(data, name); ok {
+					return shell
+				}
+			}
+			return ""
+		}
+		if len(data) == len(buf) {
+			// Line longer than 8 KiB: skip remainder of this line.
+			pending = 0
 			continue
 		}
-		// Extract the 7th colon-separated field (index 6).
-		rest := line[len(name)+1:]
-		colons := 1
-		for colons < 6 {
-			c := bytes.IndexByte(rest, ':')
-			if c < 0 {
-				return ""
-			}
-			rest = rest[c+1:]
-			colons++
-		}
-		if c := bytes.IndexByte(rest, ':'); c >= 0 {
-			rest = rest[:c]
-		}
-		return string(rest)
+		pending = copy(buf[:], data)
 	}
-	return ""
+}
+
+func matchPasswdLine(line []byte, name string) (string, bool) {
+	if len(line) <= len(name) || line[len(name)] != ':' {
+		return "", false
+	}
+	for i := 0; i < len(name); i++ {
+		if line[i] != name[i] {
+			return "", false
+		}
+	}
+	// Extract the 7th colon-separated field (index 6).
+	rest := line[len(name)+1:]
+	for colons := 1; colons < 6; colons++ {
+		c := bytes.IndexByte(rest, ':')
+		if c < 0 {
+			return "", true
+		}
+		rest = rest[c+1:]
+	}
+	if c := bytes.IndexByte(rest, ':'); c >= 0 {
+		rest = rest[:c]
+	}
+	return string(rest), true
 }
 
 // shellCommand returns the attempts and the command printing the environment, NUL-separated, between two markers. Shells whose syntax it cannot speak return nil attempts.
@@ -228,33 +258,49 @@ func run(shell string, at attempt, command, mark string, timeout time.Duration) 
 
 // parse extracts the NUL-separated KEY=VALUE list between the two markers; rc-file output around it is ignored.
 func parse(out []byte, mark string) (map[string]string, error) {
-	m := []byte(mark)
+	var markStack [64]byte
+	var m []byte
+	if len(mark) <= len(markStack) {
+		n := copy(markStack[:], mark)
+		m = markStack[:n]
+	} else {
+		m = []byte(mark)
+	}
 	start := bytes.Index(out, m)
 	if start < 0 {
 		return nil, errors.New("login shell output did not contain the environment marker")
 	}
-	body := out[start+len(m):]
-	end := bytes.LastIndex(body, m)
+	bodyBytes := out[start+len(m):]
+	end := bytes.LastIndex(bodyBytes, m)
 	if end < 0 {
 		return nil, errors.New("login shell output was cut before the closing marker")
 	}
-	body = body[:end]
-	env := make(map[string]string, bytes.Count(body, []byte{0})+1)
+	bodyBytes = bodyBytes[:end]
+
+	// Convert the captured marker body to a single string once so every KEY and VALUE is a zero-alloc substring slice.
+	body := string(bodyBytes)
+	count := 1
+	for i := 0; i < len(body); i++ {
+		if body[i] == 0 {
+			count++
+		}
+	}
+	env := make(map[string]string, count)
 	for len(body) > 0 {
-		var entry []byte
-		if nul := bytes.IndexByte(body, 0); nul < 0 {
-			entry, body = body, nil
+		var entry string
+		if nul := strings.IndexByte(body, 0); nul < 0 {
+			entry, body = body, ""
 		} else {
 			entry, body = body[:nul], body[nul+1:]
 		}
 		if len(entry) == 0 {
 			continue
 		}
-		eq := bytes.IndexByte(entry, '=')
+		eq := strings.IndexByte(entry, '=')
 		if eq <= 0 {
 			continue
 		}
-		env[string(entry[:eq])] = string(entry[eq+1:])
+		env[entry[:eq]] = entry[eq+1:]
 	}
 	if len(env) == 0 || env["PATH"] == "" {
 		return nil, errors.New("login shell environment has no PATH")

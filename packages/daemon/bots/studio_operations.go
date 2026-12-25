@@ -26,9 +26,46 @@ func (s *Service) StudioOperations() (protocol.StudioOperations, error) {
 	return op, nil
 }
 
+func isASCIIPrefix(s string, n int) bool {
+	i := 0
+	for ; i+8 <= n; i += 8 {
+		if (s[i] | s[i+1] | s[i+2] | s[i+3] | s[i+4] | s[i+5] | s[i+6] | s[i+7]) >= utf8.RuneSelf {
+			return false
+		}
+	}
+	for ; i < n; i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func trimLeftASCIISpace(s string) string {
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+			i++
+			continue
+		}
+		break
+	}
+	return s[i:]
+}
+
 // writeExcerptJoinedRunes appends the trimmed, rune-excerped join of (a, b, c) into sb.
 // It returns true if any non-empty content was written.
 func writeExcerptJoinedRunes(sb *strings.Builder, limit int, a, b, c string) bool {
+	// Fast path: when a (left-trimmed) already exceeds limit pure-ASCII bytes, b and c cannot affect output.
+	if len(a) > limit {
+		ta := trimLeftASCIISpace(a)
+		if len(ta) > limit && isASCIIPrefix(ta, limit) {
+			sb.WriteString(ta[:limit])
+			sb.WriteString("…")
+			return true
+		}
+	}
 	parts := [5]string{a, " ", b, " ", c}
 	endPart := 4
 	for endPart >= 0 {
@@ -44,7 +81,7 @@ func writeExcerptJoinedRunes(sb *strings.Builder, limit int, a, b, c string) boo
 	}
 	startPart := 0
 	for startPart <= endPart {
-		trimmed := strings.TrimLeft(parts[startPart], " \t\n\r\v\f")
+		trimmed := trimLeftASCIISpace(parts[startPart])
 		parts[startPart] = trimmed
 		if trimmed != "" {
 			break
@@ -63,14 +100,7 @@ func writeExcerptJoinedRunes(sb *strings.Builder, limit int, a, b, c string) boo
 		}
 		// Fast ASCII path.
 		checkLen := min(len(s), remaining)
-		ascii := true
-		for i := 0; i < checkLen; i++ {
-			if s[i] >= utf8.RuneSelf {
-				ascii = false
-				break
-			}
-		}
-		if ascii {
+		if isASCIIPrefix(s, checkLen) {
 			if len(s) > remaining {
 				sb.WriteString(s[:remaining])
 				sb.WriteString("…")
@@ -234,8 +264,8 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 			copy(grown, op.Minutes)
 			op.Minutes = grown
 		}
-		if cap(op.Attention) < len(op.Attention)+len(active) {
-			grown := make([]protocol.StudioFinding, len(op.Attention), len(op.Attention)+len(active))
+		if wantAtt := len(op.Attention) + min(len(active), 16); cap(op.Attention) < wantAtt {
+			grown := make([]protocol.StudioFinding, len(op.Attention), wantAtt)
 			copy(grown, op.Attention)
 			op.Attention = grown
 		}

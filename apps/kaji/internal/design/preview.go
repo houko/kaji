@@ -51,16 +51,20 @@ document.addEventListener("click", e => {
 </script><style>[data-kaji-hover]{outline:2px solid #6366f1!important;outline-offset:-2px;cursor:crosshair!important}</style>`)
 )
 
+// htmlExtraBytes maps each byte to the additional bytes html.EscapeString adds (0 for unescaped bytes).
+var htmlExtraBytes = [256]uint8{
+	'&':  4, // &amp;
+	'\'': 4, // &#39;
+	'"':  4, // &#34;
+	'<':  3, // &lt;
+	'>':  3, // &gt;
+}
+
 // escapedHTMLLen computes the exact byte length of html.EscapeString(s) so callers can size a strings.Builder in one allocation.
 func escapedHTMLLen(s string) int {
 	extra := 0
 	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '&', '\'', '"':
-			extra += 4
-		case '<', '>':
-			extra += 3
-		}
+		extra += int(htmlExtraBytes[s[i]])
 	}
 	return len(s) + extra
 }
@@ -92,25 +96,25 @@ func Preview(source string, interactive bool) string {
 func writeEscapedHTML(b *strings.Builder, s string) {
 	last := 0
 	for i := 0; i < len(s); i++ {
-		var esc string
-		switch s[i] {
-		case '&':
-			esc = "&amp;"
-		case '\'':
-			esc = "&#39;"
-		case '<':
-			esc = "&lt;"
-		case '>':
-			esc = "&gt;"
-		case '"':
-			esc = "&#34;"
-		default:
+		c := s[i]
+		if htmlExtraBytes[c] == 0 {
 			continue
 		}
 		if i > last {
 			b.WriteString(s[last:i])
 		}
-		b.WriteString(esc)
+		switch c {
+		case '&':
+			b.WriteString("&amp;")
+		case '\'':
+			b.WriteString("&#39;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		case '"':
+			b.WriteString("&#34;")
+		}
 		last = i + 1
 	}
 	if last < len(s) {
