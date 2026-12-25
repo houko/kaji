@@ -216,6 +216,7 @@ func NewRunCmd() *cobra.Command {
 					label += " (" + ws.Branch + ")"
 				}
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
+				cmdutil.WarnUntrusted(ws)
 			}
 
 			createAgent := func(p string) (protocol.AgentSnapshot, error) {

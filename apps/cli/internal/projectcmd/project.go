@@ -220,6 +220,7 @@ func NewWorkspaceCmd() *cobra.Command {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
+				cmdutil.WarnUntrusted(resp.Workspace)
 				return nil
 			})
 		},
