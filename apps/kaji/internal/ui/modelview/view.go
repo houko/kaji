@@ -151,7 +151,7 @@ func viewport(cx *core.Scope, m *model, fail func()) core.Node {
 		})
 	})}
 	colors := ui.ColorsOf(cx)
-	bar := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(4)},
+	bar := core.View{TestID: "model-zoom", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(4)},
 		Children: []core.Node{
 			motion.IconButton{TestID: "model-minus", Icon: lucide.Minus, LabelFunc: func() string { return locales.ModelZoomOut(cx) }, OnPress: func() { o.scale(.8); update() }},
 			theme.Textf(func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) }, 13, ui.Semibold, colors.Text),
