@@ -5,6 +5,9 @@ package gitcmd
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,6 +19,21 @@ import (
 // worktreeRemoveTimeout bounds a command that removes a worktree. The daemon gives git ten minutes, and its answer has to arrive.
 const worktreeRemoveTimeout = 11 * time.Minute
 
+// worktreeArg is the worktree a command names, as the daemon needs it. A relative path starts here, so it becomes absolute, while the name or branch of a worktree stays as typed.
+func worktreeArg(arg string) (string, error) {
+	path := filepath.ToSlash(arg)
+	if path == "." || path == ".." || strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+		return cmdutil.WorkingDir(arg)
+	}
+	if _, err := os.Lstat(filepath.Join(arg, ".git")); err == nil && arg != "" {
+		// On another computer this is a name, whatever this one has under it.
+		if dir, err := cmdutil.WorkingDir(arg); err == nil {
+			return dir, nil
+		}
+	}
+	return arg, nil
+}
+
 func NewWorktreeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "worktree", Short: "Manage git worktrees"}
 	var cwd, branch, base, mode, newBranch string
@@ -26,7 +44,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Use:   "ls",
 		Short: "List git worktrees",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := checkoutDir(cwd)
+			cwd, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}
@@ -56,7 +74,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Short: "Create a new git worktree (honoring .worktreeinclude)",
 		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included, on a local branch that --new-branch can name.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := checkoutDir(cwd)
+			cwd, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}
@@ -100,7 +118,11 @@ func NewWorktreeCmd() *cobra.Command {
 		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, with gitignored files the main checkout has no copy of (an edited .env), or with commits that no branch or tag holds, is refused unless --force. Workspaces on the worktree are archived too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := checkoutDir(cwd)
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
+			}
+			name, err := worktreeArg(args[0])
 			if err != nil {
 				return err
 			}
@@ -111,7 +133,7 @@ func NewWorktreeCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			res, err := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: cwd, Name: args[0], Force: force})
+			res, err := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: cwd, Name: name, Force: force})
 			if err != nil {
 				return err
 			}
@@ -133,7 +155,11 @@ func NewWorktreeCmd() *cobra.Command {
 		Short: "Remove a git worktree",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd, err := checkoutDir(cwd)
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
+			}
+			name, err := worktreeArg(args[0])
 			if err != nil {
 				return err
 			}
@@ -144,7 +170,7 @@ func NewWorktreeCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			if err := cl.RemoveWorktree(ctx, cwd, args[0], force); err != nil {
+			if err := cl.RemoveWorktree(ctx, cwd, name, force); err != nil {
 				return err
 			}
 			cmdutil.PrintDone("removed", args[0], "Removed worktree "+args[0])

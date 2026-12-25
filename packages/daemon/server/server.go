@@ -1276,6 +1276,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
 		return
 	}
+	if err := checkAbsoluteDir(sm); err != nil {
+		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
+		return
+	}
 	if d.handleAccessSessionRPC(client, sm) {
 		return
 	}
@@ -1604,7 +1608,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
-		res, err := d.agents.WaitForFinish(wctx, req.AgentID)
+		res, err := d.agents.WaitForQueuedMessage(wctx, req.AgentID, req.QueuedMessageID)
 		cancel()
 		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)
 
@@ -2199,10 +2203,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 }
 
 func requireDirectory(path string) error {
-	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+	info, err := os.Stat(path)
+	if err != nil {
 		return fmt.Errorf("directory %q does not exist", path)
 	}
+	if !info.IsDir() {
+		return fmt.Errorf("%q is not a directory", path)
+	}
 	return nil
+}
+
+// notARepository refuses a worktree of dir, which git knows nothing about.
+func notARepository(dir string) error {
+	return fmt.Errorf("%s is not a Git repository, which a worktree needs", dir)
 }
 
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
@@ -2305,7 +2318,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get an agent that edits the directory itself.
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{fmt.Errorf("%s is not a Git repository, which a worktree needs", source)}
+		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})

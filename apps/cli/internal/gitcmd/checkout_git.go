@@ -304,7 +304,7 @@ func newCheckoutDiscardCmd(cwd *string) *cobra.Command {
 				return err
 			}
 			if !yes {
-				dir, err := checkoutDir(*cwd)
+				dir, err := cmdutil.WorkingDir(*cwd)
 				if err != nil {
 					return err
 				}

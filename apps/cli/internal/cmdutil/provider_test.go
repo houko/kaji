@@ -51,18 +51,23 @@ func TestWorkingDirForARemoteHost(t *testing.T) {
 			t.Errorf("WorkingDir(%q) for a remote host = %q, %v", path, got, err)
 		}
 	}
-	local, err := filepath.Abs("app")
+	for _, path := range []string{"app", ".", "../app", "~/app"} {
+		if got, err := WorkingDir(path); err == nil || !strings.Contains(err.Error(), "absolute path") {
+			t.Errorf("WorkingDir(%q) for a remote host = %q, %v", path, got, err)
+		}
+	}
+	local, err := filepath.Abs("nosuch")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := WorkingDir("app"); err != nil || got != local {
-		t.Errorf("WorkingDir of a relative path = %q, %v", got, err)
-	}
-	if runtime.GOOS == "windows" {
-		return
-	}
 	for _, host := range []string{"", "127.0.0.1:6767", "localhost:6767", "[::1]:6767"} {
 		t.Setenv("KAJI_HOST", host)
+		if got, err := WorkingDir("nosuch"); err != nil || got != local {
+			t.Errorf("WorkingDir of a relative path on this computer (%q) = %q, %v", host, got, err)
+		}
+		if runtime.GOOS == "windows" {
+			continue
+		}
 		if got, err := WorkingDir(`C:\work`); err != nil || !filepath.IsAbs(got) {
 			t.Errorf("WorkingDir on this computer (%q) = %q, %v", host, got, err)
 		}

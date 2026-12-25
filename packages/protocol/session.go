@@ -377,6 +377,8 @@ type ForkAgentRequest struct {
 type WaitForFinishRequest struct {
 	AgentID   string `json:"agentId"`
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
+	// QueuedMessageID is the message in the agent's queue whose sender waits. Once it is withdrawn the wait ends with Withdrawn, because no turn will answer it.
+	QueuedMessageID string `json:"queuedMessageId,omitempty"`
 }
 
 type WaitForFinishResponse struct {
@@ -385,6 +387,8 @@ type WaitForFinishResponse struct {
 	TimedOut    bool          `json:"timedOut,omitempty"`
 	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
 	Canceled bool `json:"canceled,omitempty"`
+	// Withdrawn is set when the message named by QueuedMessageID was taken out of the queue without being run.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 }
 
 type CheckoutDiffRequest struct {

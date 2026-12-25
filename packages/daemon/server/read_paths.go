@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -155,6 +156,22 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 		}
 		return nil
 	}
+}
+
+// checkAbsoluteDir refuses a git or worktree request for a relative directory, which git would look for below the directory the daemon was started in and may find another repository there.
+func checkAbsoluteDir(sm protocol.SessionMessage) error {
+	if !strings.Contains(sm.Type, "checkout") && !strings.HasPrefix(sm.Type, "worktree.") && sm.Type != protocol.MsgPullRequestTimelineReq {
+		return nil
+	}
+	var req requestPaths
+	// What does not decode is left to the request's own handler.
+	_ = json.Unmarshal(sm.Data, &req)
+	for _, dir := range []string{req.Cwd, req.RepoRoot} {
+		if dir != "" && !filepath.IsAbs(dir) {
+			return fmt.Errorf("%q is not an absolute path on the daemon's computer", dir)
+		}
+	}
+	return nil
 }
 
 // checkReadable requires dir, and each of rels inside it, to lie in a registered workspace or project, or in another checkout of the same repository, once symbolic links are resolved.

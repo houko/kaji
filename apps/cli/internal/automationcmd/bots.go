@@ -1420,6 +1420,14 @@ func newBotConnectorCmd() *cobra.Command {
 	return cmd
 }
 
+// importFolder is the bot folder to send to the daemon. An empty one stays empty: --reply alone describes a bot too.
+func importFolder(arg string) (string, error) {
+	if arg == "" {
+		return "", nil
+	}
+	return cmdutil.WorkingDir(arg)
+}
+
 func newBotImportCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "import", Short: "Safely import a bot from another tool's folder (skips secrets, pauses schedules)"}
 
@@ -1429,9 +1437,13 @@ func newBotImportCmd() *cobra.Command {
 		Short: "Inspect a bot folder read-only and preview what comes over vs stays behind",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			folder, err := importFolder(args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				plan, err := cl.ScanBotImport(ctx, protocol.BotImportScanRequest{
-					SourceDir:   args[0],
+					SourceDir:   folder,
 					PastedReply: scanReply,
 				})
 				if err != nil {
@@ -1461,9 +1473,13 @@ func newBotImportCmd() *cobra.Command {
 		Short: "Create a bot from a scanned folder (all imported schedules start paused)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			folder, err := importFolder(args[0])
+			if err != nil {
+				return err
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.ApplyBotImport(ctx, protocol.BotImportApplyRequest{
-					SourceDir:   args[0],
+					SourceDir:   folder,
 					PastedReply: applyReply,
 					Name:        strings.TrimSpace(applyName),
 					Handle:      strings.TrimSpace(applyHandle),

@@ -93,18 +93,34 @@ func newArenaLaunchCmd() *cobra.Command {
 			if req.IdempotencyKey == "" {
 				req.IdempotencyKey = uuid.NewString()
 			}
-			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				dir := req.Cwd
 				if req.BaseWorkspaceID != "" {
 					ws, err := cmdutil.FindWorkspace(ctx, cl, req.BaseWorkspaceID)
 					if err != nil {
 						return err
 					}
-					req.BaseWorkspaceID = ws.ID
+					req.BaseWorkspaceID, dir = ws.ID, ws.Cwd
 				} else if req.Cwd == "" {
 					if ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, ""); err == nil {
-						req.BaseWorkspaceID = ws.ID
+						req.BaseWorkspaceID, dir = ws.ID, ws.Cwd
 					} else if req.Cwd, err = os.Getwd(); err != nil {
 						return err
+					} else {
+						dir = req.Cwd
+					}
+				}
+				// Checked before the worktrees are created, so that a refused arena leaves none behind.
+				for i, slot := range req.Slots {
+					p, err := cmdutil.FindProvider(ctx, cl, slot.Provider)
+					if err == nil {
+						err = cmdutil.CheckProviderReady(p)
+					}
+					if err == nil {
+						_, err = cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: slot.Model, Mode: slot.Mode, Thinking: slot.ThinkingOption, Dir: dir})
+					}
+					if err != nil {
+						return fmt.Errorf("arena lane %d: %w", i+1, err)
 					}
 				}
 				res, err := cl.LaunchArena(ctx, req)
