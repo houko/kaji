@@ -2856,7 +2856,7 @@ liveApprovals:
 liveApprovalsDetail:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”"
 liveApprovalsDetailUnlocked:
-  message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按"
+  message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效"
 liveWaitingApproval:
   message: "等待批准"
 liveWaitingAnswer:
@@ -2871,6 +2871,8 @@ liveMore:
   message: "另有 {count} 个运行中"
 liveAsOf:
   message: "截至 {time}"
+liveWhileRunning:
+  message: "Kaji 运行时有效"
 liveNone:
   message: "没有运行中的智能体"
 settingsAgentTools:

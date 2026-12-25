@@ -31,6 +31,8 @@ const (
 	liveHold = 2 * time.Minute
 	// liveFinal is how long the last state stays on the Lock Screen once nothing runs.
 	liveFinal = 5 * time.Minute
+	// liveLimit is how long iOS keeps an activity: it then ends it by itself.
+	liveLimit = 8 * time.Hour
 )
 
 // LiveState mirrors the agents that run on the connected computers to the system: one Live Activity (an ongoing notification on Android) for the most urgent, and the Home Screen widgets. The UI goroutine owns it.
@@ -45,17 +47,23 @@ type LiveState struct {
 	// android draws the activity from its fields alone, in a notification's one line of text.
 	android bool
 
-	clock   *TurnClock
 	tick    *core.Signal[int]
 	answers *core.Signal[map[string]livePhase]
 	// hosts holds the computers by server ID.
-	hosts map[string]*liveHost
+	hosts  map[string]*liveHost
+	memory *core.Persisted[liveMemory]
+	// unheard holds the computers that had agents at work when an earlier run of the app ended and have not answered in this one, as liveMemory.Hosts.
+	unheard map[string]string
+	// readyAt is when the first computer answered in this run.
+	readyAt time.Time
 	// lostAt is since when no computer is online, zero while one is.
 	lostAt time.Time
 	// passed is when the last pass ran.
 	passed time.Time
 
-	adopted  bool
+	adopted bool
+	// known holds the IDs of the activities this run started, took over or ended.
+	known    map[string]bool
 	activity *widget.Activity
 	shown    widget.ActivityContent
 	// dismissed is set once the user swiped the activity away: it stays away until nothing runs.
@@ -67,6 +75,14 @@ type LiveState struct {
 	widgetAt    time.Time
 }
 
+// liveMemory is what the next run of the app has to know of this one, as the activity and the widgets stay when the system ends the app.
+type liveMemory struct {
+	// Hosts holds the computers that had agents at work when the app last heard from them: the ID of their host, by server ID.
+	Hosts map[string]string `json:"hosts,omitempty"`
+	// Began is when the last activity was started.
+	Began time.Time `json:"began,omitzero"`
+}
+
 // liveView is what one pass publishes from.
 type liveView struct {
 	agents []liveAgent
@@ -74,6 +90,10 @@ type liveView struct {
 	ready, none bool
 	// unsure is set when agents were running on a computer that has been gone too long to list them.
 	unsure bool
+	// waiting is set while a computer that had agents at work in an earlier run has time left to answer in this one.
+	waiting bool
+	// hosts is what liveMemory.Hosts has to hold.
+	hosts map[string]string
 	// confirmed is the time the online computers together vouch for: the oldest of theirs.
 	confirmed time.Time
 	visible   bool
@@ -92,15 +112,17 @@ func newLiveState(cx *core.Scope, s *AppState) *LiveState {
 		Approvals: core.NewPersisted(cx, "kaji.liveActivityApprovals", false, core.PersistOptions{}),
 		Supported: runtime.GOOS == "ios" || runtime.GOOS == "android" || widget.ActivitiesEnabled(),
 		android:   runtime.GOOS == "android",
-		clock:     NewTurnClock(),
+		memory:    core.NewPersisted(cx, "kaji.liveActivityMemory", liveMemory{}, core.PersistOptions{}),
 		tick:      core.NewSignal(cx, 0),
 		answers:   core.NewSignalFunc(cx, map[string]livePhase(nil), nil),
 		seen:      map[string]bool{},
+		known:     map[string]bool{},
 		hosts:     map[string]*liveHost{},
 	}
 	if !l.Supported && !widget.Available() {
 		return l
 	}
+	l.unheard = maps.Clone(l.memory.GetUntracked().Hosts)
 	cx.Effect(func() {
 		if cx.Env().Lifecycle() != core.LifecycleBackground {
 			// The user can answer in the app now. An answer still on its way stays, so no second one is offered beside it.
@@ -111,6 +133,7 @@ func newLiveState(cx *core.Scope, s *AppState) *LiveState {
 		_ = l.tick.Get()
 		v := l.view()
 		cx.Untrack(func() {
+			l.remember(v.hosts)
 			l.publishActivity(v)
 			l.publishWidget(v)
 		})
@@ -141,6 +164,14 @@ func (l *LiveState) schedule() {
 			}
 		}
 	})
+}
+
+// remember keeps hosts as liveMemory.Hosts.
+func (l *LiveState) remember(hosts map[string]string) {
+	if m := l.memory.GetUntracked(); !maps.Equal(m.Hosts, hosts) {
+		m.Hosts = hosts
+		_ = l.memory.Set(m)
+	}
 }
 
 // probe asks a computer for a small reply, which says that its lists are current: pushes arrive in order, and after a suspension the connection may be gone without the app knowing. A reply that is no longer of use, as still says, counts for nothing.
@@ -182,11 +213,15 @@ func (l *LiveState) view() liveView {
 		if !l.lostAt.IsZero() {
 			l.lostAt = now
 		}
+		if !l.readyAt.IsZero() {
+			l.readyAt = now
+		}
 	}
 	l.passed = now
 	answers := l.answers.Get()
 	l.syncHosts(now)
 	v.none = s.ActiveHostID.Get() == "" && len(s.RemoteHosts()) == 0
+	v.hosts = map[string]string{}
 	for _, server := range slices.Sorted(maps.Keys(l.hosts)) {
 		h := l.hosts[server]
 		if h.online {
@@ -195,8 +230,11 @@ func (l *LiveState) view() liveView {
 			}
 			v.ready = true
 		}
-		for _, a := range liveAgentsOf(server, h.workspaces, h.agents, now, l.clock) {
+		for _, a := range liveAgentsOf(server, h.workspaces, h.agents, now) {
 			a.Confirmed = h.confirmed
+			if a.active() {
+				v.hosts[server] = h.id
+			}
 			if len(a.Asker.PendingPermissions) > 0 {
 				a.Answer = answers[livePermissionKey(server, a.Asker.ID, a.Asker.PendingPermissions[0].ID)]
 			}
@@ -209,7 +247,25 @@ func (l *LiveState) view() liveView {
 		}
 	}
 	sortLive(v.agents)
+	if len(l.unheard) > 0 {
+		if v.ready && l.readyAt.IsZero() {
+			l.readyAt = now
+		}
+		held := l.readyAt.IsZero() || now.Sub(l.readyAt) < liveHold
+		maps.DeleteFunc(l.unheard, func(server, id string) bool {
+			return l.hosts[server] != nil || !held && !l.follows(server, id)
+		})
+		v.unsure = v.unsure || len(l.unheard) > 0
+		v.waiting = held && len(l.unheard) > 0
+		maps.Copy(v.hosts, l.unheard)
+	}
 	return v
+}
+
+// follows reports whether the computer with server ID server, last reached as host id, is still saved or linked to the active daemon (tracked).
+func (l *LiveState) follows(server, id string) bool {
+	return slices.ContainsFunc(l.app.Hosts.Get(), func(h HostEntry) bool { return h.ID == id }) ||
+		slices.ContainsFunc(l.app.RemoteHosts(), func(h RemoteHost) bool { return h.ServerID == server })
 }
 
 // lost reports whether no computer has been online for longer than reconnecting takes.
@@ -217,26 +273,42 @@ func (l *LiveState) lost(now time.Time) bool {
 	return !l.lostAt.IsZero() && now.Sub(l.lostAt) >= liveHold
 }
 
+// adopt takes over the activity an earlier run of the app left, and ends any further one. An Android notification goes instead: its buttons reach only the run that posted it, so this run posts its own. Android may list it after the first pass.
+func (l *LiveState) adopt() {
+	if l.adopted && !l.android {
+		return
+	}
+	l.adopted = true
+	for _, a := range widget.Activities() {
+		if a.Kind() != LiveActivityKind || l.known[a.ID()] {
+			continue
+		}
+		l.known[a.ID()] = true
+		if l.android || l.activity != nil {
+			_ = a.End(nil, widget.DismissNow)
+		} else {
+			l.activity = a
+		}
+	}
+}
+
+// endedBySystem reports whether an activity that no longer runs was ended by the system rather than swiped away: after its hours on iOS, or as the user turned activities off in the system's settings.
+func (l *LiveState) endedBySystem(now time.Time) bool {
+	if !widget.ActivitiesEnabled() {
+		return true
+	}
+	began := l.memory.GetUntracked().Began
+	return !l.android && !began.IsZero() && now.Sub(began) >= liveLimit
+}
+
 // publishActivity starts, updates or ends the activity so that it shows v.
 func (l *LiveState) publishActivity(v liveView) {
 	if !l.Supported {
 		return
 	}
-	if !l.adopted {
-		// An earlier run's activity goes on in this one.
-		l.adopted = true
-		for _, a := range widget.Activities() {
-			if a.Kind() != LiveActivityKind {
-				continue
-			}
-			if l.activity == nil {
-				l.activity = a
-			} else {
-				_ = a.End(nil, widget.DismissNow)
-			}
-		}
-	}
+	l.adopt()
 	if v.none || !v.enabled || !v.prefs.Enabled {
+		l.dismissed = false
 		l.end(nil)
 		return
 	}
@@ -268,6 +340,10 @@ func (l *LiveState) publishActivity(v liveView) {
 		}
 	}
 	if len(active) == 0 {
+		if v.waiting && l.activity != nil && l.shown.Title == "" {
+			// It still shows what an earlier run said of a computer that has not answered yet.
+			return
+		}
 		l.dismissed = false
 		if len(shown) == 0 || l.activity == nil {
 			l.end(nil)
@@ -294,17 +370,26 @@ func (l *LiveState) publishActivity(v liveView) {
 		if sameActivity(c, l.shown) {
 			return
 		}
-		switch err := l.activity.Update(c); {
-		case err == nil:
+		err := l.activity.Update(c)
+		if err == nil {
 			l.shown = c
-		case errors.Is(err, widget.ErrActivityEnded):
-			l.activity, l.dismissed = nil, true
 		}
-		return
+		if !errors.Is(err, widget.ErrActivityEnded) {
+			return
+		}
+		l.activity, l.shown = nil, widget.ActivityContent{}
+		if !l.endedBySystem(v.now) {
+			l.dismissed = true
+			return
+		}
 	}
 	// The system refuses to start one in the background or while the user has them off; the next change tries again.
 	if a, err := widget.StartActivity(LiveActivityKind, c); err == nil {
 		l.activity, l.shown = a, c
+		l.known[a.ID()] = true
+		m := l.memory.GetUntracked()
+		m.Began = v.now
+		_ = l.memory.Set(m)
 	}
 }
 
@@ -386,7 +471,7 @@ func (l *LiveState) content(v liveView, a liveAgent, others int) widget.Activity
 	if v.approvals && a.Answer == liveIdle && a.Kind == AttentionPermission {
 		if p, text, ok := glanceable(a.Asker); ok {
 			op = text
-			press := livePress{Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(op), Lang: v.lang}
+			press := livePress{Server: a.ServerID, Agent: a.Asker.ID, Permission: p.ID, Asked: p.CreatedAt.UnixNano(), Operation: liveDigest(protocol.PermissionOperationText(p)), Lang: v.lang}
 			deny = encodeLivePress(press)
 			press.Allow = true
 			allow = encodeLivePress(press)
@@ -416,6 +501,9 @@ func (l *LiveState) content(v liveView, a liveAgent, others int) widget.Activity
 		if op != "" {
 			// A notification has one line for its text: the operation, as it is what Allow once allows.
 			c.Body = op
+			// Android shows no expiry, and keeps the notification when it ends the app, whose buttons then do nothing: the title says both, before the system cuts it.
+			rest := " · " + a.Confirmed.Local().Format("15:04") + " · " + v.words.LiveWhileRunning()
+			c.Title = liveColumns.Truncate(a.Title, max(liveCommandWidth-liveColumns.StringWidth(rest), 0), "…") + rest
 			c.Actions = []widget.ActivityAction{{ID: deny, Title: v.words.PermissionDeny()}, {ID: allow, Title: v.words.PermissionAllowOnce()}}
 		}
 		return c
@@ -475,15 +563,19 @@ func liveButton(title, action string, fill, text widget.Color) widget.View {
 	}}
 }
 
-// liveCommandWidth is how many columns of a command the activity can show whole, on the one line it has on the Lock Screen of a phone and in an Android notification.
+// liveCommandWidth is how many columns of a command, its tool included, the activity can show whole, on the one line it has on the Lock Screen of a phone and in an Android notification.
 const liveCommandWidth = 40
 
 // liveColumns counts columns as a terminal does, taking characters of ambiguous width as wide.
 var liveColumns = &runewidth.Condition{EastAsianWidth: true}
 
-// glanceable is protocol.GlanceablePermission within what the activity can show whole: plain characters that fit its one line.
+// glanceable is protocol.GlanceablePermission within what the activity can show whole, the tool and its operation: plain characters that fit its one line. Only a shell's command says all there is to a request: a path leaves out what is done to the file, and another tool's command argument means what that tool makes of it.
 func glanceable(a protocol.AgentSnapshot) (protocol.AgentPermissionRequest, string, bool) {
 	p, op, ok := protocol.GlanceablePermission(a)
+	if !ok || strings.TrimSpace(p.Command) == "" || p.ToolName != "Bash" && p.ToolName != "CodexBash" {
+		return p, "", false
+	}
+	op = p.ToolName + " - " + op
 	hidden := strings.ContainsFunc(op, func(r rune) bool { return !unicode.IsPrint(r) })
-	return p, op, ok && !hidden && liveColumns.StringWidth(op) <= liveCommandWidth
+	return p, op, !hidden && liveColumns.StringWidth(op) <= liveCommandWidth
 }

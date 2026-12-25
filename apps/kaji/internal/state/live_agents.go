@@ -17,7 +17,7 @@ type liveAgent struct {
 	ServerID, ID string
 	Title        string
 	Kind         AttentionKind
-	// Since is when the state began: the request was asked, or the turn started. It is zero when the app does not know.
+	// Since is when the state began: the request was asked, or the turn started. It is zero when the computer does not say.
 	Since time.Time
 	// Confirmed is when the agent's computer last told that this is so.
 	Confirmed time.Time
@@ -46,7 +46,7 @@ func (a liveAgent) timer(now time.Time) time.Time {
 }
 
 // liveAgentsOf lists the conversations of one host that are not idle, unsorted. A snoozed or archived workspace has none: the user put it away.
-func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time, clock *TurnClock) []liveAgent {
+func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []liveAgent {
 	muted, away := map[string]bool{}, map[string]bool{}
 	for _, w := range workspaces {
 		muted[w.ID] = w.IsMuted(now)
@@ -64,18 +64,19 @@ func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []pro
 		if a.Archived {
 			continue
 		}
-		// Every agent goes through the clock, so it knows when an idle one starts.
-		clock.agent(serverID, a)
 		kind := AgentAttention(a)
 		if kind == AttentionIdle || away[a.WorkspaceID] {
 			continue
 		}
-		since := clock.turnStart(serverID, a)
+		// A daemon before 0.1.0.18 does not say when a turn started, and what the app saw of it may be long after.
+		var since time.Time
 		switch {
 		case kind == AttentionPermission && len(a.PendingPermissions) > 0 && !a.PendingPermissions[0].CreatedAt.IsZero():
 			since = a.PendingPermissions[0].CreatedAt
 		case kind == AttentionQuestion && len(a.PendingQuestions) > 0 && !a.PendingQuestions[0].CreatedAt.IsZero():
 			since = a.PendingQuestions[0].CreatedAt
+		case a.TurnStartedAt != nil:
+			since = *a.TurnStartedAt
 		}
 		top := topAgent(live, a)
 		it := liveAgent{ServerID: serverID, ID: top.ID, Title: liveTitle(a, top), Kind: kind, Since: since, Muted: muted[a.WorkspaceID] || a.IsMuted(now) || top.IsMuted(now), Asker: a}

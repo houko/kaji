@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestLiveAgentsOf(t *testing.T) {
 	quiet := protocol.AgentSnapshot{ID: "quiet", Title: "Quiet lead", WorkspaceID: "w1"}
 	later := liveNow.Add(time.Hour)
 	list := liveAgentsOf("srv", []protocol.Workspace{{ID: "w1"}, {ID: "w2", SnoozedUntil: &later}, {ID: "w3", Muted: true}},
-		[]protocol.AgentSnapshot{running("lead", "", "w1"), child, quiet, helper, running("away", "", "w2"), running("muted", "", "w3"), {ID: "idle", WorkspaceID: "w1"}}, liveNow, NewTurnClock())
+		[]protocol.AgentSnapshot{running("lead", "", "w1"), child, quiet, helper, running("away", "", "w2"), running("muted", "", "w3"), {ID: "idle", WorkspaceID: "w1"}}, liveNow)
 	sortLive(list)
 	var got []string
 	for _, a := range list {
@@ -49,38 +50,34 @@ func TestLiveAgentsOf(t *testing.T) {
 	}
 }
 
-// The timer runs from the turn's start: as the computer says, or as the app saw it, and not at all when neither knows.
+// The timer runs from the turn's start as the computer says it, and not at all when it does not: a request, a message or a reconnection during a turn says nothing about its start.
 func TestLiveAgentsSince(t *testing.T) {
-	clock := NewTurnClock()
 	began := liveNow.Add(-40 * time.Minute)
-	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", TurnStartedAt: &began, UpdatedAt: liveNow}
 	since := func(a protocol.AgentSnapshot) time.Time {
 		t.Helper()
-		list := liveAgentsOf("srv", nil, []protocol.AgentSnapshot{a}, liveNow, clock)
+		list := liveAgentsOf("srv", nil, []protocol.AgentSnapshot{a}, liveNow)
 		if len(list) != 1 {
 			t.Fatalf("live agents: %+v", list)
 		}
 		return list[0].Since
 	}
+	a := protocol.AgentSnapshot{ID: "a", Status: protocol.AgentStatusRunning, ActiveTurnID: "t1", TurnStartedAt: &began, UpdatedAt: liveNow}
 	if got := since(a); !got.Equal(began) {
 		t.Fatalf("since %v, want the turn's start %v", got, began)
-	}
-	a.ID, a.TurnStartedAt = "old", nil
-	if got := since(a); !got.IsZero() {
-		t.Fatalf("a turn first seen in its middle runs since %v", got)
-	}
-	a.UpdatedAt = liveNow.Add(-time.Second)
-	if got := since(a); !got.IsZero() {
-		t.Fatalf("the next line of output starts the timer at %v", got)
-	}
-	a.ActiveTurnID, a.UpdatedAt = "t2", liveNow
-	if got := since(a); !got.Equal(liveNow) {
-		t.Fatalf("a turn seen starting runs since %v", got)
 	}
 	ahead := liveNow.Add(time.Minute)
 	a.TurnStartedAt = &ahead
 	if got := (liveAgent{Kind: AttentionWorking, Since: since(a)}).timer(liveNow); !got.Equal(liveNow) {
 		t.Fatalf("a computer whose clock runs ahead has the timer count down to %v", got)
+	}
+	a.TurnStartedAt = nil
+	asking := a
+	asking.PendingPermissions = []protocol.AgentPermissionRequest{liveAsk("p1", "ls")}
+	if got := since(asking); !got.Equal(asking.PendingPermissions[0].CreatedAt) {
+		t.Fatalf("a request waits since %v", got)
+	}
+	if got := since(a); !got.IsZero() {
+		t.Fatalf("a turn whose computer does not say when it started runs since %v", got)
 	}
 }
 
@@ -176,20 +173,35 @@ func TestLiveContent(t *testing.T) {
 	}
 	v.approvals = true
 	c = l.content(v, agent(secret), 2)
-	if s := says(c); !strings.Contains(s, secret) || len(liveButtons(c)) != 2 {
+	if s := says(c); !strings.Contains(s, "Bash - "+secret) || len(liveButtons(c)) != 2 {
 		t.Fatalf("content after opting in, %d bytes: %s", len(s), s)
 	}
 	// JSON escapes these to six bytes each, and then the content may do without the buttons.
 	says(l.content(v, agent(strings.Repeat("<", 40)), 12))
-	for _, longest := range []string{strings.Repeat("字", 20), strings.Repeat("x", 40)} {
+	for _, longest := range []string{strings.Repeat("字", 16), strings.Repeat("x", 33)} {
 		if c := l.content(v, agent(longest), 12); len(liveButtons(c)) != 2 {
 			t.Fatalf("a command of one line cannot be allowed: %s", says(c))
 		}
 	}
-	for _, hidden := range []string{"rm -rf build", "ls\nrm x", "ls \u202egnp.exe", strings.Repeat("x", 41), strings.Repeat("漢", 21)} {
+	for _, hidden := range []string{"rm -rf build", "ls\nrm x", "ls \u202egnp.exe", strings.Repeat("x", 34), strings.Repeat("漢", 17)} {
 		c := l.content(v, agent(hidden), 0)
 		if b, _ := json.Marshal(hidden); len(liveButtons(c)) != 0 || strings.Contains(says(c), strings.Trim(string(b), `"`)) {
 			t.Errorf("%q can be allowed at a glance", hidden)
+		}
+	}
+	// What the line cannot say in full is not offered: what is done to a file, what another tool makes of its argument, and why auto mode wants the user to look.
+	flagged := liveAsk("p1", "cat notes.md")
+	flagged.AutoReview = &protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourcePolicy, Reason: protocol.AutoReviewCodeCredentialPath}
+	for name, p := range map[string]protocol.AgentPermissionRequest{
+		"a write":     {ID: "p1", ToolName: "Write", FilePath: "notes.md", CreatedAt: liveNow},
+		"an MCP path": {ID: "p1", ToolName: "mcp__github__delete_file", FilePath: "notes.md", CreatedAt: liveNow},
+		"an MCP tool": {ID: "p1", ToolName: "mcp__shop__order", Command: "notes.md", CreatedAt: liveNow},
+		"a flagged":   flagged,
+	} {
+		a := agent("")
+		a.Asker.PendingPermissions = []protocol.AgentPermissionRequest{p}
+		if c := l.content(v, a, 0); len(liveButtons(c)) != 0 || strings.Contains(says(c), "notes.md") {
+			t.Errorf("%s request can be allowed at a glance: %s", name, says(c))
 		}
 	}
 	sending := agent("ls")
@@ -242,10 +254,12 @@ func TestLiveContent(t *testing.T) {
 		t.Fatalf("a timer without a start: %s", says(c))
 	}
 	l.android = true
-	if c := l.content(v, agent("git status"), 0); c.Body != "git status" || len(liveButtons(c)) != 2 || c.LockScreen != nil {
+	// Its title keeps, in the one line it has, when the computer said so and until when the buttons work.
+	c = l.content(v, agent("git status"), 0)
+	if rest := " · " + liveNow.Local().Format("15:04") + " · while Kaji runs"; c.Body != "Bash - git status" || len(liveButtons(c)) != 2 || c.LockScreen != nil || !strings.HasPrefix(c.Title, "字") || !strings.HasSuffix(c.Title, rest) || liveColumns.StringWidth(c.Title) > liveCommandWidth {
 		t.Fatalf("Android content: %+v", c)
 	}
-	if c := l.content(v, agent(strings.Repeat("x", 41)), 0); len(liveButtons(c)) != 0 {
+	if c := l.content(v, agent(strings.Repeat("x", 34)), 0); len(liveButtons(c)) != 0 {
 		t.Fatal("Android offers to allow a command its one line cuts")
 	}
 }
@@ -279,20 +293,33 @@ func startLiveDaemon(t *testing.T) *liveTest {
 func startLiveTest(t *testing.T, storage map[string]string) *liveTest {
 	t.Helper()
 	l := startLiveDaemon(t)
-	d := l.d
+	l.start(storage, nil, nil)
+	return l
+}
+
+// start starts the app with storage, and runs before and after around the making of its state, and waits until it is connected.
+func (l *liveTest) start(storage map[string]string, before, after func(cx *core.Scope)) {
+	t := l.t
+	t.Helper()
+	url := l.d.WSURL()
 	if storage == nil {
 		storage = map[string]string{}
 	}
 	storage["kaji.language"] = `{"version":0,"value":"en"}`
 	l.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetLocale("en")
-		l.state = NewAppState(cx, BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		if before != nil {
+			before(cx)
+		}
+		l.state = NewAppState(cx, BootOptions{DaemonURL: url, SkipFirstRun: true})
+		if after != nil {
+			after(cx)
+		}
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(storage), nsgotest.LiveActivities(true), nsgotest.Widgets(true))
 	l.app.WaitUntil(15*time.Second, func() bool {
 		return l.state.ConnStatus.GetUntracked() == "connected" && l.state.Home.directoryReady
 	})
-	return l
 }
 
 func (l *liveTest) ask(title string) protocol.AgentSnapshot {
@@ -554,6 +581,9 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	if link := ParseAgentDeepLink(before.URL); link == nil || link.AgentID != a.ID {
 		t.Fatalf("a tap opens %q", before.URL)
 	}
+	if got := l.state.Live.memory.GetUntracked().Hosts; len(got) != 1 || got[far.cl.ServerInfo().ServerID] != "far" {
+		t.Fatalf("the next run is told of the computers %v", got)
+	}
 	far.d.Close()
 	l.app.WaitUntil(10*time.Second, func() bool {
 		h, ok := l.state.RemoteAgents.GetUntracked()["far"]
@@ -613,4 +643,184 @@ func TestLivePressAfterSuspension(t *testing.T) {
 	// Kaji is open: nothing else would clear the message.
 	l.app.Advance(liveRefresh)
 	l.app.WaitUntil(5*time.Second, func() bool { r, c := l.last(); return r.End != nil || !strings.HasPrefix(c.Body, "Not confirmed") })
+}
+
+func (l *liveTest) widgetSays(text string) bool {
+	return strings.Contains(fmt.Sprintf("%+v", l.app.Widgets()[LiveWidgetKind]), text)
+}
+
+// startLeft starts an activity as an earlier run of the app left it.
+func startLeft(t *testing.T, title string) {
+	if _, err := widget.StartActivity(LiveActivityKind, widget.ActivityContent{Title: title}); err != nil {
+		t.Error(err)
+	}
+}
+
+// After a start, a computer whose agents an earlier run followed and that has not answered is not taken for one without agents: the activity stays while it may still answer, and the widget does not say that none runs as long as it is saved.
+func TestLiveActivityAwaitsTheOtherComputers(t *testing.T) {
+	l := startLiveDaemon(t)
+	l.start(map[string]string{"kaji.liveActivityMemory": `{"version":0,"value":{"hosts":{"far-server":"host-12345678"}}}`},
+		func(*core.Scope) { startLeft(t, "Check the build") },
+		func(*core.Scope) {
+			l.state.Hosts.Set(append(slices.Clone(l.state.Hosts.GetUntracked()), HostEntry{ID: "host-12345678", Name: "Build box", URL: "ws://127.0.0.1:1/ws"}))
+		})
+	l.app.Advance(liveRefresh)
+	if r, c := l.last(); len(l.app.LiveActivities()) != 1 || r.End != nil || c.Title != "Check the build" || l.widgetSays("No agents running") {
+		t.Fatalf("before the other computer answered: %+v, widget %+v", r, l.app.Widgets())
+	}
+	l.app.Advance(liveHold + liveRefresh)
+	if r, _ := l.last(); r.End == nil || l.widgetSays("No agents running") {
+		t.Fatalf("while the other computer is out of reach: %+v, widget %+v", r, l.app.Widgets())
+	}
+	if got := l.state.Live.memory.GetUntracked().Hosts["far-server"]; got != "host-12345678" {
+		t.Fatalf("the next run is told of host %q", got)
+	}
+	l.app.Post(func() { l.state.Hosts.Set(l.state.Hosts.GetUntracked()[:1]) })
+	l.app.WaitUntil(5*time.Second, func() bool { return l.widgetSays("No agents running") })
+}
+
+// The buttons of an Android notification reach only the run that posted it, so the next one takes it away, also when Android lists it late, and posts its own.
+func TestLiveNotificationOfAnEarlierRun(t *testing.T) {
+	l := startLiveDaemon(t)
+	l.start(map[string]string{"kaji.liveActivityApprovals": `{"version":0,"value":true}`},
+		func(*core.Scope) { startLeft(t, "Left") },
+		func(*core.Scope) { l.state.Live.android = true })
+	l.ask("Check the build")
+	l.app.WaitUntil(20*time.Second, func() bool { _, c := l.last(); return len(liveButtons(c)) == 2 })
+	if all := l.app.LiveActivities(); len(all) != 2 || all[0].End == nil || all[0].End.Final != nil || all[0].End.Dismissal != widget.DismissNow {
+		t.Fatalf("the notifications: %+v", all)
+	}
+	l.app.Post(func() { startLeft(t, "Listed late") })
+	l.app.Advance(liveRefresh)
+	if all := l.app.LiveActivities(); len(all) != 3 || all[1].End != nil || all[2].End == nil {
+		t.Fatalf("the notifications after a late one: %+v", all)
+	}
+}
+
+// An activity the user swiped away stays away until nothing runs or the setting is turned on again; one that iOS ended after its hours starts anew.
+func TestLiveActivityEndedElsewhere(t *testing.T) {
+	l := startLiveTest(t, nil)
+	l.ask("Check the build")
+	runs := func(n int) func() bool {
+		return func() bool { r, _ := l.last(); return len(l.app.LiveActivities()) == n && r.End == nil }
+	}
+	l.app.WaitUntil(20*time.Second, runs(1))
+	gone := func() {
+		r, _ := l.last()
+		if err := r.Activity.End(nil, widget.DismissNow); err != nil {
+			t.Fatal(err)
+		}
+		l.app.Advance(liveRefresh)
+	}
+	gone()
+	l.app.WaitUntil(5*time.Second, func() bool { return l.state.Live.dismissed })
+	l.app.Advance(liveRefresh)
+	if n := len(l.app.LiveActivities()); n != 1 {
+		t.Fatalf("%d activities after the user swiped one away", n)
+	}
+	for _, on := range []bool{false, true} {
+		l.app.Post(func() { _ = l.state.Live.Enabled.Set(on) })
+		l.app.Settle()
+	}
+	l.app.WaitUntil(5*time.Second, runs(2))
+	l.app.Clock.Jump(liveLimit)
+	gone()
+	l.app.WaitUntil(5*time.Second, runs(3))
+}
+
+// The outcome of an answer shows however late the UI goroutine gets to it, which here is the test's.
+func TestLiveAnswerOutlastsASlowInterface(t *testing.T) {
+	l := startLiveTest(t, nil)
+	live := l.state.Live
+	begun := make(chan bool, 1)
+	go func() { begun <- live.begin(t.Context(), "k") }()
+	l.app.WaitUntil(5*time.Second, func() bool { return len(begun) == 1 })
+	if !<-begun || live.answers.GetUntracked()["k"] != liveSending {
+		t.Fatal("the answer is not on its way")
+	}
+	settled := make(chan struct{})
+	go func() {
+		defer close(settled)
+		live.settle("k", liveUnconfirmed)
+	}()
+	<-settled
+	l.app.Settle()
+	if got := live.answers.GetUntracked()["k"]; got != liveUnconfirmed {
+		t.Fatalf("the answer is at %d", got)
+	}
+}
+
+// expiring is a context whose deadline passes after it was first asked.
+type expiring struct {
+	context.Context
+	asked atomic.Bool
+}
+
+func (c *expiring) Err() error {
+	if c.asked.Swap(true) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// A press whose deadline passes as it is taken in leaves the request to be answered again.
+func TestLiveAnswerExpiresAsItBegins(t *testing.T) {
+	l := startLiveTest(t, nil)
+	live := l.state.Live
+	begun := make(chan bool, 1)
+	go func() { begun <- live.begin(&expiring{Context: t.Context()}, "k") }()
+	l.app.WaitUntil(5*time.Second, func() bool { return len(begun) == 1 })
+	l.app.Settle()
+	if <-begun || live.answers.GetUntracked()["k"] != liveIdle {
+		t.Fatalf("the answer is at %d", live.answers.GetUntracked()["k"])
+	}
+}
+
+// A link to an agent on a computer added by address, which the app knows by the host's own ID until it has answered, opens after a cold start: once the computer answers beside the last used one, or at once, and without the last used one, when the activity followed it before.
+func TestAgentLinkOpensAfterAColdStart(t *testing.T) {
+	for name, followed := range map[string]bool{"answers": false, "followed before": true} {
+		t.Run(name, func(t *testing.T) {
+			l, far := startLiveDaemon(t), startLiveDaemon(t)
+			a, server := far.ask("Check the build"), far.cl.ServerInfo().ServerID
+			storage := map[string]string{}
+			if followed {
+				storage["kaji.liveActivityMemory"] = `{"version":0,"value":{"hosts":{"` + server + `":"host-12345678"}}}`
+				l.d.Close()
+			}
+			l.start(storage, nil, func(cx *core.Scope) {
+				l.state.Hosts.Set(append(slices.Clone(l.state.Hosts.GetUntracked()), HostEntry{ID: "host-12345678", Name: "Build box", URL: far.d.WSURL()}))
+				l.state.WatchPendingAgentLinks(cx)
+				l.state.OpenAgentDeepLink(AgentDeepLink{ServerID: server, AgentID: a.ID})
+			})
+			l.app.WaitUntil(20*time.Second, func() bool { return l.state.SelectedAgentID.GetUntracked() == a.ID })
+			if host := l.state.ActiveHostID.GetUntracked(); host != "host-12345678" || l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil {
+				t.Fatalf("opened on host %q, link still waiting: %v", host, l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil)
+			}
+		})
+	}
+}
+
+// A link that found no agent does not pull the user back later: it goes when they open something else, and after a while.
+func TestAgentLinkGivesUp(t *testing.T) {
+	l := startLiveDaemon(t)
+	l.start(nil, nil, func(cx *core.Scope) { l.state.WatchPendingAgentLinks(cx) })
+	waits := func() bool { return l.state.Lifecycle.pendingAgentLink.GetUntracked() != nil }
+	open := func() {
+		l.app.Post(func() { l.state.OpenAgentDeepLink(AgentDeepLink{ServerID: "elsewhere", AgentID: "a1"}) })
+		l.app.Settle()
+		if !waits() {
+			t.Fatal("the link does not wait for its computer")
+		}
+	}
+	open()
+	l.app.Post(func() { l.state.SelectedAgentID.Set("another") })
+	l.app.Settle()
+	if waits() {
+		t.Fatal("the link outlasts the user's choice of another agent")
+	}
+	open()
+	l.app.Advance(agentLinkWait + time.Second)
+	if waits() {
+		t.Fatal("the link waits for good")
+	}
 }

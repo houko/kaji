@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// buildNotificationAction ports Cindy's notification action rules: a finished agent's notification offers a reply; a waiting agent's offers Allow once / Deny, or a question's options, only while exactly one request waits, so a press cannot answer a different one. A permission also needs a plain operation (a command or a file path) short enough to show in full and not high-risk; a question needs to be a single, single-choice one, and its options show as buttons only within the button limits, else it offers only a reply. Errors and plan reviews offer nothing.
+// buildNotificationAction ports Cindy's notification action rules: a finished agent's notification offers a reply; a waiting agent's offers Allow once / Deny, or a question's options, only while exactly one request waits, so a press cannot answer a different one. A permission also needs a plain operation (a command or a file path) short enough to show in full, not high-risk and not flagged by auto mode; a question needs to be a single, single-choice one, and its options show as buttons only within the button limits, else it offers only a reply. Errors and plan reviews offer nothing.
 func buildNotificationAction(a protocol.AgentSnapshot, reason string) *protocol.NotificationAction {
 	switch reason {
 	case protocol.AttentionFinished:

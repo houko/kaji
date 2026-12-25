@@ -62,6 +62,7 @@ What changed since the first release.
 ### Everything else
 
 - The iPhone Lock Screen, an Android notification and a Home Screen widget show the agents that run, and can let you allow or deny a short command.
+- A request that auto mode flagged can be allowed only in Kaji itself, not from a notification.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.

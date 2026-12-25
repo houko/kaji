@@ -24,6 +24,8 @@ const (
 	livePressDeadline = 15 * time.Second
 	// liveWindowWait is how long a press waits for the app's window, which a press that starts the app has none of yet.
 	liveWindowWait = 5 * time.Second
+	// liveSettleWait is how long an answer waits for the activity to show its outcome.
+	liveSettleWait = 2 * time.Second
 )
 
 // livePhase is where an answer given on the activity stands.
@@ -202,19 +204,35 @@ func (l *LiveState) answer(p livePress) {
 	ctx, cancel := context.WithTimeout(context.Background(), livePressDeadline)
 	defer cancel()
 	key := livePermissionKey(p.Server, p.Agent, p.Permission)
+	if l.begin(ctx, key) {
+		l.settle(key, l.deliver(ctx, p))
+	}
+}
+
+// begin marks the request key as being answered, false when it is already or ctx ended first.
+func (l *LiveState) begin(ctx context.Context, key string) bool {
 	first := false
 	if !l.onUI(ctx, func() {
 		if first = l.answers.GetUntracked()[key] != liveSending; first {
 			l.setPhase(key, liveSending)
 		}
-	}) || !first {
-		return
+	}) {
+		// The mark may have been set just as ctx ended.
+		l.app.Scope.Post(func() {
+			if first {
+				l.setPhase(key, liveIdle)
+			}
+		})
+		return false
 	}
-	phase := l.deliver(ctx, p)
-	// The outcome shows even when the deadline has passed.
-	end, stop := context.WithTimeout(context.Background(), 2*time.Second)
-	defer stop()
-	l.onUI(end, func() {
+	return first
+}
+
+// settle shows what became of the answer to key, and waits liveSettleWait for it. It shows however late the UI goroutine gets to it: the request would otherwise stay on its way for good.
+func (l *LiveState) settle(key string, phase livePhase) {
+	done := make(chan struct{})
+	l.app.Scope.Post(func() {
+		defer close(done)
 		l.setPhase(key, phase)
 		if phase == liveUnconfirmed && l.app.Scope.Env().Lifecycle() != core.LifecycleBackground {
 			// Kaji is open already, or the shade covers it, so nothing opens it to clear this.
@@ -225,6 +243,10 @@ func (l *LiveState) answer(p livePress) {
 			})
 		}
 	})
+	select {
+	case <-done:
+	case <-time.After(liveSettleWait):
+	}
 }
 
 // deliver returns liveIdle when the computer took the decision, or when it no longer asks what the user saw and the lists say what it asks now, and liveUnconfirmed when it could not be reached or did not confirm.

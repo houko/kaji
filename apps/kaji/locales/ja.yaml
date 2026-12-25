@@ -2856,7 +2856,7 @@ liveApprovals:
 liveApprovalsDetail:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
 liveApprovalsDetailUnlocked:
-  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せます"
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
 liveWaitingApproval:
   message: "承認待ち"
 liveWaitingAnswer:
@@ -2871,6 +2871,8 @@ liveMore:
   message: "ほか {count} 件が実行中"
 liveAsOf:
   message: "{time} 時点"
+liveWhileRunning:
+  message: "Kaji 実行中のみ"
 liveNone:
   message: "実行中のエージェントはありません"
 settingsAgentTools:

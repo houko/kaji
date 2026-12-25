@@ -181,15 +181,18 @@ func PermissionOperationText(p AgentPermissionRequest) string {
 // GlanceableOperationLimit is the longest operation a notification or a Live Activity shows in full; a longer one gets no Allow button, as the user could not read all of what they allow.
 const GlanceableOperationLimit = 220
 
-// highRiskCommand matches commands never offered to allow outside the app (Cindy's notification actions): deleting recursively or by force, running as root, rewriting history, wiping disks and piping downloads into a shell. These are approved in the app only.
-var highRiskCommand = regexp.MustCompile(`(?i)(\brm\s+-\S*[rf]|\brm\b.*--(recursive|force)\b|\bsudo\b|\bdoas\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bgit\s+push\b.*(--force|\s-f\b|\s\+)|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-\S*f|\bchmod\s+-R\b|\bchown\s+-R\b|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z|fi)?sh\b|>\s*/dev/(sd|disk|nvme|hd)|:\(\)\s*\{)`)
+// highRiskCommand matches commands never offered to allow outside the app (Cindy's notification actions): deleting recursively or by force, running as root, rewriting history, wiping disks and piping downloads into a shell. Options may come before the subcommand and before or after the operands. These are approved in the app only.
+var highRiskCommand = regexp.MustCompile(`(?i)((^|[^\w-])rm\b[^|;&]*\s["']?-(-r|-f|[a-z]*[rf])|\bfind\b[^|;&]*\s-(delete\b|exec(dir)?\s+(\S*/)?rm\b)|\bsudo\b|\bdoas\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bgit\b[^|;&]*\spush\b.*(--force|\s-[a-z]*f|\s\+)|\bgit\b[^|;&]*\sreset\b[^|;&]*\s--hard\b|\bgit\b[^|;&]*\sclean\b[^|;&]*\s-(-force|[a-z]*f)|\b(chmod|chown)\b[^|;&]*\s-(-recursive|[a-z]*R)|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z|fi)?sh\b|>\s*/dev/(sd|disk|nvme|hd)|:\(\)\s*\{)`)
 
-// GlanceablePermission returns the permission agent a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, and it has a plain operation short enough to show in full and not high-risk.
+// GlanceablePermission returns the permission agent a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, it has a plain operation short enough to show in full and not high-risk, and auto mode did not hand it to the user for a reason, which only the app shows.
 func GlanceablePermission(a AgentSnapshot) (p AgentPermissionRequest, op string, ok bool) {
 	if len(a.PendingPermissions) != 1 || len(a.PendingQuestions) != 0 {
 		return p, "", false
 	}
 	p = a.PendingPermissions[0]
+	if p.AutoReview != nil && p.AutoReview.Source != AutoReviewSourceUnavailable {
+		return p, "", false
+	}
 	op = PermissionOperationText(p)
 	return p, op, op != "" && utf8.RuneCountInString(op) <= GlanceableOperationLimit && !highRiskCommand.MatchString(op)
 }

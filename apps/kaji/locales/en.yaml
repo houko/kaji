@@ -2907,7 +2907,7 @@ liveApprovals:
 liveApprovalsDetail:
   message: "Shows short commands there, with Allow once and Deny"
 liveApprovalsDetailUnlocked:
-  message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone"
+  message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
   description: "Android only, where the system lets anyone holding the phone press the buttons."
 liveWaitingApproval:
   message: "Waiting for approval"
@@ -2927,6 +2927,9 @@ liveMore:
 liveAsOf:
   message: "as of {time}"
   description: "When the Lock Screen or a widget last heard from the computer; time is a time of day, as 15:04."
+liveWhileRunning:
+  message: "while Kaji runs"
+  description: "In the title of the Android notification that asks to allow a command, after the time: its buttons do nothing once Kaji is closed. Keep it as short as this."
 liveNone:
   message: "No agents running"
 settingsAgentTools:
