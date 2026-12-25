@@ -64,7 +64,7 @@ func (c *ClaudeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshot
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
-		Models:         claudeManifestModels(),
+		Models:         claudeAliasModels(),
 		Controls:       claudeControls(),
 	}
 }

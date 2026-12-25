@@ -4314,7 +4314,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 引导进行中的回合
 agentSteered:
-  message: "已引导进行中的回合"
+  message: "消息已发送"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
 composerBackgroundStarted:

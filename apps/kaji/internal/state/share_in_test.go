@@ -73,6 +73,7 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
+	addDictationTestState(s)
 	s.Outbox = newOutboxState(cx, s)
 	s.Shares = newShareInState(cx, s)
 	s.ViewedFiles = newFileCacheIn(cx, s, filepath.Join(dir, "viewed-files"), 3, 40, 16)

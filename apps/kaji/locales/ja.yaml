@@ -4314,7 +4314,7 @@ composerSendAndNew:
 composerSendSteer:
   message: 実行中のターンに指示
 agentSteered:
-  message: "実行中のターンに指示しました"
+  message: "メッセージを送信しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 composerBackgroundStarted:
