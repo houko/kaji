@@ -1100,7 +1100,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.connFailed(seq, help, help, attempt, false)
 				return
 			}
-			s.connFailed(seq, "", dialErr.Error(), attempt, false)
+			s.connFailed(seq, "", dialReason(dialErr), attempt, false)
 		})
 		return
 	}
@@ -1306,7 +1306,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			if help == "" {
 				help = s.sshHelp(host, cause)
 			}
-			s.connFailed(seq, help, cause.Error(), attempt, !stop)
+			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
 			s.offerSSHSetup(host)
 			if saved, ok := s.savedHost(host.ID); restore && ok {

@@ -206,9 +206,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 6.3.0
         version: 6.3.0(@voidzero-dev/vite-plus-core@1.5.1(@types/node@24.19.2)(jiti@2.7.0)(typescript@7.0.2))
-      '@yldm-tech/ai-logo-static-svg':
-        specifier: 1.22.0
-        version: 1.22.0
+      '@yldm-ai/ai-logo-static-svg':
+        specifier: 1.24.0
+        version: 1.24.0
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
@@ -1201,8 +1201,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@yldm-tech/ai-logo-static-svg@1.22.0':
-    resolution: {integrity: sha512-eMwteMTawiqaWGg0ZXdiICU3ufOqcMRB6Z/XZJQj8+FLTtOVT6VxYaBmGhClV16KaqZbCDLKOTHuH9Kouogy1w==}
+  '@yldm-ai/ai-logo-static-svg@1.24.0':
+    resolution: {integrity: sha512-wyW+JTZHcuvRABhvLfpEBfO7XBMs3VlOwglzy+VTfac2uWSrJb6SluHohpVNGMeyhzecEsDnRGcngp+eYD0lDw==}
 
   '@yuku-core/binding-android-arm64@0.19.0':
     resolution: {integrity: sha512-wdL2XmTiZixAOaHk9Z0JJZ8u9Qm8d333Zjpc6gaxXFX+UR5BlsfxZ7a2+2Rm71pamppsPYGUGFq2oVLbh6DISw==}
@@ -2651,7 +2651,7 @@ snapshots:
   '@voidzero-dev/vite-plus-win32-x64-msvc@1.5.1':
     optional: true
 
-  '@yldm-tech/ai-logo-static-svg@1.22.0': {}
+  '@yldm-ai/ai-logo-static-svg@1.24.0': {}
 
   '@yuku-core/binding-android-arm64@0.19.0':
     optional: true
