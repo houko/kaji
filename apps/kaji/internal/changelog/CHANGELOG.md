@@ -19,6 +19,7 @@ What changed since the first release.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
+- A picture or a file can be sent without a message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - Codex keeps its own instructions beside Kaji's.
 
