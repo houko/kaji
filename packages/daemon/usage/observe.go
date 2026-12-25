@@ -39,6 +39,7 @@ func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	}
 	next.FetchedAt = time.Now().UTC()
 	s.cached[idx] = next
+	s.resetMetaValid = false
 	return next, true
 }
 

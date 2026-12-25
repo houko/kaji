@@ -332,6 +332,14 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 			return nil, ferr
 		}
 		if len(rows) > 0 {
+			if cap(v.readEntries) == 0 {
+				initCap := len(rows)
+				if more {
+					initCap = len(rows) * 4
+				}
+				v.readEntries = make([]cachedReadEntry, 0, initCap)
+				v.actLines = make([]string, 0, initCap)
+			}
 			v.readEntries, v.actLines, v.bytes = appendRowsToView(rows, needLower, v.readEntries, v.actLines, v.bytes)
 			after = rows[len(rows)-1].Sequence
 		}

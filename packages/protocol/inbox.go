@@ -59,10 +59,18 @@ const PreviewMaxRunes = 280
 
 // PreviewText is s on one line, whitespace runs collapsed, cut to PreviewMaxRunes with an ellipsis.
 func PreviewText(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= PreviewMaxRunes {
+	s = collapseWhitespace(s)
+	if len(s) <= PreviewMaxRunes || utf8.RuneCountInString(s) <= PreviewMaxRunes {
 		return s
 	}
-	r := []rune(s)
-	return strings.TrimRight(string(r[:PreviewMaxRunes-1]), " ") + "…"
+	cutAt := 0
+	runes := 0
+	for i := range s {
+		if runes == PreviewMaxRunes-1 {
+			cutAt = i
+			break
+		}
+		runes++
+	}
+	return strings.TrimRight(s[:cutAt], " ") + "…"
 }
