@@ -14,6 +14,11 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+// settingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.
+func settingsLocalDaemon(cx *core.Scope) bool {
+	return localdaemon.Supported() && !settingsOnTouch(cx)
+}
+
 // settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, the kaji CLI, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
@@ -26,7 +31,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(func() { lc.Status.Set(nil) })
 		}
 	})
-	desktop := localdaemon.Supported()
+	desktop := settingsLocalDaemon(cx)
 	isLocal := func() bool { return app.ActiveHostID.Get() == "local" }
 	statusText := func() string {
 		if lc.Mode.Get() == "stopped" {

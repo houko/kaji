@@ -21,7 +21,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225174857-b1fd7a28863f
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
-	github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225201439-bd9f2e115193
+	github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225215121-9dd232c416f5
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pires/go-proxyproto v0.15.0
 	github.com/robfig/cron/v3 v3.0.1

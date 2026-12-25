@@ -111,6 +111,8 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
+	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

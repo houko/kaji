@@ -198,6 +198,7 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		if sess.sessionID != "" {
 			sh.preferSession[wsID] = sess.sessionID
 		}
+		sh.resumeRestore(wsID)
 		return
 	}
 	layouts := core.Untracked(app.Scope, sh.WorkspaceLayouts.Get)
@@ -266,6 +267,8 @@ func (sh *ShellUIState) liveSideChat(id string) bool {
 // reopenFiles loads a persisted layout's editor tabs from the host without moving the user to the editor.
 func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 	app := sh.app
+	// Until the files are read the stored layout stays as it is, also while the host is away.
+	sh.pendingRestore[wsID] = true
 	cl := app.Client()
 	var cwd string
 	for _, w := range app.Workspaces.GetUntracked() {
@@ -276,7 +279,6 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	sh.pendingRestore[wsID] = true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -289,8 +291,12 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 			tabs = append(tabs, openFileTabFrom(res))
 		}
 		app.Scope.Post(func() {
+			if app.Client() != cl || app.ConnStatus.GetUntracked() == "disconnected" || app.SelectedWorkspaceID.GetUntracked() != wsID {
+				// They are read again with the next connection, or when the workspace is opened again.
+				return
+			}
 			delete(sh.pendingRestore, wsID)
-			if app.SelectedWorkspaceID.GetUntracked() != wsID || len(app.OpenFiles.GetUntracked()) > 0 {
+			if len(app.OpenFiles.GetUntracked()) > 0 {
 				return
 			}
 			app.OpenFiles.Set(tabs)
@@ -312,6 +318,13 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 			}
 		})
 	}()
+}
+
+// resumeRestore reopens the files of workspace wsID that could not be read before.
+func (sh *ShellUIState) resumeRestore(wsID string) {
+	if sh.pendingRestore[wsID] {
+		sh.reopenFiles(wsID, core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)[sh.layoutKey(wsID)])
+	}
 }
 
 // preferredSession returns the session the workspace showed when the user left it, if it is still there.
