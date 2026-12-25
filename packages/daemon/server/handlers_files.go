@@ -59,7 +59,9 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 		if unsub != nil {
 			unsub()
 		}
-		d.sendSessionReply(client, protocol.MsgFileUnsubscribeResp, sm.RequestID, map[string]string{"subscriptionId": req.SubscriptionID}, nil)
+		d.sendSessionReply(client, protocol.MsgFileUnsubscribeResp, sm.RequestID, struct {
+			SubscriptionID string `json:"subscriptionId"`
+		}{SubscriptionID: req.SubscriptionID}, nil)
 		return true
 
 	case protocol.MsgFileEntryCreateReq:
