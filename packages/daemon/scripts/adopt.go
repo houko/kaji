@@ -68,7 +68,7 @@ func (m *Manager) Adopt(src Source) error {
 		if !st.Running || m.running[key] != nil {
 			continue
 		}
-		rs := &runningScript{config: snap.Config, status: st, adopted: true, exited: make(chan struct{}), stopped: make(chan struct{})}
+		rs := &runningScript{config: snap.Config, status: st, plain: st.WorkspaceID == "", adopted: true, exited: make(chan struct{}), stopped: make(chan struct{})}
 		if st.StartedAt != nil {
 			rs.startedAt = *st.StartedAt
 		}

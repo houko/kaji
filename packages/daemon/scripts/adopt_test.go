@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -29,7 +30,8 @@ func adoptionPair(t *testing.T, command string) (old, next *Manager, cwd string,
 	old.HandOver()
 	next = NewManager(nil)
 	t.Cleanup(next.Close)
-	next.SetOutputRedactor(func(_, text string) string { return strings.ReplaceAll(text, "hunter2", "[secret]") })
+	red := secrets.NewRedactor(map[string]string{"TOKEN": "hunter2"})
+	next.SetOutputRedactor(func(string) *secrets.Redactor { return red })
 	return old, next, cwd, st
 }
 
@@ -60,7 +62,9 @@ func TestAdoptedScriptIsShownAndStopped(t *testing.T) {
 	if st := only(t, next, cwd); !st.Running || st.PID != started.PID || st.Port != started.Port {
 		t.Fatalf("adopted %+v, started %+v", st, started)
 	}
-	eventually(t, "the output arrives, redacted", func() bool { return strings.Contains(only(t, next, cwd).OutputTail, "token [secret]") })
+	eventually(t, "the output arrives, redacted", func() bool {
+		return strings.Contains(only(t, next, cwd).OutputTail, "token "+protocol.RedactedMarker("TOKEN"))
+	})
 	// It belongs to the daemon that started it, so a third one asks that one.
 	if own := next.Own(); len(own) != 0 {
 		t.Fatalf("own scripts %+v", own)
@@ -125,6 +129,12 @@ func TestScriptsOfADirectoryWithoutWorkspaceAreAdopted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	next.SetWorkspaceDir(func(workspaceID string) string {
+		if workspaceID == "w" {
+			return dirs[0]
+		}
+		return ""
+	})
 	old.HandOver()
 	if err := next.Adopt(func(context.Context) ([]Snapshot, error) { return old.Own(), nil }); err != nil {
 		t.Fatal(err)

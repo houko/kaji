@@ -159,11 +159,16 @@ func startBalancer(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Workers listen in the home, and the path of a Unix socket is short, which the test's own directory is not on macOS.
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, home: t.TempDir(), addr: ln.Addr().String(), done: make(chan error, 1)}
+	f := &fixture{t: t, home: home, addr: ln.Addr().String(), done: make(chan error, 1)}
 	f.Balancer = New(Options{
 		Listener: ln, Dir: dir, Log: slog.New(slog.DiscardHandler),
 		Spawn: func(spec Spec) (Process, error) {
