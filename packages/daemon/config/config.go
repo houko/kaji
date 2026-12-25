@@ -120,6 +120,15 @@ func Open(homeDir string) (*Manager, error) {
 	return m, nil
 }
 
+// OpenRecords gives access to the PID record and the log of a home without its settings, so a daemon can be found and stopped even when this version cannot read its config.
+func OpenRecords(homeDir string) (*Manager, error) {
+	resolved, err := ResolveHomeDir(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{homeDir: resolved}, nil
+}
+
 func (m *Manager) HomeDir() string { return m.homeDir }
 
 func (m *Manager) ServerID() string {

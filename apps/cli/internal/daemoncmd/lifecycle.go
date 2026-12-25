@@ -185,7 +185,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 		Short: "Show daemon process, endpoint and RPC status",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cli := cliBuild()
-			out := map[string]any{"endpoint": cmdutil.ResolveWSURL(), "cli": cli}
+			out := map[string]any{"endpoint": cmdutil.ShownWSURL(), "cli": cli}
 			var local control.Instance
 			if cmdutil.FlagHost == "" {
 				inst, running, err := control.Find(cmdutil.FlagHome)
@@ -416,7 +416,7 @@ func newDaemonRestartCmd() *cobra.Command {
 				}
 				if st["startedAt"] != before["startedAt"] || st["pid"] != before["pid"] {
 					cmdutil.PrintOutput(map[string]any{"action": "restarted", "previousPid": ack.PID, "pid": st["pid"], "startedAt": st["startedAt"]}, func() {
-						fmt.Printf("Restarted daemon at %s (PID %v → %v).\n", cmdutil.ResolveWSURL(), ack.PID, st["pid"])
+						fmt.Printf("Restarted daemon at %s (PID %v → %v).\n", cmdutil.ShownWSURL(), ack.PID, st["pid"])
 					})
 					return nil
 				}

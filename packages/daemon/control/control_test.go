@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -111,6 +112,24 @@ func TestStartFindStop(t *testing.T) {
 	}
 	if notRunning, err := Stop(home, StopOptions{}); err != nil || notRunning.Action != "not_running" {
 		t.Fatalf("second stop = %+v %v", notRunning, err)
+	}
+}
+
+func TestStopOnAHomeWhoseConfigIsRefused(t *testing.T) {
+	home := t.TempDir()
+	res := helperStart(t, home)
+	t.Cleanup(func() { _, _ = Stop(home, StopOptions{Force: true}) })
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("agent_max_cost_usd: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(StartOptions{Home: home, Binary: os.Args[0]}); err == nil {
+		t.Fatal("start accepted the config of an earlier version")
+	}
+	if inst, ok, err := Find(home); err != nil || !ok || inst.PID != res.Instance.PID {
+		t.Fatalf("find = %+v %v %v", inst, ok, err)
+	}
+	if stopped, err := Stop(home, StopOptions{Timeout: 10 * time.Second}); err != nil || stopped.Action != "stopped" {
+		t.Fatalf("stop = %+v %v", stopped, err)
 	}
 }
 

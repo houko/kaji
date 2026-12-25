@@ -35,13 +35,19 @@ func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// ResolveWSURL returns the WebSocket URL the CLI dials (used for display and the hooks endpoint).
-func ResolveWSURL() string {
+// ResolveWSURL returns the WebSocket URL the CLI dials, for the hooks endpoint.
+func ResolveWSURL() (string, error) {
 	t, err := resolveDaemonTarget()
+	return t.URL, err
+}
+
+// ShownWSURL is ResolveWSURL for display: when there is no address, it says why.
+func ShownWSURL() string {
+	url, err := ResolveWSURL()
 	if err != nil {
-		return localWSURL()
+		return "unknown (" + err.Error() + ")"
 	}
-	return t.URL
+	return url
 }
 
 func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
