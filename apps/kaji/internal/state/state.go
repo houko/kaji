@@ -1446,7 +1446,19 @@ func (s *AppState) refreshAll(done func()) {
 					s.Projects.Set(projects)
 				}
 				if wsErr == nil {
-					s.Workspaces.Set(s.mergeWorkspaceSnapshot(workspaces, wsSince))
+					merged := s.mergeWorkspaceSnapshot(workspaces, wsSince)
+					known := map[string]protocol.Workspace{}
+					for _, w := range s.Workspaces.GetUntracked() {
+						known[w.ID] = w
+					}
+					s.Workspaces.Set(merged)
+					for _, w := range merged {
+						if prev, ok := known[w.ID]; ok {
+							s.noteWorktreeRemoval(&prev, w)
+						} else {
+							s.noteWorktreeRemoval(nil, w)
+						}
+					}
 				}
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
@@ -1814,7 +1826,7 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 {
 		return
 	}
 	s.EndDictation()
@@ -2080,15 +2092,17 @@ func (s *AppState) UnarchiveWorkspace(id string) {
 	if cl == nil || id == "" {
 		return
 	}
+	done := s.sayRestoring(id)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), restoreTimeout)
 		defer cancel()
 		ws, err := cl.UndoArchiveWorkspace(ctx, id)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
 		s.Scope.Post(func() {
+			done()
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
 			s.upsertWorkspace(ws)
 			s.NotifyInfo(locales.WorkspaceRestored(s.Scope, ws.Title))
 		})
@@ -3064,13 +3078,16 @@ func (s *AppState) upsertWorkspace(w protocol.Workspace) {
 	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == w.ID {
+			prev := list[i]
 			list[i] = w
 			s.Workspaces.Set(list)
+			s.noteWorktreeRemoval(&prev, w)
 			return
 		}
 	}
 	list = append([]protocol.Workspace{w}, list...)
 	s.Workspaces.Set(list)
+	s.noteWorktreeRemoval(nil, w)
 }
 
 func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {

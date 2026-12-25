@@ -1460,6 +1460,16 @@ actionUnarchive:
   message: 恢复工作区
 workspaceRestored:
   message: "已恢复工作区 {title}"
+worktreeRemovalFailed:
+  message: "无法删除 {title} 的 worktree"
+worktreeRemovalPartial:
+  message: "部分文件可能已被删除。"
+worktreeRemovalRunning:
+  message: "正在删除 {title} 的 worktree…"
+workspaceRestoring:
+  message: "正在恢复 {title}…"
+workspaceRestoredPartial:
+  message: "已恢复 {title}，但部分文件可能已丢失"
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:
@@ -4035,6 +4045,8 @@ hostSetupErrForwarding:
   message: "主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）"
 hostSetupErrHostKey:
   message: "主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥"
+hostSetupErrHostKeyUnverified:
+  message: "SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因"
 hostSetupErrAuth:
   message: "SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置"
 hostSetupErrUnreachable:
