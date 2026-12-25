@@ -88,6 +88,9 @@ func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit st
 	if explicit = strings.TrimSpace(explicit); explicit != "" {
 		return FindWorkspace(ctx, cl, explicit)
 	}
+	if FlagOn != "" {
+		return protocol.Workspace{}, errors.New("pass --workspace to name the workspace on the host")
+	}
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
 		return protocol.Workspace{}, err

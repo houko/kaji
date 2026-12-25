@@ -42,7 +42,14 @@ func NewHostCmd() *cobra.Command {
 					return
 				}
 				for _, h := range hosts {
-					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, h.Status, h.Name, h.URL)
+					status := h.Status
+					if h.Disabled {
+						status = "disabled"
+					}
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, status, h.Name, h.URL)
+					if h.Error != "" {
+						fmt.Printf("  %s\n", h.Error)
+					}
 				}
 			})
 			return nil
@@ -161,7 +168,7 @@ func NewHostCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd())
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd(), newHostWaitingCmd())
 	return cmd
 }
 

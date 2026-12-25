@@ -109,7 +109,11 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		if saved.Cwd != "" {
 			dotEnvPath = filepath.Join(saved.Cwd, ".env")
 			if req.SyncDotEnv {
-				_ = writeDotEnvFile(dotEnvPath, clean)
+				if err := writeDotEnvFile(dotEnvPath, clean); err != nil {
+					d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+					d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, fmt.Errorf("the variables are saved, but .env is not: %w", err))
+					return true
+				}
 			}
 		}
 		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)

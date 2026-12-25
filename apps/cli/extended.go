@@ -19,6 +19,8 @@ func registerExtendedCommands(root *cobra.Command) {
 		automationcmd.NewHooksCmd(),
 		daemoncmd.NewHostCmd(),
 		daemoncmd.NewHubCmd(),
+		daemoncmd.NewMachineCmd(),
+		daemoncmd.NewPushCmd(),
 		daemoncmd.NewOnboardCmd(),
 		projectcmd.NewOpenCmd(),
 		projectcmd.NewScriptCmd(),

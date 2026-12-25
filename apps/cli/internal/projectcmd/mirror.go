@@ -121,7 +121,7 @@ func NewMirrorCmd() *cobra.Command {
 	cmd.Flags().StringVar(&host, "host", "", "Connected host the workspace is on (id, serverId or name); optional with one online host")
 	cmd.Flags().BoolVar(&apply, "apply", false, "Copy the workspace once instead of following it")
 	cmd.Flags().BoolVar(&detach, "detach", false, "Leave the mirror running in the daemon and return at once")
-	cmd.AddCommand(newMirrorListCmd(), newMirrorStopCmd())
+	cmd.AddCommand(newMirrorListCmd(), newMirrorStopCmd(), newMirrorPauseCmd(true), newMirrorPauseCmd(false))
 	return cmd
 }
 

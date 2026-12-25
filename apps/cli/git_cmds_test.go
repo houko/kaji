@@ -638,14 +638,14 @@ func TestWorkspaceGitCLI(t *testing.T) {
 	}
 
 	var insp protocol.WorkspaceArchiveInspection
-	if c.run(&insp, "workspace", "archive-check", ws.ID); insp.LocalFiles.Risky() {
-		t.Fatalf("archive-check = %+v", insp)
+	if c.run(&insp, "workspace", "archive", ws.ID, "--dry-run"); insp.LocalFiles.Risky() {
+		t.Fatalf("archive --dry-run = %+v", insp)
 	}
 	writeRepoFile(t, ws.Cwd, ".env", "PORT=1\n")
-	if c.run(&insp, "workspace", "archive-check", ws.ID); insp.LocalFiles.Total != 1 || insp.LocalFiles.Unsaved[0] != ".env" {
-		t.Fatalf("archive-check = %+v", insp)
+	if c.run(&insp, "workspace", "archive", ws.ID, "--dry-run"); insp.LocalFiles.Total != 1 || insp.LocalFiles.Unsaved[0] != ".env" {
+		t.Fatalf("archive --dry-run = %+v", insp)
 	}
-	c.refused("nosuch", "workspace", "archive-check", "nosuch")
+	c.refused("nosuch", "workspace", "archive", "nosuch", "--dry-run")
 	if err := os.Remove(filepath.Join(ws.Cwd, ".env")); err != nil {
 		t.Fatal(err)
 	}

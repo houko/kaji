@@ -5,8 +5,6 @@ package toolcmd
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +17,8 @@ import (
 
 func NewTerminalCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "terminal", Short: "PTY terminal commands"}
-	cmd.AddCommand(&cobra.Command{
+	var lsWorkspace string
+	lsCmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List active terminals",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -30,25 +29,28 @@ func NewTerminalCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListTerminals(ctx, "")
+			list, err := cl.ListTerminals(ctx, lsWorkspace)
 			if err != nil {
 				return err
 			}
 			cmdutil.PrintOutput(list, func() {
 				for _, t := range list {
-					fmt.Printf("%-12s %-16s %s\n", t.ID, t.Title, t.Cwd)
+					fmt.Printf("%-12s %-16s %-14s %-9s %s\n", t.ID, t.Title, terminalState(t), fmt.Sprintf("%dx%d", t.Cols, t.Rows), t.Cwd)
 				}
 			})
 			return nil
 		},
-	})
+	}
+	lsCmd.Flags().StringVar(&lsWorkspace, "workspace", "", "Only this workspace's terminals")
+	cmd.AddCommand(lsCmd)
 	addTerminalSubcommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
 // addTerminalSubcommands adds Paseo's terminal create, kill, capture and send-keys, and rename.
 func addTerminalSubcommands(cmd *cobra.Command) {
-	cmd.AddCommand(newTerminalCreateCmd(), newTerminalKillCmd(), newTerminalCaptureCmd(), newTerminalSendKeysCmd(), newTerminalRenameCmd())
+	cmd.AddCommand(newTerminalCreateCmd(), newTerminalKillCmd(), newTerminalCaptureCmd(), newTerminalSendKeysCmd(), newTerminalRenameCmd(), newTerminalResizeCmd())
 }
 
 // withTerminalClient dials the daemon for one terminal command.
@@ -100,15 +102,8 @@ func newTerminalCreateCmd() *cobra.Command {
 		Short: "Create a terminal",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if workspaceID == "" && cwd == "" {
-				wd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				cwd = wd
-			}
-			if cwd != "" {
-				abs, err := filepath.Abs(cwd)
+			if cwd != "" || workspaceID == "" {
+				abs, err := cmdutil.WorkingDir(cwd)
 				if err != nil {
 					return err
 				}

@@ -33,38 +33,6 @@ func newWorkspaceBaseCmd() *cobra.Command {
 	}
 }
 
-func newWorkspaceArchiveCheckCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "archive-check <workspace-id>",
-		Short: "List the gitignored files that archiving a workspace with --remove-worktree would lose",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.InspectWorkspaceArchive(ctx, args[0])
-				if err != nil {
-					return err
-				}
-				cmdutil.PrintOutput(res, func() {
-					files := res.LocalFiles
-					for _, p := range files.Unsaved {
-						fmt.Println(p)
-					}
-					if more := files.Total - len(files.Unsaved); more > 0 {
-						fmt.Printf("and %d more\n", more)
-					}
-					switch {
-					case files.Unknown:
-						fmt.Println("The check was cut short, so more files may be at risk")
-					case files.Total == 0:
-						fmt.Println("No local files would be lost")
-					}
-				})
-				return nil
-			})
-		},
-	}
-}
-
 func newWorkspaceRestacksCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restacks <workspace-id>",

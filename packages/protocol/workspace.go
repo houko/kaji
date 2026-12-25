@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // WorkspaceKind distinguishes plain directories, local checkouts, and git worktrees.
 type WorkspaceKind string
@@ -325,6 +329,33 @@ type ScriptStatus struct {
 	Health string `json:"health,omitempty"`
 	// Service marks a long-running server rather than a script that ends by itself.
 	Service bool `json:"service,omitempty"`
+}
+
+// mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
+var mainScriptNames = []string{"run", "dev", "start"}
+
+// MainScript is the one of list that runs the project: its first service, else the script run last, else one named as such. It is false when list has none.
+func MainScript(list []ScriptStatus) (ScriptStatus, bool) {
+	if i := slices.IndexFunc(list, func(st ScriptStatus) bool { return st.Service }); i >= 0 {
+		return list[i], true
+	}
+	last := -1
+	for i, st := range list {
+		if st.StartedAt != nil && (last < 0 || st.StartedAt.After(*list[last].StartedAt)) {
+			last = i
+		}
+	}
+	if last >= 0 {
+		return list[last], true
+	}
+	for _, name := range mainScriptNames {
+		if i := slices.IndexFunc(list, func(st ScriptStatus) bool {
+			return strings.EqualFold(st.ScriptID, name) || strings.EqualFold(st.Name, name)
+		}); i >= 0 {
+			return list[i], true
+		}
+	}
+	return ScriptStatus{}, false
 }
 
 // Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.

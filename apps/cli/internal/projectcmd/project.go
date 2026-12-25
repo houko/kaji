@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -66,11 +65,11 @@ func NewProjectCmd() *cobra.Command {
 		Short: "Register a project directory (default: current directory)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := "."
+			path := ""
 			if len(args) == 1 {
 				path = args[0]
 			}
-			abs, err := filepath.Abs(path)
+			abs, err := cmdutil.WorkingDir(path)
 			if err != nil {
 				return err
 			}
@@ -153,6 +152,8 @@ func NewProjectCmd() *cobra.Command {
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
 	addProjectShellCommands(cmd)
+	addProjectSettingsCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -196,11 +197,8 @@ func NewWorkspaceCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd := path
-			if cwd == "" && project == "" {
-				cwd, _ = os.Getwd()
-			}
-			if cwd != "" {
-				abs, err := filepath.Abs(cwd)
+			if cwd != "" || project == "" {
+				abs, err := cmdutil.WorkingDir(cwd)
 				if err != nil {
 					return err
 				}
@@ -271,7 +269,9 @@ func NewWorkspaceCmd() *cobra.Command {
 	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd(), newWorkspaceTitleCmd())
 	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd(), newWorkspaceRestacksCmd(), newWorkspaceRestackResolveCmd())
-	cmd.AddCommand(newWorkspaceBaseCmd(), newWorkspaceArchiveCheckCmd())
+	cmd.AddCommand(newWorkspaceBaseCmd())
+	addWorkspaceOrganizeCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

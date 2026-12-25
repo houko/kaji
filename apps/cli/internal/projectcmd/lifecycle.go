@@ -85,8 +85,12 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 	}
 	removeWorktree := archive.Flags().Bool("remove-worktree", false, "run worktree teardown and remove the worktree directory")
 	force := archive.Flags().Bool("force", false, "remove the worktree even with uncommitted changes or local files at risk")
+	dryRun := archive.Flags().Bool("dry-run", false, "only list the git-ignored files --remove-worktree would lose because no other checkout has them")
 	archive.RunE = func(cmd *cobra.Command, args []string) error {
 		return withLifecycleClient(func(ctx context.Context, cl *client.Client) error {
+			if *dryRun {
+				return printArchiveRisk(ctx, cl, args[0])
+			}
 			ws, err := cl.ArchiveWorkspace(ctx, args[0], *removeWorktree, *force)
 			if err != nil {
 				return err

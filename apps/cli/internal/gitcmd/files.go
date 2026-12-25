@@ -20,12 +20,24 @@ import (
 
 // NewFileCmd exposes workspace file name and content search, entry creation/duplication, versions and live change watching.
 func NewFileCmd() *cobra.Command {
-	var cwd string
+	var cwd, workspaceID, dir string
 	cmd := &cobra.Command{Use: "file", Aliases: []string{"files"}, Short: "Workspace file commands"}
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Workspace root (default: current directory)")
-	root := func() string {
-		return checkoutDir(cwd)
+	cmd.PersistentFlags().StringVar(&workspaceID, "workspace", "", "Use this workspace's directory as the root")
+	cmd.MarkFlagsMutuallyExclusive("cwd", "workspace")
+	cmdutil.AddOnFlag(cmd)
+	// findRoot settles the workspace root, which the commands then read through root.
+	findRoot := func(ctx context.Context, cl *client.Client) error {
+		if workspaceID != "" {
+			ws, err := cmdutil.FindWorkspace(ctx, cl, workspaceID)
+			dir = ws.Cwd
+			return err
+		}
+		var err error
+		dir, err = cmdutil.WorkingDir(cwd)
+		return err
 	}
+	root := func() string { return dir }
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
@@ -34,6 +46,9 @@ func NewFileCmd() *cobra.Command {
 			return err
 		}
 		defer cl.Close()
+		if err := findRoot(ctx, cl); err != nil {
+			return err
+		}
 		return fn(ctx, cl)
 	}
 
@@ -177,6 +192,10 @@ func NewFileCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+			if err := findRoot(dialCtx, cl); err != nil {
+				cancel()
+				return err
+			}
 			sub, err := cl.SubscribeFile(dialCtx, root(), args[0])
 			cancel()
 			if err != nil {
@@ -203,6 +222,7 @@ func NewFileCmd() *cobra.Command {
 		versionCmd,
 		watchCmd,
 	)
+	addFileTransferCommands(cmd, root, withClient)
 	return cmd
 }
 

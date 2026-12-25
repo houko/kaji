@@ -115,7 +115,7 @@ scripts:
 - Never write a secret into the file. Name the variable and ask the user to add it under Secrets; Kaji passes it to scripts.
 - `autoStart` is not supported: nothing starts until the user or an agent starts it.
 
-After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script.
+After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script. In a shell, `kaji script start <id> --wait` returns once a service answers, or once any other script ends, and fails when it does.
 
 ## Isolation
 
