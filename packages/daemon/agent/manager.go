@@ -140,6 +140,8 @@ type Manager struct {
 	checkpoints *checkpointWork
 	// unreadable maps each agent whose record could not be read when the manager was made to its workspace. Such an agent exists although nothing here lists it.
 	unreadable map[string]string
+	// activityLinger is how long a turn still shows what its last tool call did (see live_activity.go).
+	activityLinger time.Duration
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -154,6 +156,8 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 
 		checkpoints: newCheckpointWork(),
 		unreadable:  make(map[string]string),
+
+		activityLinger: activityLinger,
 	}
 	existing, unreadable, err := st.ScanAgents("", true)
 	if err != nil {
@@ -164,6 +168,8 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
+		// A turn that goes on reports its calls again.
+		a.Activity = ""
 		// Any agent left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
 		if resumes {
 			a.PendingPermissions = nil
@@ -1298,6 +1304,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
+	la.snap.Activity = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {
@@ -1858,6 +1865,9 @@ type managerSink struct {
 	textTimer *time.Timer
 	over      bool
 	tools     map[string]*protocol.TimelineRow
+	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
+	doing       map[string]protocol.ActivityKind
+	lingerTimer *time.Timer
 	// earlier holds the rows a turn taken up again after a daemon restart already has, in order (see reattach.go).
 	earlier []protocol.TimelineRow
 	// shown is the text those rows had, by sequence.
@@ -1934,6 +1944,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		Row:       &rowCopy,
 		Timestamp: row.Timestamp,
 	})
+	s.noteCallLocked(row.Item)
 }
 
 func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus, detail *protocol.ToolCallDetail) {
@@ -1961,6 +1972,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		Row:       &rowCopy,
 		Timestamp: time.Now().UTC(),
 	})
+	s.noteCallLocked(row.Item)
 }
 
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {

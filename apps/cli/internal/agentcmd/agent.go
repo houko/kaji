@@ -450,8 +450,59 @@ func isSameOrDescendant(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// listAgents returns the agents the options ask for, each with its Activity filled in as protocol.AgentActivity reads it, so structured output says waiting and idle too.
+func listAgents(ctx context.Context, cl *client.Client, o agentListOptions, labelFilter map[string]string) ([]protocol.AgentSnapshot, error) {
+	list, err := cl.ListAgents(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	var active map[string]bool
+	if !o.global && !o.all {
+		wss, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		active = make(map[string]bool, len(wss))
+		for _, w := range wss {
+			if !w.Archived {
+				active[w.ID] = true
+			}
+		}
+	}
+	agents := filterAgents(list, active, o, labelFilter)
+	for i := range agents {
+		agents[i].Activity = protocol.AgentActivity(agents[i])
+	}
+	return agents, nil
+}
+
+func printAgentList(agents []protocol.AgentSnapshot, all bool) {
+	cmdutil.PrintOutput(agents, func() {
+		if len(agents) == 0 {
+			fmt.Println("No agents found.")
+			return
+		}
+		rows := make([][]string, 0, len(agents))
+		for _, a := range agents {
+			row := []string{a.ID, agentState(a), activityLabels[a.Activity], a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
+			if all {
+				row = append(row, strconv.FormatBool(a.Archived))
+			}
+			row = append(row, cmdutil.OrDash(failureReason(a)))
+			rows = append(rows, row)
+		}
+		headers := []string{"AGENT ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN"}
+		if all {
+			headers = append(headers, "ARCHIVED")
+		}
+		headers = append(headers, "ERROR")
+		cmdutil.PrintTable(headers, rows)
+	})
+}
+
 func NewListAgentsCmd(name string) *cobra.Command {
 	var o agentListOptions
+	var watch bool
 	cmd := &cobra.Command{
 		Use:   name,
 		Short: "List agents (excludes archived agents and agents in archived workspaces by default)",
@@ -468,6 +519,15 @@ func NewListAgentsCmd(name string) *cobra.Command {
 					return err
 				}
 			}
+			load := func(ctx context.Context, cl *client.Client) ([]protocol.AgentSnapshot, error) {
+				return listAgents(ctx, cl, o, labelFilter)
+			}
+			show := func(agents []protocol.AgentSnapshot) { printAgentList(agents, o.all) }
+			if watch {
+				ctx, stop := cmdutil.SignalContext()
+				defer stop()
+				return watchAgentList(ctx, load, show)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -475,48 +535,15 @@ func NewListAgentsCmd(name string) *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListAgents(ctx, "", true)
+			agents, err := load(ctx, cl)
 			if err != nil {
 				return err
 			}
-			var active map[string]bool
-			if !o.global && !o.all {
-				wss, err := cl.ListWorkspaces(ctx, false)
-				if err != nil {
-					return err
-				}
-				active = make(map[string]bool, len(wss))
-				for _, w := range wss {
-					if !w.Archived {
-						active[w.ID] = true
-					}
-				}
-			}
-			agents := filterAgents(list, active, o, labelFilter)
-			cmdutil.PrintOutput(agents, func() {
-				if len(agents) == 0 {
-					fmt.Println("No agents found.")
-					return
-				}
-				rows := make([][]string, 0, len(agents))
-				for _, a := range agents {
-					row := []string{a.ID, agentState(a), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
-					if o.all {
-						row = append(row, strconv.FormatBool(a.Archived))
-					}
-					row = append(row, cmdutil.OrDash(failureReason(a)))
-					rows = append(rows, row)
-				}
-				headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "TITLE", "TURN"}
-				if o.all {
-					headers = append(headers, "ARCHIVED")
-				}
-				headers = append(headers, "ERROR")
-				cmdutil.PrintTable(headers, rows)
-			})
+			show(agents)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "Keep the list up to date until interrupted")
 	cmd.Flags().BoolVarP(&o.all, "all", "a", false, "Include archived agents and agents in archived workspaces")
 	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include agents outside active workspaces")
 	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
@@ -1003,6 +1030,7 @@ type agentInspect struct {
 	ProfileName        string                            `json:"profileName,omitempty"`
 	SideChatOf         string                            `json:"sideChatOf,omitempty"`
 	TurnStartedAt      *time.Time                        `json:"turnStartedAt,omitempty"`
+	Activity           protocol.ActivityKind             `json:"activity"`
 	WaitingOn          *protocol.AgentWaitingOn          `json:"waitingOn,omitempty"`
 	AttentionReason    string                            `json:"attentionReason,omitempty"`
 	AutoCompact        *protocol.AutoCompactSetting      `json:"autoCompact,omitempty"`
@@ -1060,7 +1088,7 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentAgentID: a.ParentAgentID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
-				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, Activity: protocol.AgentActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
 				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
@@ -1077,7 +1105,7 @@ func NewInspectCmd() *cobra.Command {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", agentState(a)}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", agentState(a)}, {"Activity", activityLabels[info.Activity]}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentAgentID)},
 				}
 				for _, row := range [][]string{
