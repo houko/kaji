@@ -310,7 +310,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 			err := cl.RenameFile(ctx, ws.Cwd, oldRel, newRel)
 			app.Scope.Post(func() {
 				renameBusy = false
-				asking := renamingPath.GetUntracked() == oldRel
+				// Another workspace may be on screen by now, with a file of the same path.
+				here := app.SelectedWorkspaceID.GetUntracked() == ws.ID
+				asking := here && renamingPath.GetUntracked() == oldRel
 				if err != nil {
 					// The name stays to be corrected, unless the field is gone.
 					if asking {
@@ -323,7 +325,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if asking {
 					renamingPath.Set("")
 				}
-				if app.OpenFilePath.GetUntracked() == oldRel {
+				if here && app.OpenFilePath.GetUntracked() == oldRel {
 					app.OpenFile(newRel)
 				}
 				app.NotifyInfo(locales.ExplorerRenamed(cx, newRel))
