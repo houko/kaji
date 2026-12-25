@@ -165,7 +165,8 @@ func TestDialNeedsUser(t *testing.T) {
 		{"other version", remote, &protocol.ProtocolMismatchError{}, &protocol.ProtocolMismatchError{}, false},
 		{"this computer", HostEntry{ID: "local", IsLocal: true}, refused, refused, false},
 		{"ssh cannot sign in", ssh, network, errors.New("dev@box: Permission denied (publickey)."), true},
-		{"ssh host key", ssh, network, errors.New("Host key verification failed."), true},
+		{"ssh cannot verify the host key", ssh, network, errors.New("Host key verification failed."), true},
+		{"ssh found another host key", ssh, network, errors.New("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."), true},
 		{"ssh cannot reach", ssh, network, errors.New("ssh: connect to host box port 22: Connection refused"), false},
 		{"local network", remote, network, errors.New("permission denied"), false},
 	} {

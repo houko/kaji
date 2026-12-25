@@ -4029,6 +4029,8 @@ hostSetupErrForwarding:
   message: "ホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）"
 hostSetupErrHostKey:
   message: "ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してください"
+hostSetupErrHostKeyUnverified:
+  message: "SSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してください"
 hostSetupErrAuth:
   message: "SSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してください"
 hostSetupErrUnreachable:
