@@ -102,7 +102,7 @@ func (s *Store) SaveSessionImport(rec SessionImportRecord) error {
 // GetSessionImport loads the import record of a copy id.
 func (s *Store) GetSessionImport(copyID string) (SessionImportRecord, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM session_imports WHERE copy_id = ?`, copyID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM session_imports WHERE copy_id = ?`, copyID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionImportRecord{}, false, nil
 	}

@@ -89,7 +89,7 @@ func NewQuestionCmd() *cobra.Command {
 		func(q protocol.SessionQuestionRequest, args []string) (protocol.QuestionAnswerRequest, error) {
 			answers, err := questionAnswers(q, args)
 			if err == nil && note != "" {
-				answers["Notes"] = note
+				answers[protocol.QuestionNotes] = note
 			}
 			return protocol.QuestionAnswerRequest{Approved: true, Answers: answers}, err
 		}, "answered")
