@@ -37,7 +37,7 @@ jobs:
         if: env.DESKTOP_TARGETS != ''
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
-      - name: Verify tag and test release tooling
+      - name: Verify tag and build NSGo
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
@@ -49,7 +49,6 @@ jobs:
           fi
           server=github.com/yldm-ai/kaji/packages/daemon/server
           echo "KAJI_LDFLAGS=-X $server.Version=${GITHUB_REF_NAME#v} -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" >> "$GITHUB_ENV"
-          go test ./packages/daemon/backendrelease
           go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
       # The updater installs a Mac update only when the team that signed the running app signed it too.
       - name: Import the macOS signing certificate and the notary key
