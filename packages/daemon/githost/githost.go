@@ -16,11 +16,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,7 +49,25 @@ var programs = []string{"git", "git-lfs", "gh", "glab"}
 // homebrewDirs are searched after PATH, since a daemon started from the Finder does not get them there.
 var homebrewDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
 
-var tempPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}\*?$`)
+// isValidTempPattern matches ^[A-Za-z0-9_-]{1,64}\*?$ without regex overhead.
+func isValidTempPattern(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	if s[len(s)-1] == '*' {
+		s = s[:len(s)-1]
+	}
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // Options connect a Service to the daemon.
 type Options struct {
@@ -71,6 +89,7 @@ type Service struct {
 
 	mu          sync.Mutex
 	closed      bool
+	scopeMu     sync.RWMutex
 	scopes      map[string]cachedScope
 	scopeFlight map[string]*scopeCall
 	clients     map[string]*clientState
@@ -216,9 +235,9 @@ func (s *Service) inScope(ctx context.Context, workspaceID string, check func(*s
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
+	s.scopeMu.RLock()
 	cached, ok := s.scopes[workspaceID]
-	s.mu.Unlock()
+	s.scopeMu.RUnlock()
 	if ok && time.Since(cached.at) < scopeAge && cached.asked == cwd && check(cached.scope) == nil {
 		return nil
 	}
@@ -231,9 +250,9 @@ func (s *Service) inScope(ctx context.Context, workspaceID string, check func(*s
 
 // refreshScope coalesces concurrent openScope calls for the same workspace so bursts of parallel git requests spawn only one set of git discovery subprocesses.
 func (s *Service) refreshScope(ctx context.Context, workspaceID, cwd string) (*scope, error) {
-	s.mu.Lock()
+	s.scopeMu.Lock()
 	if call := s.scopeFlight[workspaceID]; call != nil && call.cwd == cwd {
-		s.mu.Unlock()
+		s.scopeMu.Unlock()
 		select {
 		case <-call.done:
 			return call.sc, call.err
@@ -243,12 +262,12 @@ func (s *Service) refreshScope(ctx context.Context, workspaceID, cwd string) (*s
 	}
 	call := &scopeCall{done: make(chan struct{}), cwd: cwd}
 	s.scopeFlight[workspaceID] = call
-	s.mu.Unlock()
+	s.scopeMu.Unlock()
 
 	fresh, err := openScope(s.ctx, cwd)
 
 	call.sc, call.err = fresh, err
-	s.mu.Lock()
+	s.scopeMu.Lock()
 	if s.scopeFlight[workspaceID] == call {
 		delete(s.scopeFlight, workspaceID)
 	}
@@ -262,33 +281,50 @@ func (s *Service) refreshScope(ctx context.Context, workspaceID, cwd string) (*s
 		s.scopes[workspaceID] = cachedScope{fresh, now}
 	}
 	close(call.done)
-	s.mu.Unlock()
+	s.scopeMu.Unlock()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	return fresh, err
 }
 
-var lookPathCache struct {
-	mu      sync.RWMutex
+type lookPathSnap struct {
 	pathEnv string
-	found   map[string]string
+	found   [4]string // indexed by programIndex(name)
+}
+
+var (
+	lookPathAtom atomic.Pointer[lookPathSnap]
+	lookPathMu   sync.Mutex
+)
+
+func programIndex(name string) int {
+	switch name {
+	case "git":
+		return 0
+	case "git-lfs":
+		return 1
+	case "gh":
+		return 2
+	case "glab":
+		return 3
+	default:
+		return -1
+	}
 }
 
 // lookPath finds one of programs as Run runs it.
 func lookPath(name string) (string, error) {
-	if !slices.Contains(programs, name) {
+	idx := programIndex(name)
+	if idx < 0 {
 		return "", fmt.Errorf("%s is not allowed", name)
 	}
 	pathEnv := os.Getenv("PATH")
-	lookPathCache.mu.RLock()
-	if lookPathCache.pathEnv == pathEnv && lookPathCache.found != nil {
-		if p, ok := lookPathCache.found[name]; ok {
-			lookPathCache.mu.RUnlock()
+	if snap := lookPathAtom.Load(); snap != nil && snap.pathEnv == pathEnv {
+		if p := snap.found[idx]; p != "" {
 			return p, nil
 		}
 	}
-	lookPathCache.mu.RUnlock()
 
 	var resolved string
 	if p, err := exec.LookPath(name); err == nil && filepath.IsAbs(p) {
@@ -304,13 +340,15 @@ func lookPath(name string) (string, error) {
 	if resolved == "" {
 		return "", fs.ErrNotExist
 	}
-	lookPathCache.mu.Lock()
-	if lookPathCache.pathEnv != pathEnv || lookPathCache.found == nil {
-		lookPathCache.pathEnv = pathEnv
-		lookPathCache.found = make(map[string]string, len(programs))
+	lookPathMu.Lock()
+	cur := lookPathAtom.Load()
+	next := &lookPathSnap{pathEnv: pathEnv}
+	if cur != nil && cur.pathEnv == pathEnv {
+		next.found = cur.found
 	}
-	lookPathCache.found[name] = resolved
-	lookPathCache.mu.Unlock()
+	next.found[idx] = resolved
+	lookPathAtom.Store(next)
+	lookPathMu.Unlock()
 	return resolved, nil
 }
 
@@ -804,7 +842,7 @@ func readPart(root *os.Root, name string, req protocol.GitHostFileRequest) (resp
 }
 
 func (s *Service) mkdirTemp(c *clientState, pattern string) (string, error) {
-	if !tempPattern.MatchString(pattern) {
+	if !isValidTempPattern(pattern) {
 		return "", errors.New("invalid temporary directory name")
 	}
 	dir, err := os.MkdirTemp("", pattern)

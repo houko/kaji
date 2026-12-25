@@ -53,7 +53,11 @@ const demoProviderID = "demo"
 
 // automaticModeEnabled reports whether Automatic mode may pick candidates. KAJI_METADATA_GENERATION=manual limits generation to a configured Manual list, so nothing reaches a coding agent CLI that merely happens to be installed (test daemons set it).
 func automaticModeEnabled() bool {
-	return !strings.EqualFold(strings.TrimSpace(os.Getenv("KAJI_METADATA_GENERATION")), "manual")
+	v := os.Getenv("KAJI_METADATA_GENERATION")
+	if v == "" {
+		return true
+	}
+	return !strings.EqualFold(strings.TrimSpace(v), "manual")
 }
 
 // ResolveCandidates builds the ordered candidate list. A non-empty configured list is Manual mode: only those entries, in order. Otherwise Automatic mode: the built-in defaults matched against ready providers, then the current selection; with KAJI_METADATA_GENERATION=manual Automatic mode has no candidates. Duplicates are removed.
@@ -134,10 +138,16 @@ func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.
 	return dedupe(out)
 }
 
+const minDefaultNeedleLen = 5 // len("haiku")
+
 func matchDefaultNeedles(s string, unfound uint8) uint8 {
-	var hits uint8
 	n := len(s)
-	for pos := 0; pos < n; pos++ {
+	if n < minDefaultNeedleLen {
+		return 0
+	}
+	var hits uint8
+	limit := n - minDefaultNeedleLen
+	for pos := 0; pos <= limit; pos++ {
 		cand := defaultFirstByteMask[s[pos]] & unfound
 		if cand == 0 {
 			continue

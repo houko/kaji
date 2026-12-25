@@ -31,6 +31,11 @@ const (
 	maxTries       = 5
 )
 
+type cachedUnixSec struct {
+	sec int64
+	str string
+}
+
 // Sender posts events one at a time, in the order they were emitted. An event that fails is retried before the next one is sent, and given up after maxTries.
 type Sender struct {
 	serverID   string
@@ -45,6 +50,7 @@ type Sender struct {
 	queue  chan delivery
 
 	reqTmpl atomic.Pointer[cachedReqTemplate]
+	lastSec atomic.Pointer[cachedUnixSec]
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -63,10 +69,10 @@ type bytesReadCloser struct {
 func (*bytesReadCloser) Close() error { return nil }
 
 var (
-	hdrContentTypeJSON      = []string{"application/json"}
-	hdrUserAgentKaji        = []string{"Kaji"}
-	genericTimestampHeader  = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
-	postScratchPool         = sync.Pool{
+	hdrContentTypeJSON     = []string{"application/json"}
+	hdrUserAgentKaji       = []string{"Kaji"}
+	genericTimestampHeader = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
+	postScratchPool        = sync.Pool{
 		New: func() any {
 			return &postScratch{
 				hdr: make(http.Header, 4),
@@ -244,7 +250,13 @@ func (s *Sender) post(d delivery) error {
 		ts := time.Now().Unix()
 		name, sig := schedule.SignWebhook(preset, cfg.Secret, d.body, ts)
 		sc.sigVals[0] = sig
-		sc.sigVals[1] = strconv.FormatInt(ts, 10)
+		if c := s.lastSec.Load(); c != nil && c.sec == ts {
+			sc.sigVals[1] = c.str
+		} else {
+			str := strconv.FormatInt(ts, 10)
+			s.lastSec.Store(&cachedUnixSec{sec: ts, str: str})
+			sc.sigVals[1] = str
+		}
 		hdr[name] = sc.sigVals[0:1:1]
 		hdr[genericTimestampHeader] = sc.sigVals[1:2:2]
 	}
