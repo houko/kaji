@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,10 +47,23 @@ func UsageHistory(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
-	app.WaitUntil(30*time.Second, func() bool {
-		sessions := st.Sessions.Get()
-		return len(sessions) > 0 && sessions[0].Status == protocol.SessionStatusIdle && sessions[0].Usage != nil
-	})
+	// The app's state belongs to its own goroutine on a target, so a condition asks there and gets the answer on a later look.
+	holds := func(cond func() bool) func() bool {
+		var ok atomic.Bool
+		return func() bool {
+			app.Post(func() { ok.Store(cond()) })
+			return ok.Load()
+		}
+	}
+	var project atomic.Value
+	app.WaitUntil(30*time.Second, holds(func() bool {
+		sessions, projects := st.Sessions.Get(), st.Projects.Get()
+		if len(sessions) == 0 || sessions[0].Status != protocol.SessionStatusIdle || sessions[0].Usage == nil || len(projects) == 0 {
+			return false
+		}
+		project.Store(projects[0].Name)
+		return true
+	}))
 
 	fixture.OpenUsage(app)
 	app.Press("id:usage-tab-history")
@@ -62,13 +76,15 @@ func UsageHistory(t *testing.T) {
 		t.Fatalf("a day takes the pointer over %v points of the chart, want its whole height", got)
 	}
 	app.Hover(today)
+	// The tooltip's delay runs on the test clock, which a target moves only here.
+	app.Advance(time.Second)
 	app.WaitFor("text:/ · .* Tokens/", 3*time.Second)
 	app.HoverOut()
 	app.Press("id:usage-history-by-project")
-	app.WaitFor("id:usage-history-row >> text:"+st.Projects.Get()[0].Name, 3*time.Second)
+	app.WaitFor("id:usage-history-row >> text:"+project.Load().(string), 3*time.Second)
 	bars := func(want int) {
 		t.Helper()
-		app.WaitUntil(5*time.Second, func() bool { return len(st.Resources.History.View.Get().Starts) == want })
+		app.WaitUntil(5*time.Second, holds(func() bool { return len(st.Resources.History.View.Get().Starts) == want }))
 		app.Settle()
 	}
 	bars(30)
