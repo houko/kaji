@@ -499,6 +499,9 @@ type SlashCommand struct {
 	Template    string `json:"template,omitempty" yaml:"template,omitempty"` // optional prompt template (supports {{args}})
 }
 
+// DefaultSwarmMaxLoad is the DaemonConfig.SwarmMaxLoad of a daemon that sets none.
+const DefaultSwarmMaxLoad = 85
+
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
@@ -556,6 +559,8 @@ type DaemonConfig struct {
 	ChildSessionDefaultBudget ChildBudget `json:"childSessionDefaultBudget" yaml:"child_session_default_budget,omitempty"`
 	// ChildSessionModel is what a session runs that another session creates without naming a provider or a model; without a provider it runs what its creator runs.
 	ChildSessionModel ChildSessionModel `json:"childSessionModel" yaml:"child_session_model,omitempty"`
+	// SwarmMaxLoad is the share of a host's cores, in percent, up to which a swarm this daemon leads starts further workers there; 0 means DefaultSwarmMaxLoad.
+	SwarmMaxLoad int `json:"swarmMaxLoad,omitempty" yaml:"swarm_max_load,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.

@@ -223,8 +223,17 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.AttentionIdle
 	}
+	label := func() string {
+		if ws := app.SelectedWorkspace(); ws != nil && kind() == state.AttentionWorking {
+			_, top, _ := state.WorkspaceAttention(*ws, app.Sessions.Get(), cx.Now())
+			if doing := theme.WorkingLabel(cx, app.Sessions.Get(), ws.ID, top); doing != "" {
+				return doing
+			}
+		}
+		return theme.AttentionLabel(cx, kind())
+	}
 	return ui.Tooltip{
-		TextFunc: func() string { return theme.AttentionLabel(cx, kind()) },
+		TextFunc: label,
 		Trigger: core.Icon{
 			TestID: "ws-header-status",
 			SVGFunc: func() *core.SVG {
@@ -233,7 +242,7 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return theme.AttentionGlyph(kind())()
 			},
-			LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
+			LabelFunc: label,
 			Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())} },
 		},

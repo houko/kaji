@@ -2719,6 +2719,18 @@ attentionWaitingSessions:
   message: "等 {count} 个会话"
 attentionWaitingLock:
   message: "等锁 {name}"
+activityWriting:
+  message: "正在写代码"
+activityTesting:
+  message: "正在跑测试"
+activityBuilding:
+  message: "正在编译"
+activityReading:
+  message: "正在阅读"
+activityCommand:
+  message: "正在执行命令"
+activityWaiting:
+  message: "等待中"
 attentionSnoozed:
   message: "已推迟"
 attentionIdle:
@@ -7973,6 +7985,18 @@ forgeAccountSignedOut:
   message: "未登录"
 forgeAccountUnknown:
   message: "无法确认登录状态"
+paneCanvas:
+  message: "画布"
+canvasPainting:
+  message: "{count, plural, other {# 位画师正在绘制}}"
+canvasLeft:
+  message: "{count, plural, other {# 位已完成}}"
+canvasNames:
+  message: "显示名称"
+canvasNone:
+  message: "此工作区中没有正在绘画的集群。"
+canvasFailed:
+  message: "无法加载画布。"
 nodesTitle:
   message: "节点"
 nodeActive:

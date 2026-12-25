@@ -575,7 +575,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, what its sessions do and how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -593,7 +593,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, what its sessions do and how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -612,11 +612,20 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 	}
 	ranked := state.RankWorkspace(w, app.Sessions.Get(), now)
 	if kind == state.AttentionWorking {
-		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" {
-			return waits
-		}
+		doing := theme.WorkingLabel(cx, app.Sessions.Get(), w.ID, ranked.Top)
 		if since := state.WorkingSince(app.Sessions.Get(), w.ID); !since.IsZero() {
-			return age(app.HostTime(now).Sub(since))
+			ran := age(app.HostTime(now).Sub(since))
+			switch doing {
+			case "":
+				return ran
+			case theme.WaitingLabel(cx, ranked.Top):
+				// Its name for what it waits for leaves no room for the time.
+				return doing
+			}
+			return doing + " · " + ran
+		}
+		if doing != "" {
+			return doing
 		}
 	}
 	if ranked.Since.IsZero() {

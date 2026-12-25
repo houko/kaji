@@ -243,6 +243,8 @@ func TestKajiSidebarStatus(t *testing.T)         { navigation.SidebarStatus(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)   { navigation.SidebarFooterNarrow(t) }
 func TestKajiWaitingSessions(t *testing.T)       { navigation.WaitingSessions(t) }
 func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
+func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
+func TestKajiSessionActivity(t *testing.T)       { mobile.DesktopSessionActivity(t) }
 func TestKajiSidebarModeMigration(t *testing.T)  { navigation.SidebarModeMigration(t) }
 func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabels(t) }
 
@@ -330,6 +332,7 @@ func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { sessions.OutsideAgentMCPAccess(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
+func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 

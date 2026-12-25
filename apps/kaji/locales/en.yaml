@@ -2763,6 +2763,24 @@ attentionWaitingSessions:
 attentionWaitingLock:
   message: "Waiting for lock {name}"
   description: "Status of a workspace whose session goes on when it gets the lock called name, which another session holds."
+activityWriting:
+  message: "Writing code"
+  description: "Status of a session that changes files. Shown in the narrow workspace list, so keep it short."
+activityTesting:
+  message: "Running tests"
+  description: "Status of a session that runs tests. Shown in the narrow workspace list, so keep it short."
+activityBuilding:
+  message: "Compiling"
+  description: "Status of a session that compiles or bundles. Shown in the narrow workspace list, so keep it short."
+activityReading:
+  message: "Reading"
+  description: "Status of a session that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."
+activityCommand:
+  message: "Running command"
+  description: "Status of a session that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short."
+activityWaiting:
+  message: "Waiting"
+  description: "Status of a session that goes on once a subagent, another session or a command it waits for is done. Shown in the narrow workspace list, so keep it short."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
@@ -8067,6 +8085,18 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+paneCanvas:
+  message: "Canvas"
+canvasPainting:
+  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+canvasLeft:
+  message: "{count, plural, one {# done} other {# done}}"
+canvasNames:
+  message: "Show names"
+canvasNone:
+  message: "No swarm is painting in this workspace."
+canvasFailed:
+  message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
 nodeActive:

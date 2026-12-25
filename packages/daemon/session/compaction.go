@@ -339,6 +339,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	la.cancelTurn = nil
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
+	la.snap.Activity = ""
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	detail := *row.Item.Compaction

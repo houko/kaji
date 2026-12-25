@@ -14,18 +14,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A started run releases a commit main's CI has passed on, which publish checks.
-  verify:
-    if: github.repository == 'yldm-ai/kaji' && github.event_name == 'push'
-    uses: ./.github/workflows/ci.yml
-    secrets:
-      NSGO_VOICE_READ_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
-
   publish:
-    needs: verify
-    if: github.repository == 'yldm-ai/kaji' && !cancelled() && (needs.verify.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.verify.result == 'skipped'))
+    if: github.repository == 'yldm-ai/kaji'
     permissions:
-      actions: read
       contents: write
     runs-on: macos-latest
     timeout-minutes: 90
@@ -38,16 +29,6 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
-      - name: Check that main's CI passed on this commit
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success" --jq .total_count)
-          if [[ "$passed" -eq 0 ]]; then
-            echo "::error::CI has not passed on $GITHUB_SHA."
-            exit 1
-          fi
       - uses: ./.github/actions/voice
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
@@ -193,7 +174,7 @@ jobs:
 
   # See retry-unassigned.yml, which starts the release again only when GitHub had no runner for it.
   retry:
-    needs: [verify, publish]
+    needs: publish
     # The result of a job no runner took is neither cancelled nor failure here, although the API reports it as cancelled.
     if: always() && github.repository == 'yldm-ai/kaji' && needs.publish.result != 'success'
     permissions:

@@ -68,13 +68,20 @@ type DeliveryReceipt struct {
 }
 
 type orchestration struct {
-	mu          sync.Mutex
-	secret      []byte
-	tools       RuntimeTools
-	launch      map[string]store.SessionLaunchConfig
-	subs        map[string]store.FinishSubscription
-	timers      map[string]*time.Timer
-	followLimit time.Duration
+	mu     sync.Mutex
+	secret []byte
+	tools  RuntimeTools
+	launch map[string]store.SessionLaunchConfig
+	subs   map[string]store.FinishSubscription
+	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.
+	following   map[string]bool
+	remotePoll  time.Duration
+	fetchBranch BranchFetcher
+	// swarms holds the swarms whose results are not out yet, by group ID; swarmChanged is told when one of their workers ends.
+	swarms       map[string]store.Swarm
+	swarmChanged func(swarmID, childID string)
+	timers       map[string]*time.Timer
+	followLimit  time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
 	ownTurnGrace time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
@@ -97,6 +104,9 @@ func newOrchestration() *orchestration {
 		subs:        make(map[string]store.FinishSubscription),
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
+		following:   make(map[string]bool),
+		swarms:      make(map[string]store.Swarm),
+		remotePoll:  remotePollInterval,
 
 		ownTurnGrace:      ownTurnGrace,
 		waitCheckInterval: waitCheckInterval,
@@ -138,14 +148,14 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if m.Gone(sub.CallerSessionID) || m.Gone(sub.ChildSessionID) {
+		if m.Gone(sub.CallerSessionID) || (sub.Remote == nil && sub.Queued == nil && m.Gone(sub.ChildSessionID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		if _, ok := m.Get(sub.CallerSessionID); !ok {
 			continue
 		}
-		if _, ok := m.Get(sub.ChildSessionID); !ok {
+		if _, ok := m.Get(sub.ChildSessionID); !ok && sub.Remote == nil && sub.Queued == nil {
 			continue
 		}
 		m.orch.mu.Lock()
@@ -159,6 +169,9 @@ func (m *Manager) loadOrchestration() error {
 		if sub.GroupID != "" {
 			groups[sub.GroupID] = true
 		}
+	}
+	if err := m.loadSwarms(groups); err != nil {
+		return err
 	}
 	for id := range groups {
 		// The daemon may have stopped between the last child's end and the message about it.
@@ -712,11 +725,12 @@ func (m *Manager) dropSubscription(id string) {
 
 func (m *Manager) forgetSubscription(id string) (groupID string) {
 	m.orch.mu.Lock()
-	groupID = m.orch.subs[id].GroupID
+	groupID, childID := m.orch.subs[id].GroupID, m.orch.subs[id].ChildSessionID
 	delete(m.orch.subs, id)
 	m.stopFollowTimerLocked(id)
 	m.orch.mu.Unlock()
 	_ = m.store.DeleteFinishSubscription(id)
+	m.tellSwarm(groupID, childID)
 	return groupID
 }
 
@@ -816,10 +830,17 @@ type finishNotice struct {
 	permission  *protocol.SessionPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
+	// lastReply is the last response of a child on another host, whose timeline is not here.
+	lastReply string
+	// work says where the commits of a swarm worker are.
+	work string
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
 func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, turnID string, turnErr error, pendingWork bool) {
+	if !pendingWork {
+		m.releaseSwarmWorker(child)
+	}
 	for _, sub := range m.subsForChild(child.ID) {
 		switch {
 		case errors.Is(turnErr, context.Canceled) && pendingWork:
@@ -921,6 +942,7 @@ func (m *Manager) releaseOrchestration(sessionID string) {
 	m.closeParentQuestions(sessionID)
 	for _, sub := range m.FinishSubscriptions(sessionID) {
 		m.forgetSubscription(sub.ID)
+		m.forgetSwarm(sub.GroupID)
 	}
 	m.orch.mu.Lock()
 	delete(m.orch.launch, sessionID)
@@ -1014,6 +1036,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Ses
 }
 
 func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice, lastAssistant string) string {
+	lastAssistant = cmp.Or(n.lastReply, lastAssistant)
 	sections := []string{fmt.Sprintf("Session %s (%s) %s.", child.ID, child.Title, n.reason)}
 	if n.reason == "errored" && child.LastError != "" {
 		sections = append(sections, "Error: "+child.LastError)
@@ -1026,6 +1049,9 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 	}
 	if n.held != nil {
 		sections = append(sections, n.held.Text()+". Messages sent to it wait until its limit is raised with `set_session_limits`.")
+	}
+	if n.work != "" {
+		sections = append(sections, n.work)
 	}
 	if n.permission != nil {
 		payload := fmt.Sprintf("{\n  \"sessionId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)

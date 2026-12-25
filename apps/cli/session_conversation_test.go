@@ -882,3 +882,30 @@ func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
 		t.Fatalf("the corrected schedule = %+v", sc)
 	}
 }
+
+func TestCLIListShowsTheActivity(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "--no-wait", "please hang forever")
+	f.until("the turn to wait for its command", func() bool { return protocol.SessionActivity(f.session(id)) == protocol.ActivityWaiting })
+	var listed []struct{ Status, Activity string }
+	f.ok(&listed, "ls")
+	if len(listed) != 1 || listed[0].Status != "running" || listed[0].Activity != "waiting" {
+		t.Fatalf("while the command runs ls lists %+v", listed)
+	}
+	if out, err := runCLI(t, "--host", f.d.Addr(), "-o", "table", "ls"); err != nil || !strings.Contains(out, "ACTIVITY") || !strings.Contains(out, "waiting") {
+		t.Fatalf("ls = %q, %v", out, err)
+	}
+	if err := f.cl.AbortSession(f.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	f.until("the turn to end", func() bool { return f.session(id).Status == protocol.SessionStatusIdle })
+	f.ok(&listed, "ls")
+	if len(listed) != 1 || listed[0].Activity != "idle" {
+		t.Fatalf("after the turn ls lists %+v", listed)
+	}
+	var inspected struct{ Activity string }
+	f.ok(&inspected, "session", "inspect", id)
+	if inspected.Activity != "idle" {
+		t.Fatalf("inspect says %q", inspected.Activity)
+	}
+}

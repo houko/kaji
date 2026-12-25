@@ -104,7 +104,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return sideChatPane(cx, app)
 		case state.PaneSessionChat:
 			return sessionSplitPane(cx, app)
-		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
+		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneCanvas:
 			return toolPane(cx, app, kind)
 		default:
 			return chatPane(cx, app, conversation)
@@ -327,6 +327,8 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 		return browserPane(cx, app)
 	case state.PaneScripts:
 		return scriptsPane(cx, app)
+	case state.PaneCanvas:
+		return canvasPane(cx, app)
 	}
 	return design.Pane(cx, app)
 }
@@ -342,6 +344,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneBrowser,
 		state.PaneScripts,
 		state.PaneDesign,
+		state.PaneCanvas,
 		state.PaneSideChat,
 		state.PaneSessionChat,
 	}

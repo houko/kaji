@@ -21,6 +21,18 @@ func sessionState(a protocol.SessionSnapshot) string {
 	return string(a.Status)
 }
 
+// activityLabels name what a session does; a kind without one, from a newer daemon, does not get here as protocol.SessionActivity reads it as working.
+var activityLabels = map[protocol.ActivityKind]string{
+	protocol.ActivityWorking:  "working",
+	protocol.ActivityWriting:  "writing code",
+	protocol.ActivityTesting:  "running tests",
+	protocol.ActivityBuilding: "compiling",
+	protocol.ActivityReading:  "reading",
+	protocol.ActivityCommand:  "running command",
+	protocol.ActivityWaiting:  "waiting",
+	protocol.ActivityIdle:     "idle",
+}
+
 // waitingLabel says what a session that ended its turn waits for, "" when it does not wait.
 func waitingLabel(w *protocol.SessionWaitingOn) string {
 	if w == nil {

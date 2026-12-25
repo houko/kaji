@@ -57,6 +57,12 @@ func startSpaces(t *testing.T, name string, storage map[string]string) (*nsgotes
 	// The host's first lists would replace the ones set here; they arrive with its providers.
 	fixture.WaitState(t, app, 8*time.Second, func() bool { return len(st.Providers.GetUntracked()) > 0 })
 	app.Settle()
+	seedSpaces(app, st, clock, name)
+	return app, st
+}
+
+// seedSpaces fills an app with spacesSeeds on a computer named name.
+func seedSpaces(app *nsgotest.App, st *state.AppState, clock func() time.Time, name string) {
 	app.Post(func() {
 		now := clock()
 		var workspaces []protocol.Workspace
@@ -104,7 +110,6 @@ func startSpaces(t *testing.T, name string, storage map[string]string) (*nsgotes
 	})
 	app.WaitFor("id:ws-row-fix", 3*time.Second)
 	app.Settle()
-	return app, st
 }
 
 // MobileSpaces covers the phone's Spaces page: the workspaces by project under the pinned ones, each with what it waits on; sections and nested workspaces that fold; a label that filters the list and clears; the filter field; selecting rows from their menu; grouping by status; and targets that fit a finger and a narrow screen.

@@ -1,10 +1,7 @@
 name: Retry unassigned jobs
 # GitHub is often short of macOS runners and gives up on a job after 15 minutes without one. This starts such a run again, up to ten attempts. A run with any other failure stays as it is.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-  # GitHub sends no workflow_run event for a release, because release-on-main.yml starts it with the workflow token, so a failed release starts this itself.
+  # A failed release starts this itself.
   workflow_dispatch:
     inputs:
       run:
@@ -16,7 +13,6 @@ permissions:
 
 jobs:
   retry:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -26,7 +22,7 @@ jobs:
       - name: Start the run again when its only failure is a missing runner
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run || github.event.workflow_run.id }}
+          RUN_ID: ${{ inputs.run }}
         run: |
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions"

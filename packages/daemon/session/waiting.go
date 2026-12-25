@@ -35,6 +35,10 @@ func (m *Manager) turnWaits(la *liveSession, turnErr error) turnWait {
 func (m *Manager) waitsFor(sessionID string, again bool) *protocol.SessionWaitingOn {
 	var w protocol.SessionWaitingOn
 	for _, sub := range m.FinishSubscriptions(sessionID) {
+		if (sub.Remote != nil || sub.Queued != nil) && !sub.Done {
+			w.SessionIDs = append(w.SessionIDs, sub.ChildSessionID)
+			continue
+		}
 		child, ok := m.Get(sub.ChildSessionID)
 		if sub.Done || !ok || child.Archived {
 			continue

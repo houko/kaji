@@ -459,8 +459,59 @@ func isSameOrDescendant(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// listSessions returns the sessions the options ask for, each with its Activity filled in as protocol.SessionActivity reads it, so structured output says waiting and idle too.
+func listSessions(ctx context.Context, cl *client.Client, o sessionListOptions, labelFilter map[string]string) ([]protocol.SessionSnapshot, error) {
+	list, err := cl.ListSessions(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	var active map[string]bool
+	if !o.global && !o.all {
+		wss, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		active = make(map[string]bool, len(wss))
+		for _, w := range wss {
+			if !w.Archived {
+				active[w.ID] = true
+			}
+		}
+	}
+	sessions := filterSessions(list, active, o, labelFilter)
+	for i := range sessions {
+		sessions[i].Activity = protocol.SessionActivity(sessions[i])
+	}
+	return sessions, nil
+}
+
+func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
+	cmdutil.PrintOutput(sessions, func() {
+		if len(sessions) == 0 {
+			fmt.Println("No sessions found.")
+			return
+		}
+		rows := make([][]string, 0, len(sessions))
+		for _, a := range sessions {
+			row := []string{a.ID, sessionState(a), activityLabels[a.Activity], a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
+			if all {
+				row = append(row, strconv.FormatBool(a.Archived))
+			}
+			row = append(row, cmdutil.OrDash(failureReason(a)))
+			rows = append(rows, row)
+		}
+		headers := []string{"SESSION ID", "STATUS", "ACTIVITY", "PROVIDER", "MODEL", "TITLE", "TURN"}
+		if all {
+			headers = append(headers, "ARCHIVED")
+		}
+		headers = append(headers, "ERROR")
+		cmdutil.PrintTable(headers, rows)
+	})
+}
+
 func NewListSessionsCmd(name string) *cobra.Command {
 	var o sessionListOptions
+	var watch bool
 	cmd := &cobra.Command{
 		Use:   name,
 		Short: "List sessions (excludes archived sessions and sessions in archived workspaces by default)",
@@ -477,6 +528,15 @@ func NewListSessionsCmd(name string) *cobra.Command {
 					return err
 				}
 			}
+			load := func(ctx context.Context, cl *client.Client) ([]protocol.SessionSnapshot, error) {
+				return listSessions(ctx, cl, o, labelFilter)
+			}
+			show := func(sessions []protocol.SessionSnapshot) { printSessionList(sessions, o.all) }
+			if watch {
+				ctx, stop := cmdutil.SignalContext()
+				defer stop()
+				return watchSessionList(ctx, load, show)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -484,48 +544,15 @@ func NewListSessionsCmd(name string) *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListSessions(ctx, "", true)
+			sessions, err := load(ctx, cl)
 			if err != nil {
 				return err
 			}
-			var active map[string]bool
-			if !o.global && !o.all {
-				wss, err := cl.ListWorkspaces(ctx, false)
-				if err != nil {
-					return err
-				}
-				active = make(map[string]bool, len(wss))
-				for _, w := range wss {
-					if !w.Archived {
-						active[w.ID] = true
-					}
-				}
-			}
-			sessions := filterSessions(list, active, o, labelFilter)
-			cmdutil.PrintOutput(sessions, func() {
-				if len(sessions) == 0 {
-					fmt.Println("No sessions found.")
-					return
-				}
-				rows := make([][]string, 0, len(sessions))
-				for _, a := range sessions {
-					row := []string{a.ID, sessionState(a), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
-					if o.all {
-						row = append(row, strconv.FormatBool(a.Archived))
-					}
-					row = append(row, cmdutil.OrDash(failureReason(a)))
-					rows = append(rows, row)
-				}
-				headers := []string{"SESSION ID", "STATUS", "PROVIDER", "MODEL", "TITLE", "TURN"}
-				if o.all {
-					headers = append(headers, "ARCHIVED")
-				}
-				headers = append(headers, "ERROR")
-				cmdutil.PrintTable(headers, rows)
-			})
+			show(sessions)
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&watch, "watch", "w", false, "Keep the list up to date until interrupted")
 	cmd.Flags().BoolVarP(&o.all, "all", "a", false, "Include archived sessions and sessions in archived workspaces")
 	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include sessions outside active workspaces")
 	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
@@ -1039,6 +1066,7 @@ type sessionInspect struct {
 	ProfileName        string                              `json:"profileName,omitempty"`
 	SideChatOf         string                              `json:"sideChatOf,omitempty"`
 	TurnStartedAt      *time.Time                          `json:"turnStartedAt,omitempty"`
+	Activity           protocol.ActivityKind               `json:"activity"`
 	WaitingOn          *protocol.SessionWaitingOn          `json:"waitingOn,omitempty"`
 	AttentionReason    string                              `json:"attentionReason,omitempty"`
 	AutoCompact        *protocol.AutoCompactSetting        `json:"autoCompact,omitempty"`
@@ -1113,7 +1141,7 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
-				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
 				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal,
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
@@ -1131,7 +1159,7 @@ func NewInspectCmd() *cobra.Command {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", sessionState(a)}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", sessionState(a)}, {"Activity", activityLabels[info.Activity]}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{

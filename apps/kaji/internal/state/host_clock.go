@@ -23,6 +23,25 @@ func (s *AppState) noteHostClock(a protocol.SessionSnapshot) {
 // HostTime is this device's time now on the active host's clock, which the times in its snapshots are on (tracked).
 func (s *AppState) HostTime(now time.Time) time.Time { return now.Add(s.hostAhead.Get()) }
 
+// WorkspaceActivity is the most telling of what the working sessions of workspace wsID do. It is waiting only when none of them does anything else, since a session often waits for another one in its workspace.
+func WorkspaceActivity(sessions []protocol.SessionSnapshot, wsID string) protocol.ActivityKind {
+	kind, waits := protocol.ActivityIdle, false
+	for _, a := range sessions {
+		if a.WorkspaceID != wsID || SessionAttention(a) != AttentionWorking {
+			continue
+		}
+		if k := protocol.SessionActivity(a); k == protocol.ActivityWaiting {
+			waits = true
+		} else {
+			kind = protocol.MoreTelling(kind, k)
+		}
+	}
+	if waits && kind == protocol.ActivityIdle {
+		return protocol.ActivityWaiting
+	}
+	return kind
+}
+
 // WorkingSince is when the longest running turn of workspace wsID started, on its host's clock, zero when no session says.
 func WorkingSince(sessions []protocol.SessionSnapshot, wsID string) time.Time {
 	var since time.Time

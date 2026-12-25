@@ -23,10 +23,13 @@ What changed since the first release.
 - A session that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
+- The workspace list, the phone and `kaji ls` show live whether a session is writing code, running tests, compiling, waiting or idle, and `kaji ls --watch` keeps the list up to date.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - A session that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
 - The steps an agent works on stay open until its turn ends.
+- `/swarm` splits a task among parallel workers, each in its own worktree on the least loaded of your computers, and brings their results back into the conversation. The number of workers follows the work and how busy the computers are.
+- A swarm can paint a picture together: open Canvas in its workspace to watch every worker's pointer draw, live.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
 - Files you send to a session stay out of Git, so they are not committed with its changes and do not keep a worktree from being archived.

@@ -123,7 +123,10 @@ type sessionReading struct {
 func (m *Manager) SetSessionReader(gen SessionReadGenerator) { m.reading.generator.Store(&gen) }
 
 // SetRemoteSessions registers the daemon's host links, through which references to sessions on connected hosts are resolved and read.
-func (m *Manager) SetRemoteSessions(r RemoteSessions) { m.reading.remote.Store(&r) }
+func (m *Manager) SetRemoteSessions(r RemoteSessions) {
+	m.reading.remote.Store(&r)
+	m.followRemotes()
+}
 
 func (m *Manager) remoteSessions() RemoteSessions {
 	if p := m.reading.remote.Load(); p != nil {

@@ -327,6 +327,8 @@ type SessionSnapshot struct {
 	UpdatedAt          time.Time                  `json:"updatedAt"`
 	// TurnStartedAt is when the active turn started, on the clock of the session's host; nil between turns and from daemons that do not say.
 	TurnStartedAt *time.Time `json:"turnStartedAt,omitempty"`
+	// Activity is what the running turn does at the moment; empty between turns, while it does nothing more specific than ActivityWorking, and from daemons that do not say. SessionActivity reads it together with the rest of the snapshot.
+	Activity ActivityKind `json:"activity,omitempty"`
 	// BackgroundWork is the live inventory of work the session keeps running outside its foreground turn; it is never restored across daemon restarts.
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.

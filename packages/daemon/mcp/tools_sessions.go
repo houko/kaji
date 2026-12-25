@@ -93,7 +93,7 @@ type setModeInput struct {
 }
 
 type respondPermissionInput struct {
-	SessionID string `json:"sessionId" jsonschema:"Session ID"`
+	SessionID string `json:"sessionId" jsonschema:"Session ID, or serverId/sessionId for a swarm worker on a connected host"`
 	RequestID string `json:"requestId" jsonschema:"Permission request ID"`
 	Decision  string `json:"decision" jsonschema:"allow_once, allow_always or deny"`
 }
@@ -490,6 +490,10 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Name:        "stop_session",
 		Description: "Abort the currently running turn of a session (same as cancel_session)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopSessionInput) (*sdkmcp.CallToolResult, any, error) {
+		if !s.remote.isLocal(in.ServerID) {
+			// As with a session here, the caller needs no message about the end it causes.
+			am.UnsubscribeFinish(c.caller, protocol.SessionRef(in.ServerID, in.SessionID))
+		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": in.SessionID}); ok {
 			return res, nil, err
 		}
@@ -591,11 +595,13 @@ func (s *Server) registerSessionTools(c *catalog) {
 		default:
 			return nil, nil, fmt.Errorf("unknown decision %q (want allow_once, allow_always or deny)", in.Decision)
 		}
-		if err := am.ResolvePermission(protocol.PermissionResponseRequest{
-			SessionID:    in.SessionID,
-			PermissionID: in.RequestID,
-			Decision:     decision,
-		}); err != nil {
+		answer := protocol.PermissionResponseRequest{SessionID: in.SessionID, PermissionID: in.RequestID, Decision: decision}
+		if serverID, sessionID, ok := protocol.ParseSessionRef(in.SessionID); ok && !s.remote.isLocal(serverID) {
+			answer.SessionID = sessionID
+			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
+			return res, nil, err
+		}
+		if err := am.ResolvePermission(answer); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"success": true}), nil, nil
