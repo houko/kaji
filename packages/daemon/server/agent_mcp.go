@@ -5,8 +5,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -93,6 +95,7 @@ func (o daemonOps) RegenerateWorkspaceTitle(ctx context.Context, workspaceID str
 	return o.d.regenerateWorkspaceTitle(ctx, workspaceID, force)
 }
 
+// ArchiveWorkspace archives a workspace the way the user does. Files that only its worktree holds are the user's to give up: the archive is refused while there are any, and changes nothing. git's own refusal of a worktree with changes would come only from the removal in the background, with everything stopped by then.
 func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, removeWorktree bool) (protocol.Workspace, error) {
 	ws, ok, err := o.d.store.GetWorkspace(workspaceID)
 	if err != nil {
@@ -101,20 +104,24 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 	if !ok {
 		return protocol.Workspace{}, errors.New("workspace not found")
 	}
-	if removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
-		if proj, pok, _ := o.d.store.GetProject(ws.ProjectID); pok {
-			if err := o.d.git.RemoveWorktree(ctx, proj.Path, ws.Cwd, false); err != nil {
-				return protocol.Workspace{}, err
-			}
+	const askUser = "nothing was archived; ask the user to archive it in Kaji, or archive it without removeWorktree"
+	// What a deletion that broke off left of a worktree looks changed; the next attempt tells that apart itself.
+	partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+	if removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree && isDir(ws.Cwd) && !partial && !o.d.worktreeUsedByOtherWorkspace(ws) {
+		switch st := o.d.git.WorktreeCleanupState(ctx, ws.Cwd, ws.BaseBranch); {
+		case !st.Known:
+			return protocol.Workspace{}, fmt.Errorf("git could not tell whether worktree %s has uncommitted changes: %s", filepath.Base(ws.Cwd), askUser)
+		case st.Status.Dirty || len(st.Status.ConflictFiles) > 0:
+			return protocol.Workspace{}, fmt.Errorf("worktree %s has uncommitted changes or new files: %s", filepath.Base(ws.Cwd), askUser)
 		}
 	}
-	now := time.Now().UTC()
-	ws.Archived = true
-	ws.ArchivedAt = &now
-	ws.SnoozedUntil = nil
-	saved, err := o.d.store.SaveWorkspace(ws)
-	if err == nil {
-		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	saved, err := o.d.archiveWorkspace(ws, removeWorktree, false)
+	var atRisk *protocol.AtRiskLocalFilesError
+	if errors.As(err, &atRisk) {
+		if atRisk.Files.Total == 0 {
+			return protocol.Workspace{}, fmt.Errorf("worktree %s may hold files that git ignores and the main checkout lacks (the check did not finish): %s", filepath.Base(ws.Cwd), askUser)
+		}
+		return protocol.Workspace{}, fmt.Errorf("worktree %s has %d file(s) that git ignores and the main checkout lacks (%s): %s", filepath.Base(ws.Cwd), atRisk.Files.Total, strings.Join(atRisk.Files.Sample(20), ", "), askUser)
 	}
 	return saved, err
 }
@@ -146,7 +153,7 @@ func (o daemonOps) CreateTerminal(req protocol.CreateTerminalRequest) (protocol.
 		}
 	}
 	var profile *protocol.TerminalProfile
-	if env := o.d.withWorkspaceSecrets(req.WorkspaceID, o.d.mergedWorkspaceEnv(req.WorkspaceID, req.Cwd)); len(env) > 0 {
+	if env := o.d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(env) > 0 {
 		profile = &protocol.TerminalProfile{Env: env}
 	}
 	return o.d.terminals.Create(req, profile)
@@ -168,7 +175,7 @@ func (o daemonOps) ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus
 }
 
 func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
-	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.withWorkspaceSecrets(workspaceID, o.d.mergedWorkspaceEnv(workspaceID, cwd)))
+	return o.d.scripts.StartWithEnv(workspaceID, cwd, scriptID, o.d.workspaceProcessEnv(workspaceID, cwd))
 }
 
 func (o daemonOps) StopScript(workspaceID, scriptID string) error {
