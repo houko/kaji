@@ -1,7 +1,11 @@
 package terminal
 
 import (
+	"bytes"
 	"encoding/binary"
+	"strings"
+	"sync"
+	"unicode"
 	"unicode/utf8"
 	"unsafe"
 
@@ -16,9 +20,8 @@ const (
 	swarBS   = 0x0808080808080808
 )
 
-// scanCleanASCII advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
-func scanCleanASCII(s string, i int) int {
-	b := unsafe.Slice(unsafe.StringData(s), len(s))
+// scanCleanASCIIBytes advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
+func scanCleanASCIIBytes(b []byte, i int) int {
 	for i+8 <= len(b) {
 		w := binary.LittleEndian.Uint64(b[i : i+8])
 		x1 := w ^ swarESC
@@ -43,32 +46,62 @@ func scanCleanASCII(s string, i int) int {
 	return i
 }
 
+// scanCleanASCII advances i past bytes that are < 0x80 and not ESC, CR, or BS using 8-byte SWAR checks.
+func scanCleanASCII(s string, i int) int {
+	return scanCleanASCIIBytes(unsafe.Slice(unsafe.StringData(s), len(s)), i)
+}
+
 // stripANSI removes terminal escape sequences (7-bit and 8-bit C1 forms, via a VT parser state machine) and the carriage returns and backspaces raw output carries.
 func stripANSI(s string) string {
-	// Fast scan: if s contains no ESC, CR, BS, or C1/non-UTF-8 high bytes, return s unchanged with zero allocations.
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	i := scanCleanPrefix(b)
+	if i == len(b) {
+		return s
+	}
+
+	out := make([]byte, 0, len(s))
+	out = append(out, b[:i]...)
+	out = stripANSIFrom(b, i, out)
+	if len(out) == 0 {
+		return ""
+	}
+	if cap(out) > len(out)*2 && cap(out) > 4096 {
+		return string(out)
+	}
+	return unsafe.String(unsafe.SliceData(out), len(out))
+}
+
+func scanCleanPrefix(b []byte) int {
 	i := 0
-	for i < len(s) {
-		i = scanCleanASCII(s, i)
-		if i >= len(s) {
-			return s
+	for i < len(b) {
+		i = scanCleanASCIIBytes(b, i)
+		if i >= len(b) {
+			return i
 		}
-		b := s[i]
-		if b >= 0xc2 && b <= 0xf4 {
-			rw := utf8LeadLen(b)
-			if i+rw <= len(s) && validUTF8Cont(s[i+1:i+rw]) {
+		c := b[i]
+		if c >= 0xc2 && c <= 0xf4 {
+			rw := utf8LeadLen(c)
+			if i+rw <= len(b) && validUTF8ContBytes(b[i+1:i+rw]) {
 				i += rw
 				continue
 			}
 		}
 		break
 	}
-	if i == len(s) {
-		return s
+	return i
+}
+
+// stripANSIBytes appends the ANSI-stripped version of src into dst[:0], returning either src (when clean) or dst.
+func stripANSIBytes(src, dst []byte) []byte {
+	i := scanCleanPrefix(src)
+	if i == len(src) {
+		return src
 	}
+	out := append(dst[:0], src[:i]...)
+	return stripANSIFrom(src, i, out)
+}
 
-	out := make([]byte, 0, len(s))
-	out = append(out, s[:i]...)
-
+func stripANSIFrom(s []byte, i int, out []byte) []byte {
 	var (
 		ri     int
 		rw     int
@@ -79,7 +112,7 @@ func stripANSI(s string) string {
 		if pstate == parser.GroundState {
 			// Bulk-copy contiguous plain ASCII runs directly using 8-byte SWAR scan.
 			start := i
-			i = scanCleanASCII(s, i)
+			i = scanCleanASCIIBytes(s, i)
 			if i > start {
 				out = append(out, s[start:i]...)
 				if i >= len(s) {
@@ -189,7 +222,193 @@ func stripANSI(s string) string {
 		}
 	}
 
-	return string(out)
+	return out
+}
+
+func validUTF8ContBytes(cont []byte) bool {
+	for i := 0; i < len(cont); i++ {
+		if cont[i]&0xc0 != 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+var captureScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, maxScrollbackBytes)
+		return &b
+	},
+}
+
+func getCaptureScratch(need int) (*[]byte, []byte) {
+	bp := captureScratchPool.Get().(*[]byte)
+	buf := *bp
+	if cap(buf) < need {
+		buf = make([]byte, need)
+	} else {
+		buf = buf[:need]
+	}
+	return bp, buf
+}
+
+func putCaptureScratch(bp *[]byte, buf []byte) {
+	if cap(buf) <= maxScrollbackBytes {
+		*bp = buf[:0]
+		captureScratchPool.Put(bp)
+	} else if cap(*bp) <= maxScrollbackBytes {
+		*bp = (*bp)[:0]
+		captureScratchPool.Put(bp)
+	}
+}
+
+func trimRightSpaceCR(b []byte) []byte {
+	end := len(b)
+	for end > 0 && (b[end-1] == ' ' || b[end-1] == '\r') {
+		end--
+	}
+	return b[:end]
+}
+
+func isBlankUTF8(b []byte) bool {
+	for i := 0; i < len(b); {
+		c := b[i]
+		if c < utf8.RuneSelf {
+			if c != ' ' && c != '\t' && c != '\n' && c != '\v' && c != '\f' && c != '\r' {
+				return false
+			}
+			i++
+			continue
+		}
+		r, sz := utf8.DecodeRune(b[i:])
+		if !unicode.IsSpace(r) {
+			return false
+		}
+		i += sz
+	}
+	return true
+}
+
+var captureNL = []byte{'\n'}
+
+// captureRawLines strips ANSI (unless keepANSI), drops trailing blank lines, and extracts only
+// the [start..end] line slice into a single output string without splitting all lines into []string.
+func captureRawLines(raw []byte, keepANSI bool, start, end *int) (output string, selected []string, totalLines int) {
+	var data []byte
+	var stripBP *[]byte
+	var stripBuf []byte
+	if !keepANSI {
+		stripBP, stripBuf = getCaptureScratch(len(raw))
+		defer func() { putCaptureScratch(stripBP, stripBuf) }()
+		data = stripANSIBytes(raw, stripBuf)
+	} else {
+		data = raw
+	}
+
+	// Trim trailing blank lines (matching splitTerminalLines semantics).
+	endPos := len(data)
+	for {
+		nl := bytes.LastIndexByte(data[:endPos], '\n')
+		line := trimRightSpaceCR(data[nl+1 : endPos])
+		blank := len(line) == 0
+		if !blank {
+			if keepANSI {
+				blank = strings.TrimSpace(stripANSI(unsafe.String(unsafe.SliceData(line), len(line)))) == ""
+			} else {
+				blank = isBlankUTF8(line)
+			}
+		}
+		if !blank {
+			break
+		}
+		if nl < 0 {
+			return "", []string{}, 0
+		}
+		endPos = nl
+	}
+	data = data[:endPos]
+
+	totalLines = bytes.Count(data, captureNL) + 1
+	from := captureLineIndex(start, totalLines, true)
+	to := captureLineIndex(end, totalLines, false)
+	if from > to {
+		return "", []string{}, totalLines
+	}
+
+	// Locate byte range covering lines [from..to] by scanning from the nearer end.
+	var rangeStart, rangeEnd int
+	if from <= totalLines-1-to {
+		pos := 0
+		for lineIdx := 0; lineIdx < from; lineIdx++ {
+			nl := bytes.IndexByte(data[pos:], '\n')
+			pos += nl + 1
+		}
+		rangeStart = pos
+		endScan := pos
+		for lineIdx := from; lineIdx < to; lineIdx++ {
+			nl := bytes.IndexByte(data[endScan:], '\n')
+			endScan += nl + 1
+		}
+		if nl := bytes.IndexByte(data[endScan:], '\n'); nl >= 0 {
+			rangeEnd = endScan + nl
+		} else {
+			rangeEnd = len(data)
+		}
+	} else {
+		pos := len(data)
+		for lineIdx := totalLines - 1; lineIdx > to; lineIdx-- {
+			nl := bytes.LastIndexByte(data[:pos], '\n')
+			pos = nl
+		}
+		rangeEnd = pos
+		startScan := pos
+		for lineIdx := to; lineIdx > from; lineIdx-- {
+			nl := bytes.LastIndexByte(data[:startScan], '\n')
+			startScan = nl
+		}
+		if nl := bytes.LastIndexByte(data[:startScan], '\n'); nl >= 0 {
+			rangeStart = nl + 1
+		} else {
+			rangeStart = 0
+		}
+	}
+
+	sub := data[rangeStart:rangeEnd]
+	count := to - from + 1
+
+	// Build a single combined output buffer and slice selected lines directly into it.
+	outBuf := make([]byte, 0, len(sub))
+	selected = make([]string, count)
+	var spanStack [64][2]int
+	spans := spanStack[:0]
+	if count > len(spanStack) {
+		spans = make([][2]int, 0, count)
+	}
+
+	rest := sub
+	for k := range count {
+		var line []byte
+		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+			line, rest = rest[:nl], rest[nl+1:]
+		} else {
+			line, rest = rest, nil
+		}
+		line = trimRightSpaceCR(line)
+		if k > 0 {
+			outBuf = append(outBuf, '\n')
+		}
+		sOff := len(outBuf)
+		outBuf = append(outBuf, line...)
+		spans = append(spans, [2]int{sOff, len(outBuf)})
+	}
+
+	if len(outBuf) > 0 {
+		output = unsafe.String(unsafe.SliceData(outBuf), len(outBuf))
+		for k, sp := range spans {
+			selected[k] = output[sp[0]:sp[1]]
+		}
+	}
+	return output, selected, totalLines
 }
 
 func utf8LeadLen(b byte) int {

@@ -55,6 +55,17 @@ func (h *swarmHost) load() float64 {
 
 func (h *swarmHost) share() float64 { return cmp.Or(h.cost, 1) }
 
+// isFull reports whether one more worker does not fit without formatting a reason string.
+func (h *swarmHost) isFull() bool {
+	if m := h.status.MemoryAvailable; m != nil && *m < uint64(h.placed+1)*cmp.Or(h.memory, swarmWorkerMemory) {
+		return true
+	}
+	if d, ok := h.status.LowestDiskFree(); ok && d.Free < swarmMinDisk {
+		return true
+	}
+	return false
+}
+
 // full says why one more worker does not fit, "" when it does.
 func (h *swarmHost) full() string {
 	if m := h.status.MemoryAvailable; m != nil && *m < uint64(h.placed+1)*cmp.Or(h.memory, swarmWorkerMemory) {
@@ -68,32 +79,47 @@ func (h *swarmHost) full() string {
 
 // room reports whether one more worker fits and leaves the host at or below maxLoad.
 func (h *swarmHost) room(maxLoad float64) bool {
-	return h.skip == "" && h.full() == "" && h.load()+h.share()/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
+	return h.skip == "" && !h.isFull() && h.load()+h.share()/float64(max(h.status.Cores, 1)) <= maxLoad+1e-9
 }
 
 // placeWithRoom is placeWorker among the hosts with room for one more worker; nil when none has any.
 func placeWithRoom(hosts []*swarmHost, maxLoad float64) *swarmHost {
-	var free []*swarmHost
+	var best *swarmHost
+	var bestLoad float64
 	for _, h := range hosts {
-		if h.room(maxLoad) {
-			free = append(free, h)
+		if h.skip != "" || h.isFull() {
+			continue
+		}
+		load := h.load()
+		if load+h.share()/float64(max(h.status.Cores, 1)) > maxLoad+1e-9 {
+			continue
+		}
+		if best == nil || load < bestLoad {
+			best, bestLoad = h, load
 		}
 	}
-	return placeWorker(free)
+	if best != nil {
+		best.placed++
+	}
+	return best
 }
 
 // placeWorker gives one worker to the host with the lowest load after the workers already placed, preferring hosts with room for it; ties go to the earlier host, which is this one first. It returns nil when no host takes workers.
 func placeWorker(hosts []*swarmHost) *swarmHost {
 	var best *swarmHost
+	var bestFull bool
+	var bestLoad float64
 	for _, h := range hosts {
 		if h.skip != "" {
 			continue
 		}
+		full := h.isFull()
+		load := h.load()
 		switch {
 		case best == nil,
-			best.full() != "" && h.full() == "",
-			(best.full() == "") == (h.full() == "") && h.load() < best.load():
-			best = h
+			bestFull && !full,
+			bestFull == full && load < bestLoad:
+			best, bestFull, bestLoad = h, full, load
 		}
 	}
 	if best != nil {

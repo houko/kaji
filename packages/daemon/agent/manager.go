@@ -40,6 +40,7 @@ type liveAgent struct {
 	snap                protocol.AgentSnapshot
 	systemPrompt        string
 	pendingHandoff      string
+	lazyForkHandoff     *forkHandoffMeta
 	handoffInFlight     string
 	rewinding           bool
 	dispatchAfterCancel bool
@@ -830,9 +831,30 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 	sysPrompt := la.systemPrompt
 	agentEnv := la.env
 	handoff := la.pendingHandoff
-	// The handoff stays pending until finishTurn sees the provider took it.
-	la.handoffInFlight = handoff
+	lazyFork := la.lazyForkHandoff
+	if handoff != "" {
+		// The handoff stays pending until finishTurn sees the provider took it.
+		la.handoffInFlight = handoff
+	}
 	la.mu.Unlock()
+
+	if handoff == "" && lazyFork != nil {
+		if rows, err := m.activeTimelineUpTo(snap.ID, lazyFork.maxSeq); err == nil {
+			budget := m.handoffBudgetTokens(snap.Provider, snap.Model)
+			built := chatHistoryHandoff(snap.ID, budget, rows, chatHistoryForked, 0, lazyFork.sourceTitle, lazyFork.sourceCwd)
+			la.mu.Lock()
+			if la.lazyForkHandoff == lazyFork {
+				la.lazyForkHandoff = nil
+				la.pendingHandoff = built
+				la.handoffInFlight = built
+				handoff = built
+				if built == "" {
+					m.setPendingHandoffLocked(la, "")
+				}
+			}
+			la.mu.Unlock()
+		}
+	}
 
 	effectivePrompt := prompt
 	if handoff != "" {

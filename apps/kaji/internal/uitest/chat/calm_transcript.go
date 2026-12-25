@@ -86,16 +86,7 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	}
 	idle := func(id string) {
 		t.Helper()
-		for {
-			a, err := cl.GetAgent(ctx, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if a.Status == protocol.AgentStatusIdle {
-				return
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		fixture.WaitAgentIdle(t, ctx, cl, id)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Release notes"}})
 	if err != nil || res.Agent == nil {
@@ -118,7 +109,7 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	idle(start("Check the links", "Check the links"))
 	idle(lead)
 	stopped := start("Publish the draft", "Upload it, hang forever")
-	time.Sleep(500 * time.Millisecond)
+	fixture.WaitAgentStatus(t, ctx, cl, stopped, protocol.AgentStatusRunning)
 	if err := cl.AbortAgent(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}

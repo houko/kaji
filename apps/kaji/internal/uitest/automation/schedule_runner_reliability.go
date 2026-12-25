@@ -38,22 +38,20 @@ func startScheduleRunnerApp(t *testing.T) (*nsgotest.App, *server.Daemon) {
 // waitScheduleRuntime polls the daemon's schedule runtime until cond holds.
 func waitScheduleRuntime(t *testing.T, cl *client.Client, cond func(protocol.ScheduleRuntimeSnapshot) bool) protocol.ScheduleRuntimeSnapshot {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	var lastSnap protocol.ScheduleRuntimeSnapshot
+	if !fixture.Poll(20*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		snap, err := cl.ScheduleRuntime(ctx)
 		cancel()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cond(snap) {
-			return snap
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("schedule runtime did not reach the expected state: %+v", snap)
-		}
-		time.Sleep(100 * time.Millisecond)
+		lastSnap = snap
+		return cond(snap)
+	}) {
+		t.Fatalf("schedule runtime did not reach the expected state: %+v", lastSnap)
 	}
+	return lastSnap
 }
 
 func ScheduleRunnerReliabilityVisual(t *testing.T) {

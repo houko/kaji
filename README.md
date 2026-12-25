@@ -120,6 +120,7 @@ Nothing has to stop for that:
 - Running scripts stay with the daemon that started them. It gets no more work and leaves when the last one ends. Until then, the new daemon shows and stops them.
 - Work that only the daemon itself can finish, such as an agent move, a Kiln job or a turn without a worker, is not cut short. The update waits for it, and the daemon takes new work as usual until then.
 - A new daemon that does not come up, or that crashes within ten minutes, is replaced by the previous version, which the load balancer starts again. That release is then skipped.
+- A daemon that crashes later is started again by the load balancer, and running agent turns and terminals go on. After five crashes in ten minutes it gives up and leaves the restart to the service manager.
 
 **Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running agents and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 

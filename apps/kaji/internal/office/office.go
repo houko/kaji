@@ -99,19 +99,30 @@ func Load(name string, data []byte, edits Edits) (doc *Document, err error) {
 	if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0")) {
 		return nil, ErrProtected
 	}
-	pkg, err := openArchive(data)
-	if err != nil {
-		return nil, err
-	}
-	doc = &Document{Kind: KindOf(name), pkg: pkg, texts: map[string]*Paragraph{}}
-	switch doc.Kind {
+	kind := KindOf(name)
+	switch kind {
 	case KindWorkbook:
+		if err := checkZipSize(data); err != nil {
+			return nil, err
+		}
+		doc = &Document{Kind: kind}
 		err = doc.loadWorkbook(data, edits)
-	case KindDocument:
-		err = doc.loadWord(edits)
-	case KindPresentation:
-		err = doc.loadSlides(edits)
+	case KindDocument, KindPresentation:
+		var pkg *archive
+		pkg, err = openArchive(data)
+		if err != nil {
+			return nil, err
+		}
+		doc = &Document{Kind: kind, pkg: pkg, texts: map[string]*Paragraph{}}
+		if kind == KindDocument {
+			err = doc.loadWord(edits)
+		} else {
+			err = doc.loadSlides(edits)
+		}
 	default:
+		if _, err := openArchive(data); err != nil {
+			return nil, err
+		}
 		err = fmt.Errorf("%s is not an Office document", name)
 	}
 	if err != nil {
@@ -148,4 +159,9 @@ func (d *Document) Bytes() ([]byte, error) {
 }
 
 // Media returns the contents of a picture that a Block names.
-func (d *Document) Media(part string) ([]byte, error) { return d.pkg.read(part) }
+func (d *Document) Media(part string) ([]byte, error) {
+	if d.pkg == nil {
+		return nil, fmt.Errorf("the document has no part %s", part)
+	}
+	return d.pkg.read(part)
+}

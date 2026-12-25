@@ -2,9 +2,14 @@ package state
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
 )
@@ -16,16 +21,82 @@ type DesignDelivery struct {
 	Submitted                                                  bool
 }
 
+const (
+	designDigestCacheSlots  = 4
+	maxCachedDesignHTMLSize = 2 << 20
+)
+
+type designDigestEntry struct {
+	html   string
+	digest string
+}
+
+var (
+	lastDesignDigest  atomic.Pointer[designDigestEntry]
+	designDigestMu    sync.Mutex
+	designDigestRing  [designDigestCacheSlots]designDigestEntry
+	designDigestNext  int
+)
+
+func designHTMLDigest(html string) string {
+	if e := lastDesignDigest.Load(); e != nil && len(e.html) == len(html) &&
+		(len(html) == 0 || unsafe.StringData(e.html) == unsafe.StringData(html) || e.html == html) {
+		return e.digest
+	}
+	designDigestMu.Lock()
+	for i := range designDigestRing {
+		e := &designDigestRing[i]
+		if e.digest != "" && len(e.html) == len(html) &&
+			(len(html) == 0 || unsafe.StringData(e.html) == unsafe.StringData(html) || e.html == html) {
+			digest := e.digest
+			hit := *e
+			designDigestMu.Unlock()
+			lastDesignDigest.Store(&hit)
+			return digest
+		}
+	}
+	designDigestMu.Unlock()
+
+	var sum [sha256.Size]byte
+	if len(html) == 0 {
+		sum = sha256.Sum256(nil)
+	} else {
+		// sha256.Sum256 only reads the slice and never retains or mutates it.
+		sum = sha256.Sum256(unsafe.Slice(unsafe.StringData(html), len(html)))
+	}
+	digest := hex.EncodeToString(sum[:])
+	if len(html) <= maxCachedDesignHTMLSize {
+		entry := designDigestEntry{html: html, digest: digest}
+		designDigestMu.Lock()
+		designDigestRing[designDigestNext] = entry
+		designDigestNext = (designDigestNext + 1) % designDigestCacheSlots
+		designDigestMu.Unlock()
+		lastDesignDigest.Store(&entry)
+	}
+	return digest
+}
+
 func (d DesignDelivery) Key() string {
-	return fmt.Sprintf("%q/%q/%q/%s", d.Host, d.Workspace, d.Source, d.Digest)
+	var stack [256]byte
+	b := stack[:0]
+	b = strconv.AppendQuote(b, d.Host)
+	b = append(b, '/')
+	b = strconv.AppendQuote(b, d.Workspace)
+	b = append(b, '/')
+	b = strconv.AppendQuote(b, d.Source)
+	b = append(b, '/')
+	b = append(b, d.Digest...)
+	return string(b)
 }
 func (s *AppState) NewDelivery(source, html string) DesignDelivery {
-	d := DesignDelivery{Host: s.ActiveHostID.Get(), Workspace: s.SelectedWorkspaceID.Get(), Source: source, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(html)))}
+	d := DesignDelivery{Host: s.ActiveHostID.Get(), Workspace: s.SelectedWorkspaceID.Get(), Source: source, Digest: designHTMLDigest(html)}
 	all := s.Deliveries.Get()
-	if saved, ok := all[d.Key()]; ok {
-		return saved
+	if len(all) > 0 {
+		if saved, ok := all[d.Key()]; ok {
+			return saved
+		}
+		d.Parent = all[(DesignDelivery{Host: d.Host, Workspace: d.Workspace, Source: source}).Key()].Parent
 	}
-	d.Parent = all[(DesignDelivery{Host: d.Host, Workspace: d.Workspace, Source: source}).Key()].Parent
 	d.Checks = []DesignCheck{{State: "default"}}
 	return d
 }
