@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -63,6 +64,11 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 							code = fmt.Sprint(*c.ExitCode)
 						}
 						fmt.Printf("%d. %-10s exit=%-3s %6dms  %s\n", c.Index, c.Status, code, c.DurationMs, c.Command)
+						if log := strings.TrimRight(c.Log, "\r\n"); c.Status == protocol.SetupCommandFailed && log != "" {
+							for line := range strings.Lines(log + "\n") {
+								fmt.Print("   | " + line)
+							}
+						}
 					}
 					for _, dir := range snap.Detail.SharedDirectories {
 						if dir.Linked {
@@ -135,9 +141,12 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 				cmdutil.PrintOutput(st, func() {
 					if st.Kind == protocol.RecoveryKindRecoverable {
 						fmt.Printf("%-12s recoverable (%s)\n", st.WorkspaceID, st.Action)
-						return
+					} else {
+						fmt.Printf("%-12s unavailable: %s\n", st.WorkspaceID, st.Message)
 					}
-					fmt.Printf("%-12s unavailable: %s\n", st.WorkspaceID, st.Message)
+					if st.WorktreeRemovalError != nil {
+						fmt.Println(worktreeRemovalNote(st.WorkspaceID, *st.WorktreeRemovalError))
+					}
 				})
 				return nil
 			})

@@ -4,8 +4,10 @@ package projectcmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -184,13 +186,91 @@ func waitForScript(ctx context.Context, cl *client.Client, dir string, st protoc
 	}
 }
 
+// scriptOutputBurst is a piece of output after which the next is read at once, because the daemon keeps only the last 32 KiB.
+const scriptOutputBurst = 8 << 10
+
+// followScript prints what a run writes, from what the daemon still has of it, until the run has ended or Ctrl+C. With --json each piece is one line, as in logs --follow of an agent.
+func followScript(workspaceID, cwd, scriptID string) error {
+	ctx, stop := cmdutil.SignalContext()
+	defer stop()
+	// Only the requests have a limit, not the whole.
+	limited := func(fn func(context.Context) error) error {
+		rctx, cancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+		defer cancel()
+		return fn(rctx)
+	}
+	var cl *client.Client
+	req := protocol.ScriptOutputRequest{ScriptID: scriptID}
+	err := limited(func(ctx context.Context) (err error) {
+		if cl, err = cmdutil.DialClient(ctx, client.EventHandlers{}); err != nil {
+			return err
+		}
+		req.WorkspaceID, req.Cwd, err = scriptWorkspace(ctx, cl, workspaceID, cwd)
+		return err
+	})
+	if cl != nil {
+		defer cl.Close()
+	}
+	var run *time.Time
+	for err == nil {
+		var out protocol.ScriptOutputResponse
+		if err = limited(func(ctx context.Context) (err error) {
+			out, err = cl.ScriptOutput(ctx, req)
+			return err
+		}); err != nil {
+			break
+		}
+		if run == nil {
+			run, out.Skipped = out.Status.StartedAt, 0
+		} else if out.Status.StartedAt == nil || !out.Status.StartedAt.Equal(*run) {
+			fmt.Fprintf(os.Stderr, "%s was started again\n", scriptID)
+			return nil
+		}
+		if out.Skipped > 0 {
+			fmt.Fprintf(os.Stderr, "\n%d bytes of output came too fast and are missing here\n", out.Skipped)
+		}
+		if cmdutil.OutputFormat() == cmdutil.FormatJSON {
+			if out.Output != "" || !out.Status.Running {
+				b, _ := json.Marshal(out)
+				fmt.Println(string(b))
+			}
+		} else {
+			fmt.Print(out.Output)
+		}
+		if !out.Status.Running {
+			if out.Status.ExitCode != nil {
+				fmt.Fprintf(os.Stderr, "%s ended with code %d\n", scriptID, *out.Status.ExitCode)
+			}
+			return nil
+		}
+		req.Offset = out.Next
+		if len(out.Output) >= scriptOutputBurst {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	if ctx.Err() != nil {
+		// Ctrl+C is how a follow ends.
+		return nil
+	}
+	return err
+}
+
 func newScriptLogsCmd() *cobra.Command {
 	var cwd, wsID string
+	var follow bool
 	cmd := &cobra.Command{
 		Use:   "logs <script-id>",
 		Short: "Print the latest output of a script's current or last run",
+		Long:  "Print the latest output of a script's current or last run. With --follow print everything the daemon still has of it and then what comes, until the run ends; with --json that is one document per line.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if follow {
+				return followScript(wsID, cwd, args[0])
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				id, dir, err := scriptWorkspace(ctx, cl, wsID, cwd)
 				if err != nil {
@@ -212,6 +292,7 @@ func newScriptLogsCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
 	cmdutil.NamedVar(cmd.Flags(), &wsID, "workspace", "Workspace ID")
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Keep printing the output until the run ends")
 	return cmd
 }
 

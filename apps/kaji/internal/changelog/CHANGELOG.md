@@ -71,15 +71,19 @@ What changed since the first release.
 ### Command line
 
 - `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
-- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
+- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, marks finished agents as read, and marks the latest one of a workspace as unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
+- `kaji script logs --follow` keeps printing a script's output until it ends, and `kaji workspace setup-status` shows the output of a setup command that failed.
+- `kaji workspace recovery` and `kaji workspace ls --all` say why an archived workspace's worktree is still there and how to try again.
+- `kaji daemon stop`, `logs`, `awake`, `config` and `set-password` heed `$KAJI_HOST`, and the last two refuse to change this computer for it. `set-password` can read the password from a prompt.
+- `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
 - `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
-- Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
-- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
+- `kaji run`, `kaji workspace create`, `kaji worktree create`, `kaji pr checkout` and `kaji arena` wait as long as a large repository needs for its worktree, and `kaji pr checkout --prompt` checks its agent before it creates anything.
+- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer` and `tunnel expose --local-host`.
 
 ### Everything else
 
