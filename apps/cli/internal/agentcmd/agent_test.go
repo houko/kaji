@@ -177,6 +177,11 @@ func TestQueuedMessageIDFindsTheMessageThatWasSent(t *testing.T) {
 	if got := queuedMessageID(a, "m3", "same"); got != "q3" {
 		t.Errorf("queuedMessageID without a client ID = %q", got)
 	}
+	// The daemon gives the first prompt of a keyed run an ID that the caller does not know.
+	a.QueuedMessages = []protocol.QueuedMessage{{ID: "q4", ClientMessageID: "creation-1", Text: "first"}}
+	if got := queuedMessageID(a, "", "first"); got != "q4" {
+		t.Errorf("queuedMessageID of a keyed creation = %q", got)
+	}
 }
 
 func TestFailureReason(t *testing.T) {

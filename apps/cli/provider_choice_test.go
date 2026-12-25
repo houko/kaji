@@ -219,7 +219,18 @@ func TestCLIHeldPromptIsReportedAsQueued(t *testing.T) {
 		t.Fatalf("side chat during a restart hold = %+v", res)
 	}
 	held = append(held, res.AgentID)
+	f.failsWith(&res, "still in its queue", "run", "--provider", "demo", "--cwd", dir, "--idempotency-key", "k1", "four")
+	if res.Status != "queued" {
+		t.Fatalf("keyed run during a restart hold = %+v", res)
+	}
+	held = append(held, res.AgentID)
 	f.fails("still in its queue", "run", "--provider", "demo", "--cwd", dir, "--output-schema", `{"type":"object"}`, "three")
+	f.fails("still in its queue", "run", "--provider", "demo", "--cwd", dir, "--output-schema", `{"type":"object"}`, "--idempotency-key", "k2", "five")
+	note := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(note, []byte("look at this\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.fails("still in its queue", "run", "--provider", "demo", "--cwd", dir, "--idempotency-key", "k3", "--file", note)
 	if _, err := f.cl.CancelPrepareRestart(f.ctx); err != nil {
 		t.Fatal(err)
 	}

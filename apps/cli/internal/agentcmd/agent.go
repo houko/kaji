@@ -735,11 +735,11 @@ func sendMessage(ctx context.Context, cl *client.Client, req protocol.SendAgentM
 	return sent, queuedMessageID(sent, req.ClientMessageID, req.Text), err
 }
 
-// queuedMessageID finds a message in the agent's queue by its client message ID, or by its text where the daemon keeps no ID with it: a new agent's prompt has none, and an older daemon drops that of a steered or interrupting message.
+// queuedMessageID finds a message in the agent's queue by its client message ID, or by its text where that ID is not known: the caller has none for the first prompt of a new agent, to which the daemon gives one of its own when the run has an idempotency key, and an older daemon drops that of a steered or interrupting message.
 func queuedMessageID(a protocol.AgentSnapshot, clientMessageID, text string) string {
 	clientMessageID = protocol.NormalizeClientMessageID(clientMessageID)
 	for _, q := range slices.Backward(a.QueuedMessages) {
-		if clientMessageID != "" && q.ClientMessageID == clientMessageID || q.ClientMessageID == "" && strings.TrimSpace(q.Text) == strings.TrimSpace(text) {
+		if clientMessageID != "" && q.ClientMessageID == clientMessageID || (clientMessageID == "" || q.ClientMessageID == "") && strings.TrimSpace(q.Text) == strings.TrimSpace(text) {
 			return q.ID
 		}
 	}
