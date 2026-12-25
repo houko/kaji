@@ -33,7 +33,7 @@ func turnRetryNotice(cx *core.Scope, r protocol.TurnRetry) core.Node {
 	if r.Error != "" {
 		children = append(children, core.Text{
 			ContentFunc: func() string { return r.Error },
-			Style:       core.Style{FontSize: 11.5, TextAlign: core.TextCenter},
+			Style:       core.Style{FontSize: 11.5, TextAlign: core.TextAlignCenter},
 			StyleFunc:   func() core.Style { return core.Style{Color: ui.ColorsOf(cx).Muted()} },
 		})
 	}
