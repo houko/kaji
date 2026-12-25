@@ -57,7 +57,8 @@ type runOptions struct {
 	worktreeMode, worktreeSlug, newBranch       string
 	base, branch                                string
 	prNumber                                    int
-	images, env, labels                         []string
+	env, labels                                 []string
+	attach                                      cmdutil.AttachFlags
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
 }
@@ -65,13 +66,16 @@ type runOptions struct {
 func NewRunCmd() *cobra.Command {
 	var o runOptions
 	cmd := &cobra.Command{
-		Use:   "run <prompt>",
+		Use:   "run [prompt]",
 		Short: "Create an agent with a task and wait for it to finish",
-		Long:  "Create an agent with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. An agent that asks for permission or an answer ends the wait with exit code 0 and the status permission or question.",
-		Args:  cobra.MinimumNArgs(1),
+		Long:  "Create an agent with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. An agent that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. The prompt may be left out when --image or --file gives the agent something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
-			if prompt == "" {
+			files, err := o.attach.Read()
+			if err != nil {
+				return err
+			}
+			if prompt == "" && (len(args) > 0 || len(files) == 0) {
 				return errors.New("a prompt is required")
 			}
 			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
@@ -133,10 +137,6 @@ func NewRunCmd() *cobra.Command {
 				if !cmd.Flags().Changed("mode") {
 					mode = ""
 				}
-			}
-			images, err := loadImageAttachments(o.images)
-			if err != nil {
-				return err
 			}
 			labels, err := parseKeyValues("--label", o.labels)
 			if err != nil {
@@ -218,17 +218,39 @@ func NewRunCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
 			}
 
+			var attachments []protocol.AgentAttachment
+			if len(files) > 0 {
+				dir := ws.Cwd
+				if dir == "" {
+					if dir, err = target.dir(rctx, cl); err != nil {
+						return err
+					}
+				}
+				if attachments, err = cmdutil.Upload(rctx, cl, dir, files); err != nil {
+					return err
+				}
+			}
 			createAgent := func(p string) (protocol.AgentSnapshot, error) {
-				return cl.CreateAgent(rctx, protocol.CreateAgentRequest{
+				req := protocol.CreateAgentRequest{
 					WorkspaceID:    ws.ID,
 					Cwd:            ws.Cwd,
 					Config:         cfg,
 					Prompt:         p,
-					Attachments:    images,
+					Attachments:    attachments,
 					CallerAgentID:  target.callerAgentID,
 					NotifyOnFinish: target.callerAgentID != "" && !wait,
 					IdempotencyKey: o.idempotencyKey,
-				})
+				}
+				if p != "" {
+					return cl.CreateAgent(rctx, req)
+				}
+				// The daemon drops the attachments of a creation without a prompt, so they follow as the agent's first message, which the key keeps from being sent twice.
+				req.Attachments = nil
+				ag, err := cl.CreateAgent(rctx, req)
+				if err != nil {
+					return ag, err
+				}
+				return cl.SendMessage(rctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Attachments: attachments, ClientMessageID: o.idempotencyKey})
 			}
 
 			if schema != nil {
@@ -333,7 +355,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.base, "base", "", "Base ref (branch-off)")
 	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
 	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
-	f.StringArrayVar(&o.images, "image", nil, "Attach an image to the prompt (repeatable)")
+	o.attach.Bind(f)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the agent process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
 	f.StringVar(&o.waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 30s, 5m, 1h). Default: no limit")
@@ -569,7 +591,8 @@ func finishWait(r WaitResult) error {
 	return failure
 }
 
-func readPromptInput(args []string, promptFlag, promptFile string) (string, error) {
+// readPromptInput reads the message from the one place that gives it. With attachments there may be none.
+func readPromptInput(args []string, promptFlag, promptFile string, attached bool) (string, error) {
 	sources := 0
 	var text string
 	if len(args) > 0 {
@@ -588,6 +611,9 @@ func readPromptInput(args []string, promptFlag, promptFile string) (string, erro
 		}
 		text = string(b)
 	}
+	if sources == 0 && attached {
+		return "", nil
+	}
 	if sources != 1 {
 		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file")
 	}
@@ -599,19 +625,19 @@ func readPromptInput(args []string, promptFlag, promptFile string) (string, erro
 
 func NewSendCmd() *cobra.Command {
 	var promptFlag, promptFile, timeoutFlag, messageID, behavior string
-	var images []string
+	var attach cmdutil.AttachFlags
 	var noWait, notify bool
 	cmd := &cobra.Command{
 		Use:   "send <agent-id> [message]",
 		Short: "Send a follow-up prompt to an agent and wait for it to finish",
-		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
+		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout. The message may be left out when --image or --file gives the agent something to look at.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			text, err := readPromptInput(args[1:], promptFlag, promptFile)
+			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
-			attachments, err := loadImageAttachments(images)
+			text, err := readPromptInput(args[1:], promptFlag, promptFile, len(files) > 0)
 			if err != nil {
 				return err
 			}
@@ -622,7 +648,7 @@ func NewSendCmd() *cobra.Command {
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watch := newAgentWatch()
-			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout+cmdutil.UploadTimeout(files))
 			cl, err := cmdutil.DialClient(dctx, watch.handlers())
 			if err != nil {
 				dcancel()
@@ -630,6 +656,11 @@ func NewSendCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			ag, err := cmdutil.ResolveAgent(dctx, cl, args[0])
+			if err != nil {
+				dcancel()
+				return err
+			}
+			attachments, err := cmdutil.Upload(dctx, cl, ag.Cwd, files)
 			if err != nil {
 				dcancel()
 				return err
@@ -671,7 +702,7 @@ func NewSendCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
 	cmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
-	cmd.Flags().StringArrayVar(&images, "image", nil, "Attach an image (repeatable)")
+	attach.Bind(cmd.Flags())
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")

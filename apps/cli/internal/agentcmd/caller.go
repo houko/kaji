@@ -41,6 +41,16 @@ func resolveRunTarget(ctx context.Context, cl *client.Client) (runTarget, bool) 
 	return runTarget{}, false
 }
 
+// dir is the directory the daemon gives an agent created for the target without one of its own.
+func (t runTarget) dir(ctx context.Context, cl *client.Client) (string, error) {
+	if t.callerAgentID != "" {
+		a, err := cl.GetAgent(ctx, t.callerAgentID)
+		return a.Cwd, err
+	}
+	ws, err := cmdutil.FindWorkspace(ctx, cl, t.workspaceID)
+	return ws.Cwd, err
+}
+
 // checkRunConfig refuses a run the daemon would refuse, or start with a model, mode or thinking option its provider does not have. Only what the flags name is checked against the catalog.
 func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentConfig, callerAgentID string, modeGiven bool) error {
 	provider, model := cfg.Provider, cfg.Model
