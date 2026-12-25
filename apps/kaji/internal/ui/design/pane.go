@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var fill = core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
@@ -34,17 +35,29 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 		motion.Reflow(cx, func() { d.Pending.Get(); d.Element.Get() })
 		return core.View{TestID: "design-pane", Style: style, Children: []core.Node{
 			core.Show{When: func() bool { return g.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return theme.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)
+				return core.View{TestID: "design-problem", Style: core.Style{Padding: core.Symmetric(6, 12), FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)}}
 			}},
 			core.Show{When: func() bool { return d.Pending.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(4, 12), AlignItems: core.AlignCenter},
 					Children: []core.Node{
-						theme.Textf(func() string { return locales.DesignWaiting(cx) }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-						core.Text{TestID: "design-target", ContentFunc: d.Pending.Get, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+						// The name goes to a line of its own where both do not fit beside the actions.
+						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+							core.Text{TestID: "design-status", ContentFunc: func() string {
+								if g.stopped.Get() {
+									return locales.DesignStopped(cx)
+								}
+								return locales.DesignWaiting(cx)
+							}, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+							core.Text{TestID: "design-target", ContentFunc: d.Pending.Get, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+						}},
+						core.Show{When: g.stopped.Get, Then: func(cx *core.Scope) core.Node {
+							return motion.Action{TestID: "design-retry", Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.DesignRetry(cx) }, OnPress: func() { send(app, d, d.Last) }}
+						}},
+						motion.Action{TestID: "design-open-chat", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.PaneChat(cx) }, OnPress: func() { app.ActivePane.Set(state.PaneChat) }},
 						motion.IconButton{TestID: "design-dismiss", Size: 24, Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() {
 							d.Pending.Set("")
 							if d.Text.GetUntracked() == "" {
-								d.Text.Set(d.LastBrief)
+								d.Text.Set(d.Last.Text)
 							}
 						}},
 					}}
@@ -60,7 +73,7 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // The gallery stays available in the editor, including when the open file disappears on disk.
-func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
+func galleryMenu(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	label := func() string {
@@ -70,9 +83,14 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 		return locales.DesignGallery(cx)
 	}
 	return motion.Menu{
-		Open:         open.Get,
-		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		LabelFunc:    label,
+		Open: open.Get,
+		OnOpenChange: func(v bool, _ base.Reason) {
+			open.Set(v)
+			if v {
+				g.refresh()
+			}
+		},
+		LabelFunc: label,
 		// The toolkit wraps Face in the trigger's own view, which has to shrink too or a long file name runs over the toolbar.
 		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		Face: motion.MenuFace{
@@ -98,6 +116,17 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 				}
 				return core.Group(rows)
 			}),
+			core.Show{When: func() bool { return d.Source.Get() != "" && g.html.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{ui.MenuSeparator{}, motion.MenuItem{TestID: "design-save", Icon: lucide.Download, TextFunc: func() string {
+					if cx.Env().Idiom() != core.IdiomDesktop {
+						return locales.ExplorerSaveToDevice(cx)
+					}
+					return locales.ExplorerSaveToComputer(cx)
+				}, OnSelect: func() {
+					open.Set(false)
+					app.SaveFileHere(protocol.FileEntry{Path: d.Source.GetUntracked(), Size: g.size.GetUntracked()})
+				}}}
+			}},
 		},
 	}
 }

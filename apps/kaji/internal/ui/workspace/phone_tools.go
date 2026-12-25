@@ -53,7 +53,7 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	case state.PaneCanvas:
 		return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), canvasPane(cx, app)}}
 	}
-	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), design.Pane(cx, app)}}
+	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), core.View{Style: phone.Fill.Merge(core.Style{Padding: core.Edges{Bottom: 8}}), Children: []core.Node{design.Pane(cx, app)}}}}
 }
 
 // toolTitle names the tool kind, as the contact's page does.
