@@ -51,7 +51,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 				cmdutil.PrintOutput(resp, func() {
 					snap := resp.Snapshot
 					if snap == nil {
-						fmt.Println("no setup has run for this workspace")
+						fmt.Println("no setup has run for this workspace since the daemon started")
 						return
 					}
 					fmt.Printf("status: %s\n", snap.Status)

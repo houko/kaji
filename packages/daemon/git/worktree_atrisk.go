@@ -77,7 +77,7 @@ type atRiskScan struct {
 	own func(path string) bool
 }
 
-// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files and links (shared directories included) never count; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
+// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files, attachments and links (shared directories included) never count; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
 func (s *Service) AtRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckout string) protocol.AtRiskLocalFiles {
 	return s.atRiskLocalFiles(ctx, worktreeDir, mainCheckout, defaultAtRiskBudget)
 }
@@ -131,7 +131,7 @@ func listIgnoredPaths(ctx context.Context, worktreeDir string, maxPaths int) ([]
 	sc.Split(splitNUL)
 	for sc.Scan() {
 		rel := sc.Text()
-		if rel == "" || isRegenerablePath(rel) {
+		if rel == "" || isRegenerablePath(rel) || inUploads(rel) {
 			continue
 		}
 		paths = append(paths, rel)
@@ -156,6 +156,11 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 		return len(data), data, nil
 	}
 	return 0, nil, nil
+}
+
+// inUploads reports whether a path is an attachment directory or inside one. Attachments are copies the user sent to an agent, so losing them with a worktree loses no work.
+func inUploads(p string) bool {
+	return strings.Contains("/"+strings.Trim(filepath.ToSlash(p), "/")+"/", "/"+protocol.AttachmentUploadDir+"/")
 }
 
 func isRegenerablePath(rel string) bool {
@@ -208,6 +213,9 @@ func (s *atRiskScan) entry(wtPath, mainPath string) verdict {
 		// Removal unlinks a link without touching its target, and shared directory links are removed before the worktree is.
 		return verdictSaved
 	case info.IsDir():
+		if inUploads(wtPath) {
+			return verdictSaved
+		}
 		return s.directory(wtPath, mainPath)
 	case info.Mode().IsRegular():
 		return s.file(wtPath, info.Size(), mainPath)

@@ -224,7 +224,27 @@ func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
+	if err := ignoreUploads(root, filepath.Dir(full)); err != nil {
+		return err
+	}
 	return os.WriteFile(full, data, 0o644)
+}
+
+// ignoreUploads keeps attachments out of git when dir is root's upload directory: they are no part of the project, so they must not be committed with its changes nor make its worktree count as changed. The rule lives in the directory itself, which leaves the project's own ignore files alone.
+func ignoreUploads(root, dir string) error {
+	uploads, err := resolveSafe(root, protocol.AttachmentUploadDir)
+	if err != nil || dir != uploads {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("*\n")
+	return errors.Join(err, f.Close())
 }
 
 // ReadBytes reads raw file bytes within root (up to 16 MiB).

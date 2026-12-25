@@ -236,6 +236,10 @@ func TestAtRiskLocalFilesClassification(t *testing.T) {
 	writeFile(t, filepath.Join(f.wt, "debug.log"), "disposable\n")
 	writeFile(t, filepath.Join(f.main, "sized.db"), "aaaa\n")
 	writeFile(t, filepath.Join(f.wt, "sized.db"), "bbbb\n")
+	for _, dir := range []string{f.wt, filepath.Join(f.wt, "sub")} {
+		writeFile(t, filepath.Join(dir, ".kaji", "uploads", ".gitignore"), "*\n")
+		writeFile(t, filepath.Join(dir, ".kaji", "uploads", "shot.png"), "an attachment\n")
+	}
 
 	got := NewService().AtRiskLocalFiles(ctx, f.wt, f.main)
 	// data/ holds only ignored files, so git lists the whole directory.

@@ -247,9 +247,12 @@ type QuestionAnswerRequest struct {
 // MaxQuestionAttachments bounds the files attached to one question answer.
 const MaxQuestionAttachments = 100
 
+// AttachmentUploadDir is the workspace-relative directory that attachments are uploaded into. The daemon keeps it out of git.
+const AttachmentUploadDir = ".kaji/uploads"
+
 // AttachmentUploadPath is where an attachment named name is uploaded, relative to the agent's working directory.
 func AttachmentUploadPath(name string) string {
-	return path.Join(".kaji", "uploads", path.Base(strings.ReplaceAll(name, "\\", "/")))
+	return path.Join(AttachmentUploadDir, path.Base(strings.ReplaceAll(name, "\\", "/")))
 }
 
 // QueuedMessage is a follow-up prompt waiting for the current turn to complete.

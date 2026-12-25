@@ -26,6 +26,7 @@ What changed since the first release.
 - The steps an agent works on stay open until its turn ends.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
+- Files you send to an agent stay out of Git, so they are not committed with its changes and do not keep a worktree from being archived.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent whose subagents still run in the background keeps the computer awake, holds back an update that waits for idle, and counts when you quit.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
