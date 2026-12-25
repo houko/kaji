@@ -3,15 +3,16 @@ package logo
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -40,36 +41,28 @@ var macIcons = []icns.OsType{
 }
 
 var (
-	macUniqueSizes = []uint{32, 64, 128, 256, 512, 1024}
-	windowsSizes   = []int{16, 20, 24, 32, 40, 48, 64, 128, 256}
-	webFaviconSize = []int{16, 32, 48}
+	windowsSides = []int{16, 20, 24, 32, 40, 48, 64, 128, 256}
+	faviconSides = []int{16, 32, 48}
 )
 
-type pngBufPool struct {
+type pngBufferPool struct {
 	pool sync.Pool
 }
 
-func (p *pngBufPool) Get() *png.EncoderBuffer {
+func (p *pngBufferPool) Get() *png.EncoderBuffer {
 	if v := p.pool.Get(); v != nil {
 		return v.(*png.EncoderBuffer)
 	}
 	return nil
 }
 
-func (p *pngBufPool) Put(b *png.EncoderBuffer) {
-	p.pool.Put(b)
-}
-
-var sharedPNGBufPool pngBufPool
-
-func encodePNG(m image.Image) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := png.Encoder{BufferPool: &sharedPNGBufPool}
-	if err := enc.Encode(&buf, m); err != nil {
-		return nil, err
+func (p *pngBufferPool) Put(b *png.EncoderBuffer) {
+	if b != nil {
+		p.pool.Put(b)
 	}
-	return buf.Bytes(), nil
 }
+
+var sharedPNGEncoder = png.Encoder{BufferPool: &pngBufferPool{}}
 
 // FileName is the name of the archive Export writes.
 func (c Concept) FileName() string {
@@ -94,10 +87,34 @@ func (c Concept) FileName() string {
 	return b.String()
 }
 
+type rasterVariant uint8
+
+const (
+	variantMaster rasterVariant = iota
+	variantRounded
+	variantMac
+	variantAndroidBG
+	variantAndroidFG
+)
+
+type rasterKey struct {
+	variant rasterVariant
+	side    int
+}
+
+type rasterJob struct {
+	key   rasterKey
+	src   []byte
+	img   *image.RGBA
+	nrgba *image.NRGBA
+	err   error
+}
+
 type exportEntry struct {
 	name   string
 	data   []byte
-	method uint16
+	err    error
+	encode func() ([]byte, error)
 }
 
 // Export returns a zip archive with the master drawing and the files of every format in Ready. c comes from Check.
@@ -106,243 +123,190 @@ func (c Concept) Export() ([]byte, error) {
 	if len(ready) == 0 {
 		return nil, errors.New("no format can be exported")
 	}
-	var wantMac, wantIOS, wantAndroid, wantWindows, wantWeb bool
-	for _, f := range ready {
-		switch f {
-		case MacOS:
-			wantMac = true
-		case IOS:
-			wantIOS = true
-		case Android:
-			wantAndroid = true
-		case Windows:
-			wantWindows = true
-		case Web:
-			wantWeb = true
+
+	master := c.Master()
+	var sources [5][]byte
+	sources[variantMaster] = master
+
+	getSource := func(v rasterVariant) []byte {
+		if sources[v] != nil {
+			return sources[v]
 		}
-	}
-
-	masterDoc := c.Master()
-	var macDoc, androidBGDoc, androidFGDoc, roundedDoc []byte
-	if wantMac {
-		macDoc = c.Mac()
-	}
-	if wantAndroid {
-		androidBGDoc = c.AndroidBackground()
-		androidFGDoc = c.AndroidForeground()
-	}
-	if wantWindows || wantWeb {
-		roundedDoc = c.Rounded()
-	}
-
-	var items []*exportWork
-	addWork := func(fn func() error) *exportWork {
-		it := &exportWork{run: fn}
-		items = append(items, it)
-		return it
-	}
-
-	var (
-		macPNGs   [6][]byte
-		iosPNG    []byte
-		androidBG [5][]byte
-		androidFG [5][]byte
-		webTouch  []byte
-	)
-
-	if wantMac {
-		for idx, sz := range macUniqueSizes {
-			i, side := idx, int(sz)
-			addWork(func() error {
-				m, err := svg.Rasterize(macDoc, side, side)
-				if err != nil {
-					return err
-				}
-				macPNGs[i], err = encodePNG(m)
-				return err
-			})
+		switch v {
+		case variantRounded:
+			sources[v] = c.Rounded()
+		case variantMac:
+			sources[v] = c.Mac()
+		case variantAndroidBG:
+			sources[v] = c.AndroidBackground()
+		case variantAndroidFG:
+			sources[v] = c.AndroidForeground()
 		}
+		return sources[v]
 	}
 
-	if wantIOS {
-		addWork(func() error {
-			m, err := svg.Rasterize(masterDoc, Canvas, Canvas)
-			if err != nil {
-				return err
-			}
-			if !m.Opaque() {
-				return fmt.Errorf("%s is transparent", "ios/AppIcon-1024.png")
-			}
-			iosPNG, err = encodePNG(m)
-			return err
-		})
-	}
-
-	if wantAndroid {
-		for idx, d := range androidDensities {
-			i, side := idx, d.side
-			addWork(func() error {
-				m, err := svg.Rasterize(androidBGDoc, side, side)
-				if err != nil {
-					return err
-				}
-				androidBG[i], err = encodePNG(m)
-				return err
-			})
-			addWork(func() error {
-				m, err := svg.Rasterize(androidFGDoc, side, side)
-				if err != nil {
-					return err
-				}
-				androidFG[i], err = encodePNG(m)
-				return err
-			})
+	jobIndex := make(map[rasterKey]int, 32)
+	jobs := make([]rasterJob, 0, 28)
+	needRaster := func(v rasterVariant, side int) int {
+		k := rasterKey{variant: v, side: side}
+		if idx, ok := jobIndex[k]; ok {
+			return idx
 		}
+		idx := len(jobs)
+		jobIndex[k] = idx
+		jobs = append(jobs, rasterJob{key: k, src: getSource(v)})
+		return idx
 	}
 
-	// Deduplicate Rounded rasterizations shared by Windows (16..256) and Web (16, 32, 48).
-	var roundedSizes []int
-	if wantWindows {
-		roundedSizes = windowsSizes
-	} else if wantWeb {
-		roundedSizes = webFaviconSize
-	}
-	roundedImgs := make([]*image.RGBA, len(roundedSizes))
-	for idx, sz := range roundedSizes {
-		i, side := idx, sz
-		addWork(func() error {
-			m, err := svg.Rasterize(roundedDoc, side, side)
-			if err != nil {
-				return err
-			}
-			roundedImgs[i] = m
-			return nil
-		})
-	}
-
-	if wantWeb {
-		addWork(func() error {
-			m, err := svg.Rasterize(masterDoc, 180, 180)
-			if err != nil {
-				return err
-			}
-			if !m.Opaque() {
-				return fmt.Errorf("%s is transparent", "web/apple-touch-icon.png")
-			}
-			webTouch, err = encodePNG(m)
-			return err
-		})
-	}
-
-	// Execute all independent rasterize+encode tasks across a bounded worker pool.
-	runPool(items)
-	for _, it := range items {
-		if it.err != nil {
-			return nil, it.err
-		}
-	}
-
-	// Assemble ICO archives concurrently from the shared Rounded images.
-	var (
-		winICO     []byte
-		webICO     []byte
-		winICOErr  error
-		webICOErr  error
-		icoWG      sync.WaitGroup
-	)
-	if wantWindows {
-		icoWG.Add(1)
-		go func() {
-			defer icoWG.Done()
-			imgs := make([]image.Image, len(windowsSizes))
-			for i, m := range roundedImgs {
-				imgs[i] = m
-			}
-			var buf bytes.Buffer
-			if err := goico.EncodeAll(&buf, imgs); err != nil {
-				winICOErr = err
-				return
-			}
-			winICO = buf.Bytes()
-		}()
-	}
-	if wantWeb {
-		icoWG.Add(1)
-		go func() {
-			defer icoWG.Done()
-			imgs := make([]image.Image, len(webFaviconSize))
-			if wantWindows {
-				// windowsSizes = {16, 20, 24, 32, 40, 48, 64, 128, 256} -> indices 0, 3, 5
-				imgs[0], imgs[1], imgs[2] = roundedImgs[0], roundedImgs[3], roundedImgs[5]
-			} else {
-				for i, m := range roundedImgs {
-					imgs[i] = m
-				}
-			}
-			var buf bytes.Buffer
-			if err := goico.EncodeAll(&buf, imgs); err != nil {
-				webICOErr = err
-				return
-			}
-			webICO = buf.Bytes()
-		}()
-	}
-
-	var macICNS []byte
-	if wantMac {
-		macICNS = encodeICNS(macPNGs)
-	}
-	icoWG.Wait()
-	if winICOErr != nil {
-		return nil, winICOErr
-	}
-	if webICOErr != nil {
-		return nil, webICOErr
-	}
-
-	// Collect archive entries in deterministic order. Already-compressed PNG and ICNS payloads use zip.Store.
 	entries := make([]exportEntry, 0, 20)
-	entries = append(entries, exportEntry{name: "logo.svg", data: masterDoc, method: zip.Deflate})
+	entries = append(entries, exportEntry{name: "logo.svg", data: master})
+
 	for _, f := range ready {
 		switch f {
 		case MacOS:
-			entries = append(entries, exportEntry{name: "macos/AppIcon.icns", data: macICNS, method: zip.Store})
+			idxs := make([]int, len(macIcons))
+			for i, kind := range macIcons {
+				idxs[i] = needRaster(variantMac, int(kind.Size))
+			}
+			entries = append(entries, exportEntry{
+				name: "macos/AppIcon.icns",
+				encode: func() ([]byte, error) {
+					icons := make([]*icns.Icon, len(macIcons))
+					for i, kind := range macIcons {
+						icons[i] = &icns.Icon{Type: kind, Image: jobs[idxs[i]].nrgba}
+					}
+					// Pre-encode individual ICNS icon PNGs in parallel; Icon.WriteTo caches encoded bytes for IconSet.WriteTo.
+					errs := make([]error, len(icons))
+					runParallel(len(icons), func(i int) {
+						_, errs[i] = icons[i].WriteTo(io.Discard)
+					})
+					for _, err := range errs {
+						if err != nil {
+							return nil, err
+						}
+					}
+					set := icns.IconSet{Icons: icons}
+					var buf bytes.Buffer
+					if _, err := set.WriteTo(&buf); err != nil {
+						return nil, err
+					}
+					return buf.Bytes(), nil
+				},
+			})
 		case IOS:
-			entries = append(entries, exportEntry{name: "ios/AppIcon-1024.png", data: iosPNG, method: zip.Store})
+			idx := needRaster(variantMaster, Canvas)
+			entries = append(entries, exportEntry{
+				name: "ios/AppIcon-1024.png",
+				encode: func() ([]byte, error) {
+					return encodeOpaquePNG("ios/AppIcon-1024.png", jobs[idx].img)
+				},
+			})
 		case Android:
 			const res = "android/res/"
-			entries = append(entries, exportEntry{name: res + "mipmap-anydpi-v26/ic_launcher.xml", data: []byte(adaptiveIcon), method: zip.Deflate})
-			for i, d := range androidDensities {
+			entries = append(entries, exportEntry{
+				name: res + "mipmap-anydpi-v26/ic_launcher.xml",
+				data: []byte(adaptiveIcon),
+			})
+			for _, d := range androidDensities {
+				bgIdx := needRaster(variantAndroidBG, d.side)
+				fgIdx := needRaster(variantAndroidFG, d.side)
 				entries = append(entries,
-					exportEntry{name: res + "mipmap-" + d.name + "/ic_launcher_background.png", data: androidBG[i], method: zip.Store},
-					exportEntry{name: res + "mipmap-" + d.name + "/ic_launcher_foreground.png", data: androidFG[i], method: zip.Store},
+					exportEntry{
+						name: res + "mipmap-" + d.name + "/ic_launcher_background.png",
+						encode: func() ([]byte, error) {
+							return encodePNG(jobs[bgIdx].img)
+						},
+					},
+					exportEntry{
+						name: res + "mipmap-" + d.name + "/ic_launcher_foreground.png",
+						encode: func() ([]byte, error) {
+							return encodePNG(jobs[fgIdx].nrgba)
+						},
+					},
 				)
 			}
 		case Windows:
-			entries = append(entries, exportEntry{name: "windows/app.ico", data: winICO, method: zip.Deflate})
+			idxs := make([]int, len(windowsSides))
+			for i, side := range windowsSides {
+				idxs[i] = needRaster(variantRounded, side)
+			}
+			entries = append(entries, exportEntry{
+				name: "windows/app.ico",
+				encode: func() ([]byte, error) {
+					return encodeICO(jobs, idxs)
+				},
+			})
 		case Web:
+			idxs := make([]int, len(faviconSides))
+			for i, side := range faviconSides {
+				idxs[i] = needRaster(variantRounded, side)
+			}
+			rounded := getSource(variantRounded)
+			touchIdx := needRaster(variantMaster, 180)
 			entries = append(entries,
-				exportEntry{name: "web/favicon.ico", data: webICO, method: zip.Deflate},
-				exportEntry{name: "web/favicon.svg", data: roundedDoc, method: zip.Deflate},
-				exportEntry{name: "web/apple-touch-icon.png", data: webTouch, method: zip.Store},
+				exportEntry{
+					name: "web/favicon.ico",
+					encode: func() ([]byte, error) {
+						return encodeICO(jobs, idxs)
+					},
+				},
+				exportEntry{
+					name: "web/favicon.svg",
+					data: rounded,
+				},
+				exportEntry{
+					name: "web/apple-touch-icon.png",
+					encode: func() ([]byte, error) {
+						return encodeOpaquePNG("web/apple-touch-icon.png", jobs[touchIdx].img)
+					},
+				},
 			)
 		}
 	}
 
-	totalSize := 0
-	for _, e := range entries {
-		totalSize += len(e.data) + 128
+	// Phase 1: rasterize all unique (variant, side) images concurrently.
+	// Transparent variants encoded as PNG/ICNS are unpremultiplied in-place to *image.NRGBA so image/png uses its zero-alloc fast path.
+	runParallel(len(jobs), func(i int) {
+		img, err := svg.Rasterize(jobs[i].src, jobs[i].key.side, jobs[i].key.side)
+		jobs[i].img = img
+		jobs[i].err = err
+		if err == nil && (jobs[i].key.variant == variantMac || jobs[i].key.variant == variantAndroidFG) {
+			jobs[i].nrgba = rgbaToNRGBAInPlace(img)
+		}
+	})
+	for i := range jobs {
+		if jobs[i].err != nil {
+			return nil, jobs[i].err
+		}
+	}
+
+	// Phase 2: encode PNG/ICO/ICNS payloads concurrently.
+	runParallel(len(entries), func(i int) {
+		if entries[i].encode != nil {
+			entries[i].data, entries[i].err = entries[i].encode()
+		}
+	})
+	for i := range entries {
+		if entries[i].err != nil {
+			return nil, entries[i].err
+		}
+	}
+
+	// Phase 3: write entries sequentially in deterministic order.
+	var totalBytes int
+	for i := range entries {
+		totalBytes += len(entries[i].data)
 	}
 	var buf bytes.Buffer
-	buf.Grow(totalSize)
+	buf.Grow(totalBytes + len(entries)*128)
 	zw := zip.NewWriter(&buf)
 	now := time.Now()
-	for _, e := range entries {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.name, Method: e.method, Modified: now})
+	for i := range entries {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: entries[i].name, Method: zip.Deflate, Modified: now})
 		if err != nil {
 			return nil, err
 		}
-		if _, err := w.Write(e.data); err != nil {
+		if _, err := w.Write(entries[i].data); err != nil {
 			return nil, err
 		}
 	}
@@ -352,72 +316,90 @@ func (c Concept) Export() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type exportWork struct {
-	run func() error
-	err error
-}
-
-func runPool(items []*exportWork) {
-	if len(items) == 0 {
-		return
-	}
-	workers := min(max(runtime.GOMAXPROCS(0), 1), 8, len(items))
-	if workers <= 1 {
-		for _, it := range items {
-			it.err = it.run()
+func runParallel(n int, fn func(int)) {
+	if n <= 1 {
+		for i := range n {
+			fn(i)
 		}
 		return
 	}
-	jobs := make(chan *exportWork, len(items))
-	for _, it := range items {
-		jobs <- it
+	workers := min(n, runtime.GOMAXPROCS(0))
+	if workers <= 1 {
+		for i := range n {
+			fn(i)
+		}
+		return
 	}
-	close(jobs)
+	var next atomic.Int64
 	var wg sync.WaitGroup
-	wg.Add(workers)
-	for range workers {
+	wg.Add(workers - 1)
+	worker := func() {
+		for {
+			i := int(next.Add(1) - 1)
+			if i >= n {
+				return
+			}
+			fn(i)
+		}
+	}
+	for range workers - 1 {
 		go func() {
 			defer wg.Done()
-			for it := range jobs {
-				it.err = it.run()
-			}
+			worker()
 		}()
 	}
+	worker()
 	wg.Wait()
 }
 
-// encodeICNS packs the 6 unique PNG bitmaps into a standard ICNS container, reusing 256px and 512px PNGs for their duplicate retina/non-retina OSTypes.
-func encodeICNS(pngByIdx [6][]byte) []byte {
-	indexForSize := func(sz uint) int {
-		switch sz {
-		case 32:
-			return 0
-		case 64:
-			return 1
-		case 128:
-			return 2
-		case 256:
-			return 3
-		case 512:
-			return 4
-		default:
-			return 5
+// rgbaToNRGBAInPlace unpremultiplies m's pixels in place, matching color.NRGBAModel.Convert exactly,
+// so image/png uses its direct *image.NRGBA fast path instead of per-pixel At() boxing.
+func rgbaToNRGBAInPlace(m *image.RGBA) *image.NRGBA {
+	pix := m.Pix
+	for i := 0; i < len(pix); i += 4 {
+		a := pix[i+3]
+		if a == 0xff {
+			continue
 		}
+		if a == 0 {
+			pix[i] = 0
+			pix[i+1] = 0
+			pix[i+2] = 0
+			continue
+		}
+		au := uint32(a)
+		pix[i] = uint8(((uint32(pix[i]) * 0xffff) / au) >> 8)
+		pix[i+1] = uint8(((uint32(pix[i+1]) * 0xffff) / au) >> 8)
+		pix[i+2] = uint8(((uint32(pix[i+2]) * 0xffff) / au) >> 8)
 	}
-	total := 8
-	for _, kind := range macIcons {
-		total += 8 + len(pngByIdx[indexForSize(kind.Size)])
+	return &image.NRGBA{Pix: pix, Stride: m.Stride, Rect: m.Rect}
+}
+
+func encodePNG(m image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := sharedPNGEncoder.Encode(&buf, m); err != nil {
+		return nil, err
 	}
-	out := make([]byte, 0, total)
-	out = append(out, 'i', 'c', 'n', 's')
-	out = binary.BigEndian.AppendUint32(out, uint32(total))
-	for _, kind := range macIcons {
-		data := pngByIdx[indexForSize(kind.Size)]
-		out = append(out, kind.ID[0], kind.ID[1], kind.ID[2], kind.ID[3])
-		out = binary.BigEndian.AppendUint32(out, uint32(len(data)+8))
-		out = append(out, data...)
+	return buf.Bytes(), nil
+}
+
+func encodeOpaquePNG(name string, m *image.RGBA) ([]byte, error) {
+	if !m.Opaque() {
+		return nil, fmt.Errorf("%s is transparent", name)
 	}
-	return out
+	return encodePNG(m)
+}
+
+func encodeICO(jobs []rasterJob, idxs []int) ([]byte, error) {
+	images := make([]image.Image, len(idxs))
+	for i, idx := range idxs {
+		images[i] = jobs[idx].img
+	}
+	var buf bytes.Buffer
+	if err := goico.EncodeAll(&buf, images); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // Find returns the index of the concept with that name, or 0.

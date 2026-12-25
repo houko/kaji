@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -486,5 +487,126 @@ func BenchmarkSwitchWorkspace_200WS_500Sessions(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		s.SelectWorkspace(workspaces[i%50].ID)
+	}
+}
+
+func TestPass3StateParity(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	// 1. TurnClock single-ask inline fast-path vs multi-ask transitions.
+	clock := NewTurnClock()
+	a := protocol.SessionSnapshot{
+		ID:        "se-1",
+		UpdatedAt: t0,
+		PendingPermissions: []protocol.SessionPermissionRequest{
+			{ID: "p1", CreatedAt: t0.Add(time.Minute)},
+		},
+	}
+	if got := clock.sessionPtr("", &a); !got.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("single ask = %v, want %v", got, t0.Add(time.Minute))
+	}
+	// Repeating identical single ask keeps timestamp stable.
+	a.UpdatedAt = t0.Add(2 * time.Minute)
+	if got := clock.sessionPtr("", &a); !got.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("repeat single ask = %v, want %v", got, t0.Add(time.Minute))
+	}
+	// Growing to 2 asks records the new ask's CreatedAt.
+	a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q1", CreatedAt: t0.Add(3 * time.Minute)}}
+	if got := clock.sessionPtr("", &a); !got.Equal(t0.Add(3 * time.Minute)) {
+		t.Fatalf("multi ask = %v, want %v", got, t0.Add(3*time.Minute))
+	}
+	// Shrinking back to 1 existing ask keeps timestamp stable.
+	a.PendingPermissions = nil
+	if got := clock.sessionPtr("", &a); !got.Equal(t0.Add(3 * time.Minute)) {
+		t.Fatalf("shrink to existing ask = %v, want %v", got, t0.Add(3*time.Minute))
+	}
+	// Replacing single ask with a new one advances timestamp.
+	a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q2", CreatedAt: t0.Add(5 * time.Minute)}}
+	if got := clock.sessionPtr("", &a); !got.Equal(t0.Add(5 * time.Minute)) {
+		t.Fatalf("replaced single ask = %v, want %v", got, t0.Add(5*time.Minute))
+	}
+
+	// 2. containsLower parity across ASCII and non-ASCII fold cases.
+	for _, s := range []string{"", "Hello World", "feat/Task-123", "Café Menu", "Kelvin \u212a", "Long \u017f", "日本語テスト"} {
+		for _, q := range []string{"", "hello", "task-123", "café", "k", "s", "テスト", "missing"} {
+			got := containsLower(s, q)
+			want := strings.Contains(strings.ToLower(s), q)
+			if got != want {
+				t.Errorf("containsLower(%q, %q) = %v, want %v", s, q, got, want)
+			}
+		}
+	}
+
+	// 3. desktopHistory.visit wraparound past 64 entries keeps exact last-64 order.
+	var h desktopHistory
+	for i := 0; i < 80; i++ {
+		h.visit("h1", desktopLocation{nav: NavWorkspace, workspace: fmt.Sprintf("ws-%02d", i)})
+	}
+	if len(h.entries) != 64 || h.index != 63 {
+		t.Fatalf("history len=%d idx=%d, want 64, 63", len(h.entries), h.index)
+	}
+	if h.entries[0].workspace != "ws-16" || h.entries[63].workspace != "ws-79" {
+		t.Fatalf("history bounds = (%q, %q), want (ws-16, ws-79)", h.entries[0].workspace, h.entries[63].workspace)
+	}
+
+	// 4. BuildControlList + HomeView with local + remote hosts, completed special row, and expanded sub-rows.
+	_, workspaces, sessions := makeBenchFleet(4, 24, 60)
+	remoteWS := []protocol.Workspace{{ID: "rws-1", Title: "Remote 1", UpdatedAt: t0}}
+	remoteSess := []protocol.SessionSnapshot{
+		{
+			ID: "rse-1", WorkspaceID: "rws-1", Status: protocol.SessionStatusRunning,
+			AttentionRequired: true, AttentionReason: protocol.AttentionPermission,
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "rp1", CreatedAt: t0.Add(time.Minute)}},
+			UpdatedAt:          t0.Add(time.Minute),
+		},
+		{
+			ID: "rse-2", WorkspaceID: "rws-1", Status: protocol.SessionStatusRunning,
+			AttentionRequired: true, AttentionReason: "question:ask",
+			PendingQuestions: []protocol.SessionQuestionRequest{{ID: "rq1", CreatedAt: t0.Add(2 * time.Minute)}},
+			UpdatedAt:        t0.Add(2 * time.Minute),
+		},
+	}
+	rh := RemoteHost{ID: "host-b", ServerID: "srv-b", Workspaces: remoteWS, Sessions: remoteSess}
+	ctrlRows := BuildControlList(ControlInput{
+		Origin:     "local",
+		Workspaces: workspaces,
+		Sessions:   sessions,
+		Remote:     []RemoteHost{rh},
+		Clock:      NewTurnClock(),
+		Now:        t0.Add(time.Hour),
+	})
+	foundRemote := false
+	for i := range ctrlRows {
+		if i > 0 && ctrlRows[i-1].At.Before(ctrlRows[i].At) {
+			t.Fatalf("control list unsorted at %d: %v < %v", i, ctrlRows[i-1].At, ctrlRows[i].At)
+		}
+		if ctrlRows[i].HostID == "host-b" {
+			foundRemote = true
+			if ctrlRows[i].Key != "workspace:host-b:rws-1" {
+				t.Fatalf("remote row key = %q", ctrlRows[i].Key)
+			}
+			if len(ctrlRows[i].Requests) != 2 || ctrlRows[i].Requests[0].Key != "host-b:permission:rp1" || ctrlRows[i].Requests[1].Key != "host-b:question:rq1" {
+				t.Fatalf("remote requests = %+v", ctrlRows[i].Requests)
+			}
+		}
+	}
+	if !foundRemote {
+		t.Fatal("expected remote host row in BuildControlList")
+	}
+
+	ranked := RankAllWorkspaces(true, workspaces, sessions, []RemoteHost{rh}, t0.Add(time.Hour))
+	secs := HomeSections(ranked)
+	remoteKey := RemoteHostKey("host-b", "rws-1")
+	hv := HomeView(secs, ranked, sessions, map[string]RemoteHost{"host-b": rh}, []string{remoteKey, HomeMoreKey(HomeNeedsYou)})
+	foundSub := false
+	for _, sec := range hv {
+		for _, r := range sec.Rows {
+			if r.Sub && r.Key == homeSubKey(remoteKey, "rse-2") && r.Card.Key == "host-b:question:rq1" {
+				foundSub = true
+			}
+		}
+	}
+	if !foundSub {
+		t.Fatal("expected expanded remote sub-row in HomeView")
 	}
 }

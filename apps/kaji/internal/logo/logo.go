@@ -2,10 +2,10 @@
 package logo
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/net/html"
@@ -35,7 +35,7 @@ func Parse(page string) []Concept {
 		return nil
 	}
 	var concepts []Concept
-	names := make(map[string]bool, 4)
+	names := make(map[string]bool)
 	for n := doc; n != nil && len(concepts) < maxConcepts; {
 		if n.Type == html.ElementNode && n.Namespace == "svg" && n.Data == "svg" {
 			if name, ok := attr(n, "data-logo"); ok {
@@ -74,66 +74,13 @@ func attr(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-func normalizeConceptName(name string) string {
-	if name == "" {
-		return ""
-	}
-	// Fast path: already normalized ASCII within maxName bytes.
-	if len(name) <= maxName && name[0] != ' ' && name[len(name)-1] != ' ' {
-		clean := true
-		prevSpace := false
-		for i := 0; i < len(name); i++ {
-			c := name[i]
-			if c >= utf8.RuneSelf || c < ' ' {
-				clean = false
-				break
-			}
-			if c == ' ' {
-				if prevSpace {
-					clean = false
-					break
-				}
-				prevSpace = true
-			} else {
-				prevSpace = false
-			}
-		}
-		if clean {
-			return name
-		}
-	}
-	var b strings.Builder
-	b.Grow(min(len(name), maxName*4))
-	runes := 0
-	pendingSpace := false
-	started := false
-	for _, r := range name {
-		if unicode.IsSpace(r) {
-			if started {
-				pendingSpace = true
-			}
-			continue
-		}
-		if pendingSpace {
-			if runes >= maxName {
-				break
-			}
-			b.WriteByte(' ')
-			runes++
-			pendingSpace = false
-		}
-		if runes >= maxName {
-			break
-		}
-		b.WriteRune(r)
-		runes++
-		started = true
-	}
-	return b.String()
-}
-
 func unique(names map[string]bool, name string, number int) string {
-	name = normalizeConceptName(name)
+	if !isNormalizedShortASCII(name) {
+		name = strings.Join(strings.Fields(name), " ")
+		if utf8.RuneCountInString(name) > maxName {
+			name = string([]rune(name)[:maxName])
+		}
+	}
 	if name == "" {
 		name = strconv.Itoa(number)
 	}
@@ -145,14 +92,26 @@ func unique(names map[string]bool, name string, number int) string {
 	return free
 }
 
-func isBlank(s string) bool {
+func isNormalizedShortASCII(s string) bool {
+	if len(s) == 0 || len(s) > maxName {
+		return false
+	}
+	if s[0] == ' ' || s[len(s)-1] == ' ' {
+		return false
+	}
+	prevSpace := false
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= utf8.RuneSelf {
-			return strings.TrimSpace(s[i:]) == ""
-		}
-		if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\v' && c != '\f' {
+		b := s[i]
+		if b < ' ' || b >= utf8.RuneSelf {
 			return false
+		}
+		if b == ' ' {
+			if prevSpace {
+				return false
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
 		}
 	}
 	return true
@@ -208,13 +167,24 @@ func read(svg *html.Node) Concept {
 	return c
 }
 
-func isBoxSep(c byte) bool {
-	return c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\r'
+func isBlank(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v' {
+			continue
+		}
+		if b >= utf8.RuneSelf {
+			return strings.TrimSpace(s[i:]) == ""
+		}
+		return false
+	}
+	return true
 }
 
 func squareBox(box string) bool {
 	want := [4]float64{0, 0, Canvas, Canvas}
-	i, count := 0, 0
+	count := 0
+	i := 0
 	for i < len(box) {
 		for i < len(box) && isBoxSep(box[i]) {
 			i++
@@ -236,6 +206,10 @@ func squareBox(box string) bool {
 		count++
 	}
 	return count == 4
+}
+
+func isBoxSep(b byte) bool {
+	return b == ',' || b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 func layer(n *html.Node) string {
@@ -265,7 +239,6 @@ func shape(name string) bool {
 }
 
 // write appends n as XML, which html.Render does not promise, and reports what the files could not hold.
-// When w is nil, it validates the subtree and records issues without formatting XML.
 func (c *Concept) write(w *strings.Builder, n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
@@ -310,14 +283,56 @@ func (c *Concept) write(w *strings.Builder, n *html.Node) {
 	}
 }
 
-func asciiLower(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + ('a' - 'A')
+func (c *Concept) attribute(w *strings.Builder, n *html.Node, a html.Attribute) {
+	key, value := a.Key, strings.TrimSpace(a.Val)
+	switch {
+	case a.Namespace == "xlink" && key == "href":
+	case a.Namespace != "" || key == "xmlns" || strings.HasPrefix(key, "data-") || strings.HasPrefix(key, "aria-"):
+		return
+	case key == "class" || strings.HasPrefix(key, "on"):
+		// The page's style sheet is not part of a file, so a class would lose its look there.
+		c.report(Unsupported, key)
+		return
+	case containsFoldASCII(value, "currentcolor"):
+		c.report(Unsupported, "currentColor")
+		return
+	case containsFoldASCII(value, "var("):
+		c.report(Unsupported, "var()")
+		return
+	case !validAttrKey(key):
+		c.report(Unsupported, key)
+		return
 	}
-	return c
+	if key == "href" && !strings.HasPrefix(value, "#") || external(value) {
+		c.report(External, "<"+n.Data+">")
+		return
+	}
+	switch key {
+	case "filter", "mask":
+		if !strings.EqualFold(value, "none") {
+			c.report(Unsupported, key)
+		}
+		return
+	}
+	if w != nil {
+		w.WriteByte(' ')
+		w.WriteString(key)
+		w.WriteString(`="`)
+		writeHTMLEscaped(w, value)
+		w.WriteByte('"')
+	}
 }
 
-// containsFoldASCII reports whether s contains lowerNeedle (which must be all lowercase ASCII).
+func validAttrKey(key string) bool {
+	for i := 0; i < len(key); i++ {
+		b := key[i]
+		if (b < 'a' || b > 'z') && (b < 'A' || b > 'Z') && (b < '0' || b > '9') && b != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 func containsFoldASCII(s, lowerNeedle string) bool {
 	n := len(lowerNeedle)
 	if n == 0 {
@@ -327,48 +342,60 @@ func containsFoldASCII(s, lowerNeedle string) bool {
 		return false
 	}
 	first := lowerNeedle[0]
+	firstUpper := first - ('a' - 'A')
 	limit := len(s) - n
 	for i := 0; i <= limit; i++ {
-		if asciiLower(s[i]) != first {
+		b := s[i]
+		if b != first && b != firstUpper {
 			continue
 		}
-		matched := true
+		match := true
 		for j := 1; j < n; j++ {
-			if asciiLower(s[i+j]) != lowerNeedle[j] {
-				matched = false
+			c := s[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lowerNeedle[j] {
+				match = false
 				break
 			}
 		}
-		if matched {
+		if match {
 			return true
 		}
 	}
 	return false
 }
 
-func equalFoldASCII(s, lowerTarget string) bool {
-	if len(s) != len(lowerTarget) {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if asciiLower(s[i]) != lowerTarget[i] {
-			return false
+// external reports whether a value has a url() to anything but an element of its own picture.
+func external(value string) bool {
+	for i := 0; i+4 <= len(value); i++ {
+		b := value[i]
+		if b != 'u' && b != 'U' {
+			continue
+		}
+		if (value[i+1] == 'r' || value[i+1] == 'R') &&
+			(value[i+2] == 'l' || value[i+2] == 'L') &&
+			value[i+3] == '(' {
+			j := i + 4
+			for j < len(value) {
+				c := value[j]
+				if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\'' || c == '"' {
+					j++
+					continue
+				}
+				break
+			}
+			if j >= len(value) || value[j] != '#' {
+				return true
+			}
+			i = j
 		}
 	}
-	return true
+	return false
 }
 
-func isValidAttrKey(key string) bool {
-	for i := 0; i < len(key); i++ {
-		c := key[i]
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
-			return false
-		}
-	}
-	return true
-}
-
-func writeEscapedAttr(w *strings.Builder, s string) {
+func writeHTMLEscaped(w *strings.Builder, s string) {
 	last := 0
 	for i := 0; i < len(s); i++ {
 		var esc string
@@ -395,71 +422,6 @@ func writeEscapedAttr(w *strings.Builder, s string) {
 	if last < len(s) {
 		w.WriteString(s[last:])
 	}
-}
-
-func (c *Concept) attribute(w *strings.Builder, n *html.Node, a html.Attribute) {
-	key := a.Key
-	switch {
-	case a.Namespace == "xlink" && key == "href":
-	case a.Namespace != "" || key == "xmlns" || strings.HasPrefix(key, "data-") || strings.HasPrefix(key, "aria-"):
-		return
-	case key == "class" || strings.HasPrefix(key, "on"):
-		// The page's style sheet is not part of a file, so a class would lose its look there.
-		c.report(Unsupported, key)
-		return
-	}
-	value := strings.TrimSpace(a.Val)
-	switch {
-	case containsFoldASCII(value, "currentcolor"):
-		c.report(Unsupported, "currentColor")
-		return
-	case containsFoldASCII(value, "var("):
-		c.report(Unsupported, "var()")
-		return
-	case !isValidAttrKey(key):
-		c.report(Unsupported, key)
-		return
-	}
-	if key == "href" && !strings.HasPrefix(value, "#") || external(value) {
-		c.report(External, "<"+n.Data+">")
-		return
-	}
-	switch key {
-	case "filter", "mask":
-		if !equalFoldASCII(value, "none") {
-			c.report(Unsupported, key)
-		}
-		return
-	}
-	if w != nil {
-		w.WriteByte(' ')
-		w.WriteString(key)
-		w.WriteString(`="`)
-		writeEscapedAttr(w, value)
-		w.WriteByte('"')
-	}
-}
-
-// external reports whether value has a case-insensitive url() to anything but an element of its own picture.
-func external(value string) bool {
-	for i := 0; i+4 <= len(value); i++ {
-		if asciiLower(value[i]) == 'u' && asciiLower(value[i+1]) == 'r' && asciiLower(value[i+2]) == 'l' && value[i+3] == '(' {
-			j := i + 4
-			for j < len(value) {
-				c := value[j]
-				if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\'' || c == '"' {
-					j++
-					continue
-				}
-				break
-			}
-			if j >= len(value) || value[j] != '#' {
-				return true
-			}
-			i = j
-		}
-	}
-	return false
 }
 
 func (c *Concept) report(p Problem, detail string) {
@@ -496,13 +458,10 @@ var corners = func() string {
 			default:
 				b.WriteByte(' ')
 			}
-			b.WriteString(strconv.FormatFloat(x, 'f', 2, 64))
-			b.WriteByte(' ')
-			b.WriteString(strconv.FormatFloat(y, 'f', 2, 64))
+			b.WriteString(strconv.FormatFloat(x, 'f', 2, 64) + " " + strconv.FormatFloat(y, 'f', 2, 64))
 		}
 	}
-	b.WriteByte('Z')
-	return b.String()
+	return b.String() + "Z"
 }()
 
 const (
@@ -515,62 +474,70 @@ const (
 )
 
 var (
-	svgOpenPrefix         = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ` + strconv.Itoa(Canvas) + ` ` + strconv.Itoa(Canvas) + `"`
-	cornerClipDef         = `<clipPath id="` + cornerClip + `"><path d="` + corners + `"/></clipPath>`
-	cornerClipOpen        = `<g clip-path="url(#` + cornerClip + `)">`
-	macScaleOpen          = scaleOpen(float64(macContent) / Canvas)
-	androidFgScaleOpen    = scaleOpen(float64(androidShown) / androidLayer)
-	androidRoundClipDef   = `<clipPath id="` + circleClip + `"><circle cx="` + strconv.Itoa(Canvas/2) + `" cy="` + strconv.Itoa(Canvas/2) + `" r="` + strconv.Itoa(Canvas/2) + `"/></clipPath>`
-	circleClipOpen        = `<g clip-path="url(#` + circleClip + `)">`
-	androidRoundScaleOpen = scaleOpen(float64(androidLayer) / androidShown)
+	svgOpenPrefix      = fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"`, Canvas, Canvas)
+	cornerClipDef      = clip(cornerClip, `<path d="`+corners+`"/>`)
+	circleClipDef      = clip(circleClip, fmt.Sprintf(`<circle cx="%d" cy="%d" r="%d"/>`, Canvas/2, Canvas/2, Canvas/2))
+	cornerClipOpen     = `<g clip-path="url(#` + cornerClip + `)">`
+	circleClipOpen     = `<g clip-path="url(#` + circleClip + `)">`
+	macScaleOpen       = scaleOpen(float64(macContent) / Canvas)
+	androidFGScaleOpen = scaleOpen(float64(androidShown) / androidLayer)
+	androidBGScaleOpen = scaleOpen(float64(androidLayer) / androidShown)
 )
 
-func scaleOpen(by float64) string {
-	offset := Canvas * (1 - by) / 2
-	return `<g transform="translate(` + decimal(offset) + " " + decimal(offset) + `) scale(` + decimal(by) + `)">`
+func (c Concept) document(defs, body string) []byte {
+	return c.assemble(defs, body)
 }
 
-func (c Concept) documentParts(parts ...string) []byte {
+func (c Concept) assemble(parts ...string) []byte {
 	n := len(svgOpenPrefix) + len(c.attrs) + 1 + len(c.defs) + len("</svg>\n")
 	for _, p := range parts {
 		n += len(p)
 	}
-	out := make([]byte, 0, n)
-	out = append(out, svgOpenPrefix...)
-	out = append(out, c.attrs...)
-	out = append(out, '>')
-	out = append(out, c.defs...)
+	b := make([]byte, 0, n)
+	b = append(b, svgOpenPrefix...)
+	b = append(b, c.attrs...)
+	b = append(b, '>')
+	b = append(b, c.defs...)
 	for _, p := range parts {
-		out = append(out, p...)
+		b = append(b, p...)
 	}
-	out = append(out, "</svg>\n"...)
-	return out
+	b = append(b, "</svg>\n"...)
+	return b
 }
 
 // Master is the whole concept as it was drawn: a square, because each platform cuts its own corners.
-func (c Concept) Master() []byte { return c.documentParts(c.background, c.foreground) }
+func (c Concept) Master() []byte { return c.assemble(c.background, c.foreground) }
 
 // Rounded fills the canvas and has the corners of an app icon, for places that do not cut them, such as a taskbar and a browser's tab.
 func (c Concept) Rounded() []byte {
-	return c.documentParts(cornerClipDef, cornerClipOpen, c.background, c.foreground, "</g>")
+	return c.assemble(cornerClipDef, cornerClipOpen, c.background, c.foreground, "</g>")
 }
 
 // Mac is Rounded with the margin macOS expects around it.
 func (c Concept) Mac() []byte {
-	return c.documentParts(cornerClipDef, macScaleOpen, cornerClipOpen, c.background, c.foreground, "</g></g>")
+	return c.assemble(cornerClipDef, macScaleOpen, cornerClipOpen, c.background, c.foreground, "</g></g>")
 }
 
 // AndroidForeground is the mark on a layer of an adaptive icon, as large on the part a phone shows as it is on the canvas.
 func (c Concept) AndroidForeground() []byte {
-	return c.documentParts(androidFgScaleOpen, c.foreground, "</g>")
+	return c.assemble(androidFGScaleOpen, c.foreground, "</g>")
 }
 
 // AndroidBackground is the bottom layer of an adaptive icon.
-func (c Concept) AndroidBackground() []byte { return c.documentParts(c.background) }
+func (c Concept) AndroidBackground() []byte { return c.assemble(c.background) }
 
 // AndroidRound is what a phone with round icons shows of the two layers.
 func (c Concept) AndroidRound() []byte {
-	return c.documentParts(androidRoundClipDef, circleClipOpen, androidRoundScaleOpen, c.background, "</g>", c.foreground, "</g>")
+	return c.assemble(circleClipDef, circleClipOpen, androidBGScaleOpen, c.background, "</g>", c.foreground, "</g>")
+}
+
+func clip(id, outline string) string {
+	return `<clipPath id="` + id + `">` + outline + `</clipPath>`
+}
+
+func scaleOpen(by float64) string {
+	offset := Canvas * (1 - by) / 2
+	return `<g transform="translate(` + decimal(offset) + " " + decimal(offset) + `) scale(` + decimal(by) + `)">`
 }
 
 func decimal(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

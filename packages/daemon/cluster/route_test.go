@@ -107,6 +107,55 @@ func TestWorkerLinkTellsTheWorkerFromTheWay(t *testing.T) {
 	}
 }
 
+func TestWorkerLinkPreservesImmediateWorkerGreeting(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "kaji-cluster-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+
+	workerSock := filepath.Join(dir, "w.sock")
+	wln, err := net.Listen("unix", workerSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wln.Close()
+
+	const greeting = "immediate-greeting-from-worker\n"
+	go func() {
+		for {
+			c, err := wln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = fmt.Fprint(c, greeting)
+			_ = c.Close()
+		}
+	}()
+
+	base := filepath.Join(dir, "m")
+	routes, err := newWorkerRoutes(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer routes.close()
+	routes.allow(true)
+
+	link := WorkerLink(base)
+	for range 20 {
+		c, err := link.Dial(workerSock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		line, err := bufio.NewReader(c).ReadString('\n')
+		_ = c.Close()
+		if err != nil || line != greeting {
+			t.Fatalf("got %q (%v), want %q", line, err, greeting)
+		}
+	}
+}
+
 func TestBalancerPicksVersions(t *testing.T) {
 	f := startBalancer(t)
 	if err := f.Act(protocol.ClusterActionRequest{Action: protocol.ClusterRollBack}); err == nil {

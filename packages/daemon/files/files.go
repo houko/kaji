@@ -9,9 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -109,6 +110,10 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		return nil, err
 	}
 	absRoot, _ := filepath.Abs(root)
+	dirRel := relativeToAbs(absRoot, dir)
+	if dirRel == "." {
+		dirRel = ""
+	}
 	states := s.gitStates(absRoot)
 	out := make([]protocol.FileEntry, 0, len(entries))
 	for _, e := range entries {
@@ -116,33 +121,75 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		if hiddenEntries[name] {
 			continue
 		}
-		full := filepath.Join(dir, name)
+		full := joinChildPath(dir, name)
+		childRel := name
+		if dirRel != "" {
+			childRel = dirRel + "/" + name
+		}
 		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-		state := states.of(relativeToAbs(absRoot, full), e.IsDir())
+		state := states.of(childRel, e.IsDir())
 		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
 			e = inner
-			name += "/" + e.Name()
-			full = filepath.Join(full, e.Name())
+			innerName := e.Name()
+			name += "/" + innerName
+			if childRel == "" {
+				childRel = innerName
+			} else {
+				childRel += "/" + innerName
+			}
+			full = joinChildPath(full, innerName)
 		}
 		fe := protocol.FileEntry{
 			Name:     name,
-			Path:     relativeToAbs(absRoot, full),
+			Path:     childRel,
 			IsDir:    e.IsDir(),
 			GitState: state,
 		}
-		if info, _ := e.Info(); info != nil {
-			fe.Size = info.Size()
-			fe.ModTime = info.ModTime().UTC()
+		if meta := fastLstat(full); meta.exists {
+			fe.Size = meta.size
+			fe.ModTime = time.Unix(0, meta.modNano).UTC()
 		}
 		out = append(out, fe)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].IsDir != out[j].IsDir {
-			return out[i].IsDir
+	slices.SortFunc(out, func(a, b protocol.FileEntry) int {
+		if a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		return compareLowerASCII(a.Name, b.Name)
 	})
 	return out, nil
+}
+
+func compareLowerASCII(a, b string) int {
+	n := min(len(a), len(b))
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
 }
 
 // onlyFolder returns the folder that is all the tree would show inside e, found at full, or nil.

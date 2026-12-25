@@ -3,10 +3,35 @@ package state
 import (
 	"cmp"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type controlHostScratch struct {
+	wsIdx    map[string]int
+	liveIdx  map[string]int
+	intBuf   []int
+	owned    [][]string
+	keySpans []int // packed pairs: (start, end) into keySlab for row keys and request keys
+}
+
+var controlHostScratchPool = sync.Pool{
+	New: func() any {
+		return &controlHostScratch{
+			wsIdx:   make(map[string]int, 64),
+			liveIdx: make(map[string]int, 128),
+		}
+	},
+}
+
+var controlCardedPool = sync.Pool{
+	New: func() any {
+		return make(map[string]struct{}, 64)
+	},
+}
 
 // The phone's Control list has one row for everything that works for the user. Three things can own a row, and what one owns shows nowhere else:
 //   - a mission owns its workspace, the workspaces under it, and the sessions in its seats and tasks;
@@ -102,46 +127,67 @@ func BuildControlList(in ControlInput) []ControlRow {
 	if len(rows) <= 1 {
 		return rows
 	}
-	// Sort lightweight index permutation instead of swapping ~1.8 KB ControlRow structs directly.
-	order := make([]int, len(rows))
+	// Sort lightweight index permutation and apply in-place via cycle permutation to avoid copying ~1.8 KB ControlRow structs during sort or allocating a second []ControlRow.
+	var orderBuf [256]int
+	var order []int
+	if len(rows) <= len(orderBuf) {
+		order = orderBuf[:len(rows)]
+	} else {
+		order = make([]int, len(rows))
+	}
 	for i := range order {
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(a, b int) int {
 		return cmp.Or(rows[b].At.Compare(rows[a].At), cmp.Compare(rows[a].Key, rows[b].Key))
 	})
-	alreadySorted := true
-	for i, idx := range order {
-		if idx != i {
-			alreadySorted = false
-			break
+	for i := range order {
+		if order[i] < 0 || order[i] == i {
+			order[i] = -1
+			continue
+		}
+		tmp := rows[i]
+		dst := i
+		for {
+			src := order[dst]
+			order[dst] = -1
+			if src == i {
+				rows[dst] = tmp
+				break
+			}
+			rows[dst] = rows[src]
+			dst = src
 		}
 	}
-	if alreadySorted {
-		return rows
-	}
-	sorted := make([]ControlRow, len(rows))
-	for i, idx := range order {
-		sorted[i] = rows[idx]
-	}
-	return sorted
+	return rows
 }
 
 // controlHost builds the rows of host h, the active one when it has no ID.
 func controlHost(in ControlInput, h RemoteHost) []ControlRow {
+	sc := controlHostScratchPool.Get().(*controlHostScratch)
+	defer func() {
+		clear(sc.wsIdx)
+		clear(sc.liveIdx)
+		clear(sc.owned)
+		sc.owned = sc.owned[:0]
+		sc.keySpans = sc.keySpans[:0]
+		controlHostScratchPool.Put(sc)
+	}()
+
+	hasMissionsOrBots := len(in.Missions) > 0 || len(in.Bots) > 0
 	key := func(kind, id string) string {
 		if h.ID != "" {
 			id = RemoteHostKey(h.ID, id)
 		}
 		return kind + ":" + id
 	}
-	wsIdx := make(map[string]int, len(h.Workspaces))
+	wsIdx := sc.wsIdx
 	var children map[string][]string
 	for i := range h.Workspaces {
 		w := &h.Workspaces[i]
 		if !w.Archived {
 			wsIdx[w.ID] = i
-			if w.ParentWorkspaceID != "" {
+			if hasMissionsOrBots && w.ParentWorkspaceID != "" {
 				if children == nil {
 					children = make(map[string][]string)
 				}
@@ -149,71 +195,22 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 			}
 		}
 	}
-	liveIdx := make(map[string]int, len(h.Sessions))
+	hasParentSession := false
 	for i := range h.Sessions {
-		if !h.Sessions[i].Archived {
-			liveIdx[h.Sessions[i].ID] = i
+		if !h.Sessions[i].Archived && h.Sessions[i].ParentSessionID != "" {
+			hasParentSession = true
+			break
 		}
 	}
-	// Precompute top-level session index for each live session once, using stack-allocated cycle detection.
-	topIdx := make([]int, len(h.Sessions))
-	for i := range h.Sessions {
-		if h.Sessions[i].Archived {
-			topIdx[i] = -1
-			continue
+	liveIdx := sc.liveIdx
+	if hasMissionsOrBots || hasParentSession {
+		for i := range h.Sessions {
+			if !h.Sessions[i].Archived {
+				liveIdx[h.Sessions[i].ID] = i
+			}
 		}
-		if h.Sessions[i].ParentSessionID == "" {
-			topIdx[i] = i
-			continue
-		}
-		cur := i
-		var visited [8]int
-		visited[0] = i
-		nVis := 1
-		var overflow map[int]struct{}
-		for {
-			pid := h.Sessions[cur].ParentSessionID
-			if pid == "" {
-				break
-			}
-			pIdx, ok := liveIdx[pid]
-			if !ok {
-				break
-			}
-			seen := false
-			if overflow != nil {
-				_, seen = overflow[pIdx]
-				if !seen {
-					overflow[pIdx] = struct{}{}
-				}
-			} else {
-				for j := 0; j < nVis; j++ {
-					if visited[j] == pIdx {
-						seen = true
-						break
-					}
-				}
-				if !seen {
-					if nVis < len(visited) {
-						visited[nVis] = pIdx
-						nVis++
-					} else {
-						overflow = make(map[int]struct{}, 16)
-						for j := 0; j < nVis; j++ {
-							overflow[visited[j]] = struct{}{}
-						}
-						overflow[pIdx] = struct{}{}
-					}
-				}
-			}
-			if seen {
-				break
-			}
-			cur = pIdx
-		}
-		topIdx[i] = cur
 	}
-	hasMissionsOrBots := len(in.Missions) > 0 || len(in.Bots) > 0
+
 	var staffByID map[string]protocol.StudioEmployee
 	if len(in.Staff) > 0 && hasMissionsOrBots {
 		staffByID = make(map[string]protocol.StudioEmployee, len(in.Staff))
@@ -297,16 +294,86 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		}
 	}
 
-	// Flat integer-indexed linked list of session indices per row slot (0..nSpecial-1 = specialRows, nSpecial+wi = workspace wi).
+	// Partition one pooled []int scratch buffer into topIdx, nextSession, rowHead, rowTail, ownedCounts.
+	nSess := len(h.Sessions)
 	nSpecial := len(specialRows)
 	nSlots := nSpecial + len(h.Workspaces)
-	rowHead := make([]int, nSlots)
-	rowTail := make([]int, nSlots)
+	needInts := 2*nSess + 3*nSlots
+	if cap(sc.intBuf) < needInts {
+		sc.intBuf = make([]int, needInts)
+	} else {
+		sc.intBuf = sc.intBuf[:needInts]
+	}
+	topIdx := sc.intBuf[0:nSess]
+	nextSession := sc.intBuf[nSess : 2*nSess]
+	rowHead := sc.intBuf[2*nSess : 2*nSess+nSlots]
+	rowTail := sc.intBuf[2*nSess+nSlots : 2*nSess+2*nSlots]
+	ownedCounts := sc.intBuf[2*nSess+2*nSlots : needInts]
 	for i := range rowHead {
 		rowHead[i] = -1
 		rowTail[i] = -1
+		ownedCounts[i] = 0
 	}
-	nextSession := make([]int, len(h.Sessions))
+
+	// Precompute top-level session index for each live session once, using stack-allocated cycle detection.
+	for i := range h.Sessions {
+		if h.Sessions[i].Archived {
+			topIdx[i] = -1
+			continue
+		}
+		if h.Sessions[i].ParentSessionID == "" {
+			topIdx[i] = i
+			continue
+		}
+		cur := i
+		var visited [8]int
+		visited[0] = i
+		nVis := 1
+		var overflow map[int]struct{}
+		for {
+			pid := h.Sessions[cur].ParentSessionID
+			if pid == "" {
+				break
+			}
+			pIdx, ok := liveIdx[pid]
+			if !ok {
+				break
+			}
+			seen := false
+			if overflow != nil {
+				_, seen = overflow[pIdx]
+				if !seen {
+					overflow[pIdx] = struct{}{}
+				}
+			} else {
+				for j := 0; j < nVis; j++ {
+					if visited[j] == pIdx {
+						seen = true
+						break
+					}
+				}
+				if !seen {
+					if nVis < len(visited) {
+						visited[nVis] = pIdx
+						nVis++
+					} else {
+						overflow = make(map[int]struct{}, 16)
+						for j := 0; j < nVis; j++ {
+							overflow[visited[j]] = struct{}{}
+						}
+						overflow[pIdx] = struct{}{}
+					}
+				}
+			}
+			if seen {
+				break
+			}
+			cur = pIdx
+		}
+		topIdx[i] = cur
+	}
+
+	// Build flat integer-indexed linked list of session indices per row slot.
 	for i := range h.Sessions {
 		nextSession[i] = -1
 		a := &h.Sessions[i]
@@ -342,7 +409,6 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 	}
 
 	// Build direct workspace ownership per slot in one flat string slab (avoiding 200+ 1-element slice allocs).
-	ownedCounts := make([]int, nSlots)
 	for i := range h.Workspaces {
 		w := &h.Workspaces[i]
 		slot := nSpecial + i
@@ -354,12 +420,19 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		ownedCounts[slot]++
 	}
 	ownedSlab := make([]string, len(h.Workspaces))
-	owned := make([][]string, nSlots)
+	if cap(sc.owned) < nSlots {
+		sc.owned = make([][]string, nSlots)
+	} else {
+		sc.owned = sc.owned[:nSlots]
+	}
+	owned := sc.owned
 	off := 0
 	for s, cnt := range ownedCounts {
 		if cnt > 0 {
 			owned[s] = ownedSlab[off : off : off+cnt]
 			off += cnt
+		} else {
+			owned[s] = nil
 		}
 	}
 	for i := range h.Workspaces {
@@ -390,25 +463,138 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		}
 	}
 
-	// Count surviving rows up front so out is allocated once with exact capacity.
+	// Count surviving rows, total requests, and total key bytes up front so out, reqSlab, and keySlab are each allocated once.
 	wsRows := 0
+	totalReqs := 0
+	totalKeyBytes := 0
+	remotePrefixLen := 0
+	if h.ID != "" {
+		remotePrefixLen = len(h.ID) + 1
+	}
+	for slot := range specialRows {
+		for ai := rowHead[slot]; ai >= 0; ai = nextSession[ai] {
+			a := &h.Sessions[ai]
+			for pi := range a.PendingPermissions {
+				totalReqs++
+				totalKeyBytes += remotePrefixLen + len("permission:") + len(a.PendingPermissions[pi].ID)
+			}
+			for qi := range a.PendingQuestions {
+				totalReqs++
+				totalKeyBytes += remotePrefixLen + len("question:") + len(a.PendingQuestions[qi].ID)
+			}
+		}
+		if specialRows[slot].Owner == ControlMission && specialRows[slot].Mission.Status == protocol.BotItemNeedsYou && specialRows[slot].Mission.Studio.Phase == "review" {
+			totalReqs++
+		}
+	}
 	for i := range h.Workspaces {
 		w := &h.Workspaces[i]
 		if w.Archived || (hasMissionsOrBots && takenSlot[w.ID] > 0) || in.Completed[w.ID] {
 			continue
 		}
-		if rowHead[nSpecial+i] >= 0 {
-			wsRows++
+		head := rowHead[nSpecial+i]
+		if head < 0 {
+			continue
 		}
+		wsRows++
+		totalKeyBytes += len("workspace:") + remotePrefixLen + len(w.ID)
+		for ai := head; ai >= 0; ai = nextSession[ai] {
+			a := &h.Sessions[ai]
+			for pi := range a.PendingPermissions {
+				totalReqs++
+				totalKeyBytes += remotePrefixLen + len("permission:") + len(a.PendingPermissions[pi].ID)
+			}
+			for qi := range a.PendingQuestions {
+				totalReqs++
+				totalKeyBytes += remotePrefixLen + len("question:") + len(a.PendingQuestions[qi].ID)
+			}
+		}
+	}
+
+	// Build all workspace row keys and request keys into one flat string slab.
+	var keyB strings.Builder
+	if totalKeyBytes > 0 {
+		keyB.Grow(totalKeyBytes)
+	}
+	keySpans := sc.keySpans[:0]
+	addKey := func(kind, id string) {
+		start := keyB.Len()
+		if h.ID != "" {
+			if kind == "workspace" {
+				keyB.WriteString("workspace:")
+				keyB.WriteString(h.ID)
+				keyB.WriteByte(':')
+				keyB.WriteString(id)
+			} else {
+				keyB.WriteString(h.ID)
+				keyB.WriteByte(':')
+				keyB.WriteString(kind)
+				keyB.WriteByte(':')
+				keyB.WriteString(id)
+			}
+		} else {
+			keyB.WriteString(kind)
+			keyB.WriteByte(':')
+			keyB.WriteString(id)
+		}
+		keySpans = append(keySpans, start, keyB.Len())
+	}
+	for slot := range specialRows {
+		for ai := rowHead[slot]; ai >= 0; ai = nextSession[ai] {
+			a := &h.Sessions[ai]
+			for pi := range a.PendingPermissions {
+				addKey("permission", a.PendingPermissions[pi].ID)
+			}
+			for qi := range a.PendingQuestions {
+				addKey("question", a.PendingQuestions[qi].ID)
+			}
+		}
+	}
+	for i := range h.Workspaces {
+		w := &h.Workspaces[i]
+		if w.Archived || (hasMissionsOrBots && takenSlot[w.ID] > 0) || in.Completed[w.ID] {
+			continue
+		}
+		head := rowHead[nSpecial+i]
+		if head < 0 {
+			continue
+		}
+		addKey("workspace", w.ID)
+		for ai := head; ai >= 0; ai = nextSession[ai] {
+			a := &h.Sessions[ai]
+			for pi := range a.PendingPermissions {
+				addKey("permission", a.PendingPermissions[pi].ID)
+			}
+			for qi := range a.PendingQuestions {
+				addKey("question", a.PendingQuestions[qi].ID)
+			}
+		}
+	}
+	sc.keySpans = keySpans
+	keySlab := keyB.String()
+	spanPos := 0
+	nextKey := func() string {
+		s := keySlab[keySpans[spanPos]:keySpans[spanPos+1]]
+		spanPos += 2
+		return s
+	}
+
+	var reqSlab []ControlRequest
+	if totalReqs > 0 {
+		reqSlab = make([]ControlRequest, 0, totalReqs)
 	}
 	out := make([]ControlRow, 0, nSpecial+wsRows)
 	offline := h.Status == RemoteOffline
 	for slot := range specialRows {
-		r := specialRows[slot]
+		out = out[:len(out)+1]
+		r := &out[len(out)-1]
+		*r = specialRows[slot]
 		r.workspaces = owned[slot]
 		r.HostID, r.Offline = h.ID, offline
-		if r.settleIndexed(in, h, rowHead[slot], nextSession, topIdx) {
-			out = append(out, r)
+		var ok bool
+		reqSlab, ok = r.settleIndexed(in, h, rowHead[slot], nextSession, topIdx, reqSlab, nextKey)
+		if !ok {
+			out = out[:len(out)-1]
 		}
 	}
 	for i := range h.Workspaces {
@@ -421,25 +607,39 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		if head < 0 {
 			continue
 		}
-		r := ControlRow{
-			Key:        key("workspace", w.ID),
+		out = out[:len(out)+1]
+		r := &out[len(out)-1]
+		*r = ControlRow{
+			Key:        nextKey(),
 			Workspace:  *w,
 			HostID:     h.ID,
 			Offline:    offline,
 			workspaces: owned[slot],
 		}
-		if r.settleIndexed(in, h, head, nextSession, topIdx) {
-			out = append(out, r)
+		var ok bool
+		reqSlab, ok = r.settleIndexed(in, h, head, nextSession, topIdx, reqSlab, nextKey)
+		if !ok {
+			out = out[:len(out)-1]
 		}
 	}
 	return out
 }
 
 // settleIndexed works out what row r is doing from its sessions (linked via head/nextSession) and its mission, and reports whether it belongs in the list.
-func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, nextSession, topIdx []int) bool {
+func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, nextSession, topIdx []int, reqSlab []ControlRequest, nextKey func() string) ([]ControlRequest, bool) {
 	open := r.Owner == ControlMission && r.Mission.Status != protocol.BotItemClosed
 	if !open && in.Completed[r.Workspace.ID] {
-		return false
+		// Advance nextKey past any requests belonging to skipped special rows so slab offsets stay aligned.
+		for ai := head; ai >= 0; ai = nextSession[ai] {
+			a := &h.Sessions[ai]
+			for range a.PendingPermissions {
+				nextKey()
+			}
+			for range a.PendingQuestions {
+				nextKey()
+			}
+		}
+		return reqSlab, false
 	}
 	r.Kind = AttentionIdle
 	if r.Owner == ControlMission {
@@ -451,14 +651,7 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 	if open {
 		activeID = r.Mission.Studio.ActiveID
 	}
-	nReqs := 0
-	for ai := head; ai >= 0; ai = nextSession[ai] {
-		a := &h.Sessions[ai]
-		nReqs += len(a.PendingPermissions) + len(a.PendingQuestions)
-	}
-	if nReqs > 0 {
-		r.Requests = make([]ControlRequest, 0, nReqs)
-	}
+	reqStart := len(reqSlab)
 	for ai := head; ai >= 0; ai = nextSession[ai] {
 		a := &h.Sessions[ai]
 		if activeID != "" && activeIdx < 0 && a.ID == activeID {
@@ -483,7 +676,23 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 		r.Queued += len(a.QueuedMessages)
 		for i := range a.PendingPermissions {
 			p := &a.PendingPermissions[i]
-			r.Requests = append(r.Requests, ControlRequest{Kind: ControlPermission, Since: p.CreatedAt, Card: SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: *p, Since: p.CreatedAt}})
+			rk := nextKey()
+			reqSlab = append(reqSlab, ControlRequest{
+				Key:   rk,
+				Row:   r.Key,
+				Kind:  ControlPermission,
+				Since: p.CreatedAt,
+				Card: SlotCard{
+					Origin:     in.Origin,
+					HostID:     h.ID,
+					ServerID:   h.ServerID,
+					Key:        rk,
+					Kind:       SlotPermission,
+					Session:    *a,
+					Permission: *p,
+					Since:      p.CreatedAt,
+				},
+			})
 		}
 		for i := range a.PendingQuestions {
 			q := &a.PendingQuestions[i]
@@ -491,7 +700,23 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 			if q.Kind == QuestionKindPlan {
 				kind = ControlPlan
 			}
-			r.Requests = append(r.Requests, ControlRequest{Kind: kind, Since: q.CreatedAt, Card: SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: *q, Since: q.CreatedAt}})
+			rk := nextKey()
+			reqSlab = append(reqSlab, ControlRequest{
+				Key:   rk,
+				Row:   r.Key,
+				Kind:  kind,
+				Since: q.CreatedAt,
+				Card: SlotCard{
+					Origin:   in.Origin,
+					HostID:   h.ID,
+					ServerID: h.ServerID,
+					Key:      rk,
+					Kind:     SlotQuestion,
+					Session:  *a,
+					Question: *q,
+					Since:    q.CreatedAt,
+				},
+			})
 		}
 	}
 	if carrierIdx >= 0 {
@@ -501,14 +726,6 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 		// The seat whose turn it is speaks for the mission.
 		r.Session = h.Sessions[activeIdx]
 	}
-	for i := range r.Requests {
-		req := &r.Requests[i]
-		req.Card.Origin, req.Card.HostID, req.Card.ServerID = in.Origin, h.ID, h.ServerID
-		if h.ID != "" {
-			req.Card.Key = RemoteHostKey(h.ID, req.Card.Key)
-		}
-		req.Key, req.Row = req.Card.Key, r.Key
-	}
 	if open && !r.Waits() {
 		phase := r.Mission.Studio.Phase
 		switch {
@@ -517,19 +734,22 @@ func (r *ControlRow) settleIndexed(in ControlInput, h RemoteHost, head int, next
 		case r.Mission.Status == protocol.BotItemNeedsYou:
 			r.Kind = AttentionPermission
 			if phase == "review" {
-				r.Requests = append(r.Requests, ControlRequest{Key: "mission:" + r.Mission.ID, Row: r.Key, Kind: ControlAccept, Mission: r.Mission, Since: r.At})
+				reqSlab = append(reqSlab, ControlRequest{Key: "mission:" + r.Mission.ID, Row: r.Key, Kind: ControlAccept, Mission: r.Mission, Since: r.At})
 			}
 		case r.Mission.Status == protocol.BotItemInProgress:
 			r.Kind = AttentionWorking
 		}
 	}
-	if len(r.Requests) > 1 {
-		slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+	if len(reqSlab) > reqStart {
+		r.Requests = reqSlab[reqStart:len(reqSlab):len(reqSlab)]
+		if len(r.Requests) > 1 {
+			slices.SortStableFunc(r.Requests, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+		}
 	}
 	if r.Workspace.IsSnoozed(in.Now) {
 		r.Kind = AttentionSnoozed
 	}
-	return true
+	return reqSlab, true
 }
 
 // controlMissions are the missions that own a row, the latest first: a retry stands for the attempt it replaces, and one called off stands for nothing.
@@ -666,7 +886,8 @@ func CountControl(rows []ControlRow) map[ControlFilter]int {
 
 // ControlDeck is the queue of decisions: the oldest request of each row that is not snoozed and whose host answers, the oldest first. The next request of a row follows once this one is answered, so the deck is as long as the rows that wait.
 func ControlDeck(rows []ControlRow) []ControlRequest {
-	var indices []int
+	var stackIdx [256]int
+	indices := stackIdx[:0]
 	for i := range rows {
 		r := &rows[i]
 		if len(r.Requests) > 0 && !r.Offline && r.Kind != AttentionSnoozed {
@@ -693,7 +914,11 @@ func ControlDeck(rows []ControlRow) []ControlRequest {
 func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) []ControlRow {
 	var carded map[string]struct{}
 	if len(deck) > 0 {
-		carded = make(map[string]struct{}, len(deck))
+		carded = controlCardedPool.Get().(map[string]struct{})
+		defer func() {
+			clear(carded)
+			controlCardedPool.Put(carded)
+		}()
 		for i := range deck {
 			carded[deck[i].Row] = struct{}{}
 		}

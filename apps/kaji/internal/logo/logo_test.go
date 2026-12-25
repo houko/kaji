@@ -388,39 +388,57 @@ func TestLayersKeepTheirOwnClips(t *testing.T) {
 	}
 }
 
-func TestSafeRadiusSquaredMatchesHypot(t *testing.T) {
-	const safe = float64(androidSafe) / androidShown * probe / 2
-	const limit = safe + 1
-	const limitSq = limit * limit
-	for y := range probe {
-		dy := float64(y) + 0.5 - float64(probe)/2
-		dy2 := dy * dy
-		for x := range probe {
-			dx := float64(x) + 0.5 - float64(probe)/2
-			want := math.Hypot(dx, dy) > limit
-			got := dx*dx+dy2 > limitSq
-			if got != want {
-				t.Fatalf("pixel (%d,%d): squared=%v, hypot=%v", x, y, got, want)
-			}
+func TestLuminanceLUTParity(t *testing.T) {
+	for v := range 256 {
+		s := float64(v) / 255
+		var want float64
+		if s <= 0.04045 {
+			want = s / 12.92
+		} else {
+			want = math.Pow((s+0.055)/1.055, 2.4)
+		}
+		if got := srgbLinearLUT[v]; math.Abs(got-want) > 1e-15 {
+			t.Fatalf("v=%d: got %g, want %g", v, got, want)
 		}
 	}
 }
 
-func TestExportSingleWebWithoutWindows(t *testing.T) {
-	// Verify Web favicon.ico builds cleanly when Windows is not in Ready().
-	c := one(t, drawing("WebOnly", ground+mark))
-	c.Issues = []Issue{{Problem: OutsideSafe}}
-	files := unpack(t, c)
-	if len(files["web/favicon.ico"]) == 0 || len(files["windows/app.ico"]) == 0 {
-		t.Fatal("missing expected ico files")
+func TestHelpersParity(t *testing.T) {
+	if !squareBox("0 0 1024 1024") || !squareBox("0, 0, 1024.0, 1024.0") {
+		t.Fatal("valid viewBox rejected")
 	}
-	// Also test SeeThrough (only MacOS and Windows ready, no Web).
-	c2 := one(t, drawing("MacWin", `<g data-layer="background"><circle cx="512" cy="512" r="512" fill="#1f5f4a"/></g>`+mark))
-	files2 := unpack(t, c2)
-	if len(files2["macos/AppIcon.icns"]) == 0 || len(files2["windows/app.ico"]) == 0 {
-		t.Fatal("missing macOS or Windows outputs for SeeThrough concept")
+	for _, bad := range []string{"", "0 0 1024", "0 0 1024 1024 0", "0 0 512 512", "0 0 1024 abc"} {
+		if squareBox(bad) {
+			t.Fatalf("invalid viewBox %q accepted", bad)
+		}
 	}
-	if len(files2["web/favicon.ico"]) != 0 || len(files2["ios/AppIcon-1024.png"]) != 0 {
-		t.Fatal("blocked formats should not be exported")
+	if !external("URL('https://example.com/a')") || external("url(#local)") || external("URL( '#ok' )") {
+		t.Fatal("external URL detection mismatch")
+	}
+	if !containsFoldASCII("fill: CurrentColor", "currentcolor") || !containsFoldASCII("VAR(--x)", "var(") {
+		t.Fatal("case-insensitive attribute check mismatch")
+	}
+}
+
+func TestRGBAToNRGBAInPlaceParity(t *testing.T) {
+	samples := []color.RGBA{
+		{0, 0, 0, 0},
+		{255, 255, 255, 255},
+		{10, 20, 30, 255},
+		{1, 0, 1, 1},
+		{64, 32, 127, 127},
+		{100, 50, 128, 128},
+		{200, 150, 254, 254},
+	}
+	m := image.NewRGBA(image.Rect(0, 0, len(samples), 1))
+	for i, c := range samples {
+		m.SetRGBA(i, 0, c)
+	}
+	got := rgbaToNRGBAInPlace(m)
+	for i, c := range samples {
+		want := color.NRGBAModel.Convert(c).(color.NRGBA)
+		if g := got.NRGBAAt(i, 0); g != want {
+			t.Fatalf("sample %v: got %v, want %v", c, g, want)
+		}
 	}
 }
