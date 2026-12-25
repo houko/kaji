@@ -423,7 +423,9 @@ func TestScheduleNeedsAnExistingDirectory(t *testing.T) {
 	if sc, err = f.runner.Update(sc); err != nil {
 		t.Fatalf("a schedule whose directory is gone must stay editable: %v", err)
 	}
-	_, _ = f.runner.RunOnce(sc.ID)
+	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status != protocol.ScheduleRunFailed || !strings.Contains(run.Error, "no longer exists") {
+		t.Fatalf("a run in a missing directory = %+v, %v", run, err)
+	}
 	sc = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
 
 	sc.Prompt = "hello again"

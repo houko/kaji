@@ -914,8 +914,7 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 			return run
 		}
 		_, gone := err.(errTargetGone)
-		r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
-		return run
+		return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", err.Error(), gone)
 	}
 	run.AgentID = agentID
 	_ = r.store.SaveScheduleRun(run)
@@ -1159,8 +1158,8 @@ func (r *Runner) runNotified(runID string) bool {
 	return err == nil && ok && run.Notified
 }
 
-// finish persists the run outcome and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
-func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) {
+// finish persists the run outcome, which it returns, and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
+func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) protocol.ScheduleRun {
 	fin := r.now()
 	run.Status = status
 	run.Summary = summary
@@ -1181,7 +1180,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		// Deleted while the run was in flight.
 		r.mu.Unlock()
 		r.releaseSlot()
-		return
+		return run
 	}
 	started := run.StartedAt
 	sc.LastRunAt = &started
@@ -1208,6 +1207,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	r.releaseSlot()
 	// The next queued event, if any, starts now that the run's slot is free.
 	go r.drain(scheduleID)
+	return run
 }
 
 func (r *Runner) notify(sc protocol.Schedule) {
