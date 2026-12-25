@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -209,9 +210,23 @@ func NewHubCmd() *cobra.Command {
 	syncCmd := &cobra.Command{
 		Use:   "sync <source-dir> <target-dir>",
 		Short: "Synchronize workspace files locally or across connected remote hosts",
+		Long:  "Make the target directory hold the source's files, comparing them by content. With --peer the second directory is an absolute path on that host, and --direction pull copies from it into the first one. Sync leaves out .git, node_modules, .nsgo, folders behind a link and special files, and links to files too with --peer; --delete never removes what sync leaves out.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			if args[0] == "" || args[1] == "" {
+				return errors.New("name both directories")
+			}
+			source, err := filepath.Abs(args[0])
+			if err != nil {
+				return err
+			}
+			target := args[1]
+			if targetHostID == "" {
+				if target, err = filepath.Abs(target); err != nil {
+					return err
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -219,8 +234,8 @@ func NewHubCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
-				SourceDir:    args[0],
-				TargetDir:    args[1],
+				SourceDir:    source,
+				TargetDir:    target,
 				TargetHostID: targetHostID,
 				Direction:    direction,
 				DeleteExtra:  delExtra,
@@ -241,9 +256,9 @@ func NewHubCmd() *cobra.Command {
 		},
 	}
 	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
-	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
-	syncCmd.Flags().StringVar(&targetHostID, "peer", "", "Connected remote host ID or name for cross-host sync")
-	syncCmd.Flags().StringVar(&direction, "direction", "push", "Remote sync direction: push or pull")
+	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete the target's files that the source does not have, except what sync leaves out")
+	cmdutil.NamedVar(syncCmd.Flags(), &targetHostID, "peer", "Connected remote host ID or name for cross-host sync")
+	syncCmd.Flags().StringVar(&direction, "direction", "push", "With --peer: push to the host or pull from it")
 
 	cmd.AddCommand(statusCmd, syncCmd)
 	return cmd

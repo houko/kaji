@@ -314,17 +314,19 @@ type ScriptConfig struct {
 
 // ScriptStatus tracks a running workspace script.
 type ScriptStatus struct {
-	ScriptID    string     `json:"scriptId"`
-	WorkspaceID string     `json:"workspaceId"`
-	Name        string     `json:"name"`
-	Command     string     `json:"command"`
-	Running     bool       `json:"running"`
-	Healthy     bool       `json:"healthy,omitempty"`
-	PID         int        `json:"pid,omitempty"`
-	Port        int        `json:"port,omitempty"`
-	ExitCode    *int       `json:"exitCode,omitempty"`
-	OutputTail  string     `json:"outputTail,omitempty"`
-	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	ScriptID    string `json:"scriptId"`
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd is the directory of a run that belongs to no workspace.
+	Cwd        string     `json:"cwd,omitempty"`
+	Name       string     `json:"name"`
+	Command    string     `json:"command"`
+	Running    bool       `json:"running"`
+	Healthy    bool       `json:"healthy,omitempty"`
+	PID        int        `json:"pid,omitempty"`
+	Port       int        `json:"port,omitempty"`
+	ExitCode   *int       `json:"exitCode,omitempty"`
+	OutputTail string     `json:"outputTail,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
 	Health string `json:"health,omitempty"`
 	// Service marks a long-running server rather than a script that ends by itself.

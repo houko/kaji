@@ -79,7 +79,13 @@ func newHostWaitingCmd() *cobra.Command {
 					})
 				}
 				wg.Wait()
-				cmdutil.PrintOutput(out, func() { printHostWaits(out) })
+				var ids []string
+				for _, h := range out {
+					for _, w := range h.Waiting {
+						ids = append(ids, w.AgentID)
+					}
+				}
+				cmdutil.PrintOutputIDs(out, ids, func() { printHostWaits(out) })
 				return nil
 			})
 		},

@@ -23,7 +23,7 @@ func NewFileCmd() *cobra.Command {
 	var cwd, workspaceID, dir string
 	cmd := &cobra.Command{Use: "file", Aliases: []string{"files"}, Short: "Workspace file commands"}
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Workspace root (default: current directory)")
-	cmd.PersistentFlags().StringVar(&workspaceID, "workspace", "", "Use this workspace's directory as the root")
+	cmdutil.NamedVar(cmd.PersistentFlags(), &workspaceID, "workspace", "Use this workspace's directory as the root")
 	cmd.MarkFlagsMutuallyExclusive("cwd", "workspace")
 	cmdutil.AddOnFlag(cmd)
 	// findRoot settles the workspace root, which the commands then read through root.

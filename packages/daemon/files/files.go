@@ -40,12 +40,23 @@ func (s *Service) Close() {
 	}
 }
 
+// resolveSafe finds the entry rel names in root. An absolute path names itself, so it must lie in root.
 func resolveSafe(root, rel string) (string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
 	}
 	cleanRel := filepath.Clean(rel)
+	if filepath.IsAbs(cleanRel) {
+		inside, ok := relativeInside(absRoot, cleanRel)
+		if real, err := filepath.EvalSymlinks(absRoot); !ok && err == nil {
+			inside, ok = relativeInside(real, cleanRel)
+		}
+		if !ok {
+			return "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
+		}
+		cleanRel = inside
+	}
 	if cleanRel == "." || cleanRel == "" {
 		return absRoot, nil
 	}
@@ -54,6 +65,11 @@ func resolveSafe(root, rel string) (string, error) {
 		return "", errors.New("path escapes workspace root")
 	}
 	return full, nil
+}
+
+func relativeInside(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, path)
+	return rel, err == nil && filepath.IsLocal(rel)
 }
 
 // hiddenEntries are the VCS, dependency and build folders the file tree leaves out.
@@ -262,9 +278,10 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 
 // SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
 func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.DirectorySuggestion {
-	if limit <= 0 || limit > 50 {
+	if limit <= 0 {
 		limit = 20
 	}
+	limit = min(limit, 50)
 	q := strings.ToLower(strings.TrimSpace(query))
 	var out []protocol.DirectorySuggestion
 

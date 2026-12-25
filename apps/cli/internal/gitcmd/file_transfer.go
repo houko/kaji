@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,7 +117,8 @@ func newFileDeleteCmd(root func() string, withClient fileClientRunner) *cobra.Co
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
 				if !recursive {
-					if _, err := cl.ListFiles(ctx, root(), args[0]); err == nil {
+					// Listing follows links, but deleting a link to a folder only removes the link.
+					if _, err := cl.ListFiles(ctx, root(), args[0]); err == nil && !isLink(ctx, cl, root(), args[0]) {
 						return fmt.Errorf("%s is a folder; pass --recursive to delete it and everything in it", args[0])
 					}
 				}
@@ -130,6 +132,20 @@ func newFileDeleteCmd(root func() string, withClient fileClientRunner) *cobra.Co
 	}
 	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Delete a folder and everything in it")
 	return cmd
+}
+
+// isLink reports whether the entry at rel is something other than a folder, although it lists like one.
+func isLink(ctx context.Context, cl *client.Client, root, rel string) bool {
+	clean := path.Clean(strings.ReplaceAll(rel, `\`, "/"))
+	if clean == "." {
+		return false
+	}
+	parent := path.Dir(clean)
+	if parent == "." {
+		parent = ""
+	}
+	siblings, err := cl.ListFiles(ctx, root, parent)
+	return err == nil && slices.ContainsFunc(siblings, func(e protocol.FileEntry) bool { return e.Name == path.Base(clean) && !e.IsDir })
 }
 
 type fileTransferResult struct {
@@ -187,7 +203,7 @@ func newFileDownloadCmd(root func() string, withClient fileClientRunner) *cobra.
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(fileTransferResult{Path: args[0], LocalPath: abs, Size: len(data)}, func() {
+				cmdutil.PrintOutputIDs(fileTransferResult{Path: args[0], LocalPath: abs, Size: len(data)}, []string{abs}, func() {
 					fmt.Printf("Saved %s (%s)\n", abs, protocol.FormatBytes(uint64(len(data))))
 				})
 				return nil
@@ -237,7 +253,7 @@ func newFileUploadCmd(root func() string, withClient fileClientRunner) *cobra.Co
 				if err := cl.UploadFile(ctx, root(), rel, mime.TypeByExtension(path.Ext(rel)), data); err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(fileTransferResult{Path: rel, Size: len(data)}, func() {
+				cmdutil.PrintOutputIDs(fileTransferResult{Path: rel, Size: len(data)}, []string{rel}, func() {
 					fmt.Printf("Uploaded %s (%s)\n", rel, protocol.FormatBytes(uint64(len(data))))
 				})
 				return nil

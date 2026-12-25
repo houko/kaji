@@ -489,6 +489,12 @@ type DirSyncManifestRequest struct {
 
 type DirSyncManifestResponse struct {
 	Files []DirSyncFileMeta `json:"files,omitempty"`
+	// Found tells an empty directory from one that does not exist. Older daemons never set it.
+	Found bool `json:"found,omitempty"`
+	// LeftOut names the links and special files that are not in Files.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// ReadError is the first part of the directory that could not be read, so Files is incomplete.
+	ReadError string `json:"readError,omitempty"`
 }
 
 type DirSyncReadRequest struct {
@@ -632,6 +638,8 @@ type WorkspaceEnvResponse struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env"`
 	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
+	// DotEnvError says why Env lacks the variables of a .env file that is there but could not be read.
+	DotEnvError string `json:"dotEnvError,omitempty"`
 	// Secrets names the secrets in effect for the workspace, which processes get over Env; never their values.
 	Secrets []SecretInfo `json:"secrets,omitempty"`
 }

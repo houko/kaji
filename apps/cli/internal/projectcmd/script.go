@@ -49,7 +49,7 @@ func NewScriptCmd() *cobra.Command {
 		},
 	}
 	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
-	lsCmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(lsCmd.Flags(), &wsID, "workspace", "Workspace ID")
 
 	stopCmd := &cobra.Command{
 		Use:   "stop [script-id]",
@@ -78,9 +78,9 @@ func NewScriptCmd() *cobra.Command {
 				if perr != nil {
 					return fmt.Errorf("--started-at must be a start time as printed by kaji script running: %w", perr)
 				}
-				err = cl.StopScriptRun(ctx, protocol.ScriptStatus{WorkspaceID: id, ScriptID: scriptID, StartedAt: &at})
+				err = cl.StopScriptRun(ctx, protocol.ScriptStatus{WorkspaceID: id, Cwd: dir, ScriptID: scriptID, StartedAt: &at})
 			} else {
-				err = cl.StopScript(ctx, id, scriptID)
+				err = cl.StopScript(ctx, id, dir, scriptID)
 			}
 			if err != nil {
 				return err
@@ -90,7 +90,7 @@ func NewScriptCmd() *cobra.Command {
 		},
 	}
 	stopCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
-	stopCmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(stopCmd.Flags(), &wsID, "workspace", "Workspace ID")
 	stopCmd.Flags().StringVar(&startedAt, "started-at", "", "Stop only the run that started at this time, never one that replaced it")
 
 	cmd.AddCommand(lsCmd, newScriptStartCmd(), stopCmd, newScriptLogsCmd(), newScriptRunningCmd())

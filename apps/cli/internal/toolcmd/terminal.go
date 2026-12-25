@@ -29,6 +29,11 @@ func NewTerminalCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
+			if lsWorkspace != "" {
+				if _, err := cmdutil.FindWorkspace(ctx, cl, lsWorkspace); err != nil {
+					return err
+				}
+			}
 			list, err := cl.ListTerminals(ctx, lsWorkspace)
 			if err != nil {
 				return err
@@ -41,7 +46,7 @@ func NewTerminalCmd() *cobra.Command {
 			return nil
 		},
 	}
-	lsCmd.Flags().StringVar(&lsWorkspace, "workspace", "", "Only this workspace's terminals")
+	cmdutil.NamedVar(lsCmd.Flags(), &lsWorkspace, "workspace", "Only this workspace's terminals")
 	cmd.AddCommand(lsCmd)
 	addTerminalSubcommands(cmd)
 	cmdutil.AddOnFlag(cmd)
@@ -124,7 +129,7 @@ func newTerminalCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(cmd.Flags(), &workspaceID, "workspace", "Workspace ID")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: the current directory when no workspace is given)")
 	cmd.Flags().StringVar(&name, "name", "", "Terminal name")
 	cmd.Flags().StringVar(&profileID, "profile", "", "Terminal profile ID")

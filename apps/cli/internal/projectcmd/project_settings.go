@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -131,13 +132,20 @@ func newProjectUpdateCmd() *cobra.Command {
 					return err
 				}
 				printProjectSettings(saved)
+				if f.Changed("shared-path") {
+					for _, path := range saved.SharedPaths {
+						if _, err := cl.ListFiles(ctx, saved.Path, strings.TrimLeft(path, `/\`)); err != nil {
+							fmt.Fprintf(os.Stderr, "%s is no folder of %s now, so new worktrees get no link to it.\n", path, saved.Path)
+						}
+					}
+				}
 				return nil
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&setup, "setup", "", "Command to run in every new worktree")
-	f.StringSliceVar(&shared, "shared-path", nil, "Git-ignored directory to link from the main checkout into new worktrees, replacing the current list (repeatable)")
+	f.StringArrayVar(&shared, "shared-path", nil, "Git-ignored folder, relative to the main checkout, to link from it into new worktrees, replacing the current list (repeatable)")
 	f.StringVar(&shipMode, "ship-mode", "", "How Ship delivers when kaji.yaml does not say: branch_pr, trunk or custom")
 	f.StringVar(&shipPrompt, "ship-prompt", "", "Saved prompt a custom ship mode runs")
 	f.StringVar(&color, "color", "", "Color of the project: "+strings.Join(protocol.ColorTokens, ", "))

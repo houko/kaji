@@ -153,7 +153,7 @@ func newWorkspaceEnvCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "env",
 		Short: "Show and change the environment variables of a workspace's agents, terminals and scripts",
-		Long:  "A workspace's processes get the variables of its .env file, then the ones set here, then its secrets (kaji secret). Set and unset keep the variables in Kaji and leave .env alone unless you pass --dotenv.",
+		Long:  "A workspace's processes get the variables of its .env file, then the ones set here, then its secrets (kaji secret). Set and unset keep the variables in Kaji and leave .env alone. With --dotenv they rewrite .env instead and move the variables kept in Kaji into it.",
 	}
 	cmd.AddCommand(
 		&cobra.Command{
@@ -213,6 +213,9 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 					if err != nil {
 						return err
 					}
+					if cur.DotEnvError != "" {
+						return fmt.Errorf("nothing was changed, because .env cannot be read: %s", cur.DotEnvError)
+					}
 					env = cur.Env
 				}
 				if env == nil {
@@ -239,11 +242,14 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&dotenv, "dotenv", false, "Also rewrite the workspace's .env file with every variable; its comments are lost")
+	cmd.Flags().BoolVar(&dotenv, "dotenv", false, "Write the variables to the workspace's .env file, moving those kept in Kaji there too; the file's comments are lost")
 	return cmd
 }
 
 func printWorkspaceEnv(env protocol.WorkspaceEnvResponse) {
+	if env.DotEnvError != "" {
+		fmt.Fprintf(os.Stderr, "The variables of .env are missing: %s\n", env.DotEnvError)
+	}
 	cmdutil.PrintOutput(env, func() {
 		for _, name := range slices.Sorted(maps.Keys(env.Env)) {
 			fmt.Printf("%s=%s\n", name, env.Env[name])
@@ -379,13 +385,16 @@ func newLabelDeleteCmd() *cobra.Command {
 
 // --- archiving ---
 
-// printArchiveRisk lists the git-ignored files only this worktree has, which `workspace archive --remove-worktree` would delete.
+// printArchiveRisk names the uncommitted changes and the git-ignored files only this worktree has, which `workspace archive --remove-worktree` would delete.
 func printArchiveRisk(ctx context.Context, cl *client.Client, workspaceID string) error {
 	res, err := cl.InspectWorkspaceArchive(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
 	cmdutil.PrintOutput(res, func() {
+		if res.UncommittedChanges {
+			fmt.Printf("%-12s has uncommitted changes\n", res.WorkspaceID)
+		}
 		files := res.LocalFiles
 		if !files.Risky() {
 			fmt.Printf("%-12s no git-ignored files at risk\n", res.WorkspaceID)

@@ -1320,6 +1320,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
+		if err := d.checkNewSharedPaths(p); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
+			return
+		}
 		saved, err := d.store.SaveProject(p)
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
@@ -1407,6 +1411,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID    string `json:"workspaceId"`
 			RemoveWorktree bool   `json:"removeWorktree"`
 			Force          bool   `json:"force"`
+			Wait           bool   `json:"wait"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
@@ -1417,6 +1422,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		saved, err := d.archiveWorkspace(ws, req.RemoveWorktree, req.Force)
 		if err == nil {
 			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
+			if req.RemoveWorktree && req.Wait {
+				if rmErr := d.waitWorktreeRemoval(saved.ID); rmErr != nil {
+					err = fmt.Errorf("the workspace is archived, but its worktree is still at %s: %w", saved.Cwd, rmErr)
+				}
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
@@ -1982,14 +1992,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			StartedAt   *time.Time `json:"startedAt,omitempty"`
 			WorkspaceID string     `json:"workspaceId"`
+			Cwd         string     `json:"cwd"`
 			ScriptID    string     `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		var err error
 		if req.StartedAt != nil {
-			err = d.scripts.StopRun(req.WorkspaceID, req.ScriptID, *req.StartedAt)
+			err = d.scripts.StopRun(req.WorkspaceID, req.Cwd, req.ScriptID, *req.StartedAt)
 		} else {
-			err = d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+			err = d.scripts.Stop(req.WorkspaceID, req.Cwd, req.ScriptID)
 		}
 		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
 

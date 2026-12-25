@@ -40,6 +40,12 @@ func safeRelativePath(raw string) (string, bool) {
 	return strings.Join(segments, "/"), true
 }
 
+// ValidSharedPath reports whether raw can name a shared directory at all; whether one is there is only known when a worktree is made.
+func ValidSharedPath(raw string) bool {
+	_, ok := safeRelativePath(raw)
+	return ok
+}
+
 // within reports whether path is root or inside it; both must be cleaned, symlink-free paths.
 func within(root, path string) bool {
 	if path == root {

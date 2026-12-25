@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -66,14 +67,18 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			return true
 		}
 		merged := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
-		dotEnvPath := ""
+		dotEnvPath, dotEnvError := "", ""
 		if ws.Cwd != "" {
 			dotEnvPath = filepath.Join(ws.Cwd, ".env")
+			if _, err := readDotEnvFile(dotEnvPath); err != nil {
+				dotEnvError = err.Error()
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
 			WorkspaceID: ws.ID,
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
+			DotEnvError: dotEnvError,
 			Secrets:     d.effectiveSecretNames(client, ws.ID),
 		}, nil)
 		return true
@@ -92,34 +97,49 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
 			return true
 		}
+		current := d.mergedWorkspaceEnv(ws.ID, ws.Cwd)
 		clean := make(map[string]string, len(req.Env))
 		for k, v := range req.Env {
 			k = strings.TrimSpace(k)
-			if k != "" {
-				clean[k] = v
+			if k == "" {
+				continue
 			}
+			// A bad name that is there already must not block every other change.
+			if _, known := current[k]; !known && !envNameRe.MatchString(k) {
+				d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, fmt.Errorf("%q is not a valid variable name: use letters, digits and _, and no digit first", k))
+				return true
+			}
+			clean[k] = v
 		}
 		ws.Env = clean
+		dotEnvPath := ""
+		var dotEnvErr error
+		if ws.Cwd != "" {
+			dotEnvPath = filepath.Join(ws.Cwd, ".env")
+			if req.SyncDotEnv {
+				// Rewriting a file that could not be read would lose what it holds.
+				if _, dotEnvErr = readDotEnvFile(dotEnvPath); dotEnvErr == nil {
+					dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
+				}
+				if dotEnvErr == nil {
+					// A second copy here would win over later edits of the file.
+					ws.Env = nil
+				}
+			}
+		}
 		saved, err := d.store.SaveWorkspace(ws)
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, err)
 			return true
 		}
-		dotEnvPath := ""
-		if saved.Cwd != "" {
-			dotEnvPath = filepath.Join(saved.Cwd, ".env")
-			if req.SyncDotEnv {
-				if err := writeDotEnvFile(dotEnvPath, clean); err != nil {
-					d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-					d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, fmt.Errorf("the variables are saved, but .env is not: %w", err))
-					return true
-				}
-			}
-		}
 		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		if dotEnvErr != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, nil, fmt.Errorf("the variables are saved, but .env is not: %w", dotEnvErr))
+			return true
+		}
 		d.sendSessionReply(client, protocol.MsgWorkspaceEnvSetResp, sm.RequestID, protocol.WorkspaceEnvResponse{
 			WorkspaceID: saved.ID,
-			Env:         clean,
+			Env:         d.mergedWorkspaceEnv(saved.ID, saved.Cwd),
 			DotEnvPath:  dotEnvPath,
 			Secrets:     d.effectiveSecretNames(client, saved.ID),
 		}, nil)
@@ -253,13 +273,29 @@ func (d *Daemon) mergedWorkspaceEnv(workspaceID, cwd string) map[string]string {
 	return merged
 }
 
+var envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // parseDotEnvFile reads a workspace .env file with dotenv rules: `export` prefixes, inline `# comments`, single and double quotes, `\n` escapes and multi-line values in double quotes. A missing or malformed file contributes no variables.
 func parseDotEnvFile(path string) map[string]string {
-	env, err := godotenv.Read(path)
-	if err != nil {
-		return nil
-	}
+	env, _ := readDotEnvFile(path)
 	return env
+}
+
+// readDotEnvFile is parseDotEnvFile for callers that must know whether the file was understood. A missing file is no error.
+func readDotEnvFile(path string) (map[string]string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	env, err := godotenv.UnmarshalBytes(b)
+	if err != nil {
+		// godotenv's error quotes the rest of the file, secrets included.
+		return nil, errors.New(".env has a line that is not NAME=value or has an unclosed quote")
+	}
+	return env, nil
 }
 
 // writeDotEnvFile writes env as a .env file that parseDotEnvFile reads back, keeping it private to the owner. A value a POSIX shell reads literally (no spaces, quotes, `$`, `#` or escapes) is written bare, as .env files are often sourced by shells; any other value gets godotenv's escaped double-quoted form.
