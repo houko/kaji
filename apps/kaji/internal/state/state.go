@@ -168,6 +168,8 @@ type AppState struct {
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	InterfaceSize  *core.Persisted[int]
 	CodeSize       *core.Persisted[int]
+	// TerminalLook is how terminals look on this device.
+	TerminalLook *core.Persisted[TerminalLook]
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
@@ -569,6 +571,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
