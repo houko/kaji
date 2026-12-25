@@ -1,7 +1,6 @@
 package client
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -69,28 +68,95 @@ func (c *Client) DirectoryChanges(ctx context.Context, cursor *protocol.Director
 	return out, c.Call(ctx, protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesRequest{Cursor: cursor}, &out)
 }
 
+// orderedMirror stores items in insertion order backed by a dense slice and an ID->index map,
+// avoiding O(N log N) sorting and struct copying on every read.
+type orderedMirror[T any] struct {
+	items []T
+	alive []bool
+	index map[string]int
+	dead  int
+}
+
+func (o *orderedMirror[T]) reset(capHint int) {
+	o.items = make([]T, 0, capHint)
+	o.alive = nil
+	o.index = make(map[string]int, capHint)
+	o.dead = 0
+}
+
+func (o *orderedMirror[T]) upsert(id string, v T) {
+	if o.index == nil {
+		o.index = make(map[string]int, 8)
+	}
+	if idx, ok := o.index[id]; ok {
+		o.items[idx] = v
+		return
+	}
+	o.index[id] = len(o.items)
+	o.items = append(o.items, v)
+	if o.alive != nil {
+		o.alive = append(o.alive, true)
+	}
+}
+
+func (o *orderedMirror[T]) remove(id string) {
+	idx, ok := o.index[id]
+	if !ok {
+		return
+	}
+	if o.alive == nil {
+		o.alive = make([]bool, len(o.items))
+		for i := range o.alive {
+			o.alive[i] = true
+		}
+	}
+	delete(o.index, id)
+	var zero T
+	o.items[idx] = zero
+	o.alive[idx] = false
+	o.dead++
+}
+
+func (o *orderedMirror[T]) snapshot(getID func(*T) string) []T {
+	if o.dead > 0 {
+		w := 0
+		for i := range o.items {
+			if !o.alive[i] {
+				continue
+			}
+			if w != i {
+				o.items[w] = o.items[i]
+				o.index[getID(&o.items[w])] = w
+			}
+			w++
+		}
+		var zero T
+		for i := w; i < len(o.items); i++ {
+			o.items[i] = zero
+		}
+		o.items = o.items[:w]
+		o.alive = nil
+		o.dead = 0
+	}
+	if len(o.items) == 0 {
+		return []T{}
+	}
+	out := make([]T, len(o.items))
+	copy(out, o.items)
+	return out
+}
+
 // DirectoryMirror keeps a local copy of the daemon directory up to date through cursor-based sync, so a reconnecting client transfers only what changed while it was away.
 type DirectoryMirror struct {
-	mu             sync.Mutex
-	cursor         *protocol.DirectoryCursor
-	projects       map[string]protocol.Project
-	workspaces     map[string]protocol.Workspace
-	sessions       map[string]protocol.SessionSnapshot
-	projectOrder   map[string]int64 // id -> position of first insert, to keep a stable order
-	workspaceOrder map[string]int64
-	sessionOrder   map[string]int64
-	next           int64
+	mu         sync.Mutex
+	cursor     *protocol.DirectoryCursor
+	projects   orderedMirror[protocol.Project]
+	workspaces orderedMirror[protocol.Workspace]
+	sessions   orderedMirror[protocol.SessionSnapshot]
 }
 
 func NewDirectoryMirror() *DirectoryMirror {
-	return &DirectoryMirror{
-		projects:       make(map[string]protocol.Project),
-		workspaces:     make(map[string]protocol.Workspace),
-		sessions:       make(map[string]protocol.SessionSnapshot),
-		projectOrder:   make(map[string]int64),
-		workspaceOrder: make(map[string]int64),
-		sessionOrder:   make(map[string]int64),
-	}
+	return &DirectoryMirror{}
 }
 
 // Sync pulls changes from c and applies them, returning the response it applied.
@@ -115,45 +181,27 @@ func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if resp.Mode == protocol.DirectoryModeSnapshot {
-		m.projects = make(map[string]protocol.Project, len(resp.Projects))
-		m.workspaces = make(map[string]protocol.Workspace, len(resp.Workspaces))
-		m.sessions = make(map[string]protocol.SessionSnapshot, len(resp.Sessions))
-		m.projectOrder = make(map[string]int64, len(resp.Projects))
-		m.workspaceOrder = make(map[string]int64, len(resp.Workspaces))
-		m.sessionOrder = make(map[string]int64, len(resp.Sessions))
+		m.projects.reset(len(resp.Projects))
+		m.workspaces.reset(len(resp.Workspaces))
+		m.sessions.reset(len(resp.Sessions))
 	}
-	for _, p := range resp.Projects {
-		if _, ok := m.projects[p.ID]; !ok {
-			m.next++
-			m.projectOrder[p.ID] = m.next
-		}
-		m.projects[p.ID] = p
+	for i := range resp.Projects {
+		m.projects.upsert(resp.Projects[i].ID, resp.Projects[i])
 	}
-	for _, w := range resp.Workspaces {
-		if _, ok := m.workspaces[w.ID]; !ok {
-			m.next++
-			m.workspaceOrder[w.ID] = m.next
-		}
-		m.workspaces[w.ID] = w
+	for i := range resp.Workspaces {
+		m.workspaces.upsert(resp.Workspaces[i].ID, resp.Workspaces[i])
 	}
-	for _, a := range resp.Sessions {
-		if _, ok := m.sessions[a.ID]; !ok {
-			m.next++
-			m.sessionOrder[a.ID] = m.next
-		}
-		m.sessions[a.ID] = a
+	for i := range resp.Sessions {
+		m.sessions.upsert(resp.Sessions[i].ID, resp.Sessions[i])
 	}
 	for _, id := range resp.RemovedProjects {
-		delete(m.projects, id)
-		delete(m.projectOrder, id)
+		m.projects.remove(id)
 	}
 	for _, id := range resp.RemovedWorkspaces {
-		delete(m.workspaces, id)
-		delete(m.workspaceOrder, id)
+		m.workspaces.remove(id)
 	}
 	for _, id := range resp.RemovedSessions {
-		delete(m.sessions, id)
-		delete(m.sessionOrder, id)
+		m.sessions.remove(id)
 	}
 	cur := resp.Cursor
 	m.cursor = &cur
@@ -174,36 +222,21 @@ func (m *DirectoryMirror) Cursor() *protocol.DirectoryCursor {
 func (m *DirectoryMirror) Projects() []protocol.Project {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.projects, m.projectOrder)
+	return m.projects.snapshot(func(p *protocol.Project) string { return p.ID })
 }
 
 // Workspaces returns mirrored workspaces (archived included, without checkout status) in first-seen order.
 func (m *DirectoryMirror) Workspaces() []protocol.Workspace {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.workspaces, m.workspaceOrder)
+	return m.workspaces.snapshot(func(w *protocol.Workspace) string { return w.ID })
 }
 
 // Sessions returns mirrored non-archived sessions in first-seen order.
 func (m *DirectoryMirror) Sessions() []protocol.SessionSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.sessions, m.sessionOrder)
+	return m.sessions.snapshot(func(s *protocol.SessionSnapshot) string { return s.ID })
 }
 
-func orderedValues[T any](values map[string]T, order map[string]int64) []T {
-	type item struct {
-		pos int64
-		v   T
-	}
-	items := make([]item, 0, len(values))
-	for id, v := range values {
-		items = append(items, item{order[id], v})
-	}
-	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
-	out := make([]T, len(items))
-	for i := range items {
-		out[i] = items[i].v
-	}
-	return out
-}
+var _ = slices.Clone[[]int]

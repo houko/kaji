@@ -4,7 +4,6 @@ package errtrack
 
 import (
 	"errors"
-	"path"
 	"reflect"
 	"slices"
 	"strconv"
@@ -166,8 +165,9 @@ func parseGo(trace string) (sentry.Exception, bool) {
 		return sentry.Exception{}, false
 	}
 
-	var frames []sentry.Frame
-	for len(frames) < maxFrames {
+	var frameBuf [maxFrames]sentry.Frame
+	nFrames := 0
+	for nFrames < maxFrames {
 		callLine, afterCall, ok := nextTraceLine(rest)
 		if !ok || callLine == "" {
 			break
@@ -177,14 +177,49 @@ func parseGo(trace string) (sentry.Exception, bool) {
 			break
 		}
 		if file, lineNo, matched := matchGoFile(fileLine); matched {
-			frames = append(frames, goFrame(callLine, file, lineNo))
+			frameBuf[nFrames] = goFrame(callLine, file, lineNo)
+			nFrames++
 			rest = afterFile
 		} else {
 			rest = afterCall
 		}
 	}
-	e.Stacktrace = stacktrace(frames)
+	if nFrames > 0 {
+		// Sentry takes frames outermost first, so copy reversed directly into one exact-sized slice.
+		out := make([]sentry.Frame, nFrames)
+		for i := range nFrames {
+			out[i] = frameBuf[nFrames-1-i]
+		}
+		e.Stacktrace = &sentry.Stacktrace{Frames: out}
+	}
 	return e, true
+}
+
+func parsePositiveInt(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		n = n*10 + int(s[i]-'0')
+	}
+	return n
+}
+
+// baseFilename extracts the final path component across both '/' and '\' separators without allocating.
+func baseFilename(p string) string {
+	end := len(p)
+	for end > 0 && (p[end-1] == '/' || p[end-1] == '\\') {
+		end--
+	}
+	if end == 0 {
+		if len(p) == 0 {
+			return "."
+		}
+		return "/"
+	}
+	i := end - 1
+	for i >= 0 && p[i] != '/' && p[i] != '\\' {
+		i--
+	}
+	return p[i+1 : end]
 }
 
 // goFrame is the frame of a line such as github.com/a/b.(*T).run(0x1400), without its arguments, and of its file, without its folder.
@@ -199,16 +234,11 @@ func goFrame(call, file, line string) sentry.Frame {
 	if dot := strings.IndexByte(pkg[slash:], '.'); dot >= 0 {
 		module, name = name[:slash+dot], name[slash+dot+1:]
 	}
-	n, _ := strconv.Atoi(line)
-	fname := file
-	if strings.IndexByte(fname, '\\') >= 0 {
-		fname = strings.ReplaceAll(fname, `\`, "/")
-	}
 	return sentry.Frame{
 		Function: name,
 		Module:   module,
-		Filename: path.Base(fname),
-		Lineno:   n,
+		Filename: baseFilename(file),
+		Lineno:   parsePositiveInt(line),
 		InApp:    module == "main" || strings.HasPrefix(module, "github.com/yldm-ai/kaji/"),
 	}
 }
@@ -309,7 +339,10 @@ func parseObjC(trace string) sentry.Exception {
 	}
 	body = body[:end]
 
-	var frames []sentry.Frame
+	// Bottom-up scanning yields frames outermost-first (highest index down to 0).
+	// Keeping the last maxFrames pushed into a fixed ring buffer matches taking the innermost maxFrames and ordering outermost-first for Sentry, in a single exact-sized allocation.
+	var ring [maxFrames]sentry.Frame
+	total := 0
 	for len(body) > 0 {
 		nl := strings.LastIndexByte(body, '\n')
 		var line string
@@ -327,34 +360,44 @@ func parseObjC(trace string) sentry.Exception {
 		if !matched {
 			break
 		}
-		frames = append(frames, sentry.Frame{Function: fn, Module: mod})
+		ring[total%maxFrames] = sentry.Frame{Function: fn, Module: mod}
+		total++
 		if num == "0" {
 			break
 		}
 	}
-	slices.Reverse(frames)
-	e.Stacktrace = stacktrace(frames[:min(len(frames), maxFrames)])
-	return e
-}
-
-// stacktrace is the stack of frames, given the innermost first, as Sentry takes them: the outermost first.
-func stacktrace(frames []sentry.Frame) *sentry.Stacktrace {
-	if len(frames) == 0 {
-		return nil
+	if total > 0 {
+		count := min(total, maxFrames)
+		out := make([]sentry.Frame, count)
+		if total <= maxFrames {
+			copy(out, ring[:count])
+		} else {
+			start := total % maxFrames
+			first := copy(out, ring[start:])
+			copy(out[first:], ring[:start])
+		}
+		e.Stacktrace = &sentry.Stacktrace{Frames: out}
 	}
-	slices.Reverse(frames)
-	return &sentry.Stacktrace{Frames: frames}
+	return e
 }
 
 // errorTypes are the Go types of err and of what it wraps, with a system call's error number, and none of their text.
 func errorTypes(err error) string {
-	var types []string
-	for ; err != nil && len(types) < 10; err = errors.Unwrap(err) {
-		name := reflect.TypeOf(err).String()
-		if errno, ok := err.(syscall.Errno); ok {
-			name += "(" + strconv.Itoa(int(errno)) + ")"
-		}
-		types = append(types, name)
+	if err == nil {
+		return ""
 	}
-	return strings.Join(types, ": ")
+	var b strings.Builder
+	for count := 0; err != nil && count < 10; err, count = errors.Unwrap(err), count+1 {
+		if count > 0 {
+			b.WriteString(": ")
+		}
+		b.WriteString(reflect.TypeOf(err).String())
+		if errno, ok := err.(syscall.Errno); ok {
+			b.WriteByte('(')
+			var numBuf [24]byte
+			b.Write(strconv.AppendInt(numBuf[:0], int64(errno), 10))
+			b.WriteByte(')')
+		}
+	}
+	return b.String()
 }

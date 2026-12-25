@@ -1,8 +1,10 @@
 package theme
 
 import (
+	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -179,10 +181,41 @@ func (m ProviderMark) Render(cx *core.Scope) core.Node {
 	}
 }
 
-// resolvedMarks and resolvedMonoMarks cache provider mark lookups per normalized id, including misses, so rendering a provider list does not rescan the mark archive.
+// resolvedMarks and resolvedMonoMarks cache provider mark lookups per normalized id, including misses,
+// using copy-on-write atomic maps so steady-state lookups are lock-free and allocation-free.
+type svgCache struct {
+	mu   sync.Mutex
+	snap atomic.Pointer[map[string]*core.SVG]
+}
+
+func (c *svgCache) getOrLoad(id string, load func(string) *core.SVG) *core.SVG {
+	if m := c.snap.Load(); m != nil {
+		if svg, ok := (*m)[id]; ok {
+			return svg
+		}
+	}
+	svg := load(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cur := c.snap.Load()
+	if cur != nil {
+		if existing, ok := (*cur)[id]; ok {
+			return existing
+		}
+	}
+	next := make(map[string]*core.SVG, 16)
+	if cur != nil {
+		next = make(map[string]*core.SVG, len(*cur)+1)
+		maps.Copy(next, *cur)
+	}
+	next[id] = svg
+	c.snap.Store(&next)
+	return svg
+}
+
 var (
-	resolvedMarks     sync.Map // map[string]*core.SVG
-	resolvedMonoMarks sync.Map // map[string]*core.SVG
+	resolvedMarks     svgCache
+	resolvedMonoMarks svgCache
 )
 
 func providerMark(provider string) *core.SVG {
@@ -194,28 +227,22 @@ func providerMark(provider string) *core.SVG {
 }
 
 func providerMarkNormalized(id string) *core.SVG {
-	if svg, ok := resolvedMarks.Load(id); ok {
-		return svg.(*core.SVG)
-	}
-	svg := resolveMark(id)
-	resolvedMarks.Store(id, svg)
-	return svg
+	return resolvedMarks.getOrLoad(id, resolveMark)
 }
 
 func providerMonoMark(id string) *core.SVG {
-	if svg, ok := resolvedMonoMarks.Load(id); ok {
-		return svg.(*core.SVG)
-	}
+	return resolvedMonoMarks.getOrLoad(id, resolveMonoMark)
+}
+
+func resolveMonoMark(id string) *core.SVG {
 	lookup := id
 	if m, ok := providerMarks[id]; ok && id != "claude" {
 		lookup = m.id
 	}
-	var svg *core.SVG
 	if parsed, err := ailogo.Parse(lookup, ailogo.Mono); err == nil {
-		svg = parsed
+		return parsed
 	}
-	resolvedMonoMarks.Store(id, svg)
-	return svg
+	return nil
 }
 
 func resolveMark(id string) *core.SVG {

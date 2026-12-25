@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -75,5 +76,51 @@ func BenchmarkFormatMetricValue(b *testing.B) {
 	}
 	if sink == "" {
 		b.Fatal("unexpected empty")
+	}
+}
+
+func TestGroupPinned(t *testing.T) {
+	if got := groupPinned(nil); got != nil {
+		t.Fatalf("groupPinned(nil) = %v, want nil", got)
+	}
+	windows := []state.PinnedUsageWindow{
+		{Provider: "claude", ProviderLabel: "Claude", Key: "claude:5h"},
+		{Provider: "claude", ProviderLabel: "Claude", Key: "claude:7d"},
+		{Provider: "codex", ProviderLabel: "Codex", Key: "codex:5h"},
+		{Provider: "gemini", ProviderLabel: "Gemini", Key: "gemini:day"},
+		{Provider: "gemini", ProviderLabel: "Gemini", Key: "gemini:week"},
+	}
+	groups := groupPinned(windows)
+	if len(groups) != 3 {
+		t.Fatalf("len(groups) = %d, want 3", len(groups))
+	}
+	if groups[0].provider != "claude" || len(groups[0].windows) != 2 || groups[0].windows[1].Key != "claude:7d" {
+		t.Fatalf("unexpected group 0: %+v", groups[0])
+	}
+	if groups[1].provider != "codex" || len(groups[1].windows) != 1 || groups[1].windows[0].Key != "codex:5h" {
+		t.Fatalf("unexpected group 1: %+v", groups[1])
+	}
+	if groups[2].provider != "gemini" || len(groups[2].windows) != 2 || groups[2].windows[1].Key != "gemini:week" {
+		t.Fatalf("unexpected group 2: %+v", groups[2])
+	}
+}
+
+func BenchmarkGroupPinned(b *testing.B) {
+	windows := []state.PinnedUsageWindow{
+		{Provider: "claude", ProviderLabel: "Claude", Key: "claude:5h"},
+		{Provider: "claude", ProviderLabel: "Claude", Key: "claude:7d"},
+		{Provider: "codex", ProviderLabel: "Codex", Key: "codex:5h"},
+		{Provider: "codex", ProviderLabel: "Codex", Key: "codex:7d"},
+		{Provider: "gemini", ProviderLabel: "Gemini", Key: "gemini:day"},
+		{Provider: "gemini", ProviderLabel: "Gemini", Key: "gemini:week"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []pinnedGroup
+	for range b.N {
+		sink = groupPinned(windows)
+	}
+	if len(sink) != 3 {
+		b.Fatalf("len = %d, want 3", len(sink))
 	}
 }
