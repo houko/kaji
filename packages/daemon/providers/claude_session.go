@@ -512,7 +512,7 @@ func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
 		"type": "user",
 		"message": map[string]any{
 			"role":    "user",
-			"content": appendAttachmentsToPrompt(req.Prompt, req.Attachments),
+			"content": claudeContent(req),
 		},
 	})
 
