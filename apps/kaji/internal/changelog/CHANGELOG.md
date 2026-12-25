@@ -28,6 +28,7 @@ Agents you manage are now called sessions.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
+- A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 
 ### Connected computers
 

@@ -1954,13 +1954,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, nil, err)
 			return
 		}
-		p, ok, err := d.store.GetProject(req.ProjectID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgProjectRenameResp, sm.RequestID, nil, errors.New("project not found"))
-			return
+		saved, ok, err := d.store.UpdateProject(req.ProjectID, func(p *protocol.Project) bool {
+			p.Name = strings.TrimSpace(req.Name)
+			return true
+		})
+		if err == nil && !ok {
+			err = errors.New("project not found")
 		}
-		p.Name = strings.TrimSpace(req.Name)
-		saved, err := d.store.SaveProject(p)
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
@@ -1984,7 +1984,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
-		saved, err := d.store.SaveProject(p)
+		saved, ok, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
+			// The client sends the whole project from its own copy, which may be older than what the daemon found out or recorded itself. No client edits these fields.
+			p.Path, p.IsGitRepo, p.RemoteURL, p.AllowedSetupHashes, p.CreatedAt = cur.Path, cur.IsGitRepo, cur.RemoteURL, cur.AllowedSetupHashes, cur.CreatedAt
+			*cur = p
+			return true
+		})
+		if err == nil && !ok {
+			err = errors.New("project not found")
+		}
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
