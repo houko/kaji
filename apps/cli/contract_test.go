@@ -155,7 +155,7 @@ func TestOpenLeavesOtherAppsAlone(t *testing.T) {
 	if args, err := os.ReadFile(called); err == nil {
 		t.Fatalf("the directory was handed to an app: open %s", args)
 	}
-	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 1 || done["status"] == "opened" {
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 1 || done["action"] != "registered" {
 		t.Fatalf("workspaces = %+v, %v, output %v", list, err, done)
 	}
 }

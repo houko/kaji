@@ -170,8 +170,10 @@ func TestBoardEditCLI(t *testing.T) {
 	}
 	c.refused("not found", "board", "delete", b.ID)
 
+	var bot protocol.Bot
+	c.run(&bot, "bot", "create", "Ann", "--provider", "demo")
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"board", "create", "Elsewhere"}, {"board", "show", "nosuch"}, {"studio", "company", "show"}} {
+	for _, args := range [][]string{{"board", "create", "Elsewhere"}, {"board", "show", "nosuch"}, {"studio", "order", "Write it", "--bot", bot.ID}} {
 		if err := runCLIError(c.addr, args...); err == nil || !strings.Contains(err.Error(), "pass --project") || strings.Contains(err.Error(), "--workspace") {
 			t.Errorf("kaji %v outside a workspace: %v, want only the advice to pass --project", args, err)
 		}
