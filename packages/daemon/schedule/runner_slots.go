@@ -233,6 +233,7 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	saved, err := r.store.SaveSchedule(sc)
 	if err == nil {
 		r.deferred[scheduleID] = struct{}{}
+		r.deferredDirty = true
 		r.fillNextRunLocked(&saved)
 	}
 	r.mu.Unlock()
@@ -267,7 +268,10 @@ func (r *Runner) clearDeferral(scheduleID string) {
 	sc.Deferred = nil
 	saved, err := r.store.SaveSchedule(sc)
 	if err == nil {
-		delete(r.deferred, scheduleID)
+		if _, had := r.deferred[scheduleID]; had {
+			delete(r.deferred, scheduleID)
+			r.deferredDirty = true
+		}
 		r.fillNextRunLocked(&saved)
 	}
 	r.mu.Unlock()
@@ -292,10 +296,21 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 		}
 	}
 	if len(r.deferred) > 0 {
-		snap.Deferred = make([]string, 0, len(r.deferred))
-		for id := range r.deferred {
-			snap.Deferred = append(snap.Deferred, id)
+		if r.deferredDirty {
+			if cap(r.deferredSorted) < len(r.deferred) {
+				r.deferredSorted = make([]string, 0, len(r.deferred))
+			} else {
+				r.deferredSorted = r.deferredSorted[:0]
+			}
+			for id := range r.deferred {
+				r.deferredSorted = append(r.deferredSorted, id)
+			}
+			if len(r.deferredSorted) > 1 {
+				slices.Sort(r.deferredSorted)
+			}
+			r.deferredDirty = false
 		}
+		snap.Deferred = slices.Clone(r.deferredSorted)
 	}
 	r.mu.Unlock()
 	if len(snap.InFlight) > 1 {
@@ -305,9 +320,6 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 			}
 			return strings.Compare(a.ScheduleID, b.ScheduleID)
 		})
-	}
-	if len(snap.Deferred) > 1 {
-		slices.Sort(snap.Deferred)
 	}
 	return snap
 }
@@ -323,10 +335,11 @@ func (r *Runner) pushRuntime() {
 
 // reconcile is the cronwake tick: it runs each cadence fire missed while the host slept once, re-arms the cron after a sleep, completes schedules whose expiry passed meanwhile, retries deferred runs that are due and lets waiting runs take slots a raised cap freed.
 func (r *Runner) reconcile(now time.Time, slept bool) {
+	r.mu.Lock()
 	if r.ctx.Err() != nil {
+		r.mu.Unlock()
 		return
 	}
-	r.mu.Lock()
 	missed := cronwake.Reconcile(r.cron, r.entries, now, slept)
 	r.nextValid = false
 	r.mu.Unlock()
@@ -344,6 +357,7 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 			r.deferred[sc.ID] = struct{}{}
 		}
 	}
+	r.deferredDirty = true
 	r.mu.Unlock()
 	for _, sc := range list {
 		switch {

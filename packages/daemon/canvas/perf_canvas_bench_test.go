@@ -99,3 +99,30 @@ func BenchmarkBoardCheckStrokes(b *testing.B) {
 		}
 	}
 }
+
+func TestRestoreDenseAndSparseParity(t *testing.T) {
+	board := buildPopulatedBoard(t, 8, 2, 30)
+	for range 120 {
+		board.Step(Tick)
+	}
+	whole := board.Whole()
+	restored := restore(whole)
+	got := restored.Whole()
+	if len(got.Lines) != len(whole.Lines) || len(got.Ink) != len(whole.Ink) {
+		t.Fatalf("dense restore mismatch: lines=%d/%d ink=%d/%d", len(got.Lines), len(whole.Lines), len(got.Ink), len(whole.Ink))
+	}
+	// Sparse IDs test.
+	sparse := whole
+	sparse.Lines = append([]Line(nil), whole.Lines...)
+	sparse.Ink = append([]Ink(nil), whole.Ink...)
+	for i := range sparse.Lines {
+		sparse.Lines[i].ID = i*10 + 5
+	}
+	for i := range sparse.Ink {
+		sparse.Ink[i].Line = sparse.Ink[i].Line*10 + 5
+	}
+	restoredSparse := restore(sparse)
+	if len(restoredSparse.lines) != len(whole.Lines) {
+		t.Fatalf("sparse restore lines=%d want=%d", len(restoredSparse.lines), len(whole.Lines))
+	}
+}

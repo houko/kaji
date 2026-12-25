@@ -17,36 +17,68 @@ import (
 
 // evalContext resolves the paths a workflow expression can read, following Paseo's expression namespaces (packages/workflows/src/internal/expression.ts): inputs, values, event, subject, steps, gate, and execution, plus bare variable names for Kaji's legacy {{var}} templates.
 type evalContext struct {
-	vars      map[string]string
-	values    map[string]string
-	outputs   map[string]string
-	exitCodes map[string]int
-	stepOut   map[string]map[string]any
-	outcomes  map[string]string
-	attempts  map[string]int
-	runSteps  []protocol.WorkflowStepRun
-	stepIdx   map[string]int
-	gate      map[string]string
-	runID     string
-	subject   string
+	vars        map[string]string
+	values      map[string]string
+	outputs     map[string]string
+	exitCodes   map[string]int
+	stepOut     map[string]map[string]any
+	outcomes    map[string]string
+	attempts    map[string]int
+	runSteps    []protocol.WorkflowStepRun
+	stepIdx     map[string]int
+	lastStepID  string
+	lastStepIdx int
+	hasLastStep bool
+	stepLookups int
+	gate        map[string]string
+	runID       string
+	subject     string
 }
 
 func (c *evalContext) finishedStep(id string) (*protocol.WorkflowStepRun, bool) {
-	if len(c.runSteps) == 0 {
+	n := len(c.runSteps)
+	if n == 0 {
 		return nil, false
 	}
-	if c.stepIdx == nil {
-		c.stepIdx = make(map[string]int, len(c.runSteps))
-		for i := range c.runSteps {
-			if c.runSteps[i].FinishedAt != nil {
-				c.stepIdx[c.runSteps[i].StepID] = i
+	if c.hasLastStep && c.lastStepID == id {
+		if c.lastStepIdx >= 0 {
+			return &c.runSteps[c.lastStepIdx], true
+		}
+		return nil, false
+	}
+	if c.stepIdx != nil {
+		idx, ok := c.stepIdx[id]
+		if !ok {
+			c.lastStepID, c.lastStepIdx, c.hasLastStep = id, -1, true
+			return nil, false
+		}
+		c.lastStepID, c.lastStepIdx, c.hasLastStep = id, idx, true
+		return &c.runSteps[idx], true
+	}
+	c.stepLookups++
+	// For small step lists or the first two distinct lookups, scan backwards so recent steps resolve in O(1) with zero map allocations.
+	if n <= 16 || c.stepLookups <= 2 {
+		for i := n - 1; i >= 0; i-- {
+			if c.runSteps[i].FinishedAt != nil && c.runSteps[i].StepID == id {
+				c.lastStepID, c.lastStepIdx, c.hasLastStep = id, i, true
+				return &c.runSteps[i], true
 			}
+		}
+		c.lastStepID, c.lastStepIdx, c.hasLastStep = id, -1, true
+		return nil, false
+	}
+	c.stepIdx = make(map[string]int, n)
+	for i := range c.runSteps {
+		if c.runSteps[i].FinishedAt != nil {
+			c.stepIdx[c.runSteps[i].StepID] = i
 		}
 	}
 	idx, ok := c.stepIdx[id]
 	if !ok {
+		c.lastStepID, c.lastStepIdx, c.hasLastStep = id, -1, true
 		return nil, false
 	}
+	c.lastStepID, c.lastStepIdx, c.hasLastStep = id, idx, true
 	return &c.runSteps[idx], true
 }
 
@@ -632,6 +664,12 @@ func (n pathNode) evalV(c *evalContext) evalVal {
 		}
 		return evalVal{}
 	case nsStepsOutput:
+		if len(c.runSteps) > 0 {
+			if st, ok := c.finishedStep(n.stepID); ok {
+				return evalVal{kind: valStr, str: st.Output}
+			}
+			return evalVal{}
+		}
 		if v, ok := c.outputs[n.stepID]; ok {
 			return evalVal{kind: valStr, str: v}
 		}
@@ -714,6 +752,68 @@ func (n eqNode) evalV(c *evalContext) evalVal {
 		eq = !eq
 	}
 	return evalVal{kind: valBool, b: eq}
+}
+
+// eqStrLitNode specializes comparison against a known non-numeric string literal,
+// avoiding parseStringNumber and dynamic right-hand evaluation on every check.
+type eqStrLitNode struct {
+	left   exprNode
+	lit    string
+	negate bool
+}
+
+func (n eqStrLitNode) evalV(c *evalContext) evalVal {
+	lv := n.left.evalV(c)
+	var eq bool
+	switch lv.kind {
+	case valStr:
+		eq = lv.str == n.lit
+	case valNil:
+		eq = false
+	default:
+		eq = equalEvalVals(lv, evalVal{kind: valStr, str: n.lit})
+	}
+	if n.negate {
+		eq = !eq
+	}
+	return evalVal{kind: valBool, b: eq}
+}
+
+// eqNumLitNode specializes comparison against a numeric literal (e.g., exitCode == 0).
+type eqNumLitNode struct {
+	left   exprNode
+	num    float64
+	negate bool
+}
+
+func (n eqNumLitNode) evalV(c *evalContext) evalVal {
+	lv := n.left.evalV(c)
+	var eq bool
+	switch lv.kind {
+	case valNum:
+		eq = lv.num == n.num
+	case valNil:
+		eq = false
+	default:
+		eq = equalEvalVals(lv, evalVal{kind: valNum, num: n.num})
+	}
+	if n.negate {
+		eq = !eq
+	}
+	return evalVal{kind: valBool, b: eq}
+}
+
+type coalesceLitNode struct {
+	left exprNode
+	lit  evalVal
+}
+
+func (n coalesceLitNode) evalV(c *evalContext) evalVal {
+	l := n.left.evalV(c)
+	if l.kind == valNil {
+		return n.lit
+	}
+	return l
 }
 
 type andNode struct{ left, right exprNode }
@@ -954,7 +1054,11 @@ func (p *parser) coalesce() (exprNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = coalesceNode{left: left, right: right}
+		if lit, ok := right.(litNode); ok {
+			left = coalesceLitNode{left: left, lit: lit.val}
+		} else {
+			left = coalesceNode{left: left, right: right}
+		}
 	}
 	return left, nil
 }
@@ -1002,7 +1106,19 @@ func (p *parser) equality() (exprNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = eqNode{left: left, right: right, negate: op == "!="}
+		neg := op == "!="
+		if lit, ok := right.(litNode); ok {
+			if lit.val.kind == valStr {
+				if _, isNum := parseStringNumber(lit.val.str); !isNum {
+					left = eqStrLitNode{left: left, lit: lit.val.str, negate: neg}
+					continue
+				}
+			} else if lit.val.kind == valNum {
+				left = eqNumLitNode{left: left, num: lit.val.num, negate: neg}
+				continue
+			}
+		}
+		left = eqNode{left: left, right: right, negate: neg}
 	}
 	return left, nil
 }
