@@ -26,7 +26,7 @@ func profileEditCommands() []*cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				p, err := findProfile(ctx, cl, args[0])
+				p, err := cmdutil.FindProfile(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
@@ -46,14 +46,8 @@ func profileEditCommands() []*cobra.Command {
 				return errors.New("a profile name is required")
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListProfiles(ctx)
-				if err != nil {
+				if err := checkProfileName(ctx, cl, name, ""); err != nil {
 					return err
-				}
-				for _, p := range list {
-					if p.ID == name || strings.EqualFold(p.Name, name) {
-						return fmt.Errorf("a profile named %q exists (%s); change it with kaji profile update", p.Name, p.ID)
-					}
 				}
 				p := protocol.AgentProfile{Name: name}
 				if err := createFlags.apply(ctx, cmd, cl, &p); err != nil {
@@ -80,12 +74,15 @@ func profileEditCommands() []*cobra.Command {
 				return errors.New("--name cannot be empty")
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				p, err := findProfile(ctx, cl, args[0])
+				p, err := cmdutil.FindProfile(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
 				if cmd.Flags().Changed("name") {
 					p.Name = strings.TrimSpace(newName)
+					if err := checkProfileName(ctx, cl, p.Name, p.ID); err != nil {
+						return err
+					}
 				}
 				if err := updateFlags.apply(ctx, cmd, cl, &p); err != nil {
 					return err
@@ -103,7 +100,7 @@ func profileEditCommands() []*cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				p, err := findProfile(ctx, cl, args[0])
+				p, err := cmdutil.FindProfile(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
@@ -119,6 +116,20 @@ func profileEditCommands() []*cobra.Command {
 		},
 	}
 	return []*cobra.Command{showCmd, createCmd, updateCmd, deleteCmd}
+}
+
+// checkProfileName refuses a name that another profile than ownID already answers to, since neither could be named then.
+func checkProfileName(ctx context.Context, cl *client.Client, name, ownID string) error {
+	list, err := cl.ListProfiles(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range list {
+		if p.ID != ownID && (p.ID == name || strings.EqualFold(p.Name, name)) {
+			return fmt.Errorf("a profile named %q exists (%s); change it with kaji profile update", p.Name, p.ID)
+		}
+	}
+	return nil
 }
 
 type profileFlags struct {
@@ -183,8 +194,10 @@ func (o *profileFlags) apply(ctx context.Context, cmd *cobra.Command, cl *client
 	if err != nil {
 		return err
 	}
-	if changed("mode") && p.Mode != "" && len(entry.Modes) > 0 && !slices.ContainsFunc(entry.Modes, func(m protocol.AgentMode) bool { return m.ID == p.Mode }) {
-		return fmt.Errorf("%s has no mode %q", entry.Provider, p.Mode)
+	if changed("mode") {
+		if err := cmdutil.CheckProviderMode(entry, p.Mode); err != nil {
+			return err
+		}
 	}
 	return cmdutil.CheckProviderChoice(entry, p.Model, p.ThinkingOption)
 }
@@ -226,41 +239,6 @@ func saveProfile(ctx context.Context, cl *client.Client, p protocol.AgentProfile
 	}
 	cmdutil.PrintOutput(saved, func() { fmt.Printf("%s %s (%s)\n", done, saved.Name, saved.ID) })
 	return nil
-}
-
-// findProfile looks a profile up as the daemon does for a new agent: by ID, else by name ignoring case, the user's own before a built-in one.
-func findProfile(ctx context.Context, cl *client.Client, ref string) (protocol.AgentProfile, error) {
-	list, err := cl.ListProfiles(ctx)
-	if err != nil {
-		return protocol.AgentProfile{}, err
-	}
-	ref = strings.TrimSpace(ref)
-	var own, builtin []protocol.AgentProfile
-	names := make([]string, 0, len(list))
-	for _, p := range list {
-		if p.ID == ref {
-			return p, nil
-		}
-		names = append(names, p.Name)
-		switch {
-		case !strings.EqualFold(strings.TrimSpace(p.Name), ref):
-		case p.Builtin:
-			builtin = append(builtin, p)
-		default:
-			own = append(own, p)
-		}
-	}
-	named := own
-	if len(named) == 0 {
-		named = builtin
-	}
-	switch len(named) {
-	case 0:
-		return protocol.AgentProfile{}, fmt.Errorf("unknown agent profile %q (available: %s)", ref, strings.Join(names, ", "))
-	case 1:
-		return named[0], nil
-	}
-	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (kaji profile ls)", ref)
 }
 
 func printProfile(p protocol.AgentProfile) {

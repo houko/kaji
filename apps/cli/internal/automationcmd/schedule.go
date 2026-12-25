@@ -225,7 +225,7 @@ func newScheduleCreateCmd() *cobra.Command {
 				sc.Silent = silent
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
-			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
+			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
 			if cwd == "" && cmdutil.FlagHost != "" {
 				return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
 			}
@@ -244,6 +244,16 @@ func newScheduleCreateCmd() *cobra.Command {
 				sc.ExpiresAt = exp
 			}
 			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+				if err != nil {
+					return err
+				}
+				if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
+					return err
+				}
+				if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
+					return err
+				}
 				saved, err := cl.CreateSchedule(ctx, sc)
 				if err != nil {
 					return err
@@ -469,6 +479,10 @@ func newScheduleRunOnceCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				failed := run.Status == protocol.ScheduleRunFailed
+				if failed && !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+					return fmt.Errorf("run %s failed: %s", run.ID, run.Error)
+				}
 				cmdutil.PrintOutput(run, func() {
 					fmt.Printf("Started run %s (%s)", run.ID, run.Status)
 					if run.Error != "" {
@@ -476,6 +490,9 @@ func newScheduleRunOnceCmd() *cobra.Command {
 					}
 					fmt.Println()
 				})
+				if failed {
+					return fmt.Errorf("run %s failed: %s", run.ID, run.Error)
+				}
 				return nil
 			})
 		},
@@ -525,9 +542,12 @@ func newScheduleUpdateCmd() *cobra.Command {
 					sc.Prompt = prompt
 				}
 				if changed("provider") {
-					p, m, hasModel := strings.Cut(provider, "/")
-					sc.Provider = p
-					if hasModel {
+					p, m := cmdutil.SplitProviderModel(provider)
+					if p != sc.Provider {
+						// Models and thinking levels belong to a provider.
+						sc.Provider, sc.Model, sc.ThinkingOption = p, "", ""
+					}
+					if m != "" {
 						sc.Model = m
 					}
 				}
@@ -536,6 +556,20 @@ func newScheduleUpdateCmd() *cobra.Command {
 				}
 				if changed("mode") {
 					sc.Mode = mode
+				}
+				if changed("provider") || changed("model") || changed("mode") {
+					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+					if err != nil {
+						return err
+					}
+					if changed("mode") {
+						if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
+							return err
+						}
+					}
+					if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
+						return err
+					}
 				}
 				if changed("cwd") {
 					dir, err := cmdutil.WorkingDir(cwd)
