@@ -242,6 +242,12 @@ type Daemon struct {
 	rootRealMu    sync.RWMutex
 	rootRealCache map[string]cachedRealPath
 
+	healthPrefixOnce sync.Once
+	healthPrefix     []byte
+
+	botTemplatesOnce sync.Once
+	botTemplatesRaw  json.RawMessage
+
 	log     *slog.Logger
 	logFile *config.LogFile
 	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
@@ -263,6 +269,8 @@ type wsClient struct {
 	authenticated bool
 	authFlag      atomic.Bool
 	permBits      atomic.Uint32
+	sendMu        sync.Mutex
+	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
 	closedFlag    atomic.Bool
@@ -496,14 +504,14 @@ func Start(opts Options) (*Daemon, error) {
 
 	d.unsubAg = am.Subscribe("daemon-ws-hub", session.Listener{
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
-			d.broadcastSessionEvent(protocol.MsgSessionUpdateEvent, snap)
+			d.broadcastSessionUpdate(&snap)
 			d.retireSessionPush(snap)
 		},
 		OnAttention: func(sig session.AttentionSignal) {
 			d.goAttention(func() { d.dispatchSessionAttention(sig) })
 		},
 		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
-			d.broadcastSessionEvent(protocol.MsgSessionStreamEvent, ev)
+			d.broadcastStreamEvent(&ev)
 		},
 		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
@@ -826,32 +834,26 @@ var (
 
 func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header()["Content-Type"] = contentTypeJSONHeaderVal
-	serverID := d.cfgMgr.ServerID()
-	uptime := int(time.Since(d.startedAt).Seconds())
-	if isPlainJSONString(serverID) && isPlainJSONString(Version) {
-		bp := healthBufPool.Get().(*[]byte)
-		b := (*bp)[:0]
-		b = append(b, `{"status":"ok","serverId":"`...)
-		b = append(b, serverID...)
-		b = append(b, `","version":"`...)
-		b = append(b, Version...)
-		b = append(b, `","uptimeSec":`...)
-		b = strconv.AppendInt(b, int64(uptime), 10)
-		b = append(b, '}')
-		_, _ = w.Write(b)
-		if cap(b) <= 4096 {
-			*bp = b[:0]
-			healthBufPool.Put(bp)
-		}
-		return
-	}
-	b, _ := json.Marshal(healthResponse{
-		Status:    "ok",
-		ServerID:  serverID,
-		Version:   Version,
-		UptimeSec: uptime,
+	d.healthPrefixOnce.Do(func() {
+		serverID := d.cfgMgr.ServerID()
+		b := make([]byte, 0, 128)
+		b = append(b, `{"status":"ok","serverId":`...)
+		b = appendJSONString(b, serverID)
+		b = append(b, `,"version":`...)
+		b = appendJSONString(b, Version)
+		b = append(b, `,"uptimeSec":`...)
+		d.healthPrefix = b
 	})
+	uptime := int(time.Since(d.startedAt).Seconds())
+	bp := healthBufPool.Get().(*[]byte)
+	b := append((*bp)[:0], d.healthPrefix...)
+	b = strconv.AppendInt(b, int64(uptime), 10)
+	b = append(b, '}')
 	_, _ = w.Write(b)
+	if cap(b) <= 4096 {
+		*bp = b[:0]
+		healthBufPool.Put(bp)
+	}
 }
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -947,16 +949,20 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 
-	// Dedicated writer goroutine enforces serialized writes.
+	// Dedicated writer goroutine enforces serialized writes using a reusable watchdog timer
+	// to avoid per-frame context.WithTimeout / time.Timer allocations while keeping ctx on
+	// coder/websocket's zero-goroutine context.AfterFunc fast path.
 	go func() {
 		defer cancel()
+		watchdog := newWriteWatchdog(cancel)
+		defer watchdog.disarm()
 		for frame := range client.sendCh {
 			if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
 				client.bufBytes.Store(0)
 			}
-			wctx, wcancel := context.WithTimeout(ctx, writeTimeout(len(frame.data)))
-			err := transport.Write(wctx, frame.msgType, frame.data)
-			wcancel()
+			watchdog.arm(writeTimeout(len(frame.data)))
+			err := transport.Write(ctx, frame.msgType, frame.data)
+			watchdog.disarm()
 			if err != nil {
 				return
 			}
@@ -1063,18 +1069,31 @@ func (c *wsClient) isAuthenticated() bool {
 	return c.authenticated
 }
 
+func (c *wsClient) closeSend() {
+	c.sendMu.Lock()
+	if !c.sendClosed {
+		c.sendClosed = true
+		c.closedFlag.Store(true)
+		close(c.sendCh)
+	}
+	c.sendMu.Unlock()
+}
+
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
+	if c.closedFlag.Load() {
+		return
+	}
 	n := int64(len(data))
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.sendMu.Lock()
+	if c.sendClosed {
+		c.sendMu.Unlock()
 		return
 	}
 	if c.bufBytes.Load()+n > protocol.MaxOutboundBufferBytes {
-		c.closed = true
+		c.sendClosed = true
 		c.closedFlag.Store(true)
 		close(c.sendCh)
-		c.mu.Unlock()
+		c.sendMu.Unlock()
 		go func() {
 			_ = c.transport.Close(websocket.StatusPolicyViolation, "outbound buffer limit exceeded")
 		}()
@@ -1084,25 +1103,24 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 	select {
 	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
 	default:
-		c.closed = true
+		c.sendClosed = true
 		c.closedFlag.Store(true)
 		close(c.sendCh)
-		c.mu.Unlock()
+		c.sendMu.Unlock()
 		go func() {
 			_ = c.transport.Close(websocket.StatusPolicyViolation, "outbound queue full")
 		}()
 		return
 	}
-	c.mu.Unlock()
+	c.sendMu.Unlock()
 }
 
 func (c *wsClient) close() {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
-		c.closedFlag.Store(true)
-		close(c.sendCh)
 	}
+	c.closeSend()
 	detaches := make([]func(), 0, len(c.termDetach))
 	for _, fn := range c.termDetach {
 		detaches = append(detaches, fn)
@@ -1199,13 +1217,16 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 type pooledSessionEncoder struct {
 	buf      bytes.Buffer
 	enc      *json.Encoder
+	scratch  []byte
 	snap     protocol.SessionSnapshot
 	streamEv protocol.SessionStreamEvent
 }
 
 var sessionEncoderPool = sync.Pool{
 	New: func() any {
-		pe := &pooledSessionEncoder{}
+		pe := &pooledSessionEncoder{
+			scratch: make([]byte, 0, 4096),
+		}
 		pe.buf.Grow(4096)
 		pe.enc = json.NewEncoder(&pe.buf)
 		return pe
@@ -1221,6 +1242,9 @@ func getSessionEncoder() *pooledSessionEncoder {
 }
 
 func putSessionEncoder(pe *pooledSessionEncoder) {
+	if cap(pe.scratch) > maxPooledSessionBufCap {
+		pe.scratch = nil
+	}
 	if pe.buf.Cap() <= maxPooledSessionBufCap {
 		sessionEncoderPool.Put(pe)
 	}
@@ -1243,13 +1267,8 @@ func (pe *pooledSessionEncoder) writeString(s string) error {
 		pe.buf.WriteByte('"')
 		return nil
 	}
-	if err := pe.enc.Encode(s); err != nil {
-		return err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
-	}
+	pe.scratch = appendJSONString(pe.scratch[:0], s)
+	pe.buf.Write(pe.scratch)
 	return nil
 }
 
@@ -1263,7 +1282,11 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 		pe.buf.Write(x)
 		return nil
 	case protocol.SessionSnapshot:
-		// Encode via addressable scratch pointer to avoid encoding/json's reflect.New copy of the value struct.
+		if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 		pe.snap = x
 		err := pe.enc.Encode(&pe.snap)
 		pe.snap = protocol.SessionSnapshot{}
@@ -1275,7 +1298,22 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			pe.buf.Truncate(len(b) - 1)
 		}
 		return nil
+	case *protocol.SessionSnapshot:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 	case protocol.SessionStreamEvent:
+		if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 		pe.streamEv = x
 		err := pe.enc.Encode(&pe.streamEv)
 		pe.streamEv = protocol.SessionStreamEvent{}
@@ -1287,6 +1325,32 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			pe.buf.Truncate(len(b) - 1)
 		}
 		return nil
+	case *protocol.SessionStreamEvent:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case protocol.FetchTimelineResponse:
+		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case *protocol.FetchTimelineResponse:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 	}
 	if err := pe.enc.Encode(v); err != nil {
 		return err
@@ -1402,6 +1466,114 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
 	envBytes, _ := marshalSessionReply(sm.Type, sm.RequestID, sm.Error, sm.Code, len(sm.Data) > 0, sm.Data)
 	client.enqueue(websocket.MessageText, envBytes)
+}
+
+func marshalStreamEventBytes(ev *protocol.SessionStreamEvent) ([]byte, error) {
+	pe := getSessionEncoder()
+	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`)
+	if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], ev); ok {
+		pe.scratch = out
+		pe.buf.Write(out)
+	} else {
+		if err := pe.enc.Encode(ev); err != nil {
+			putSessionEncoder(pe)
+			return nil, err
+		}
+		b := pe.buf.Bytes()
+		if len(b) > 0 && b[len(b)-1] == '\n' {
+			pe.buf.Truncate(len(b) - 1)
+		}
+	}
+	pe.buf.WriteString(`}}`)
+	out := pe.cloneBytes()
+	putSessionEncoder(pe)
+	return out, nil
+}
+
+func marshalSessionUpdateBytes(snap *protocol.SessionSnapshot) ([]byte, error) {
+	pe := getSessionEncoder()
+	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`)
+	if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], snap); ok {
+		pe.scratch = out
+		pe.buf.Write(out)
+	} else {
+		if err := pe.enc.Encode(snap); err != nil {
+			putSessionEncoder(pe)
+			return nil, err
+		}
+		b := pe.buf.Bytes()
+		if len(b) > 0 && b[len(b)-1] == '\n' {
+			pe.buf.Truncate(len(b) - 1)
+		}
+	}
+	pe.buf.WriteString(`}}`)
+	out := pe.cloneBytes()
+	putSessionEncoder(pe)
+	return out, nil
+}
+
+// broadcastStreamEvent fans out a SessionStreamEvent without interface boxing when zero clients
+// or zero subscribers are listening, and uses the zero-reflection fast encoder when delivering.
+func (d *Daemon) broadcastStreamEvent(ev *protocol.SessionStreamEvent) {
+	if len(d.clientsSnapshot()) == 0 {
+		return
+	}
+	subs := d.subHub.timelineSubscribers(ev.SessionID)
+	legacy := d.subHub.legacySnapshot()
+	if len(subs) == 0 && len(legacy) == 0 {
+		return
+	}
+	outMask := outboundPermMask(protocol.MsgSessionStreamEvent)
+	var envBytes []byte
+	for _, c := range subs {
+		if !c.permissions().allowsMask(outMask) {
+			continue
+		}
+		if envBytes == nil {
+			var err error
+			envBytes, err = marshalStreamEventBytes(ev)
+			if err != nil {
+				return
+			}
+		}
+		c.enqueue(websocket.MessageText, envBytes)
+	}
+	for _, c := range legacy {
+		if !c.permissions().allowsMask(outMask) {
+			continue
+		}
+		if envBytes == nil {
+			var err error
+			envBytes, err = marshalStreamEventBytes(ev)
+			if err != nil {
+				return
+			}
+		}
+		c.enqueue(websocket.MessageText, envBytes)
+	}
+}
+
+// broadcastSessionUpdate fans out a SessionSnapshot update without interface boxing.
+func (d *Daemon) broadcastSessionUpdate(snap *protocol.SessionSnapshot) {
+	all := d.clientsSnapshot()
+	if len(all) == 0 {
+		return
+	}
+	outMask := outboundPermMask(protocol.MsgSessionUpdateEvent)
+	var envBytes []byte
+	for _, c := range all {
+		if !c.permissions().allowsMask(outMask) {
+			continue
+		}
+		if envBytes == nil {
+			var err error
+			envBytes, err = marshalSessionUpdateBytes(snap)
+			if err != nil {
+				return
+			}
+		}
+		c.enqueue(websocket.MessageText, envBytes)
+	}
 }
 
 func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
@@ -1701,6 +1873,11 @@ var builtinSlashCommands = []protocol.SlashCommand{
 	{Name: "btw", Description: "Ask a quick question in a side chat while the session keeps working", Source: "builtin", ArgsHint: "<question>"},
 	{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
 }
+
+var rawJSONBuiltinSlashCommands = func() json.RawMessage {
+	b, _ := json.Marshal(builtinSlashCommands)
+	return json.RawMessage(b)
+}()
 
 type daemonStatusResponse struct {
 	ServerID        string                   `json:"serverId"`
@@ -2081,7 +2258,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		pluginCmds := d.plugins.SlashCommands()
 		provCmds := d.providerSlashCommands(ctx, sm.Data)
 		if len(pluginCmds) == 0 && len(provCmds) == 0 {
-			d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, builtinSlashCommands, nil)
+			d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, rawJSONBuiltinSlashCommands, nil)
 		} else {
 			cmds := make([]protocol.SlashCommand, 0, len(builtinSlashCommands)+len(pluginCmds)+len(provCmds))
 			cmds = append(cmds, builtinSlashCommands...)

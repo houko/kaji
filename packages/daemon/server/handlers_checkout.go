@@ -198,22 +198,18 @@ func isStrictPathAncestor(ancestor, child string) bool {
 
 // storedBaseRef returns the base branch recorded on the workspace whose checkout holds cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
 func (d *Daemon) storedBaseRef(cwd string) string {
-	list, err := d.store.ListWorkspaces(false)
-	if err != nil || len(list) == 0 {
-		return ""
-	}
 	target := absRootFast(cwd)
-	// Fast path: check exact workspace root match without allocating a map (covers the common case
-	// where cwd is a workspace root), while noting whether any workspace is an ancestor of target.
+	if base, ok, err := d.store.ExactActiveWorkspaceBaseBranch(target); err == nil && ok {
+		return base
+	}
+	// Fallback: check normalized roots and strict ancestor workspaces without cloning protocol.Workspace structs.
+	var exact string
 	var bases map[string]string
-	for i := range list {
-		base := strings.TrimSpace(list[i].BaseBranch)
-		if base == "" {
-			continue
-		}
-		root := absRootFast(list[i].Cwd)
+	err := d.store.VisitActiveWorkspaceBases(func(wsCwd, base string) bool {
+		root := absRootFast(wsCwd)
 		if root == target {
-			return base
+			exact = base
+			return false
 		}
 		if isStrictPathAncestor(root, target) {
 			if bases == nil {
@@ -223,6 +219,13 @@ func (d *Daemon) storedBaseRef(cwd string) string {
 				bases[root] = base
 			}
 		}
+		return true
+	})
+	if err != nil {
+		return ""
+	}
+	if exact != "" {
+		return exact
 	}
 	if len(bases) == 0 {
 		return ""
