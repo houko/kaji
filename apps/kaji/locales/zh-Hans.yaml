@@ -2985,6 +2985,10 @@ subagentStatusAwaitingApproval:
   message: "等待审批"
 subagentTranscriptEmpty:
   message: "暂无活动"
+toolStatusWaiting:
+  message: 等待中
+toolStatusFailedExit:
+  message: "失败，退出码 {code}"
 toolOpenSubagent:
   message: "打开子智能体记录"
 sideChatTitle:
@@ -4491,6 +4495,8 @@ toolGroupSearches:
   message: "搜索了 {count} 次"
 toolGroupOtherTools:
   message: "使用了 {count} 个其他工具"
+toolGroupFailed:
+  message: "{count} 个失败"
 toolGroupAnd:
   message: 并
 turnSummaryDetails:

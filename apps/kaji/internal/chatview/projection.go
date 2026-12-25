@@ -38,6 +38,8 @@ type Summary struct {
 	ReadFiles   int
 	Searches    int
 	OtherTools  int
+	// Failed is how many of the calls counted above did not work.
+	Failed int
 }
 
 // HasWork reports whether the summary counts anything but thoughts.
@@ -149,6 +151,17 @@ func isRunning(r protocol.TimelineRow) bool {
 	return r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
 }
 
+// CallFailed reports a tool call that did not work, by its status or by the exit code of a command its provider reports as completed.
+func CallFailed(it protocol.TimelineItem) bool {
+	switch it.ToolStatus {
+	case protocol.ToolCallFailed:
+		return true
+	case protocol.ToolCallCompleted:
+		return it.Detail != nil && it.Detail.ExitCode != nil && *it.Detail.ExitCode != 0
+	}
+	return false
+}
+
 var directSearchTool = regexp.MustCompile(`(?:^|[_.:/])(?:web_search|llm_context)$`)
 
 // Summarize counts tool calls by what they did, for any summary of a stretch of agent work.
@@ -163,6 +176,9 @@ func Summarize(calls []protocol.TimelineRow) Summary {
 		}
 		if c.Item.Type != protocol.TimelineToolCall || IsTurnTrigger(c) {
 			continue
+		}
+		if CallFailed(c.Item) {
+			s.Failed++
 		}
 		name := strings.ToLower(strings.TrimSpace(c.Item.ToolName))
 		var kind protocol.ToolCallDetailType

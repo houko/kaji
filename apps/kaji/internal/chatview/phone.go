@@ -150,10 +150,7 @@ func (s Step) Row() protocol.TimelineRow { return s.Rows[len(s.Rows)-1] }
 
 // Failed reports a tool call that did not work.
 func (s Step) Failed() bool {
-	return slices.ContainsFunc(s.Rows, func(r protocol.TimelineRow) bool {
-		d := r.Item.Detail
-		return r.Item.ToolStatus == protocol.ToolCallFailed || d != nil && d.ExitCode != nil && *d.ExitCode != 0
-	})
+	return slices.ContainsFunc(s.Rows, func(r protocol.TimelineRow) bool { return CallFailed(r.Item) })
 }
 
 // Steps groups what the agent did into steps. Of the task lists only the latest is one, at the place of the first.

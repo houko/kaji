@@ -2985,6 +2985,10 @@ subagentStatusAwaitingApproval:
   message: "承認待ち"
 subagentTranscriptEmpty:
   message: "まだアクティビティはありません"
+toolStatusWaiting:
+  message: 待機中
+toolStatusFailedExit:
+  message: "失敗、終了コード {code}"
 toolOpenSubagent:
   message: "サブエージェントの記録を開く"
 sideChatTitle:
@@ -4491,6 +4495,8 @@ toolGroupSearches:
   message: "{count}回検索"
 toolGroupOtherTools:
   message: "その他のツールを{count}回使用"
+toolGroupFailed:
+  message: "{count}件失敗"
 toolGroupAnd:
   message: および
 turnSummaryDetails:

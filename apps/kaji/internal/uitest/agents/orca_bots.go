@@ -658,7 +658,8 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	}
 	app.Press("id:bot-home-permissions >> text:仅允许一次")
 	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
-	app.WaitFor("id:bot-home-messages >> text:Bash · completed", 10*time.Second)
+	app.WaitFor("id:bot-home-messages >> text:Bash", 10*time.Second)
+	app.WaitFor("id:bot-home-messages >> id:tool-status-completed", 10*time.Second)
 	app.WaitFor("id:bot-home-messages >> text:Analysis for", 10*time.Second)
 	app.Settle()
 	app.Screenshot("complete-audit/02-bot-live-session-replied")

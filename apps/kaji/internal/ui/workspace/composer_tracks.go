@@ -946,7 +946,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 				theme.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
 				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return toolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
-				motion.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
+				theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
 			},
 		}
 	default:

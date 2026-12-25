@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // toolCallDetailsDialog inspects any tool call with full formatted JSON input,
@@ -54,9 +55,9 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									theme.Text(row.Item.ToolName, 14, ui.Semibold, colors.Text),
 									core.View{
-										Style: core.Style{Direction: core.Row, Gap: 6},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											motion.Badge{Text: string(row.Item.ToolStatus)},
+											theme.ToolStatusMark(cx, func() protocol.TimelineItem { return row.Item }),
 											core.Show{
 												When: func() bool { return d != nil && d.ExitCode != nil },
 												Then: func(cx *core.Scope) core.Node {

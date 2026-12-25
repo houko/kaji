@@ -504,8 +504,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 			},
 			Children: []core.Node{
 				motion.Button{
-					LabelFunc: func() string { return itemFn().Item.ToolName },
-					OnPress:   toggle,
+					LabelFunc: func() string {
+						if status := theme.ToolStatusLabel(cx, itemFn().Item); status != "" {
+							return itemFn().Item.ToolName + ", " + status
+						}
+						return itemFn().Item.ToolName
+					},
+					OnPress: toggle,
 					Style: core.Style{
 						Direction:      core.Row,
 						AlignItems:     core.AlignCenter,
@@ -534,9 +539,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								motion.Badge{
-									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
-								},
+								theme.ToolStatusMark(cx, func() protocol.TimelineItem { return itemFn().Item }),
 								core.Show{
 									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },
 									Then: func(cx *core.Scope) core.Node {
