@@ -157,9 +157,26 @@ func TestArenaRerunAfterAFailingCheckoutHook(t *testing.T) {
 	}
 	launchArena(t, cl, req)
 
-	// Git does not remove a locked worktree, so what the first try left stays and the key is spent.
+	// A lock does not keep a failed worktree, so the key stays good.
 	writeHook("git worktree lock \"$PWD\"\nexit 1\n")
 	req.IdempotencyKey = "locked"
+	if res, err := cl.LaunchArena(t.Context(), req); err != nil || len(res.Failures) != 2 || res.Failures[0].Final {
+		t.Fatalf("launch with a hook that locks: %v, %+v", err, res)
+	}
+	if os.Geteuid() == 0 {
+		return // Nothing keeps root from removing a file.
+	}
+
+	// A file that cannot be removed stays after the first try, and the key is spent.
+	stuck := filepath.Join(hooks, "stuck")
+	t.Cleanup(func() {
+		dirs, _ := os.ReadFile(stuck)
+		for dir := range strings.Lines(string(dirs)) {
+			_ = os.Chmod(strings.TrimSpace(dir), 0o755)
+		}
+	})
+	writeHook("mkdir keep\ntouch keep/file\nchmod 500 keep\necho \"$PWD/keep\" >> '" + stuck + "'\nexit 1\n")
+	req.IdempotencyKey = "stuck"
 	for range 2 {
 		if res, err := cl.LaunchArena(t.Context(), req); err != nil || len(res.Failures) != 2 || !res.Failures[0].Final {
 			t.Fatalf("launch that leaves a worktree: %v, %+v", err, res)
