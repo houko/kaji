@@ -600,7 +600,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								selectableToolLog(cx, output, conv),
+								selectableToolLog(cx, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
 							},
 						}
 					},

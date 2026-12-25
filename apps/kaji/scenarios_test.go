@@ -344,6 +344,8 @@ func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(
 
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { sessions.OutsideAgentMCPAccess(t) }
 
+func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
+
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
