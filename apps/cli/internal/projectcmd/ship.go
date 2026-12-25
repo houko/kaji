@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -23,18 +24,24 @@ func newWorkspaceShipCmd() *cobra.Command {
 		Short: "Hand delivery to the workspace's agent under the project's ship policy (trunk, branch and pull request, or a custom prompt)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
-				req := protocol.WorkspaceShipRequest{WorkspaceID: args[0], AgentID: agentID}
-				preview, err := shipPreview(ctx, cl, req)
-				if err != nil {
+			req := protocol.WorkspaceShipRequest{WorkspaceID: args[0], AgentID: agentID}
+			if !yes {
+				var preview protocol.WorkspaceShipResponse
+				if err := cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) (err error) {
+					preview, err = shipPreview(ctx, cl, req)
+					return err
+				}); err != nil {
 					return err
 				}
-				if preview.Confirm && !yes {
-					fmt.Println(describeShip(preview))
+				// The confirmation waits for a person, so the connection is opened again after it.
+				if preview.Confirm {
+					fmt.Fprintln(os.Stderr, describeShip(preview))
 					if !cmdutil.Confirm("Ship?") {
 						return errors.New("ship canceled")
 					}
 				}
+			}
+			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
 				resp, err := cl.ShipWorkspace(ctx, req)
 				if err != nil {
 					return err

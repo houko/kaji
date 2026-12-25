@@ -180,7 +180,7 @@ func worktreeRemovalNote(workspaceID string, e protocol.WorktreeRemovalError) st
 	if e.Partial {
 		what = "the worktree could not be deleted completely, some of its files may be gone"
 	}
-	retry := "kaji workspace archive " + workspaceID + " --remove-worktree"
+	retry := "kaji workspace archive " + workspaceID + cmdutil.OnArg() + " --remove-worktree"
 	if e.Force {
 		retry += " --force"
 	}
@@ -247,6 +247,7 @@ func NewWorkspaceCmd() *cobra.Command {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
+				cmdutil.WarnUntrusted(resp.Workspace)
 				return issue.report(resp)
 			})
 		},

@@ -71,6 +71,13 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 	return req, nil
 }
 
+// WarnUntrusted says that the setup and scripts of a new workspace wait for `kaji pr trust`, when it is a checkout from outside the repository.
+func WarnUntrusted(ws protocol.Workspace) {
+	if src := ws.UntrustedSource; src != nil {
+		fmt.Fprintf(os.Stderr, "Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", src.Number, src.HeadRepository, ws.ID+OnArg())
+	}
+}
+
 func FindWorkspace(ctx context.Context, cl *client.Client, id string) (protocol.Workspace, error) {
 	list, err := cl.ListWorkspaces(ctx, true)
 	if err != nil {

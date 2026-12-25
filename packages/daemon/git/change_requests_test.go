@@ -480,3 +480,88 @@ func TestCreatePRWithoutLookup(t *testing.T) {
 		}
 	}
 }
+
+// A change request gh knows nothing about is checked out from origin's refs, untrusted, and on a branch of its own.
+func TestCreateWorktreeChecksOutUnresolvedChangeRequest(t *testing.T) {
+	f := newPRFixture(t)
+	installFakeGH(t, "")
+	r := &testRepo{t: t, dir: f.repo, ctx: context.Background(), svc: NewService(), root: filepath.Dir(f.repo)}
+	r.gitIn(f.origin, "update-ref", "refs/merge-requests/4/head", "refs/pull/7/head")
+	checkout := func(number int, branch string) (protocol.WorktreeCreateResult, error) {
+		return r.svc.CreateWorktreeFromRequest(r.ctx, protocol.WorktreeCreateRequest{RepoRoot: f.repo, Branch: branch, BaseBranch: "main", CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: number}})
+	}
+	first, err := checkout(9, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := r.svc.CheckoutUntrustedSource(r.ctx, first.Path)
+	if first.Branch != "pr-9" || first.BaseBranch != "main" || src == nil || *src != *first.UntrustedSource || src.Forge != "github" || src.Number != 9 || src.HeadRepository != "unknown repository" {
+		t.Fatalf("checkout = %+v, marked %+v", first, src)
+	}
+
+	// The branch outlives its worktree, and what was committed on it outlives the next checkout.
+	r.gitIn(first.Path, "-c", "user.name=Me", "-c", "user.email=me@kaji.dev", "commit", "-q", "--allow-empty", "-m", "mine")
+	mine := r.gitIn(first.Path, "rev-parse", "HEAD")
+	if _, err := r.svc.ArchiveWorktree(r.ctx, f.repo, first.Path, false); err != nil {
+		t.Fatal(err)
+	}
+	r.git("branch", "topic", "main")
+	for branch, want := range map[string]string{"": "pr-9-1", "topic": "topic-1"} {
+		if res, err := checkout(9, branch); err != nil || res.Branch != want {
+			t.Fatalf("checkout on %q = %+v, %v, want %s", branch, res, err, want)
+		}
+	}
+	if r.git("rev-parse", "pr-9") != mine || r.git("rev-parse", "topic") != r.git("rev-parse", "main") {
+		t.Fatal("a checkout moved an existing branch")
+	}
+	if _, _, err := r.svc.FetchPullRequestHead(r.ctx, f.repo, 9, "a..b"); err == nil || !strings.Contains(err.Error(), "invalid branch name") {
+		t.Fatalf("a bad branch name = %v", err)
+	}
+
+	if mr, err := checkout(4, ""); err != nil || mr.UntrustedSource == nil || mr.UntrustedSource.Forge != "gitlab" {
+		t.Fatalf("merge request checkout = %+v, %v", mr, err)
+	}
+	if _, err := checkout(5, ""); err == nil || !strings.Contains(err.Error(), "fetch pull request #5") {
+		t.Fatalf("a missing pull request = %v", err)
+	}
+	// A source that names GitHub is one gh has to know.
+	if _, err := r.svc.CreateWorktreeFromRequest(r.ctx, protocol.WorktreeCreateRequest{RepoRoot: f.repo, CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: 9}}); err == nil {
+		t.Fatal("a GitHub pull request was checked out without its details")
+	}
+}
+
+func TestRemovingDetachedWorktreeKeepsCommits(t *testing.T) {
+	r := newTestRepo(t)
+	detached := func(name string, commit bool) string {
+		dir, err := r.svc.CreateWorktree(r.ctx, r.dir, name, "main", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.gitIn(dir, "checkout", "-q", "--detach")
+		if commit {
+			r.gitIn(dir, "commit", "-q", "--allow-empty", "-m", name)
+		}
+		return dir
+	}
+	if _, err := r.svc.ArchiveWorktree(r.ctx, r.dir, detached("same", false), false); err != nil {
+		t.Fatalf("a detached HEAD without commits of its own: %v", err)
+	}
+	dir := detached("ahead", true)
+	head := r.gitIn(dir, "rev-parse", "HEAD")
+	_, archiveErr := r.svc.ArchiveWorktree(r.ctx, r.dir, dir, false)
+	for what, err := range map[string]error{"archive": archiveErr, "remove": r.svc.RemoveWorktree(r.ctx, r.dir, dir, false), "remove by name": r.svc.RemoveWorktree(r.ctx, r.dir, filepath.Base(dir), false)} {
+		if err == nil || !strings.Contains(err.Error(), head[:12]) {
+			t.Errorf("%s = %v, want a refusal that names %s", what, err, head[:12])
+		}
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	}
+	r.git("tag", "keep", head)
+	if _, err := r.svc.ArchiveWorktree(r.ctx, r.dir, dir, false); err != nil {
+		t.Fatalf("a detached HEAD a tag holds: %v", err)
+	}
+	if _, err := r.svc.ArchiveWorktree(r.ctx, r.dir, detached("dropped", true), true); err != nil {
+		t.Fatalf("archive with force: %v", err)
+	}
+}

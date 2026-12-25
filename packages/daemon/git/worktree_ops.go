@@ -17,26 +17,28 @@ func WorktreeDirForSlug(repoRoot, slug string) string {
 	return filepath.Join(filepath.Dir(repoRoot), filepath.Base(repoRoot)+"-wt-"+sanitizeSlug(slug))
 }
 
-// FetchPullRequestHead fetches the head of pull request (GitHub) or merge request (GitLab) number into a local branch and returns that branch name. An empty branch defaults to pr-<number>.
-func (s *Service) FetchPullRequestHead(ctx context.Context, repoRoot string, number int, branch string) (string, error) {
+// FetchPullRequestHead fetches the head of pull request (GitHub) or merge request (GitLab) number from origin into a new local branch and returns that branch's name and the forge whose refs have the head. An empty branch defaults to pr-<number>, and a name that is taken gets a number, so no existing branch is moved.
+func (s *Service) FetchPullRequestHead(ctx context.Context, repoRoot string, number int, branch string) (name, forge string, err error) {
 	if number <= 0 {
-		return "", fmt.Errorf("invalid pull request number %d", number)
+		return "", "", fmt.Errorf("invalid pull request number %d", number)
 	}
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		branch = "pr-" + strconv.Itoa(number)
 	}
-	n := strconv.Itoa(number)
-	refs := []string{"pull/" + n + "/head", "merge-requests/" + n + "/head"}
-	var lastErr error
-	for _, ref := range refs {
-		if _, err := runGit(ctx, repoRoot, "fetch", "origin", "+"+ref+":refs/heads/"+branch); err != nil {
-			lastErr = err
-			continue
-		}
-		return branch, nil
+	if err := validateBranchName(ctx, repoRoot, branch); err != nil {
+		return "", "", err
 	}
-	return "", fmt.Errorf("fetch pull request #%d: %w", number, lastErr)
+	if branch, err = resolveUniqueLocalBranchName(ctx, repoRoot, branch); err != nil {
+		return "", "", err
+	}
+	var lastErr error
+	for _, ref := range []struct{ forge, path string }{{"github", "pull"}, {"gitlab", "merge-requests"}} {
+		if _, lastErr = fetchFirstAvailableRef(ctx, repoRoot, []string{"origin"}, fmt.Sprintf("refs/%s/%d/head", ref.path, number), "refs/heads/"+branch); lastErr == nil {
+			return branch, ref.forge, nil
+		}
+	}
+	return "", "", fmt.Errorf("fetch pull request #%d: %w", number, lastErr)
 }
 
 // WorktreeCleanupState is the local git evidence workspace cleanup reads before removing a worktree.

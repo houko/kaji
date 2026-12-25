@@ -110,13 +110,11 @@ func NewPRCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				ws := resp.Workspace
 				cmdutil.PrintOutput(resp, func() {
-					ws := resp.Workspace
 					fmt.Printf("Workspace %s on %s at %s\n", ws.ID, ws.Branch, ws.Cwd)
-					if ws.UntrustedSource != nil {
-						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID+cmdutil.OnArg())
-					}
 				})
+				cmdutil.WarnUntrusted(ws)
 				return nil
 			})
 		},

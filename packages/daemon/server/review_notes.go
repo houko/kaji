@@ -89,6 +89,21 @@ func (d *Daemon) listReviewNotes(workspaceID string) (protocol.ReviewNotesUpdate
 	return d.anchoredReviewNotesLocked(workspaceID)
 }
 
+// reviewNotesRoot is the directory that the notes of a workspace at cwd name files from, as its diff does, and where cwd is below it: the repository root, or cwd itself outside git.
+func (d *Daemon) reviewNotesRoot(cwd string) (root, dir string) {
+	root, err := d.git.RepoRoot(context.Background(), cwd)
+	if err != nil {
+		return cwd, ""
+	}
+	// git resolves the links in the root's path.
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		if rel, err := files.InWorkspace(root, real); err == nil {
+			dir = rel
+		}
+	}
+	return root, dir
+}
+
 // anchoredReviewNotesLocked loads a workspace's notes and follows each new-side note's lines in the file as it now is on disk, storing the lines of the notes that moved. Old-side text depends on what the diff compares against, so those notes keep their lines here and the client places them in the diff it shows. A file that is gone marks its notes outdated; binary or oversized files leave them as they are.
 func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewNotesUpdate, error) {
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
@@ -108,19 +123,14 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 		skip    bool
 	}
 	texts := map[string]fileText{}
+	root, _ := d.reviewNotesRoot(ws.Cwd)
 	for i, n := range notes {
 		if n.OnOldSide() || n.AnchorText == "" {
 			continue
 		}
 		ft, seen := texts[n.File]
 		if !seen {
-			res, err := d.files.Read(ws.Cwd, n.File)
-			if err != nil {
-				// A diff names files from the repository root, which can be above the workspace.
-				if root, rootErr := d.git.RepoRoot(context.Background(), ws.Cwd); rootErr == nil {
-					res, err = d.files.Read(root, n.File)
-				}
-			}
+			res, err := d.files.Read(root, n.File)
 			switch {
 			case err != nil:
 				ft.missing = true
@@ -175,7 +185,10 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 			n.File = path.Clean(n.File)
 		}
 		if filepath.IsAbs(n.File) {
+			root, dir := d.reviewNotesRoot(ws.Cwd)
 			if rel, err := files.InWorkspace(ws.Cwd, n.File); err == nil {
+				n.File = path.Join(dir, rel)
+			} else if rel, err := files.InWorkspace(root, n.File); err == nil {
 				n.File = rel
 			}
 		}

@@ -2418,7 +2418,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 			autoName.placeholderTitle = savedWS.Title
 		}
 		// Only a branch createWorkspaceWorktree auto-named is a placeholder; checked-out branches and PRs keep their names.
-		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" && req.CheckoutSource == nil && req.WorktreeAction != protocol.WorktreeActionCheckout {
+		if kind == protocol.WorkspaceKindWorktree && req.BranchName == "" && req.CheckoutSource == nil && req.PRNumber <= 0 && req.WorktreeAction != protocol.WorktreeActionCheckout {
 			autoName.placeholderBranch = branch
 		}
 		d.scheduleWorkspaceAutoName(autoName)

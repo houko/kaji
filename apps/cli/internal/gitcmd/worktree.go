@@ -91,7 +91,7 @@ func NewWorktreeCmd() *cobra.Command {
 	archiveCmd := &cobra.Command{
 		Use:   "archive <name>",
 		Short: "Remove a worktree's directory and keep its branch",
-		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, or with gitignored files the main checkout has no copy of (an edited .env), is refused unless --force. Workspaces on the worktree are archived too.",
+		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, with gitignored files the main checkout has no copy of (an edited .env), or with commits that no branch or tag holds, is refused unless --force. Workspaces on the worktree are archived too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, err := checkoutDir(cwd)
@@ -110,13 +110,17 @@ func NewWorktreeCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintOutput(res, func() {
+				if res.Branch == "" {
+					fmt.Printf("Archived %s\n", res.Path)
+					return
+				}
 				fmt.Printf("Archived %s (branch %s kept)\n", res.Path, res.Branch)
 			})
 			return nil
 		},
 	}
 	archiveCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
-	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes or local files at risk, discarding them")
+	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes, commits on no branch or local files at risk, discarding them")
 
 	rmCmd := &cobra.Command{
 		Use:   "rm <worktree-dir>",

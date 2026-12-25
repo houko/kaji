@@ -681,7 +681,10 @@ func (s *Service) Commit(ctx context.Context, cwd, message string) error {
 	return nil
 }
 
-// Push pushes the current branch, setting origin as upstream when it has none. A rejection or pre-push hook failure becomes PUSH_REJECTED.
+// renamedUpstreamText is how git refuses to push a branch whose upstream has another name.
+const renamedUpstreamText = "upstream branch of your current branch does not match"
+
+// Push pushes the current branch, setting its upstream when it has none or one of another name, as a renamed branch does. A rejection or pre-push hook failure becomes PUSH_REJECTED.
 func (s *Service) Push(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
@@ -690,17 +693,61 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
 			return pushFailure(err2)
 		}
+		if strings.Contains(err.Error(), renamedUpstreamText) {
+			_, err2 := runGit(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
+			return pushFailure(err2)
+		}
 		return pushFailure(err)
 	}
 	return nil
 }
 
-// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. A rejection becomes PUSH_REJECTED.
+// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of the branch. A rejection becomes PUSH_REJECTED.
 func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "push", "--force-with-lease")
+	args := []string{"push", "--force-with-lease", "--force-if-includes"}
+	if branch, dest, tip := renamedPushTarget(mctx, cwd); dest != "" {
+		// git looks for the fetched commits in the reflog of the local branch named like the remote one, which is not the branch pushed here.
+		if !everInBranch(mctx, cwd, branch, tip) {
+			return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: behindRemoteMessage}
+		}
+		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
+	}
+	_, err := runGit(mctx, cwd, args...)
+	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
+		// git before 2.30 has only the lease.
+		_, err = runGit(mctx, cwd, "push", "--force-with-lease")
+	}
 	return pushFailure(err)
+}
+
+// renamedPushTarget returns the current branch, the remote ref it is pushed to and the commit its upstream has that ref at, when git pushes it under another name: a checked out pull request (configurePullRequestRemotes), or any branch with push.default=upstream. dest is empty otherwise.
+func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
+	config := func(key string) string {
+		return strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", key))
+	}
+	branch = currentBranch(ctx, cwd)
+	upstream := config("branch." + branch + ".merge")
+	if branch == "" || upstream == "" || upstream == "refs/heads/"+branch {
+		return branch, "", ""
+	}
+	if mode := config("push.default"); mode != "upstream" && mode != "tracking" && config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
+		return branch, "", ""
+	}
+	tip, err := revParse(ctx, cwd, "@{upstream}")
+	if err != nil {
+		return branch, "", ""
+	}
+	return branch, upstream, tip
+}
+
+// everInBranch reports whether commit is or was part of the local branch, which its reflog tells after a rewrite.
+func everInBranch(ctx context.Context, cwd, branch, commit string) bool {
+	ref := "refs/heads/" + branch
+	had := strings.Fields(runGitOut(ctx, cwd, "rev-list", "--walk-reflogs", "--max-count=1000", ref, "--"))
+	missing, err := runGit(ctx, cwd, append([]string{"rev-list", "--max-count=1", commit, "--not", ref}, had...)...)
+	return err == nil && strings.TrimSpace(missing) == ""
 }
 
 func (s *Service) Pull(ctx context.Context, cwd string) error {
@@ -837,7 +884,12 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 		return targetDir, nil
 	}
 	newBranch := branchMissing(ctx, repoRoot, branch)
-	args := []string{"-b", branch, targetDir}
+	args := []string{"-b", branch}
+	if _, remoteBranch, _ := strings.Cut(start, "/"); remoteBranch != branch {
+		// A start like origin/main would become the upstream, which the new branch must not be pushed to.
+		args = append(args, "--no-track")
+	}
+	args = append(args, targetDir)
 	if start != "" {
 		args = append(args, s.branchRef(ctx, repoRoot, start))
 	}
@@ -847,9 +899,14 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	return targetDir, nil
 }
 
-// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal.
+// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal. Commits that only a detached HEAD holds need force like uncommitted files do.
 // Once git had begun to delete files it fails with a *PartialRemovalError.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	if !force {
+		if err := s.refuseLosingCommits(ctx, repoRoot, worktreeDir); err != nil {
+			return err
+		}
+	}
 	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
 	if err != nil {
 		return err
@@ -870,6 +927,32 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 			return &PartialRemovalError{Err: err}
 		}
 		return err
+	}
+	return nil
+}
+
+// refuseLosingCommits fails when the worktree at worktreeDir has a detached HEAD with commits no branch or tag holds. git removes it without a word, and the reflog that still names them with it.
+func (s *Service) refuseLosingCommits(ctx context.Context, repoRoot, worktreeDir string) error {
+	entries, err := s.ListWorktrees(ctx, repoRoot)
+	if err != nil {
+		return err
+	}
+	abs := worktreeDir
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(repoRoot, abs)
+	}
+	for _, e := range entries {
+		// git takes the last part of a worktree's path as its name too.
+		if e.Main || e.Branch != "" || !samePath(e.Path, abs) && !strings.HasSuffix(e.Path, "/"+filepath.ToSlash(worktreeDir)) {
+			continue
+		}
+		out, err := runGit(ctx, repoRoot, "rev-list", "--max-count=1", e.Head, "--not", "--branches", "--remotes", "--tags")
+		if err != nil {
+			return err
+		}
+		if commit := strings.TrimSpace(out); commit != "" {
+			return fmt.Errorf("worktree %s has no branch checked out, and no branch or tag holds its commit %.12s; create a branch there or remove it with force", filepath.Base(e.Path), commit)
+		}
 	}
 	return nil
 }
