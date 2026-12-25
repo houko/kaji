@@ -229,7 +229,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgSpeechLocalModelsDownloadReq,
 		protocol.MsgSpeechLocalModelsDeleteReq,
-		protocol.MsgVoiceAgentEnsureReq,
+		protocol.MsgVoiceSessionEnsureReq,
 	)
 
 	// Checkout ops

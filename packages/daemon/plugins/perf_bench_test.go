@@ -81,7 +81,7 @@ func BenchmarkParticipantsLookup(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for range b.N {
-			parts := mgr.participants(HookAgentTurnBefore)
+			parts := mgr.participants(HookSessionTurnBefore)
 			if len(parts) != 3 {
 				b.Fatalf("expected 3 parts, got %d", len(parts))
 			}
@@ -128,7 +128,7 @@ func TestPluginHookDirCacheFreshness(t *testing.T) {
 	if _, err := mgr.InstallFromDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	if parts := mgr.participants(HookAgentTurnBefore); len(parts) != 0 {
+	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 0 {
 		t.Fatalf("expected 0 participants initially, got %d", len(parts))
 	}
 
@@ -136,17 +136,17 @@ func TestPluginHookDirCacheFreshness(t *testing.T) {
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	script := filepath.Join(hooksDir, HookAgentTurnBefore+".sh")
+	script := filepath.Join(hooksDir, HookSessionTurnBefore+".sh")
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho '{}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if parts := mgr.participants(HookAgentTurnBefore); len(parts) != 1 {
+	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 1 {
 		t.Fatalf("expected 1 participant after adding script, got %d", len(parts))
 	}
 	if err := os.Remove(script); err != nil {
 		t.Fatal(err)
 	}
-	if parts := mgr.participants(HookAgentTurnBefore); len(parts) != 0 {
+	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 0 {
 		t.Fatalf("expected 0 participants after removing script, got %d", len(parts))
 	}
 }

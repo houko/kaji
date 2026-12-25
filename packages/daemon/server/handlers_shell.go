@@ -102,7 +102,7 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 		}
 		if len(unique) == 1 {
 			if p, ok := d.providers.Get(unique[0]); ok {
-				if list, err := p.ListSessions(ctx, ""); err == nil {
+				if list, err := p.ListProviderSessions(ctx, ""); err == nil {
 					sessions = list
 				}
 			}
@@ -117,7 +117,7 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					if list, err := p.ListSessions(ctx, ""); err == nil {
+					if list, err := p.ListProviderSessions(ctx, ""); err == nil {
 						results[i] = list
 					}
 				}()

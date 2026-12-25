@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
@@ -23,6 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -64,10 +64,10 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 		startedAt:  time.Now().UTC(),
 	}
 	d.bots = bots.NewService(bots.Deps{
-		HomeDir: home,
-		Store:   st,
+		HomeDir:  home,
+		Store:    st,
 		Sessions: am,
-		Config:  cfgMgr.Config,
+		Config:   cfgMgr.Config,
 	})
 	return d
 }
@@ -513,7 +513,7 @@ func (p benchSessionProvider) Capabilities() protocol.AgentCapabilityFlags {
 func (p benchSessionProvider) RunTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
 	return providers.TurnResult{}, nil
 }
-func (p benchSessionProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p benchSessionProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return p.sessions, nil
 }
 
