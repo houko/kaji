@@ -26,6 +26,10 @@ func TestAgentAttention(t *testing.T) {
 		{"unread finish", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished}, AttentionReady},
 		{"running", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning}, AttentionWorking},
 		{"initializing", protocol.AgentSnapshot{Status: protocol.AgentStatusInitializing}, AttentionWorking},
+		{"waiting for other agents", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, WaitingOn: &protocol.AgentWaitingOn{AgentIDs: []string{"a"}}}, AttentionWorking},
+		{"waiting over an unread finish", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, WaitingOn: &protocol.AgentWaitingOn{Lock: "build"}}, AttentionWorking},
+		{"subagent after the turn", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning}}}, AttentionWorking},
+		{"dismissed subagent", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning, Dismissed: true}}}, AttentionIdle},
 		{"read idle", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle}, AttentionIdle},
 		{"read error", protocol.AgentSnapshot{Status: protocol.AgentStatusError}, AttentionIdle},
 		{"archived", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, Archived: true, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}, AttentionIdle},
@@ -33,6 +37,11 @@ func TestAgentAttention(t *testing.T) {
 	for _, c := range cases {
 		if got := AgentAttention(c.a); got != c.want {
 			t.Errorf("%s: got %d, want %d", c.name, got, c.want)
+		}
+		// The state bucket classifies the same agent for other parts of the app and must agree.
+		buckets := map[AttentionKind]string{AttentionPermission: protocol.BucketNeedsInput, AttentionQuestion: protocol.BucketNeedsInput, AttentionFailed: protocol.BucketFailed, AttentionUsageLimited: protocol.BucketWaitingReset, AttentionReady: protocol.BucketAttention, AttentionWorking: protocol.BucketRunning, AttentionIdle: protocol.BucketDone}
+		if got := protocol.AgentStateBucket(c.a); !c.a.Archived && got != buckets[c.want] {
+			t.Errorf("%s: bucket %s, want %s", c.name, got, buckets[c.want])
 		}
 	}
 }

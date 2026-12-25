@@ -180,6 +180,9 @@ func TestReadOnlyRequestsCheckTheirPaths(t *testing.T) {
 	}
 }
 
+// insideBlob is git's blob id of "inside\n".
+const insideBlob = "5be24b7e8f4ff445fb089b101bb4f0f4909d84d5"
+
 func TestViewerReadsRegisteredCheckouts(t *testing.T) {
 	ctx, rt := newReadTest(t)
 	for name, cl := range map[string]*client.Client{"viewer": rt.viewer, "owner": rt.owner} {
@@ -188,6 +191,9 @@ func TestViewerReadsRegisteredCheckouts(t *testing.T) {
 		}
 		if b, err := cl.DownloadFile(ctx, rt.repo, "main.txt"); err != nil || string(b) != "inside\n" {
 			t.Fatalf("%s download from the project = %q, %v", name, b, err)
+		}
+		if b, err := cl.DownloadFileVersion(ctx, rt.repo, "main.txt", insideBlob); err != nil || string(b) != "inside\n" {
+			t.Fatalf("%s download of a version from the project = %q, %v", name, b, err)
 		}
 		if list, err := cl.ListFiles(ctx, rt.repo, ""); err != nil || len(list) == 0 {
 			t.Fatalf("%s listing of the project = %v, %v", name, list, err)
@@ -201,6 +207,9 @@ func TestViewerReadsRegisteredCheckouts(t *testing.T) {
 	for _, c := range []struct{ cwd, path string }{{rt.outside, "secret.txt"}, {rt.repo, "linked.txt"}, {rt.repo, "linked-dir/secret.txt"}, {filepath.Join(rt.repo, "linked-dir"), "secret.txt"}} {
 		if b, err := rt.viewer.DownloadFile(ctx, c.cwd, c.path); !refused(err) {
 			t.Fatalf("viewer download of %s in %s = %q, %v", c.path, c.cwd, b, err)
+		}
+		if b, err := rt.viewer.DownloadFileVersion(ctx, c.cwd, c.path, insideBlob); !refused(err) {
+			t.Fatalf("viewer download of a version of %s in %s = %q, %v", c.path, c.cwd, b, err)
 		}
 		if b, err := rt.owner.DownloadFile(ctx, c.cwd, c.path); err != nil || string(b) != secretText {
 			t.Fatalf("owner download of %s in %s = %q, %v", c.path, c.cwd, b, err)

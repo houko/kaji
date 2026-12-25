@@ -3,8 +3,12 @@
 package remotedesktop
 
 import (
+	"context"
+	"fmt"
 	"image"
+	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"github.com/go-vgo/robotgo/darwin"
@@ -15,6 +19,9 @@ import (
 func NewBackend() Backend { return &macBackend{} }
 
 type macBackend struct{}
+
+// openSettingsTimeout bounds opening System Settings, which returns before its window shows.
+const openSettingsTimeout = 10 * time.Second
 
 type cgPoint struct{ X, Y float64 }
 
@@ -72,22 +79,36 @@ func (*macBackend) Capture(d protocol.RemoteDisplay) (*image.RGBA, error) {
 
 func (*macBackend) Cursor() (int, int) { return darwin.Location() }
 
-func (*macBackend) Permissions(prompt bool) (string, string) {
-	screen := protocol.RemoteDesktopPermDenied
-	if loadCG() {
-		granted := cg.preflight()
-		if !granted && prompt {
-			granted = cg.request()
-		}
-		if granted {
-			screen = protocol.RemoteDesktopPermGranted
-		}
+func (*macBackend) Permissions() (string, string) {
+	screen, input := protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
+	if loadCG() && cg.preflight() {
+		screen = protocol.RemoteDesktopPermGranted
 	}
-	input := protocol.RemoteDesktopPermDenied
-	if darwin.CheckAccess(prompt) {
+	if darwin.CheckAccess(false) {
 		input = protocol.RemoteDesktopPermGranted
 	}
 	return screen, input
+}
+
+// RequestGrant asks as macOS does, which adds this program to the list in System Settings, and opens that list: macOS shows its own prompt for the screen only once, so after a refusal nothing else would happen.
+func (b *macBackend) RequestGrant(grant string) error {
+	screen, input := b.Permissions()
+	pane := ""
+	if grant != protocol.RemoteDesktopGrantScreen && input == protocol.RemoteDesktopPermDenied && !darwin.CheckAccess(true) {
+		pane = "Privacy_Accessibility"
+	}
+	if grant != protocol.RemoteDesktopGrantInput && screen == protocol.RemoteDesktopPermDenied && loadCG() && !cg.request() {
+		pane = "Privacy_ScreenCapture"
+	}
+	if pane == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), openSettingsTimeout)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?"+pane).Run(); err != nil {
+		return fmt.Errorf("open System Settings on this computer: %w", err)
+	}
+	return nil
 }
 
 // CoreGraphics event types and buttons for a drag, which robotgo's Move does not post: it moves with no button, and apps then see no drag.

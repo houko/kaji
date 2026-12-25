@@ -194,7 +194,7 @@ func TerminalSplits(t *testing.T) {
 	app.WaitFor("id:find-input", 3*time.Second)
 	for _, find := range []struct{ text, count string }{
 		{"42 passed", "No matches"}, // It was in the closed pane.
-		{"still-42", "1 of 1"},
+		{"still-42", "1/1"},
 	} {
 		app.Clear("id:find-input")
 		app.Type("id:find-input", find.text)

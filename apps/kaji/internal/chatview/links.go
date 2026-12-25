@@ -79,6 +79,25 @@ func ClassifyLink(href, root string) Link {
 	return Link{Kind: LinkFile, Path: relativeTo(p, root), Line: line}
 }
 
+// ClassifyDocumentLink says what href, a link or image in the workspace file doc, opens. A path counts from doc's folder, or from the workspace root when it starts with a slash, as on code hosts. One that leaves the workspace opens nothing.
+func ClassifyDocumentLink(href, doc, root string) Link {
+	l := ClassifyLink(href, root)
+	href = strings.TrimSpace(href)
+	if l.Kind != LinkFile || windowsDriveRe.MatchString(href) || strings.HasPrefix(strings.ToLower(href), "file://") {
+		return l
+	}
+	if strings.HasPrefix(href, "/") {
+		// One inside root is relative already.
+		l.Path = strings.TrimPrefix(l.Path, "/")
+	} else {
+		l.Path = path.Join(path.Dir(doc), l.Path)
+	}
+	if l.Path == ".." || strings.HasPrefix(l.Path, "../") {
+		return Link{}
+	}
+	return l
+}
+
 // relativeTo makes p relative to root when it is inside it, and cleans a relative path.
 func relativeTo(p, root string) string {
 	root = strings.TrimRight(strings.ReplaceAll(root, "\\", "/"), "/")
