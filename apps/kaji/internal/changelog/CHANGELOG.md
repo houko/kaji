@@ -40,6 +40,7 @@ What changed since the first release.
 - A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
+- The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
 
 ### Hosts

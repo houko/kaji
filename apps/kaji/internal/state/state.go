@@ -1196,6 +1196,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
 			s.Scope.Post(func() {
+				s.noteCheckoutStatus(cwd, status)
 				ws := s.SelectedWorkspace()
 				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					s.setCheckoutStatus(status)
@@ -1773,6 +1774,37 @@ func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 		return
 	}
 	s.CheckoutStatus.Set(&st)
+}
+
+// noteCheckoutStatus gives every workspace in cwd the status the daemon read there, so that its row and the question before an archive go by what is on disk now. The daemon reads it against the default branch, so a workspace keeps the base it has.
+func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
+	list := slices.Clone(s.Workspaces.GetUntracked())
+	changed := false
+	for i, w := range list {
+		if filepath.Clean(w.Cwd) != filepath.Clean(cwd) {
+			continue
+		}
+		next := st
+		if w.BaseBranch != "" {
+			next.BaseBranch = w.BaseBranch
+		}
+		if cur := w.CheckoutStatus; cur != nil {
+			if next.UpdatedAt.Before(cur.UpdatedAt) {
+				continue
+			}
+			same := next
+			same.UpdatedAt = cur.UpdatedAt
+			if reflect.DeepEqual(same, *cur) {
+				continue
+			}
+		}
+		s.workspaceWrites.mark(w.ID)
+		list[i].CheckoutStatus = &next
+		changed = true
+	}
+	if changed {
+		s.Workspaces.Set(list)
+	}
 }
 
 // SendPrompt sends the current composer draft (or creates a new agent if none is selected). A send that fails puts the message and its attachments back into the composer.
