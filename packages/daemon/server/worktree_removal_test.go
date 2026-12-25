@@ -322,3 +322,23 @@ func TestWorktreeRemovalADaemonStopCutsShortIsTold(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestArchiveSaysThatTheWorkspaceWasRestoredMeanwhile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	started := filepath.Join(t.TempDir(), "started")
+	f := newRemovalFixture(t, "touch '"+started+"'; sleep 50")
+	archived := make(chan error, 1)
+	go func() {
+		_, err := f.cl.ArchiveWorkspaceWithWorktree(f.ctx, f.ws.ID, true)
+		archived <- err
+	}()
+	waitFor(t, "the teardown to start", func() bool { _, err := os.Stat(started); return err == nil })
+	if w, err := f.cl.UndoArchiveWorkspace(f.ctx, f.ws.ID); err != nil || w.Archived {
+		t.Fatalf("undo: %+v %v", w, err)
+	}
+	if err := <-archived; err == nil || !strings.Contains(err.Error(), f.ws.ID+" was restored") {
+		t.Fatalf("archive = %v", err)
+	}
+}

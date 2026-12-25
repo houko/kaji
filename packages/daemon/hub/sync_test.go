@@ -137,6 +137,14 @@ func TestPlanSyncOnADiskThatIgnoresCase(t *testing.T) {
 			keep:    true,
 			updated: []string{"Readme"},
 		},
+		// The folder keeps its name because of what stays in it, so its files are not under another spelling.
+		"a renamed folder that has to stay": {
+			from:    protocol.DirSyncManifestResponse{Files: files("Docs/a=1", "Docs/b=1", "Docs/In/c=1")},
+			to:      protocol.DirSyncManifestResponse{Files: files("docs/a=1", "docs/b=2", "docs/in/c=1", "docs/old=1"), LeftOut: []string{"docs/node_modules"}},
+			copied:  []string{"Docs/In/c"},
+			updated: []string{"Docs/b"},
+			deleted: []string{"docs/in/c", "docs/old"},
+		},
 	} {
 		tc.to.FoldsCase = true
 		var res protocol.DirectorySyncResult
@@ -146,6 +154,124 @@ func TestPlanSyncOnADiskThatIgnoresCase(t *testing.T) {
 		if !slices.Equal(res.Copied, tc.copied) || !slices.Equal(res.Updated, tc.updated) || !slices.Equal(res.Deleted, tc.deleted) || !slices.Equal(res.LeftOut, tc.leftOut) {
 			t.Errorf("%s: %+v", name, res)
 		}
+	}
+}
+
+func TestPlanSyncOnADiskThatIgnoresHowLettersAreComposed(t *testing.T) {
+	const composed, decomposed = "caf\u00e9", "cafe\u0301"
+	man := func(folds bool, paths ...string) protocol.DirSyncManifestResponse {
+		out := protocol.DirSyncManifestResponse{FoldsCase: folds, FoldsForm: true}
+		for _, p := range paths {
+			out.Files = append(out.Files, protocol.DirSyncFileMeta{RelPath: p, SHA256: "of " + p})
+		}
+		return out
+	}
+	plan := func(from, to protocol.DirSyncManifestResponse, deleteExtra bool) (protocol.DirectorySyncResult, error) {
+		var res protocol.DirectorySyncResult
+		_, _, err := planSync(from, to, deleteExtra, &res)
+		return res, err
+	}
+	for _, folds := range []bool{true, false} {
+		if res, err := plan(man(folds, composed+".txt"), man(folds, decomposed+".txt"), false); err != nil || len(res.Updated) != 1 || len(res.Copied) != 0 {
+			t.Errorf("the same file: %+v %v", res, err)
+		}
+		if res, err := plan(man(folds, "a", composed+"/x"), man(folds, decomposed), false); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+			t.Errorf("a file in the place of a folder: %+v %v", res, err)
+		}
+		link := man(folds)
+		link.LeftOut = []string{decomposed}
+		if res, err := plan(man(folds, "a", composed+"/x"), link, true); err != nil || !slices.Equal(res.Copied, []string{"a"}) || !slices.Equal(res.LeftOut, []string{composed + "/x"}) {
+			t.Errorf("a link in the place of a folder: %+v %v", res, err)
+		}
+	}
+	if res, err := plan(man(true, "stra\u00dfe"), man(true, "STRASSE"), false); err != nil || len(res.Updated) != 1 {
+		t.Errorf("a letter that folds to two: %+v %v", res, err)
+	}
+	other := man(false, decomposed)
+	other.FoldsForm = false
+	if res, err := plan(man(false, composed), other, false); err != nil || len(res.Copied) != 1 {
+		t.Errorf("on another disk they are two files: %+v %v", res, err)
+	}
+}
+
+func TestSyncSettlesWhenARenamedFolderStays(t *testing.T) {
+	src := writeTree(t, map[string]string{"Docs/a": "a", "Docs/b": "b"})
+	dst := writeTree(t, map[string]string{"docs/a": "a", "docs/node_modules/x": "x"})
+	if _, err := syncLocal(t, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := syncLocal(t, src, dst); err != nil || res.Skipped != 2 || len(res.Copied)+len(res.Updated)+len(res.Deleted) != 0 {
+		t.Errorf("a second sync found changes: %+v %v", res, err)
+	}
+}
+
+func TestSyncReplacesReadOnlyFiles(t *testing.T) {
+	src, dst := writeTree(t, map[string]string{"gen": "v1", "k": "k"}), writeTree(t, map[string]string{"gone": "x"})
+	gen := filepath.Join(src, "gen")
+	for _, want := range []string{"v1", "v2", "v3"} {
+		if err := os.Chmod(gen, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(gen, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(gen, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := syncLocal(t, src, dst); err != nil {
+			t.Fatal(err)
+		}
+		if got := readTree(t, dst); !maps.Equal(got, map[string]string{"gen": want, "k": "k"}) {
+			t.Errorf("target = %v, want gen %s", got, want)
+		}
+		if info, err := os.Stat(filepath.Join(dst, "gen")); err != nil || info.Mode().Perm() != 0o444 {
+			t.Errorf("gen has mode %v %v", info.Mode(), err)
+		}
+	}
+}
+
+func TestSyncChecksThatItCanWriteBeforeItDeletes(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder that cannot be written")
+	}
+	files := map[string]string{"gone": "x", "locked/old": "o"}
+	src, dst := writeTree(t, map[string]string{"locked/old": "o", "locked/new": "n"}), writeTree(t, files)
+	locked := filepath.Join(dst, "locked")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	if _, err := syncLocal(t, src, dst); err == nil || !strings.Contains(err.Error(), "nothing was changed: locked/new") {
+		t.Errorf("sync into a folder that cannot be written: %v", err)
+	}
+	batch := protocol.DirSyncApplyRequest{Dir: dst, DeletePaths: []string{"gone"}, Files: []protocol.DirSyncFilePayload{{RelPath: "locked/new"}}}
+	if _, err := NewManager(nil).ApplySyncBatch(batch); err == nil {
+		t.Error("a batch that cannot be written was applied")
+	}
+	if got := readTree(t, dst); !maps.Equal(got, files) {
+		t.Errorf("a refused sync changed the target: %v", got)
+	}
+}
+
+func TestSyncTellsOfATargetItCannotRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a file that cannot be read")
+	}
+	src, dst := writeTree(t, map[string]string{"a": "a", "both": "new"}), writeTree(t, map[string]string{"both": "old", "extra": "x"})
+	for _, name := range []string{"both", "extra"} {
+		if err := os.Chmod(filepath.Join(dst, name), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := syncLocal(t, src, dst)
+	if err != nil || res.TargetReadError == "" {
+		t.Fatalf("sync = %+v %v", res, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dst, "both")); err != nil || string(b) != "new" {
+		t.Errorf("both = %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dst, "extra")); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -332,12 +458,33 @@ func TestPullsAskForLittleAtATime(t *testing.T) {
 	for _, size := range []int64{300 << 10, 300 << 10, 1 << 10, 5 << 20, 1 << 10} {
 		files = append(files, protocol.DirSyncFileMeta{RelPath: "f", Size: size})
 	}
-	var asked []int
+	var asked, checked []int
 	err := transferSync(t.Context(), pullBatchBytes, files, nil, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
 		asked = append(asked, len(paths))
 		return nil, nil
-	}, func(context.Context, []protocol.DirSyncFilePayload, []string) error { return nil })
-	if err != nil || !slices.Equal(asked, []int{1, 2, 1, 1}) {
-		t.Fatalf("files asked for at once = %v, %v", asked, err)
+	}, func(_ context.Context, req protocol.DirSyncApplyRequest) error {
+		if req.DryRun {
+			checked = append(checked, len(req.Files))
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(asked, []int{1, 2, 1, 1}) || !slices.Equal(checked, []int{5}) {
+		t.Fatalf("files asked for at once = %v, checked = %v, %v", asked, checked, err)
+	}
+}
+
+func TestTransferChangesNothingAfterAFailedCheck(t *testing.T) {
+	files := []protocol.DirSyncFileMeta{{RelPath: "f", Size: 1}}
+	err := transferSync(t.Context(), pushBatchBytes, files, []string{"gone"}, func(context.Context, []string) ([]protocol.DirSyncFilePayload, error) {
+		t.Error("files were read")
+		return nil, nil
+	}, func(_ context.Context, req protocol.DirSyncApplyRequest) error {
+		if !req.DryRun {
+			t.Errorf("applied %+v", req)
+		}
+		return errors.New("read-only disk")
+	})
+	if err == nil || !strings.Contains(err.Error(), "nothing was changed: read-only disk") {
+		t.Fatalf("transfer = %v", err)
 	}
 }

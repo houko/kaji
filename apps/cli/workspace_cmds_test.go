@@ -201,6 +201,7 @@ func TestCLIWorkspaceEnv(t *testing.T) {
 		t.Fatalf("env ls = %v", env)
 	}
 	cliFails(t, addr, "pass --dotenv", "workspace", "env", "unset", ws.ID, "FROM_FILE")
+	cliFails(t, addr, "neither in Kaji nor in .env", "workspace", "env", "unset", ws.ID, "NOPE", "--dotenv")
 	cliFails(t, addr, "not NAME=value", "workspace", "env", "set", ws.ID, "MODE")
 	cliFails(t, addr, "ws-nosuch", "workspace", "env", "ls", "ws-nosuch")
 	cliFails(t, addr, "ws-nosuch", "workspace", "env", "set", "ws-nosuch", "A=1")
@@ -324,6 +325,20 @@ func TestCLIArchiveDryRunAndKeptBranch(t *testing.T) {
 	runCLICapture(t, addr, "workspace", "archive", ws.ID, "--remove-worktree", "--force")
 	if _, err := os.Stat(ws.Cwd); !os.IsNotExist(err) {
 		t.Fatalf("archive returned before the worktree was gone: %v", err)
+	}
+}
+
+func TestCLIArchiveSaysThatAnOpenedFolderStays(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, dir := d.Addr(), t.TempDir()
+	ws := d.workspace(t, dir)
+	note := captureStderr(t, func() {
+		if got := cliJSON[protocol.Workspace](t, addr, "workspace", "archive", ws.ID, "--remove-worktree"); !got.Archived {
+			t.Errorf("workspace = %+v", got)
+		}
+	})
+	if !strings.Contains(note, ws.Cwd+" stays") || !strings.Contains(note, "kaji worktree archive") {
+		t.Errorf("archive --remove-worktree of an opened folder says %q", note)
 	}
 }
 
@@ -875,6 +890,14 @@ func TestCLIHubSyncPaths(t *testing.T) {
 	res := cliJSON[protocol.DirectorySyncResult](t, addr, "hub", "sync", "src", "dst", "--delete")
 	if !slices.Equal(res.Copied, []string{"a.txt"}) || !slices.Equal(res.Deleted, []string{"extra.txt"}) {
 		t.Fatalf("sync = %+v", res)
+	}
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		if err := os.Chmod(writeTestFile(t, filepath.Join(work, "dst"), "locked.txt", "x"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if note := captureStderr(t, func() { runCLICapture(t, addr, "hub", "sync", "src", "dst", "--delete") }); !strings.Contains(note, "could not be read") {
+			t.Errorf("sync says of a file it cannot read %q", note)
+		}
 	}
 	cliFails(t, addr, "both directories", "hub", "sync", "", "dst", "--delete")
 	cliFails(t, addr, "--peer", "hub", "sync", "src", "dst", "--peer", "")

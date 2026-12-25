@@ -249,14 +249,17 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 	st := rt.d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
 	st.PullRequest = pr
 	// The forge read can take seconds: re-read the record so an archive, trust or rename made meanwhile is not overwritten by the stale copy.
-	ws, ok, err = rt.d.store.GetWorkspace(id)
-	if err != nil || !ok || ws.Archived {
+	ws, ok, err = rt.d.store.UpdateWorkspace(id, func(cur *protocol.Workspace) bool {
+		if cur.Archived {
+			return false
+		}
+		cur.CheckoutStatus = &st
+		return true
+	})
+	if err != nil || !ok {
 		return err
 	}
-	ws.CheckoutStatus = &st
-	if saved, err := rt.d.store.SaveWorkspace(ws); err == nil {
-		rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
+	rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, ws)
 	rt.d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": ws.Cwd, "status": st})
 	rt.d.maybeAutoArchiveMergedPR(ws.Cwd, st)
 	if pr != nil && pr.State == "open" {

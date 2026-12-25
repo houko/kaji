@@ -171,7 +171,7 @@ func newWorkspaceEnvCmd() *cobra.Command {
 				})
 			},
 		},
-		newWorkspaceEnvEditCmd("set <workspace-id> <NAME=value...>", "Set variables, keeping the others", func(env map[string]string, args []string) ([]string, error) {
+		newWorkspaceEnvEditCmd("set <workspace-id> <NAME=value...>", "Set variables, keeping the others", func(env map[string]string, args []string, _ bool) ([]string, error) {
 			names := make([]string, len(args))
 			for i, a := range args {
 				name, value, ok := strings.Cut(a, "=")
@@ -182,12 +182,14 @@ func newWorkspaceEnvCmd() *cobra.Command {
 			}
 			return names, nil
 		}),
-		newWorkspaceEnvEditCmd("unset <workspace-id> <NAME...>", "Remove variables", func(env map[string]string, args []string) ([]string, error) {
+		newWorkspaceEnvEditCmd("unset <workspace-id> <NAME...>", "Remove variables", func(env map[string]string, args []string, dotenv bool) ([]string, error) {
 			for _, name := range args {
 				if strings.Contains(name, "=") {
 					return nil, errors.New("give only the names of the variables to unset, without =value")
 				}
-				if _, ok := env[name]; !ok {
+				if _, ok := env[name]; !ok && dotenv {
+					return nil, fmt.Errorf("%s is set neither in Kaji nor in .env", name)
+				} else if !ok {
 					return nil, fmt.Errorf("%s is not set in Kaji for this workspace; to remove it from .env pass --dotenv", name)
 				}
 				delete(env, name)
@@ -199,7 +201,7 @@ func newWorkspaceEnvCmd() *cobra.Command {
 }
 
 // newWorkspaceEnvEditCmd builds a command that changes variables. edit returns their names, which is all the command prints: the values may be keys, and only env ls is asked for them.
-func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, args []string) ([]string, error)) *cobra.Command {
+func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, args []string, dotenv bool) ([]string, error)) *cobra.Command {
 	var dotenv bool
 	cmd := &cobra.Command{
 		Use:   use,
@@ -213,7 +215,7 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 				}
 				env := maps.Clone(ws.Env)
 				if dotenv {
-					// The daemon makes .env hold exactly the given variables, so they start from those already in it.
+					// An older daemon makes .env hold exactly the given variables, so they start from those already in it.
 					cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
 					if err != nil {
 						return err
@@ -226,11 +228,11 @@ func newWorkspaceEnvEditCmd(use, short string, edit func(env map[string]string, 
 				if env == nil {
 					env = map[string]string{}
 				}
-				names, err := edit(env, args[1:])
+				names, err := edit(env, args[1:], dotenv)
 				if err != nil {
 					return err
 				}
-				if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: ws.ID, Env: env, SyncDotEnv: dotenv}); err != nil {
+				if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: ws.ID, Env: env, SyncDotEnv: dotenv, Names: names}); err != nil {
 					return err
 				}
 				saved, err := cl.GetWorkspaceEnv(ctx, ws.ID)

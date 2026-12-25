@@ -38,11 +38,16 @@ type worktreeLifecycle struct {
 // errUncommittedWorktree refuses an archive that would have to delete uncommitted work.
 var errUncommittedWorktree = errors.New("uncommitted changes")
 
+// errWorkspaceRestored ends an archive whose workspace came back during the teardown.
+var errWorkspaceRestored = errors.New("was restored while its worktree was being removed, so it is not archived")
+
 type lifecycleOp struct {
 	cancel context.CancelFunc
 	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
 	abort context.CancelFunc
 	done  chan struct{}
+	// undone tells, once done is closed, that an undo ended the removal of a worktree.
+	undone bool
 }
 
 const (
@@ -433,13 +438,11 @@ func (d *Daemon) reblockChangedSetup(ws *protocol.Workspace) (bool, error) {
 	if projectAllowsSetup(proj, cfg.Hash()) {
 		return false, nil
 	}
-	ws.SetupBlocked = true
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = true })
 	if err != nil {
 		return false, err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.publishSetupSnapshot(saved.ID, d.blockedSetupSnapshot(saved))
 	return true, nil
 }
@@ -464,13 +467,11 @@ func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
 	}
-	ws.SetupBlocked = false
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = false })
 	if err != nil {
 		return err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return nil
 }
 
@@ -597,6 +598,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
 		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
 			if !cur.Archived {
+				op.undone = true
 				return
 			}
 			ws = cur
@@ -610,6 +612,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				stopping := l.stopping
 				l.mu.Unlock()
 				if !stopping {
+					op.undone = true
 					return
 				}
 				err = errors.New("the daemon stopped before it deleted the worktree")
@@ -816,17 +819,13 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 	for _, agentID := range ws.ArchivedAgentIDs {
 		_, _ = d.agents.Archive(agentID, false)
 	}
-	ws.Archived = false
-	ws.ArchivedAt = nil
-	ws.ArchivedAgentIDs = nil
-	ws.SnoozedUntil = nil
-	ws.WorktreeRemovalError = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
+		ws.Archived = false
+		ws.ArchivedAt = nil
+		ws.ArchivedAgentIDs = nil
+		ws.SnoozedUntil = nil
+		ws.WorktreeRemovalError = nil
+	})
 }
 
 func isDir(path string) bool {

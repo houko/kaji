@@ -99,8 +99,9 @@ What changed since the first release.
 - `kaji daemon set-password` takes effect in the running daemon at once, the password is no longer lost when another setting is saved, and it can be read from a prompt.
 - `kaji host` and `kaji hub status` no longer print the stored passwords, `kaji host add` completes an address such as `192.168.1.20:6767` and refuses what is none, and an unreachable host says why.
 - `kaji workspace env`, `kaji secret` and `kaji plugin settings` no longer repeat a value in an error message.
+- `kaji workspace env set` and `unset` running at the same time keep each other's variables.
 - `kaji secret` refuses an empty `--project` or `--workspace` instead of acting on the whole daemon.
-- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
+- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read, or the target cannot be written.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.

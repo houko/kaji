@@ -1418,16 +1418,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Pinned      bool   `json:"pinned"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Pinned = req.Pinned
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.Pinned = req.Pinned })
 		d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgArchiveWorkspaceReq:
@@ -1447,7 +1438,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
 			if req.RemoveWorktree && req.Wait {
-				if rmErr := d.waitWorktreeRemoval(saved.ID); rmErr != nil {
+				if rmErr := d.waitWorktreeRemoval(saved.ID); errors.Is(rmErr, errWorkspaceRestored) {
+					err = fmt.Errorf("workspace %s %w", saved.ID, rmErr)
+				} else if rmErr != nil {
 					err = fmt.Errorf("the workspace is archived, but its worktree is still at %s: %w", saved.Cwd, rmErr)
 				}
 			}
@@ -1490,16 +1483,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			LabelIDs    []string `json:"labelIds"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.LabelIDs = req.LabelIDs
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.LabelIDs = req.LabelIDs })
 		d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, saved, err)
 
 	case protocol.MsgLabelDeleteReq:
@@ -1913,6 +1897,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 					profile = &cp
 					break
 				}
+			}
+			if profile == nil {
+				d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, fmt.Errorf("terminal profile not found: %s", req.ProfileID))
+				return
 			}
 		}
 		if wsEnv := d.workspaceProcessEnv(req.WorkspaceID, req.Cwd); len(wsEnv) > 0 {

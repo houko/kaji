@@ -111,7 +111,11 @@ func newArenaLaunchCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				ids := make([]string, len(res.Lanes))
+				for i, l := range res.Lanes {
+					ids[i] = l.Workspace.ID
+				}
+				cmdutil.PrintOutputIDs(res, ids, func() {
 					fmt.Printf("Arena %s\n", res.GroupID)
 					printArenaLanes(res.Lanes)
 				})

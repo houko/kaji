@@ -344,3 +344,45 @@ func TestArenaAdoptTellsTakenOverCommitsFromWork(t *testing.T) {
 		t.Fatalf("adopt a lane merged by hand: %+v, %v", res, err)
 	}
 }
+
+// What the base workspace adds to a launch may change before the rerun, which still means the same arena.
+func TestArenaRerunAfterTheBaseWorkspaceChanged(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	req := arenaRequest(repo, "demo", "demo")
+	first := launchArena(t, cl, req)
+	same := func(when string) {
+		t.Helper()
+		for i, ws := range launchArena(t, cl, req) {
+			if ws.ID != first[i].ID {
+				t.Fatalf("a rerun %s started lane %d again", when, i+1)
+			}
+		}
+	}
+	base, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Cwd, req.BaseWorkspaceID = "", base.Workspace.ID
+	same("after the folder was opened")
+	if _, err := cl.RenameWorkspace(t.Context(), base.Workspace.ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	same("after a rename")
+
+	req.Prompt = "something else"
+	if res, err := cl.LaunchArena(t.Context(), req); err == nil || !strings.Contains(err.Error(), "belongs to an arena") {
+		t.Fatalf("another prompt under the same key: %+v, %v", res, err)
+	}
+}
+
+func TestArenaAdoptWithoutTheFolder(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lane := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))[0]
+	commitFile(t, lane.Cwd, "work.txt")
+	if err := os.RemoveAll(lane.Cwd); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err == nil || !strings.Contains(err.Error(), "kaji workspace restore "+lane.ID) {
+		t.Fatalf("adopt = %+v, %v", res, err)
+	}
+}
