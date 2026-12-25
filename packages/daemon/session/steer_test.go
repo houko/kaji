@@ -162,6 +162,38 @@ func TestStoppedTurnKeepsItsUnreadSteersQueued(t *testing.T) {
 	}
 }
 
+// A client that was away when a message was taken back holds its row and learns from the next page that it is gone, also when no newer row follows.
+func TestCatchUpNamesASteerTakenBack(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+	id := startGated(t, mgr, sp, "steerable")
+	held, err := mgr.Steer(id, "now")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := protocol.TimelineCursor{Epoch: held.Epoch, Seq: held.LastSequence}
+	if fresh, _ := mgr.TimelineFreshness(id, cursor); fresh != protocol.TimelineCurrent {
+		t.Fatalf("before the turn ended the cursor is %s", fresh)
+	}
+	if err := mgr.Abort(id); err != nil {
+		t.Fatal(err)
+	}
+	waitStopped(t, mgr, id)
+	for _, seq := range []int64{cursor.Seq, cursor.Seq + 10} {
+		at := protocol.TimelineCursor{Epoch: cursor.Epoch, Seq: seq}
+		if fresh, _ := mgr.TimelineFreshness(id, at); fresh != protocol.TimelineBehind {
+			t.Fatalf("a client at %d was told it is %s", seq, fresh)
+		}
+		page, err := mgr.FetchTimeline(protocol.FetchTimelineRequest{SessionID: id, Direction: protocol.TimelineDirectionAfter, Cursor: &at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Reset || !slices.Equal(page.RetiredSequences, []int64{cursor.Seq}) {
+			t.Fatalf("page after %d: reset %v, retired %v, want %d", seq, page.Reset, page.RetiredSequences, cursor.Seq)
+		}
+	}
+}
+
 func TestUnreadSteerOfAnotherSessionKeepsItsSender(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp, take: 1})

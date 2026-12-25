@@ -378,11 +378,15 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	}
 }
 
-// applyTimelinePage merges a forward page: rows the chat holds are replaced, newer ones inserted in sequence order. Runs on the UI thread.
+// applyTimelinePage merges a forward page: rows the chat holds are replaced, newer ones inserted in sequence order, and rows the daemon took back removed. Runs on the UI thread.
 func (s *AppState) applyTimelinePage(sessionID string, resp protocol.FetchTimelineResponse) {
 	sig := s.TimelineSignal(sessionID)
-	rows := mergeTimelineRows(sig.GetUntracked(), resp.Rows)
-	if len(resp.Rows) > 0 {
+	held := sig.GetUntracked()
+	rows := mergeTimelineRows(held, resp.Rows)
+	if len(resp.RetiredSequences) > 0 {
+		rows = slices.DeleteFunc(slices.Clone(rows), func(r protocol.TimelineRow) bool { return slices.Contains(resp.RetiredSequences, r.Sequence) })
+	}
+	if len(resp.Rows) > 0 || len(rows) != len(held) {
 		sig.Set(rows)
 	}
 	t := s.tsync
