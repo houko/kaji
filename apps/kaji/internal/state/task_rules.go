@@ -52,13 +52,13 @@ func (s *AppState) projectForTask(ws, path string) string {
 }
 
 func (s *AppState) applyCreationRules(req *protocol.CreateWorkspaceRequest) {
-	if s.Instructions == nil || req.InitialAgent == nil && req.InitialPrompt == "" {
+	if s.Instructions == nil || req.InitialSession == nil && req.InitialPrompt == "" {
 		return
 	}
-	// The daemon starts the demo agent for a prompt without an agent, and the rules must not change that.
-	cfg := protocol.AgentConfig{Provider: "demo"}
-	if req.InitialAgent != nil {
-		cfg = *req.InitialAgent
+	// The daemon starts the demo agent for a prompt without a session, and the rules must not change that.
+	cfg := protocol.SessionConfig{Provider: "demo"}
+	if req.InitialSession != nil {
+		cfg = *req.InitialSession
 	}
 	if cfg.Rules != nil {
 		return
@@ -68,7 +68,7 @@ func (s *AppState) applyCreationRules(req *protocol.CreateWorkspaceRequest) {
 		project = s.projectForTask("", req.Cwd)
 	}
 	if cfg.Rules = s.taskRules(project); len(cfg.Rules) > 0 {
-		req.InitialAgent = &cfg
+		req.InitialSession = &cfg
 	}
 }
 
@@ -97,8 +97,8 @@ func (s *AppState) storeRules(b InstructionBook) bool {
 	return true
 }
 
-func (s *AppState) RuleOrigin(agent string, seq int64) string {
-	return fmt.Sprintf("%s/%s#%d", s.ActiveHostID.Get(), agent, seq)
+func (s *AppState) RuleOrigin(session string, seq int64) string {
+	return fmt.Sprintf("%s/%s#%d", s.ActiveHostID.Get(), session, seq)
 }
 
 // Saving a proposal never changes the rules used for dispatch.

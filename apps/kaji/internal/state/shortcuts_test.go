@@ -83,11 +83,11 @@ func TestShortcutConflictFollowsScopes(t *testing.T) {
 	}{
 		// A composer key may reuse one that works only outside text inputs, as the composer is one.
 		{"composer.stash", "escape", ""},
-		{"agent.interrupt", "mod+shift+s", ""},
+		{"session.interrupt", "mod+shift+s", ""},
 		// A global key is live in the composer too.
 		{"composer.stash", "mod+k", "command-center.toggle"},
 		{"command-center.toggle", "mod+shift+s", "composer.stash"},
-		{"agent.interrupt", "mod+k", "command-center.toggle"},
+		{"session.interrupt", "mod+k", "command-center.toggle"},
 		{"pane.chat", "MOD+ALT+2", "pane.terminal"},
 		{"pane.chat", "mod+alt+1", ""},
 		{"pane.chat", "", ""},
@@ -125,18 +125,18 @@ func TestShortcutActionsKeepGroupsTogether(t *testing.T) {
 	}
 }
 
-func TestAgentConfigOpensInAWorkspace(t *testing.T) {
+func TestSessionConfigOpensInAWorkspace(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
 	app := &AppState{Scope: cx, ActiveNav: core.NewSignal(cx, NavHome), SelectedWorkspaceID: core.NewSignal(cx, "ws-1"), Chat: &ChatUXState{ConfigOpen: core.NewSignal(cx, false)}}
-	a, ok := ShortcutActionByID("agent.config")
+	a, ok := ShortcutActionByID("session.config")
 	if !ok || a.Default != "mod+shift+m" || a.Scope != ScopeGlobal {
-		t.Fatalf("agent.config = %+v", a)
+		t.Fatalf("session.config = %+v", a)
 	}
 	if a.Run(app) || app.Chat.ConfigOpen.GetUntracked() {
-		t.Fatal("agent.config opened the composer's configuration outside a workspace")
+		t.Fatal("session.config opened the composer's configuration outside a workspace")
 	}
 	app.ActiveNav.Set(NavWorkspace)
 	if !a.Run(app) || !app.Chat.ConfigOpen.GetUntracked() {
-		t.Fatal("agent.config did not open the composer's configuration in the workspace")
+		t.Fatal("session.config did not open the composer's configuration in the workspace")
 	}
 }

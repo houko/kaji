@@ -71,7 +71,7 @@ func TestParseReadsEveryConcept(t *testing.T) {
 	}
 }
 
-// A page comes from an agent or from anywhere, so broken markup must end in a reason and never in a crash or an active file.
+// A page comes from a session or from anywhere, so broken markup must end in a reason and never in a crash or an active file.
 func TestParseSurvivesHostilePages(t *testing.T) {
 	for _, page := range []string{
 		"", "<svg", "plain text", "\x00\xff\xfe", "<svg data-logo>", `<svg data-logo="x" viewBox="0 0 1024 1024"><g data-layer="foreground"><path d="M`,

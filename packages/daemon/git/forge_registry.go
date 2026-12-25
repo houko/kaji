@@ -53,7 +53,7 @@ type Forge interface {
 	SetThreadResolved(ctx context.Context, cwd string, number int, threadID string, resolved bool) error
 	// SubmitReview submits a review with a summary and inline comments; an event the forge cannot express returns an error wrapping errors.ErrUnsupported.
 	SubmitReview(ctx context.Context, cwd string, number int, in ReviewInput) error
-	// WatchSnapshot reads a change request by its canonical URL, without a checkout, for agent PR watches and linked PR badges.
+	// WatchSnapshot reads a change request by its canonical URL, without a checkout, for session PR watches and linked PR badges.
 	WatchSnapshot(ctx context.Context, ref protocol.ChangeRequestRef) (protocol.ChangeRequestSnapshot, error)
 }
 

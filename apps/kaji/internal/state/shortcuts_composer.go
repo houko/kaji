@@ -1,6 +1,6 @@
 package state
 
-// composerShortcuts are the composer's actions and agent.config, which opens its agent configuration menu.
+// composerShortcuts are the composer's actions and session.config, which opens its session configuration menu.
 var composerShortcuts = []ShortcutAction{
 	// The composer binds these itself (shortcuts.ComposerBindings); Run is the main composer's, which the command center also runs.
 	{ID: "composer.stash", Default: "mod+shift+s", Group: ShortcutGroupComposer, Scope: ScopeComposer, Run: func(app *AppState) bool {
@@ -20,7 +20,7 @@ var composerShortcuts = []ShortcutAction{
 		return true
 	}},
 	// The composer is under every pane of a workspace, so its configuration menu opens wherever the workspace shows.
-	{ID: "agent.config", Default: "mod+shift+m", Group: ShortcutGroupComposer, Run: func(app *AppState) bool {
+	{ID: "session.config", Default: "mod+shift+m", Group: ShortcutGroupComposer, Run: func(app *AppState) bool {
 		if app.ActiveNav.GetUntracked() != NavWorkspace || app.SelectedWorkspaceID.GetUntracked() == "" {
 			return false
 		}

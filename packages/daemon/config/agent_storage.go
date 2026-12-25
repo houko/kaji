@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,17 +25,10 @@ var agentKeys = []string{"default_provider", "default_model", "providers", "cust
 
 type fileSig struct {
 	exists  bool
-	mode    fs.FileMode
+	mode    uint32
 	size    int64
 	modNano int64
-}
-
-func statFile(path string) fileSig {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fileSig{}
-	}
-	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+	ino     uint64
 }
 
 type agentStorageSigs struct {
@@ -69,9 +61,7 @@ type cachedConfigTree struct {
 }
 
 func (m *Manager) invalidateTreeCache() {
-	m.treeCacheMu.Lock()
-	m.treeCache = nil
-	m.treeCacheMu.Unlock()
+	m.treeCache.Store(nil)
 }
 
 // readConfigTree parses config.yaml and resolves any sealed agent settings reference directly into a map, avoiding an extra YAML marshal/unmarshal round-trip when callers need a map.

@@ -17,13 +17,13 @@ import (
 
 type benchSink struct{}
 
-func (benchSink) OnReasoningDelta(string)                                                {}
-func (benchSink) OnAssistantDelta(string)                                                {}
-func (benchSink) OnToolCallStart(string, string, *protocol.ToolCallDetail)               {}
+func (benchSink) OnReasoningDelta(string)                                                    {}
+func (benchSink) OnAssistantDelta(string)                                                    {}
+func (benchSink) OnToolCallStart(string, string, *protocol.ToolCallDetail)                   {}
 func (benchSink) OnToolCallUpdate(string, protocol.ToolCallStatus, *protocol.ToolCallDetail) {}
-func (benchSink) OnTodos([]protocol.TodoItem)                                            {}
-func (benchSink) OnNotice(string, string)                                                {}
-func (benchSink) OnUsage(protocol.AgentUsage)                                            {}
+func (benchSink) OnTodos([]protocol.TodoItem)                                                {}
+func (benchSink) OnNotice(string, string)                                                    {}
+func (benchSink) OnUsage(protocol.SessionUsage)                                              {}
 
 func BenchmarkACPUpdateStreaming(b *testing.B) {
 	p := NewACPProvider(ACPProviderSpec{
@@ -62,7 +62,7 @@ func BenchmarkACPUpdateStreaming(b *testing.B) {
 			toolCalls = make(map[string]*ACPToolCall)
 			stateMu   sync.Mutex
 			state     acpSessionState
-			usage     protocol.AgentUsage
+			usage     protocol.SessionUsage
 		)
 		for _, raw := range updates {
 			p.handleACPSessionNotification(raw, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, false, nil)

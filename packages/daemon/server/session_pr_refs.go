@@ -1,0 +1,203 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"errors"
+	"log"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// Session PR refs link the change requests a session's output mentions to that session, as Cindy's session PR refs do. Each turn that finishes is scanned; a change request the session opened itself is also subscribed so the session hears about failing checks, reviews and conflicts. Linked change requests that no session watches are polled through the shared per-host poller so their badge stays current.
+
+func prRefPollKey(url string) string { return "ref:" + url }
+
+// linkSessionPRRefs records the change requests mentioned in the session's latest turn.
+func (rt *changeRequestRuntime) linkSessionPRRefs(sessionID string) {
+	mentions, err := rt.d.sessions.LastTurnChangeRequestMentions(sessionID)
+	if err != nil || len(mentions) == 0 {
+		return
+	}
+	rt.refsMu.Lock()
+	existing, err := rt.d.store.ListSessionPRRefs(sessionID)
+	if err != nil {
+		rt.refsMu.Unlock()
+		log.Printf("session PR refs for %s: %v", sessionID, err)
+		return
+	}
+	byURL := make(map[string]protocol.SessionPRRef, len(existing))
+	for _, r := range existing {
+		byURL[r.URL] = r
+	}
+	changed := false
+	var fresh []protocol.SessionPRRef
+	for _, m := range mentions {
+		origin := protocol.SessionPRRefMentioned
+		if m.Created {
+			origin = protocol.SessionPRRefCreated
+		}
+		ref, ok := byURL[m.Ref.URL]
+		switch {
+		case !ok:
+			ref = protocol.SessionPRRef{SessionID: sessionID, Origin: origin, FirstSeenAt: time.Now().UTC(), ChangeRequestRef: m.Ref}
+			fresh = append(fresh, ref)
+		case m.Created && ref.Origin != protocol.SessionPRRefCreated:
+			ref.Origin = protocol.SessionPRRefCreated
+		default:
+			continue
+		}
+		if err := rt.d.store.SaveSessionPRRef(ref); err != nil {
+			log.Printf("session PR refs for %s: %v", sessionID, err)
+			continue
+		}
+		changed = true
+		if m.Created {
+			go rt.autoSubscribe(sessionID, ref.URL)
+		}
+	}
+	rt.refsMu.Unlock()
+	if changed {
+		rt.broadcastSessionPRRefs(sessionID)
+	}
+	for _, ref := range fresh {
+		go rt.readPRRef(ref.Forge, ref.URL)
+	}
+	rt.syncPRRefs()
+}
+
+// autoSubscribe makes a session watch the change request it opened.
+func (rt *changeRequestRuntime) autoSubscribe(sessionID, url string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	if _, err := rt.watches.Subscribe(ctx, sessionID, url); err != nil {
+		log.Printf("auto-subscribe %s to %s: %v", sessionID, url, err)
+	}
+}
+
+// readPRRef reads one linked change request now, so a new badge does not wait for the next poll.
+func (rt *changeRequestRuntime) readPRRef(forge, url string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	snap, err := rt.d.git.ReadChangeRequest(ctx, forge, url)
+	rt.applyPRRefStatus(url, snap.ChangeRequestStatus, err)
+}
+
+// applyPRRefStatus stores a read of a linked change request on every session that links it and pushes the changed lists. A failed read keeps the last status and records the typed reason; a read that succeeded but exhausted the quota is not a failure.
+func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeRequestStatus, readErr error) {
+	rt.refsMu.Lock()
+	refs, err := rt.d.store.ListSessionPRRefsByURL(url)
+	if err != nil || len(refs) == 0 {
+		rt.refsMu.Unlock()
+		return
+	}
+	var changed []string
+	now := time.Now().UTC()
+	for _, ref := range refs {
+		next := ref
+		next.CheckedAt = &now
+		var rl *git.RateLimitError
+		switch {
+		case st.State != "":
+			cp := st
+			next.Status = &cp
+			next.Failure, next.FailureDetail = "", ""
+		case readErr != nil && !errors.As(readErr, &rl):
+			next.Failure, next.FailureDetail = git.ClassifyForgeError(readErr), readErr.Error()
+		}
+		if reflect.DeepEqual(next.Status, ref.Status) && next.Failure == ref.Failure && next.FailureDetail == ref.FailureDetail {
+			continue
+		}
+		if err := rt.d.store.SaveSessionPRRef(next); err != nil {
+			log.Printf("session PR refs for %s: %v", ref.SessionID, err)
+			continue
+		}
+		changed = append(changed, ref.SessionID)
+	}
+	rt.refsMu.Unlock()
+	for _, sessionID := range changed {
+		rt.broadcastSessionPRRefs(sessionID)
+	}
+	if st.State != "" && st.State != "open" {
+		rt.syncPRRefs()
+	}
+}
+
+// syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest.
+func (rt *changeRequestRuntime) syncPRRefs() {
+	refs, err := rt.d.store.ListSessionPRRefs("")
+	if err != nil {
+		return
+	}
+	want := map[string]string{}
+	for _, ref := range refs {
+		if ref.Status != nil && ref.Status.State != "open" {
+			continue
+		}
+		snap, ok := rt.d.sessions.Get(ref.SessionID)
+		if !ok || snap.Archived {
+			continue
+		}
+		if !rt.watches.Watched(ref.URL) {
+			want[ref.URL] = ref.Forge
+		}
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	for _, key := range rt.poller.Keys() {
+		url, ok := strings.CutPrefix(key, "ref:")
+		if _, keep := want[url]; ok && !keep {
+			rt.poller.Unobserve(key, nil)
+		}
+	}
+	for url, forge := range want {
+		if rt.poller.Observed(prRefPollKey(url)) {
+			continue
+		}
+		u, f := url, forge
+		rt.poller.Observe(prRefPollKey(u), git.ChangeRequestHost(u), 0, func(ctx context.Context) error {
+			snap, err := rt.d.git.ReadChangeRequest(ctx, f, u)
+			rt.applyPRRefStatus(u, snap.ChangeRequestStatus, err)
+			return err
+		})
+	}
+}
+
+// listSessionPRRefs returns a session's linked change requests (every session's for an empty id), never nil.
+func (rt *changeRequestRuntime) listSessionPRRefs(sessionID string) ([]protocol.SessionPRRef, error) {
+	refs, err := rt.d.store.ListSessionPRRefs(sessionID)
+	if refs == nil {
+		refs = []protocol.SessionPRRef{}
+	}
+	return refs, err
+}
+
+func (rt *changeRequestRuntime) broadcastSessionPRRefs(sessionID string) {
+	refs, err := rt.listSessionPRRefs(sessionID)
+	if err != nil {
+		return
+	}
+	rt.d.broadcastSessionEvent(protocol.MsgSessionPRRefsEvent, protocol.SessionPRRefsUpdate{SessionID: sessionID, Refs: refs})
+}
+
+// forgetSessionPRRefs drops a deleted session's links.
+func (rt *changeRequestRuntime) forgetSessionPRRefs(sessionID string) {
+	if err := rt.d.store.DeleteSessionPRRefs(sessionID); err != nil {
+		log.Printf("session PR refs for %s: %v", sessionID, err)
+		return
+	}
+	rt.syncPRRefs()
+}
+
+// onSessionStream scans every turn that ends (completed, failed or canceled, sub-agents included) for change request URLs.
+func (rt *changeRequestRuntime) onSessionStream(ev protocol.SessionStreamEvent) {
+	switch ev.Type {
+	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
+		go rt.linkSessionPRRefs(ev.SessionID)
+	}
+}

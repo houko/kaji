@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// visual is an HTML page an agent published with render_visual, which the daemon stored in the workspace. The desktop's card and the phone's share it.
+// visual is an HTML page a session published with render_visual, which the daemon stored in the workspace. The desktop's card and the phone's share it.
 type visual struct {
 	cx     *core.Scope
 	app    *state.AppState

@@ -16,7 +16,7 @@ func savedPromptDetail(cx *core.Scope, sp protocol.SavedPrompt) string {
 	return sp.DisplayTitle() + " · " + state.SavedPromptScopeLabel(cx, sp)
 }
 
-// composerPromptItems lists the saved prompts in the send options menu; choosing one runs it in the agent on screen, or starts an agent with it from a new-agent draft, after the form sheet when it has fields.
+// composerPromptItems lists the saved prompts in the send options menu; choosing one runs it in the session on screen, or starts a session with it from a new-session draft, after the form sheet when it has fields.
 func composerPromptItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
 	return core.Show{
 		When: func() bool { return len(app.Prompts.List.Get()) > 0 && app.SelectedWorkspaceID.Get() != "" },

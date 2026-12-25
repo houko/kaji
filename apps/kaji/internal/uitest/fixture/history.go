@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// SeedAgentHistory points HOME at a temporary folder holding Claude Code sessions for two demo folders, so project suggestions show demo data rather than the machine's own history.
-func SeedAgentHistory(t *testing.T) {
+// SeedSessionHistory points HOME at a temporary folder holding Claude Code sessions for two demo folders, so project suggestions show demo data rather than the machine's own history.
+func SeedSessionHistory(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)

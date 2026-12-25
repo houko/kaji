@@ -7,10 +7,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// newPaneTestState is the agent split's test state with the header's pane signals and the effect that opens a tool pane's tab as it shows.
+// newPaneTestState is the session split's test state with the header's pane signals and the effect that opens a tool pane's tab as it shows.
 func newPaneTestState(t *testing.T) *AppState {
 	t.Helper()
-	s := newAgentSplitTestState(t)
+	s := newSessionSplitTestState(t)
 	cx := s.Scope
 	s.DiffUnified = core.NewSignal(cx, false)
 	s.Shell = &ShellUIState{app: s}
@@ -109,16 +109,16 @@ func TestReviewSplitAndCloseSplit(t *testing.T) {
 	s.ToggleReviewSplit()
 	wantPanes(t, s, PaneChat, "", PaneDiff)
 
-	// It replaces an agent in the split, and CloseSplit closes either.
-	s.OpenAgentSplit("ag-review")
+	// It replaces a session in the split, and CloseSplit closes either.
+	s.OpenSessionSplit("se-review")
 	s.ToggleReviewSplit()
 	wantPanes(t, s, PaneChat, PaneDiff, PaneDiff)
-	if s.SplitAgentID.GetUntracked() != "" {
-		t.Fatalf("the agent split was left behind: %q", s.SplitAgentID.GetUntracked())
+	if s.SplitSessionID.GetUntracked() != "" {
+		t.Fatalf("the session split was left behind: %q", s.SplitSessionID.GetUntracked())
 	}
-	s.OpenAgentSplit("ag-review")
-	if !s.CloseSplit() || s.SplitPane.GetUntracked() != "" || s.SplitAgentID.GetUntracked() != "" {
-		t.Fatalf("CloseSplit left %q %q", s.SplitPane.GetUntracked(), s.SplitAgentID.GetUntracked())
+	s.OpenSessionSplit("se-review")
+	if !s.CloseSplit() || s.SplitPane.GetUntracked() != "" || s.SplitSessionID.GetUntracked() != "" {
+		t.Fatalf("CloseSplit left %q %q", s.SplitPane.GetUntracked(), s.SplitSessionID.GetUntracked())
 	}
 	// A compact window shows no split.
 	s.SplitPane.Set(PaneDiff)

@@ -123,8 +123,8 @@ type botMessageBotInput struct {
 	Wait    bool   `json:"wait,omitempty" jsonschema:"Wait up to 90s for the target bot's final reply and return it"`
 }
 
-// registerBotTools registers Orca Bots tools for bot agents and external clients.
-// Look Around agents (label kaji.bot_role=look_around) are restricted to read-only tools.
+// registerBotTools registers Orca Bots tools for bot sessions and external clients.
+// Look Around sessions (label kaji.bot_role=look_around) are restricted to read-only tools.
 func (s *Server) registerBotTools(c *catalog) {
 	bs := s.deps.Bots
 	if bs == nil {
@@ -136,7 +136,7 @@ func (s *Server) registerBotTools(c *catalog) {
 		if c.caller == "" {
 			return "", "", ""
 		}
-		if snap, ok := s.agents.Get(c.caller); ok && snap.Labels != nil {
+		if snap, ok := s.sessions.Get(c.caller); ok && snap.Labels != nil {
 			return snap.Labels["kaji.bot_id"], snap.Labels["kaji.bot_handle"], snap.Labels["kaji.bot_role"]
 		}
 		return "", "", ""
@@ -145,7 +145,7 @@ func (s *Server) registerBotTools(c *catalog) {
 		if c.caller == "" {
 			return ""
 		}
-		if snap, ok := s.agents.Get(c.caller); ok && snap.Labels != nil {
+		if snap, ok := s.sessions.Get(c.caller); ok && snap.Labels != nil {
 			return strings.TrimSpace(snap.Labels["kaji.bot_group_id"])
 		}
 		return ""
@@ -440,7 +440,7 @@ func (s *Server) registerBotTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "bot_spawn_worker",
-		Description: "Delegate coding work from a bot to an isolated git worktree worker agent linked back to the bot",
+		Description: "Delegate coding work from a bot to an isolated git worktree worker session linked back to the bot",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botSpawnWorkerInput) (*sdkmcp.CallToolResult, any, error) {
 		botID, err := resolveBotID(in.BotID)
 		if err != nil {
@@ -611,8 +611,8 @@ func (s *Server) registerBotTools(c *catalog) {
 			return nil, nil, err
 		}
 		out := map[string]any{
-			"bot":   res.Bot,
-			"agent": res.Agent,
+			"bot":     res.Bot,
+			"session": res.Session,
 		}
 		if reply != "" {
 			out["reply"] = reply

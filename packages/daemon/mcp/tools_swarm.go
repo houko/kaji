@@ -10,8 +10,8 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -51,7 +51,7 @@ type swarmUpdateInput struct {
 
 type swarmWorkerResult struct {
 	Title       string `json:"title"`
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 	ServerID    string `json:"serverId,omitempty"`
 	Host        string `json:"host,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
@@ -86,7 +86,7 @@ type swarmStatus struct {
 
 func (s *Server) registerSwarmTool(c *catalog) {
 	snap, ok := s.callerSnapshot(c)
-	if !ok || s.deps.Ops == nil || snap.Labels[agent.LabelSwarm] != "" {
+	if !ok || s.deps.Ops == nil || snap.Labels[session.LabelSwarm] != "" {
 		return
 	}
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
@@ -134,7 +134,7 @@ func checkSwarmWorkers(n int) error {
 
 func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swarmResult, error) {
 	if n := len(in.Tasks); n < 2 || n > maxSwarmTasks {
-		return swarmResult{}, fmt.Errorf("a swarm has 2 to %d tasks, not %d; use create_agent for a single one", maxSwarmTasks, n)
+		return swarmResult{}, fmt.Errorf("a swarm has 2 to %d tasks, not %d; use create_session for a single one", maxSwarmTasks, n)
 	}
 	tasks, err := checkSwarmTasks(in.Tasks)
 	if err != nil {
@@ -148,14 +148,14 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		return swarmResult{}, errCallerOnly
 	}
 	if ws, ok := s.callerWorkspace(c); !ok || (ws.ProjectID == "" && in.Canvas == nil) {
-		return swarmResult{}, errors.New("a swarm needs an agent that works in a project's workspace")
+		return swarmResult{}, errors.New("a swarm needs a session that works in a project's workspace")
 	}
-	sw := store.Swarm{CallerAgentID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil}
+	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil}
 	if sw.Budget != nil {
 		if err := sw.Budget.Validate(); err != nil {
 			return swarmResult{}, err
 		}
-	} else if def := s.config().ChildAgentDefaultBudget; !def.IsZero() {
+	} else if def := s.config().ChildSessionDefaultBudget; !def.IsZero() {
 		// Another host does not know that a worker is somebody's child, so the default is spelled out.
 		sw.Budget = &def
 	}
@@ -167,7 +167,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	}
 	sw.BaseSHA, sw.RemoteURL, sw.Pushed = base.HeadSHA, base.RemoteURL, base.Pushed
 	provider, model := splitProviderModel(in.Provider, in.Model)
-	sw.Config, err = s.agents.ChildConfig(caller.ID, protocol.AgentConfig{Provider: provider, Model: model, Mode: in.ModeID, ThinkingOption: in.ThinkingOptionID})
+	sw.Config, err = s.sessions.ChildConfig(caller.ID, protocol.SessionConfig{Provider: provider, Model: model, Mode: in.ModeID, ThinkingOption: in.ThinkingOptionID})
 	if err != nil {
 		return swarmResult{}, err
 	}
@@ -191,7 +191,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 			return swarmResult{}, err
 		}
 	}
-	if sw, err = s.agents.OpenSwarm(sw, tasks); err != nil {
+	if sw, err = s.sessions.OpenSwarm(sw, tasks); err != nil {
 		return swarmResult{}, err
 	}
 	r.sw = sw
@@ -209,7 +209,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 			started++
 		}
 	}
-	_, queued, _, _ := s.agents.SwarmState(sw.ID)
+	_, queued, _, _ := s.sessions.SwarmState(sw.ID)
 	res.Queued = len(queued)
 	if started == 0 && res.Queued == 0 {
 		return swarmResult{}, fmt.Errorf("no worker could be started: %s", r.out[0].Error)
@@ -230,9 +230,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 }
 
 func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus, error) {
-	sw, ok := s.agents.SwarmOf(callerID)
+	sw, ok := s.sessions.SwarmOf(callerID)
 	if !ok {
-		return swarmStatus{}, agent.ErrNoSwarm
+		return swarmStatus{}, session.ErrNoSwarm
 	}
 	tasks, err := checkSwarmTasks(in.Add)
 	if err != nil {
@@ -245,7 +245,7 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 		}
 	}
 	if len(tasks) > 0 {
-		_, queued, running, done := s.agents.SwarmState(sw.ID)
+		_, queued, running, done := s.sessions.SwarmState(sw.ID)
 		if n := len(queued) + len(running) + done + len(tasks); n > maxSwarmTasks {
 			return swarmStatus{}, fmt.Errorf("a swarm has at most %d tasks; this one would have %d", maxSwarmTasks, n)
 		}
@@ -253,26 +253,26 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 	// Canceled before adding, so new tasks can replace the old ones; added before the last old one may leave, so the swarm does not end in between.
 	var old []store.FinishSubscription
 	if in.CancelQueue {
-		_, old, _, _ = s.agents.SwarmState(sw.ID)
+		_, old, _, _ = s.sessions.SwarmState(sw.ID)
 	}
 	if len(tasks) > 0 {
-		if err := s.agents.AddSwarmTasks(sw.ID, tasks); err != nil {
+		if err := s.sessions.AddSwarmTasks(sw.ID, tasks); err != nil {
 			return swarmStatus{}, err
 		}
 	}
-	res.Canceled = s.agents.CancelSwarmTasks(old)
+	res.Canceled = s.sessions.CancelSwarmTasks(old)
 	// A higher cap comes last, or a task that is to be canceled could still start.
 	if in.MaxWorkers != nil {
-		if err := s.agents.SetSwarmMaxWorkers(sw.ID, *in.MaxWorkers); err != nil {
+		if err := s.sessions.SetSwarmMaxWorkers(sw.ID, *in.MaxWorkers); err != nil {
 			return swarmStatus{}, err
 		}
 	}
 	s.swarms.wake(s, sw.ID)
 
-	now, queued, running, done := s.agents.SwarmState(sw.ID)
+	now, queued, running, done := s.sessions.SwarmState(sw.ID)
 	res.Queued, res.Done, res.MaxWorkers, res.Running = len(queued), done, now.MaxWorkers, []string{}
 	for _, sub := range running {
-		res.Running = append(res.Running, sub.ChildAgentID)
+		res.Running = append(res.Running, sub.ChildSessionID)
 	}
 	return res, nil
 }

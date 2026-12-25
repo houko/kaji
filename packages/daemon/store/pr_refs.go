@@ -9,24 +9,24 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-const agentPRRefsSchema = `
-CREATE TABLE IF NOT EXISTS agent_pr_refs (
-	agent_id TEXT NOT NULL,
+const sessionPRRefsSchema = `
+CREATE TABLE IF NOT EXISTS session_pr_refs (
+	session_id TEXT NOT NULL,
 	url TEXT NOT NULL,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL,
-	PRIMARY KEY (agent_id, url)
+	PRIMARY KEY (session_id, url)
 );
-CREATE INDEX IF NOT EXISTS idx_agent_pr_refs_url ON agent_pr_refs(url);
+CREATE INDEX IF NOT EXISTS idx_session_pr_refs_url ON session_pr_refs(url);
 `
 
-func (s *Store) migrateAgentPRRefs() error {
-	_, err := s.db.Exec(agentPRRefsSchema)
+func (s *Store) migrateSessionPRRefs() error {
+	_, err := s.db.Exec(sessionPRRefsSchema)
 	return err
 }
 
-// SaveAgentPRRef inserts or replaces one change request linked to an agent.
-func (s *Store) SaveAgentPRRef(ref protocol.AgentPRRef) error {
+// SaveSessionPRRef inserts or replaces one change request linked to a session.
+func (s *Store) SaveSessionPRRef(ref protocol.SessionPRRef) error {
 	b, err := json.Marshal(ref)
 	if err != nil {
 		return err
@@ -34,40 +34,40 @@ func (s *Store) SaveAgentPRRef(ref protocol.AgentPRRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err = s.db.Exec(`
-		INSERT INTO agent_pr_refs(agent_id, url, data, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(agent_id, url) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, ref.AgentID, ref.URL, string(b), time.Now().UTC().UnixNano())
+		INSERT INTO session_pr_refs(session_id, url, data, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(session_id, url) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+	`, ref.SessionID, ref.URL, string(b), time.Now().UTC().UnixNano())
 	return err
 }
 
-// ListAgentPRRefs returns the change requests linked to agentID in the order they were first seen, or every agent's when agentID is empty.
-func (s *Store) ListAgentPRRefs(agentID string) ([]protocol.AgentPRRef, error) {
-	query, args := `SELECT data FROM agent_pr_refs`, []any{}
-	if agentID != "" {
-		query += ` WHERE agent_id = ?`
-		args = append(args, agentID)
+// ListSessionPRRefs returns the change requests linked to sessionID in the order they were first seen, or every session's when sessionID is empty.
+func (s *Store) ListSessionPRRefs(sessionID string) ([]protocol.SessionPRRef, error) {
+	query, args := `SELECT data FROM session_pr_refs`, []any{}
+	if sessionID != "" {
+		query += ` WHERE session_id = ?`
+		args = append(args, sessionID)
 	}
-	return s.scanAgentPRRefs(query+` ORDER BY rowid ASC`, args...)
+	return s.scanSessionPRRefs(query+` ORDER BY rowid ASC`, args...)
 }
 
-// ListAgentPRRefsByURL returns every agent's link to one change request.
-func (s *Store) ListAgentPRRefsByURL(url string) ([]protocol.AgentPRRef, error) {
-	return s.scanAgentPRRefs(`SELECT data FROM agent_pr_refs WHERE url = ? ORDER BY rowid ASC`, url)
+// ListSessionPRRefsByURL returns every session's link to one change request.
+func (s *Store) ListSessionPRRefsByURL(url string) ([]protocol.SessionPRRef, error) {
+	return s.scanSessionPRRefs(`SELECT data FROM session_pr_refs WHERE url = ? ORDER BY rowid ASC`, url)
 }
 
-func (s *Store) scanAgentPRRefs(query string, args ...any) ([]protocol.AgentPRRef, error) {
+func (s *Store) scanSessionPRRefs(query string, args ...any) ([]protocol.SessionPRRef, error) {
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.AgentPRRef
+	var out []protocol.SessionPRRef
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var ref protocol.AgentPRRef
+		var ref protocol.SessionPRRef
 		if err := json.Unmarshal([]byte(raw), &ref); err != nil {
 			return nil, err
 		}
@@ -76,10 +76,10 @@ func (s *Store) scanAgentPRRefs(query string, args ...any) ([]protocol.AgentPRRe
 	return out, rows.Err()
 }
 
-// DeleteAgentPRRefs drops every change request link of an agent.
-func (s *Store) DeleteAgentPRRefs(agentID string) error {
+// DeleteSessionPRRefs drops every change request link of a session.
+func (s *Store) DeleteSessionPRRefs(sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM agent_pr_refs WHERE agent_id = ?`, agentID)
+	_, err := s.db.Exec(`DELETE FROM session_pr_refs WHERE session_id = ?`, sessionID)
 	return err
 }

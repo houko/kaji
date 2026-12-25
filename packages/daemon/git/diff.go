@@ -201,21 +201,16 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		return s.diffWithOptionsUncached(ctx, cwd, topLevel, mode, opts)
 	}
 	key := diffOptionsFlightKey(topLevel, mode, opts)
-	runCtx := context.WithoutCancel(ctx)
-	ch := s.diffFlight.DoChan(key, func() (any, error) {
-		return s.diffWithOptionsUncached(runCtx, topLevel, topLevel, mode, opts)
+	val, err := s.diffFlight.do(ctx, key, func(ctx context.Context) (any, error) {
+		return s.diffWithOptionsUncached(ctx, topLevel, topLevel, mode, opts)
 	})
-	select {
-	case res := <-ch:
-		out := res.Val.(protocol.CheckoutDiffResponse)
-		out.Cwd = cwd
-		if out.Files != nil {
-			out.Files = slices.Clone(out.Files)
-		}
-		return out, res.Err
-	case <-ctx.Done():
-		return resp, ctx.Err()
+	out, ok := val.(protocol.CheckoutDiffResponse)
+	if !ok {
+		return resp, err
 	}
+	out.Cwd = cwd
+	out.Files = slices.Clone(out.Files)
+	return out, err
 }
 
 func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd string, mode protocol.CheckoutDiffMode, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
@@ -404,9 +399,10 @@ func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base
 func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, error) {
 	localRef := s.branchRef(ctx, cwd, base)
 	remoteRef := "refs/remotes/origin/" + base
-	if layout, ok := s.repoLayout(ctx, cwd); ok {
+	layout, hasLayout := s.repoLayout(ctx, cwd)
+	if hasLayout {
 		if exists, directOK := readDirectRefExists(layout, remoteRef); directOK && !exists {
-			return mergeBase(ctx, cwd, localRef)
+			return s.mergeBaseCached(ctx, cwd, layout, hasLayout, localRef)
 		}
 	}
 	var (
@@ -417,11 +413,11 @@ func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, er
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		local, err = mergeBase(ctx, cwd, localRef)
+		local, err = s.mergeBaseCached(ctx, cwd, layout, hasLayout, localRef)
 	}()
 	go func() {
 		defer wg.Done()
-		remote, remoteErr = mergeBase(ctx, cwd, remoteRef)
+		remote, remoteErr = s.mergeBaseCached(ctx, cwd, layout, hasLayout, remoteRef)
 	}()
 	wg.Wait()
 	if remoteErr != nil {
@@ -433,6 +429,34 @@ func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, er
 		}
 	}
 	return remote, nil
+}
+
+func (s *Service) mergeBaseCached(ctx context.Context, cwd string, layout repoLayout, hasLayout bool, ref string) (string, error) {
+	if hasLayout {
+		if headOID, ok1 := readDirectCommitOID(layout, "HEAD"); ok1 {
+			if refOID, ok2 := readDirectCommitOID(layout, ref); ok2 {
+				if headOID == refOID {
+					return headOID, nil
+				}
+				if val, valid, hit := s.mergeBases.get(layout.commonDir, headOID, refOID); hit {
+					if valid {
+						return val, nil
+					}
+					return "", errors.New("no merge base")
+				}
+				mb, err := mergeBase(ctx, cwd, ref)
+				if ctx.Err() == nil {
+					if err == nil && isHexOID(mb) {
+						s.mergeBases.set(layout.commonDir, headOID, refOID, mb, true)
+					} else if err != nil {
+						s.mergeBases.set(layout.commonDir, headOID, refOID, "", false)
+					}
+				}
+				return mb, err
+			}
+		}
+	}
+	return mergeBase(ctx, cwd, ref)
 }
 
 // mergeBase returns the merge base of ref and HEAD, or an error when they share no history or ref does not exist.
@@ -461,6 +485,7 @@ func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
 }
 
 func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) ([]protocol.CheckoutDiffFile, error) {
+	layout, _ := s.repoLayout(ctx, cwd)
 	withPaths := func(args []string) []string {
 		if len(spec.paths) == 0 {
 			return args
@@ -472,12 +497,28 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		return args
 	}
 	var (
-		files []protocol.CheckoutDiffFile
-		stats map[string]numstatEntry
-		numOK bool
-		gen   *generatedIndex
+		files            []protocol.CheckoutDiffFile
+		stats            map[string]numstatEntry
+		preloadedPatches map[string]string
+		numOK            bool
+		gen              *generatedIndex
 	)
-	if !ignoreWhitespace {
+	if !ignoreWhitespace && !spec.statOnly {
+		// Combine --raw, --numstat, and -p into a single git invocation (bounded to maxCombinedDiffBytes).
+		// If the combined output exceeds the cap, fall back cleanly to 2-phase metadata + chunked patches.
+		combPatchArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--numstat", "-p", "--no-abbrev", "-z", "-M")
+		out, truncated, err := runGitBounded(ctx, cwd, maxCombinedDiffBytes, withPaths(combPatchArgs)...)
+		if err == nil && !truncated {
+			files, stats, preloadedPatches = parseRawNumstatAndPatchZ(out, spec.staged)
+			if len(files) == 0 {
+				return nil, nil
+			}
+			numOK = true
+		} else if !truncated && err != nil {
+			return nil, err
+		}
+	}
+	if !numOK && !ignoreWhitespace {
 		// Combine --raw and --numstat into a single git invocation.
 		combArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--numstat", "--no-abbrev", "-z", "-M")
 		out, err := runGit(ctx, cwd, withPaths(combArgs)...)
@@ -489,7 +530,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			return nil, nil
 		}
 		numOK = true
-	} else {
+	} else if !numOK {
 		nameArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--no-abbrev", "-z", "-M")
 		out, err := runGit(ctx, cwd, withPaths(nameArgs)...)
 		if err != nil {
@@ -513,7 +554,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				gen = newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
+				gen = newGeneratedIndexWithLayout(ctx, cwd, layout, files, spec.loadGenerated)
 			}()
 		}
 		wg.Wait()
@@ -534,7 +575,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			}
 		}
 		if needGenEarly {
-			gen = newGeneratedIndex(ctx, cwd, files, spec.loadGenerated)
+			gen = newGeneratedIndexWithLayout(ctx, cwd, layout, files, spec.loadGenerated)
 		}
 	}
 
@@ -548,7 +589,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		genWg.Add(1)
 		go func() {
 			defer genWg.Done()
-			gen = newGeneratedIndexFromPaths(ctx, cwd, genPaths, spec.loadGenerated)
+			gen = newGeneratedIndexFromPathsWithLayout(ctx, cwd, layout, genPaths, spec.loadGenerated)
 		}()
 	}
 
@@ -628,7 +669,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				newSpecs[ci] = sp
 				blobSpecs = append(blobSpecs, sp)
 			}
-			if f.Additions+f.Deletions <= diffBatchMaxLineChange && canBatchDiffPath(oldPath) && canBatchDiffPath(f.Path) {
+			if _, ok := preloadedPatches[f.Path]; !ok && f.Additions+f.Deletions <= diffBatchMaxLineChange && canBatchDiffPath(oldPath) && canBatchDiffPath(f.Path) {
 				patchBatch = append(patchBatch, *f)
 			}
 		}
@@ -643,7 +684,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			cwg.Add(1)
 			go func() {
 				defer cwg.Done()
-				blobs = batchReadBlobs(ctx, cwd, blobSpecs, nil)
+				blobs = batchReadBlobsWithCache(ctx, cwd, layout.commonDir, &s.blobs, blobSpecs, nil)
 			}()
 		}
 		if len(patchBatch) > 1 {
@@ -684,7 +725,10 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				f.Deferred = true
 				continue
 			}
-			patch, hasPatch := patches[f.Path]
+			patch, hasPatch := preloadedPatches[f.Path]
+			if !hasPatch {
+				patch, hasPatch = patches[f.Path]
+			}
 			if !hasPatch {
 				patch = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
 			}
@@ -896,7 +940,8 @@ func blobID(content []byte) string {
 
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
 func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) []protocol.CheckoutDiffFile {
-	args := []string{"ls-files", "--others", "--exclude-standard", "-z", "--"}
+	layout, _ := s.repoLayout(ctx, cwd)
+	args := []string{"--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z", "--"}
 	for _, p := range opts.Paths {
 		args = append(args, rootPath(p))
 	}
@@ -940,7 +985,7 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 	uwg.Add(2)
 	go func() {
 		defer uwg.Done()
-		gen = newGeneratedIndex(ctx, cwd, listed, opts.LoadGenerated)
+		gen = newGeneratedIndexWithLayout(ctx, cwd, layout, listed, opts.LoadGenerated)
 	}()
 	go func() {
 		defer uwg.Done()
@@ -1028,6 +1073,139 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Path < out[b].Path })
 	return out
+}
+
+// parseRawNumstatAndPatchZ parses combined `git diff --raw --numstat -p --no-abbrev -z` output
+// in a single pass without splitting the unified patch body on NUL bytes.
+func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffFile, map[string]numstatEntry, map[string]string) {
+	pos := 0
+	nextNul := func() (string, bool) {
+		if pos >= len(out) {
+			return "", false
+		}
+		idx := strings.IndexByte(out[pos:], 0)
+		if idx < 0 {
+			s := out[pos:]
+			pos = len(out)
+			return s, true
+		}
+		s := out[pos : pos+idx]
+		pos += idx + 1
+		return s, true
+	}
+
+	var files []protocol.CheckoutDiffFile
+	for pos < len(out) {
+		if out[pos] == 0 {
+			pos++
+			continue
+		}
+		if out[pos] != ':' {
+			break
+		}
+		rec, ok := nextNul()
+		if !ok {
+			break
+		}
+		fields := strings.Fields(rec)
+		if len(fields) != 5 {
+			break
+		}
+		f := protocol.CheckoutDiffFile{Staged: staged}
+		if strings.Trim(fields[2], "0") != "" {
+			f.OldBlob = fields[2]
+		}
+		if strings.Trim(fields[3], "0") != "" {
+			f.NewBlob = fields[3]
+		}
+		code := fields[4]
+		switch code[0] {
+		case 'R', 'C':
+			oldP, ok1 := nextNul()
+			newP, ok2 := nextNul()
+			if !ok1 || !ok2 {
+				return files, map[string]numstatEntry{}, nil
+			}
+			f.OldPath, f.Path = oldP, newP
+			f.Status = diffStatusRenamed
+			if code[0] == 'C' {
+				f.OldPath = ""
+				f.Status = diffStatusAdded
+			}
+		default:
+			p, ok1 := nextNul()
+			if !ok1 {
+				return files, map[string]numstatEntry{}, nil
+			}
+			f.Path = p
+			switch code[0] {
+			case 'A':
+				f.Status = diffStatusAdded
+			case 'D':
+				f.Status = diffStatusDeleted
+			default:
+				f.Status = diffStatusModified
+			}
+		}
+		files = append(files, f)
+	}
+
+	stats := make(map[string]numstatEntry, len(files))
+	for parsed := 0; parsed < len(files) && pos < len(out); {
+		if out[pos] == 0 {
+			// Empty NUL marks the separator before unified patches.
+			break
+		}
+		rec, ok := nextNul()
+		if !ok || rec == "" {
+			break
+		}
+		fields := strings.SplitN(rec, "\t", 3)
+		if len(fields) < 3 {
+			continue
+		}
+		p := fields[2]
+		if p == "" {
+			_, ok1 := nextNul()
+			newP, ok2 := nextNul()
+			if !ok1 || !ok2 {
+				break
+			}
+			p = newP
+		}
+		var e numstatEntry
+		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
+			e.binary = true
+		} else {
+			e.add, _ = strconv.Atoi(fields[0])
+			e.del, _ = strconv.Atoi(fields[1])
+		}
+		stats[p] = e
+		parsed++
+	}
+
+	if pos < len(out) && out[pos] == 0 {
+		pos++
+	}
+	var patches map[string]string
+	if pos < len(out) && len(files) > 0 {
+		headerToPath := make(map[string]string, len(files)*2)
+		for i := range files {
+			f := &files[i]
+			oldP := f.Path
+			if f.OldPath != "" {
+				oldP = f.OldPath
+			}
+			if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
+				headerToPath["diff --git a/"+oldP+" b/"+f.Path] = f.Path
+				headerToPath["diff --git "+oldP+" "+f.Path] = f.Path
+			}
+		}
+		if len(headerToPath) > 0 {
+			patches = splitUnifiedPatches(out[pos:], headerToPath)
+		}
+	}
+	return files, stats, patches
 }
 
 // parseRawAndNumstatZ parses combined `git diff --raw --numstat --no-abbrev -z` output in a single pass.

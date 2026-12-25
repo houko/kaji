@@ -89,7 +89,7 @@ func wingCrews(it protocol.BotItem, pods swarmWing, title func(studioRoom) strin
 		c.Workload.Tasks = len(pod.people)
 		for seat, i := range pod.people {
 			h, t := m.Hires[i], m.Tasks[i]
-			c.Keys[seat], c.Employees[seat] = t.AgentID, h.EmployeeID
+			c.Keys[seat], c.Employees[seat] = t.SessionID, h.EmployeeID
 			c.Names[seat] = fmt.Sprintf("%02d · %s", i+1, h.Name)
 			if h.Name == fmt.Sprintf("#%02d", i+1) {
 				c.Names[seat] = fmt.Sprintf("%02d · %s", i+1, h.Role)

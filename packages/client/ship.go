@@ -6,14 +6,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ShipWorkspace ships a workspace through its delivery policy's prompt, or with req.DryRun only resolves the target and the agent for a confirmation.
+// ShipWorkspace ships a workspace through its delivery policy's prompt, or with req.DryRun only resolves the target and the session for a confirmation.
 func (c *Client) ShipWorkspace(ctx context.Context, req protocol.WorkspaceShipRequest) (protocol.WorkspaceShipResponse, error) {
 	var out protocol.WorkspaceShipResponse
 	err := c.Call(ctx, protocol.MsgWorkspaceShipReq, req, &out)
 	return out, err
 }
 
-// RestackWorkspace asks the workspace's agent to rewrite its branch's commits while the daemon checks that the final tree stays the same.
+// RestackWorkspace asks the workspace's session to rewrite its branch's commits while the daemon checks that the final tree stays the same.
 func (c *Client) RestackWorkspace(ctx context.Context, req protocol.WorkspaceRestackRequest) (protocol.WorkspaceRestackResponse, error) {
 	var out protocol.WorkspaceRestackResponse
 	err := c.Call(ctx, protocol.MsgWorkspaceRestackReq, req, &out)

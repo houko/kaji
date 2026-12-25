@@ -106,7 +106,7 @@ func (b *limitedBuffer) Write(d []byte) (int, error) {
 	b.mu.Lock()
 	if len(d) >= stderrLimit {
 		if cap(b.buf) < stderrLimit {
-			b.buf = make([]byte, stderrLimit)
+			b.buf = make([]byte, stderrLimit, 2*stderrLimit)
 		} else {
 			b.buf = b.buf[:stderrLimit]
 		}
@@ -114,10 +114,12 @@ func (b *limitedBuffer) Write(d []byte) (int, error) {
 		b.mu.Unlock()
 		return len(d), nil
 	}
-	if len(b.buf)+len(d) > stderrLimit {
+	if len(b.buf)+len(d) > 2*stderrLimit {
 		keep := stderrLimit - len(d)
 		copy(b.buf[:keep], b.buf[len(b.buf)-keep:])
 		b.buf = b.buf[:keep]
+	} else if cap(b.buf) == 0 {
+		b.buf = make([]byte, 0, min(max(len(d)*2, 1024), 2*stderrLimit))
 	}
 	b.buf = append(b.buf, d...)
 	b.mu.Unlock()
@@ -127,7 +129,11 @@ func (b *limitedBuffer) Write(d []byte) (int, error) {
 func (b *limitedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return strings.TrimSpace(string(b.buf))
+	tail := b.buf
+	if len(tail) > stderrLimit {
+		tail = tail[len(tail)-stderrLimit:]
+	}
+	return strings.TrimSpace(string(tail))
 }
 
 func copyProxyStream(dst io.Writer, src io.Reader) (int64, error) {

@@ -29,7 +29,7 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 							theme.Textf(func() string { return locales.HostOtherHosts(cx) }, 11, ui.Medium, colors.Faint),
 						},
 					},
-					core.Each(func() []state.HostWorkspace { return otherHostRows(app) }, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID },
+					core.EachFunc(func() []state.HostWorkspace { return otherHostRows(app) }, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID }, equalHostWorkspace,
 						func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
 							return otherHostRow(cx, app, item, onDismiss)
 						}),

@@ -33,20 +33,20 @@ func TestBoardsAndCardsCRUD(t *testing.T) {
 	if err != nil || card.CreatedAt.IsZero() || card.UpdatedAt.IsZero() || card.NeedsYou {
 		t.Fatalf("save card: %+v %v", card, err)
 	}
-	card.AgentID = "ag-1"
+	card.SessionID = "se-1"
 	if _, err := st.SaveBoardCard(card); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.SaveBoardCard(protocol.BoardCard{ID: "card-2", BoardID: "brd-1", Title: "Docs", Status: protocol.BoardTodo}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := st.BoardCardsForAgent("ag-1"); len(got) != 1 || got[0].ID != "card-1" {
-		t.Fatalf("cards for agent: %+v", got)
+	if got, _ := st.BoardCardsForSession("se-1"); len(got) != 1 || got[0].ID != "card-1" {
+		t.Fatalf("cards for session: %+v", got)
 	}
-	if got, _ := st.BoardCardsForAgent(""); len(got) != 0 {
-		t.Fatalf("an empty agent ID matched cards: %+v", got)
+	if got, _ := st.BoardCardsForSession(""); len(got) != 0 {
+		t.Fatalf("an empty session ID matched cards: %+v", got)
 	}
-	if got, ok, _ := st.GetBoardCard("card-1"); !ok || got.AgentID != "ag-1" || !got.CreatedAt.Equal(card.CreatedAt) {
+	if got, ok, _ := st.GetBoardCard("card-1"); !ok || got.SessionID != "se-1" || !got.CreatedAt.Equal(card.CreatedAt) {
 		t.Fatalf("get card: %+v", got)
 	}
 	if err := st.DeleteBoardCard("card-2"); err != nil {

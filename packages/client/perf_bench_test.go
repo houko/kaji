@@ -99,16 +99,16 @@ func connectBenchClient(b *testing.B, handlers EventHandlers) (*Client, *benchMe
 }
 
 func BenchmarkClientEventDispatch_StreamEvents(b *testing.B) {
-	ev := protocol.AgentStreamEvent{
+	ev := protocol.SessionStreamEvent{
 		Type:      protocol.StreamTimeline,
-		AgentID:   "ag-1",
+		SessionID: "se-1",
 		TurnID:    "turn-1",
 		Delta:     "streaming token delta chunk ",
 		Timestamp: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC),
 		Row: &protocol.TimelineRow{
-			AgentID:  "ag-1",
-			Epoch:    1,
-			Sequence: 100,
+			SessionID: "se-1",
+			Epoch:     1,
+			Sequence:  100,
 			Item: protocol.TimelineItem{
 				Type: protocol.TimelineAssistantMessage,
 				ID:   "msg-100",
@@ -117,14 +117,14 @@ func BenchmarkClientEventDispatch_StreamEvents(b *testing.B) {
 		},
 	}
 	evData, _ := json.Marshal(ev)
-	smBytes, _ := json.Marshal(protocol.SessionMessage{Type: protocol.MsgAgentStreamEvent, Data: evData})
+	smBytes, _ := json.Marshal(protocol.SessionMessage{Type: protocol.MsgSessionStreamEvent, Data: evData})
 	wire, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
 
 	done := make(chan struct{}, 1)
 	var count int
 	target := 0
 	cl, tr := connectBenchClient(b, EventHandlers{
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
 			count++
 			if count == target {
 				done <- struct{}{}
@@ -155,7 +155,7 @@ func BenchmarkClientRPCRoundTrip(b *testing.B) {
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
-		respData := json.RawMessage(`{"agentId":"ag-1","epoch":1,"rows":[],"hasMore":false,"lastSequence":100}`)
+		respData := json.RawMessage(`{"sessionId":"se-1","epoch":1,"rows":[],"hasMore":false,"lastSequence":100}`)
 		for {
 			select {
 			case <-stop:
@@ -181,7 +181,7 @@ func BenchmarkClientRPCRoundTrip(b *testing.B) {
 	}()
 
 	ctx := context.Background()
-	req := protocol.FetchTimelineRequest{AgentID: "ag-1", AfterSequence: 50, Limit: 40}
+	req := protocol.FetchTimelineRequest{SessionID: "se-1", AfterSequence: 50, Limit: 40}
 	var out protocol.FetchTimelineResponse
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -225,24 +225,24 @@ func BenchmarkClientNotify(b *testing.B) {
 }
 
 func BenchmarkDirectoryMirror_5000Items(b *testing.B) {
-	agents := make([]protocol.AgentSnapshot, 5000)
-	for i := range agents {
-		agents[i] = protocol.AgentSnapshot{
-			ID:          fmt.Sprintf("ag-%05d", i),
+	sessions := make([]protocol.SessionSnapshot, 5000)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%05d", i),
 			WorkspaceID: fmt.Sprintf("ws-%03d", i%100),
-			Title:       "Agent",
+			Title:       "Session",
 		}
 	}
 	resp := protocol.DirectoryChangesResponse{
-		Mode:   protocol.DirectoryModeSnapshot,
-		Agents: agents,
+		Mode:     protocol.DirectoryModeSnapshot,
+		Sessions: sessions,
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		m := NewDirectoryMirror()
 		m.Apply(resp)
-		_ = m.Agents()
+		_ = m.Sessions()
 	}
 }
 
@@ -275,10 +275,10 @@ func TestEncodeSessionFrameParity(t *testing.T) {
 		data    any
 	}{
 		{"nil data", protocol.MsgProjectListReq, "rpc-1", nil},
-		{"struct data", protocol.MsgFetchTimelineReq, "rpc-2", protocol.FetchTimelineRequest{AgentID: "ag-1", AfterSequence: 10, Limit: 40}},
+		{"struct data", protocol.MsgFetchTimelineReq, "rpc-2", protocol.FetchTimelineRequest{SessionID: "se-1", AfterSequence: 10, Limit: 40}},
 		{"notify no reqID", protocol.MsgClientHeartbeat, "", protocol.ClientHeartbeat{DeviceType: "desktop", AppVisible: true}},
 		{"special chars", `custom"type`, "rpc-3", map[string]string{"k": "a<b>&\"c\""}},
-		{"raw json", protocol.MsgAgentStreamEvent, "", json.RawMessage(`{"x":1}`)},
+		{"raw json", protocol.MsgSessionStreamEvent, "", json.RawMessage(`{"x":1}`)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -544,7 +544,7 @@ func TestParseIncomingSessionEnvelopeParity(t *testing.T) {
 	}{
 		{
 			name:     "stream event",
-			raw:      `{"type":"session","payload":{"type":"agent_stream","data":{"agentId":"ag-1","delta":"hello \"world\" {}"}}}`,
+			raw:      `{"type":"session","payload":{"type":"session_stream","data":{"sessionId":"se-1","delta":"hello \"world\" {}"}}}`,
 			wantOK:   true,
 			wantSess: true,
 		},
@@ -609,7 +609,7 @@ func TestParseIncomingSessionEnvelopeParity(t *testing.T) {
 
 func TestEncodeSessionFrameIDParity(t *testing.T) {
 	for _, id := range []uint64{1, 35, 36, 123456789} {
-		got, err := encodeSessionFrameID(protocol.MsgFetchTimelineReq, id, protocol.FetchTimelineRequest{AgentID: "ag-1", Limit: 20})
+		got, err := encodeSessionFrameID(protocol.MsgFetchTimelineReq, id, protocol.FetchTimelineRequest{SessionID: "se-1", Limit: 20})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -625,7 +625,7 @@ func TestEncodeSessionFrameIDParity(t *testing.T) {
 				v /= 36
 			}
 			return string(b[i:])
-		}(id), protocol.FetchTimelineRequest{AgentID: "ag-1", Limit: 20})
+		}(id), protocol.FetchTimelineRequest{SessionID: "se-1", Limit: 20})
 		if err != nil {
 			t.Fatal(err)
 		}

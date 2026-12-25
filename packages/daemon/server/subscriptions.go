@@ -42,13 +42,13 @@ func (b *subBucket) rebuild() {
 	b.snap = snap
 }
 
-// subscriptionHub indexes connected clients by ownership mode, timeline agent ID, and subscribable event type
+// subscriptionHub indexes connected clients by ownership mode, timeline session ID, and subscribable event type
 // so broadcastSessionEvent fans out in O(K) over actual subscribers instead of scanning all N clients.
 type subscriptionHub struct {
 	mu         sync.RWMutex
 	legacy     map[*wsClient]struct{}
 	legacySnap atomic.Pointer[[]*wsClient]
-	timelines  map[string]*subBucket // agentID -> subscribed owned clients
+	timelines  map[string]*subBucket // sessionID -> subscribed owned clients
 	events     map[string]*subBucket // eventType -> subscribed owned clients
 }
 
@@ -109,8 +109,8 @@ func (h *subscriptionHub) addClient(c *wsClient, owned bool, timelines, events m
 		return
 	}
 	for _, set := range timelines {
-		for agentID := range set {
-			h.addBucketRefLocked(&h.timelines, agentID, c)
+		for sessionID := range set {
+			h.addBucketRefLocked(&h.timelines, sessionID, c)
 		}
 	}
 	for _, set := range events {
@@ -131,8 +131,8 @@ func (h *subscriptionHub) removeClient(c *wsClient, owned bool, timelines, event
 		return
 	}
 	for _, set := range timelines {
-		for agentID := range set {
-			h.removeBucketRefLocked(h.timelines, agentID, c)
+		for sessionID := range set {
+			h.removeBucketRefLocked(h.timelines, sessionID, c)
 		}
 	}
 	for _, set := range events {
@@ -154,8 +154,8 @@ func (h *subscriptionHub) setOwned(c *wsClient, prevOwned, nextOwned bool, timel
 			h.rebuildLegacyLocked()
 		}
 		for _, set := range timelines {
-			for agentID := range set {
-				h.addBucketRefLocked(&h.timelines, agentID, c)
+			for sessionID := range set {
+				h.addBucketRefLocked(&h.timelines, sessionID, c)
 			}
 		}
 		for _, set := range events {
@@ -166,8 +166,8 @@ func (h *subscriptionHub) setOwned(c *wsClient, prevOwned, nextOwned bool, timel
 		return
 	}
 	for _, set := range timelines {
-		for agentID := range set {
-			h.removeBucketRefLocked(h.timelines, agentID, c)
+		for sessionID := range set {
+			h.removeBucketRefLocked(h.timelines, sessionID, c)
 		}
 	}
 	for _, set := range events {
@@ -187,8 +187,8 @@ func (h *subscriptionHub) addTimelineSet(c *wsClient, set map[string]struct{}) {
 		return
 	}
 	h.mu.Lock()
-	for agentID := range set {
-		h.addBucketRefLocked(&h.timelines, agentID, c)
+	for sessionID := range set {
+		h.addBucketRefLocked(&h.timelines, sessionID, c)
 	}
 	h.mu.Unlock()
 }
@@ -198,8 +198,8 @@ func (h *subscriptionHub) removeTimelineSet(c *wsClient, set map[string]struct{}
 		return
 	}
 	h.mu.Lock()
-	for agentID := range set {
-		h.removeBucketRefLocked(h.timelines, agentID, c)
+	for sessionID := range set {
+		h.removeBucketRefLocked(h.timelines, sessionID, c)
 	}
 	h.mu.Unlock()
 }
@@ -233,9 +233,9 @@ func (h *subscriptionHub) legacySnapshot() []*wsClient {
 	return nil
 }
 
-func (h *subscriptionHub) timelineSubscribers(agentID string) []*wsClient {
+func (h *subscriptionHub) timelineSubscribers(sessionID string) []*wsClient {
 	h.mu.RLock()
-	b := h.timelines[agentID]
+	b := h.timelines[sessionID]
 	var snap []*wsClient
 	if b != nil {
 		snap = b.snap
@@ -264,13 +264,13 @@ func (h *subscriptionHub) clear() {
 	h.mu.Unlock()
 }
 
-// clientSubscriptions is one socket's owned delivery state (Paseo docs/protocol-compatibility.md "Owned observations"). A socket that advertised ClientCapabilities.OwnedSubscriptions receives agent_stream only for agents in one of its timeline subscriptions and SubscribableSessionEvents only for kinds in one of its event subscriptions: connecting creates no timeline or event demand. Other sockets keep the broadcast delivery they were built for.
+// clientSubscriptions is one socket's owned delivery state (Paseo docs/protocol-compatibility.md "Owned observations"). A socket that advertised ClientCapabilities.OwnedSubscriptions receives session_stream only for sessions in one of its timeline subscriptions and SubscribableSessionEvents only for kinds in one of its event subscriptions: connecting creates no timeline or event demand. Other sockets keep the broadcast delivery they were built for.
 type clientSubscriptions struct {
 	mu        sync.Mutex
 	hub       *subscriptionHub
 	client    *wsClient
 	owned     bool
-	timelines map[string]map[string]struct{} // subscription id -> agent ids
+	timelines map[string]map[string]struct{} // subscription id -> session ids
 	events    map[string]map[string]struct{} // subscription id -> event types
 }
 
@@ -302,10 +302,10 @@ func (s *clientSubscriptions) setOwned(owned bool) {
 	s.mu.Unlock()
 }
 
-func (s *clientSubscriptions) addTimeline(agentIDs []string) string {
+func (s *clientSubscriptions) addTimeline(sessionIDs []string) string {
 	id := "tl-" + uuid.NewString()[:12]
-	set := make(map[string]struct{}, len(agentIDs))
-	for _, a := range agentIDs {
+	set := make(map[string]struct{}, len(sessionIDs))
+	for _, a := range sessionIDs {
 		set[a] = struct{}{}
 	}
 	s.mu.Lock()
@@ -358,16 +358,16 @@ func (s *clientSubscriptions) release(id string) bool {
 	return false
 }
 
-// wants reports whether an event reaches this socket. agentID is set for agent_stream.
-func (s *clientSubscriptions) wants(eventType, agentID string) bool {
+// wants reports whether an event reaches this socket. sessionID is set for session_stream.
+func (s *clientSubscriptions) wants(eventType, sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.owned {
 		return true
 	}
-	if eventType == protocol.MsgAgentStreamEvent {
+	if eventType == protocol.MsgSessionStreamEvent {
 		for _, set := range s.timelines {
-			if _, ok := set[agentID]; ok {
+			if _, ok := set[sessionID]; ok {
 				return true
 			}
 		}
@@ -384,16 +384,16 @@ func (s *clientSubscriptions) wants(eventType, agentID string) bool {
 	return false
 }
 
-// sessionEventAgentID extracts the agent an agent_stream payload belongs to.
-func sessionEventAgentID(eventType string, data any) string {
-	if eventType != protocol.MsgAgentStreamEvent {
+// sessionEventSessionID extracts the session a session_stream payload belongs to.
+func sessionEventSessionID(eventType string, data any) string {
+	if eventType != protocol.MsgSessionStreamEvent {
 		return ""
 	}
 	switch ev := data.(type) {
-	case protocol.AgentStreamEvent:
-		return ev.AgentID
-	case *protocol.AgentStreamEvent:
-		return ev.AgentID
+	case protocol.SessionStreamEvent:
+		return ev.SessionID
+	case *protocol.SessionStreamEvent:
+		return ev.SessionID
 	}
 	return ""
 }
@@ -407,26 +407,26 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgTimelineSetSubscriptionResp, sm.RequestID, nil, err)
 			return true
 		}
-		agentIDs := slices.Compact(slices.Sorted(slices.Values(req.AgentIDs)))
-		if agentIDs == nil {
-			agentIDs = []string{}
+		sessionIDs := slices.Compact(slices.Sorted(slices.Values(req.SessionIDs)))
+		if sessionIDs == nil {
+			sessionIDs = []string{}
 		}
 		// Attach before comparing cursors: a row committed in between arrives live or counts as behind.
-		resp := protocol.SetTimelineSubscriptionResponse{SubscriptionID: client.subs.addTimeline(agentIDs), AgentIDs: agentIDs}
+		resp := protocol.SetTimelineSubscriptionResponse{SubscriptionID: client.subs.addTimeline(sessionIDs), SessionIDs: sessionIDs}
 		if len(req.Cursors) > 0 {
 			resp.Timelines = make(map[string]protocol.TimelineFreshness, len(req.Cursors))
-			for _, id := range agentIDs {
+			for _, id := range sessionIDs {
 				cursor, ok := req.Cursors[id]
 				if !ok {
 					continue
 				}
-				fresh, snap := d.agents.TimelineFreshness(id, cursor)
+				fresh, snap := d.sessions.TimelineFreshness(id, cursor)
 				resp.Timelines[id] = fresh
 				if snap != nil {
-					if resp.Agents == nil {
-						resp.Agents = make(map[string]protocol.AgentSnapshot)
+					if resp.Sessions == nil {
+						resp.Sessions = make(map[string]protocol.SessionSnapshot)
 					}
-					resp.Agents[id] = *snap
+					resp.Sessions[id] = *snap
 				}
 			}
 		}
@@ -463,7 +463,7 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 			d.sendSessionReply(client, protocol.MsgTimelineListPromptsResp, sm.RequestID, nil, err)
 			return true
 		}
-		res, err := d.agents.ListTimelinePrompts(req.AgentID)
+		res, err := d.sessions.ListTimelinePrompts(req.SessionID)
 		d.sendSessionReply(client, protocol.MsgTimelineListPromptsResp, sm.RequestID, res, err)
 		return true
 	}

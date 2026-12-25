@@ -13,7 +13,7 @@ type browserTabLayerHooks struct {
 	onLoad    func()
 }
 
-// browserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. It registers its web view with the app's browser host so agent commands reach the tab while it is in the background.
+// browserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. It registers its web view with the app's browser host so session commands reach the tab while it is in the background.
 func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks browserTabLayerHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	br := app.Browser

@@ -30,7 +30,7 @@ func TestPrepareRestartWaitBounds(t *testing.T) {
 
 func TestBusyReasonsNameEachKindOfWork(t *testing.T) {
 	got := busyReasons(protocol.DaemonBusy{RunningTurns: 2, RunningSchedules: 1, RunningWorkflows: 3, ActiveMoves: 1, Terminals: 4})
-	want := []string{"2 running agent turns", "1 schedule run", "3 workflow runs", "1 agent move"}
+	want := []string{"2 running session turns", "1 schedule run", "3 workflow runs", "1 session move"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("busyReasons = %v, want %v", got, want)
 	}
@@ -49,7 +49,7 @@ func TestDaemonBusyCountsWorkflowRunsAndMoves(t *testing.T) {
 	d.trackWorkflowRun(protocol.WorkflowRun{ID: "wr-2", Name: "Review", Status: "waiting_gate"})
 	d.moves.mu.Lock()
 	d.moves.jobs = map[string]*moveJob{
-		"mv-1": {snap: protocol.AgentMoveSnapshot{ID: "mv-1", AgentTitle: "Fix login", Phase: protocol.AgentMoveSending}},
+		"mv-1": {snap: protocol.SessionMoveSnapshot{ID: "mv-1", SessionTitle: "Fix login", Phase: protocol.SessionMoveSending}},
 	}
 	d.moves.mu.Unlock()
 	b := d.daemonBusy()
@@ -73,7 +73,7 @@ func TestDaemonBusyCountsWorkflowRunsAndMoves(t *testing.T) {
 	// A hold refuses new moves.
 	d.holdForRestart()
 	defer d.releaseRestartHold("test")
-	if _, err := d.startAgentMove(protocol.AgentMoveRequest{AgentID: "missing"}); err != errRestartHold {
+	if _, err := d.startSessionMove(protocol.SessionMoveRequest{SessionID: "missing"}); err != errRestartHold {
 		t.Fatalf("move during the hold: %v", err)
 	}
 }

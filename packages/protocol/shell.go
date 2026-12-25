@@ -6,7 +6,7 @@ const (
 	MsgProjectCreateDirResp = "project.create_directory.response"
 )
 
-// ProjectSuggestionsRequest asks the host which folders the user already ran agents in. MsgProjectSuggestReq carries it.
+// ProjectSuggestionsRequest asks the host which folders the user already ran sessions in. MsgProjectSuggestReq carries it.
 type ProjectSuggestionsRequest struct {
 	// Providers limits the scan to these provider IDs; empty scans all of them.
 	Providers []string `json:"providers,omitempty"`

@@ -17,7 +17,7 @@ import (
 // canvasButton opens the canvas of a painting swarm from the document strip.
 func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
-		When: func() bool { return app.CanvasAgent() != "" && app.ActivePane.Get() != state.PaneCanvas },
+		When: func() bool { return app.CanvasSession() != "" && app.ActivePane.Get() != state.PaneCanvas },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			label := func() string { return locales.PaneCanvas(cx) }
@@ -60,7 +60,7 @@ func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	message := func() string {
 		switch {
-		case app.CanvasAgent() == "":
+		case app.CanvasSession() == "":
 			return locales.CanvasNone(cx)
 		case v.Failed.Get():
 			return locales.CanvasFailed(cx)
@@ -101,9 +101,9 @@ func painterList(cx *core.Scope, app *state.AppState, v *state.CanvasView) core.
 	return core.Scroll{TestID: "canvas-painters", Style: core.Style{Width: core.Pt(170), FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6, Right: 6}}, Children: []core.Node{
 		core.Each(v.Painters.Get, func(p protocol.CanvasWorker) int { return p.ID }, func(cx *core.Scope, item func() protocol.CanvasWorker, _ func() int) core.Node {
 			return motion.Button{
-				TestID:    "canvas-painter-" + item().AgentID,
+				TestID:    "canvas-painter-" + item().SessionID,
 				LabelFunc: func() string { return item().Name },
-				OnPress:   func(core.PressEvent) { app.SelectAgent(item().AgentID); app.OpenPane(state.PaneChat) },
+				OnPress:   func(core.PressEvent) { app.SelectSession(item().SessionID); app.OpenPane(state.PaneChat) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(4, 8)},
 				Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: state.CanvasColor(item().Color)} }},

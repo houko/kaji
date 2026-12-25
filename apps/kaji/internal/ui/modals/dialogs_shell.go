@@ -121,7 +121,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TestID: "bulk-archive-confirm",
 				TextFunc: func() string {
-					return archiveDeleteLabel(cx, slices.ContainsFunc(sh.BulkArchiveRisks.Get(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.AgentArchive)
+					return archiveDeleteLabel(cx, slices.ContainsFunc(sh.BulkArchiveRisks.Get(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.SessionArchive)
 				},
 				Role:    core.AlertDestructive,
 				Variant: ui.ButtonDanger,
@@ -203,7 +203,7 @@ func hostFolderField(cx *core.Scope, app *state.AppState, value *core.Signal[str
 	}}
 }
 
-// addProjectDialog is Paseo's add-project flow: a folder on the connected host, a GitHub repository to clone, or a new folder, with suggestions from agent history.
+// addProjectDialog is Paseo's add-project flow: a folder on the connected host, a GitHub repository to clone, or a new folder, with suggestions from session history.
 func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
@@ -828,7 +828,7 @@ func (d *companyDraft) reset(p protocol.StudioProfile) {
 	d.turns.Set("")
 }
 
-// language is the work language to save: the chosen one, else the app's language when agents can write in it, else the owner's language ("").
+// language is the work language to save: the chosen one, else the app's language when sessions can write in it, else the owner's language ("").
 func (d *companyDraft) language() string {
 	if d.chosen.Get() {
 		return d.work.Get()

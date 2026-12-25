@@ -80,7 +80,7 @@ func settingsHostStateOf(app *state.AppState, h state.HostEntry) settingsHostSta
 		}
 		return settingsHostState{Since: app.LostAt.Get()}
 	}
-	if remote, ok := app.RemoteAgents.Get()[h.ID]; ok {
+	if remote, ok := app.RemoteSessions.Get()[h.ID]; ok {
 		if remote.Status == state.RemoteOnline {
 			return settingsHostState{Online: true}
 		}

@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// settingsSecrets is Settings → Secrets: the daemon's secrets, which every workspace's agents, terminals and scripts get, and what masking can and cannot hide.
+// settingsSecrets is Settings → Secrets: the daemon's secrets, which every workspace's sessions, terminals and scripts get, and what masking can and cannot hide.
 func settingsSecrets(cx *core.Scope, app *state.AppState) core.Node {
 	return secretsview.Section(cx, app, secretsview.Options{
 		TestID: "settings-secrets",

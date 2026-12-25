@@ -471,8 +471,8 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 		return locales.CleanupKeepWaiting(cx, daysLeft)
 	case protocol.KeepRecentlyActive:
 		return locales.CleanupKeepRecentlyActive(cx)
-	case protocol.KeepAgentRunning:
-		return locales.CleanupKeepAgentRunning(cx)
+	case protocol.KeepSessionRunning:
+		return locales.CleanupKeepSessionRunning(cx)
 	case protocol.KeepTerminalRunning:
 		return locales.CleanupKeepTerminalRunning(cx)
 	case protocol.KeepSetupRunning:

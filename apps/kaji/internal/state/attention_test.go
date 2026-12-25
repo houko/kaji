@@ -26,10 +26,10 @@ func TestPresenceTracker(t *testing.T) {
 		t.Fatal("nothing changed")
 	}
 	if !p.update("a1", "", true, t0.Add(9*time.Second)) {
-		t.Fatal("focusing an agent is a change")
+		t.Fatal("focusing a session is a change")
 	}
 	hb := p.heartbeat()
-	if hb.FocusedAgentID != "a1" || !hb.LastActivityAt.Equal(t0.Add(9*time.Second)) {
+	if hb.FocusedSessionID != "a1" || !hb.LastActivityAt.Equal(t0.Add(9*time.Second)) {
 		t.Fatalf("focus not reported as activity: %+v", hb)
 	}
 	if !p.update("a1", "", false, t0.Add(20*time.Second)) {
@@ -59,8 +59,8 @@ func TestPresenceTrackerTakesInputInOtherApps(t *testing.T) {
 }
 
 func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
-	unread := &protocol.AgentSnapshot{ID: "a1", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}
-	read := &protocol.AgentSnapshot{ID: "a1"}
+	unread := &protocol.SessionSnapshot{ID: "a1", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}
+	read := &protocol.SessionSnapshot{ID: "a1"}
 	var c attentionClearer
 	if got := c.observe("a1", false, unread); got != "" {
 		t.Fatal("must wait until connected")
@@ -73,22 +73,22 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 	if got := c.observe("a1", true, unread); got != "" {
 		t.Fatalf("a finish while on screen must stay unread, got %q", got)
 	}
-	// Working in its composer reads it; a request for another agent does nothing.
+	// Working in its composer reads it; a request for another session does nothing.
 	c.request("b1")
 	if got := c.observe("a1", true, unread); got != "" {
-		t.Fatalf("a request for another agent must not clear, got %q", got)
+		t.Fatalf("a request for another session must not clear, got %q", got)
 	}
 	c.request("a1")
 	if got := c.observe("a1", true, unread); got != "a1" {
-		t.Fatalf("typing in the agent's composer should clear, got %q", got)
+		t.Fatalf("typing in the session's composer should clear, got %q", got)
 	}
 	c.inFlight = false
 	c.observe("", true, nil)
 	if got := c.observe("a1", true, read); got != "" {
-		t.Fatalf("a read agent needs no clear, got %q", got)
+		t.Fatalf("a read session needs no clear, got %q", got)
 	}
 	c.observe("", true, nil)
-	asking := &protocol.AgentSnapshot{ID: "a1", AttentionRequired: true, AttentionReason: "permission:Bash"}
+	asking := &protocol.SessionSnapshot{ID: "a1", AttentionRequired: true, AttentionReason: "permission:Bash"}
 	if got := c.observe("a1", true, asking); got != "" {
 		t.Fatalf("a pending permission is never cleared by viewing, got %q", got)
 	}
@@ -101,12 +101,12 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 
 func TestNotificationLinkTarget(t *testing.T) {
 	cases := map[string]string{
-		"kaji://agent/a1":             "agent:a1",
-		"paseo://agent/a1?x=1":        "agent:a1",
+		"kaji://session/a1":           "session:a1",
+		"paseo://session/a1?x=1":      "session:a1",
 		"kaji://terminal/w1/t1":       "terminal:w1:t1",
 		"kaji://terminal//t1":         "terminal::t1",
 		"kaji://pair?offer=abc":       "",
-		"kaji://agent/":               "",
+		"kaji://session/":             "",
 		"https://example.com/agent/a": "",
 	}
 	for in, want := range cases {
@@ -116,35 +116,35 @@ func TestNotificationLinkTarget(t *testing.T) {
 	}
 }
 
-func TestAttentionAgent(t *testing.T) {
+func TestAttentionSession(t *testing.T) {
 	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	agent := func(id string, minute int, mut func(*protocol.AgentSnapshot)) protocol.AgentSnapshot {
-		a := protocol.AgentSnapshot{ID: id, WorkspaceID: "ws", Status: protocol.AgentStatusIdle, UpdatedAt: base.Add(time.Duration(minute) * time.Minute)}
+	session := func(id string, minute int, mut func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+		a := protocol.SessionSnapshot{ID: id, WorkspaceID: "ws", Status: protocol.SessionStatusIdle, UpdatedAt: base.Add(time.Duration(minute) * time.Minute)}
 		if mut != nil {
 			mut(&a)
 		}
 		return a
 	}
-	permission := func(a *protocol.AgentSnapshot) {
-		a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p1", AgentID: a.ID, ToolName: "Bash"}}
+	permission := func(a *protocol.SessionSnapshot) {
+		a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p1", SessionID: a.ID, ToolName: "Bash"}}
 	}
-	question := func(a *protocol.AgentSnapshot) {
-		a.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q1", AgentID: a.ID, Kind: "question"}}
+	question := func(a *protocol.SessionSnapshot) {
+		a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q1", SessionID: a.ID, Kind: "question"}}
 	}
-	failed := func(a *protocol.AgentSnapshot) {
-		a.Status, a.AttentionRequired, a.AttentionReason = protocol.AgentStatusError, true, protocol.AttentionError
+	failed := func(a *protocol.SessionSnapshot) {
+		a.Status, a.AttentionRequired, a.AttentionReason = protocol.SessionStatusError, true, protocol.AttentionError
 	}
-	usageLimited := func(a *protocol.AgentSnapshot) {
-		a.Status, a.AttentionRequired, a.AttentionReason = protocol.AgentStatusError, true, protocol.AttentionError
+	usageLimited := func(a *protocol.SessionSnapshot) {
+		a.Status, a.AttentionRequired, a.AttentionReason = protocol.SessionStatusError, true, protocol.AttentionError
 		reset := base.Add(time.Hour)
-		a.UsageLimit = &protocol.AgentUsageLimit{RunID: "r1", ResetAt: &reset, AutoResume: true}
+		a.UsageLimit = &protocol.SessionUsageLimit{RunID: "r1", ResetAt: &reset, AutoResume: true}
 	}
-	unread := func(a *protocol.AgentSnapshot) {
+	unread := func(a *protocol.SessionSnapshot) {
 		a.AttentionRequired, a.AttentionReason = true, protocol.AttentionFinished
 	}
-	childOf := func(parent string, then func(*protocol.AgentSnapshot)) func(*protocol.AgentSnapshot) {
-		return func(a *protocol.AgentSnapshot) {
-			a.ParentAgentID = parent
+	childOf := func(parent string, then func(*protocol.SessionSnapshot)) func(*protocol.SessionSnapshot) {
+		return func(a *protocol.SessionSnapshot) {
+			a.ParentSessionID = parent
 			if then != nil {
 				then(a)
 			}
@@ -152,32 +152,32 @@ func TestAttentionAgent(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name   string
-		agents []protocol.AgentSnapshot
-		want   string
+		name     string
+		sessions []protocol.SessionSnapshot
+		want     string
 	}{
-		{"sibling waiting on approval wins over a newer unread finish", []protocol.AgentSnapshot{agent("a", 9, unread), agent("b", 1, permission)}, "b"},
-		{"permission reason without the request loaded yet", []protocol.AgentSnapshot{agent("a", 9, nil), agent("b", 1, func(a *protocol.AgentSnapshot) { a.AttentionRequired, a.AttentionReason = true, "permission:Bash" })}, "b"},
-		{"child question opens its top-level agent", []protocol.AgentSnapshot{agent("root", 1, nil), agent("mid", 2, childOf("root", nil)), agent("leaf", 3, childOf("mid", question)), agent("other", 9, failed)}, "root"},
-		{"question by reason before its request loads outranks failure", []protocol.AgentSnapshot{agent("a", 9, failed), agent("b", 1, func(a *protocol.AgentSnapshot) { a.AttentionRequired, a.AttentionReason = true, "question:plan" })}, "b"},
-		{"question outranks failure", []protocol.AgentSnapshot{agent("a", 9, failed), agent("b", 1, question)}, "b"},
-		{"only a failure", []protocol.AgentSnapshot{agent("a", 1, nil), agent("b", 2, failed)}, "b"},
-		{"failure outranks usage limit", []protocol.AgentSnapshot{agent("a", 9, usageLimited), agent("b", 1, failed)}, "b"},
-		{"usage limit with no reset to wait for ranks as a failure", []protocol.AgentSnapshot{agent("a", 1, failed), agent("b", 9, func(a *protocol.AgentSnapshot) { failed(a); a.UsageLimit = &protocol.AgentUsageLimit{RunID: "r1"} })}, "b"},
-		{"usage limit outranks unread finish", []protocol.AgentSnapshot{agent("a", 9, unread), agent("b", 1, usageLimited)}, "b"},
-		{"most recent of equal rank", []protocol.AgentSnapshot{agent("a", 1, unread), agent("b", 5, unread), agent("c", 3, unread)}, "b"},
-		{"nothing pending", []protocol.AgentSnapshot{agent("a", 1, nil), agent("b", 2, func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusRunning })}, ""},
-		{"read failure is not pending", []protocol.AgentSnapshot{agent("a", 1, func(a *protocol.AgentSnapshot) { a.Status = protocol.AgentStatusError })}, ""},
-		{"other workspaces and archived agents are ignored", []protocol.AgentSnapshot{
-			agent("a", 1, func(a *protocol.AgentSnapshot) { a.WorkspaceID = "elsewhere"; permission(a) }),
-			agent("b", 2, func(a *protocol.AgentSnapshot) { a.Archived = true; permission(a) }),
+		{"sibling waiting on approval wins over a newer unread finish", []protocol.SessionSnapshot{session("a", 9, unread), session("b", 1, permission)}, "b"},
+		{"permission reason without the request loaded yet", []protocol.SessionSnapshot{session("a", 9, nil), session("b", 1, func(a *protocol.SessionSnapshot) { a.AttentionRequired, a.AttentionReason = true, "permission:Bash" })}, "b"},
+		{"child question opens its top-level session", []protocol.SessionSnapshot{session("root", 1, nil), session("mid", 2, childOf("root", nil)), session("leaf", 3, childOf("mid", question)), session("other", 9, failed)}, "root"},
+		{"question by reason before its request loads outranks failure", []protocol.SessionSnapshot{session("a", 9, failed), session("b", 1, func(a *protocol.SessionSnapshot) { a.AttentionRequired, a.AttentionReason = true, "question:plan" })}, "b"},
+		{"question outranks failure", []protocol.SessionSnapshot{session("a", 9, failed), session("b", 1, question)}, "b"},
+		{"only a failure", []protocol.SessionSnapshot{session("a", 1, nil), session("b", 2, failed)}, "b"},
+		{"failure outranks usage limit", []protocol.SessionSnapshot{session("a", 9, usageLimited), session("b", 1, failed)}, "b"},
+		{"usage limit with no reset to wait for ranks as a failure", []protocol.SessionSnapshot{session("a", 1, failed), session("b", 9, func(a *protocol.SessionSnapshot) { failed(a); a.UsageLimit = &protocol.SessionUsageLimit{RunID: "r1"} })}, "b"},
+		{"usage limit outranks unread finish", []protocol.SessionSnapshot{session("a", 9, unread), session("b", 1, usageLimited)}, "b"},
+		{"most recent of equal rank", []protocol.SessionSnapshot{session("a", 1, unread), session("b", 5, unread), session("c", 3, unread)}, "b"},
+		{"nothing pending", []protocol.SessionSnapshot{session("a", 1, nil), session("b", 2, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusRunning })}, ""},
+		{"read failure is not pending", []protocol.SessionSnapshot{session("a", 1, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusError })}, ""},
+		{"other workspaces and archived sessions are ignored", []protocol.SessionSnapshot{
+			session("a", 1, func(a *protocol.SessionSnapshot) { a.WorkspaceID = "elsewhere"; permission(a) }),
+			session("b", 2, func(a *protocol.SessionSnapshot) { a.Archived = true; permission(a) }),
 		}, ""},
-		{"child of an archived agent opens itself", []protocol.AgentSnapshot{agent("root", 1, func(a *protocol.AgentSnapshot) { a.Archived = true }), agent("child", 2, childOf("root", permission))}, "child"},
-		{"parent cycle stops", []protocol.AgentSnapshot{agent("a", 1, childOf("b", permission)), agent("b", 2, childOf("a", nil))}, "b"},
+		{"child of an archived session opens itself", []protocol.SessionSnapshot{session("root", 1, func(a *protocol.SessionSnapshot) { a.Archived = true }), session("child", 2, childOf("root", permission))}, "child"},
+		{"parent cycle stops", []protocol.SessionSnapshot{session("a", 1, childOf("b", permission)), session("b", 2, childOf("a", nil))}, "b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := attentionAgent(tc.agents, "ws"); got != tc.want {
-				t.Fatalf("attentionAgent = %q, want %q", got, tc.want)
+			if got := attentionSession(tc.sessions, "ws"); got != tc.want {
+				t.Fatalf("attentionSession = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -189,13 +189,13 @@ func TestAttentionClearerClearsOnLeaving(t *testing.T) {
 	if id := c.leave(nil); id != "" {
 		t.Fatalf("cleared %q of nobody", id)
 	}
-	if id := c.leave(&protocol.AgentSnapshot{ID: "a", AttentionRequired: true, AttentionReason: "permission:shell"}); id != "" {
+	if id := c.leave(&protocol.SessionSnapshot{ID: "a", AttentionRequired: true, AttentionReason: "permission:shell"}); id != "" {
 		t.Fatalf("cleared the permission of %q", id)
 	}
-	if id := c.leave(&protocol.AgentSnapshot{ID: "a"}); id != "" {
+	if id := c.leave(&protocol.SessionSnapshot{ID: "a"}); id != "" {
 		t.Fatalf("cleared %q, which had nothing", id)
 	}
-	if id := c.leave(&protocol.AgentSnapshot{ID: "a", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}); id != "a" {
-		t.Fatalf("cleared %q, want the agent just left", id)
+	if id := c.leave(&protocol.SessionSnapshot{ID: "a", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}); id != "a" {
+		t.Fatalf("cleared %q, want the session just left", id)
 	}
 }

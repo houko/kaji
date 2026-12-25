@@ -22,7 +22,7 @@ func TestWorkspaceStatusTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-lead", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-lead", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestWorkspaceStatusTools(t *testing.T) {
 		t.Fatalf("board-only request must leave the comment alone: %+v", got)
 	}
 
-	// A workspace the agent creates in its own project nests under its workspace unless it asks for the top level.
+	// A workspace the session creates in its own project nests under its workspace unless it asks for the top level.
 	call(t, cs, "create_workspace", map[string]any{"createWorktree": true, "branchName": "feat/worker-2"}, nil)
 	call(t, cs, "create_workspace", map[string]any{"topLevel": true}, nil)
 	call(t, cs, "create_workspace", map[string]any{"cwd": t.TempDir()}, nil)
@@ -58,7 +58,7 @@ func TestWorkspaceStatusTools(t *testing.T) {
 		t.Fatalf("create requests: %+v", ops.created)
 	}
 	nested, top, elsewhere := ops.created[0], ops.created[1], ops.created[2]
-	if nested.ParentWorkspaceID != "ws-lead" || nested.ProjectID != "proj-1" || nested.CreatedBy != protocol.ProvenanceMCPAgent || nested.CallerAgentID != lead.ID {
+	if nested.ParentWorkspaceID != "ws-lead" || nested.ProjectID != "proj-1" || nested.CreatedBy != protocol.ProvenanceMCPSession || nested.CallerSessionID != lead.ID {
 		t.Fatalf("nested create: %+v", nested)
 	}
 	if top.ParentWorkspaceID != "" || elsewhere.ParentWorkspaceID != "" {

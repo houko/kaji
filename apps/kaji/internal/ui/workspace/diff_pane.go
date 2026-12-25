@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to an agent. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
+// diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to a session. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	motion.Reflow(cx, func() {
 		app.DiffReview.HideTests.Get()
@@ -246,7 +246,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Disabled: func() bool { return selectedFile.Get() == nil },
 								OnPress:  addNoteHere,
 							},
-							reviewAgentMenu(cx, app),
+							reviewSessionMenu(cx, app),
 							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,

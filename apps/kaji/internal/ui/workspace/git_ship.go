@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// shipOps holds the git pane's agent-driven delivery actions (Amp's Ship and Restack): the Ship button and its confirmation sheet naming the target and the agent, and the Restack commits action.
+// shipOps holds the git pane's session-driven delivery actions (Amp's Ship and Restack): the Ship button and its confirmation sheet naming the target and the session, and the Restack commits action.
 type shipOps struct {
 	app     *state.AppState
 	refresh func()
@@ -33,17 +33,17 @@ func newShipOps(cx *core.Scope, app *state.AppState, refresh func()) *shipOps {
 	}
 }
 
-// agentID is the agent the pane ships with: the selected agent when it belongs to the workspace; otherwise the daemon picks the workspace's running or most recent agent.
-func (s *shipOps) agentID() string {
+// sessionID is the session the pane ships with: the selected session when it belongs to the workspace; otherwise the daemon picks the workspace's running or most recent session.
+func (s *shipOps) sessionID() string {
 	ws := s.app.SelectedWorkspace()
-	ag := s.app.Agent(s.app.SelectedAgentID.Get())
+	ag := s.app.Session(s.app.SelectedSessionID.Get())
 	if ws == nil || ag == nil || ag.WorkspaceID != ws.ID {
 		return ""
 	}
 	return ag.ID
 }
 
-// disabled keeps Ship and Restack off outside a git checkout, while a request runs, and while the agent waits on a permission decision.
+// disabled keeps Ship and Restack off outside a git checkout, while a request runs, and while the session waits on a permission decision.
 func (s *shipOps) disabled() bool {
 	if s.busy.Get() {
 		return true
@@ -51,11 +51,11 @@ func (s *shipOps) disabled() bool {
 	if st := s.app.CheckoutStatus.Get(); st == nil || !st.IsGitRepo {
 		return true
 	}
-	ag := s.app.Agent(s.agentID())
+	ag := s.app.Session(s.sessionID())
 	return ag != nil && len(ag.PendingPermissions) > 0
 }
 
-// restackDisabled also keeps Restack off while an agent of the workspace runs a turn or has prompts queued, which the daemon refuses: that work would land after the old head is recorded.
+// restackDisabled also keeps Restack off while a session of the workspace runs a turn or has prompts queued, which the daemon refuses: that work would land after the old head is recorded.
 func (s *shipOps) restackDisabled() bool {
 	if s.disabled() {
 		return true
@@ -64,8 +64,8 @@ func (s *shipOps) restackDisabled() bool {
 	if ws == nil {
 		return true
 	}
-	for _, a := range s.app.Agents.Get() {
-		if a.WorkspaceID == ws.ID && !a.Archived && (a.Status == protocol.AgentStatusRunning || len(a.QueuedMessages) > 0) {
+	for _, a := range s.app.Sessions.Get() {
+		if a.WorkspaceID == ws.ID && !a.Archived && (a.Status == protocol.SessionStatusRunning || len(a.QueuedMessages) > 0) {
 			return true
 		}
 	}
@@ -96,18 +96,18 @@ func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error
 
 // start resolves the ship target; a policy that confirms opens the sheet, one that does not ships at once.
 func (s *shipOps) start(cx *core.Scope) {
-	agentID := s.agentID()
+	sessionID := s.sessionID()
 	s.call(func(ctx context.Context, ws protocol.Workspace) error {
 		cl := s.app.Client()
 		if cl == nil {
 			return nil
 		}
-		preview, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, AgentID: agentID, DryRun: true})
+		preview, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, SessionID: sessionID, DryRun: true})
 		if err != nil {
 			return err
 		}
 		if !preview.Confirm {
-			return s.ship(ctx, cx, ws, agentID)
+			return s.ship(ctx, cx, ws, sessionID)
 		}
 		s.app.Scope.Post(func() { s.preview.Set(&preview) })
 		return nil
@@ -115,44 +115,44 @@ func (s *shipOps) start(cx *core.Scope) {
 }
 
 func (s *shipOps) confirm(cx *core.Scope) {
-	agentID := ""
-	if p := s.preview.GetUntracked(); p != nil && p.Agent != nil {
-		agentID = p.Agent.ID
+	sessionID := ""
+	if p := s.preview.GetUntracked(); p != nil && p.Session != nil {
+		sessionID = p.Session.ID
 	}
 	s.preview.Set(nil)
-	s.call(func(ctx context.Context, ws protocol.Workspace) error { return s.ship(ctx, cx, ws, agentID) })
+	s.call(func(ctx context.Context, ws protocol.Workspace) error { return s.ship(ctx, cx, ws, sessionID) })
 }
 
-func (s *shipOps) ship(ctx context.Context, cx *core.Scope, ws protocol.Workspace, agentID string) error {
+func (s *shipOps) ship(ctx context.Context, cx *core.Scope, ws protocol.Workspace, sessionID string) error {
 	cl := s.app.Client()
 	if cl == nil {
 		return nil
 	}
-	resp, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, AgentID: agentID})
+	resp, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: ws.ID, SessionID: sessionID})
 	if err != nil {
 		return err
 	}
 	s.app.Scope.Post(func() {
-		if resp.Agent != nil {
-			s.app.NotifyInfo(locales.GitShipSent(cx, resp.Agent.Title))
+		if resp.Session != nil {
+			s.app.NotifyInfo(locales.GitShipSent(cx, resp.Session.Title))
 		}
 	})
 	return nil
 }
 
-// restack asks the workspace's agent to rewrite the branch's commits; the daemon saves the old head first, so no confirmation is needed.
+// restack asks the workspace's session to rewrite the branch's commits; the daemon saves the old head first, so no confirmation is needed.
 func (s *shipOps) restack(cx *core.Scope) {
-	agentID := s.agentID()
+	sessionID := s.sessionID()
 	s.call(func(ctx context.Context, ws protocol.Workspace) error {
 		cl := s.app.Client()
 		if cl == nil {
 			return nil
 		}
-		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: ws.ID, AgentID: agentID})
+		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: ws.ID, SessionID: sessionID})
 		if err != nil {
 			return err
 		}
-		s.app.Scope.Post(func() { s.app.NotifyInfo(locales.GitRestackSent(cx, resp.Restack.OldCommits, resp.Agent.Title)) })
+		s.app.Scope.Post(func() { s.app.NotifyInfo(locales.GitRestackSent(cx, resp.Restack.OldCommits, resp.Session.Title)) })
 		s.refresh()
 		return nil
 	})
@@ -185,7 +185,7 @@ func shipTargetText(cx *core.Scope, t protocol.ShipTarget) string {
 	return locales.GitShipTargetCustom(cx, t.Prompt, t.Branch)
 }
 
-// dialog is the confirmation sheet: the target the agent delivers to and the agent that does it.
+// dialog is the confirmation sheet: the target the session delivers to and the session that does it.
 func (s *shipOps) dialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	preview := func() protocol.WorkspaceShipResponse {
@@ -221,12 +221,12 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 						},
 					},
 					core.Text{
-						TestID: "git-ship-agent",
+						TestID: "git-ship-session",
 						ContentFunc: func() string {
-							if ag := preview().Agent; ag != nil {
-								return locales.GitShipAgent(cx, ag.Title)
+							if ag := preview().Session; ag != nil {
+								return locales.GitShipSession(cx, ag.Title)
 							}
-							return locales.GitShipNewAgent(cx)
+							return locales.GitShipNewSession(cx)
 						},
 						Style:     core.Style{FontSize: 12},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },

@@ -45,7 +45,7 @@ func petEnvironment() core.Environment {
 			VisibleFrame: core.Bounds{Origin: core.Point{Y: 30}, Size: core.Size{Width: 1440, Height: 800}}}}}
 }
 
-// startPet starts the app with no daemon behind it: the test says what the agents do.
+// startPet starts the app with no daemon behind it: the test says what the sessions do.
 func startPet(t *testing.T, env core.Environment, storage map[string]string) *petApp {
 	t.Helper()
 	a := &petApp{t: t, env: env}
@@ -79,10 +79,10 @@ func (a *petApp) petFrame() core.WindowFrame {
 	return last
 }
 
-func (a *petApp) agents(agents ...protocol.AgentSnapshot) {
+func (a *petApp) sessions(sessions ...protocol.SessionSnapshot) {
 	a.Post(func() {
 		a.st.Workspaces.Set([]protocol.Workspace{{ID: "shop", Title: "Shop front"}, {ID: "docs", Title: "Handbook"}})
-		a.st.Agents.Set(slices.Clone(agents))
+		a.st.Sessions.Set(slices.Clone(sessions))
 	})
 	a.Settle()
 	a.decode()
@@ -137,18 +137,18 @@ func (a *petApp) wants(clip, label string, badge bool) {
 	}
 }
 
-// agent is an agent that did something just now, on the clock the test moves.
-func (a *petApp) agent(id, workspace, title string, status protocol.AgentStatus) protocol.AgentSnapshot {
+// session is a session that did something just now, on the clock the test moves.
+func (a *petApp) session(id, workspace, title string, status protocol.SessionStatus) protocol.SessionSnapshot {
 	now := a.st.Scope.WallTime()
-	return protocol.AgentSnapshot{ID: id, WorkspaceID: workspace, Title: title, Provider: "claude", Cwd: "/work", Status: status, CreatedAt: now, UpdatedAt: now}
+	return protocol.SessionSnapshot{ID: id, WorkspaceID: workspace, Title: title, Provider: "claude", Cwd: "/work", Status: status, CreatedAt: now, UpdatedAt: now}
 }
 
-func petUnread(a protocol.AgentSnapshot, reason string) protocol.AgentSnapshot {
+func petUnread(a protocol.SessionSnapshot, reason string) protocol.SessionSnapshot {
 	a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = true, reason, &a.UpdatedAt
 	return a
 }
 
-// DesktopPet: the pet is off until its switch in Settings → Appearance is turned on, then stands in a window of its own that takes no keyboard and acts out what the agents do; a click opens the agent behind its mood, its menu lists the busy agents, hides it and opens its settings; and another character takes over at once.
+// DesktopPet: the pet is off until its switch in Settings → Appearance is turned on, then stands in a window of its own that takes no keyboard and acts out what the sessions do; a click opens the session behind its mood, its menu lists the busy sessions, hides it and opens its settings; and another character takes over at once.
 func DesktopPet(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("reads the headless model's windows and menus")
@@ -176,22 +176,22 @@ func DesktopPet(t *testing.T) {
 		t.Errorf("the pet stands at %+v, want the bottom right corner clear of the Dock", f)
 	}
 
-	fix := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning)
-	write := a.agent("write", "docs", "Write the handbook", protocol.AgentStatusRunning)
-	a.agents()
+	fix := a.session("fix", "shop", "Fix the checkout", protocol.SessionStatusRunning)
+	write := a.session("write", "docs", "Write the handbook", protocol.SessionStatusRunning)
+	a.sessions()
 	a.wants("mira/idle", "Mira, Idle", false)
-	a.agents(fix)
+	a.sessions(fix)
 	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 	asks := write
-	asks.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q"}}
-	a.agents(fix, asks)
+	asks.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q"}}
+	a.sessions(fix, asks)
 	a.wants("mira/waiting", "Mira, Has a question, Write the handbook", true)
 
-	// A click goes to the agent that asks, not to the one that works.
+	// A click goes to the session that asks, not to the one that works.
 	p.Press("id:body")
 	a.Settle()
-	if got := a.st.SelectedAgentID.GetUntracked(); got != "write" {
-		t.Errorf("a click opened agent %q, want the one that asks", got)
+	if got := a.st.SelectedSessionID.GetUntracked(); got != "write" {
+		t.Errorf("a click opened session %q, want the one that asks", got)
 	}
 
 	// Behind the map the chat it opened is still the app's page, and a click brings it back.
@@ -218,28 +218,28 @@ func DesktopPet(t *testing.T) {
 	}
 	a.ChoosePopup("Fix the checkout")
 	a.Settle()
-	if got := a.st.SelectedAgentID.GetUntracked(); got != "fix" {
-		t.Errorf("the menu opened agent %q", got)
+	if got := a.st.SelectedSessionID.GetUntracked(); got != "fix" {
+		t.Errorf("the menu opened session %q", got)
 	}
 	a.WaitFor("id:campus-explore", 3*time.Second)
 
-	// A finish shows for two minutes over the agent that still works, unless something new comes first.
-	done := petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished)
-	a.agents(fix, done)
+	// A finish shows for two minutes over the session that still works, unless something new comes first.
+	done := petUnread(a.session("write", "docs", "Write the handbook", protocol.SessionStatusIdle), protocol.AttentionFinished)
+	a.sessions(fix, done)
 	a.wants("mira/done", "Mira, Ready for review, Write the handbook", true)
 	a.Advance(2 * time.Minute)
 	a.Advance(time.Second)
 	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 
 	// A wall clock set back in the meantime has the pet look again rather than stay on the finish.
-	a.agents(fix, petUnread(a.agent("write", "docs", "Write the handbook", protocol.AgentStatusIdle), protocol.AttentionFinished))
+	a.sessions(fix, petUnread(a.session("write", "docs", "Write the handbook", protocol.SessionStatusIdle), protocol.AttentionFinished))
 	a.Clock.SetWallTime(a.Clock.WallTime().Add(-30 * time.Second))
 	a.Advance(2 * time.Minute)
 	a.wants("mira/done", "Mira, Ready for review, Write the handbook", true)
 	a.Advance(31 * time.Second)
 	a.wants("mira/working", "Mira, Working, Fix the checkout", false)
 
-	a.agents(petUnread(a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusIdle), protocol.AttentionError))
+	a.sessions(petUnread(a.session("fix", "shop", "Fix the checkout", protocol.SessionStatusIdle), protocol.AttentionError))
 	a.wants("mira/failed", "Mira, Failed, Fix the checkout", true)
 
 	// Another character takes over, in the same window.
@@ -321,7 +321,7 @@ func DesktopPetRests(t *testing.T) {
 		t.Skip("a native host drives its own display frames")
 	}
 	a := startPet(t, petEnvironment(), nil)
-	a.agents(a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning))
+	a.sessions(a.session("fix", "shop", "Fix the checkout", protocol.SessionStatusRunning))
 	minute := func() int {
 		// Both players have shown the clip by then, and play on by themselves.
 		for range 40 {
@@ -335,7 +335,7 @@ func DesktopPetRests(t *testing.T) {
 	off := minute()
 	a.Post(func() { _ = a.st.PetPref.Set(true) })
 	working := minute() - off
-	a.agents()
+	a.sessions()
 	idle := minute() - off
 	t.Logf("commits a minute: %d without the pet, %d more for an idle one, %d for a working one", off, idle, working)
 	// Ten frames every ten seconds, and twelve every three and a half.
@@ -380,16 +380,16 @@ func DesktopPetLooks(t *testing.T) {
 	a.Post(func() { _ = a.st.PetPref.Set(true) })
 	a.WaitUntil(10*time.Second, func() bool { return a.pet() != nil })
 	a.Advance(time.Second)
-	fix := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusRunning)
+	fix := a.session("fix", "shop", "Fix the checkout", protocol.SessionStatusRunning)
 	asks := fix
-	asks.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q"}}
-	idle := a.agent("fix", "shop", "Fix the checkout", protocol.AgentStatusIdle)
+	asks.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q"}}
+	idle := a.session("fix", "shop", "Fix the checkout", protocol.SessionStatusIdle)
 	for _, m := range []struct {
 		name, label string
-		agents      []protocol.AgentSnapshot
-	}{{"idle", "Idle", nil}, {"working", "Working", []protocol.AgentSnapshot{fix}}, {"waiting", "Has a question", []protocol.AgentSnapshot{asks}},
-		{"done", "Ready for review", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionFinished)}}, {"failed", "Failed", []protocol.AgentSnapshot{petUnread(idle, protocol.AttentionError)}}} {
-		a.agents(m.agents...)
+		sessions    []protocol.SessionSnapshot
+	}{{"idle", "Idle", nil}, {"working", "Working", []protocol.SessionSnapshot{fix}}, {"waiting", "Has a question", []protocol.SessionSnapshot{asks}},
+		{"done", "Ready for review", []protocol.SessionSnapshot{petUnread(idle, protocol.AttentionFinished)}}, {"failed", "Failed", []protocol.SessionSnapshot{petUnread(idle, protocol.AttentionError)}}} {
+		a.sessions(m.sessions...)
 		p := a.pet()
 		// The sheets' files are not at hand on a target, so the name for assistive technology tells the mood.
 		a.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(p.Find("id:body").Props.Label, "Mira, "+m.label) })

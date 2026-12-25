@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -39,7 +39,7 @@ func newBenchRunner(b *testing.B, count int) *Runner {
 	if err != nil {
 		b.Fatal(err)
 	}
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func newBenchRunner(b *testing.B, count int) *Runner {
 		if i%10 == 0 {
 			sc.Deferred = &protocol.ScheduleDeferral{
 				Count:      1,
-				LastReason: protocol.ScheduleDeferAgentRunning,
+				LastReason: protocol.ScheduleDeferSessionRunning,
 				Since:      time.Now().UTC(),
 				RetryAt:    time.Now().UTC().Add(time.Hour),
 			}

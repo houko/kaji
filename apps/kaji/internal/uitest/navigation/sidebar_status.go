@@ -67,13 +67,13 @@ func SidebarStatus(t *testing.T) {
 		return app.Exists("id:home-dispatch-input") && app.Find("id:home-dispatch-input").Focused
 	})
 
-	// 2. A permission request, an unread finish and a running agent land under Needs you, Ready and Working, in that order; Working starts collapsed.
-	if _, err := f.cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: f.askingAgent, Text: "Run shell verification with permission"}); err != nil {
+	// 2. A permission request, an unread finish and a running session land under Needs you, Ready and Working, in that order; Working starts collapsed.
+	if _, err := f.cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: f.askingSession, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, f.cl, f.askingAgent).PendingPermissions) == 1 })
-	busy, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: "Migrate storage", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "hello, hang forever"})
-	if err != nil || busy.Agent == nil {
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, f.cl, f.askingSession).PendingPermissions) == 1 })
+	busy, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: "Migrate storage", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "hello, hang forever"})
+	if err != nil || busy.Session == nil {
 		t.Fatalf("create the working workspace: %v", err)
 	}
 	app.WaitFor("id:sidebar-group-inbox:needs >> id:ws-row-"+f.asking, 8*time.Second)
@@ -95,23 +95,23 @@ func SidebarStatus(t *testing.T) {
 	app.Settle()
 	app.Screenshot("sidebar/after")
 
-	// 3. Holding mod numbers the first rows and holds the list still: a read row whose agent starts working meanwhile keeps its place until mod is let go.
+	// 3. Holding mod numbers the first rows and holds the list still: a read row whose session starts working meanwhile keeps its place until mod is let go.
 	order := f.sidebarOrder()
 	app.KeyDown("mod")
 	app.WaitFor("id:ws-row-hint-1", 3*time.Second)
 	app.WaitFor("id:ws-row-"+order[0]+" >> id:ws-row-hint-1", 3*time.Second)
 	app.Settle()
 	app.Screenshot("sidebar/after-mod-hints")
-	idleAgents, err := f.cl.ListAgents(ctx, f.idle, false)
-	if err != nil || len(idleAgents) == 0 {
-		t.Fatalf("list the idle workspace's agents: %v", err)
+	idleSessions, err := f.cl.ListSessions(ctx, f.idle, false)
+	if err != nil || len(idleSessions) == 0 {
+		t.Fatalf("list the idle workspace's sessions: %v", err)
 	}
-	if _, err := f.cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: idleAgents[0].ID, Text: "hello, hang forever"}); err != nil {
+	if _, err := f.cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: idleSessions[0].ID, Text: "hello, hang forever"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitUntil(8*time.Second, func() bool {
-		ag, err := f.cl.GetAgent(ctx, idleAgents[0].ID)
-		return err == nil && ag.Status == protocol.AgentStatusRunning
+		ag, err := f.cl.GetSession(ctx, idleSessions[0].ID)
+		return err == nil && ag.Status == protocol.SessionStatusRunning
 	})
 	app.Settle()
 	if got := f.sidebarOrder(); !slices.Equal(got, order) {
@@ -202,15 +202,15 @@ func SidebarFooterNarrow(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	// The daemon does not hold the computer awake itself: in its default agent mode it would hold it for the agent's turn and release it 30 seconds after (power.ReleaseDelay), and that release, pushed to the app, would take away the bell the test shows below while a step on a target still runs.
+	// The daemon does not hold the computer awake itself: in its default session mode it would hold it for the session's turn and release it 30 seconds after (power.ReleaseDelay), and that release, pushed to the app, would take away the bell the test shows below while a step on a target still runs.
 	if _, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOff); err != nil {
 		t.Fatal(err)
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Summarize the open work"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Summarize the open work"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	var st *state.AppState
@@ -226,10 +226,10 @@ func SidebarFooterNarrow(t *testing.T) {
 	// The notices bell shows while the host holds its computer awake. The status the app loads once connected lands first, so it does not replace the one set here.
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.Lifecycle.KeepAwake.GetUntracked().Mode == protocol.KeepAwakeOff })
 	app.Post(func() {
-		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true, Active: true})
+		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true, Active: true})
 	})
 	app.WaitFor("id:sidebar-notices", 3*time.Second)
-	for id, name := range map[string]string{"nav-fleet": "Agent Fleet", "nav-automations": "Automations", "nav-settings": "Settings", "nav-more": "More", "sidebar-notices": "Notices"} {
+	for id, name := range map[string]string{"nav-fleet": "Session Fleet", "nav-automations": "Automations", "nav-settings": "Settings", "nav-more": "More", "sidebar-notices": "Notices"} {
 		if got := app.Find("id:" + id).Props.Label; got != name {
 			t.Fatalf("%s is named %q, want %q", id, got, name)
 		}
@@ -243,7 +243,7 @@ func SidebarFooterNarrow(t *testing.T) {
 	if fixture.Headless() {
 		app.Hover("id:nav-fleet")
 		app.WaitFor("id:nav-fleet-tip", 3*time.Second)
-		app.WaitFor(`text:/^Agent Fleet \(.+0\)$/`, 3*time.Second)
+		app.WaitFor(`text:/^Session Fleet \(.+0\)$/`, 3*time.Second)
 		// The icon-only More and notices bell are named on hover too, and their tips step aside while their popups are open.
 		for _, c := range []struct{ id, name, item string }{{"nav-more", "More", "nav-projects"}, {"sidebar-notices", "Notices", "sidebar-keep-awake"}} {
 			app.Hover("id:" + c.id)

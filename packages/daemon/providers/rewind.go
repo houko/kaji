@@ -15,9 +15,9 @@ var ErrRewindUnsupported = errors.New("provider cannot rewind this session nativ
 
 // RewindRequest describes a conversation rewind in provider-neutral terms. Kaji timelines do not carry provider-native message ids, so the cut is expressed as the number of trailing user prompts (turns) the provider session must drop.
 type RewindRequest struct {
-	Cwd     string
-	Model   string
-	Session *protocol.AgentPersistenceHandle
+	Cwd             string
+	Model           string
+	ProviderSession *protocol.SessionPersistenceHandle
 	// Mode is "conversation" or "both"; "both" means Kaji restores files itself as well.
 	Mode string
 	// DropTurns is how many trailing user prompts, counted from the end of the session, are removed.
@@ -30,7 +30,7 @@ type RewindRequest struct {
 
 // ConversationRewinder is implemented by providers that can rewind their own persisted session, so the next turn resumes a session that no longer contains the removed turns. Implementations must not change the original session when they return an error, except where documented.
 type ConversationRewinder interface {
-	RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error)
+	RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error)
 }
 
 // promptMatchesTarget reports whether a provider-side prompt is the one the Kaji timeline row holds. Kaji may prefix a chat-history handoff and append an attachments block to what it sends, so the provider prompt contains the row text rather than equalling it.

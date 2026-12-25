@@ -21,7 +21,7 @@ func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Attachments()) > 0 || h.Uploading() }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{Behavior: phone.Typing, TestID: "home-attachments", Style: core.Style{MaxHeight: core.Pt(3 * phone.Target), FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Children: []core.Node{
-			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+			core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 				name := func() string { return item().Name }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
 					theme.Icon(lucide.Paperclip, 18, colors.Muted),
@@ -41,7 +41,7 @@ func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Dispatches()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{Behavior: phone.Typing, TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(210), FlexShrink: core.Shrink(1)}, Children: []core.Node{core.View{Children: []core.Node{
-			core.Each(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
+			core.EachFunc(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, equalHomeDispatch, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
 				key := item().Key
 				confirm := core.NewSignal(cx, false)
 				unavailable := func() bool { return !h.CanDispatch(item()) }
@@ -58,7 +58,7 @@ func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 							core.Show{When: func() bool { return unavailable() && item().ProjectName != "" }, Then: func(cx *core.Scope) core.Node {
 								return button("home-dispatch-project-", func(*core.Scope) string { return item().ProjectName }, nil, func() { h.SetProject(item().ProjectID) })
 							}},
-							button("home-retry-", locales.AgentMoveRetry, unavailable, func() { h.RetryDispatch(key) }),
+							button("home-retry-", locales.SessionMoveRetry, unavailable, func() { h.RetryDispatch(key) }),
 							button("home-restore-", locales.ComposerRestorePrompt, func() bool {
 								return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0
 							}, func() { h.RestoreDispatch(key) }),
@@ -136,7 +136,7 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 		core.Show{When: func() bool { return len(groups.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return phone.Label(func() string { return locales.HomeNoProjects(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(12, phone.Inset)}), colors.Muted, 2)
 		}},
-		core.View{Children: []core.Node{core.Each(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
+		core.View{Children: []core.Node{core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, equalHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
 			return phoneProjectGroup(cx, app, group, index, groups.Get, w.picked, choose)
 		})}},
 		phone.Hairline(cx, 0),
@@ -174,7 +174,7 @@ func phoneProjectGroup(cx *core.Scope, app *state.AppState, group func() state.H
 				return core.Group{move("home-up-", lucide.ChevronUp, locales.QueueUp, -1), move("home-down-", lucide.ChevronDown, locales.QueueDown, 1)}
 			}},
 		}},
-		core.View{Children: []core.Node{core.Each(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
+		core.View{Children: []core.Node{core.EachFunc(func() []state.HomeProject { return group().Items }, func(e state.HomeProject) string { return e.Project.ID }, equalHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
 			return core.Group{phoneProjectRow(cx, app, item, picked, choose), phone.Hairline(cx, 50)}
 		})}},
 	}}

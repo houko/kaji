@@ -81,8 +81,8 @@ func NavConsolidation(t *testing.T) {
 	app.WaitFor("id:home-section-needs", 3*time.Second)
 
 	// 6. Usage opens as a dialog over the workspace, and Escape closes it back onto that workspace.
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
-	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "nightly-deps", InitialAgent: demo})
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "nightly-deps", InitialSession: demo})
 	if err != nil {
 		t.Fatal(err)
 	}

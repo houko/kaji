@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// Saved prompts (Alma prompt apps, Amp's editable built-in prompts): named, reusable prompt templates with typed fields that a person picks in the composer, an agent sends by name, the CLI runs and a repository ships. The daemon keeps its own library, reads a repository's prompts from its checkout and embeds the built-in ones; it renders every prompt so the composer, MCP and the CLI agree.
+// Saved prompts (Alma prompt apps, Amp's editable built-in prompts): named, reusable prompt templates with typed fields that a person picks in the composer, a session sends by name, the CLI runs and a repository ships. The daemon keeps its own library, reads a repository's prompts from its checkout and embeds the built-in ones; it renders every prompt so the composer, MCP and the CLI agree.
 const (
 	MsgPromptListReq    = "prompt.list.request"
 	MsgPromptListResp   = "prompt.list.response"
@@ -97,7 +97,7 @@ func (f PromptField) DisplayLabel() string {
 	return f.Name
 }
 
-// PromptRunSettings are the optional agent settings a prompt starts a new agent with; empty ones keep the caller's choice.
+// PromptRunSettings are the optional agent settings a prompt starts a new session with; empty ones keep the caller's choice.
 type PromptRunSettings struct {
 	Provider         string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model            string `json:"model,omitempty" yaml:"model,omitempty"`
@@ -238,25 +238,25 @@ type PromptRenderResponse struct {
 	Scope    PromptScope       `json:"scope,omitempty"`
 }
 
-// PromptRunRequest renders a prompt and sends it to the agent AgentID, or with NewAgent starts an agent in WorkspaceID with the prompt's settings, falling back to Defaults and then the daemon's default provider. ActiveTurnBehavior is how a message to a running agent is delivered (queue, steer or interrupt; empty queues).
+// PromptRunRequest renders a prompt and sends it to the session SessionID, or with NewSession starts a session in WorkspaceID with the prompt's settings, falling back to Defaults and then the daemon's default provider. ActiveTurnBehavior is how a message to a running session is delivered (queue, steer or interrupt; empty queues).
 type PromptRunRequest struct {
 	Name               string            `json:"name"`
-	AgentID            string            `json:"agentId,omitempty"`
+	SessionID          string            `json:"sessionId,omitempty"`
 	WorkspaceID        string            `json:"workspaceId,omitempty"`
-	NewAgent           bool              `json:"newAgent,omitempty"`
+	NewSession         bool              `json:"newSession,omitempty"`
 	Fields             map[string]string `json:"fields,omitempty"`
 	Selection          string            `json:"selection,omitempty"`
 	ActiveTurnBehavior string            `json:"activeTurnBehavior,omitempty"`
 	Defaults           PromptRunSettings `json:"defaults,omitzero"`
-	// ProfileID is the agent profile a new agent starts from, sent beside Defaults and like them not used when the prompt names its own provider.
+	// ProfileID is the session profile a new session starts from, sent beside Defaults and like them not used when the prompt names its own provider.
 	ProfileID string `json:"profileId,omitempty"`
 }
 
-// PromptRunResponse is the agent that received the prompt and the text it got.
+// PromptRunResponse is the session that received the prompt and the text it got.
 type PromptRunResponse struct {
-	Agent AgentSnapshot `json:"agent"`
-	Text  string        `json:"text"`
-	// Created is set when the run started a new agent.
+	Session SessionSnapshot `json:"session"`
+	Text    string          `json:"text"`
+	// Created is set when the run started a new session.
 	Created bool `json:"created,omitempty"`
 }
 

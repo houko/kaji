@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -52,7 +52,7 @@ func TestBackgroundSubagentKeepsTheDaemonBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Survey"}, Prompt: "Survey the workspace"})
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Survey"}, Prompt: "Survey the workspace"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func TestBackgroundSubagentKeepsTheDaemonBusy(t *testing.T) {
 	}
 	reporter := <-prov.reporter
 	waitFor("the turn to end", func() bool {
-		snap, _ := d.agents.Get(ag.ID)
-		return snap.Status == protocol.AgentStatusIdle && snap.ActiveTurnID == ""
+		snap, _ := d.sessions.Get(ag.ID)
+		return snap.Status == protocol.SessionStatusIdle && snap.ActiveTurnID == ""
 	})
 	// The end of the turn reaches the listeners after the snapshot shows it.
 	turnless := func() bool {
@@ -86,7 +86,7 @@ func TestBackgroundSubagentKeepsTheDaemonBusy(t *testing.T) {
 	// Only the shell command is left, which holds nothing.
 	reporter.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "survey", Status: protocol.ProviderSubagentCompleted})
 	waitFor("the daemon to be idle", func() bool { return !d.daemonBusy().Busy && d.awake.Leases() == 0 })
-	if snap, _ := d.agents.Get(ag.ID); len(snap.BackgroundWork) != 1 {
+	if snap, _ := d.sessions.Get(ag.ID); len(snap.BackgroundWork) != 1 {
 		t.Fatalf("background work = %+v, want the shell command", snap.BackgroundWork)
 	}
 	waitFor("the push that says idle", func() bool {
@@ -110,15 +110,15 @@ func TestSubagentEndingWithTheTurnLeavesTheDaemonIdle(t *testing.T) {
 	}
 	defer d.Close()
 	settled := make(chan struct{})
-	defer d.agents.Subscribe("test", agent.Listener{
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+	defer d.sessions.Subscribe("test", session.Listener{
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
 			if ev.Type == protocol.StreamTurnCompleted {
 				(<-prov.reporter).OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "survey", Status: protocol.ProviderSubagentCompleted})
 			}
 		},
-		OnTurnSettled: func(agent.TurnSettled) { close(settled) },
+		OnTurnSettled: func(session.TurnSettled) { close(settled) },
 	})()
-	if _, err := d.agents.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Survey"}, Prompt: "Survey the workspace"}); err != nil {
+	if _, err := d.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Survey"}, Prompt: "Survey the workspace"}); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -64,11 +64,11 @@ func (sh *ShellUIState) ToggleProvenanceFilter(filter string) {
 }
 
 // workspaceHiddenByProvenance reports whether one of the hidden filters covers the workspace's provenance.
-func workspaceHiddenByProvenance(w protocol.Workspace, agents []protocol.AgentSnapshot, hidden []string) bool {
+func workspaceHiddenByProvenance(w protocol.Workspace, sessions []protocol.SessionSnapshot, hidden []string) bool {
 	if len(hidden) == 0 {
 		return false
 	}
-	f := provenanceFilter(w.Provenance(agents))
+	f := provenanceFilter(w.Provenance(sessions))
 	return f != "" && containsID(hidden, f)
 }
 
@@ -181,7 +181,7 @@ func (sh *ShellUIState) RequestArchiveWithDescendants(ids []string) {
 	sh.RequestArchiveWorkspaces(all)
 }
 
-// WorkspaceDetailsDraft is what the workspace details dialog showed when it opened (Opened*) and what it holds now; only the fields the user edited are saved, so a title or comment an agent wrote while the dialog was open is not overwritten with the stale copy.
+// WorkspaceDetailsDraft is what the workspace details dialog showed when it opened (Opened*) and what it holds now; only the fields the user edited are saved, so a title or comment a session wrote while the dialog was open is not overwritten with the stale copy.
 type WorkspaceDetailsDraft struct {
 	OpenedTitle, OpenedComment string
 	Title, Comment             string
@@ -231,18 +231,18 @@ func (s *AppState) SaveWorkspaceDetails(workspaceID string, d WorkspaceDetailsDr
 	}()
 }
 
-// WorkspaceProvenanceText says where a workspace came from, naming the agent that created it while that agent is still known.
-func WorkspaceProvenanceText(cx *core.Scope, w protocol.Workspace, agents []protocol.AgentSnapshot) string {
-	switch w.Provenance(agents) {
+// WorkspaceProvenanceText says where a workspace came from, naming the session that created it while that session is still known.
+func WorkspaceProvenanceText(cx *core.Scope, w protocol.Workspace, sessions []protocol.SessionSnapshot) string {
+	switch w.Provenance(sessions) {
 	case protocol.ProvenanceCLI:
 		return locales.WorkspaceCreatedByCLI(cx)
-	case protocol.ProvenanceMCPAgent:
-		for _, a := range agents {
-			if w.CreatorAgentID != "" && a.ID == w.CreatorAgentID && a.Title != "" {
-				return locales.WorkspaceCreatedByNamedAgent(cx, a.Title)
+	case protocol.ProvenanceMCPSession:
+		for _, a := range sessions {
+			if w.CreatorSessionID != "" && a.ID == w.CreatorSessionID && a.Title != "" {
+				return locales.WorkspaceCreatedByNamedSession(cx, a.Title)
 			}
 		}
-		return locales.WorkspaceCreatedByAgent(cx)
+		return locales.WorkspaceCreatedBySession(cx)
 	case protocol.ProvenanceOtherClient:
 		return locales.WorkspaceCreatedByOtherClient(cx)
 	case protocol.ProvenanceSchedule:

@@ -1,4 +1,4 @@
-// Package sshtunnel reaches an already running remote Kaji daemon over SSH, as Paseo's desktop app does (packages/desktop/src/daemon/ssh-proxy.ts and packages/protocol ssh-transport): a loopback listener accepts each WebSocket connection and pipes it through `ssh -W 127.0.0.1:<daemonPort> <host>`, so no remote port is opened and the system ssh client's keys, agent and config apply.
+// Package sshtunnel reaches an already running remote Kaji daemon over SSH, as Paseo's desktop app does (packages/desktop/src/daemon/ssh-proxy.ts and packages/protocol ssh-transport): a loopback listener accepts each WebSocket connection and pipes it through `ssh -W 127.0.0.1:<daemonPort> <host>`, so no remote port is opened and the system ssh client's keys, session and config apply.
 package sshtunnel
 
 import (

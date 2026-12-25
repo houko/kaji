@@ -32,7 +32,7 @@ func TestPass3ScheduleCacheAndPointLookup(t *testing.T) {
 		},
 		Deferred: &protocol.ScheduleDeferral{
 			Count:      1,
-			LastReason: protocol.ScheduleDeferAgentRunning,
+			LastReason: protocol.ScheduleDeferSessionRunning,
 			Since:      now,
 			RetryAt:    now.Add(time.Minute),
 		},
@@ -196,10 +196,10 @@ func TestPass3BoardAndCardCacheInvalidation(t *testing.T) {
 	card := protocol.BoardCard{
 		ID:          "c1",
 		BoardID:     "b1",
-		AgentID:     "ag-1",
+		SessionID:   "se-1",
 		Title:       "Fix bug",
 		Status:      protocol.BoardInProgress,
-		Attachments: []protocol.AgentAttachment{{Type: "file", Name: "a.go"}},
+		Attachments: []protocol.SessionAttachment{{Type: "file", Name: "a.go"}},
 		StartedAt:   &started,
 	}
 	if _, err := st.SaveBoardCard(card); err != nil {
@@ -217,20 +217,20 @@ func TestPass3BoardAndCardCacheInvalidation(t *testing.T) {
 	if cards, err := st.ListBoardCards("b1"); err != nil || len(cards) != 1 {
 		t.Fatalf("ListBoardCards: len=%d err=%v", len(cards), err)
 	}
-	if cards, err := st.BoardCardsForAgent("ag-1"); err != nil || len(cards) != 1 {
-		t.Fatalf("BoardCardsForAgent(ag-1): len=%d err=%v", len(cards), err)
+	if cards, err := st.BoardCardsForSession("se-1"); err != nil || len(cards) != 1 {
+		t.Fatalf("BoardCardsForSession(se-1): len=%d err=%v", len(cards), err)
 	}
 
-	// Reassign card to ag-2 and verify ag-1 cache is invalidated.
-	card.AgentID = "ag-2"
+	// Reassign card to se-2 and verify se-1 cache is invalidated.
+	card.SessionID = "se-2"
 	if _, err := st.SaveBoardCard(card); err != nil {
 		t.Fatal(err)
 	}
-	if cards, err := st.BoardCardsForAgent("ag-1"); err != nil || len(cards) != 0 {
-		t.Fatalf("stale BoardCardsForAgent(ag-1): %+v err=%v", cards, err)
+	if cards, err := st.BoardCardsForSession("se-1"); err != nil || len(cards) != 0 {
+		t.Fatalf("stale BoardCardsForSession(se-1): %+v err=%v", cards, err)
 	}
-	if cards, err := st.BoardCardsForAgent("ag-2"); err != nil || len(cards) != 1 {
-		t.Fatalf("BoardCardsForAgent(ag-2): %+v err=%v", cards, err)
+	if cards, err := st.BoardCardsForSession("se-2"); err != nil || len(cards) != 1 {
+		t.Fatalf("BoardCardsForSession(se-2): %+v err=%v", cards, err)
 	}
 
 	// DeleteBoard cascades to board_cards.
@@ -246,8 +246,8 @@ func TestPass3BoardAndCardCacheInvalidation(t *testing.T) {
 	if cards, err := st.ListBoardCards("b1"); err != nil || len(cards) != 0 {
 		t.Fatalf("cascaded cards still listed: len=%d err=%v", len(cards), err)
 	}
-	if cards, err := st.BoardCardsForAgent("ag-2"); err != nil || len(cards) != 0 {
-		t.Fatalf("cascaded cards still listed for agent: len=%d err=%v", len(cards), err)
+	if cards, err := st.BoardCardsForSession("se-2"); err != nil || len(cards) != 0 {
+		t.Fatalf("cascaded cards still listed for session: len=%d err=%v", len(cards), err)
 	}
 }
 
@@ -511,7 +511,7 @@ func seedBenchSchedules(b *testing.B, st *Store, count int) {
 		if i%10 == 0 {
 			sc.Deferred = &protocol.ScheduleDeferral{
 				Count:      2,
-				LastReason: protocol.ScheduleDeferAgentRunning,
+				LastReason: protocol.ScheduleDeferSessionRunning,
 				Since:      now.Add(-5 * time.Minute),
 				RetryAt:    now.Add(10 * time.Minute),
 			}
@@ -547,7 +547,7 @@ func seedBenchWorkflows(b *testing.B, st *Store, count int) {
 			Variables:   map[string]string{"env": "prod", "region": "us-east-1"},
 			Steps: []protocol.WorkflowStep{
 				{ID: "build", Name: "Build", Kind: "shell", Command: "go test ./..."},
-				{ID: "review", Name: "Review", Kind: "agent", Prompt: "Summarize failures"},
+				{ID: "review", Name: "Review", Kind: "session", Prompt: "Summarize failures"},
 			},
 		}
 		if _, err := st.SaveWorkflow(wf); err != nil {

@@ -18,11 +18,11 @@ func BenchmarkSenderEmitFiltered(b *testing.B) {
 	cfg := protocol.EventWebhookConfig{
 		URL:    "http://127.0.0.1:9999/hook",
 		Secret: "s3cret",
-		Events: []string{protocol.HookAgentFinished, protocol.HookAgentFailed},
+		Events: []string{protocol.HookSessionFinished, protocol.HookSessionFailed},
 	}
 	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 1024, time.Millisecond)
 	defer s.Close(0)
-	ev := protocol.HookEvent{Type: protocol.HookAgentStarted}
+	ev := protocol.HookEvent{Type: protocol.HookSessionStarted}
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -43,14 +43,14 @@ func BenchmarkSenderEmitParallel(b *testing.B) {
 	cfg := protocol.EventWebhookConfig{
 		URL:    srv.URL,
 		Secret: "kaji_wh_bench_secret_1234567890",
-		Events: []string{protocol.HookAgentFinished},
+		Events: []string{protocol.HookSessionFinished},
 	}
 	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 4096, time.Millisecond)
 	defer s.Close(5 * time.Second)
 
 	ev := protocol.HookEvent{
-		Type: protocol.HookAgentFinished,
-		Agent: &protocol.HookAgent{
+		Type: protocol.HookSessionFinished,
+		Session: &protocol.HookSession{
 			ID:       "ag-12345678",
 			Title:    "Refactor benchmark runner",
 			Provider: "claude",
@@ -87,7 +87,7 @@ func BenchmarkSenderDeliverOne(b *testing.B) {
 
 	d := delivery{
 		id:        "evt-12345678",
-		eventType: protocol.HookAgentFinished,
+		eventType: protocol.HookSessionFinished,
 		body:      []byte(`{"id":"evt-12345678","type":"agent.finished","serverId":"srv","sequence":1}`),
 	}
 

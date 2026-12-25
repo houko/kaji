@@ -14,26 +14,26 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// usageLimitCard is the attention slot's card of agent agentID, whose turn stopped at its account usage limit: the reason and when the turn continues, the actions to cancel or re-arm the continuation or continue now, and the provider's raw error behind Details (Cindy's usage-limit error banner, T3 Code's UsageLimitRecoveryBanner).
-func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Node {
+// usageLimitCard is the attention slot's card of session sessionID, whose turn stopped at its account usage limit: the reason and when the turn continues, the actions to cancel or re-arm the continuation or continue now, and the provider's raw error behind Details (Cindy's usage-limit error banner, T3 Code's UsageLimitRecoveryBanner).
+func usageLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	expanded := core.NewSignal(cx, false)
-	limited := func() *protocol.AgentSnapshot {
-		ag := app.Agent(agentID)
+	limited := func() *protocol.SessionSnapshot {
+		ag := app.Session(sessionID)
 		if ag == nil || ag.UsageLimit == nil {
 			return nil
 		}
 		return ag
 	}
-	limit := func() protocol.AgentUsageLimit {
+	limit := func() protocol.SessionUsageLimit {
 		if ag := limited(); ag != nil {
 			return *ag.UsageLimit
 		}
-		return protocol.AgentUsageLimit{}
+		return protocol.SessionUsageLimit{}
 	}
 	act := func(autoResume *bool, now bool) {
 		if ag := limited(); ag != nil {
-			app.SetAgentUsageLimit(ag.ID, ag.UsageLimit.RunID, autoResume, now)
+			app.SetSessionUsageLimit(ag.ID, ag.UsageLimit.RunID, autoResume, now)
 		}
 	}
 	summary := func() string {

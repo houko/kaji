@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package canvas is a picture that many agents paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm.md.
+// Package canvas is a picture that many sessions paint at once, each with a pointer of its own. The operating system has one pointer; a board has one per worker, moves them all on one clock and streams them to viewers. See docs/design/swarm.md.
 package canvas
 
 import (
@@ -109,8 +109,8 @@ func (b *Board) Clear(width, height int) {
 	b.send(b.whole())
 }
 
-// Join puts a pointer on the board, for the agent agentID.
-func (b *Board) Join(agentID, name string) (*Worker, error) {
+// Join puts a pointer on the board, for the session sessionID.
+func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	here := 0
@@ -125,7 +125,7 @@ func (b *Board) Join(agentID, name string) (*Worker, error) {
 	id := len(b.workers)
 	// Pointers start along the bottom. The golden ratio spreads any number of them evenly, over the edge as over the color wheel.
 	_, at := math.Modf(float64(id)*math.Phi + .5)
-	w := &Worker{b: b, info: WorkerInfo{ID: id, AgentID: agentID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
+	w := &Worker{b: b, info: WorkerInfo{ID: id, SessionID: sessionID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
 	b.workers = append(b.workers, w)
 	b.joined = append(b.joined, w.info)
 	return w, nil

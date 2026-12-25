@@ -32,7 +32,7 @@ func (metadataFakeProvider) Snapshot(context.Context) protocol.ProviderSnapshotE
 func (metadataFakeProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (metadataFakeProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (metadataFakeProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
@@ -147,7 +147,7 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		Cwd:            repo,
 		CreateWorktree: true,
 		InitialPrompt:  "Please add a greeting helper to the demo app",
-		InitialAgent:   &protocol.AgentConfig{Provider: "fakemeta"},
+		InitialSession: &protocol.SessionConfig{Provider: "fakemeta"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		CreateWorktree: true,
 		BranchName:     "feat/my-branch",
 		InitialPrompt:  "Please add a greeting helper",
-		InitialAgent:   &protocol.AgentConfig{Provider: "fakemeta"},
+		InitialSession: &protocol.SessionConfig{Provider: "fakemeta"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -233,10 +233,10 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 		t.Fatalf("explicit names changed: title=%q branch=%q", ws.Title, ws.Branch)
 	}
 
-	// Both agents' first turns pin git checkpoints in the repository; the daemon does not wait for a turn on Close, so the test does before its directories are removed.
-	for _, ag := range []*protocol.AgentSnapshot{resp.Agent, kept.Agent} {
+	// Both sessions' first turns pin git checkpoints in the repository; the daemon does not wait for a turn on Close, so the test does before its directories are removed.
+	for _, ag := range []*protocol.SessionSnapshot{resp.Session, kept.Session} {
 		if ag == nil {
-			t.Fatal("a workspace created with an initial agent returned none")
+			t.Fatal("a workspace created with an initial session returned none")
 		}
 		deadline := time.Now().Add(20 * time.Second)
 		for {
@@ -245,11 +245,11 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 			for _, row := range prompts {
 				settled = settled && row.Item.EndCheckpointRef != ""
 			}
-			if snap, ok := d.agents.Get(ag.ID); settled && ok && snap.Status == protocol.AgentStatusIdle {
+			if snap, ok := d.sessions.Get(ag.ID); settled && ok && snap.Status == protocol.SessionStatusIdle {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("agent %s did not finish its turn", ag.ID)
+				t.Fatalf("session %s did not finish its turn", ag.ID)
 			}
 			time.Sleep(50 * time.Millisecond)
 		}

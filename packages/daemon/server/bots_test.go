@@ -140,7 +140,7 @@ func TestNativeSwarmScale(t *testing.T) {
 	}
 	for _, task := range m.Tasks {
 		dir := <-p.started
-		if ids[task.EmployeeID] || dirs[dir] || task.AgentID == "" || task.PeerReview == "" || task.Status != "integrated" {
+		if ids[task.EmployeeID] || dirs[dir] || task.SessionID == "" || task.PeerReview == "" || task.Status != "integrated" {
 			t.Fatal(task)
 		}
 		ids[task.EmployeeID], dirs[dir] = true, true
@@ -292,7 +292,7 @@ func testNativeSwarm(t *testing.T, interrupt bool) {
 		t.Fatalf("incomplete swarm: %s %s", result.WaitReason, result.Summary)
 	}
 	for _, task := range result.Studio.Tasks {
-		if task.AgentID == "" || task.Status != "integrated" || task.PeerReview == "" {
+		if task.SessionID == "" || task.Status != "integrated" || task.PeerReview == "" {
 			t.Fatal(task)
 		}
 	}
@@ -490,10 +490,10 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatal("expected accepted suggestion to create work item")
 	}
 
-	// Verify MCP enforces read-only tools for look_around bot agents.
-	laAgent, err := d.agents.Create(protocol.CreateAgentRequest{
+	// Verify MCP enforces read-only tools for look_around bot sessions.
+	laSession, err := d.sessions.Create(protocol.CreateSessionRequest{
 		Cwd: reviewer.Dir,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider: "demo",
 			Labels: map[string]string{
 				"kaji.bot_id":     reviewer.ID,
@@ -505,12 +505,12 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	laTools := d.mcp.ToolNames(laAgent.ID)
+	laTools := d.mcp.ToolNames(laSession.ID)
 	if !slices.Contains(laTools, "bot_read_memory") {
-		t.Fatalf("expected look_around agent to have bot_read_memory, got %v", laTools)
+		t.Fatalf("expected look_around session to have bot_read_memory, got %v", laTools)
 	}
 	if slices.Contains(laTools, "bot_write_memory") || slices.Contains(laTools, "bot_spawn_worker") {
-		t.Fatalf("look_around agent must not receive mutating bot tools: %v", laTools)
+		t.Fatalf("look_around session must not receive mutating bot tools: %v", laTools)
 	}
 	homeTools := d.mcp.ToolNames("")
 	if !slices.Contains(homeTools, "bot_ask_owner") || !slices.Contains(homeTools, "bot_write_memory") {
@@ -642,7 +642,7 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatal("secret leaked into imported MEMORY.md")
 	}
 
-	// 10. Bot template schedule carries BotID and dispatches through Bot.Chat (HomeAgentID + kaji.bot_id).
+	// 10. Bot template schedule carries BotID and dispatches through Bot.Chat (HomeSessionID + kaji.bot_id).
 	depBot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
 		TemplateID: "dependency-updates",
 		Name:       "Deps Watcher",
@@ -670,25 +670,25 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunScheduleOnce(%s): %v", botSchedID, err)
 	}
-	if run.AgentID == "" {
-		t.Fatalf("expected RunScheduleOnce to launch bot home agent, got %+v", run)
+	if run.SessionID == "" {
+		t.Fatalf("expected RunScheduleOnce to launch bot home session, got %+v", run)
 	}
 	updatedDepBot, err := cl.GetBot(ctx, depBot.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updatedDepBot.HomeAgentID != run.AgentID {
-		t.Fatalf("expected schedule run to route through Bot.Chat (HomeAgentID=%s), got run.AgentID=%s", updatedDepBot.HomeAgentID, run.AgentID)
+	if updatedDepBot.HomeSessionID != run.SessionID {
+		t.Fatalf("expected schedule run to route through Bot.Chat (HomeSessionID=%s), got run.SessionID=%s", updatedDepBot.HomeSessionID, run.SessionID)
 	}
-	agSnap, err := cl.GetAgent(ctx, run.AgentID)
+	agSnap, err := cl.GetSession(ctx, run.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if agSnap.Labels["kaji.bot_id"] != depBot.ID {
-		t.Fatalf("expected schedule-dispatched bot agent to have kaji.bot_id=%s, got %+v", depBot.ID, agSnap.Labels)
+		t.Fatalf("expected schedule-dispatched bot session to have kaji.bot_id=%s, got %+v", depBot.ID, agSnap.Labels)
 	}
 
-	// 11. Updating a bot's permission mode rotates its HomeAgent on the next Chat instead of reusing the stale mode.
+	// 11. Updating a bot's permission mode rotates its HomeSession on the next Chat instead of reusing the stale mode.
 	fullMode := protocol.BotPermFull
 	if _, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: depBot.ID, PermissionMode: &fullMode}); err != nil {
 		t.Fatalf("UpdateBot(full): %v", err)
@@ -697,27 +697,27 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChatBot after mode update: %v", err)
 	}
-	if rotatedChat.Agent.ID == run.AgentID {
-		t.Fatalf("expected ChatBot to rotate HomeAgent when permission mode changed, still got %s", rotatedChat.Agent.ID)
+	if rotatedChat.Session.ID == run.SessionID {
+		t.Fatalf("expected ChatBot to rotate HomeSession when permission mode changed, still got %s", rotatedChat.Session.ID)
 	}
-	if rotatedChat.Agent.Mode != "full-access" {
-		t.Fatalf("expected rotated HomeAgent mode=full-access, got %q", rotatedChat.Agent.Mode)
+	if rotatedChat.Session.Mode != "full-access" {
+		t.Fatalf("expected rotated HomeSession mode=full-access, got %q", rotatedChat.Session.Mode)
 	}
 
-	// 12. Real read-only LLM Look Around spawns and archives an ephemeral plan-mode look_around agent.
+	// 12. Real read-only LLM Look Around spawns and archives an ephemeral plan-mode look_around session.
 	laRes, err := cl.RunBotLookAround(ctx, depBot.ID)
 	if err != nil {
 		t.Fatalf("RunBotLookAround: %v", err)
 	}
-	if laRes.AgentID == "" {
-		t.Fatalf("expected LLM Look Around to spawn a read-only agent, got %+v", laRes)
+	if laRes.SessionID == "" {
+		t.Fatalf("expected LLM Look Around to spawn a read-only session, got %+v", laRes)
 	}
-	laSnap, err := cl.GetAgent(ctx, laRes.AgentID)
+	laSnap, err := cl.GetSession(ctx, laRes.SessionID)
 	if err != nil {
-		t.Fatalf("GetAgent(look_around %s): %v", laRes.AgentID, err)
+		t.Fatalf("GetSession(look_around %s): %v", laRes.SessionID, err)
 	}
 	if laSnap.Mode != "plan" || laSnap.Labels["kaji.bot_role"] != "look_around" || !laSnap.Archived {
-		t.Fatalf("expected archived plan-mode look_around agent, got mode=%q labels=%v archived=%v", laSnap.Mode, laSnap.Labels, laSnap.Archived)
+		t.Fatalf("expected archived plan-mode look_around session, got mode=%q labels=%v archived=%v", laSnap.Mode, laSnap.Labels, laSnap.Archived)
 	}
 
 	// 13. Real external connectors: GitHub, Slack (url_verification + Who Can Ask), and Linear.
@@ -911,7 +911,7 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Plain owner message in Lead mode wakes Lead bot (Scout) in a dedicated group agent
+	// 1. Plain owner message in Lead mode wakes Lead bot (Scout) in a dedicated group session
 	// and automatically captures Scout's assistant reply back into the group transcript!
 	sent, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
 		GroupID: grp.ID,
@@ -960,13 +960,13 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 		t.Fatalf("expected bot reply ReplyToID=%q, got %q", sent.Message.ID, scoutReply.ReplyToID)
 	}
 
-	// Group chat must NOT pollute Scout's 1-on-1 HomeAgentID.
+	// Group chat must NOT pollute Scout's 1-on-1 HomeSessionID.
 	refreshedScout, err := cl.GetBot(ctx, scout.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refreshedScout.HomeAgentID != "" {
-		t.Fatalf("expected group chat to stay isolated from HomeAgentID, got %q", refreshedScout.HomeAgentID)
+	if refreshedScout.HomeSessionID != "" {
+		t.Fatalf("expected group chat to stay isolated from HomeSessionID, got %q", refreshedScout.HomeSessionID)
 	}
 
 	// 2. @all broadcast wakes BOTH Scout and Ops, and both replies appear automatically in the group!
@@ -1009,7 +1009,7 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 		t.Fatalf("WriteBotGroupFile: %+v err=%v", fileSnap, err)
 	}
 
-	// 4. Continue 1-on-1 transfers group context into Ops's private HomeAgent session.
+	// 4. Continue 1-on-1 transfers group context into Ops's private HomeSession session.
 	cont, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
 		GroupID: grp.ID,
 		BotID:   ops.ID,
@@ -1018,11 +1018,11 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ContinueBotGroupWithBot: %v", err)
 	}
-	if cont.Bot.HomeAgentID == "" || cont.Agent.ID == "" {
-		t.Fatalf("expected private HomeAgent created on ContinueBotGroupWithBot, got %+v", cont)
+	if cont.Bot.HomeSessionID == "" || cont.Session.ID == "" {
+		t.Fatalf("expected private HomeSession created on ContinueBotGroupWithBot, got %+v", cont)
 	}
 
-	// 4. Stop & Clear group resets transcript and rotates MemberAgents.
+	// 4. Stop & Clear group resets transcript and rotates MemberSessions.
 	if _, err := cl.StopBotGroup(ctx, grp.ID); err != nil {
 		t.Fatalf("StopBotGroup: %v", err)
 	}
@@ -1030,8 +1030,8 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClearBotGroupMessages: %v", err)
 	}
-	if len(cleared.MemberAgents) != 0 {
-		t.Fatalf("expected MemberAgents cleared after ClearBotGroupMessages, got %+v", cleared.MemberAgents)
+	if len(cleared.MemberSessions) != 0 {
+		t.Fatalf("expected MemberSessions cleared after ClearBotGroupMessages, got %+v", cleared.MemberSessions)
 	}
 	afterClear, err := cl.ListBotGroupMessages(ctx, grp.ID, 50)
 	if err != nil || len(afterClear) != 0 {
@@ -1159,7 +1159,7 @@ func TestStudioCompanyQueue(t *testing.T) {
 	}
 	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Brief: "Define the milestone", Seats: 1, Swarm: true, Enqueue: true, Hold: true}
 	first, err := cl.StudioOrder(ctx, order)
-	if err != nil || first.Status != protocol.BotItemPlanned || first.AgentID != "" || first.WorkspaceID != "" {
+	if err != nil || first.Status != protocol.BotItemPlanned || first.SessionID != "" || first.WorkspaceID != "" {
 		t.Fatalf("hold: %+v %v", first, err)
 	}
 	order.Hold = false

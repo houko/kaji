@@ -30,25 +30,25 @@ type replyAction struct {
 	run   func()
 }
 
-// replyNode is one reply of agent agentID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
-func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
+// replyNode is one reply of session sessionID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
+func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
 	row := core.Untracked(cx, itemFn)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
 	actions := []replyAction{
-		{id: "copy", icon: lucide.Copy, label: locales.AgentCopyMessage, run: func() {
+		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, run: func() {
 			cx.SetClipboard(itemFn().Item.Text)
 			app.NotifyInfo(locales.ChatCopiedResponse(cx))
 		}},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
 		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(itemFn().Item.Text) }},
 		{id: "fork", icon: lucide.GitFork, label: locales.ChatForkFromHere, run: func() {
-			if id := core.Untracked(cx, agentID); id != "" {
-				app.ForkAgent(id, itemFn().Sequence)
+			if id := core.Untracked(cx, sessionID); id != "" {
+				app.ForkSession(id, itemFn().Sequence)
 			}
 		}},
-		// The rewind dialog acts on the agent in the main view, so the split's rows leave it out.
-		{id: "rewind", icon: lucide.RotateCcw, label: locales.ChatRewindToHere, shown: func() bool { return agentID() == app.SelectedAgentID.Get() }, run: func() {
+		// The rewind dialog acts on the session in the main view, so the split's rows leave it out.
+		{id: "rewind", icon: lucide.RotateCcw, label: locales.ChatRewindToHere, shown: func() bool { return sessionID() == app.SelectedSessionID.Get() }, run: func() {
 			r := itemFn()
 			app.RewindTargetRow.Set(&r)
 		}},
@@ -73,7 +73,7 @@ func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemF
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	return core.Group{
 		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
-			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, agentID) }},
+			core.Show{When: firstMemo, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, sessionID) }},
 			core.View{
 				Style: core.Style{Position: core.Relative},
 				Children: []core.Node{
@@ -90,7 +90,7 @@ func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemF
 						Extensions:      []textview.Extension{redactedExtension},
 						RenderCustom:    redactedChip,
 					},
-					quoteSelectionButton(cx, app, agentID, itemFn, selection),
+					quoteSelectionButton(cx, app, sessionID, itemFn, selection),
 				},
 			},
 			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
@@ -130,16 +130,16 @@ func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemF
 				},
 			},
 		}}},
-		ruleReview(cx, app, agentID, itemFn, reviewing),
+		ruleReview(cx, app, sessionID, itemFn, reviewing),
 	}
 }
 
-func replySpeaker(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
+func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	speaker := func() string {
-		if a := app.Agent(agentID()); a != nil {
+		if a := app.Session(sessionID()); a != nil {
 			return nonEmpty(a.Title, a.Provider)
 		}
-		return agentID()
+		return sessionID()
 	}
 	return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
 		motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
