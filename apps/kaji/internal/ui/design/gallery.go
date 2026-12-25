@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
@@ -38,7 +39,22 @@ func list(ctx context.Context, cl *client.Client, cwd string) ([]string, error) 
 	return paths, nil
 }
 
+// read returns the file, by download when it is more than the daemon returns as text: pictures inside a page soon are.
+func read(ctx context.Context, cl *client.Client, cwd, source string) (protocol.FileReadResponse, error) {
+	file, err := cl.ReadFile(ctx, cwd, source)
+	if err != nil || !file.Binary || file.Size > protocol.MaxFileDownloadBytes {
+		return file, err
+	}
+	data, err := cl.DownloadFile(ctx, cwd, source)
+	if err == nil && utf8.Valid(data) {
+		file.Content, file.Binary = string(data), false
+	}
+	return file, err
+}
+
 type gallery struct {
+	size          *core.Signal[int64]
+	stopped       *core.Signal[bool] // the session is done and Pending is not there
 	paths         *core.Signal[[]string]
 	html, problem *core.Signal[string]
 	refresh       func()
@@ -48,7 +64,7 @@ type gallery struct {
 func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd string) gallery {
 	reload := core.NewSignal(cx, 0)
 	busy := core.NewSignal(cx, false)
-	g := gallery{refreshing: busy,
+	g := gallery{refreshing: busy, size: core.NewSignal(cx, int64(0)), stopped: core.NewSignal(cx, false),
 		paths: core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		html:  core.NewSignal(cx, ""), problem: core.NewSignal(cx, ""),
 		refresh: func() { busy.Set(true); reload.Set(reload.GetUntracked() + 1) },
@@ -59,7 +75,8 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 		}
 		return ""
 	})
-	var previous string
+	over := core.NewMemo(cx, func() bool { return app.DesignStopped(draft.Pending.Get()) })
+	var previous, loaded string
 	var cancel context.CancelFunc
 	stop := func() {
 		if cancel != nil {
@@ -70,11 +87,15 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 	cx.Effect(func() {
 		reload.Get()
 		status.Get()
+		ended := over.Get()
+		if !ended {
+			g.stopped.Set(false)
+		}
 		pending, source := draft.Pending.Get(), draft.Source.Get()
 		stop()
 		if source != previous {
 			g.html.Set("")
-			previous = source
+			previous, loaded = source, ""
 		}
 		cl := app.Client()
 		if cl == nil {
@@ -85,12 +106,12 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(context.Background())
 		go func() {
-			request, done := context.WithTimeout(ctx, 15*time.Second)
+			request, done := context.WithTimeout(ctx, 30*time.Second)
 			defer done()
 			paths, err := list(request, cl, cwd)
 			var file protocol.FileReadResponse
 			if err == nil && source != "" && slices.Contains(paths, source) {
-				file, err = cl.ReadFile(request, cwd, source)
+				file, err = read(request, cl, cwd, source)
 			}
 			cx.Post(func() {
 				if ctx.Err() != nil || draft.Source.GetUntracked() != source || draft.Pending.GetUntracked() != pending {
@@ -107,14 +128,52 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 					draft.ChangeSource(pending)
 					return
 				}
-				if source != "" && (file.Binary || file.Content == "") {
-					g.html.Set("")
+				g.stopped.Set(ended)
+				loaded = file.Revision
+				g.size.Set(file.Size)
+				switch {
+				case source == "":
+				case !slices.Contains(paths, source):
+					g.problem.Set(locales.DesignMissing(cx))
+				case file.Size > protocol.MaxFileDownloadBytes:
+					g.problem.Set(locales.DesignTooLarge(cx, state.FormatBytes(protocol.MaxFileDownloadBytes)))
+				case file.Binary || file.Content == "":
 					g.problem.Set(locales.DesignInvalid(cx))
-					return
 				}
 				g.html.Set(file.Content)
 			})
 		}()
+	})
+	// The preview follows the files on disk, so a session's work shows while it still runs.
+	var watches []func()
+	unwatch := func() {
+		for _, stop := range watches {
+			stop()
+		}
+		watches = nil
+	}
+	cx.Cleanup(unwatch)
+	cx.Effect(func() {
+		cl, source, pending := app.Client(), draft.Source.Get(), draft.Pending.Get()
+		unwatch()
+		if cl == nil {
+			return
+		}
+		again := func() { reload.Set(reload.GetUntracked() + 1) }
+		if source != "" {
+			watches = append(watches, app.WatchFile(cl, cwd, source, func(v protocol.FileVersion) {
+				if v.Status != protocol.FileVersionError && v.Revision != loaded {
+					again()
+				}
+			}))
+		}
+		if pending != "" {
+			watches = append(watches, app.WatchFile(cl, cwd, pending, func(v protocol.FileVersion) {
+				if v.Status == protocol.FileVersionReady && v.Size > 0 {
+					again()
+				}
+			}))
+		}
 	})
 	return g
 }

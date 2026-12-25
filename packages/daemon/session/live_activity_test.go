@@ -96,6 +96,36 @@ func TestActivityStaysBetweenQuickCalls(t *testing.T) {
 	}
 }
 
+// Clients sort by UpdatedAt, so a session that turns to something else must not move in their lists.
+func TestActivityKeepsTheSessionsPlace(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	mgr.activityLinger = time.Millisecond
+	id, sink, end, pushed := startActivityTurn(t, mgr)
+	before, _ := mgr.Get(id)
+	updates := make(chan protocol.SessionSnapshot, 100)
+	t.Cleanup(mgr.Subscribe("place-test", Listener{OnSessionUpdate: func(a protocol.SessionSnapshot) { updates <- a }}))
+
+	sink.OnToolCallStart("test", "Bash", shell("go test ./..."))
+	wantActivity(t, pushed, protocol.ActivityTesting)
+	sink.OnToolCallUpdate("test", protocol.ToolCallCompleted, nil)
+	wantActivity(t, pushed, protocol.ActivityWorking)
+
+	for _, want := range []protocol.ActivityKind{protocol.ActivityTesting, ""} {
+		select {
+		case a := <-updates:
+			if a.Activity != want {
+				t.Fatalf("clients were told %q, want %q", a.Activity, want)
+			}
+			if !a.UpdatedAt.Equal(before.UpdatedAt) || a.Sequence != before.Sequence {
+				t.Fatalf("activity %q moved the session from %v (#%d) to %v (#%d)", want, before.UpdatedAt, before.Sequence, a.UpdatedAt, a.Sequence)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("clients were not told %q", want)
+		}
+	}
+	end(providers.TurnResult{}, nil)
+}
+
 // The command may reach the daemon only after the call started.
 func TestActivityReadsALateCommand(t *testing.T) {
 	mgr := newOpsTestManager(t)

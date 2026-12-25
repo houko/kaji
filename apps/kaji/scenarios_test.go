@@ -352,6 +352,8 @@ func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyF
 func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
 func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
 
+func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
+
 func TestKajiDesignCompact(t *testing.T) { workspaces.DesignCompact(t) }
 
 func TestKajiDesignPicker(t *testing.T) { workspaces.DesignPicker(t) }

@@ -138,6 +138,74 @@ func Design(t *testing.T) {
 	app.WaitFor("text:Departure list opened", 5*time.Second)
 }
 
+// DesignLive covers what the pane shows without a refresh: a turn that ends without its file, a file as soon as it is written, later edits, a page too large to come as text and a deleted one.
+func DesignLive(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("reads the preview's source")
+	}
+	app, daemon := fixture.StartTestApp(t, 1280, 820, nsgotest.Environment(core.Environment{HasWebView: true}))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
+	fixture.ShowDocument(app, "design")
+	app.WaitFor("id:design-brief", 5*time.Second)
+	app.Press("id:design-app")
+	app.Type("id:design-brief", "A weekend field guide")
+	app.Press("id:design-submit")
+	first := app.WaitFor("id:design-target", 5*time.Second).Text
+	if !strings.HasPrefix(first, "designs/app-weekend-field-guide-") {
+		t.Fatalf("the name does not say what it is: %q", first)
+	}
+
+	// The demo agent answers without writing anything.
+	app.WaitFor("id:design-retry", 20*time.Second)
+	app.Press("id:design-retry")
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:design-target") && app.Find("id:design-target").Text != first })
+	target := app.Find("id:design-target").Text
+
+	cwd := fixture.DemoWorkspaceCwd(t, daemon)
+	write := func(content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(cwd, "designs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cwd, target), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shows := func(text string) {
+		t.Helper()
+		app.WaitUntil(15*time.Second, func() bool {
+			return app.Exists("id:design-preview") && strings.Contains(app.FindMounted("id:design-preview").Web.Source.HTML, text)
+		})
+	}
+	write("<h1>First draft</h1>")
+	shows("First draft")
+	if app.Exists("id:design-target") {
+		t.Fatal("still waits for the file it shows")
+	}
+	write("<h1>Second draft</h1>")
+	shows("Second draft")
+	write("<h1>With pictures</h1><!--" + strings.Repeat("x", 3<<20) + "-->")
+	shows("With pictures")
+	if app.Find("id:design-implement").Props.Disabled {
+		t.Fatal("a large design cannot be implemented")
+	}
+	// Made elsewhere, such as on another device.
+	if err := os.WriteFile(filepath.Join(cwd, "designs", "other.html"), []byte("<h1>Other</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:design-gallery")
+	app.WaitFor("id:design-file-designs/other.html", 5*time.Second)
+	app.WaitFor("id:design-save", 3*time.Second)
+	app.Key("escape")
+	if err := os.Remove(filepath.Join(cwd, target)); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:design-problem", 15*time.Second)
+	app.WaitFor("text:no longer in the workspace", 3*time.Second)
+}
+
 // DesignPicker uses WebKit's input path because a native child web view handles its own pointer events.
 func DesignPicker(t *testing.T) {
 	var options []nsgotest.Option

@@ -63,8 +63,11 @@ func TurnElapsed(t *testing.T) {
 	fixture.RevealRow(app, other.Workspace.ID)
 	app.Press("id:ws-row-" + other.Workspace.ID)
 	app.HoverOut()
-	if row := app.WaitFor("id:ws-state-"+res.Workspace.ID, 3*time.Second).Text; row != "Waiting · 12m" {
-		t.Fatalf("the sidebar says %q, want Waiting · 12m", row)
+	if row := app.WaitFor("id:ws-state-"+res.Workspace.ID, 3*time.Second).Text; row != "12m" {
+		t.Fatalf("the sidebar says %q, want 12m", row)
+	}
+	if doing := app.WaitFor("id:ws-activity-"+res.Workspace.ID, 3*time.Second).Text; doing != "Waiting" {
+		t.Fatalf("the sidebar says the session is %q, want Waiting", doing)
 	}
 	app.Settle()
 	app.Screenshot("turn-elapsed/02-sidebar")

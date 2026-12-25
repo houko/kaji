@@ -46,7 +46,7 @@ func (s *managerSink) doingNowLocked() protocol.ActivityKind {
 	return kind
 }
 
-// setActivity records what turn turnID does and tells the clients when that changed. A turn that is over changes nothing.
+// setActivity records what turn turnID does and tells the clients when that changed. A turn that is over changes nothing. It does not save the session: a restart clears the activity anyway, and a new UpdatedAt every few seconds would reorder the lists that clients sort by it. Sequence stays too, since clients read the host's clock from the UpdatedAt of a newer one.
 func (m *Manager) setActivity(la *liveSession, turnID string, kind protocol.ActivityKind) {
 	la.mu.Lock()
 	if la.deleted || turnID == "" || la.snap.ActiveTurnID != turnID || la.snap.Activity == kind {
@@ -54,9 +54,6 @@ func (m *Manager) setActivity(la *liveSession, turnID string, kind protocol.Acti
 		return
 	}
 	la.snap.Activity = kind
-	if saved, err := m.store.SaveSession(la.snap); err == nil {
-		la.snap = saved
-	}
 	snap := la.snap
 	la.mu.Unlock()
 	m.broadcastUpdate(snap)

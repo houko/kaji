@@ -430,7 +430,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item),
+					rowDetails(cx, app, item, kind),
 				},
 			},
 			rowLineCounts(cx, item),
@@ -498,18 +498,35 @@ func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind)
 	}
 }
 
-// rowDetails is the line under a row's title with its branch and where it came from, each while the list's Display options show it.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+// rowActivity says what the sessions of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
+func rowActivity(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind) string {
+	if kind != state.AttentionWorking {
+		return ""
+	}
+	top := state.RankWorkspace(w, app.Sessions.Get(), cx.Now()).Top
+	doing := theme.WorkingLabel(cx, app.Sessions.Get(), w.ID, top)
+	if doing == theme.WaitingLabel(cx, top) {
+		return ""
+	}
+	return doing
+}
+
+// rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	doing := core.NewMemo(cx, func() string { return rowActivity(cx, app, item(), kind()) })
 	return core.Show{
 		When: func() bool {
-			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || app.MultiHost()
+			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 				Children: []core.Node{
+					core.Show{When: func() bool { return doing.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.Text{TestID: "ws-activity-" + item().ID, ContentFunc: doing.Get, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)}
+					}},
 					core.Show{
 						When: sh.SidebarShowSource.Get,
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item) },
@@ -528,8 +545,9 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 									}
 									return string(item().Kind)
 								},
-								MaxLines:  1,
-								Style:     core.Style{FontSize: 11, FlexShrink: core.Shrink(1)},
+								MaxLines: 1,
+								// The branch gives way to the activity.
+								Style:     core.Style{FontSize: 11, FlexShrink: core.Shrink(1000)},
 								StyleFunc: theme.Colored(colors.Faint),
 							}
 						},
@@ -575,7 +593,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, what its sessions do and how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -593,7 +611,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, what its sessions do and how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -612,20 +630,11 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 	}
 	ranked := state.RankWorkspace(w, app.Sessions.Get(), now)
 	if kind == state.AttentionWorking {
-		doing := theme.WorkingLabel(cx, app.Sessions.Get(), w.ID, ranked.Top)
-		if since := state.WorkingSince(app.Sessions.Get(), w.ID); !since.IsZero() {
-			ran := age(app.HostTime(now).Sub(since))
-			switch doing {
-			case "":
-				return ran
-			case theme.WaitingLabel(cx, ranked.Top):
-				// Its name for what it waits for leaves no room for the time.
-				return doing
-			}
-			return doing + " · " + ran
+		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" && theme.WorkingLabel(cx, app.Sessions.Get(), w.ID, ranked.Top) == waits {
+			return waits
 		}
-		if doing != "" {
-			return doing
+		if since := state.WorkingSince(app.Sessions.Get(), w.ID); !since.IsZero() {
+			return age(app.HostTime(now).Sub(since))
 		}
 	}
 	if ranked.Since.IsZero() {

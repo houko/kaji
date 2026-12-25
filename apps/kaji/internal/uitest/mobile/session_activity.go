@@ -69,9 +69,20 @@ func DesktopSessionActivity(t *testing.T) {
 	app.HoverOut()
 	app.Settle()
 	app.Screenshot("session-activity/sidebar")
-	for id, says := range map[string]string{"search": "Running tests · 3m", "relay": "Writing code · 3m", "invoice": "Compiling · 3m", "main": "Running command · 3m"} {
-		if got := app.WaitFor("id:ws-state-"+id, 3*time.Second).Text; got != says {
+	for id, says := range map[string]string{"search": "Running tests", "relay": "Writing code", "invoice": "Compiling", "main": "Running command"} {
+		if got := app.WaitFor("id:ws-activity-"+id, 3*time.Second).Text; got != says {
 			t.Errorf("the row of %s says %q, want %q", id, got, says)
 		}
+		if got := app.Find("id:ws-state-" + id).Text; got != "3m" {
+			t.Errorf("the row of %s says its turn has run %q, want 3m", id, got)
+		}
+	}
+	// What a session does must not take the room of its workspace's name.
+	title := "id:ws-row-relay >> text:relay-reconnect"
+	busy := app.Find(title).Frame.Size.Width
+	setActivities(app, st, clock, map[string]protocol.ActivityKind{"relay": ""})
+	app.WaitForGone("id:ws-activity-relay", 3*time.Second)
+	if quiet := app.Find(title).Frame.Size.Width; busy != quiet {
+		t.Errorf("the name of a workspace is %v wide while its session writes code, and %v otherwise", busy, quiet)
 	}
 }
