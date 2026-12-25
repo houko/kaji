@@ -4053,6 +4053,8 @@ daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusyGitCommands:
   message: "{count, plural, one {# Git command} other {# Git commands}}"
+daemonBusyDeploys:
+  message: "{count, plural, one {# deploy} other {# deploys}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:

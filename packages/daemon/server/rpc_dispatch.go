@@ -640,6 +640,18 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGitHostCancelReq,
 		protocol.MsgGitHostFileReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleDeployRPC(ctx, c, sm)
+	},
+		protocol.MsgDeployProjectReq,
+		protocol.MsgDeployStatusReq,
+		protocol.MsgDeployReleasesReq,
+		protocol.MsgDeployPlanReq,
+		protocol.MsgDeployApplyReq,
+		protocol.MsgDeployLogsReq,
+		protocol.MsgDeployReadReq,
+		protocol.MsgDeployCancelReq,
+	)
 
 	return m
 }

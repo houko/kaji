@@ -109,6 +109,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
+	// Deploy advertises the deploy.* requests.
+	Deploy bool `json:"deploy,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

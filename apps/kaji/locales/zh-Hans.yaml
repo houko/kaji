@@ -3987,6 +3987,8 @@ daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
 daemonBusyGitCommands:
   message: "{count} 个 Git 命令"
+daemonBusyDeploys:
+  message: "{count} 个部署"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:

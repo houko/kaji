@@ -313,6 +313,7 @@ var Parameters = map[string][]string{
 	"DaemonBusyKilnJobs":                {"count"},
 	"DaemonBusyOAuthFlows":              {"count"},
 	"DaemonBusyGitCommands":             {"count"},
+	"DaemonBusyDeploys":                 {"count"},
 	"DaemonBusyScheduleItem":            {"title"},
 	"DaemonBusyWorkflowItem":            {"title"},
 	"DaemonBusyMoveItem":                {"title"},
@@ -851,6 +852,7 @@ type Translation struct {
 	DaemonBusyKilnJobs                func(count int) string
 	DaemonBusyOAuthFlows              func(count int) string
 	DaemonBusyGitCommands             func(count int) string
+	DaemonBusyDeploys                 func(count int) string
 	DaemonBusyScheduleItem            func(title string) string
 	DaemonBusyWorkflowItem            func(title string) string
 	DaemonBusyMoveItem                func(title string) string
@@ -9436,6 +9438,7 @@ func init() {
 		i18n.MessageSpec{Key: "daemonBusyKilnJobs", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyOAuthFlows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyGitCommands", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "daemonBusyDeploys", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyScheduleItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyWorkflowItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyMoveItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
@@ -10504,6 +10507,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonBusyGitCommands != nil {
 		s.DaemonBusyGitCommands = t.DaemonBusyGitCommands
+	}
+	if t.DaemonBusyDeploys != nil {
+		s.DaemonBusyDeploys = t.DaemonBusyDeploys
 	}
 	if t.DaemonBusyScheduleItem != nil {
 		s.DaemonBusyScheduleItem = t.DaemonBusyScheduleItem
@@ -37135,6 +37141,60 @@ func (msgs Messages) DaemonBusyGitCommands(count int) string {
 			return "Git コマンド " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个 Git 命令"
+		}
+	}
+}
+
+// DaemonBusyDeploys says "{count, plural, one {# deploy} other {# deploys}}"
+// in the language the app shows under cx.
+func DaemonBusyDeploys(cx *core.Scope, count int) string { return For(cx).DaemonBusyDeploys(count) }
+
+// DaemonBusyDeploys is the package's DaemonBusyDeploys in the language of msgs.
+func (msgs Messages) DaemonBusyDeploys(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyDeploys(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonBusyDeploys", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonBusyDeploys; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonBusyDeploys", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonBusyDeploys; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploy")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploys")
+			}
+			return b.String()
+		case "ja":
+			return "デプロイ " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个部署"
 		}
 	}
 }
