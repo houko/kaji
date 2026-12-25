@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -416,14 +416,7 @@ type statusChange struct {
 
 // diffStatus is the status diff shared by session watches and schedule PR triggers: it compares the previous status and seen activity with next and returns the changes plus the updated seen activity.
 func diffStatus(prev protocol.ChangeRequestStatus, seenActivity []string, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
-	var seen map[string]struct{}
-	if len(next.Activity) > 0 && len(seenActivity) > 0 {
-		seen = make(map[string]struct{}, len(seenActivity))
-		for _, id := range seenActivity {
-			seen[id] = struct{}{}
-		}
-	}
-	return diffStatusWithSet(prev, seenActivity, seen, next)
+	return diffStatusWithSet(prev, seenActivity, nil, next)
 }
 
 func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string, seen map[string]struct{}, next protocol.ChangeRequestSnapshot) ([]statusChange, []string) {
@@ -473,26 +466,42 @@ func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string,
 		}
 	}
 	seenList := seenActivity
-	var addedSeen map[string]struct{}
-	for _, a := range next.Activity {
-		if _, ok := seen[a.ID]; ok {
-			continue
+	// Fast path: in steady-state polling, next.Activity begins with the exact seenActivity prefix in order.
+	// Skip matching leading entries without any hash map lookup or map construction.
+	prefix := 0
+	limit := min(len(next.Activity), len(seenActivity))
+	for prefix < limit && next.Activity[prefix].ID == seenActivity[prefix] {
+		prefix++
+	}
+	if prefix < len(next.Activity) {
+		if seen == nil && len(seenActivity) > 0 {
+			seen = make(map[string]struct{}, len(seenActivity))
+			for _, id := range seenActivity {
+				seen[id] = struct{}{}
+			}
 		}
-		if _, ok := addedSeen[a.ID]; ok {
-			continue
+		var addedSeen map[string]struct{}
+		for i := prefix; i < len(next.Activity); i++ {
+			a := &next.Activity[i]
+			if _, ok := seen[a.ID]; ok {
+				continue
+			}
+			if _, ok := addedSeen[a.ID]; ok {
+				continue
+			}
+			msg := a.Message
+			if msg == "" {
+				msg = fmt.Sprintf("New %s: %s", a.Kind, a.URL)
+			}
+			add(protocol.PRChangeReview, msg)
+			if addedSeen == nil {
+				addedSeen = make(map[string]struct{})
+				seenList = make([]string, len(seenActivity), len(seenActivity)+4)
+				copy(seenList, seenActivity)
+			}
+			addedSeen[a.ID] = struct{}{}
+			seenList = append(seenList, a.ID)
 		}
-		msg := a.Message
-		if msg == "" {
-			msg = fmt.Sprintf("New %s: %s", a.Kind, a.URL)
-		}
-		add(protocol.PRChangeReview, msg)
-		if addedSeen == nil {
-			addedSeen = make(map[string]struct{})
-			seenList = make([]string, len(seenActivity), len(seenActivity)+4)
-			copy(seenList, seenActivity)
-		}
-		addedSeen[a.ID] = struct{}{}
-		seenList = append(seenList, a.ID)
 	}
 	if next.State != "open" {
 		kind := ""
@@ -502,6 +511,21 @@ func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string,
 		add(kind, fmt.Sprintf("Change request %s.", next.State))
 	}
 	return changes, seenList
+}
+
+func changeRequestStatusEqual(a, b protocol.ChangeRequestStatus) bool {
+	if a.State != b.State || a.HeadSha != b.HeadSha || a.ChecksState != b.ChecksState ||
+		a.ReviewDecision != b.ReviewDecision || a.MergeStateStatus != b.MergeStateStatus ||
+		a.UnresolvedThreads != b.UnresolvedThreads {
+		return false
+	}
+	if (a.Mergeable == nil) != (b.Mergeable == nil) {
+		return false
+	}
+	if a.Mergeable != nil && *a.Mergeable != *b.Mergeable {
+		return false
+	}
+	return slices.Equal(a.Checks, b.Checks)
 }
 
 // carryMergeState keeps the last known mergeability while the forge recomputes it (GitHub UNKNOWN, GitLab checking), so a conflict that clears after a recompute is still reported as cleared.
@@ -524,7 +548,7 @@ func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
 	snap.ChangeRequestStatus = carryMergeState(g.Snapshot, snap.ChangeRequestStatus)
 	changes, seen := describeUpdate(g, snap)
 	if len(changes) == 0 {
-		if !reflect.DeepEqual(g.Snapshot, snap.ChangeRequestStatus) {
+		if !changeRequestStatusEqual(g.Snapshot, snap.ChangeRequestStatus) {
 			g.Snapshot = snap.ChangeRequestStatus
 			if err := w.persistLocked(); err != nil {
 				w.deps.Logf("prwatch: persist %s: %v", url, err)
