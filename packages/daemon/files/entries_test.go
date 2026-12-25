@@ -3,8 +3,10 @@
 package files
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +51,77 @@ func TestRenameNeverReplaces(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 2 || entries[0].Name() != "A.txt" {
 		t.Fatalf("entries = %v %v", entries, err)
+	}
+}
+
+func TestDeleteAndRenameActOnTheLink(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	svc := NewService()
+	kept := filepath.Join(shared, "kept.txt")
+	writeFile(t, kept, "x")
+	link := filepath.Join(root, "node_modules")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Skip(err)
+	}
+	if err := svc.Rename(root, "node_modules", "deps"); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(filepath.Join(root, "deps")); err != nil || target != shared {
+		t.Fatalf("renamed link = %q %v", target, err)
+	}
+	writeFile(t, filepath.Join(root, "dir", "a.txt"), "a")
+	if err := os.Symlink(shared, filepath.Join(root, "dir", "inner")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"deps", "dir"} {
+		if err := svc.Delete(root, rel); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(root, rel)); !os.IsNotExist(err) {
+			t.Fatalf("%s after delete: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("deleting a link reached what it points to: %v", err)
+	}
+}
+
+func TestAbsolutePaths(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	inside := filepath.Join(root, "sub", "a.txt")
+	if err := svc.WriteBytes(root, inside, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(inside); err != nil || string(b) != "a" {
+		t.Fatalf("%s = %q %v", inside, b, err)
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := svc.Read(root, filepath.Join(real, "sub", "a.txt")); err != nil || res.Content != "a" {
+		t.Fatalf("read by the resolved path = %+v %v", res, err)
+	}
+	outside := filepath.Join(t.TempDir(), "abs.txt")
+	if err := svc.WriteBytes(root, outside, []byte("b")); err == nil || !strings.Contains(err.Error(), "outside the workspace") {
+		t.Fatalf("absolute path outside: %v", err)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Fatalf("a refused write left %v", entries)
+	}
+}
+
+func TestSuggestDirectoriesLimit(t *testing.T) {
+	root := t.TempDir()
+	for i := range 60 {
+		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("d%02d", i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for limit, want := range map[int]int{0: 20, 30: 30, 60: 50} {
+		if got := len(NewService().SuggestDirectories(root, "d", limit)); got != want {
+			t.Errorf("limit %d gave %d folders, want %d", limit, got, want)
+		}
 	}
 }

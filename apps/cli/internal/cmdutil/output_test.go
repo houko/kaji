@@ -44,3 +44,39 @@ func TestWriteTableHeaders(t *testing.T) {
 		t.Fatalf("--no-headers still printed header: %q", buf.String())
 	}
 }
+
+func TestQuietIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    any
+		want string
+	}{
+		{"scripts", []protocol.ScriptStatus{{ScriptID: "dev", WorkspaceID: "ws-1"}, {ScriptID: "build", WorkspaceID: "ws-1"}}, "dev,build"},
+		{"files", []protocol.FileEntry{{Name: "a.txt", Path: "dir/a.txt"}}, "dir/a.txt"},
+		{"push devices", []protocol.PushDevice{{Token: "tok-1", DeviceName: "Phone"}}, "tok-1"},
+		{"prompts", []map[string]any{{"seq": 1234567890, "preview": "hi"}}, "1234567890"},
+		{"group files", []protocol.BotGroupFile{{Name: "notes.md"}}, "notes.md"},
+		{"arenas", []map[string]any{{"groupId": "arena-1", "prompt": "p"}}, "arena-1"},
+		{"arena winner", protocol.ArenaAdoptResponse{WinnerWorkspaceID: "ws-9", Message: "Merged"}, "ws-9"},
+		{"plugin settings", map[string]any{"pluginId": "acme", "values": map[string]any{"name": "x"}}, "acme"},
+		{"tracker issues", []protocol.ForgeIssue{{Identifier: "KAJI-7"}}, "KAJI-7"},
+		{"forge issues", []protocol.ForgeIssue{{Number: 42}}, "42"},
+		// What was asked for is the text itself.
+		{"a file", protocol.FileReadResponse{Path: "a.txt", Content: "hello"}, ""},
+		{"terminal output", map[string]any{"terminalId": "t-1", "lines": []string{"$ ls"}}, ""},
+	} {
+		if got := strings.Join(quietIDs(tc.v), ","); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestQuietEmptyListPrintsNothing(t *testing.T) {
+	FlagQuiet = true
+	defer func() { FlagQuiet = false }()
+	var buf bytes.Buffer
+	writeOutput(&buf, []protocol.FileEntry{}, func() { t.Error("--quiet printed the table of an empty list") })
+	if buf.Len() != 0 {
+		t.Fatalf("printed %q", buf.String())
+	}
+}

@@ -36,3 +36,51 @@ func TestWorkspaceEnvReportsUnwritableDotEnv(t *testing.T) {
 		t.Fatalf("stored variables = %+v %v", env, err)
 	}
 }
+
+func TestWorkspaceEnvKeepsDotEnv(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	dir := t.TempDir()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "env"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Workspace.ID
+	set := func(sync bool, env map[string]string) (protocol.WorkspaceEnvResponse, error) {
+		return cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: env, SyncDotEnv: sync})
+	}
+
+	const broken = "TOKEN=precious\nthis line is broken\n"
+	writeT(t, dir, ".env", broken)
+	if _, err := set(true, map[string]string{"X": "1"}); err == nil || !strings.Contains(err.Error(), ".env is not") || strings.Contains(err.Error(), "precious") {
+		t.Fatalf("writing over a broken .env: %v", err)
+	}
+	if got := readT(t, dir, ".env"); got != broken {
+		t.Fatalf(".env = %q", got)
+	}
+	if env, err := cl.GetWorkspaceEnv(ctx, id); err != nil || env.DotEnvError == "" {
+		t.Fatalf("a broken .env went unreported: %+v %v", env, err)
+	}
+
+	// Variables written to .env live there alone, so an edit of the file wins.
+	writeT(t, dir, ".env", "TOKEN=v1\n")
+	if _, err := set(true, map[string]string{"TOKEN": "v1", "X": "1"}); err != nil {
+		t.Fatal(err)
+	}
+	writeT(t, dir, ".env", "TOKEN=v2\nX=1\n")
+	env, err := cl.GetWorkspaceEnv(ctx, id)
+	if err != nil || env.Env["TOKEN"] != "v2" || env.DotEnvError != "" {
+		t.Fatalf("env after editing .env = %+v %v", env, err)
+	}
+
+	if env, err = set(false, map[string]string{"ONLY_KAJI": "1"}); err != nil || env.Env["TOKEN"] != "v2" || env.Env["ONLY_KAJI"] != "1" {
+		t.Fatalf("the answer leaves out .env: %+v %v", env, err)
+	}
+	for _, name := range []string{"A B", "1X", "A-B"} {
+		if _, err := set(false, map[string]string{name: "2"}); err == nil || !strings.Contains(err.Error(), "valid variable name") {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+}

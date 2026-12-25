@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -213,6 +214,19 @@ func TestCLIWorkspaceEnv(t *testing.T) {
 	if b, _ := os.ReadFile(dotenv); strings.Contains(string(b), "FROM_FILE") || !strings.Contains(string(b), "ADDED=1") {
 		t.Fatalf(".env after unset = %q", b)
 	}
+
+	writeTestFile(t, dir, ".env", "TOKEN=v2\n")
+	runCLICapture(t, addr, "workspace", "env", "set", ws.ID, "X=3", "--dotenv")
+	if b, _ := os.ReadFile(dotenv); string(b) != "TOKEN=v2\nX=3\n" {
+		t.Fatalf(".env after an edit by hand = %q", b)
+	}
+	const broken = "TOKEN=precious\nthis line is broken\n"
+	writeTestFile(t, dir, ".env", broken)
+	cliFails(t, addr, "nothing was changed", "workspace", "env", "set", ws.ID, "X=4", "--dotenv")
+	if b, _ := os.ReadFile(dotenv); string(b) != broken {
+		t.Fatalf("a broken .env was replaced with %q", b)
+	}
+	cliFails(t, addr, "valid variable name", "workspace", "env", "set", ws.ID, "A B=2")
 }
 
 func TestCLIProjectSettings(t *testing.T) {
@@ -229,6 +243,14 @@ func TestCLIProjectSettings(t *testing.T) {
 	if got := read(); got.WorktreeSetup != "" || got.Cleanup != nil && got.Cleanup.Mode != protocol.ProjectCleanupInherit || len(got.SharedPaths) != 2 || got.IconColor != "blue" {
 		t.Fatalf("project after clearing two settings = %+v", got)
 	}
+	if err := os.Mkdir(filepath.Join(dir, "a,b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runCLICapture(t, addr, "project", "update", p.ID, "--shared-path", "a,b")
+	if got := read(); !slices.Equal(got.SharedPaths, []string{"a,b"}) {
+		t.Fatalf("a shared path with a comma = %q", got.SharedPaths)
+	}
+	cliFails(t, addr, "inside the main checkout", "project", "update", p.ID, "--shared-path", "../outside")
 	cliFails(t, addr, "at least one setting", "project", "update", p.ID)
 	cliFails(t, addr, "--ship-mode", "project", "update", p.ID, "--ship-mode", "sideways")
 	cliFails(t, addr, "--cleanup", "project", "update", p.ID, "--cleanup", "always")
@@ -258,15 +280,34 @@ func TestCLIArchiveDryRunAndKeptBranch(t *testing.T) {
 	}
 	ws := res.Workspace
 	writeTestFile(t, ws.Cwd, "notes.local", "only here\n")
-	writeTestFile(t, ws.Cwd, "work.txt", "work\n")
+	work := writeTestFile(t, ws.Cwd, "work.txt", "work\n")
 	risk := cliJSON[protocol.WorkspaceArchiveInspection](t, addr, "workspace", "archive", ws.ID, "--dry-run")
-	if risk.LocalFiles.Total != 1 || !slices.Contains(risk.LocalFiles.Unsaved, "notes.local") {
+	if !risk.UncommittedChanges || risk.LocalFiles.Total != 1 || !slices.Contains(risk.LocalFiles.Unsaved, "notes.local") {
 		t.Fatalf("archive --dry-run = %+v", risk)
 	}
 	if d.readWorkspace(t, ws.ID).Archived {
 		t.Fatal("--dry-run archived the workspace")
 	}
 	cliFails(t, addr, "ws-nosuch", "workspace", "archive", "ws-nosuch", "--dry-run")
+
+	if err := os.Remove(filepath.Join(ws.Cwd, "notes.local")); err != nil {
+		t.Fatal(err)
+	}
+	cliFails(t, addr, "uncommitted changes", "workspace", "archive", ws.ID, "--remove-worktree")
+	if _, err := os.Stat(work); err != nil || d.readWorkspace(t, ws.ID).Archived {
+		t.Fatalf("a refused archive changed the workspace: %v", err)
+	}
+	// Git refuses a locked worktree only once it is asked to remove it.
+	testGit(t, repo, "worktree", "lock", ws.Cwd)
+	cliFails(t, addr, "still at", "workspace", "archive", ws.ID, "--remove-worktree", "--force")
+	if _, err := os.Stat(work); err != nil || !d.readWorkspace(t, ws.ID).Archived {
+		t.Fatalf("after a failed removal: %v", err)
+	}
+	testGit(t, repo, "worktree", "unlock", ws.Cwd)
+	runCLICapture(t, addr, "workspace", "archive", ws.ID, "--remove-worktree", "--force")
+	if _, err := os.Stat(ws.Cwd); !os.IsNotExist(err) {
+		t.Fatalf("archive returned before the worktree was gone: %v", err)
+	}
 }
 
 func TestCLIFiles(t *testing.T) {
@@ -428,9 +469,7 @@ func TestCLITerminalResizeAndMachine(t *testing.T) {
 	cliFails(t, addr, "columns must be", "terminal", "resize", term.ID, "0", "17")
 	cliFails(t, addr, "rows must be", "terminal", "resize", term.ID, "80", "many")
 	cliFails(t, addr, "nosuch", "terminal", "resize", "nosuch", "80", "24")
-	if got := runCLICapture(t, addr, "terminal", "ls", "--workspace", "ws-other"); strings.TrimSpace(got) != "[]" {
-		t.Fatalf("terminals of another workspace: %q", got)
-	}
+	cliFails(t, addr, "ws-other", "terminal", "ls", "--workspace", "ws-other")
 
 	if m := cliJSON[protocol.MachineStatus](t, addr, "machine", "status"); m.Cores < 1 || len(m.Disks) == 0 {
 		t.Fatalf("machine status = %+v", m)
@@ -601,4 +640,120 @@ func TestCLIMirrorPause(t *testing.T) {
 	if err := d.cl.StopMirror(d.ctx, snap.ID, true); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCLIHubSyncPaths(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, work := d.Addr(), t.TempDir()
+	for _, dir := range []string{"src", "dst"} {
+		if err := os.Mkdir(filepath.Join(work, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, filepath.Join(work, "src"), "a.txt", "a")
+	writeTestFile(t, filepath.Join(work, "dst"), "extra.txt", "x")
+	t.Chdir(work)
+	// The daemon runs in this process too, so what the request holds is what tells whose directory a relative path starts at; the daemon refuses relative ones.
+	res := cliJSON[protocol.DirectorySyncResult](t, addr, "hub", "sync", "src", "dst", "--delete")
+	if !slices.Equal(res.Copied, []string{"a.txt"}) || !slices.Equal(res.Deleted, []string{"extra.txt"}) {
+		t.Fatalf("sync = %+v", res)
+	}
+	cliFails(t, addr, "both directories", "hub", "sync", "", "dst", "--delete")
+	cliFails(t, addr, "--peer", "hub", "sync", "src", "dst", "--peer", "")
+	cliFails(t, addr, "push or pull", "hub", "sync", "src", "dst", "--direction", "pul")
+}
+
+func TestCLIBlankTargetsAreRefused(t *testing.T) {
+	addr := startCLIDaemon(t).Addr()
+	cliFails(t, addr, "--on", "machine", "status", "--on", "")
+	cliFails(t, addr, "--on", "machine", "end", "script", "web", "--on", " ")
+	cliFails(t, addr, "--workspace", "file", "delete", "x", "--workspace", "")
+	cliFails(t, addr, "--workspace", "script", "stop", "dev", "--workspace", "")
+	// A flag left out after one that was given acts on the daemon itself again.
+	cliFails(t, addr, "nosuch", "machine", "status", "--on", "nosuch")
+	runCLICapture(t, addr, "machine", "status")
+}
+
+func TestCLIDeleteLinkToFolder(t *testing.T) {
+	d := startCLIDaemon(t)
+	dir, shared := t.TempDir(), t.TempDir()
+	ws := d.workspace(t, dir)
+	kept := writeTestFile(t, shared, "kept.txt", "x")
+	if err := os.Symlink(shared, filepath.Join(dir, "deps")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cliFails(t, d.Addr(), "--recursive", "file", "delete", "real", "--workspace", ws.ID)
+	runCLICapture(t, d.Addr(), "file", "delete", "deps", "--workspace", ws.ID)
+	if _, err := os.Lstat(filepath.Join(dir, "deps")); !os.IsNotExist(err) {
+		t.Fatalf("link after delete: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCLIScriptsOutsideWorkspaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sleep")
+	}
+	addr := startCLIDaemon(t).Addr()
+	one, two := t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, two} {
+		writeTestFile(t, dir, "kaji.yaml", "scripts:\n  - id: dev\n    command: sleep 30\n")
+	}
+	runCLICapture(t, addr, "script", "start", "dev", "--cwd", one)
+	if list := cliJSON[[]protocol.ScriptStatus](t, addr, "script", "ls", "--cwd", two); len(list) != 1 || list[0].Running {
+		t.Fatalf("the other directory lists %+v", list)
+	}
+	cliFails(t, addr, "not been started", "script", "stop", "dev", "--cwd", two)
+	runCLICapture(t, addr, "script", "start", "dev", "--cwd", two)
+	running := cliJSON[[]protocol.ScriptStatus](t, addr, "script", "running")
+	if len(running) != 2 || running[0].Cwd == "" || running[0].Cwd == running[1].Cwd {
+		t.Fatalf("running = %+v", running)
+	}
+	cliFails(t, addr, "choose one with --workspace", "machine", "end", "script", "dev")
+	runCLICapture(t, addr, "machine", "end", "script", "dev", "--workspace", running[0].Cwd)
+	waitUntil(t, "one script to end", func() bool {
+		left := cliJSON[[]protocol.ScriptStatus](t, addr, "script", "running")
+		return len(left) == 1 && left[0].Cwd == running[1].Cwd
+	})
+	runCLICapture(t, addr, "script", "stop", "dev", "--cwd", running[1].Cwd)
+}
+
+func TestCLIQuiet(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, dir, local := d.Addr(), t.TempDir(), t.TempDir()
+	ws := d.workspace(t, dir)
+	writeTestFile(t, dir, "kaji.yaml", "scripts:\n  - id: build\n    command: echo built\n")
+	src := writeTestFile(t, local, "a.txt", "a")
+	quiet := func(want string, args ...string) {
+		t.Helper()
+		if got := strings.TrimSpace(runCLICapture(t, addr, append(args, "-o", "table", "-q")...)); got != want {
+			t.Errorf("kaji %v -q printed %q, want %q", args, got, want)
+		}
+	}
+	quiet("build", "script", "ls", "--workspace", ws.ID)
+	quiet("build", "script", "start", "build", "--wait", "--workspace", ws.ID)
+	quiet("built", "script", "logs", "build", "--workspace", ws.ID)
+	quiet("", "script", "running")
+	quiet("sub/a.txt", "file", "upload", src, "sub/", "--workspace", ws.ID)
+	quiet("sub\nkaji.yaml", "file", "ls", "--workspace", ws.ID)
+	quiet("a", "file", "cat", "sub/a.txt", "--workspace", ws.ID)
+	saved := filepath.Join(local, "b.txt")
+	quiet(saved, "file", "download", "sub/a.txt", saved, "--workspace", ws.ID)
+	quiet("", "host", "waiting")
+	quiet("", "schedule", "runtime")
+	quiet("", "push", "ls")
+	if _, err := d.cl.RegisterPushDevice(d.ctx, protocol.PushDevice{Token: "tok-1", Platform: "webhook", EndpointURL: "http://127.0.0.1:1"}); err != nil {
+		t.Fatal(err)
+	}
+	quiet("tok-1", "push", "ls")
+	term, err := d.cl.CreateTerminal(d.ctx, protocol.CreateTerminalRequest{WorkspaceID: ws.ID, Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet(term.ID, "machine", "usage")
 }
