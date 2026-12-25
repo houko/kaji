@@ -160,6 +160,7 @@ return 'design-mode-disabled';
 		}
 		var pick state.BrowserElementPick
 		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
+			pick.URL = br.PageURL(core.Untracked(cx, activeID), pick.URL)
 			cx.Capture(activeRef(), func(png []byte, err error) {
 				if err == nil && len(png) > 0 {
 					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
@@ -310,8 +311,9 @@ return 'design-mode-disabled';
 				return
 			}
 			lastURL = u
-			if id := activeID(); id != "" {
-				br.Navigate(id, u)
+			// OpenURLInBrowser has loaded it already.
+			if t, ok := activeTab(); ok && t.URL != u {
+				br.Navigate(t.ID, u)
 			}
 		})
 	})
@@ -800,8 +802,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 														Variant:  ui.ButtonPrimary,
 														Size:     ui.SizeSmall,
 														OnPress: func() {
-															if p := app.BrowserPickedElement.GetUntracked(); p != nil {
-																app.SendDesignPickToSession(*p, designInstruction.GetUntracked())
+															if p := app.BrowserPickedElement.GetUntracked(); p != nil && app.SendDesignPickToSession(*p, designInstruction.GetUntracked()) {
 																designInstruction.Set("")
 															}
 														},

@@ -184,27 +184,28 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					chat.Composer{
-						TestID:          "session-composer",
-						Ref:             editor,
-						OnFocus:         func() { composerFocused.Set(true) },
-						OnBlur:          func() { composerFocused.Set(false) },
-						OnPaste:         app.AttachPasted,
-						State:           conv,
-						Draft:           app.ComposerDraft.Get,
-						OnDraftChange:   app.UpdateComposerDraft,
-						Label:           locales.ComposerPlaceholder(cx),
-						PlaceholderFunc: placeholder,
-						SendLabel:       locales.SessionSend(cx),
-						StopLabel:       locales.SessionStop(cx),
-						Running:         isRunning,
-						SendDisabled:    app.SelectedSessionMoved,
+						TestID:             "session-composer",
+						Ref:                editor,
+						OnFocus:            func() { composerFocused.Set(true) },
+						OnBlur:             func() { composerFocused.Set(false) },
+						OnPaste:            app.AttachPasted,
+						State:              conv,
+						Draft:              app.ComposerDraft.Get,
+						OnDraftChange:      app.UpdateComposerDraft,
+						SubmitBehaviorFunc: ReturnKey(cx, app),
+						Label:              locales.ComposerPlaceholder(cx),
+						PlaceholderFunc:    placeholder,
+						SendLabel:          locales.SessionSend(cx),
+						StopLabel:          locales.SessionStop(cx),
+						Running:            isRunning,
+						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
 						OnSend: func() {
 							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
 								app.SendPrompt(draft)
 							}
 						},
 						OnStop:         app.StopActiveSession,
-						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 },
+						HasAttachments: func() bool { return len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0 },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
@@ -213,6 +214,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 											return ComposerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
 										}),
+									uploadChips(app, app.Chat.Uploads),
 								},
 							}
 						},

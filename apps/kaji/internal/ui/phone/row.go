@@ -1,6 +1,9 @@
 package phone
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -213,8 +216,10 @@ type ActionRow struct {
 	TestID string
 	Icon   Icon
 	// Leading replaces the icon.
-	Leading   core.Node
-	Text      func() string
+	Leading core.Node
+	Text    func() string
+	// CutStart cuts a text that is too long at its start, for a path, whose end names the file.
+	CutStart  bool
 	Value     func() string
 	ValueMono bool
 	// End stands where the value does, for one of more than a text.
@@ -225,6 +230,11 @@ type ActionRow struct {
 	Danger   bool
 	Disabled func() bool
 	OnPress  func()
+}
+
+// Spoken is a row's label for assistive technology, which reads it instead of the texts in the row. It joins the parts that are not empty.
+func Spoken(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), ", ")
 }
 
 // Edge is where the row's label starts.
@@ -256,7 +266,11 @@ func (r ActionRow) Render(cx *core.Scope) core.Node {
 	case r.Icon != nil:
 		kids = append(kids, core.View{Style: core.Style{Width: core.Pt(21), AlignItems: core.AlignStart, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(r.Icon, 21, tone(colors.Muted))}})
 	}
-	kids = append(kids, Label(r.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), tone(colors.Text), 1))
+	text := Label(r.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), tone(colors.Text), 1)
+	if r.CutStart {
+		text.EllipsizeMode = core.EllipsizeHead
+	}
+	kids = append(kids, text)
 	if r.Value != nil {
 		style := TypeBody
 		if r.ValueMono {

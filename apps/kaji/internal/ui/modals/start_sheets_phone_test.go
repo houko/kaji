@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,6 +69,10 @@ func TestNewWorkspaceSheetCreates(t *testing.T) {
 	}
 	app.Type("id:new-ws-path", filepath.Join(parent, "bil"))
 	app.WaitFor("id:new-ws-path-hit-billing", 5*time.Second)
+	// A button is read by its label alone, and folders of one name differ in their paths.
+	if label := app.Find("id:new-ws-path-hit-billing").Props.Label; !strings.HasPrefix(label, "billing, ") || !strings.HasSuffix(label, string(filepath.Separator)+"billing") {
+		t.Errorf("the folder is read as %q", label)
+	}
 	app.Press("id:new-ws-path-hit-billing")
 	app.WaitForGone("id:new-ws-path-suggestions", 3*time.Second)
 	app.Type("id:new-ws-title", "Invoices")
