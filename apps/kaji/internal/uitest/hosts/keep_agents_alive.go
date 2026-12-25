@@ -15,14 +15,15 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon. It runs as macOS, where desktop.IsAvailable holds and the quit guard's desktop.RequestQuit acts.
-func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState) {
+// startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon; its daemon runs provs, or the built-in providers. It runs as macOS, where desktop.IsAvailable holds and the quit guard's desktop.RequestQuit acts.
+func startKeepAwakeApp(t *testing.T, w, h core.Points, provs ...providers.Provider) (*nsgotest.App, *server.Daemon, *state.AppState) {
 	t.Helper()
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: provs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +181,74 @@ func KeepAgentsAliveVisualAcceptance(t *testing.T) {
 	if st.Active {
 		d.Close()
 		ui.WaitForGone("id:sidebar-notices", 10*time.Second)
+	}
+}
+
+// delegatingProvider ends its turn at once and leaves a subagent running until the test ends it through the reporter.
+type delegatingProvider struct {
+	*providers.MockProvider
+	reporter chan providers.BackgroundReporter
+}
+
+func (p delegatingProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	sink.OnAssistantDelta("A subagent is reading the package docs. I will report once it is done.")
+	req.Background.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "docs", Title: "Explore", Description: "Read the package docs", Status: protocol.ProviderSubagentRunning, Background: true})
+	p.reporter <- req.Background
+	return providers.TurnResult{}, nil
+}
+
+// QuitAsksAboutSubagents asks before a quit that would stop only a subagent: its agent ended its turn, but the work goes on.
+func QuitAsksAboutSubagents(t *testing.T) {
+	prov := delegatingProvider{providers.NewMockProvider(), make(chan providers.BackgroundReporter, 1)}
+	ui, d, app := startKeepAwakeApp(t, 1280, 820, prov)
+	ui.WaitFor("id:home-surface", 3*time.Second)
+	showDemoHostname(ui, app)
+	cl := fixture.DialTestDaemon(t, d)
+	dir, err := os.MkdirTemp("/tmp", "quit-subagent-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		Title:         "Package docs",
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Title: "Survey the docs"},
+		InitialPrompt: "Survey the package docs in the background",
+	})
+	if err != nil || res.Agent == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	reporter := <-prov.reporter
+	ui.Post(func() { app.Lifecycle.Mode.Set(string(localdaemon.ModeManaged)) })
+	// turnOver and stopped are what the app itself knows of the agent.
+	var turnOver atomic.Bool
+	var stopped atomic.Int32
+	look := func() {
+		ui.Post(func() {
+			for _, a := range app.Agents.GetUntracked() {
+				turnOver.Store(a.ID == res.Agent.ID && a.Status == protocol.AgentStatusIdle && len(a.ProviderSubagents) == 1)
+			}
+			stopped.Store(int32(app.AgentsStoppedByQuit()))
+		})
+	}
+	ui.WaitUntil(10*time.Second, func() bool { look(); return turnOver.Load() && stopped.Load() == 1 })
+	ui.RequestQuit(false)
+	ui.WaitFor("id:quit-guard", 3*time.Second)
+	ui.WaitFor("text:1 agent running", 3*time.Second)
+	if ui.Quits != 0 {
+		t.Fatalf("the quit went through while the subagent ran (%d quits)", ui.Quits)
+	}
+	ui.Settle()
+	ui.Screenshot("quit-guard-subagent")
+
+	reporter.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "docs", Status: protocol.ProviderSubagentCompleted})
+	ui.WaitUntil(10*time.Second, func() bool { look(); return stopped.Load() == 0 })
+	ui.Advance(3 * time.Second)
+	ui.RequestQuit(false)
+	if ui.Quits != 1 {
+		t.Fatalf("a quit with nothing running was held (%d quits)", ui.Quits)
 	}
 }
 
