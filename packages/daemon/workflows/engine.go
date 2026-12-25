@@ -80,10 +80,10 @@ func (e *Engine) Close() {
 	if e.stopWake != nil {
 		e.stopWake()
 	}
+	e.mu.Lock()
 	if e.cron != nil {
 		e.cron.Stop()
 	}
-	e.mu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(e.active))
 	for _, fn := range e.active {
 		cancels = append(cancels, fn)
@@ -146,6 +146,10 @@ func (e *Engine) RecoverWaitingGates() {
 // reconcileCron runs each cron trigger missed while the host slept once, and re-arms the triggers after a sleep.
 func (e *Engine) reconcileCron(now time.Time, slept bool) {
 	e.mu.Lock()
+	if e.closing.Load() {
+		e.mu.Unlock()
+		return
+	}
 	missed := cronwake.Reconcile(e.cron, e.cronJobs, now, slept)
 	e.mu.Unlock()
 	for _, job := range missed {

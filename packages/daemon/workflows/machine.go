@@ -282,7 +282,7 @@ func resolveTransition(states map[string]protocol.WorkflowStep, current, outcome
 	if !ok {
 		return transitionResult{kind: transitionUnhandled, outcome: outcome}
 	}
-	visited := map[string]bool{}
+	var visited map[string]bool
 	for {
 		if tr.Terminal != "" {
 			return transitionResult{kind: transitionTerminal, terminal: tr}
@@ -295,6 +295,9 @@ func resolveTransition(states map[string]protocol.WorkflowStep, current, outcome
 			ex, ok := next.On[protocol.WorkflowOutcomeMaxLoopsExceeded]
 			if !ok || visited[next.ID] {
 				return transitionResult{kind: transitionUnhandled, outcome: protocol.WorkflowOutcomeMaxLoopsExceeded}
+			}
+			if visited == nil {
+				visited = make(map[string]bool, 4)
 			}
 			visited[next.ID] = true
 			tr = ex
@@ -338,14 +341,17 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 		}
 		if len(spec.Choices) > 0 {
 			allowed := false
-			opts := make([]string, 0, len(spec.Choices))
 			for _, c := range spec.Choices {
-				opts = append(opts, stringify(c))
 				if equalValues(c, v) {
 					allowed = true
+					break
 				}
 			}
 			if !allowed {
+				opts := make([]string, len(spec.Choices))
+				for i, c := range spec.Choices {
+					opts[i] = stringify(c)
+				}
 				return fmt.Errorf("input %q must be one of %s, got %q", name, strings.Join(opts, ", "), v)
 			}
 		}
@@ -354,27 +360,9 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 }
 
 func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
-	finished := 0
-	for i := range run.Steps {
-		if run.Steps[i].FinishedAt != nil {
-			finished++
-		}
-	}
-	var outputs map[string]string
-	if finished > 0 {
-		outputs = make(map[string]string, finished)
-		for i := range run.Steps {
-			a := &run.Steps[i]
-			if a.FinishedAt == nil {
-				continue
-			}
-			outputs[a.StepID] = a.Output
-		}
-	}
 	c := &evalContext{
 		vars:     run.Variables,
 		values:   run.Values,
-		outputs:  outputs,
 		attempts: run.LoopCounts,
 		runSteps: run.Steps,
 		runID:    run.ID,
@@ -1129,16 +1117,15 @@ func extractJSONObject(text string) map[string]any {
 	}
 	const fence = "```json"
 	fenceIdx := -1
-	if strings.IndexByte(text, '`') >= 0 {
-		if len(text) > 4096 {
-			tailStart := len(text) - 4096
-			if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
-				fenceIdx = tailStart + rel
-			}
-		}
-		if fenceIdx < 0 && strings.Index(text, fence) >= 0 {
+	if len(text) > 4096 {
+		tailStart := len(text) - 4096
+		if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
+			fenceIdx = tailStart + rel
+		} else if strings.IndexByte(text[:tailStart+len(fence)-1], '`') >= 0 {
 			fenceIdx = strings.LastIndex(text, fence)
 		}
+	} else if strings.IndexByte(text, '`') >= 0 {
+		fenceIdx = strings.LastIndex(text, fence)
 	}
 	if fenceIdx >= 0 {
 		rest := text[fenceIdx+len(fence):]
