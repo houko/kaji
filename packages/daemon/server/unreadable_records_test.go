@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,5 +154,35 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 		if err := db.QueryRow(`SELECT data FROM `+table+` WHERE id = ?`, id).Scan(&raw); err != nil || raw != damagedRecord {
 			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)
 		}
+	}
+}
+
+// A folder whose project cannot be read is not opened as if it had none: a workspace that asked for a worktree would work in the main checkout.
+func TestDamagedProjectGetsNoWorkspace(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	home := t.TempDir()
+	d, cl, ctx := startAt(t, home)
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cl.Close()
+	d.Close()
+	damageRecords(t, home, "projects", proj.ID)
+
+	_, cl, ctx = startAt(t, home)
+	if p, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Errorf("adding the folder again = %+v, %v", p, err)
+	}
+	for _, req := range []protocol.CreateWorkspaceRequest{
+		{Cwd: repo, CreateWorktree: true, BranchName: "feat/a"},
+		{ProjectID: proj.ID, Cwd: repo, CreateWorktree: true, BranchName: "feat/b"},
+	} {
+		if resp, err := cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+			t.Errorf("worktree of the damaged project = %+v, %v", resp.Workspace, err)
+		}
+	}
+	if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
+		t.Errorf("workspaces = %+v, %v", list, err)
 	}
 }
