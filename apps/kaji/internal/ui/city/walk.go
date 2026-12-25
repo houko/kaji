@@ -31,7 +31,12 @@ func (v venue) local(x, y, z float32) vec {
 }
 
 func nearest(p vec) venue {
-	v := min(2, max(0, venue(math.Round(float64(p.X)/pitch))+1))
+	v := venue(1)
+	if p.X <= -6.5 {
+		v = 0
+	} else if p.X >= 6.5 {
+		v = 2
+	}
 	if p.Z > 0 {
 		v += 3
 	}
@@ -88,6 +93,7 @@ type walker struct {
 	pos       vec
 	yaw, tilt float32
 	route     []vec
+	routeBuf  [6]vec
 	goal      venue
 }
 
@@ -112,9 +118,7 @@ func (w *walker) cancel() {
 }
 func (w *walker) visit(v venue, enter bool) {
 	w.cancel()
-	if cap(w.route) < 6 {
-		w.route = make([]vec, 0, 6)
-	}
+	w.route = w.routeBuf[:0]
 	pos := w.pos
 	// Leave the display cases through the doorway before approaching a different venue.
 	if abs(pos.Z) > facade+2.12 {
@@ -147,15 +151,20 @@ func (w *walker) visit(v venue, enter bool) {
 // A bounded substep prevents a fast diagonal or a long frame from tunneling through walls.
 func (w *walker) slide(delta vec) {
 	n := max(1, int(math.Ceil(float64(delta.Len())/.12)))
-	delta = delta.Scale(1 / float32(n))
+	invN := 1 / float32(n)
+	dx, dz := delta.X*invN, delta.Z*invN
 	for range n {
-		x := w.pos.Add(vec{X: delta.X})
-		if accessible(x) {
-			w.pos = x
+		if dx != 0 {
+			x := vec{X: w.pos.X + dx, Y: w.pos.Y, Z: w.pos.Z}
+			if accessible(x) {
+				w.pos = x
+			}
 		}
-		z := w.pos.Add(vec{Z: delta.Z})
-		if accessible(z) {
-			w.pos = z
+		if dz != 0 {
+			z := vec{X: w.pos.X, Y: w.pos.Y, Z: w.pos.Z + dz}
+			if accessible(z) {
+				w.pos = z
+			}
 		}
 	}
 }
@@ -220,7 +229,8 @@ func (w *walker) ground(ray math3d.Ray) {
 	dst.X = max(-StreetLimit, min(StreetLimit, dst.X))
 	dst.Z = max(-12.3, min(12.3, dst.Z))
 	w.cancel()
-	w.route = []vec{dst}
+	w.routeBuf[0] = dst
+	w.route = w.routeBuf[:1]
 }
 
 func (w walker) facing() venue {

@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -118,7 +117,12 @@ func (w *world) pose(f Floor) {
 		if w.office && i > 0 {
 			break
 		}
-		root := nodes[id]
+		var root *scene3d.Node
+		if i == 0 && s.ceoNode != nil {
+			root = s.ceoNode
+		} else {
+			root = nodes[id]
+		}
 		shadow := s.shades[i]
 		visible := i == 0 && !f.Portrait && !f.FirstPerson || i > 0 && f.Names[i-1] != ""
 		if f.Portrait {
@@ -155,7 +159,11 @@ func (w *world) pose(f Floor) {
 			if sp := pos.Add(vec{Y: .02}); shadow.Local.Pos != sp {
 				shadow.SetPosition(sp)
 			}
-			w.crowdState().rig(root).apply(st)
+			if s.ceoRig != nil {
+				s.ceoRig.apply(st)
+			} else {
+				w.crowdState().rig(root).apply(st)
+			}
 			continue
 		}
 		if sp := pos.Add(vec{Y: .02}); shadow.Local.Pos != sp {
@@ -170,7 +178,11 @@ func (w *world) pose(f Floor) {
 				st = w.jumpPose(st)
 			}
 			st.pos, st.yaw = st.pos.Add(pos), yaw
-			w.crowdState().rig(root).apply(st)
+			if s.ceoRig != nil {
+				s.ceoRig.apply(st)
+			} else {
+				w.crowdState().rig(root).apply(st)
+			}
 			continue
 		}
 		pos.Y = bob + .008
@@ -313,6 +325,7 @@ func (layout *officeLayout) allocateStaff(crews []Crew, current string, shown [4
 func (layout *officeLayout) allocateStaffWith(crews []Crew, models [][4]string, current string, shown [4]bool, player vec, limit int, dst []staffSlot) []staffSlot {
 	type candidate struct {
 		i    int
+		prio uint8
 		dist float32
 	}
 	var orderBuf [16]candidate
@@ -323,33 +336,34 @@ func (layout *officeLayout) allocateStaffWith(crews []Crew, models [][4]string, 
 		if !ok || c.Names == [4]string{} {
 			continue
 		}
+		var prio uint8
+		if c.Room != current {
+			prio |= 4
+		}
+		if !c.NeedsYou {
+			prio |= 2
+		}
+		if c.Phase != "building" {
+			prio |= 1
+		}
 		dx, dz := r.Center[0]-player.X, r.Center[1]-player.Z
-		order = append(order, candidate{i, dx*dx + dz*dz})
+		order = append(order, candidate{i: i, prio: prio, dist: dx*dx + dz*dz})
 	}
-	slices.SortStableFunc(order, func(a, b candidate) int {
-		ca, cb := &crews[a.i], &crews[b.i]
-		if (ca.Room == current) != (cb.Room == current) {
-			if ca.Room == current {
-				return -1
-			}
-			return 1
+	// Stable insertion sort on at most ~13 rooms avoids generic sort closure overhead.
+	for i := 1; i < len(order); i++ {
+		cur := order[i]
+		j := i - 1
+		for j >= 0 && (order[j].prio > cur.prio || (order[j].prio == cur.prio && order[j].dist > cur.dist)) {
+			order[j+1] = order[j]
+			j--
 		}
-		if ca.NeedsYou != cb.NeedsYou {
-			if ca.NeedsYou {
-				return -1
-			}
-			return 1
-		}
-		if ba, bb := ca.Phase == "building", cb.Phase == "building"; ba != bb {
-			if ba {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(a.dist, b.dist)
-	})
+		order[j+1] = cur
+	}
 	var next [len(staffModels)]int
 	out := dst[:0]
+	if cap(out) == 0 && len(order) > 0 && limit > 0 {
+		out = make([]staffSlot, 0, min(limit, len(order)*4))
+	}
 	for _, o := range order {
 		var cm [4]string
 		if len(models) > o.i {
@@ -1376,6 +1390,14 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	s := w.officeNodes()
 	c := w.crowdState()
 	if c.rigsBound != s {
+		if s.ceoNode != nil && s.ceoRig != nil {
+			c.rigs[s.ceoNode] = s.ceoRig
+		}
+		for k := range s.castNodes {
+			if s.castNodes[k] != nil && s.castRigs[k] != nil {
+				c.rigs[s.castNodes[k]] = s.castRigs[k]
+			}
+		}
 		for k := range s.staff {
 			for n := range s.staff[k] {
 				actor := &s.staff[k][n]
@@ -1527,7 +1549,10 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
 			st.address(crews[current], n, t, w.closeup)
 		}
-		g := c.rig(node)
+		g := s.castRigs[k]
+		if g == nil {
+			g = c.rig(node)
+		}
 		g.look = crews[current].Looks[n]
 		g.apply(st)
 		shown[n] = true
