@@ -164,7 +164,8 @@ func WorktreeRemovalTold(t *testing.T) {
 	app.WaitFor("text:Couldn't delete the worktree of checkout-flow", 10*time.Second)
 	app.WaitFor("text:/The demo database is still running/", 3*time.Second)
 	app.WaitFor("text:Retry", 3*time.Second)
-	app.Settle()
+	// The toast slides in, and in a real window the clock moves only as the test moves it.
+	app.Advance(time.Second)
 	app.Screenshot("worktree-removal-01-failed")
 	if _, err := os.Stat(filepath.Join(ws.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("a failed teardown lost files: %v", err)
