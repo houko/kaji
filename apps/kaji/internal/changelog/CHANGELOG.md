@@ -59,6 +59,7 @@ What changed since the first release.
 
 - Kaji installs itself over SSH on computers of another platform, and updates them when it connects.
 - An older Kaji no longer replaces a newer daemon.
+- An SSH host you connect to for the first time is no longer reported as having changed its key.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - The desktop says why a computer does not answer and offers to try again.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
