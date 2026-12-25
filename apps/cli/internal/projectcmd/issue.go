@@ -33,11 +33,11 @@ func (s *issueStart) bind(f *pflag.FlagSet) {
 func (s *issueStart) check() error {
 	switch {
 	case s.ref == "" && (s.tracker != "" || s.provider != ""):
-		return errors.New("--tracker and --provider go with --issue; use kaji run to start an agent on something else")
+		return errors.New("--tracker and --provider go with --issue; use kaji run" + cmdutil.OnArg() + " to start an agent on something else")
 	case s.ref == "":
 		return nil
 	case s.provider == "":
-		return errors.New("--issue needs --provider, which agent works on it (see kaji provider ls)")
+		return errors.New("--issue needs --provider, which agent works on it (see kaji provider ls" + cmdutil.OnArg() + ")")
 	}
 	switch s.tracker {
 	case "":
@@ -55,8 +55,16 @@ func (s *issueStart) check() error {
 
 // apply reads the issue and adds it to req together with its agent, both checked before anything is created.
 func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol.CreateWorkspaceRequest) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	dir := req.Cwd
+	if dir == "" {
+		proj, err := findProject(ctx, cl, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		dir = proj.Path
+	}
 	id, model := cmdutil.SplitProviderModel(s.provider)
 	p, err := cmdutil.FindProvider(ctx, cl, id)
 	if err != nil {
@@ -65,21 +73,13 @@ func (s *issueStart) apply(ctx context.Context, cl *client.Client, req *protocol
 	if err := cmdutil.CheckProviderReady(p); err != nil {
 		return err
 	}
-	if err := cmdutil.CheckProviderChoice(p, model, ""); err != nil {
+	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Dir: dir}); err != nil {
 		return err
 	}
 	req.InitialAgent = &protocol.AgentConfig{Provider: p.Provider, Model: model, Mode: "default"}
 	if s.tracker != "" {
 		req.Issue, err = s.trackerIssue(ctx, cl)
 		return err
-	}
-	dir := req.Cwd
-	if dir == "" {
-		proj, err := findProject(ctx, cl, req.ProjectID)
-		if err != nil {
-			return err
-		}
-		dir = proj.Path
 	}
 	it, err := cl.GetForgeItem(ctx, dir, protocol.ForgeItemIssue, s.number)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *issueStart) report(resp protocol.CreateWorkspaceResponse) error {
 		return nil
 	}
 	if resp.Agent == nil {
-		return fmt.Errorf("workspace %s was created, but the agent for issue %s could not be started; try kaji run --workspace %s", resp.Workspace.ID, s.ref, resp.Workspace.ID)
+		return fmt.Errorf("workspace %s was created, but the agent for issue %s could not be started; try kaji run --workspace %s", resp.Workspace.ID, s.ref, resp.Workspace.ID+cmdutil.OnArg())
 	}
 	fmt.Fprintf(os.Stderr, "Started agent %s on issue %s\n", resp.Agent.ID, s.ref)
 	return nil

@@ -226,3 +226,11 @@ func TestInternalSecretsIsolated(t *testing.T) {
 		t.Fatalf("internal secret survived delete: ok=%v err=%v", ok, err)
 	}
 }
+
+// The daemon logs the error, and `kaji secret set NAME=value` sends the value as part of the name.
+func TestRefusedNameIsNotRepeated(t *testing.T) {
+	err := ValidateSet(protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "TOKEN=s3cr3t-value", Value: "a long value"})
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+		t.Fatalf("error = %v", err)
+	}
+}

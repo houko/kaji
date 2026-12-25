@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -186,7 +187,9 @@ func TestCLIWorkspaceEnv(t *testing.T) {
 	dotenv := writeTestFile(t, dir, ".env", "FROM_FILE=1\n")
 
 	runCLICapture(t, addr, "workspace", "env", "set", ws.ID, "MODE=a=b", "EMPTY=")
-	runCLICapture(t, addr, "workspace", "env", "set", ws.ID, "PORT=1")
+	if out := runCLICapture(t, addr, "workspace", "env", "set", ws.ID, "PORT=1", "-o", "table"); !strings.Contains(out, "PORT") || strings.Contains(out, "MODE") || strings.Contains(out, "=") {
+		t.Fatalf("env set printed %q, want only the name it set", out)
+	}
 	got := d.readWorkspace(t, ws.ID).Env
 	if len(got) != 3 || got["MODE"] != "a=b" || got["PORT"] != "1" {
 		t.Fatalf("stored env = %v", got)
@@ -198,11 +201,14 @@ func TestCLIWorkspaceEnv(t *testing.T) {
 		t.Fatalf("env ls = %v", env)
 	}
 	cliFails(t, addr, "pass --dotenv", "workspace", "env", "unset", ws.ID, "FROM_FILE")
+	cliFails(t, addr, "neither in Kaji nor in .env", "workspace", "env", "unset", ws.ID, "NOPE", "--dotenv")
 	cliFails(t, addr, "not NAME=value", "workspace", "env", "set", ws.ID, "MODE")
 	cliFails(t, addr, "ws-nosuch", "workspace", "env", "ls", "ws-nosuch")
 	cliFails(t, addr, "ws-nosuch", "workspace", "env", "set", "ws-nosuch", "A=1")
 
-	runCLICapture(t, addr, "workspace", "env", "unset", ws.ID, "EMPTY", "PORT")
+	if res := cliJSON[struct{ Names []string }](t, addr, "workspace", "env", "unset", ws.ID, "EMPTY", "PORT"); !slices.Equal(res.Names, []string{"EMPTY", "PORT"}) {
+		t.Fatalf("env unset = %+v", res)
+	}
 	runCLICapture(t, addr, "workspace", "env", "set", ws.ID, "ADDED=1", "--dotenv")
 	b, _ := os.ReadFile(dotenv)
 	for _, line := range []string{"FROM_FILE=1", "ADDED=1", "MODE="} {
@@ -303,10 +309,81 @@ func TestCLIArchiveDryRunAndKeptBranch(t *testing.T) {
 	if _, err := os.Stat(work); err != nil || !d.readWorkspace(t, ws.ID).Archived {
 		t.Fatalf("after a failed removal: %v", err)
 	}
+	retry := "kaji workspace archive " + ws.ID + " --remove-worktree --force"
+	if st := cliJSON[protocol.WorkspaceRecoveryState](t, addr, "workspace", "recovery", ws.ID); st.WorktreeRemovalError == nil || st.WorktreeRemovalError.Message == "" {
+		t.Fatalf("recovery = %+v, want why the worktree is still there", st)
+	}
+	if out := runCLICapture(t, addr, "workspace", "recovery", ws.ID, "-o", "table"); !strings.Contains(out, "could not be deleted: ") || !strings.Contains(out, retry) {
+		t.Fatalf("recovery printed %q", out)
+	}
+	for all, want := range map[string]bool{"--all": true, "--all=false": false} {
+		if notes := captureStderr(t, func() { runCLICapture(t, addr, "workspace", "ls", all, "-o", "table") }); strings.Contains(notes, retry) != want {
+			t.Fatalf("ls %s says on stderr %q", all, notes)
+		}
+	}
 	testGit(t, repo, "worktree", "unlock", ws.Cwd)
 	runCLICapture(t, addr, "workspace", "archive", ws.ID, "--remove-worktree", "--force")
 	if _, err := os.Stat(ws.Cwd); !os.IsNotExist(err) {
 		t.Fatalf("archive returned before the worktree was gone: %v", err)
+	}
+}
+
+func TestCLIArchiveSaysThatAnOpenedFolderStays(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, dir := d.Addr(), t.TempDir()
+	ws := d.workspace(t, dir)
+	note := captureStderr(t, func() {
+		if got := cliJSON[protocol.Workspace](t, addr, "workspace", "archive", ws.ID, "--remove-worktree"); !got.Archived {
+			t.Errorf("workspace = %+v", got)
+		}
+	})
+	if !strings.Contains(note, ws.Cwd+" stays") || !strings.Contains(note, "kaji worktree archive") {
+		t.Errorf("archive --remove-worktree of an opened folder says %q", note)
+	}
+}
+
+// captureStderr returns what fn writes to standard error.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	old := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = old }()
+	fn()
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestCLISetupStatusShowsTheFailedLog(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	d := startCLIDaemon(t)
+	addr := d.Addr()
+	repo := filepath.Join(t.TempDir(), "rocket")
+	testGit(t, t.TempDir(), "init", "-q", "-b", "main", repo)
+	writeTestFile(t, repo, "paseo.json", `{"worktree": {"setup": ["echo fine", "echo no database; exit 3"]}}`)
+	testGit(t, repo, "add", ".")
+	testGit(t, repo, "commit", "-q", "-m", "Start")
+	res, err := d.cl.CreateWorkspace(d.ctx, protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BranchName: "feat/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Workspace.ID
+	runCLICapture(t, addr, "workspace", "setup", id)
+	waitUntil(t, "the setup to fail", func() bool {
+		st := cliJSON[protocol.WorkspaceSetupStatusResponse](t, addr, "workspace", "setup-status", id)
+		return st.Snapshot != nil && st.Snapshot.Status == protocol.SetupFailed
+	})
+	if out := runCLICapture(t, addr, "workspace", "setup-status", id, "-o", "table"); !strings.Contains(out, "   | no database\n") || strings.Contains(out, "| fine") {
+		t.Fatalf("setup-status printed %q", out)
 	}
 }
 
@@ -456,6 +533,84 @@ func TestCLIScripts(t *testing.T) {
 	waitUntil(t, "web to stop again", func() bool { return !status("web").Running })
 }
 
+// Git checks a branch out only once, so a workspace for a branch in use gets a new branch, which the command says.
+func TestCLIWorkspaceOfABranchInUse(t *testing.T) {
+	c, _ := startAreaDaemon(t, "")
+	repo := areaRepo(t)
+	testGit(t, repo, "branch", "free")
+	for _, step := range []struct{ asked, branch, note string }{
+		{"free", "free", ""},
+		{"main", "main-1", "Branch main is checked out elsewhere, so the workspace is on main-1"},
+	} {
+		var list []protocol.Workspace
+		notes := captureStderr(t, func() { c.run(&list, "workspace", "create", "--path", repo, "--branch", step.asked) })
+		if len(list) != 1 || list[0].Branch != step.branch || !strings.Contains(notes, step.note) || step.note == "" && strings.Contains(notes, "elsewhere") {
+			t.Fatalf("--branch %s gave %+v and said %q", step.asked, list, notes)
+		}
+	}
+}
+
+func TestCLIScriptLogsFollow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	d := startCLIDaemon(t)
+	addr, dir := d.Addr(), t.TempDir()
+	ws := d.workspace(t, dir)
+	// The lines are all alike and more than the 4000 bytes that logs prints.
+	writeTestFile(t, dir, "kaji.yaml", "scripts:\n  - id: ticks\n    command: for i in $(seq 1 2000); do echo tick; done; while [ ! -f go ]; do sleep 0.05; done; echo all done; exit 3\n")
+	cliFails(t, addr, "not been started", "script", "logs", "ticks", "--follow", "--workspace", ws.ID)
+	for _, args := range [][]string{{"script", "logs", "ticks", "--follow", "--workspace", ws.ID}, {"logs", "nosuch", "--follow"}, {"attach", "nosuch"}} {
+		cliFails(t, addr, "but not yaml", append(args, "-o", "yaml")...)
+	}
+	runCLICapture(t, addr, "script", "start", "ticks", "--workspace", ws.ID)
+
+	// The script goes on only once its first output has been printed.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	printed := make(chan string)
+	go func() {
+		var out strings.Builder
+		buf := make([]byte, 4096)
+		for {
+			n, err := r.Read(buf)
+			out.Write(buf[:n])
+			if strings.Contains(out.String(), "tick") {
+				_ = os.WriteFile(filepath.Join(dir, "go"), nil, 0o644)
+			}
+			if err != nil {
+				printed <- out.String()
+				return
+			}
+		}
+	}()
+	root := newRootCmd()
+	root.SetArgs([]string{"--host", addr, "script", "logs", "ticks", "-f", "--workspace", ws.ID})
+	var followErr error
+	notes := captureStderr(t, func() { followErr = root.Execute() })
+	os.Stdout = old
+	_ = w.Close()
+	if out := <-printed; followErr != nil || out != strings.Repeat("tick\n", 2000)+"all done\n" || !strings.Contains(notes, "ended with code 3") {
+		t.Fatalf("logs -f: %v, %d bytes that end with %q, notes %q", followErr, len(out), out[max(0, len(out)-40):], notes)
+	}
+
+	var output strings.Builder
+	for line := range strings.Lines(runCLICapture(t, addr, "script", "logs", "ticks", "-f", "--workspace", ws.ID)) {
+		var piece protocol.ScriptOutputResponse
+		if err := json.Unmarshal([]byte(line), &piece); err != nil {
+			t.Fatalf("logs -f --json printed %q: %v", line, err)
+		}
+		output.WriteString(piece.Output)
+	}
+	if !strings.HasSuffix(output.String(), "tick\nall done\n") {
+		t.Fatalf("logs -f --json of an ended run = %q", output.String())
+	}
+}
+
 func TestCLITerminalResizeAndMachine(t *testing.T) {
 	d := startCLIDaemon(t)
 	addr, dir := d.Addr(), t.TempDir()
@@ -602,6 +757,84 @@ func TestCLIHostWaiting(t *testing.T) {
 	}
 }
 
+// The daemon keeps the password it signs in to a host with, and the app reads it there, but no command prints it.
+func TestCLIHostPasswordsStayStored(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr := d.Addr()
+	const password = "h0st-passw0rd"
+	h := cliJSON[protocol.ConnectedHost](t, addr, "host", "add", "127.0.0.1:1", "--label", "Build", "--auth-token", password)
+	if h.URL != "ws://127.0.0.1:1/ws" || h.AuthToken != "" {
+		t.Fatalf("host add = %+v", h)
+	}
+	for _, args := range [][]string{{"host", "ls"}, {"host", "update", h.ID, "--label", "Renamed"}, {"host", "probe"}, {"hub", "status"}} {
+		if out := runCLICapture(t, addr, args...); !strings.Contains(out, h.ID) || strings.Contains(out, password) {
+			t.Errorf("kaji %v printed %s", args, out)
+		}
+	}
+	const serverPassword = "s3rver-passw0rd"
+	home := cliJSON[protocol.ConnectedHost](t, addr, "host", "add", "anytls://"+serverPassword+"@127.0.0.1:1/?daemon=127.0.0.1:2", "--label", "Home")
+	for _, args := range [][]string{{"host", "ls"}, {"host", "update", home.ID, "--label", "Home box"}, {"hub", "status"}} {
+		if out := fmt.Sprint(home) + runCLICapture(t, addr, args...); !strings.Contains(out, home.ID) || strings.Contains(out, serverPassword) {
+			t.Errorf("kaji %v printed %s", args, out)
+		}
+	}
+	runCLICapture(t, addr, "host", "rm", home.ID)
+	cliFails(t, addr, "a host needs an address", "host", "add", "not-a-url")
+	cliFails(t, addr, "a host needs an address", "host", "update", h.ID, "--url", "ftp://build:21")
+	if list, err := d.cl.ListHubHosts(d.ctx); err != nil || len(list) != 1 || list[0].Name != "Renamed" || list[0].AuthToken != password || list[0].URL != h.URL {
+		t.Fatalf("stored hosts = %+v %v", list, err)
+	}
+}
+
+func TestCLIDuplicateHost(t *testing.T) {
+	d, remote := startCLIDaemon(t), startCLIDaemon(t)
+	h := linkHost(t, d, remote, "Build Server")
+	addr := d.Addr()
+	if _, err := d.cl.AddHubHost(d.ctx, protocol.ConnectedHost{Name: "Twin", URL: remote.WSURL()}); err != nil {
+		t.Fatal(err)
+	}
+	const reason = "duplicate of connected host"
+	waitUntil(t, "the second host to be refused", func() bool {
+		return strings.Contains(fmt.Sprint(runCLIError(addr, "workspace", "ls", "--on", "Twin")), "not online: Twin: "+reason)
+	})
+	type host struct{ Name, Status, Error string }
+	for _, row := range cliJSON[[]host](t, addr, "host", "waiting") {
+		if refused := strings.Contains(row.Error, reason); refused != (row.Name == "Twin") || refused == (row.Status == "online") {
+			t.Fatalf("host waiting = %+v", row)
+		}
+	}
+	runCLICapture(t, addr, "host", "rm", h.ID)
+	waitUntil(t, "the second host to connect in place of the first", func() bool {
+		return runCLIError(addr, "workspace", "ls", "--on", "Twin") == nil
+	})
+}
+
+func TestCLIErrorsHoldNoSecret(t *testing.T) {
+	d := startCLIDaemon(t)
+	addr, plugin := d.Addr(), t.TempDir()
+	ws := d.workspace(t, t.TempDir())
+	writeTestFile(t, plugin, "kaji-plugin.yaml", "id: plg\nname: Plg\nversion: 1.0.0\nsettings:\n  - {key: token, type: secret}\n")
+	runCLICapture(t, addr, "plugin", "install", plugin)
+	const value = "s3cr3t-value"
+	for _, args := range [][]string{
+		{"workspace", "env", "set", ws.ID, "TOKEN", value},
+		{"workspace", "env", "set", ws.ID, "=" + value},
+		{"workspace", "env", "unset", ws.ID, "TOKEN=" + value},
+		{"secret", "set", "TOKEN=" + value},
+		{"secret", "rm", "TOKEN=" + value},
+		{"plugin", "settings", "set", "plg", "token", value},
+		{"plugin", "settings", "set", "plg", "=" + value},
+		{"plugin", "settings", "set", "plg", "--unset", "token=" + value},
+		{"plugin", "settings", "set", "plg", "--secret", "token=" + value},
+		{"plugin", "call", "plg", "status", value},
+	} {
+		if err := runCLIError(addr, args...); err == nil || strings.Contains(err.Error(), value) {
+			t.Errorf("kaji %v: %v", args, err)
+		}
+	}
+	cliFails(t, addr, "the value is empty", "plugin", "settings", "set", "plg", "token=x", "--secret", "")
+}
+
 func TestCLIMirrorPause(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	base := t.TempDir()
@@ -658,6 +891,14 @@ func TestCLIHubSyncPaths(t *testing.T) {
 	if !slices.Equal(res.Copied, []string{"a.txt"}) || !slices.Equal(res.Deleted, []string{"extra.txt"}) {
 		t.Fatalf("sync = %+v", res)
 	}
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		if err := os.Chmod(writeTestFile(t, filepath.Join(work, "dst"), "locked.txt", "x"), 0); err != nil {
+			t.Fatal(err)
+		}
+		if note := captureStderr(t, func() { runCLICapture(t, addr, "hub", "sync", "src", "dst", "--delete") }); !strings.Contains(note, "could not be read") {
+			t.Errorf("sync says of a file it cannot read %q", note)
+		}
+	}
 	cliFails(t, addr, "both directories", "hub", "sync", "", "dst", "--delete")
 	cliFails(t, addr, "--peer", "hub", "sync", "src", "dst", "--peer", "")
 	cliFails(t, addr, "push or pull", "hub", "sync", "src", "dst", "--direction", "pul")
@@ -670,6 +911,9 @@ func TestCLIBlankTargetsAreRefused(t *testing.T) {
 	cliFails(t, addr, "--on", "machine", "end", "script", "web", "--on", " ")
 	cliFails(t, addr, "--workspace", "file", "delete", "x", "--workspace", "")
 	cliFails(t, addr, "--workspace", "script", "stop", "dev", "--workspace", "")
+	cliFails(t, addr, "--workspace", "secret", "rm", "API_KEY", "--workspace", "")
+	cliFails(t, addr, "--project", "secret", "set", "API_KEY", "--project", "")
+	cliFails(t, addr, "--project", "secret", "ls", "--project", " ")
 	// A flag left out after one that was given acts on the daemon itself again.
 	cliFails(t, addr, "nosuch", "machine", "status", "--on", "nosuch")
 	runCLICapture(t, addr, "machine", "status")
@@ -774,4 +1018,5 @@ func TestCLIQuiet(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet("TOKEN", "secret", "rm", "TOKEN")
+	withStdin(t, "a long secret value\n", func() { quiet("TOKEN", "secret", "set", "TOKEN") })
 }

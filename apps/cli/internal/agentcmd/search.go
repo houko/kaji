@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,13 @@ func NewSearchCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				var ids []string
+				for _, r := range res.Rows {
+					if !slices.Contains(ids, r.AgentID) {
+						ids = append(ids, r.AgentID)
+					}
+				}
+				cmdutil.PrintOutputIDs(res, ids, func() {
 					if len(res.Rows) == 0 {
 						fmt.Println("No agent changed a matching file.")
 						return
@@ -57,10 +64,18 @@ func NewSearchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmdutil.PrintOutput(res, func() {
+			if !cmdutil.StructuredOutput() {
 				for _, w := range res.Warnings {
 					fmt.Fprintln(os.Stderr, "warning:", w)
 				}
+			}
+			var ids []string
+			for _, m := range res.Matches {
+				if !slices.Contains(ids, m.AgentID) {
+					ids = append(ids, m.AgentID)
+				}
+			}
+			cmdutil.PrintOutputIDs(res, ids, func() {
 				if len(res.Matches) == 0 {
 					fmt.Println("No matches.")
 					return

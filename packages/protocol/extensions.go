@@ -477,6 +477,8 @@ type DirectorySyncResult struct {
 	HostName string   `json:"hostName,omitempty"`
 	// LeftOut names the source's files that the target has no place for: at or behind a link or special file, or beside a file whose name its disk does not tell from theirs.
 	LeftOut []string `json:"leftOut,omitempty"`
+	// TargetReadError is the first part of the target that could not be read, whose extra files are neither named nor deleted.
+	TargetReadError string `json:"targetReadError,omitempty"`
 }
 
 type DirSyncFileMeta struct {
@@ -496,10 +498,12 @@ type DirSyncManifestResponse struct {
 	Files []DirSyncFileMeta `json:"files,omitempty"`
 	// Found tells an empty directory from one that does not exist. Older daemons never set it.
 	Found bool `json:"found,omitempty"`
-	// LeftOut names the links, special files and excluded entries that are not in Files.
+	// LeftOut names the links, special files, excluded entries and files of the host's own Kaji database that are not in Files.
 	LeftOut []string `json:"leftOut,omitempty"`
 	// FoldsCase tells that the disk takes names that differ only in case for the same file.
 	FoldsCase bool `json:"foldsCase,omitempty"`
+	// FoldsForm tells that the disk takes the composed and the decomposed spelling of an accented letter for the same name.
+	FoldsForm bool `json:"foldsForm,omitempty"`
 	// ReadError is the first part of the directory that could not be read, so Files is incomplete.
 	ReadError string `json:"readError,omitempty"`
 }
@@ -523,7 +527,8 @@ type DirSyncApplyRequest struct {
 	Dir         string               `json:"dir"`
 	Files       []DirSyncFilePayload `json:"files,omitempty"`
 	DeletePaths []string             `json:"deletePaths,omitempty"`
-	DryRun      bool                 `json:"dryRun,omitempty"`
+	// DryRun only checks whether the changes can be made; the files need no content then. Older daemons check the paths alone.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 type DirSyncApplyResponse struct {
@@ -639,6 +644,8 @@ type WorkspaceEnvRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env,omitempty"`
 	SyncDotEnv  bool              `json:"syncDotEnv,omitempty"`
+	// Names limits a change to these variables: one that Env has gets its value, any other is removed, and what else was set stays. Older daemons ignore it and make the variables exactly Env, so Env still has to hold them all.
+	Names []string `json:"names,omitempty"`
 }
 
 type WorkspaceEnvResponse struct {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Agent moves carry a checkout's code to another host as three parts, following T3 Code's HandoffGit.ts: a bundle of the commits origin lacks, a binary diff of the tracked changes against HEAD and a tar of the untracked files that are not ignored. Ignored files such as .env stay behind.
+// Agent moves carry a checkout's code to another host as three parts, following T3 Code's HandoffGit.ts: a bundle of the commits origin lacks, a binary diff of the tracked changes against HEAD and a tar of the untracked files that are not ignored. Ignored files such as .env stay behind, except the attachments the agent was sent, which its conversation refers to.
 
 // lfsPointerPatterns match the lines every Git LFS pointer file has (T3 Code HandoffGit.ts requirePortableTree).
 var lfsPointerPatterns = []string{
@@ -71,9 +72,7 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	if snap.Git.RemoteURL == "" {
 		return block(protocol.AgentMoveBlockNoRemote, "the repository has no origin remote")
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		snap.Git.Branch = strings.TrimSpace(out)
-	}
+	snap.Git.Branch = currentBranch(ctx, top)
 	if prefix, err := runGit(ctx, cwd, "rev-parse", "--show-prefix"); err == nil {
 		snap.Git.Subdir = strings.TrimSuffix(strings.TrimSpace(prefix), "/")
 	}
@@ -113,6 +112,15 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 		return snap, err
 	}
 	untrackedPaths := nulPaths(untracked)
+	uploads, err := runGit(ctx, cwd, "ls-files", "--others", "--full-name", "-z", "--", protocol.AttachmentUploadDir)
+	if err != nil {
+		return snap, err
+	}
+	for _, p := range nulPaths(uploads) {
+		if !slices.Contains(untrackedPaths, p) {
+			untrackedPaths = append(untrackedPaths, p)
+		}
+	}
 	changed, err := runGit(ctx, top, "diff", "--name-only", "-z", "HEAD")
 	if err != nil {
 		return snap, err
@@ -140,11 +148,15 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	var entries []untrackedEntry
 	var untrackedBytes int64
 	for _, p := range untrackedPaths {
-		info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p)))
+		full := filepath.Join(top, filepath.FromSlash(p))
+		info, err := os.Lstat(full)
 		if err != nil {
 			return snap, err
 		}
 		switch {
+		case s.ownFile(top, full):
+			snap.Skipped = appendSkipped(snap.Skipped, p, errOwnFile.Error())
+			continue
 		case info.Mode().IsRegular():
 			untrackedBytes += info.Size()
 		case info.Mode()&fs.ModeSymlink != 0:

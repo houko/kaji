@@ -58,7 +58,7 @@ func NewKilnCmd() *cobra.Command {
 			}
 			req := protocol.KilnBuildRequest{JobID: "kiln-" + uuid.NewString()[:8], Template: template}
 			if len(args) > 0 {
-				source, err := daemonPath(args[0])
+				source, err := cmdutil.WorkingDir(args[0])
 				if err != nil {
 					return err
 				}
@@ -96,7 +96,7 @@ func NewKilnCmd() *cobra.Command {
 		Short: "Copy a GLB model from the daemon host to a local file",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			model, err := daemonPath(args[0])
+			model, err := cmdutil.WorkingDir(args[0])
 			if err != nil {
 				return err
 			}
@@ -119,7 +119,7 @@ func NewKilnCmd() *cobra.Command {
 		Short: "Render a turntable MP4 of a model on the daemon host",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			model, err := daemonPath(args[0])
+			model, err := cmdutil.WorkingDir(args[0])
 			if err != nil {
 				return err
 			}
@@ -157,14 +157,6 @@ func needKiln(cl *client.Client) error {
 		return errors.New("this daemon does not support 3D models, update it")
 	}
 	return nil
-}
-
-// daemonPath makes a path absolute for the daemon. The working directory means nothing to a remote one.
-func daemonPath(path string) (string, error) {
-	if cmdutil.FlagHost != "" {
-		return path, nil
-	}
-	return filepath.Abs(path)
 }
 
 func saveModel(ctx context.Context, cl *client.Client, model, file string) error {

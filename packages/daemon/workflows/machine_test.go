@@ -3,6 +3,8 @@
 package workflows
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -675,5 +677,93 @@ states:
 	time.Sleep(100 * time.Millisecond)
 	if r, ok := eng2.loadRun(wf.ID, "wfrun-wtrecov"); !ok || r.Status != "running" || len(r.Steps) != 1 {
 		t.Fatalf("run resumed before RecoverMachineRuns: %+v", r)
+	}
+}
+
+func TestPullRequestTargetAsksForTheChangeRequest(t *testing.T) {
+	eng := NewEngine(openStore(t), nil, nil)
+	t.Cleanup(eng.Close)
+	var got protocol.WorktreeCreateRequest
+	eng.SetWorktreeCreator(func(_ context.Context, req protocol.WorktreeCreateRequest) (string, error) {
+		got = req
+		return "/wt", nil
+	})
+	prepare := func(number string) error {
+		_, err := eng.prepareWorktree(t.Context(), "/repo", protocol.WorkflowWorktreeTarget{Mode: "checkout-pr", PRNumber: number}, eng.machineContext(&protocol.WorkflowRun{}))
+		return err
+	}
+	if err := prepare("#12"); err != nil {
+		t.Fatal(err)
+	}
+	// Named as a change request, the checkout of a fork is told apart from a branch of the repository.
+	if got.RepoRoot != "/repo" || got.Branch != "kaji-pr-12" || got.Action != protocol.WorktreeActionCheckout || got.CheckoutSource == nil || got.CheckoutSource.Number != 12 {
+		t.Fatalf("request = %+v", got)
+	}
+	for _, bad := range []string{"", "0", "-3", "main"} {
+		if err := prepare(bad); err == nil {
+			t.Fatalf("pull request %q was accepted", bad)
+		}
+	}
+}
+
+func TestStepWhoseAgentIsStoppedFails(t *testing.T) {
+	st := openStore(t)
+	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, w := newTestEngine(t, st, am)
+	for name, source := range map[string]string{
+		"steps": `
+id: stopped-steps
+steps:
+  - id: work
+    kind: agent
+    provider: demo
+    prompt: "hang forever"
+  - id: after
+    kind: shell
+    command: echo after
+`,
+		"states": `
+id: stopped-states
+initial: work
+states:
+  work:
+    provider: demo
+    prompt: "hang forever"
+    auto_archive: true
+    on:
+      ok: after
+  after:
+    command: echo after
+    on:
+      ok: done
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: source})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := eng.Run(wf.ID, t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := w.waitFor(t, run.ID, func(r protocol.WorkflowRun) bool { return len(r.Steps) > 0 && r.Steps[0].AgentID != "" }).Steps[0].AgentID
+			if err := am.Abort(id); err != nil {
+				t.Fatal(err)
+			}
+			final := w.waitFor(t, run.ID, finished)
+			if final.Status != "failed" || final.Steps[0].Status != "failed" || !strings.Contains(final.Error, "the agent was stopped") {
+				t.Fatalf("run = %+v", final)
+			}
+			if slices.ContainsFunc(final.Steps, func(s protocol.WorkflowStepRun) bool { return s.StepID == "after" && s.Status != "pending" }) {
+				t.Fatalf("the run went on: %+v", final.Steps)
+			}
+			if snap, ok := am.Get(id); !ok || snap.Archived {
+				t.Fatalf("the stopped agent was archived: %+v", snap)
+			}
+		})
 	}
 }

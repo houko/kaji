@@ -68,9 +68,9 @@ type EventHandlers struct {
 	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
 	// Orca Bots push events.
-	OnBotChanged           func(protocol.BotChangedEvent)
-	OnBotItemChanged       func(protocol.BotItem)
-	OnBotGroupChanged      func(protocol.BotGroupChangedEvent)
+	OnBotChanged            func(protocol.BotChangedEvent)
+	OnBotItemChanged        func(protocol.BotItem)
+	OnBotGroupChanged       func(protocol.BotGroupChangedEvent)
 	OnBotGroupMessage       func(protocol.BotGroupMessage)
 	OnBotSuggestionChanged  func(protocol.BotSuggestion)
 	OnKilnProgress          func(protocol.KilnProgressEvent)
@@ -920,6 +920,12 @@ func (c *Client) WaitForFinish(ctx context.Context, agentID string, timeoutMs in
 	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs}, &out)
 }
 
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the agent's queue: it also ends, with Withdrawn set, once that message is withdrawn. A daemon that does not report this waits as WaitForFinish does.
+func (c *Client) WaitForQueuedMessage(ctx context.Context, agentID, messageID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
+	var out protocol.WaitForFinishResponse
+	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs, QueuedMessageID: messageID}, &out)
+}
+
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	var out protocol.FetchTimelineResponse
 	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, req, &out)
@@ -1343,6 +1349,15 @@ func (c *Client) RunningScripts(ctx context.Context) ([]protocol.ScriptStatus, e
 	}
 	var out []protocol.ScriptStatus
 	return out, c.Call(ctx, protocol.MsgScriptRunningReq, nil, &out)
+}
+
+// ScriptOutput reads what a script's current or last run wrote from req.Offset on.
+func (c *Client) ScriptOutput(ctx context.Context, req protocol.ScriptOutputRequest) (protocol.ScriptOutputResponse, error) {
+	var out protocol.ScriptOutputResponse
+	if !c.ServerInfo().Features.ScriptOutput {
+		return out, errors.New("this daemon cannot follow the output of a script; update it")
+	}
+	return out, c.Call(ctx, protocol.MsgScriptOutputReq, req, &out)
 }
 
 func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {

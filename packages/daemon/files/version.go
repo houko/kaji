@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -365,6 +366,10 @@ func copyEntry(src, dst string) (bool, error) {
 			}
 		}
 	default:
+		// It can be in the folder that is copied.
+		if store.OwnFile(src) {
+			return false, store.ErrOwnFile
+		}
 		in, err := os.Open(src)
 		if err != nil {
 			return false, err

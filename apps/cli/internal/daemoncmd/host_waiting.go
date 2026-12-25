@@ -61,8 +61,10 @@ func newHostWaitingCmd() *cobra.Command {
 				for i, h := range hosts {
 					row := &out[i+1]
 					*row = hostWaits{HostID: h.ID, Name: h.Name, Status: h.Status, Error: h.Error, Waiting: []hostWait{}}
-					if h.Disabled {
-						row.Status = "disabled"
+					if h.Status != "online" {
+						if row.Error == "" && !h.Disabled {
+							row.Error = "not connected yet"
+						}
 						continue
 					}
 					wg.Go(func() {
@@ -109,7 +111,11 @@ func printHostWaits(hosts []hostWaits) {
 	}
 	for _, h := range hosts {
 		if h.Status != "online" {
-			line := fmt.Sprintf("%s is %s, so what waits there is unknown", h.Name, h.Status)
+			status := h.Status
+			if status == "error" {
+				status = "refused"
+			}
+			line := fmt.Sprintf("%s is %s, so what waits there is unknown", h.Name, status)
 			if h.Error != "" {
 				line += ": " + h.Error
 			}
@@ -156,8 +162,15 @@ func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 			}
 		case protocol.BucketFailed:
 			reason, command = "failed", "kaji logs "+a.ID+" --tail 5"
+			// The daemon does not continue this one at the reset by itself.
+			if lim := a.UsageLimit; lim != nil {
+				reason, command = "usage_limit", "kaji agent resume "+a.ID
+				if lim.ResetAt == nil {
+					command += " --now"
+				}
+			}
 		case protocol.BucketWaitingReset:
-			reason, command = "usage_limit", "kaji agent resume "+a.ID
+			reason, command = "usage_limit", "kaji agent resume "+a.ID+" --now"
 		default:
 			continue
 		}

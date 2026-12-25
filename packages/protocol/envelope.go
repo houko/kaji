@@ -56,6 +56,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
+	// ScriptOutput means script.output.request reads a script's output from an offset on.
+	ScriptOutput bool `json:"scriptOutput,omitempty"`
 	// ChildAgentModel means the daemon follows DaemonConfig.ChildAgentModel.
 	ChildAgentModel     bool `json:"childAgentModel,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`

@@ -94,6 +94,11 @@ func find(mgr *config.Manager) (Instance, bool, error) {
 	return inst, true, nil
 }
 
+// Answers asks the daemon of inst once more, with more time than Find has: on a busy computer a healthy daemon can need longer. One that is gone, or another one at its address, is still told at once.
+func (inst Instance) Answers(timeout time.Duration) bool {
+	return probeHealth(inst.ListenAddr, inst.ServerID, timeout)
+}
+
 // Start launches `kaji daemon run` detached from the caller (its own session or process group, output appended to daemon.log) unless a healthy daemon already serves home, and waits until it answers /health.
 func Start(opts StartOptions) (StartResult, error) {
 	mgr, err := config.Open(opts.Home)

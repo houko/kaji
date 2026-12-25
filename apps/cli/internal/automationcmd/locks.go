@@ -91,7 +91,11 @@ func newLockAcquireCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() { fmt.Println(res.Guidance) })
+				var held []string
+				if res.Acquired {
+					held = []string{res.Lock.Name}
+				}
+				cmdutil.PrintOutputIDs(res, held, func() { fmt.Println(res.Guidance) })
 				if res.Acquired {
 					return nil
 				}
@@ -131,7 +135,11 @@ func newLockReleaseCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				var released []string
+				if res.Released {
+					released = []string{res.Name}
+				}
+				cmdutil.PrintOutputIDs(res, released, func() {
 					switch {
 					case !res.Released:
 						fmt.Printf("There was no lock on %s to release\n", res.Name)

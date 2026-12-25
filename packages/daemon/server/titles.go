@@ -53,23 +53,13 @@ func (d *Daemon) handleTitleRPC(ctx context.Context, client *wsClient, sm protoc
 
 // renameWorkspace sets a workspace title chosen by the user or an agent; an empty title clears it back to the branch or directory name, which Kaji owns again.
 func (d *Daemon) renameWorkspace(workspaceID, title string) (protocol.Workspace, error) {
-	ws, ok, err := d.store.GetWorkspace(workspaceID)
-	if err != nil {
-		return protocol.Workspace{}, err
-	}
-	if !ok {
-		return protocol.Workspace{}, errors.New("workspace not found")
-	}
-	if title = strings.TrimSpace(title); title == "" {
-		ws.Title, ws.TitleSource = protocol.WorkspacePlaceholderTitle(ws.Branch, ws.Cwd), protocol.TitleSourceAuto
-	} else {
-		ws.Title, ws.TitleSource = title, protocol.TitleSourceUser
-	}
-	saved, err := d.store.SaveWorkspace(ws)
-	if err == nil {
-		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
-	return saved, err
+	return d.changeWorkspace(workspaceID, func(ws *protocol.Workspace) {
+		if title = strings.TrimSpace(title); title == "" {
+			ws.Title, ws.TitleSource = protocol.WorkspacePlaceholderTitle(ws.Branch, ws.Cwd), protocol.TitleSourceAuto
+		} else {
+			ws.Title, ws.TitleSource = title, protocol.TitleSourceUser
+		}
+	})
 }
 
 // regenerateWorkspaceTitle replaces a workspace title with one generated from the workspace's first prompt. Unlike naming a new workspace it never renames the branch. A user-set title is refused unless force is set, and a rename made while the model ran wins.
