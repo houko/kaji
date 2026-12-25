@@ -75,7 +75,7 @@ func (c *slowCreationConn) Write(_ context.Context, _ websocket.MessageType, dat
 		return err
 	}
 	if env.Type == protocol.EnvelopeHello {
-		c.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		c.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		return nil
 	}
 	var sm protocol.SessionMessage

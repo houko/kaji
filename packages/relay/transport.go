@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -12,10 +13,52 @@ import (
 
 const (
 	// MaxRecordChunkSize keeps every Noise AEAD ciphertext well under the 65535-byte Noise limit.
-	MaxRecordChunkSize = 56 * 1024
-	recordFlagFirst    = 0x01
-	recordFlagFinal    = 0x02
+	MaxRecordChunkSize      = 56 * 1024
+	recordFlagFirst         = 0x01
+	recordFlagFinal         = 0x02
+	secureReadRawInitCap    = MaxRecordChunkSize + 64
+	maxRetainedTransportBuf = 256 * 1024
+	rawReadPoolInitCap      = 8 * 1024
+	rawReadPoolMaxCap       = 64 * 1024
 )
+
+var rawReadBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, rawReadPoolInitCap)
+		return &b
+	},
+}
+
+func readWSMessageTo(ctx context.Context, conn *websocket.Conn, buf []byte, initCap int) (websocket.MessageType, []byte, error) {
+	typ, r, err := conn.Reader(ctx)
+	if err != nil {
+		return 0, buf, err
+	}
+	if cap(buf) < initCap {
+		buf = make([]byte, 0, initCap)
+	} else {
+		buf = buf[:0]
+	}
+	for {
+		if len(buf) == cap(buf) {
+			nextCap := cap(buf) * 2
+			if nextCap < initCap {
+				nextCap = initCap
+			}
+			nb := make([]byte, len(buf), nextCap)
+			copy(nb, buf)
+			buf = nb
+		}
+		n, rerr := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return typ, buf, nil
+			}
+			return 0, buf, rerr
+		}
+	}
+}
 
 // Transport is a frame-oriented WebSocket connection (either raw WS or Noise NK E2EE over WS).
 type Transport interface {
@@ -30,7 +73,23 @@ type RawTransport struct {
 }
 
 func (r RawTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
-	return r.Conn.Read(ctx)
+	bp := rawReadBufPool.Get().(*[]byte)
+	typ, raw, err := readWSMessageTo(ctx, r.Conn, *bp, rawReadPoolInitCap)
+	if err != nil {
+		if cap(raw) <= rawReadPoolMaxCap {
+			*bp = raw[:0]
+			rawReadBufPool.Put(bp)
+		}
+		return 0, nil, err
+	}
+	if cap(raw) > rawReadPoolMaxCap {
+		return typ, raw, nil
+	}
+	out := make([]byte, len(raw))
+	copy(out, raw)
+	*bp = raw[:0]
+	rawReadBufPool.Put(bp)
+	return typ, out, nil
 }
 
 func (r RawTransport) Write(ctx context.Context, typ websocket.MessageType, data []byte) error {
@@ -50,6 +109,7 @@ type SecureTransport struct {
 	writePlain  []byte
 	writeCipher []byte
 	readMu      sync.Mutex
+	readRaw     []byte
 	readPlain   []byte
 }
 
@@ -165,26 +225,24 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		started   bool
 	)
 	for {
-		msgType, raw, err := s.conn.Read(ctx)
+		msgType, raw, err := readWSMessageTo(ctx, s.conn, s.readRaw, secureReadRawInitCap)
+		if cap(raw) <= maxRetainedTransportBuf {
+			s.readRaw = raw[:0]
+		} else {
+			s.readRaw = nil
+		}
 		if err != nil {
 			return 0, nil, err
 		}
 		if msgType != websocket.MessageBinary {
 			continue
 		}
-		var (
-			k   FrameKind
-			rec []byte
-		)
-		if !started {
-			// First chunk: decrypt into a fresh buffer so single-chunk frames can be returned zero-copy.
-			k, rec, err = s.ch.Open(raw)
-		} else {
-			// Continuation chunks: decrypt into reusable readPlain to avoid per-chunk allocations.
-			var backing []byte
-			k, rec, backing, err = s.ch.openTo(s.readPlain, raw)
-			if backing != nil {
-				s.readPlain = backing
+		k, rec, backing, err := s.ch.openTo(s.readPlain, raw)
+		if backing != nil {
+			if cap(backing) <= maxRetainedTransportBuf {
+				s.readPlain = backing[:0]
+			} else {
+				s.readPlain = nil
 			}
 		}
 		if err != nil {
@@ -202,16 +260,17 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 			}
 			kind = k
 			expected = total
-			// Fast path: single-chunk message can return chunk directly with zero extra copy.
 			if flags&recordFlagFinal != 0 {
 				if uint32(len(chunk)) != expected {
 					return 0, nil, fmt.Errorf("relay length mismatch: got %d want %d", len(chunk), expected)
 				}
+				out := make([]byte, len(chunk))
+				copy(out, chunk)
 				wsType := websocket.MessageText
 				if kind == FrameBinary {
 					wsType = websocket.MessageBinary
 				}
-				return wsType, chunk, nil
+				return wsType, out, nil
 			}
 			assembled = make([]byte, 0, total)
 			started = true

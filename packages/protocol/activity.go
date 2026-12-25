@@ -1,6 +1,6 @@
 package protocol
 
-// ActivityKind is what an agent does at the moment, finer than its AgentStatus. It is an open string: a client reads a kind it does not know as ActivityWorking.
+// ActivityKind is what a session does at the moment, finer than its SessionStatus. It is an open string: a client reads a kind it does not know as ActivityWorking.
 type ActivityKind string
 
 const (
@@ -16,7 +16,7 @@ const (
 	ActivityReading ActivityKind = "reading"
 	// ActivityCommand runs any other command.
 	ActivityCommand ActivityKind = "command"
-	// ActivityWaiting goes on once something else happens: the user answers, another agent or a subagent ends, a lock is free, a usage limit resets, or a command that only waits returns.
+	// ActivityWaiting goes on once something else happens: the user answers, another session or a subagent ends, a lock is free, a usage limit resets, or a command that only waits returns.
 	ActivityWaiting ActivityKind = "waiting"
 	// ActivityIdle does nothing.
 	ActivityIdle ActivityKind = "idle"
@@ -42,12 +42,12 @@ func MoreTelling(a, b ActivityKind) ActivityKind {
 	return a
 }
 
-// AgentActivity is what an agent does at the moment. Its snapshot's Activity only tells what a running turn does, so waiting and idle are read from the rest of the snapshot, and a daemon that does not send Activity still gives working, waiting or idle.
-func AgentActivity(a AgentSnapshot) ActivityKind {
+// SessionActivity is what a session does at the moment. Its snapshot's Activity only tells what a running turn does, so waiting and idle are read from the rest of the snapshot, and a daemon that does not send Activity still gives working, waiting or idle.
+func SessionActivity(a SessionSnapshot) ActivityKind {
 	switch {
-	case a.Archived || a.Status == AgentStatusClosed:
+	case a.Archived || a.Status == SessionStatusClosed:
 		return ActivityIdle
-	case AgentNeedsInput(a), a.WaitingOn != nil, a.UsageLimit.WaitingForReset() && a.Status == AgentStatusError:
+	case SessionNeedsInput(a), a.WaitingOn != nil, a.UsageLimit.WaitingForReset() && a.Status == SessionStatusError:
 		return ActivityWaiting
 	case inTurn(a):
 		if activityRank[a.Activity] > 0 {

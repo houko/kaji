@@ -1,12 +1,12 @@
 ---
 name: kaji-committee
-description: Form a committee of two high-reasoning Kaji agents to step back, do root cause analysis, and produce a plan. Use when stuck, looping, tunnel-visioning, or facing a hard planning problem.
+description: Form a committee of two high-reasoning Kaji sessions to step back, do root cause analysis, and produce a plan. Use when stuck, looping, tunnel-visioning, or facing a hard planning problem.
 user-invocable: true
 ---
 
 # Kaji Committee
 
-Two agents from contrasting profiles, fresh context, planning a solution in parallel.
+Two sessions from contrasting profiles, fresh context, planning a solution in parallel.
 
 Use the user's request and the current conversation as input.
 
@@ -29,14 +29,14 @@ If the user names profiles, use those. If fewer than two suitable profiles exist
   This is analysis only. Do NOT edit, create, or delete any files. Do NOT write code.
   ```
 
-- Do not hurry members. Models can reason for 15 to 30 minutes. Call `wait_for_agent` with a long `timeout_ms` and call it again when it times out; do not send hurry-ups or stop them.
+- Do not hurry members. Models can reason for 15 to 30 minutes. Call `wait_for_session` with a long `timeout_ms` and call it again when it times out; do not send hurry-ups or stop them.
 
 ## Workflow
 
 1. Write one problem-level prompt.
-2. Call `create_agent` twice with the same prompt and a different `profile` each.
+2. Call `create_session` twice with the same prompt and a different `profile` each.
 3. Wait for both responses.
-4. Resolve disagreements by passing each member's argument to the other with `send_agent_message`.
+4. Resolve disagreements by passing each member's argument to the other with `send_session_message`.
 5. Repeat until they converge.
 
 Share the consensus with the user, and summarize where the members diverged and how they resolved it.

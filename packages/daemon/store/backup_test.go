@@ -35,7 +35,7 @@ func TestNewVersionKeepsACopyOfTheDatabase(t *testing.T) {
 	if _, err := st.SaveProject(protocol.Project{ID: "first", Name: "first", Path: "/work/first"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: "agent", Title: "Fix the parser"}); err != nil {
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "session", Title: "Fix the parser"}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -80,7 +80,7 @@ func TestNewVersionKeepsACopyOfTheDatabase(t *testing.T) {
 	}
 	if old.searchFTS {
 		var id string
-		if err := old.db.QueryRow(`SELECT t.agent_id FROM agent_search_fts f JOIN agent_search_text t ON t.rowid = f.rowid WHERE agent_search_fts MATCH 'parser'`).Scan(&id); err != nil || id != "agent" {
+		if err := old.db.QueryRow(`SELECT t.session_id FROM session_search_fts f JOIN session_search_text t ON t.rowid = f.rowid WHERE session_search_fts MATCH 'parser'`).Scan(&id); err != nil || id != "session" {
 			t.Fatalf("the copy's search index finds %q, %v", id, err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestFailedUpgradeKeepsAndNamesTheCopy(t *testing.T) {
 	home := t.TempDir()
 	st := openVersion(t, home, "1.0")
 	// A table of this name keeps the migration from creating its index.
-	if _, err := st.db.Exec(`DROP TABLE agent_files; CREATE TABLE agent_files (unrelated TEXT)`); err != nil {
+	if _, err := st.db.Exec(`DROP TABLE session_files; CREATE TABLE session_files (unrelated TEXT)`); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -147,7 +147,7 @@ func TestFailedUpgradeKeepsAndNamesTheCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := broken.db.Exec(`DROP TABLE agent_files`); err != nil {
+	if _, err := broken.db.Exec(`DROP TABLE session_files`); err != nil {
 		t.Fatal(err)
 	}
 	broken.Close()

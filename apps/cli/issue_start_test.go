@@ -48,23 +48,23 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 		t.Fatalf("refused commands left %+v, %v", list, err)
 	}
 
-	started := func(ws protocol.Workspace) (protocol.AgentSnapshot, string) {
+	started := func(ws protocol.Workspace) (protocol.SessionSnapshot, string) {
 		t.Helper()
-		agents, err := cl.ListAgents(ctx, ws.ID, true)
-		if err != nil || len(agents) != 1 {
-			t.Fatalf("agents of %s = %+v, %v", ws.ID, agents, err)
+		sessions, err := cl.ListSessions(ctx, ws.ID, true)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("sessions of %s = %+v, %v", ws.ID, sessions, err)
 		}
-		tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agents[0].ID, Limit: 50})
+		tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessions[0].ID, Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, row := range tl.Rows {
 			if row.Item.Type == protocol.TimelineUserMessage {
-				return agents[0], row.Item.Text
+				return sessions[0], row.Item.Text
 			}
 		}
-		t.Fatalf("agent %s got no prompt", agents[0].ID)
-		return agents[0], ""
+		t.Fatalf("session %s got no prompt", sessions[0].ID)
+		return sessions[0], ""
 	}
 	var list []protocol.Workspace
 	c.run(&list, create("--issue", "#3", "--provider", "demo")...)
@@ -73,7 +73,7 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 		t.Fatalf("workspace = %+v", ws)
 	}
 	if a, prompt := started(ws); a.Provider != "demo" || prompt != "Resolve github issue #3: Leak\n\nFuel" {
-		t.Fatalf("agent of %s got %q", a.Provider, prompt)
+		t.Fatalf("session of %s got %q", a.Provider, prompt)
 	}
 
 	// With --project alone the issue is looked up in the project's directory, and a title or branch of one's own stays.
@@ -82,7 +82,7 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 		t.Fatalf("workspace = %+v", list[0])
 	}
 	if _, prompt := started(list[0]); prompt != "Resolve jira issue KAJI-7: Fix login" {
-		t.Fatalf("agent got %q", prompt)
+		t.Fatalf("session got %q", prompt)
 	}
 	c.run(&list, "workspace", "create", "--project", ws.ProjectID, "--base", "main", "--issue", "3", "--new-branch", "leak-again", "--provider", "demo")
 	if list[0].Branch != "leak-again" || list[0].Title != "#3 Leak" {

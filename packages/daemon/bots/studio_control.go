@@ -270,8 +270,8 @@ func (s *Service) relaunchStudio(item protocol.BotItem, action string, verifyOnl
 	}
 	previous := ""
 	if !verifyOnly {
-		if s.deps.Agents == nil {
-			return empty, errors.New("agents unavailable")
+		if s.deps.Sessions == nil {
+			return empty, errors.New("sessions unavailable")
 		}
 		staff, err := s.StudioStaff()
 		if err != nil {
@@ -282,15 +282,15 @@ func (s *Service) relaunchStudio(item protocol.BotItem, action string, verifyOnl
 				return empty, errors.New("team member off duty")
 			}
 		}
-		ids := []string{item.AgentID}
+		ids := []string{item.SessionID}
 		for _, h := range m.Hires {
-			if h.AgentID != "" {
-				ids = append(ids, h.AgentID)
+			if h.SessionID != "" {
+				ids = append(ids, h.SessionID)
 			}
 		}
 		for _, id := range ids {
-			a, ok := s.deps.Agents.Get(id)
-			if !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.AgentStatusRunning || a.ActiveTurnID != "" {
+			a, ok := s.deps.Sessions.Get(id)
+			if !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.SessionStatusRunning || a.ActiveTurnID != "" {
 				return empty, errors.New("employee unavailable or still running")
 			}
 		}
@@ -419,7 +419,7 @@ func adjustTeam(item string, m *protocol.StudioMission, req protocol.StudioContr
 		if title != "" {
 			h.Task = title
 		}
-		h.AgentID, h.Report = "", ""
+		h.SessionID, h.Report = "", ""
 		*t = protocol.StudioTask{Title: h.Task, EmployeeID: h.EmployeeID, DependsOn: t.DependsOn, Status: "queued"}
 	default:
 		return errors.New("unknown roster adjustment")

@@ -24,8 +24,8 @@ type controlRig struct {
 	conn string
 }
 
-// startControl mounts the tab with spaces, one agent a workspace.
-func startControl(t *testing.T, agents []protocol.AgentSnapshot, opts ...nsgotest.Option) *controlRig {
+// startControl mounts the tab with spaces, one session a workspace.
+func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsgotest.Option) *controlRig {
 	t.Helper()
 	r := &controlRig{t: t, conn: "connected"}
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -40,7 +40,7 @@ func startControl(t *testing.T, agents []protocol.AgentSnapshot, opts ...nsgotes
 		s.CompactLayout.Set(true)
 		s.Shell.SelectMobileTab(state.MobileTabControl)
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
-		r.put(agents)
+		r.put(sessions)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneControl(cx, s, nil)}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844)}, opts...)...)
 	r.Settle()
@@ -48,14 +48,14 @@ func startControl(t *testing.T, agents []protocol.AgentSnapshot, opts ...nsgotes
 	return r
 }
 
-// put has the host report agents.
-func (r *controlRig) put(agents []protocol.AgentSnapshot) {
+// put has the host report sessions.
+func (r *controlRig) put(sessions []protocol.SessionSnapshot) {
 	var spaces []protocol.Workspace
-	for _, a := range agents {
+	for _, a := range sessions {
 		spaces = append(spaces, protocol.Workspace{ID: a.WorkspaceID, Title: "Talk " + a.WorkspaceID, ProjectID: "kaji"})
 	}
 	r.s.Workspaces.Set(spaces)
-	r.s.Agents.Set(slices.Clone(agents))
+	r.s.Sessions.Set(slices.Clone(sessions))
 }
 
 func (r *controlRig) set(change func()) {
@@ -98,45 +98,45 @@ func (r *controlRig) wantOpened(what, id string) {
 	}
 }
 
-func controlTalk(id string, minutes int, change ...func(*protocol.AgentSnapshot)) protocol.AgentSnapshot {
-	a := protocol.AgentSnapshot{ID: "agent-" + id, WorkspaceID: id, Provider: "claude", Status: protocol.AgentStatusIdle, LastAssistantText: "All of it is in place now. The rest follows.", UpdatedAt: time.Now().Add(-time.Duration(minutes) * time.Minute)}
+func controlTalk(id string, minutes int, change ...func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
+	a := protocol.SessionSnapshot{ID: "session-" + id, WorkspaceID: id, Provider: "claude", Status: protocol.SessionStatusIdle, LastAssistantText: "All of it is in place now. The rest follows.", UpdatedAt: time.Now().Add(-time.Duration(minutes) * time.Minute)}
 	for _, c := range change {
 		c(&a)
 	}
 	return a
 }
 
-func controlAsks(command string) func(*protocol.AgentSnapshot) {
-	return func(a *protocol.AgentSnapshot) {
-		a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "ask-" + a.WorkspaceID, AgentID: a.ID, ToolName: "Bash", Command: command, CreatedAt: a.UpdatedAt}}
+func controlAsks(command string) func(*protocol.SessionSnapshot) {
+	return func(a *protocol.SessionSnapshot) {
+		a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "ask-" + a.WorkspaceID, SessionID: a.ID, ToolName: "Bash", Command: command, CreatedAt: a.UpdatedAt}}
 	}
 }
 
 var controlLong = strings.Repeat("echo one two three four five six seven\n", 14)
 
-func controlWorks(a *protocol.AgentSnapshot) {
-	a.Status, a.ActiveTurnID = protocol.AgentStatusRunning, "turn"
+func controlWorks(a *protocol.SessionSnapshot) {
+	a.Status, a.ActiveTurnID = protocol.SessionStatusRunning, "turn"
 }
 
-func controlDone(reason string) func(*protocol.AgentSnapshot) {
-	return func(a *protocol.AgentSnapshot) {
+func controlDone(reason string) func(*protocol.SessionSnapshot) {
+	return func(a *protocol.SessionSnapshot) {
 		at := a.UpdatedAt
 		a.AttentionRequired, a.AttentionReason, a.AttentionTimestamp = true, reason, &at
 		if reason == protocol.AttentionError {
-			a.Status, a.LastError = protocol.AgentStatusError, "The build ran out of space"
+			a.Status, a.LastError = protocol.SessionStatusError, "The build ran out of space"
 		}
 	}
 }
 
 func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
-	agents := []protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20), controlTalk("c", 30)}
-	r := startControl(t, agents)
+	sessions := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20), controlTalk("c", 30)}
+	r := startControl(t, sessions)
 	r.wantOrder("at first", "a", "b", "c")
 
 	// The result of c would take the first place, which the finger is on.
 	at := r.Find("id:control-row-workspace:a").WindowFrame()
 	finger := r.Touch("id:control-row-workspace:a", core.Point{X: at.Size.Width / 2, Y: at.Size.Height / 2})
-	news := slices.Clone(agents)
+	news := slices.Clone(sessions)
 	news[2] = controlTalk("c", 0, controlDone(protocol.AttentionFinished))
 	r.set(func() { r.put(news) })
 	r.wantOrder("with a finger on the list", "a", "b", "c")
@@ -147,9 +147,9 @@ func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
 }
 
 func TestControlRowThatMovedTakesNoTap(t *testing.T) {
-	agents := []protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
-	r := startControl(t, agents)
-	news := slices.Clone(agents)
+	sessions := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
+	r := startControl(t, sessions)
+	news := slices.Clone(sessions)
 	news[1] = controlTalk("b", 0, controlDone(protocol.AttentionFinished))
 	r.set(func() { r.put(news) })
 	r.wantOrder("after b finished", "b", "a")
@@ -161,14 +161,14 @@ func TestControlRowThatMovedTakesNoTap(t *testing.T) {
 }
 
 func TestControlHoldsItsOrderWhileRead(t *testing.T) {
-	var agents []protocol.AgentSnapshot
+	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		agents = append(agents, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
 	}
-	r := startControl(t, agents)
+	r := startControl(t, sessions)
 	before := r.order()
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
-	news := slices.Clone(agents)
+	news := slices.Clone(sessions)
 	news[15] = controlTalk("p", 0, controlDone(protocol.AttentionFinished))
 	r.set(func() { r.put(news) })
 	r.Advance(time.Second)
@@ -185,7 +185,7 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 func TestControlDeck(t *testing.T) {
 	// What is too long to answer from the deck opens from it, which is where a tap shows here without a host that takes answers.
 	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
-	r := startControl(t, []protocol.AgentSnapshot{one, two, controlTalk("c", 30)})
+	r := startControl(t, []protocol.SessionSnapshot{one, two, controlTalk("c", 30)})
 	first, second := "id:control-card-"+r.s.Control.Deck.Get()[0].Key, "id:control-card-"+r.s.Control.Deck.Get()[1].Key
 	if !r.Exists(first) || r.Exists(second) {
 		t.Fatal("the deck should show the oldest request alone")
@@ -214,7 +214,7 @@ func TestControlDeck(t *testing.T) {
 
 func TestControlStackedCardThatMovedTakesNoTap(t *testing.T) {
 	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
-	r := startControl(t, []protocol.AgentSnapshot{one, two})
+	r := startControl(t, []protocol.SessionSnapshot{one, two})
 	r.set(func() { r.s.Control.Filter.Set(state.ControlWaiting) })
 	r.Advance(time.Second)
 	deck := r.s.Control.Deck.Get()
@@ -222,7 +222,7 @@ func TestControlStackedCardThatMovedTakesNoTap(t *testing.T) {
 		t.Fatal("under Waiting every request should show")
 	}
 	// The first is answered elsewhere, and the second takes its place.
-	r.set(func() { r.put([]protocol.AgentSnapshot{controlTalk("a", 10), two}) })
+	r.set(func() { r.put([]protocol.SessionSnapshot{controlTalk("a", 10), two}) })
 	r.Press("id:request-view")
 	r.wantOpened("a card that has just moved up", "")
 	r.Advance(state.CardGuard)
@@ -248,9 +248,9 @@ func TestControlTitleStaysWhole(t *testing.T) {
 }
 
 func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
-	quiet := []protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
+	quiet := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
 	r := startControl(t, quiet)
-	r.set(func() { r.put([]protocol.AgentSnapshot{quiet[0], controlTalk("b", 0, controlAsks("go test ./..."))}) })
+	r.set(func() { r.put([]protocol.SessionSnapshot{quiet[0], controlTalk("b", 0, controlAsks("go test ./..."))}) })
 	r.Press("id:control-row-workspace:a")
 	r.wantOpened("a card has just pushed the rows down", "")
 	card := "id:control-card-" + r.s.Control.Deck.Get()[0].Key
@@ -263,12 +263,12 @@ func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 }
 
 func TestControlQuietAndBusy(t *testing.T) {
-	r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
 	if r.Exists("id:control-chips") {
 		t.Fatal("a quiet page needs no filters")
 	}
 	r.set(func() {
-		r.put([]protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 1, controlDone(protocol.AttentionError))})
+		r.put([]protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks), controlTalk("c", 1, controlDone(protocol.AttentionError))})
 	})
 	for id, want := range map[string]bool{"all": true, "waiting": false, "running": true, "new": false, "failed": true, "snoozed": false} {
 		if got := r.Exists("id:control-chips-" + id); got != want {
@@ -288,7 +288,7 @@ func TestControlQuietAndBusy(t *testing.T) {
 }
 
 func TestControlWhileTheHostIsAway(t *testing.T) {
-	r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 20, controlWorks), controlTalk("c", 30, controlDone(protocol.AttentionError))})
 	r.conn = "disconnected"
 	r.set(func() { r.s.ConnStatus.Set("disconnected") })
 	r.Advance(time.Second)
@@ -300,7 +300,7 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	}
 	// A message written now waits on the phone, and has a filter of its own.
 	r.set(func() {
-		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", AgentID: "agent-b", WorkspaceID: "b", Text: "Look at the size of the build"})
+		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", SessionID: "session-b", WorkspaceID: "b", Text: "Look at the size of the build"})
 	})
 	r.Press("id:control-chips-queued")
 	r.Settle()
@@ -319,11 +319,11 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 }
 
 func TestControlTabAgainScrollsToTheTop(t *testing.T) {
-	var agents []protocol.AgentSnapshot
+	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		agents = append(agents, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
 	}
-	r := startControl(t, agents)
+	r := startControl(t, sessions)
 	r.Advance(time.Second)
 	r.ScrollTo("id:control-list", core.Point{Y: 400})
 	r.set(func() { r.s.Shell.SelectMobileTab(state.MobileTabControl) })
@@ -334,7 +334,7 @@ func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 }
 
 func TestControlSwipeAndMenu(t *testing.T) {
-	r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
 	r.LongPress("id:control-row-workspace:b")
 	r.Advance(time.Second)
 	for id, want := range map[string]bool{"open": true, "pin": true, "later": true, "stop": true, "done": false, "read": false} {
@@ -354,7 +354,7 @@ func TestControlSwipeAndMenu(t *testing.T) {
 }
 
 func TestControlRefreshEnds(t *testing.T) {
-	r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 10)})
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10)})
 	r.PullToRefresh("id:control-list")
 	r.Advance(time.Second)
 	if r.Find("id:control-list").Scroll.Refreshing {
@@ -366,7 +366,7 @@ func TestControlFits(t *testing.T) {
 	long := "Rewrite the way the daemon keeps every provider's turns across a restart"
 	for _, tag := range []string{"en", "ja", "zh-Hans"} {
 		for _, scale := range []float32{1, 1.6} {
-			r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 9, controlAsks("ls")), controlTalk("c", 1, controlDone(protocol.AttentionError)), controlTalk("d", 3, controlWorks)},
+			r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 9, controlAsks("ls")), controlTalk("c", 1, controlDone(protocol.AttentionError)), controlTalk("d", 3, controlWorks)},
 				nsgotest.Environment(core.Environment{Locale: tag, FontScale: scale}), nsgotest.Size(320, 640))
 			r.set(func() {
 				spaces := slices.Clone(r.s.Workspaces.Get())
@@ -482,11 +482,11 @@ func TestControlMissionSaysWhatItsLeadDecided(t *testing.T) {
 		{"the round it led to", protocol.StudioMission{Phase: "review", StrategyUsed: true, NextCycle: "next", Strategy: &protocol.StudioStrategy{Action: "propose", Brief: "Index the notes"}}, ""},
 		{"another answer", protocol.StudioMission{Phase: "building"}, ""},
 	} {
-		r := startControl(t, []protocol.AgentSnapshot{controlTalk("a", 5)})
+		r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 5)})
 		item := protocol.BotItem{ID: "m", Title: "Notes", Status: protocol.BotItemInProgress, Studio: &c.m}
 		var got, phase string
 		nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			row := state.ControlRow{Owner: state.ControlMission, Kind: state.AttentionIdle, Mission: item, Agent: protocol.AgentSnapshot{LastAssistantText: "```json\n{\"action\":\"propose\",\"brief\":\"Index"}}
+			row := state.ControlRow{Owner: state.ControlMission, Kind: state.AttentionIdle, Mission: item, Session: protocol.SessionSnapshot{LastAssistantText: "```json\n{\"action\":\"propose\",\"brief\":\"Index"}}
 			got = controlRowState{cx: cx, controlPage: &controlPage{app: r.s}, row: func() state.ControlRow { return row }}.preview()
 			phase = studioPhase(cx, item)
 			return core.Group{}

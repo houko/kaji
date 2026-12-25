@@ -89,7 +89,7 @@ const (
 	ScheduleTriggerPR      = "pr"
 )
 
-// ScheduleRunTrigger is the flat metadata of the event that started a run. Request bodies are never stored: the run's agent fetches details itself.
+// ScheduleRunTrigger is the flat metadata of the event that started a run. Request bodies are never stored: the run's session fetches details itself.
 type ScheduleRunTrigger struct {
 	Source     string    `json:"source"` // ScheduleTriggerWebhook | ScheduleTriggerPR
 	Event      string    `json:"event,omitempty"`

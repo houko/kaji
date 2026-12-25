@@ -24,6 +24,13 @@ type gitCommand struct {
 	// reads marks a command that changes nothing, and readActions the first arguments with which others do not.
 	reads       bool
 	readActions string
+
+	// Pre-parsed lookup sets populated in init() to avoid strings.Fields allocations per command check.
+	actionSet     map[string]struct{}
+	optionSet     map[string]struct{}
+	valueSet      map[string]struct{}
+	inputSet      map[string]struct{}
+	readActionSet map[string]struct{}
 }
 
 // gitCommands are the git commands a Git view uses, but for git config, which checkConfig knows.
@@ -103,6 +110,50 @@ var hostingCommands = map[string]map[string][]string{
 // allowedEnv are the variables a client may set, with their values; GIT_EDITOR and GIT_SEQUENCE_EDITOR may also run a script in one of the client's temporary directories, which is how an interactive rebase receives its plan.
 var allowedEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_EDITOR=true", "GH_PROMPT_DISABLED=1", "GLAB_NO_PROMPT=1", "NO_COLOR=1"}
 
+var (
+	allowedEnvSet  map[string]struct{}
+	hostingAllowed map[string]map[string]map[string]struct{}
+)
+
+func wordSet(list string) map[string]struct{} {
+	fields := strings.Fields(list)
+	if len(fields) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(fields))
+	for _, f := range fields {
+		set[f] = struct{}{}
+	}
+	return set
+}
+
+func init() {
+	for name, cmd := range gitCommands {
+		cmd.actionSet = wordSet(cmd.actions)
+		cmd.optionSet = wordSet(cmd.options)
+		cmd.valueSet = wordSet(cmd.values)
+		cmd.inputSet = wordSet(cmd.input)
+		cmd.readActionSet = wordSet(cmd.readActions)
+		gitCommands[name] = cmd
+	}
+	allowedEnvSet = make(map[string]struct{}, len(allowedEnv))
+	for _, e := range allowedEnv {
+		allowedEnvSet[e] = struct{}{}
+	}
+	hostingAllowed = make(map[string]map[string]map[string]struct{}, len(hostingCommands))
+	for prog, cmds := range hostingCommands {
+		m := make(map[string]map[string]struct{}, len(cmds))
+		for cmd, opts := range cmds {
+			set := make(map[string]struct{}, len(opts))
+			for _, o := range opts {
+				set[o] = struct{}{}
+			}
+			m[cmd] = set
+		}
+		hostingAllowed[prog] = m
+	}
+}
+
 // pathCheck reports why a path is outside what a command may use.
 type pathCheck func(path string) error
 
@@ -144,8 +195,10 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 	if len(args) > 0 {
 		first = args[0]
 	}
-	if command.actions != "" && !listed(command.actions, first) {
-		return "", fmt.Errorf("this git %s command is not allowed", name)
+	if len(command.actionSet) > 0 {
+		if _, ok := command.actionSet[first]; !ok {
+			return "", fmt.Errorf("this git %s command is not allowed", name)
+		}
 	}
 	operands, paths, err := command.split(name, args)
 	if err != nil {
@@ -154,7 +207,12 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 	switch name {
 	case "diff":
 		// Outside paths turn git diff into a plain diff of any two files.
-		for _, arg := range append(slices.Clone(operands), paths...) {
+		for _, arg := range operands {
+			if filepath.IsAbs(arg) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../") {
+				return "", fmt.Errorf("git diff %s is outside the repository", arg)
+			}
+		}
+		for _, arg := range paths {
 			if filepath.IsAbs(arg) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../") {
 				return "", fmt.Errorf("git diff %s is outside the repository", arg)
 			}
@@ -177,15 +235,11 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 			}
 		}
 	}
-	if command.reads || listed(command.readActions, first) || name == "remote" && len(operands) == 0 || name == "symbolic-ref" && len(operands) == 1 {
+	_, isReadAction := command.readActionSet[first]
+	if command.reads || isReadAction || name == "remote" && len(operands) == 0 || name == "symbolic-ref" && len(operands) == 1 {
 		change = ""
 	}
 	return change, nil
-}
-
-// listed reports whether name is one of list, which spaces separate.
-func listed(list, name string) bool {
-	return slices.Contains(strings.Fields(list), name)
 }
 
 // split takes the options of git name from args and returns what is left, and the paths after "--". It refuses options outside the command's lists, also shortened ones, which git would take for the option they begin.
@@ -203,10 +257,13 @@ func (c gitCommand) split(name string, args []string) (operands, paths []string,
 		if arg[1] != '-' {
 			option, value, attached = arg[:2], arg[2:], len(arg) > 2
 		}
+		_, isOpt := c.optionSet[option]
+		_, isVal := c.valueSet[option]
+		_, isInput := c.inputSet[option]
 		switch {
-		case listed(c.options, option) && (arg[1] == '-' || !attached):
+		case isOpt && (arg[1] == '-' || !attached):
 			continue
-		case !listed(c.values, option) && !listed(c.input, option):
+		case !isVal && !isInput:
 			return nil, nil, fmt.Errorf("git %s %s is not allowed", name, option)
 		}
 		if !attached {
@@ -215,7 +272,7 @@ func (c gitCommand) split(name string, args []string) (operands, paths []string,
 			}
 			value = args[i]
 		}
-		if listed(c.input, option) && value != "-" {
+		if isInput && value != "-" {
 			return nil, nil, fmt.Errorf("git %s %s reads standard input only", name, option)
 		}
 	}
@@ -255,7 +312,7 @@ func checkHosting(program string, args []string, dir pathCheck) (change string, 
 		return "", fmt.Errorf("this %s command is not allowed", program)
 	}
 	command := args[0] + " " + args[1]
-	allowed, ok := hostingCommands[program][command]
+	allowed, ok := hostingAllowed[program][command]
 	if !ok {
 		return "", fmt.Errorf("%s %s is not allowed", program, command)
 	}
@@ -263,7 +320,7 @@ func checkHosting(program string, args []string, dir pathCheck) (change string, 
 		if !strings.HasPrefix(args[i], "-") {
 			continue
 		}
-		if !slices.Contains(allowed, args[i]) {
+		if _, ok := allowed[args[i]]; !ok {
 			return "", fmt.Errorf("%s %s %s is not allowed", program, command, args[i])
 		}
 		switch args[i] {
@@ -290,7 +347,7 @@ func checkHosting(program string, args []string, dir pathCheck) (change string, 
 // checkEnv refuses variables outside allowedEnv; script reports whether a path is in one of the client's temporary directories.
 func checkEnv(env []string, script func(path string) bool) error {
 	for _, entry := range env {
-		if slices.Contains(allowedEnv, entry) {
+		if _, ok := allowedEnvSet[entry]; ok {
 			continue
 		}
 		name, value, _ := strings.Cut(entry, "=")

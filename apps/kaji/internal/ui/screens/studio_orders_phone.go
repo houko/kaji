@@ -238,9 +238,9 @@ func orderBadge(app *state.AppState, it protocol.BotItem) phone.Badge {
 	return phone.NoBadge
 }
 
-// asks reports whether a mission waits for an answer to its agent's question rather than for a yes or no.
+// asks reports whether a mission waits for an answer to its session's question rather than for a yes or no.
 func asks(app *state.AppState, it protocol.BotItem) bool {
-	return it.Studio.Phase != "review" && slices.ContainsFunc(app.Agents.Get(), func(a protocol.AgentSnapshot) bool {
+	return it.Studio.Phase != "review" && slices.ContainsFunc(app.Sessions.Get(), func(a protocol.SessionSnapshot) bool {
 		return a.ID == it.Studio.ActiveID && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) > 0
 	})
 }
@@ -386,7 +386,7 @@ func ordersList(cx *core.Scope, p ordersPage, leave func()) core.Node {
 	}
 	rows := phone.Column("studio-history",
 		section(ordersNeedYou, locales.InboxNeedsYou), section(ordersWorking, locales.InboxWorking), section(ordersStopped, locales.StudioStopped),
-		section(ordersQueued, locales.StudioPoolWaiting), section(ordersAccepted, locales.StudioAccepted), section(ordersClosed, locales.AgentStatusClosed))
+		section(ordersQueued, locales.StudioPoolWaiting), section(ordersAccepted, locales.StudioAccepted), section(ordersClosed, locales.SessionStatusClosed))
 	rows.OnRefresh, rows.Refreshing = refresh, refreshing.Get
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkOrders(cx) }, leave, phone.IconButton{TestID: "studio-new-order", Icon: lucide.SquarePen, Tint: colors.Text, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.newOrder}),
@@ -517,7 +517,7 @@ func phoneDecision(cx *core.Scope, app *state.AppState, game *state.StudioState,
 	)}}
 }
 
-// phoneAsked leads to the chat of the agent that waits for a permission or an answer.
+// phoneAsked leads to the chat of the session that waits for a permission or an answer.
 func phoneAsked(cx *core.Scope, app *state.AppState, it protocol.BotItem) core.Node {
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 4}}, Children: []core.Node{phone.Button{TestID: "studio-answer", Kind: phone.Primary, Text: func() string {
 		if asks(app, it) {
@@ -525,9 +525,9 @@ func phoneAsked(cx *core.Scope, app *state.AppState, it protocol.BotItem) core.N
 		}
 		return locales.PhoneAnswerRequest(cx)
 	}, OnPress: func() {
-		if !app.OpenAgent(it.Studio.ActiveID) {
+		if !app.OpenSession(it.Studio.ActiveID) {
 			app.OpenWorkspacePane(it.WorkspaceID, state.PaneChat)
-			app.SelectAgent(it.Studio.ActiveID)
+			app.SelectSession(it.Studio.ActiveID)
 		}
 	}}}}
 }
@@ -567,11 +567,11 @@ func phoneTeam(cx *core.Scope, game *state.StudioState, it protocol.BotItem, nam
 			role = func() string { return it.Studio.Hires[i-1].Role }
 		}
 		badge := phone.NoBadge
-		agent := it.AgentID
+		session := it.SessionID
 		if i > 0 {
-			agent = it.Studio.Hires[i-1].AgentID
+			session = it.Studio.Hires[i-1].SessionID
 		}
-		if agent != "" && agent == it.Studio.ActiveID && it.Status == protocol.BotItemInProgress {
+		if session != "" && session == it.Studio.ActiveID && it.Status == protocol.BotItemInProgress {
 			badge = phone.Working
 		}
 		rows = append(rows, phone.OrderBleed(phone.OrderRow{TestID: fmt.Sprintf("studio-npc-%d", i), Avatar: phone.FaceAvatar{Face: func() string { return seatFace(game, it, i, name) }, Badge: func() phone.Badge { return badge }}, Title: func() string { return name }, Detail: role, Selected: func() bool { return i == picked }, OnPress: func() { pick(i) }}))

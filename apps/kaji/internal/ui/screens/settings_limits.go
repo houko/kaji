@@ -17,13 +17,13 @@ import (
 var (
 	limitMinuteChoices      = []int{0, 15, 30, 60, 120, 240}
 	limitTurnCostChoices    = []float64{0, 1, 2, 5, 10, 20}
-	limitAgentCostChoices   = []float64{0, 5, 10, 20, 50, 100}
+	limitSessionCostChoices = []float64{0, 5, 10, 20, 50, 100}
 	limitBudgetTurnChoices  = []int{0, 5, 10, 20, 50, 100}
 	limitBudgetTokenChoices = []int{0, 100_000, 500_000, 1_000_000, 5_000_000}
 	limitBudgetCostChoices  = []float64{0, 1, 2, 5, 10, 20}
 )
 
-// settingsLimits edits the daemon's guard rails for unattended agents (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every agent, and the budget agents give the agents they create. Agents can override them with `kaji agent limits`.
+// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, and the budget sessions give the sessions they create. Sessions can override them with `kaji session limits`.
 func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.DaemonConfig { return app.DaemonConfig.Get() }
 	set := app.SetLimitSettings
@@ -68,15 +68,17 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.TurnMaxCostUSD = v }) },
 				},
 			}),
-			settingItem(cx, app, "limits.agent-cost", motion.FormRow{
-				TitleFunc:  func() string { return locales.SettingsLimitsAgentCost(cx) },
-				DetailFunc: func() string { return locales.SettingsLimitsAgentCostDetail(cx) },
+			settingItem(cx, app, "limits.session-cost", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsSessionCost(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsSessionCostDetail(cx) },
 				Control: motion.Select[float64]{
-					TestID:      "settings-limits-agent-cost",
-					LabelFunc:   func() string { return locales.SettingsLimitsAgentCost(cx) },
-					Value:       func() float64 { return cfg().AgentMaxCostUSD },
-					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitAgentCostChoices, cfg().AgentMaxCostUSD, usd) },
-					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = v }) },
+					TestID:    "settings-limits-session-cost",
+					LabelFunc: func() string { return locales.SettingsLimitsSessionCost(cx) },
+					Value:     func() float64 { return cfg().SessionMaxCostUSD },
+					OptionsFunc: func() []ui.Option[float64] {
+						return limitOptions(limitSessionCostChoices, cfg().SessionMaxCostUSD, usd)
+					},
+					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = v }) },
 				},
 			}),
 			settingItem(cx, app, "limits.subagent-turns", motion.FormRow{
@@ -85,16 +87,16 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Select[int]{
 					TestID:    "settings-limits-child-turns",
 					LabelFunc: func() string { return locales.SettingsLimitsChildTurns(cx) },
-					Value:     func() int { return cfg().ChildAgentDefaultBudget.Turns },
+					Value:     func() int { return cfg().ChildSessionDefaultBudget.Turns },
 					OptionsFunc: func() []ui.Option[int] {
-						return limitOptions(limitBudgetTurnChoices, cfg().ChildAgentDefaultBudget.Turns, func(v int) string {
+						return limitOptions(limitBudgetTurnChoices, cfg().ChildSessionDefaultBudget.Turns, func(v int) string {
 							if v == 0 {
 								return off()
 							}
 							return locales.SettingsLimitsTurns(cx, v)
 						})
 					},
-					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Turns = v }) },
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildSessionDefaultBudget.Turns = v }) },
 				},
 			}),
 			settingItem(cx, app, "limits.subagent-tokens", motion.FormRow{
@@ -102,16 +104,16 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Select[int]{
 					TestID:    "settings-limits-child-tokens",
 					LabelFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
-					Value:     func() int { return cfg().ChildAgentDefaultBudget.Tokens },
+					Value:     func() int { return cfg().ChildSessionDefaultBudget.Tokens },
 					OptionsFunc: func() []ui.Option[int] {
-						return limitOptions(limitBudgetTokenChoices, cfg().ChildAgentDefaultBudget.Tokens, func(v int) string {
+						return limitOptions(limitBudgetTokenChoices, cfg().ChildSessionDefaultBudget.Tokens, func(v int) string {
 							if v == 0 {
 								return off()
 							}
 							return locales.SettingsLimitsTokens(cx, strconv.Itoa(v))
 						})
 					},
-					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.Tokens = v }) },
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildSessionDefaultBudget.Tokens = v }) },
 				},
 			}),
 			settingItem(cx, app, "limits.subagent-cost", motion.FormRow{
@@ -119,11 +121,11 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Select[float64]{
 					TestID:    "settings-limits-child-cost",
 					LabelFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
-					Value:     func() float64 { return cfg().ChildAgentDefaultBudget.CostUSD },
+					Value:     func() float64 { return cfg().ChildSessionDefaultBudget.CostUSD },
 					OptionsFunc: func() []ui.Option[float64] {
-						return limitOptions(limitBudgetCostChoices, cfg().ChildAgentDefaultBudget.CostUSD, usd)
+						return limitOptions(limitBudgetCostChoices, cfg().ChildSessionDefaultBudget.CostUSD, usd)
 					},
-					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildAgentDefaultBudget.CostUSD = v }) },
+					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildSessionDefaultBudget.CostUSD = v }) },
 				},
 			}),
 		},

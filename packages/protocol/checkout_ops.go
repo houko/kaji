@@ -37,7 +37,7 @@ const MaxCheckoutDiffSubscriptionsPerClient = 32
 // DiffModeAll compares the merge base with the base branch against the working tree, so committed, staged, unstaged and untracked changes show together (Paseo's "all" compare mode).
 const DiffModeAll CheckoutDiffMode = "all"
 
-// DiffModeTurn compares one agent turn's start checkpoint (FromRef) with its end checkpoint (ToRef), or with the working tree while the turn runs (ToRef empty). Checkpoints snapshot untracked files too, so the diff holds exactly what changed in the checkout during the turn.
+// DiffModeTurn compares one session turn's start checkpoint (FromRef) with its end checkpoint (ToRef), or with the working tree while the turn runs (ToRef empty). Checkpoints snapshot untracked files too, so the diff holds exactly what changed in the checkout during the turn.
 const DiffModeTurn CheckoutDiffMode = "turn"
 
 // PR merge methods accepted by gh and Paseo's checkout_pr_merge_request.

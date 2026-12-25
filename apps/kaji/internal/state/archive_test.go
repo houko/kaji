@@ -68,7 +68,7 @@ func (d *fakeArchiveDaemon) Write(_ context.Context, _ websocket.MessageType, da
 		return nil
 	}
 	if env.Type == protocol.EnvelopeHello {
-		d.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		d.send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		return nil
 	}
 	var sm protocol.SessionMessage
@@ -142,18 +142,18 @@ func startArchiveApp(t *testing.T, ids ...string) (*nsgotest.App, *AppState, *fa
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	var list []protocol.Workspace
-	var agents []protocol.AgentSnapshot
+	var sessions []protocol.SessionSnapshot
 	for i, id := range ids {
 		w := protocol.Workspace{ID: id, Title: id, Kind: protocol.WorkspaceKindWorktree, CheckoutStatus: &protocol.CheckoutStatus{Dirty: true}, UpdatedAt: time.Now().Add(-time.Duration(i) * time.Hour)}
 		d.workspaces[id] = w
 		list = append(list, w)
-		agents = append(agents, protocol.AgentSnapshot{ID: "agent-" + id, WorkspaceID: id, Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: w.UpdatedAt})
+		sessions = append(sessions, protocol.SessionSnapshot{ID: "session-" + id, WorkspaceID: id, Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: w.UpdatedAt})
 	}
 	s.mu.Lock()
 	s.client = cl
 	s.mu.Unlock()
 	s.Workspaces.Set(list)
-	s.Agents.Set(agents)
+	s.Sessions.Set(sessions)
 	app.Settle()
 	return app, s, d
 }

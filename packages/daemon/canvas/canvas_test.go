@@ -16,7 +16,7 @@ import (
 
 func join(t *testing.T, b *Board, name string) *Worker {
 	t.Helper()
-	w, err := b.Join("ag-"+name, name)
+	w, err := b.Join("se-"+name, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,15 +213,15 @@ func TestBoardsKeepTheirPictures(t *testing.T) {
 	if err := boards.Open("lead", 0, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	w, err := boards.Painter("lead", "ag-1", "Sky")
+	w, err := boards.Painter("lead", "se-1", "Sky")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := boards.Painter("lead", "ag-1", "Sky"); again != w {
+	if again, _ := boards.Painter("lead", "se-1", "Sky"); again != w {
 		t.Fatal("a painter got two pointers")
 	}
 	queue(t, w, Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{640, 700}, {700, 650}}})
-	boards.Leave("lead", "ag-1")
+	boards.Leave("lead", "se-1")
 	b, _ := boards.Get("lead")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		boards.mu.Lock()
@@ -244,7 +244,7 @@ func TestBoardsKeepTheirPictures(t *testing.T) {
 	if err := next.Open("lead", 0, 0, false); err != nil || len(got.Whole().Lines) != 1 {
 		t.Fatalf("%v: the picture is gone", err)
 	}
-	if w, err := next.Painter("lead", "ag-2", "Sea"); err != nil || w.info.ID != 1 {
+	if w, err := next.Painter("lead", "se-2", "Sea"); err != nil || w.info.ID != 1 {
 		t.Fatalf("%v %+v", err, w)
 	}
 	frames, stop := got.Watch()

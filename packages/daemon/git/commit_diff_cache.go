@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	maxCachedCommitDiffs      = 256
-	maxCachedCommitDiffBytes  = 4 << 20
+	maxCachedCommitDiffs     = 256
+	maxCachedCommitDiffBytes = 4 << 20
 )
 
 type commitDiffKey struct {

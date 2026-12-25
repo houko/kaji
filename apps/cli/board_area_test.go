@@ -46,7 +46,7 @@ func (p blockingProvider) RunTurn(ctx context.Context, _ providers.TurnRequest, 
 // startAreaDaemon runs a daemon with the given config.yaml and returns the CLI pointed at it and a client that reads its state.
 func startAreaDaemon(t *testing.T, config string, extra ...providers.Provider) (shipCLI, *client.Client) {
 	t.Helper()
-	for _, name := range []string{"KAJI_HOST", "KAJI_HOME", "KAJI_AGENT_ID", "KAJI_WORKSPACE_ID"} {
+	for _, name := range []string{"KAJI_HOST", "KAJI_HOME", "KAJI_SESSION_ID", "KAJI_WORKSPACE_ID"} {
 		t.Setenv(name, "")
 	}
 	home := t.TempDir()
@@ -180,22 +180,22 @@ func TestBoardEditCLI(t *testing.T) {
 	}
 }
 
-func TestBoardStartInAgentCLI(t *testing.T) {
+func TestBoardStartInSessionCLI(t *testing.T) {
 	c, cl := startAreaDaemon(t, "")
 	var projects []protocol.Project
 	repo := areaRepo(t)
 	c.run(&projects, "project", "create", repo)
 	var run struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	c.run(&run, "run", "--provider", "demo", "--cwd", repo, "--wait-timeout", "30s", "hello")
 	var cards []protocol.BoardCard
 	c.run(&cards, "board", "add", "Follow up", "--project", projects[0].ID)
-	c.refused("agent not found", "board", "start", cards[0].ID, "--agent", "nosuch")
-	c.refused("--agent", "board", "start", cards[0].ID, "--agent", "")
-	c.run(&cards, "board", "start", cards[0].ID, "--agent", run.AgentID)
+	c.refused("session not found", "board", "start", cards[0].ID, "--session", "nosuch")
+	c.refused("--session", "board", "start", cards[0].ID, "--session", "")
+	c.run(&cards, "board", "start", cards[0].ID, "--session", run.SessionID)
 	res, err := cl.ListBoardCards(t.Context(), cards[0].BoardID)
-	if err != nil || len(res.Cards) != 1 || res.Cards[0].AgentID != run.AgentID || !res.Cards[0].Started() {
+	if err != nil || len(res.Cards) != 1 || res.Cards[0].SessionID != run.SessionID || !res.Cards[0].Started() {
 		t.Fatalf("started card = %+v, %v", res.Cards, err)
 	}
 }
@@ -396,7 +396,7 @@ func TestArenaCLI(t *testing.T) {
 		Lanes   []protocol.ArenaLane `json:"lanes"`
 	}
 	c.run(&groups, "arena", "ls")
-	if len(groups) != 1 || groups[0].GroupID != res.GroupID || groups[0].Prompt != "Write it" || len(groups[0].Lanes) != 2 || groups[0].Lanes[0].Agent == nil {
+	if len(groups) != 1 || groups[0].GroupID != res.GroupID || groups[0].Prompt != "Write it" || len(groups[0].Lanes) != 2 || groups[0].Lanes[0].Session == nil {
 		t.Fatalf("arenas = %+v", groups)
 	}
 

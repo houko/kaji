@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -41,70 +42,119 @@ const (
 const (
 	maxScriptOutputBytes = 32 * 1024
 	maxScriptTailBytes   = 4000
+	tailSlabSize         = 32 * 1024
 )
 
 type runningScript struct {
 	mu           sync.Mutex
 	status       protocol.ScriptStatus
 	config       protocol.ScriptConfig
-	output       []byte
-	written      int64 // bytes written so far, of which output holds the last
+	outputBuf    []byte // slack buffer up to 2*maxScriptOutputBytes
+	output       []byte // trailing <= maxScriptOutputBytes window into outputBuf
+	written      int64  // bytes written so far, of which output holds the last
 	tailRedactor *secrets.Redactor
 	tailStream   *secrets.Stream
-	redactedTail []byte
-	plain        bool // started in a directory without naming a workspace
-	exited       chan struct{}
-	stopOnce     sync.Once
-	stopped      chan struct{} // closed once the process group is gone
-	failures     int
-	startedAt    time.Time
+	// tailSlab is an append-only byte arena for immutable OutputTail snapshots;
+	// previously appended bytes are never mutated after write, and rollover allocates a fresh slab.
+	tailSlab  []byte
+	tailDirty bool
+	plain     bool // started in a directory without naming a workspace
+	exited    chan struct{}
+	stopOnce  sync.Once
+	stopped   chan struct{} // closed once the process group is gone
+	failures  int
+	startedAt time.Time
 	// adopted marks a script another daemon started and waits for (see Adopt).
 	adopted bool
 }
 
 func (rs *runningScript) appendOutputLocked(p []byte) {
 	rs.written += int64(len(p))
+	if len(p) == 0 {
+		return
+	}
 	if len(p) >= maxScriptOutputBytes {
-		if cap(rs.output) < maxScriptOutputBytes {
-			rs.output = make([]byte, maxScriptOutputBytes)
+		if cap(rs.outputBuf) < maxScriptOutputBytes {
+			rs.outputBuf = make([]byte, maxScriptOutputBytes, 2*maxScriptOutputBytes)
 		} else {
-			rs.output = rs.output[:maxScriptOutputBytes]
+			rs.outputBuf = rs.outputBuf[:maxScriptOutputBytes]
 		}
-		copy(rs.output, p[len(p)-maxScriptOutputBytes:])
+		copy(rs.outputBuf, p[len(p)-maxScriptOutputBytes:])
+		rs.output = rs.outputBuf
 		return
 	}
-	total := len(rs.output) + len(p)
-	if total <= maxScriptOutputBytes {
-		rs.output = append(rs.output, p...)
-		return
+	// Compact only when the slack buffer (2*maxScriptOutputBytes) would overflow,
+	// turning 32 KiB memmove per write into amortized O(1).
+	if len(rs.outputBuf)+len(p) > 2*maxScriptOutputBytes {
+		copy(rs.outputBuf[:maxScriptOutputBytes], rs.output)
+		rs.outputBuf = rs.outputBuf[:maxScriptOutputBytes]
+	} else if cap(rs.outputBuf) == 0 {
+		rs.outputBuf = make([]byte, 0, min(max(len(p)*2, 4096), 2*maxScriptOutputBytes))
 	}
-	drop := total - maxScriptOutputBytes
-	keep := len(rs.output) - drop
-	copy(rs.output, rs.output[drop:])
-	rs.output = append(rs.output[:keep], p...)
+	rs.outputBuf = append(rs.outputBuf, p...)
+	if len(rs.outputBuf) > maxScriptOutputBytes {
+		rs.output = rs.outputBuf[len(rs.outputBuf)-maxScriptOutputBytes:]
+	} else {
+		rs.output = rs.outputBuf
+	}
 }
 
-func appendCappedBytes(dst []byte, src string, maxLen int) []byte {
+func appendImmutableTailBytes(slab []byte, src []byte) ([]byte, string) {
 	if len(src) == 0 {
-		return dst
+		return slab, immutableTailString(slab)
 	}
-	if len(src) >= maxLen {
-		if cap(dst) < maxLen {
-			dst = make([]byte, maxLen)
-		} else {
-			dst = dst[:maxLen]
+	if len(src) >= maxScriptTailBytes {
+		src = src[len(src)-maxScriptTailBytes:]
+		need := max(tailSlabSize, len(src))
+		if cap(slab)-len(slab) < len(src) {
+			slab = make([]byte, 0, need)
 		}
-		copy(dst, src[len(src)-maxLen:])
-		return dst
+		slab = append(slab, src...)
+		return slab, immutableTailString(slab)
 	}
-	total := len(dst) + len(src)
-	if total <= maxLen {
-		return append(dst, src...)
+	if cap(slab)-len(slab) < len(src) {
+		keep := min(len(slab), maxScriptTailBytes)
+		next := make([]byte, keep, max(tailSlabSize, keep+len(src)))
+		copy(next, slab[len(slab)-keep:])
+		slab = next
 	}
-	drop := total - maxLen
-	keep := len(dst) - drop
-	copy(dst, dst[drop:])
-	return append(dst[:keep], src...)
+	slab = append(slab, src...)
+	return slab, immutableTailString(slab)
+}
+
+func appendImmutableTailString(slab []byte, src string) ([]byte, string) {
+	if len(src) == 0 {
+		return slab, immutableTailString(slab)
+	}
+	if len(src) >= maxScriptTailBytes {
+		src = src[len(src)-maxScriptTailBytes:]
+		need := max(tailSlabSize, len(src))
+		if cap(slab)-len(slab) < len(src) {
+			slab = make([]byte, 0, need)
+		}
+		slab = append(slab, src...)
+		return slab, immutableTailString(slab)
+	}
+	if cap(slab)-len(slab) < len(src) {
+		keep := min(len(slab), maxScriptTailBytes)
+		next := make([]byte, keep, max(tailSlabSize, keep+len(src)))
+		copy(next, slab[len(slab)-keep:])
+		slab = next
+	}
+	slab = append(slab, src...)
+	return slab, immutableTailString(slab)
+}
+
+func immutableTailString(slab []byte) string {
+	if len(slab) == 0 {
+		return ""
+	}
+	start := 0
+	if len(slab) > maxScriptTailBytes {
+		start = len(slab) - maxScriptTailBytes
+	}
+	// Safe because tailSlab is strictly append-only; bytes in [start:len(slab)] are never overwritten.
+	return unsafe.String(unsafe.SliceData(slab[start:]), len(slab)-start)
 }
 
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
@@ -170,35 +220,49 @@ func (m *Manager) outputTail(rs *runningScript) string {
 	return strings.Clone(tailString(red.Redact(string(rs.output)), maxScriptTailBytes))
 }
 
-// outputTailIncremental updates the cached redacted tail with the newly written chunk p instead of re-redacting the entire 32 KiB ring on every Write. The caller holds rs.mu.
+// outputTailIncremental updates the cached immutable tail slab with the newly written chunk p instead of allocating 4 KiB per Write. The caller holds rs.mu.
 func (m *Manager) outputTailIncremental(rs *runningScript, p []byte) string {
 	if m.handedOver.Load() {
 		return ""
 	}
 	red := m.secretsOf(rs)
 	if red == nil {
-		rs.tailRedactor = nil
-		rs.tailStream = nil
-		rs.redactedTail = nil
-		b := rs.output
-		if len(b) > maxScriptTailBytes {
-			b = b[len(b)-maxScriptTailBytes:]
+		if rs.tailRedactor != nil || rs.tailDirty {
+			rs.tailRedactor = nil
+			rs.tailStream = nil
+			rs.tailSlab = nil
+			rs.tailDirty = false
+			var tail string
+			rs.tailSlab, tail = appendImmutableTailBytes(nil, rs.output)
+			return tail
 		}
-		return string(b)
+		if len(rs.tailSlab) == 0 && len(rs.output) > 0 {
+			var tail string
+			rs.tailSlab, tail = appendImmutableTailBytes(nil, rs.output)
+			return tail
+		}
+		var tail string
+		rs.tailSlab, tail = appendImmutableTailBytes(rs.tailSlab, p)
+		return tail
 	}
-	if rs.tailRedactor != red || rs.tailStream == nil {
+	if rs.tailRedactor != red || rs.tailStream == nil || rs.tailDirty {
 		rs.tailRedactor = red
 		rs.tailStream = red.NewStream()
-		rs.redactedTail = rs.redactedTail[:0]
+		rs.tailSlab = nil
+		rs.tailDirty = false
 		if len(rs.output) > 0 {
-			rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(rs.output)), maxScriptTailBytes)
+			var tail string
+			rs.tailSlab, tail = appendImmutableTailString(nil, rs.tailStream.Write(string(rs.output)))
+			return tail
 		}
-		return string(rs.redactedTail)
+		return ""
 	}
 	if len(p) > 0 {
-		rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(p)), maxScriptTailBytes)
+		var tail string
+		rs.tailSlab, tail = appendImmutableTailString(rs.tailSlab, rs.tailStream.Write(string(p)))
+		return tail
 	}
-	return string(rs.redactedTail)
+	return immutableTailString(rs.tailSlab)
 }
 
 // scopeOf is what a script ID is unique in: the workspace, or the directory for one that is no workspace.
@@ -1020,6 +1084,13 @@ type scriptLogWriter struct {
 }
 
 func (w *scriptLogWriter) Write(p []byte) (int, error) {
+	if w.m.onUpdate == nil || w.m.handedOver.Load() {
+		w.rs.mu.Lock()
+		w.rs.appendOutputLocked(p)
+		w.rs.tailDirty = true
+		w.rs.mu.Unlock()
+		return len(p), nil
+	}
 	w.rs.mu.Lock()
 	w.rs.appendOutputLocked(p)
 	w.rs.status.OutputTail = w.m.outputTailIncremental(w.rs, p)

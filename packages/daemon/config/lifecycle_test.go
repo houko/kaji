@@ -217,7 +217,7 @@ func TestPasswordSetByAnotherProcessIsKept(t *testing.T) {
 	if err := cli.SetPassword(""); err != nil {
 		t.Fatal(err)
 	}
-	saveSetting(protocol.KeepAwakeAgent)
+	saveSetting(protocol.KeepAwakeSession)
 	if daemon.PasswordConfigured() {
 		t.Fatal("the daemon brought a removed password back")
 	}

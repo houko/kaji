@@ -21,39 +21,39 @@ func sectionIDs(secs []SidebarSection) map[string][]string {
 	return out
 }
 
-func TestInboxAgentSection(t *testing.T) {
+func TestInboxSessionSection(t *testing.T) {
 	cases := []struct {
 		name string
-		a    protocol.AgentSnapshot
+		a    protocol.SessionSnapshot
 		want string
 	}{
-		{"question", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}}, InboxNeedsYou},
-		{"permission", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}, InboxNeedsYou},
-		{"unread finish", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished}, InboxNeedsYou},
-		{"unread error", protocol.AgentSnapshot{Status: protocol.AgentStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}, InboxNeedsYou},
-		{"running", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning}, InboxWorking},
-		{"initializing", protocol.AgentSnapshot{Status: protocol.AgentStatusInitializing}, InboxWorking},
-		{"read idle", protocol.AgentSnapshot{Status: protocol.AgentStatusIdle}, ""},
-		{"archived", protocol.AgentSnapshot{Status: protocol.AgentStatusRunning, Archived: true}, ""},
+		{"question", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}}, InboxNeedsYou},
+		{"permission", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}}, InboxNeedsYou},
+		{"unread finish", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished}, InboxNeedsYou},
+		{"unread error", protocol.SessionSnapshot{Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError}, InboxNeedsYou},
+		{"running", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning}, InboxWorking},
+		{"initializing", protocol.SessionSnapshot{Status: protocol.SessionStatusInitializing}, InboxWorking},
+		{"read idle", protocol.SessionSnapshot{Status: protocol.SessionStatusIdle}, ""},
+		{"archived", protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, Archived: true}, ""},
 	}
 	for _, c := range cases {
-		if got := InboxAgentSection(c.a); got != c.want {
+		if got := InboxSessionSection(c.a); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 }
 
-func TestInboxAgents(t *testing.T) {
+func TestInboxSessions(t *testing.T) {
 	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
-	agents := []protocol.AgentSnapshot{
-		{ID: "old-run", Status: protocol.AgentStatusRunning, UpdatedAt: t0},
-		{ID: "ask", Status: protocol.AgentStatusRunning, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q"}}, UpdatedAt: t0},
-		{ID: "new-run", Status: protocol.AgentStatusRunning, UpdatedAt: t0.Add(time.Minute)},
-		{ID: "read", Status: protocol.AgentStatusIdle, UpdatedAt: t0},
-		{ID: "snoozed", WorkspaceID: "ws-later", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: t0},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "old-run", Status: protocol.SessionStatusRunning, UpdatedAt: t0},
+		{ID: "ask", Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q"}}, UpdatedAt: t0},
+		{ID: "new-run", Status: protocol.SessionStatusRunning, UpdatedAt: t0.Add(time.Minute)},
+		{ID: "read", Status: protocol.SessionStatusIdle, UpdatedAt: t0},
+		{ID: "snoozed", WorkspaceID: "ws-later", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: t0},
 	}
 	later := t0.Add(time.Hour)
-	needs, working := InboxAgents(agents, []protocol.Workspace{{ID: "ws-later", SnoozedUntil: &later}}, t0)
+	needs, working := InboxSessions(sessions, []protocol.Workspace{{ID: "ws-later", SnoozedUntil: &later}}, t0)
 	if len(needs) != 1 || needs[0].ID != "ask" {
 		t.Fatalf("needs: %+v", needs)
 	}
@@ -63,25 +63,25 @@ func TestInboxAgents(t *testing.T) {
 }
 
 func TestAutomatedWorkspaces(t *testing.T) {
-	agents := []protocol.AgentSnapshot{
+	sessions := []protocol.SessionSnapshot{
 		{ID: "a1", WorkspaceID: "ws-heartbeat"},
 		{ID: "a2", WorkspaceID: "ws-pr"},
 		{ID: "a3", WorkspaceID: "ws-merged"},
 		{ID: "gone", WorkspaceID: "ws-gone", Archived: true},
 	}
 	schedules := []protocol.Schedule{
-		{ID: "s1", TargetAgentID: "a1"},
+		{ID: "s1", TargetSessionID: "a1"},
 		{ID: "s2", WorkspaceID: "ws-cron"},
 		{ID: "s3", WorkspaceID: "ws-paused", Paused: true},
 		{ID: "s4", WorkspaceID: "ws-isolated", Isolation: "worktree"},
 		{ID: "s5", WorkspaceID: "ws-finished", Completed: true},
-		{ID: "s6", TargetAgentID: "gone"},
+		{ID: "s6", TargetSessionID: "gone"},
 	}
 	watches := []protocol.ChangeRequestWatch{
-		{AgentID: "a2", State: "open"},
-		{AgentID: "a3", State: "merged"},
+		{SessionID: "a2", State: "open"},
+		{SessionID: "a3", State: "merged"},
 	}
-	got := AutomatedWorkspaces(schedules, watches, agents)
+	got := AutomatedWorkspaces(schedules, watches, sessions)
 	want := map[string]bool{"ws-heartbeat": true, "ws-cron": true, "ws-pr": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -106,16 +106,16 @@ func TestBuildInbox(t *testing.T) {
 		{ID: "done-old", Title: "Old", Archived: true, ArchivedAt: ptr(at(-300))},
 		{ID: "done-new", Title: "New", Archived: true, ArchivedAt: ptr(at(-3))},
 	}
-	agents := []protocol.AgentSnapshot{
-		{ID: "a-finished", WorkspaceID: "finished", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-2), LastAssistantText: "Shipped the release notes"},
-		{ID: "a-asking", WorkspaceID: "asking", Status: protocol.AgentStatusRunning, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}, UpdatedAt: at(-1)},
-		{ID: "a-running", WorkspaceID: "running", Status: protocol.AgentStatusRunning, UpdatedAt: at(-10)},
-		{ID: "a-read", WorkspaceID: "read", Status: protocol.AgentStatusIdle, UpdatedAt: at(-40)},
-		{ID: "a-snoozed", WorkspaceID: "snooze-soon", Status: protocol.AgentStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "a-finished", WorkspaceID: "finished", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished, UpdatedAt: at(-2), LastAssistantText: "Shipped the release notes"},
+		{ID: "a-asking", WorkspaceID: "asking", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}, UpdatedAt: at(-1)},
+		{ID: "a-running", WorkspaceID: "running", Status: protocol.SessionStatusRunning, UpdatedAt: at(-10)},
+		{ID: "a-read", WorkspaceID: "read", Status: protocol.SessionStatusIdle, UpdatedAt: at(-40)},
+		{ID: "a-snoozed", WorkspaceID: "snooze-soon", Status: protocol.SessionStatusIdle, AttentionRequired: true, AttentionReason: protocol.AttentionFinished},
 	}
-	secs := BuildInbox(InboxInput{Workspaces: workspaces, Agents: agents, Automated: map[string]bool{"automated": true}, Now: now})
+	secs := BuildInbox(InboxInput{Workspaces: workspaces, Sessions: sessions, Automated: map[string]bool{"automated": true}, Now: now})
 	got := sectionIDs(secs)
-	// A workspace no agent worked on is a draft, a read one Ready until marked Done.
+	// A workspace no session worked on is a draft, a read one Ready until marked Done.
 	want := map[string][]string{
 		InboxDrafts:   {"snooze-expired"},
 		InboxNeedsYou: {"asking"},
@@ -136,11 +136,11 @@ func TestBuildInbox(t *testing.T) {
 	}
 
 	// The filter searches previews too, and an empty Needs you stays so its all-clear state can show.
-	secs = BuildInbox(InboxInput{Workspaces: workspaces, Agents: agents, Now: now, Query: "release notes"})
+	secs = BuildInbox(InboxInput{Workspaces: workspaces, Sessions: sessions, Now: now, Query: "release notes"})
 	if got := sectionIDs(secs); !reflect.DeepEqual(got, map[string][]string{InboxNeedsYou: {}, InboxReady: {"finished"}}) {
 		t.Fatalf("filtered: %v", got)
 	}
-	secs = BuildInbox(InboxInput{Workspaces: workspaces[2:4], Agents: agents, Automated: map[string]bool{"automated": true}, Now: now})
+	secs = BuildInbox(InboxInput{Workspaces: workspaces[2:4], Sessions: sessions, Automated: map[string]bool{"automated": true}, Now: now})
 	if len(secs) != 2 || secs[0].Name != InboxNeedsYou || len(secs[0].Workspaces) != 0 {
 		t.Fatalf("empty needs: %+v", secs)
 	}

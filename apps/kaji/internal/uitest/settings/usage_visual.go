@@ -127,7 +127,7 @@ func UsagePaceAndPinsVisualAcceptance(t *testing.T) {
 		t.Fatalf("the sidebar summary did not take the pushed snapshot: %+v", pinned)
 	}
 
-	// The context window details show the account usage of the agent's provider.
+	// The context window details show the account usage of the session's provider.
 	app.Post(func() {
 		st.UsageOpen.Set(false)
 		st.ActiveNav.Set(state.NavWorkspace)

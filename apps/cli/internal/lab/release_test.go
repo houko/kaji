@@ -97,7 +97,7 @@ func TestGroupIdentityAndLimits(t *testing.T) {
 		also.lock.Release()
 		t.Fatal("concurrent owner")
 	}
-	l.Groups["same"] = &Group{Owner: "old", Agent: "a", Rounds: make([]Round, attemptLimit)}
+	l.Groups["same"] = &Group{Owner: "old", Session: "a", Rounds: make([]Round, attemptLimit)}
 	l.Groups["same"].Rounds[attemptLimit-1].Delivered = true
 	if err = l.save(); err != nil {
 		t.Fatal(err)

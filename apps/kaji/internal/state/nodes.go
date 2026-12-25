@@ -147,7 +147,7 @@ func newNodesState(cx *core.Scope, app *AppState) *NodesState {
 
 // remoteReachable reports whether the app has a way to ask remote host id now (tracked).
 func (n *NodesState) remoteReachable(id string) bool {
-	h, ok := n.app.RemoteAgents.Get()[id]
+	h, ok := n.app.RemoteSessions.Get()[id]
 	return ok && h.Status != RemoteOffline
 }
 
@@ -155,7 +155,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 func (n *NodesState) List() []Node {
 	s := n.app
 	readings, placement := n.readings.Get(), n.placement.Get()
-	remote := s.RemoteAgents.Get()
+	remote := s.RemoteSessions.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
 	conn := s.ConnStatus.Get()

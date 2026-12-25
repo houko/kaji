@@ -16,7 +16,7 @@ import (
 )
 
 // The field party is a draft. Crossing a gate or choosing a captain never
-// runs an agent. Only sealing the commission sends a request to this host.
+// runs a session. Only sealing the commission sends a request to this host.
 type party struct {
 	project, captain, brief, report *core.Signal[string]
 	phase, seats, index             *core.Signal[int]

@@ -67,22 +67,22 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: rd.SetEnabled,
 				},
 			}),
-			settingItem(cx, app, "general.agent-computer-use", motion.FormRow{
-				TitleFunc:  func() string { return locales.SettingsAgentComputerUse(cx) },
-				DetailFunc: func() string { return locales.SettingsAgentComputerUseDetail(cx) },
+			settingItem(cx, app, "general.session-computer-use", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsSessionComputerUse(cx) },
+				DetailFunc: func() string { return locales.SettingsSessionComputerUseDetail(cx) },
 				Control: motion.Switch{
-					TestID:   "settings-agent-computer-use-switch",
-					Checked:  func() bool { return app.DaemonConfig.Get().AgentComputerUse },
+					TestID:   "settings-session-computer-use-switch",
+					Checked:  func() bool { return app.DaemonConfig.Get().SessionComputerUse },
 					Disabled: func() bool { return !rd.Supported() },
-					OnChange: rd.SetAgentsEnabled,
+					OnChange: rd.SetSessionsEnabled,
 				},
 			}),
-			// The grants serve both switches: what another device sees and does, and what an agent does.
+			// The grants serve both switches: what another device sees and does, and what a session does.
 			core.Show{
 				When: func() bool {
 					s := rd.Status.Get()
 					cfg := app.DaemonConfig.Get()
-					return (cfg.RemoteDesktop || cfg.AgentComputerUse) && s != nil && s.Supported
+					return (cfg.RemoteDesktop || cfg.SessionComputerUse) && s != nil && s.Supported
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

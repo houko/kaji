@@ -35,28 +35,28 @@ func installScriptPlugin(t *testing.T, mgr *Manager, id, manifestExtra string, s
 }
 
 func turnBefore(mgr *Manager, text string) TurnBeforeResult {
-	return mgr.AgentTurnBefore(context.Background(), TurnBeforeRequest{
-		Agent:   map[string]any{"id": "ag-1"},
-		TurnID:  "turn-1",
-		Prompt:  TurnPrompt{Text: text, Attachments: []protocol.AgentAttachment{}},
-		Source:  protocol.PluginTurnSourceUser,
-		AgentID: "ag-1",
+	return mgr.SessionTurnBefore(context.Background(), TurnBeforeRequest{
+		Session:   map[string]any{"id": "se-1"},
+		TurnID:    "turn-1",
+		Prompt:    TurnPrompt{Text: text, Attachments: []protocol.SessionAttachment{}},
+		Source:    protocol.PluginTurnSourceUser,
+		SessionID: "se-1",
 	})
 }
 
-func TestAgentTurnBeforeRunsByPriorityAndChainsRewrites(t *testing.T) {
+func TestSessionTurnBeforeRunsByPriorityAndChainsRewrites(t *testing.T) {
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	record := filepath.Join(t.TempDir(), "rewriter-input.json")
 	// The enhancer sorts after the others by ID but runs first by priority; the rewriter sees its output and the tail sees the rewriter's.
-	installScriptPlugin(t, mgr, "zz-enhancer", "hookPriorities:\n  agent.turn.before: 50\n", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; echo '{"appendText":"Run the tests before you answer."}'`,
+	installScriptPlugin(t, mgr, "zz-enhancer", "hookPriorities:\n  session.turn.before: 50\n", map[string]string{
+		HookSessionTurnBefore: `cat >/dev/null; echo '{"appendText":"Run the tests before you answer."}'`,
 	})
 	installScriptPlugin(t, mgr, "aa-rewriter", "", map[string]string{
-		HookAgentTurnBefore: `cat >` + record + `; echo '{"text":"Fix the flaky login test"}'`,
+		HookSessionTurnBefore: `cat >` + record + `; echo '{"text":"Fix the flaky login test"}'`,
 	})
-	installScriptPlugin(t, mgr, "bb-tail", "hookPriorities:\n  agent.turn.before: 200\n", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; echo '{"appendText":"Keep the diff small."}'`,
+	installScriptPlugin(t, mgr, "bb-tail", "hookPriorities:\n  session.turn.before: 200\n", map[string]string{
+		HookSessionTurnBefore: `cat >/dev/null; echo '{"appendText":"Keep the diff small."}'`,
 	})
 
 	res := turnBefore(mgr, "fix login")
@@ -72,20 +72,20 @@ func TestAgentTurnBeforeRunsByPriorityAndChainsRewrites(t *testing.T) {
 	}
 
 	p, ok := mgr.Get("zz-enhancer")
-	if !ok || len(p.ActiveHooks) != 1 || p.ActiveHooks[0] != (protocol.PluginHook{Name: HookAgentTurnBefore, Priority: 50}) {
+	if !ok || len(p.ActiveHooks) != 1 || p.ActiveHooks[0] != (protocol.PluginHook{Name: HookSessionTurnBefore, Priority: 50}) {
 		t.Fatalf("active hooks not reported with their priority: %+v", p.ActiveHooks)
 	}
 }
 
-func TestAgentTurnBeforeCancelStopsTheChain(t *testing.T) {
+func TestSessionTurnBeforeCancelStopsTheChain(t *testing.T) {
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	marker := filepath.Join(t.TempDir(), "after-cancel")
-	installScriptPlugin(t, mgr, "guard", "hookPriorities:\n  agent.turn.before: 10\n", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; echo '{"cancel":true,"reason":"No deploys on Friday"}'`,
+	installScriptPlugin(t, mgr, "guard", "hookPriorities:\n  session.turn.before: 10\n", map[string]string{
+		HookSessionTurnBefore: `cat >/dev/null; echo '{"cancel":true,"reason":"No deploys on Friday"}'`,
 	})
 	installScriptPlugin(t, mgr, "later", "", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; touch ` + marker + `; echo '{"appendText":"x"}'`,
+		HookSessionTurnBefore: `cat >/dev/null; touch ` + marker + `; echo '{"appendText":"x"}'`,
 	})
 	res := turnBefore(mgr, "deploy to production")
 	if res.CanceledBy != "guard" || res.Reason != "No deploys on Friday" {
@@ -102,14 +102,14 @@ func TestMutableHookSkipsFailingAndSlowParticipants(t *testing.T) {
 	prev := hookTimeout
 	hookTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { hookTimeout = prev })
-	installScriptPlugin(t, mgr, "slow", "hookPriorities:\n  agent.turn.before: 1\n", map[string]string{
-		HookAgentTurnBefore: `exec sleep 5`,
+	installScriptPlugin(t, mgr, "slow", "hookPriorities:\n  session.turn.before: 1\n", map[string]string{
+		HookSessionTurnBefore: `exec sleep 5`,
 	})
-	installScriptPlugin(t, mgr, "broken", "hookPriorities:\n  agent.turn.before: 2\n", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; echo '{"text": 42}'`,
+	installScriptPlugin(t, mgr, "broken", "hookPriorities:\n  session.turn.before: 2\n", map[string]string{
+		HookSessionTurnBefore: `cat >/dev/null; echo '{"text": 42}'`,
 	})
 	installScriptPlugin(t, mgr, "fine", "", map[string]string{
-		HookAgentTurnBefore: `cat >/dev/null; echo '{"appendText":"ok"}'`,
+		HookSessionTurnBefore: `cat >/dev/null; echo '{"appendText":"ok"}'`,
 	})
 	started := time.Now()
 	res := turnBefore(mgr, "hello")
@@ -123,7 +123,7 @@ func TestMutableHookSkipsFailingAndSlowParticipants(t *testing.T) {
 	defer host.mu.Unlock()
 	failed := map[string]bool{}
 	for _, n := range host.notifications {
-		if n.Title == HookAgentTurnBefore+" failed" && n.Open != nil && n.Open.AgentID == "ag-1" {
+		if n.Title == HookSessionTurnBefore+" failed" && n.Open != nil && n.Open.SessionID == "se-1" {
 			failed[n.PluginID] = true
 		}
 	}
@@ -148,10 +148,10 @@ func TestToolPermissionBeforeFirstDecisionWins(t *testing.T) {
 		HookToolPermissionBefore: `cat >/dev/null; echo '{"decision":"deny"}'`,
 	})
 	req := PermissionBeforeRequest{
-		Agent:   map[string]any{"id": "ag-1"},
-		Request: protocol.AgentPermissionRequest{ID: "perm-1", ToolName: "Bash", Command: "git status --short"},
-		Action:  PermissionAction{Kind: "shell", Tool: "Bash", Paths: []string{}, Command: "git status --short", Cwd: "/work"},
-		AgentID: "ag-1",
+		Session:   map[string]any{"id": "se-1"},
+		Request:   protocol.SessionPermissionRequest{ID: "perm-1", ToolName: "Bash", Command: "git status --short"},
+		Action:    PermissionAction{Kind: "shell", Tool: "Bash", Paths: []string{}, Command: "git status --short", Cwd: "/work"},
+		SessionID: "se-1",
 	}
 	res, decided := mgr.ToolPermissionBefore(context.Background(), req)
 	if !decided || res.PluginID != "rewriter" || res.Decision != protocol.PluginPermissionAllow || res.Reason != "read-only status" || res.UpdatedInput["command"] != "git status --short --branch" {
@@ -165,25 +165,25 @@ func TestToolPermissionBeforeAskFallsThrough(t *testing.T) {
 	installScriptPlugin(t, mgr, "asker", "", map[string]string{
 		HookToolPermissionBefore: `cat >/dev/null; echo '{"decision":"ask","updatedInput":{"command":"ignored"}}'`,
 	})
-	if res, decided := mgr.ToolPermissionBefore(context.Background(), PermissionBeforeRequest{AgentID: "ag-1"}); decided {
+	if res, decided := mgr.ToolPermissionBefore(context.Background(), PermissionBeforeRequest{SessionID: "se-1"}); decided {
 		t.Fatalf("ask must leave the request undecided: %+v", res)
 	}
 }
 
-func TestAgentTurnAfterReturnsFirstContinue(t *testing.T) {
+func TestSessionTurnAfterReturnsFirstContinue(t *testing.T) {
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	observed := filepath.Join(t.TempDir(), "observed")
-	installScriptPlugin(t, mgr, "observer", "hookPriorities:\n  agent.turn.after: 1\n", map[string]string{
-		HookAgentTurnAfter: `cat >` + observed,
+	installScriptPlugin(t, mgr, "observer", "hookPriorities:\n  session.turn.after: 1\n", map[string]string{
+		HookSessionTurnAfter: `cat >` + observed,
 	})
 	installScriptPlugin(t, mgr, "reviewer", "", map[string]string{
-		HookAgentTurnAfter: `cat >/dev/null; echo '{"continue":{"text":"Now run the linter."}}'`,
+		HookSessionTurnAfter: `cat >/dev/null; echo '{"continue":{"text":"Now run the linter."}}'`,
 	})
 	installScriptPlugin(t, mgr, "zz-other", "", map[string]string{
-		HookAgentTurnAfter: `cat >/dev/null; echo '{"continue":{"text":"Something else."}}'`,
+		HookSessionTurnAfter: `cat >/dev/null; echo '{"continue":{"text":"Something else."}}'`,
 	})
-	next, ok := mgr.AgentTurnAfter(context.Background(), TurnAfterRequest{Agent: map[string]any{"id": "ag-1"}, TurnID: "turn-1", Outcome: map[string]any{"kind": "completed"}, AgentID: "ag-1"})
+	next, ok := mgr.SessionTurnAfter(context.Background(), TurnAfterRequest{Session: map[string]any{"id": "se-1"}, TurnID: "turn-1", Outcome: map[string]any{"kind": "completed"}, SessionID: "se-1"})
 	if !ok || next.PluginID != "reviewer" || next.Text != "Now run the linter." {
 		t.Fatalf("unexpected continue: %+v ok=%v", next, ok)
 	}

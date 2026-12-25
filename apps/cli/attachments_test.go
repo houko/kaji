@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// lookingProvider hands every turn it gets to the test, as the agent's program would see it.
+// lookingProvider hands every turn it gets to the test, as the session's program would see it.
 type lookingProvider struct {
 	checkedProvider
 	turns chan providers.TurnRequest
@@ -29,7 +29,7 @@ func (lookingProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 		Models: []protocol.AgentModelDefinition{{Provider: "looking", ID: "look", Label: "Look", IsDefault: true}}}
 }
 func (p lookingProvider) RunTurn(_ context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	if strings.HasPrefix(r.AgentID, "metadata-") {
+	if strings.HasPrefix(r.SessionID, "metadata-") {
 		return providers.TurnResult{}, errors.New("metadata turns are not scripted")
 	}
 	p.turns <- r
@@ -43,13 +43,13 @@ func (p lookingProvider) turn(t *testing.T) providers.TurnRequest {
 	case r := <-p.turns:
 		return r
 	case <-time.After(40 * time.Second):
-		t.Fatal("the agent got no turn")
+		t.Fatal("the session got no turn")
 		return providers.TurnRequest{}
 	}
 }
 
-// attachedFile checks that an agent can open the attachment where it says it is.
-func attachedFile(t *testing.T, a protocol.AgentAttachment, kind, name, content string) {
+// attachedFile checks that a session can open the attachment where it says it is.
+func attachedFile(t *testing.T, a protocol.SessionAttachment, kind, name, content string) {
 	t.Helper()
 	if a.Type != kind || a.Name != name || !filepath.IsAbs(a.Path) {
 		t.Fatalf("attachment = %s %q at %q, want %s %q", a.Type, a.Name, a.Path, kind, name)
@@ -88,19 +88,19 @@ func TestAttachmentsCLI(t *testing.T) {
 	}
 
 	var res struct {
-		AgentID string `json:"agentId"`
-		Status  string `json:"status"`
+		SessionID string `json:"sessionId"`
+		Status    string `json:"status"`
 	}
 	c.run(&res, run("--image", shot, "--idempotency-key", "k1")...)
-	id := res.AgentID
+	id := res.SessionID
 	r := p.turn(t)
 	if r.Prompt != "" || len(r.Attachments) != 1 || r.Attachments[0].Data == "" || res.Status != "completed" {
 		t.Fatalf("a run with a picture alone sent %q with %+v and ended %q", r.Prompt, r.Attachments, res.Status)
 	}
 	attachedFile(t, r.Attachments[0], "image", "shot.png", testPNG)
 	c.run(&res, run("--image", shot, "--idempotency-key", "k1")...)
-	if res.AgentID != id {
-		t.Fatalf("the same key ran %s and %s", id, res.AgentID)
+	if res.SessionID != id {
+		t.Fatalf("the same key ran %s and %s", id, res.SessionID)
 	}
 
 	c.refused("provide exactly one", "send", id)
@@ -129,19 +129,19 @@ func TestAttachmentsCLI(t *testing.T) {
 	}
 	attachedFile(t, r.Attachments[0], "uploaded_file", long, "a long name")
 
-	c.run(&res, "agent", "side-chat", id, "What is this?", "--file", notes)
+	c.run(&res, "session", "side-chat", id, "What is this?", "--file", notes)
 	if r = p.turn(t); len(r.Attachments) != 1 {
 		t.Fatalf("the side chat got %+v", r.Attachments)
 	}
 	attachedFile(t, r.Attachments[0], "uploaded_file", "notes.txt", "read me")
 
 	// A subagent names no directory, and works in its caller's.
-	t.Setenv("KAJI_AGENT_ID", id)
+	t.Setenv("KAJI_SESSION_ID", id)
 	t.Setenv("KAJI_HOST", "ws://"+c.addr+"/ws")
 	cmdutil.FlagHost, cmdutil.FlagHome, cmdutil.FlagQuiet = "", "", false
 	out, err := runCLI(t, "-o", "json", "run", "--file", notes)
 	if err != nil || json.Unmarshal([]byte(out), &res) != nil {
-		t.Fatalf("run from an agent: %v %s", err, out)
+		t.Fatalf("run from a session: %v %s", err, out)
 	}
 	r = p.turn(t)
 	if len(r.Attachments) != 1 || !strings.HasPrefix(r.Attachments[0].Path, r.Cwd) {
@@ -191,7 +191,7 @@ func TestBoardCardAttachmentsCLI(t *testing.T) {
 	c.run(&cards, "board", "start", got.ID)
 	r := p.turn(t)
 	if r.Prompt != "Match the picture" || len(r.Attachments) != 1 {
-		t.Fatalf("the card's agent got %q with %+v", r.Prompt, r.Attachments)
+		t.Fatalf("the card's session got %q with %+v", r.Prompt, r.Attachments)
 	}
 	attachedFile(t, r.Attachments[0], "uploaded_file", "notes.txt", "read me")
 

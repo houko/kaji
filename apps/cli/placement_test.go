@@ -38,16 +38,16 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 
-	res := cliJSON[struct{ AgentID, Status, Host string }](t, d.Addr(), "run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello")
+	res := cliJSON[struct{ SessionID, Status, Host string }](t, d.Addr(), "run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello")
 	if res.Host != host.ID || res.Status != "completed" {
 		t.Fatalf("run: %+v", res)
 	}
-	ag, err := remote.cl.GetAgent(remote.ctx, res.AgentID)
+	ag, err := remote.cl.GetSession(remote.ctx, res.SessionID)
 	if err != nil || strings.HasPrefix(ag.Cwd, repo) {
-		t.Errorf("the agent on the host: %+v, %v", ag.Cwd, err)
+		t.Errorf("the session on the host: %+v, %v", ag.Cwd, err)
 	}
-	if list, err := d.cl.ListAgents(d.ctx, "", true); err != nil || len(list) != 0 {
-		t.Errorf("this host has %d agents, %v", len(list), err)
+	if list, err := d.cl.ListSessions(d.ctx, "", true); err != nil || len(list) != 0 {
+		t.Errorf("this host has %d sessions, %v", len(list), err)
 	}
 
 	for _, args := range [][]string{{"--workspace", "ws-1"}, {"--profile", "Reviewer"}} {

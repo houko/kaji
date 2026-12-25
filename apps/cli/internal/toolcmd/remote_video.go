@@ -36,7 +36,7 @@ func NewRemoteVideoCmd() *cobra.Command {
 			stream := stdioStream{in: os.Stdin, out: os.Stdout}
 			// Anything printed would corrupt the session.
 			os.Stdout = os.Stderr
-			// The computer keeps its display mode: someone may sit at it, and agents may be using its windows.
+			// The computer keeps its display mode: someone may sit at it, and sessions may be using its windows.
 			h := &host.Host{KeepDisplay: true}
 			defer h.Stop()
 			if err := h.Serve(context.Background(), stream, "kaji"); err != nil {

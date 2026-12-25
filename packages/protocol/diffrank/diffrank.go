@@ -242,13 +242,22 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		return []string{}
 	}
 	ranked := make([]rankedFile, n)
+	sourceCount := 0
+	testCount := 0
 	for i, f := range files {
 		dir, base := splitDirBase(f.Path)
+		tier := tierOfSplit(f.Generated, dir, base)
+		switch tier {
+		case tierEntry, tierSource, tierInterface:
+			sourceCount++
+		case tierTest:
+			testCount++
+		}
 		ranked[i] = rankedFile{
 			path:  f.Path,
 			dir:   dir,
 			base:  base,
-			tier:  tierOfSplit(f.Generated, dir, base),
+			tier:  tier,
 			lines: f.Additions + f.Deletions,
 		}
 	}
@@ -262,66 +271,96 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		return cmp.Compare(a.path, b.path)
 	})
 
+	if testCount == 0 || sourceCount == 0 {
+		out := make([]string, n)
+		for i := range ranked {
+			out[i] = ranked[i].path
+		}
+		return out
+	}
+
+	// Because ranked is sorted by ascending tier:
+	//   [0, sourceCount)                      = tierEntry, tierSource, tierInterface
+	//   [sourceCount, sourceCount+testCount)  = tierTest
+	//   [sourceCount+testCount, n)            = tierDocs, tierGenerated
 	// Pair each test with a changed source of the same name, preferring one in the same folder.
 	type dirBaseKey struct {
 		dir  string
 		base string
 	}
-	firstByBase := make(map[string]string, n)
-	firstByDirBase := make(map[dirBaseKey]string, n)
-	for i := range ranked {
+	firstByBase := make(map[string]int, sourceCount)
+	firstByDirBase := make(map[dirBaseKey]int, sourceCount)
+	for i := 0; i < sourceCount; i++ {
 		f := &ranked[i]
-		if f.tier == tierEntry || f.tier == tierSource || f.tier == tierInterface {
-			// Normalize base/dir for path.Base / path.Dir parity when paths have leading/trailing slashes.
-			b := f.base
-			d := f.dir
-			if b == "" {
-				b = path.Base(f.path)
-				d = path.Dir(f.path)
-			}
-			if _, exists := firstByBase[b]; !exists {
-				firstByBase[b] = f.path
-			}
-			k := dirBaseKey{dir: d, base: b}
-			if _, exists := firstByDirBase[k]; !exists {
-				firstByDirBase[k] = f.path
-			}
+		// Normalize base/dir for path.Base / path.Dir parity when paths have leading/trailing slashes.
+		b := f.base
+		d := f.dir
+		if b == "" {
+			b = path.Base(f.path)
+			d = path.Dir(f.path)
+		}
+		if _, exists := firstByBase[b]; !exists {
+			firstByBase[b] = i
+		}
+		k := dirBaseKey{dir: d, base: b}
+		if _, exists := firstByDirBase[k]; !exists {
+			firstByDirBase[k] = i
 		}
 	}
 
-	var testsOf map[string][]string
-	var paired map[string]bool
-	for i := range ranked {
+	// Flat singly-linked lists attach paired tests to their source index without per-source slice allocations.
+	// Stored indices are 1-based so 0 means empty.
+	links := make([]int, 2*sourceCount+testCount)
+	head := links[:sourceCount]
+	tail := links[sourceCount : 2*sourceCount]
+	next := links[2*sourceCount:]
+	paired := make([]bool, testCount)
+	testEnd := sourceCount + testCount
+	anyPaired := false
+	for i := sourceCount; i < testEnd; i++ {
 		f := &ranked[i]
-		if f.tier != tierTest {
-			continue
-		}
 		subj := testSubjectFromBase(f.base)
-		src, ok := firstByDirBase[dirBaseKey{dir: f.dir, base: subj}]
+		srcIdx, ok := firstByDirBase[dirBaseKey{dir: f.dir, base: subj}]
 		if !ok {
-			src, ok = firstByBase[subj]
+			srcIdx, ok = firstByBase[subj]
 		}
 		if !ok {
 			continue
 		}
-		if testsOf == nil {
-			testsOf = make(map[string][]string)
-			paired = make(map[string]bool)
+		anyPaired = true
+		ti := i - sourceCount
+		paired[ti] = true
+		if head[srcIdx] == 0 {
+			head[srcIdx] = i + 1
+			tail[srcIdx] = i + 1
+		} else {
+			next[tail[srcIdx]-1-sourceCount] = i + 1
+			tail[srcIdx] = i + 1
 		}
-		testsOf[src] = append(testsOf[src], f.path)
-		paired[f.path] = true
+	}
+
+	if !anyPaired {
+		out := make([]string, n)
+		for i := range ranked {
+			out[i] = ranked[i].path
+		}
+		return out
 	}
 
 	out := make([]string, 0, n)
-	for i := range ranked {
-		p := ranked[i].path
-		if paired[p] {
-			continue
+	for i := 0; i < sourceCount; i++ {
+		out = append(out, ranked[i].path)
+		for cur := head[i]; cur != 0; cur = next[cur-1-sourceCount] {
+			out = append(out, ranked[cur-1].path)
 		}
-		out = append(out, p)
-		if ts := testsOf[p]; len(ts) > 0 {
-			out = append(out, ts...)
+	}
+	for i := sourceCount; i < testEnd; i++ {
+		if !paired[i-sourceCount] {
+			out = append(out, ranked[i].path)
 		}
+	}
+	for i := testEnd; i < n; i++ {
+		out = append(out, ranked[i].path)
 	}
 	return out
 }

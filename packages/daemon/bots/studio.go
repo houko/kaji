@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -120,7 +120,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	req.Criteria = strings.TrimSpace(req.Criteria)
 	revising := req.Feedback != ""
 	req.Feedback = strings.TrimSpace(req.Feedback)
-	if !s.botsEnabled() || s.deps.Agents == nil || s.deps.CreateWorkspace == nil {
+	if !s.botsEnabled() || s.deps.Sessions == nil || s.deps.CreateWorkspace == nil {
 		return empty, errors.New("Bots unavailable")
 	}
 	if revising && (req.Feedback == "" || req.ContinueFrom == "") {
@@ -492,7 +492,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	if err != nil {
 		return empty, err
 	}
-	run.item.AgentID = lead.ID
+	run.item.SessionID = lead.ID
 	run.item.Studio.ActiveID = lead.ID
 	var saved protocol.BotItem
 	if revising {
@@ -566,9 +566,9 @@ func studioBotLoad(active []protocol.BotItem, botID string) int {
 	return n
 }
 
-func (r *studioRun) create(title, parent, system string) (protocol.AgentSnapshot, error) {
-	return r.s.deps.Agents.Create(protocol.CreateAgentRequest{WorkspaceID: r.ws.ID, Cwd: r.ws.Cwd, CallerAgentID: parent, Config: protocol.AgentConfig{
-		Provider: r.bot.Provider, Model: r.bot.Model, Mode: mapBotPermToAgentMode(r.bot.PermissionMode), Title: title, TitleSource: protocol.TitleSourceUser, ParentAgentID: parent, SystemPrompt: system,
+func (r *studioRun) create(title, parent, system string) (protocol.SessionSnapshot, error) {
+	return r.s.deps.Sessions.Create(protocol.CreateSessionRequest{WorkspaceID: r.ws.ID, Cwd: r.ws.Cwd, CallerSessionID: parent, Config: protocol.SessionConfig{
+		Provider: r.bot.Provider, Model: r.bot.Model, Mode: mapBotPermToSessionMode(r.bot.PermissionMode), Title: title, TitleSource: protocol.TitleSourceUser, ParentSessionID: parent, SystemPrompt: system,
 		Labels: map[string]string{"kaji.bot_id": r.bot.ID, "kaji.bot_role": "studio", "kaji.bot_item_id": r.item.ID},
 	}})
 }
@@ -642,34 +642,34 @@ func (r *studioRun) saveSnapshot() error {
 	return err
 }
 
-func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachment) (string, error) {
+func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttachment) (string, error) {
 	if err := r.available(); err != nil {
 		return "", err
 	}
 	if r.item.Studio.BudgetReached() {
 		return "", errBudget
 	}
-	m := r.s.deps.Agents
+	m := r.s.deps.Sessions
 	before, ok := m.Get(id)
 	if !ok || before.Archived {
 		return "", errors.New("employee unavailable")
 	}
-	finished := make(chan agent.TurnSettled, 1)
-	signal := func(ev agent.TurnSettled) {
+	finished := make(chan session.TurnSettled, 1)
+	signal := func(ev session.TurnSettled) {
 		select {
 		case finished <- ev:
 		default:
 		}
 	}
-	unsubscribe := m.Subscribe("studio-"+r.item.ID+"-"+id, agent.Listener{
-		OnTurnSettled: func(ev agent.TurnSettled) {
-			if ev.Agent.ID == id && (!ev.Continues || ev.Canceled || ev.Failed) {
+	unsubscribe := m.Subscribe("studio-"+r.item.ID+"-"+id, session.Listener{
+		OnTurnSettled: func(ev session.TurnSettled) {
+			if ev.Session.ID == id && (!ev.Continues || ev.Canceled || ev.Failed) {
 				signal(ev)
 			}
 		},
 		OnDeleted: func(deleted string) {
 			if deleted == id {
-				signal(agent.TurnSettled{Canceled: true})
+				signal(session.TurnSettled{Canceled: true})
 			}
 		},
 	})
@@ -683,7 +683,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachm
 	started := time.Now()
 	room := r.item.Studio.Room
 	for _, h := range r.item.Studio.Hires {
-		if h.AgentID == id && h.Department != "" {
+		if h.SessionID == id && h.Department != "" {
 			room = h.Department
 			break
 		}
@@ -694,7 +694,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachm
 	if err := r.s.reserveStudioTurn(started, room, before.Provider); err != nil {
 		return "", err
 	}
-	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt, Attachments: attachments}); err != nil {
+	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: attachments}); err != nil {
 		return "", err
 	}
 	select {
@@ -705,8 +705,8 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachm
 		_ = m.Abort(id)
 		return "", errors.New("studio closed")
 	case ev := <-finished:
-		if ev.Agent.ID == id {
-			c := protocol.StudioCharge{At: time.Now().UTC(), AgentID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Agent)}
+		if ev.Session.ID == id {
+			c := protocol.StudioCharge{At: time.Now().UTC(), SessionID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Session)}
 			if ev.Usage != nil {
 				c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
 			}
@@ -726,7 +726,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachm
 			return "", errors.New("assignment canceled")
 		}
 		if ev.Failed {
-			return "", fmt.Errorf("employee stopped: %s", ev.Agent.LastError)
+			return "", fmt.Errorf("employee stopped: %s", ev.Session.LastError)
 		}
 		reply, _ := r.s.extractGroupReplyAfter(id, before.LastSequence)
 		if strings.TrimSpace(reply) == "" {
@@ -736,7 +736,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachm
 	}
 }
 
-func studioCharge(before, after protocol.AgentSnapshot) float64 {
+func studioCharge(before, after protocol.SessionSnapshot) float64 {
 	if after.Limits == nil || before.ID != after.ID {
 		return 0
 	}
@@ -865,7 +865,7 @@ var stationWordings = map[string]stationWording{
 	},
 }
 
-// stationBrief states the assignment of a mission. A game studio keeps its original wording; other company types name their business so every agent, including the demo team, knows what the company makes.
+// stationBrief states the assignment of a mission. A game studio keeps its original wording; other company types name their business so every session, including the demo team, knows what the company makes.
 func stationBrief(m *protocol.StudioMission) string {
 	kind := studioKind(m)
 	brief := kindStationBrief(m, kind)
@@ -942,11 +942,11 @@ func (r *studioRun) execute(previous string) error {
 		return r.runSwarm(brief)
 	}
 	if mission.Swarm {
-		mission.Phase, mission.ActiveID = "building", r.item.AgentID
+		mission.Phase, mission.ActiveID = "building", r.item.SessionID
 		if err := r.save(); err != nil {
 			return err
 		}
-		report, err := r.turn(r.item.AgentID, "/swarm "+brief+"\nSplit independent work among swarm members, coordinate file ownership and cross-check results. Stay in the assigned workspace. Do not merge, publish or deploy. Report each member's contribution, changed files, verification evidence and unresolved issues in "+workLanguage(mission, "CEO")+".")
+		report, err := r.turn(r.item.SessionID, "/swarm "+brief+"\nSplit independent work among swarm members, coordinate file ownership and cross-check results. Stay in the assigned workspace. Do not merge, publish or deploy. Report each member's contribution, changed files, verification evidence and unresolved issues in "+workLanguage(mission, "CEO")+".")
 		return r.finishReport(report, err)
 	}
 	if mission.Delivery {
@@ -957,7 +957,7 @@ func (r *studioRun) execute(previous string) error {
 		if mission.ManagerID != "" && mission.Cycle != "" && mission.Seats == 1 && mission.Stage >= 0 && mission.Stage < len(cycleGoals) {
 			mission.Hires = []protocol.StudioHire{{Role: cycleRoles[mission.Stage], Task: cycleGoals[mission.Stage]}}
 		} else {
-			plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in %s.", mission.Room, mission.Seats, brief, mission.Seats, workLanguage(mission, "CEO")))
+			plan, err := r.turn(r.item.SessionID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn sessions yourself. Reply ONLY with a JSON array of objects with string fields role and task, in %s.", mission.Room, mission.Seats, brief, mission.Seats, workLanguage(mission, "CEO")))
 			if err != nil {
 				return err
 			}
@@ -980,20 +980,20 @@ func (r *studioRun) execute(previous string) error {
 			fmt.Fprintf(&reports, "%s: %s\n", h.Role, h.Report)
 			continue
 		}
-		if h.AgentID == "" {
+		if h.SessionID == "" {
 			child, err := r.specialist(*h)
 			if err != nil {
 				return err
 			}
-			h.AgentID = child.ID
+			h.SessionID = child.ID
 		}
 		mission.CheckpointReady, mission.ResumeTree = false, ""
-		mission.Phase, mission.ActiveID = "building", h.AgentID
+		mission.Phase, mission.ActiveID = "building", h.SessionID
 		if err := r.save(); err != nil {
 			return err
 		}
 		var err error
-		h.Report, err = r.turn(h.AgentID, "[Studio work "+mission.Room+"]\n"+brief+"\nYour role: "+h.Role+"\nYour assignment: "+h.Task+"\nEarlier reports:\n"+reports.String()+"\nDo the work now. Report concrete deliverables, checks and remaining risks in "+workLanguage(mission, "CEO")+".")
+		h.Report, err = r.turn(h.SessionID, "[Studio work "+mission.Room+"]\n"+brief+"\nYour role: "+h.Role+"\nYour assignment: "+h.Task+"\nEarlier reports:\n"+reports.String()+"\nDo the work now. Report concrete deliverables, checks and remaining risks in "+workLanguage(mission, "CEO")+".")
 		if err != nil {
 			return err
 		}
@@ -1006,8 +1006,8 @@ func (r *studioRun) execute(previous string) error {
 	return r.review(brief, reports.String())
 }
 
-func (r *studioRun) specialist(h protocol.StudioHire) (protocol.AgentSnapshot, error) {
-	return r.employeeAgent(h, r.ws)
+func (r *studioRun) specialist(h protocol.StudioHire) (protocol.SessionSnapshot, error) {
+	return r.employeeSession(h, r.ws)
 }
 
 // A handoff can be resumed only after the entire batch settled and its working tree was recorded.
@@ -1029,11 +1029,11 @@ func (r *studioRun) saveHandoff() error {
 func (r *studioRun) review(brief, reports string) error {
 	mission := r.item.Studio
 	mission.CheckpointReady, mission.ResumeTree = false, ""
-	mission.Phase, mission.ActiveID = "reviewing", r.item.AgentID
+	mission.Phase, mission.ActiveID = "reviewing", r.item.SessionID
 	if err := r.save(); err != nil {
 		return err
 	}
-	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy. Reply in "+workLanguage(mission, "CEO")+".")
+	report, err := r.turn(r.item.SessionID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy. Reply in "+workLanguage(mission, "CEO")+".")
 	return r.finishReport(report, err)
 }
 
@@ -1064,7 +1064,7 @@ func (r *studioRun) deliver(brief string) error {
 	}
 	for i := range m.Hires[:3] {
 		h := &m.Hires[i]
-		if h.AgentID != "" {
+		if h.SessionID != "" {
 			continue
 		}
 		if err := r.available(); err != nil {
@@ -1074,20 +1074,20 @@ func (r *studioRun) deliver(brief string) error {
 		if err != nil {
 			return err
 		}
-		h.AgentID = a.ID
+		h.SessionID = a.ID
 		if err := r.save(); err != nil {
 			return err
 		}
 	}
 	var notes strings.Builder
 	cursor := 0
-	step := func(room, agentID, role, instruction string) (string, error) {
-		m.ActiveID = agentID
+	step := func(room, sessionID, role, instruction string) (string, error) {
+		m.ActiveID = sessionID
 		i := cursor
 		cursor++
 		if i < len(m.Steps) {
 			step := m.Steps[i]
-			if step.Room != room || step.AgentID != agentID {
+			if step.Room != room || step.SessionID != sessionID {
 				return "", errors.New("saved handoff does not match the delivery plan")
 			}
 			if step.Report != "" {
@@ -1095,13 +1095,13 @@ func (r *studioRun) deliver(brief string) error {
 				return step.Report, nil
 			}
 		} else {
-			m.Steps = append(m.Steps, protocol.StudioStep{Room: room, AgentID: agentID})
+			m.Steps = append(m.Steps, protocol.StudioStep{Room: room, SessionID: sessionID})
 		}
 		if err := r.save(); err != nil {
 			return "", err
 		}
 		prompt := "[Studio work " + room + "]\n" + brief + "\nYour role: " + role + "\nYour assignment: " + instruction + "\nPrior decisions and deliverables:\n" + notes.String() + "\nReply in " + workLanguage(m, "CEO") + ". Report blockers explicitly. Never publish, deploy or delegate."
-		report, err := r.turn(agentID, prompt)
+		report, err := r.turn(sessionID, prompt)
 		if err != nil {
 			return "", err
 		}
@@ -1115,15 +1115,15 @@ func (r *studioRun) deliver(brief string) error {
 		fmt.Fprintf(&notes, "%s / %s: %s\n", room, role, report)
 		return report, nil
 	}
-	if _, err := step("product", r.item.AgentID, "Product lead", studios["product"]+" Open a design and engineering meeting. Do not edit files."); err != nil {
+	if _, err := step("product", r.item.SessionID, "Product lead", studios["product"]+" Open a design and engineering meeting. Do not edit files."); err != nil {
 		return err
 	}
 	for _, h := range m.Hires[:3] {
-		if _, err := step("meeting", h.AgentID, h.Role, "Discuss the brief with the other departments. Propose constraints and acceptance checks from your perspective. Do not edit files."); err != nil {
+		if _, err := step("meeting", h.SessionID, h.Role, "Discuss the brief with the other departments. Propose constraints and acceptance checks from your perspective. Do not edit files."); err != nil {
 			return err
 		}
 	}
-	if _, err := step("meeting", r.item.AgentID, "Product lead", "Resolve open questions using the proposals. Record the agreed scope, owners and test plan. Do not edit files."); err != nil {
+	if _, err := step("meeting", r.item.SessionID, "Product lead", "Resolve open questions using the proposals. Record the agreed scope, owners and test plan. Do not edit files."); err != nil {
 		return err
 	}
 	m.Phase = "building"
@@ -1139,7 +1139,7 @@ func (r *studioRun) deliver(brief string) error {
 			}
 			h.Report = reports.String()
 			if len(m.Steps) == cursor {
-				m.Steps = append(m.Steps, protocol.StudioStep{Room: h.Department, AgentID: h.AgentID, Report: h.Report})
+				m.Steps = append(m.Steps, protocol.StudioStep{Room: h.Department, SessionID: h.SessionID, Report: h.Report})
 			}
 			cursor++
 			notes.WriteString(h.Report)
@@ -1148,7 +1148,7 @@ func (r *studioRun) deliver(brief string) error {
 			}
 			continue
 		}
-		report, err := step(h.Department, h.AgentID, h.Role, h.Task+" Carry out this stage now. Check the preceding deliverables in this workspace. Report concrete files, actual checks and unresolved issues.")
+		report, err := step(h.Department, h.SessionID, h.Role, h.Task+" Carry out this stage now. Check the preceding deliverables in this workspace. Report concrete files, actual checks and unresolved issues.")
 		if err != nil {
 			return err
 		}

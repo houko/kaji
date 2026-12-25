@@ -11,10 +11,10 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -123,15 +123,15 @@ func (f *fakeOps) ScheduleWebhookEndpoint(id string) (protocol.WebhookEndpoint, 
 	}
 	return protocol.WebhookEndpoint{}, false, nil
 }
-func (f *fakeOps) NotifyScheduleRun(agentID, message string) (protocol.ScheduleRun, error) {
-	f.notified = append(f.notified, agentID+": "+message)
+func (f *fakeOps) NotifyScheduleRun(sessionID, message string) (protocol.ScheduleRun, error) {
+	f.notified = append(f.notified, sessionID+": "+message)
 	return protocol.ScheduleRun{ID: "run-1", ScheduleID: "sched-1", Notified: true}, nil
 }
 func (f *fakeOps) ProviderSnapshots(context.Context) []protocol.ProviderSnapshotEntry {
 	return []protocol.ProviderSnapshotEntry{{Provider: "demo", Label: "Demo", Status: protocol.ProviderStatusReady, Enabled: true, Models: []protocol.AgentModelDefinition{{ID: "kaji-fast"}}}}
 }
 
-func newTestServer(t *testing.T, cfg protocol.DaemonConfig) (*Server, *agent.Manager, *fakeOps) {
+func newTestServer(t *testing.T, cfg protocol.DaemonConfig) (*Server, *session.Manager, *fakeOps) {
 	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -142,7 +142,7 @@ func newTestServer(t *testing.T, cfg protocol.DaemonConfig) (*Server, *agent.Man
 	mock.StepDelay = 0
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(mock)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,17 +187,17 @@ func call(t *testing.T, cs *sdkmcp.ClientSession, name string, args map[string]a
 	}
 }
 
-func waitSettled(t *testing.T, am *agent.Manager, id string) {
+func waitSettled(t *testing.T, am *session.Manager, id string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for {
 		snap, _ := am.Get(id)
-		if snap.Status != protocol.AgentStatusRunning && len(snap.QueuedMessages) == 0 {
+		if snap.Status != protocol.SessionStatusRunning && len(snap.QueuedMessages) == 0 {
 			return
 		}
 		if _, err := am.WaitForFinish(ctx, id); err != nil || ctx.Err() != nil {
-			t.Fatalf("agent %s did not settle", id)
+			t.Fatalf("session %s did not settle", id)
 		}
 	}
 }
@@ -205,13 +205,13 @@ func waitSettled(t *testing.T, am *agent.Manager, id string) {
 func TestToolCatalogPolicies(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	all := srv.ToolNames("")
-	for _, want := range []string{"create_agent", "send_agent_prompt", "get_agent_status", "get_agent_activity", "kill_agent", "respond_to_permission", "create_workspace", "capture_terminal", "send_terminal_keys", "list_models", "create_schedule", "pause_schedule", "browser_navigate"} {
+	for _, want := range []string{"create_session", "send_session_prompt", "get_session_status", "get_session_activity", "kill_session", "respond_to_permission", "create_workspace", "capture_terminal", "send_terminal_keys", "list_models", "create_schedule", "pause_schedule", "browser_navigate"} {
 		if !slices.Contains(all, want) {
 			t.Fatalf("catalog lacks %s: %v", want, all)
 		}
 	}
 
-	caller, err := am.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	caller, err := am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,92 +220,92 @@ func TestToolCatalogPolicies(t *testing.T) {
 		return protocol.DaemonConfig{
 			DisabledKajiToolGroups: []string{protocol.KajiToolGroupSchedules, protocol.KajiToolGroupBrowser},
 			Providers: map[string]protocol.ProviderUserConf{
-				"demo":  {KajiTools: &protocol.KajiToolsPolicy{DisabledTools: []string{"kill_agent"}}},
+				"demo":  {KajiTools: &protocol.KajiToolsPolicy{DisabledTools: []string{"kill_session"}}},
 				"codex": {KajiTools: &protocol.KajiToolsPolicy{Enabled: &off}},
 			},
 		}
 	}
 	limited := srv.ToolNames(caller.ID)
-	for _, gone := range []string{"kill_agent", "create_schedule", "browser_navigate"} {
+	for _, gone := range []string{"kill_session", "create_schedule", "browser_navigate"} {
 		if slices.Contains(limited, gone) {
 			t.Fatalf("%s should be filtered: %v", gone, limited)
 		}
 	}
-	if !slices.Contains(limited, "create_agent") {
+	if !slices.Contains(limited, "create_session") {
 		t.Fatalf("policy removed too much: %v", limited)
 	}
-	if ext := srv.ToolNames(""); slices.Contains(ext, "create_schedule") || !slices.Contains(ext, "kill_agent") {
+	if ext := srv.ToolNames(""); slices.Contains(ext, "create_schedule") || !slices.Contains(ext, "kill_session") {
 		t.Fatalf("external clients follow groups only: %v", ext)
 	}
 }
 
-func TestCallerScopedAgentTools(t *testing.T) {
+func TestCallerScopedSessionTools(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
 	dir := t.TempDir()
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Model: "kaji-deep", Title: "Lead"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Model: "kaji-deep", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cs := connect(t, srv, lead.ID)
 
-	var created agentSummary
-	call(t, cs, "create_agent", map[string]any{"provider": "demo/kaji-fast", "initialPrompt": "write a haiku", "title": "Poet"}, &created)
-	if created.ParentAgentID != lead.ID || created.WorkspaceID != "ws-1" || created.Cwd != dir || created.Model != "kaji-fast" {
+	var created sessionSummary
+	call(t, cs, "create_session", map[string]any{"provider": "demo/kaji-fast", "initialPrompt": "write a haiku", "title": "Poet"}, &created)
+	if created.ParentSessionID != lead.ID || created.WorkspaceID != "ws-1" || created.Cwd != dir || created.Model != "kaji-fast" {
 		t.Fatalf("subagent not scoped to caller: %+v", created)
 	}
 	// Asked before anything else, as the subagent's first turn is short and its end uses the subscription up.
-	if subs := am.FinishSubscriptions(lead.ID); len(subs) != 1 || subs[0].ChildAgentID != created.AgentID {
+	if subs := am.FinishSubscriptions(lead.ID); len(subs) != 1 || subs[0].ChildSessionID != created.SessionID {
 		t.Fatalf("expected a finish subscription for the subagent: %+v", subs)
 	}
-	var same agentSummary
-	call(t, cs, "create_agent", map[string]any{"title": "Same", "notifyOnFinish": false}, &same)
+	var same sessionSummary
+	call(t, cs, "create_session", map[string]any{"title": "Same", "notifyOnFinish": false}, &same)
 	if same.Provider != "demo" || same.Model != "kaji-deep" {
 		t.Fatalf("a subagent without a provider does not run its caller's: %+v", same)
 	}
-	if msg := callErr(t, connect(t, srv, ""), "create_agent", map[string]any{"cwd": dir}); !strings.Contains(msg, "no provider given") {
+	if msg := callErr(t, connect(t, srv, ""), "create_session", map[string]any{"cwd": dir}); !strings.Contains(msg, "no provider given") {
 		t.Fatalf("a client without a provider: %s", msg)
 	}
-	waitSettled(t, am, created.AgentID)
+	waitSettled(t, am, created.SessionID)
 	waitSettled(t, am, lead.ID)
 
 	var receipt map[string]any
-	call(t, cs, "send_agent_prompt", map[string]any{"agentId": created.AgentID, "prompt": "another one", "notifyOnFinish": false}, &receipt)
+	call(t, cs, "send_session_prompt", map[string]any{"sessionId": created.SessionID, "prompt": "another one", "notifyOnFinish": false}, &receipt)
 	if !strings.Contains(receipt["guidance"].(string), "idle") {
 		t.Fatalf("unexpected guidance: %v", receipt)
 	}
-	waitSettled(t, am, created.AgentID)
+	waitSettled(t, am, created.SessionID)
 
 	var status struct {
-		Agent       agentSummary `json:"agent"`
-		LastMessage string       `json:"lastMessage"`
+		Session     sessionSummary `json:"session"`
+		LastMessage string         `json:"lastMessage"`
 	}
-	call(t, cs, "get_agent_status", map[string]any{"agentId": created.AgentID}, &status)
-	if status.Agent.AgentID != created.AgentID || status.LastMessage == "" {
+	call(t, cs, "get_session_status", map[string]any{"sessionId": created.SessionID}, &status)
+	if status.Session.SessionID != created.SessionID || status.LastMessage == "" {
 		t.Fatalf("status: %+v", status)
 	}
 
-	var activity agent.AgentActivity
-	call(t, cs, "get_agent_activity", map[string]any{"agentId": created.AgentID, "limit": 3}, &activity)
+	var activity session.SessionActivity
+	call(t, cs, "get_session_activity", map[string]any{"sessionId": created.SessionID, "limit": 3}, &activity)
 	if activity.UpdateCount == 0 || activity.UpdateCount > 3 || activity.Content == "" {
 		t.Fatalf("activity: %+v", activity)
 	}
 
 	var mode map[string]any
-	call(t, cs, "set_agent_mode", map[string]any{"agentId": created.AgentID, "modeId": "plan"}, &mode)
+	call(t, cs, "set_session_mode", map[string]any{"sessionId": created.SessionID, "modeId": "plan"}, &mode)
 	if mode["newMode"] != "plan" {
 		t.Fatalf("mode: %v", mode)
 	}
 
-	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "kill_agent", Arguments: map[string]any{"agentId": lead.ID}})
+	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "kill_session", Arguments: map[string]any{"sessionId": lead.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res.IsError {
-		t.Fatal("an agent must not be able to kill itself")
+		t.Fatal("a session must not be able to kill itself")
 	}
-	call(t, cs, "kill_agent", map[string]any{"agentId": created.AgentID}, nil)
-	if _, ok := am.Get(created.AgentID); ok {
-		t.Fatal("killed agent still exists")
+	call(t, cs, "kill_session", map[string]any{"sessionId": created.SessionID}, nil)
+	if _, ok := am.Get(created.SessionID); ok {
+		t.Fatal("killed session still exists")
 	}
 	waitSettled(t, am, lead.ID)
 }
@@ -313,7 +313,7 @@ func TestCallerScopedAgentTools(t *testing.T) {
 func TestWorkspaceTerminalAndScheduleTools(t *testing.T) {
 	srv, am, ops := newTestServer(t, protocol.DaemonConfig{})
 	dir := t.TempDir()
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

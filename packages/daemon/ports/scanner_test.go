@@ -6,6 +6,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -71,6 +72,54 @@ func BenchmarkMatchWorkspaceBatch(b *testing.B) {
 		assignWorkspaces(ports, cwds, hints)
 		if ports[0].WorkspaceID == "" {
 			b.Fatal("expected match")
+		}
+	}
+}
+
+func TestMatchWorkspaceSymlinksAndNested(t *testing.T) {
+	base := t.TempDir()
+	wsOuter := filepath.Join(base, "outer")
+	wsInner := filepath.Join(wsOuter, "inner")
+	wsOther := filepath.Join(base, "other")
+	for _, d := range []string{wsInner, filepath.Join(wsOuter, "sub"), wsOther} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Symlink inside outer pointing to other must resolve to other, not outer.
+	escapeLink := filepath.Join(wsOuter, "link-to-other")
+	if err := os.Symlink(wsOther, escapeLink); err != nil {
+		t.Skip(err)
+	}
+	// Symlink workspace hint pointing to wsInner.
+	wsLink := filepath.Join(base, "link-inner")
+	if err := os.Symlink(wsInner, wsLink); err != nil {
+		t.Fatal(err)
+	}
+
+	hints := []WorkspaceHint{
+		{ID: "outer", Cwd: wsOuter},
+		{ID: "inner-first", Cwd: wsLink},
+		{ID: "inner-dup", Cwd: wsInner},
+		{ID: "other", Cwd: wsOther},
+	}
+	ports := []protocol.ListeningPort{
+		{Port: 3001, PID: 1},
+		{Port: 3002, PID: 2},
+		{Port: 3003, PID: 3},
+		{Port: 3004, PID: 4},
+	}
+	cwds := map[int]string{
+		1: filepath.Join(wsOuter, "sub"),
+		2: wsInner,
+		3: escapeLink,
+		4: filepath.Join(base, "nonexistent", "dir"),
+	}
+	assignWorkspaces(ports, cwds, hints)
+	want := []string{"outer", "inner-first", "other", ""}
+	for i, w := range want {
+		if ports[i].WorkspaceID != w {
+			t.Errorf("port %d (cwd=%s): got %q, want %q", i, cwds[i+1], ports[i].WorkspaceID, w)
 		}
 	}
 }

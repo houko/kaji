@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -36,7 +36,7 @@ const (
 type swarmScheduler struct {
 	mu   sync.Mutex
 	runs map[string]*swarmFollower
-	// recent holds when the workers at work were lately placed on a host, by serverId and agent, over all swarms.
+	// recent holds when the workers at work were lately placed on a host, by serverId and session, over all swarms.
 	recent map[string]map[string]time.Time
 	// recheck and warmUp are the constants swarmRecheck and swarmWarmUp, shorter in tests.
 	recheck, warmUp time.Duration
@@ -88,7 +88,7 @@ func (p *swarmScheduler) run(s *Server, swarmID string, f *swarmFollower, r *swa
 			r, first = nil, nil
 		}
 		p.mu.Lock()
-		if _, queued, _, _ := s.agents.SwarmState(swarmID); len(queued) == 0 {
+		if _, queued, _, _ := s.sessions.SwarmState(swarmID); len(queued) == 0 {
 			delete(p.runs, swarmID)
 			p.mu.Unlock()
 			return
@@ -105,12 +105,12 @@ func (p *swarmScheduler) run(s *Server, swarmID string, f *swarmFollower, r *swa
 
 // round starts workers for as many queued tasks as there is room for. r is the round with the hosts already asked, nil to ask them.
 func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f *swarmFollower, r *swarmRound, first bool) {
-	sw, queued, running, _ := s.agents.SwarmState(swarmID)
+	sw, queued, running, _ := s.sessions.SwarmState(swarmID)
 	if len(queued) == 0 {
 		return
 	}
-	if caller, ok := s.agents.Get(sw.CallerAgentID); !ok || caller.Archived || caller.Status == protocol.AgentStatusClosed {
-		s.agents.CancelSwarmTasks(queued)
+	if caller, ok := s.sessions.Get(sw.CallerSessionID); !ok || caller.Archived || caller.Status == protocol.SessionStatusClosed {
+		s.sessions.CancelSwarmTasks(queued)
 		return
 	}
 	limit := maxSwarmWorkers
@@ -162,7 +162,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 					f.lost[sub.ID] = time.Now()
 				} else if time.Since(at) > swarmHostPatience {
 					p.mu.Unlock()
-					s.agents.FailSwarmTask(sub, why)
+					s.sessions.FailSwarmTask(sub, why)
 					p.mu.Lock()
 				}
 				continue
@@ -179,7 +179,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 			continue // a later task may name a host with room
 		}
 		host.given++
-		p.placed(host.id, sub.ChildAgentID)
+		p.placed(host.id, sub.ChildSessionID)
 		starts = append(starts, start{sub, host})
 	}
 	p.mu.Unlock()
@@ -195,11 +195,11 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 			if out[i].Error == "" {
 				return
 			}
-			p.ended(st.sub.ChildAgentID)
+			p.ended(st.sub.ChildSessionID)
 			if first {
-				s.agents.DropSwarmTask(st.sub.ID)
+				s.sessions.DropSwarmTask(st.sub.ID)
 			} else {
-				s.agents.FailSwarmTask(st.sub, out[i].Error)
+				s.sessions.FailSwarmTask(st.sub, out[i].Error)
 			}
 		})
 	}
@@ -240,7 +240,7 @@ type swarmRound struct {
 	p       *swarmScheduler
 	f       *swarmFollower
 	sw      store.Swarm
-	caller  protocol.AgentSnapshot
+	caller  protocol.SessionSnapshot
 	ws      protocol.Workspace
 	maxLoad float64
 
@@ -252,7 +252,7 @@ type swarmRound struct {
 func (s *Server) newSwarmRound(ctx context.Context, sw store.Swarm) (*swarmRound, error) {
 	r := &swarmRound{s: s, sw: sw, maxLoad: float64(cmp.Or(s.config().SwarmMaxLoad, protocol.DefaultSwarmMaxLoad)) / 100}
 	var ok bool
-	if r.caller, ok = s.agents.Get(sw.CallerAgentID); !ok {
+	if r.caller, ok = s.sessions.Get(sw.CallerSessionID); !ok {
 		return nil, errCallerOnly
 	}
 	var err error
@@ -279,8 +279,8 @@ func (r *swarmRound) canvasHost(ctx context.Context) {
 	if r.s.deps.MachineStatus != nil {
 		h.status = r.s.deps.MachineStatus(ctx)
 	}
-	for _, a := range r.s.agents.List("", false) {
-		if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && protocol.AgentWorking(a) {
+	for _, a := range r.s.sessions.List("", false) {
+		if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && protocol.SessionWorking(a) {
 			h.painters++
 		}
 	}
@@ -341,8 +341,8 @@ func (r *swarmRound) askHost(ctx context.Context, h RemoteHosts, host *swarmHost
 	if err != nil {
 		return "its load is unknown: " + err.Error()
 	}
-	var pre protocol.AgentImportPreflightResponse
-	if err := h.Call(ctx, host.id, protocol.MsgAgentImportPreflightReq, protocol.AgentImportPreflightRequest{RemoteURL: r.sw.RemoteURL, Provider: r.sw.Config.Provider}, &pre); err != nil {
+	var pre protocol.SessionImportPreflightResponse
+	if err := h.Call(ctx, host.id, protocol.MsgSessionImportPreflightReq, protocol.SessionImportPreflightRequest{RemoteURL: r.sw.RemoteURL, Provider: r.sw.Config.Provider}, &pre); err != nil {
 		return err.Error()
 	}
 	if pre.ProjectID == "" {
@@ -399,7 +399,7 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 			break
 		}
 		if ctx.Err() == nil && t.Host == "" {
-			if next := r.replace(sub.ChildAgentID, host, err); next != nil {
+			if next := r.replace(sub.ChildSessionID, host, err); next != nil {
 				host = next
 				continue
 			}
@@ -413,12 +413,12 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 	if r.sw.Canvas {
 		out.WorkspaceID = r.caller.WorkspaceID
 	}
-	out.AgentID = sub.ChildAgentID
-	w := agent.SwarmWorker{Branch: out.Branch}
+	out.SessionID = sub.ChildSessionID
+	w := session.SwarmWorker{Branch: out.Branch}
 	if out.ServerID != "" {
-		w.Remote = &store.RemoteChild{ServerID: out.ServerID, HostName: out.Host, AgentID: out.AgentID, WorkspaceID: out.WorkspaceID, Title: out.Title, RepoDir: r.sw.RepoDir, BaseSHA: r.sw.BaseSHA}
+		w.Remote = &store.RemoteChild{ServerID: out.ServerID, HostName: out.Host, SessionID: out.SessionID, WorkspaceID: out.WorkspaceID, Title: out.Title, RepoDir: r.sw.RepoDir, BaseSHA: r.sw.BaseSHA}
 	}
-	if !r.s.agents.PlaceSwarmTask(sub.ID, w) {
+	if !r.s.sessions.PlaceSwarmTask(sub.ID, w) {
 		r.dropWorkspace(ctx, out)
 		return swarmWorkerResult{}
 	}
@@ -426,7 +426,7 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		r.dropWorkspace(ctx, out)
 		return swarmWorkerResult{Title: out.Title, Host: out.Host, Error: err.Error()}
 	}
-	r.s.agents.SwarmTaskStarted(sub.ID)
+	r.s.sessions.SwarmTaskStarted(sub.ID)
 	return out
 }
 
@@ -454,7 +454,7 @@ func (r *swarmRound) makeWorkspace(ctx context.Context, t store.SwarmTask, host 
 	var resp protocol.CreateWorkspaceResponse
 	var err error
 	if host.id == "" {
-		req.CallerAgentID, req.CreatedBy = r.caller.ID, protocol.ProvenanceMCPAgent
+		req.CallerSessionID, req.CreatedBy = r.caller.ID, protocol.ProvenanceMCPSession
 		if !r.ws.Archived {
 			req.ParentWorkspaceID = r.ws.ID
 		}
@@ -466,23 +466,23 @@ func (r *swarmRound) makeWorkspace(ctx context.Context, t store.SwarmTask, host 
 	return out, err
 }
 
-// startWorker creates the agent of a worker in its workspace and gives it its task.
+// startWorker creates the session of a worker in its workspace and gives it its task.
 func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarmWorkerResult) error {
 	cfg := r.sw.Config
 	cfg.Title = w.Title
-	cfg.Labels = map[string]string{agent.LabelSwarm: r.caller.ID}
-	cfg.SystemPrompt = fmt.Sprintf("You are one of several agents that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the agent that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", w.Branch)
+	cfg.Labels = map[string]string{session.LabelSwarm: r.caller.ID}
+	cfg.SystemPrompt = fmt.Sprintf("You are one of several sessions that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the session that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", w.Branch)
 	if r.sw.Canvas {
 		cfg.Labels[protocol.LabelCanvas] = r.caller.ID
 		cfg.SystemPrompt = painterPrompt
 	}
-	req := protocol.CreateAgentRequest{AgentID: w.AgentID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.sw.Budget}
+	req := protocol.CreateSessionRequest{SessionID: w.SessionID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.sw.Budget}
 	if w.ServerID == "" {
-		req.CallerAgentID = r.caller.ID
-		_, err := r.s.agents.Create(req)
+		req.CallerSessionID = r.caller.ID
+		_, err := r.s.sessions.Create(req)
 		return err
 	}
-	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateAgentReq, req, nil)
+	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateSessionReq, req, nil)
 }
 
 // dropWorkspace archives the workspace of a worker that never started, with its untouched worktree.

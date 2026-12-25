@@ -61,9 +61,9 @@ func (c *Client) SubmitPRReview(ctx context.Context, req protocol.ForgePRReviewR
 	return c.Call(ctx, protocol.MsgForgePRReviewSubmitReq, req, nil)
 }
 
-// ListAgentPRRefs lists the change requests linked to an agent from its output, or every agent's for an empty id.
-func (c *Client) ListAgentPRRefs(ctx context.Context, agentID string) ([]protocol.AgentPRRef, error) {
-	var out []protocol.AgentPRRef
-	err := c.Call(ctx, protocol.MsgAgentPRRefListReq, map[string]string{"agentId": agentID}, &out)
+// ListSessionPRRefs lists the change requests linked to a session from its output, or every session's for an empty id.
+func (c *Client) ListSessionPRRefs(ctx context.Context, sessionID string) ([]protocol.SessionPRRef, error) {
+	var out []protocol.SessionPRRef
+	err := c.Call(ctx, protocol.MsgSessionPRRefListReq, map[string]string{"sessionId": sessionID}, &out)
 	return out, err
 }

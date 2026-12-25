@@ -166,7 +166,7 @@ type promptEditorRow struct {
 	field protocol.PromptField
 }
 
-// promptEditorDialog creates or edits one of the daemon's saved prompts: its name, title, description, template, fields and the settings of agents it starts. Editing a built-in prompt saves the daemon's copy, which shadows it.
+// promptEditorDialog creates or edits one of the daemon's saved prompts: its name, title, description, template, fields and the settings of sessions it starts. Editing a built-in prompt saves the daemon's copy, which shadows it.
 func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	editor := app.Prompts.Editor

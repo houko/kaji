@@ -26,7 +26,7 @@ func boardEditCmds() []*cobra.Command {
 func bindBoardSettings(f *pflag.FlagSet, b *protocol.Board) {
 	f.StringVar(&b.Provider, "provider", "", "Agent provider for the board's cards (empty: the daemon's default)")
 	f.StringVar(&b.Model, "model", "", "Model for the board's cards")
-	f.StringVar(&b.ModeID, "mode", "", "Agent mode for the board's cards")
+	f.StringVar(&b.ModeID, "mode", "", "Session mode for the board's cards")
 	f.StringVar(&b.ThinkingOptionID, "thinking", "", "Thinking level for the board's cards")
 	f.StringVar(&b.BaseBranch, "base-branch", "", "Branch card worktrees start from (empty: the project's default branch)")
 	f.BoolVar(&b.ArchiveOnAccept, "archive-on-accept", false, "Archive a card's workspace when the card is accepted")
@@ -81,7 +81,7 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
-// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
+// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the daemon's default provider. The board keeps what it is given, and only the session of a card would show the mistake.
 func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, provider string, fallbacks ...string) error {
 	if provider == "" && choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
 		return nil
@@ -136,7 +136,7 @@ func modeOnProvider(ctx context.Context, cl *client.Client, provider, mode strin
 	if err != nil {
 		return "", err
 	}
-	if len(p.Modes) > 0 && protocol.ResolveAgentMode(p.Modes, mode) == "" {
+	if len(p.Modes) > 0 && protocol.ResolveSessionMode(p.Modes, mode) == "" {
 		return "", nil
 	}
 	return mode, nil
@@ -147,8 +147,8 @@ func newBoardSetCmd() *cobra.Command {
 	var want protocol.Board
 	cmd := &cobra.Command{
 		Use:   "set",
-		Short: "Rename a board or change the agent settings its cards start with",
-		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too; the cards that have not started and name no provider of their own lose theirs as well. Use `kaji board autorun` for auto-run.",
+		Short: "Rename a board or change the session settings its cards start with",
+		Long:  "Rename a board or change the session settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too; the cards that have not started and name no provider of their own lose theirs as well. Use `kaji board autorun` for auto-run.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -219,7 +219,7 @@ func newBoardDeleteCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "delete <board>",
 		Aliases: []string{"rm"},
-		Short:   "Delete a board and its cards; the cards' workspaces and agents stay",
+		Short:   "Delete a board and its cards; the cards' workspaces and sessions stay",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -309,7 +309,7 @@ func newBoardShowCmd() *cobra.Command {
 	var target boardTarget
 	cmd := &cobra.Command{
 		Use:   "show <card>",
-		Short: "Show one card with its whole prompt and its agent's last words",
+		Short: "Show one card with its whole prompt and its session's last words",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -334,7 +334,7 @@ func printBoardCardDetail(c protocol.BoardCard) {
 	fmt.Printf("%s (%s)\n", c.Title, c.ID)
 	fmt.Printf("  board:      %s\n", c.BoardID)
 	fmt.Printf("  status:     %s\n", state)
-	for _, row := range [][2]string{{"provider", c.Provider}, {"model", c.Model}, {"mode", c.ModeID}, {"workspace", c.WorkspaceID}, {"agent", c.AgentID}, {"error", c.Error}} {
+	for _, row := range [][2]string{{"provider", c.Provider}, {"model", c.Model}, {"mode", c.ModeID}, {"workspace", c.WorkspaceID}, {"session", c.SessionID}, {"error", c.Error}} {
 		if row[1] != "" {
 			fmt.Printf("  %-11s %s\n", row[0]+":", row[1])
 		}
@@ -365,8 +365,8 @@ func newBoardEditCmd() *cobra.Command {
 	var clearAttachments bool
 	cmd := &cobra.Command{
 		Use:   "edit <card>",
-		Short: "Change a card's title, prompt, attachments or agent settings",
-		Long:  "Change a card's title, prompt, attachments or agent settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. Another provider also clears the card's model, and a mode it does not have, unless they are given too. --image and --file add to what is attached, or replace it together with --clear-attachments.",
+		Short: "Change a card's title, prompt, attachments or session settings",
+		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. Another provider also clears the card's model, and a mode it does not have, unless they are given too. --image and --file add to what is attached, or replace it together with --clear-attachments.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -438,10 +438,10 @@ func newBoardEditCmd() *cobra.Command {
 	target.bind(cmd)
 	f := cmd.Flags()
 	f.StringVar(&want.Title, "title", "", "New title")
-	f.StringVar(&want.Prompt, "prompt", "", "What the card's agent is asked to do (empty: the title)")
+	f.StringVar(&want.Prompt, "prompt", "", "What the card's session is asked to do (empty: the title)")
 	f.StringVar(&want.Provider, "provider", "", "Agent provider for this card")
 	f.StringVar(&want.Model, "model", "", "Model for this card")
-	f.StringVar(&want.ModeID, "mode", "", "Agent mode for this card")
+	f.StringVar(&want.ModeID, "mode", "", "Session mode for this card")
 	attach.Bind(f)
 	f.BoolVar(&clearAttachments, "clear-attachments", false, "Take off what is attached to the card")
 	return cmd
@@ -536,7 +536,7 @@ func newBoardDeleteCardCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "delete-card <card>",
 		Aliases: []string{"rm-card"},
-		Short:   "Delete a card; its workspace and agent stay",
+		Short:   "Delete a card; its workspace and session stay",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {

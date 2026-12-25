@@ -94,7 +94,7 @@ func (l *Lab) advance(ctx context.Context, name string) error {
 			return err
 		}
 	}
-	if len(g.StoppedAgents) != 0 {
+	if len(g.StoppedSessions) != 0 {
 		return nil
 	}
 	if g.Child != nil && !g.Child.Delivered {
@@ -122,7 +122,7 @@ func (l *Lab) syncGroups(ctx context.Context) ([]groupResult, error) {
 		switch {
 		case g.Move != nil && !g.Move.Automatic:
 			row.State = "manual"
-		case g.Agent == "":
+		case g.Session == "":
 			row.State = "starting"
 		case l.Active == "":
 			row.State = "inactive"
@@ -136,7 +136,7 @@ func (l *Lab) syncGroups(ctx context.Context) ([]groupResult, error) {
 				row.State = "error"
 				row.Detail = err.Error()
 				failures = append(failures, fmt.Errorf("%s: %w", name, err))
-			case len(g.StoppedAgents) > 0:
+			case len(g.StoppedSessions) > 0:
 				row.State = "stopped"
 			case g.Owner != row.Owner:
 				row.State = "migrated"
@@ -204,7 +204,7 @@ func watch(ctx context.Context, base, machine string, follow bool, interval time
 // Retest is an explicit request to repeat the first verification command, never a command read from model output.
 func (l *Lab) retest(ctx context.Context, name, id, change string) error {
 	g := l.Groups[name]
-	if g == nil || g.Agent == "" || len(g.Rounds) == 0 || strings.TrimSpace(change) == "" {
+	if g == nil || g.Session == "" || len(g.Rounds) == 0 || strings.TrimSpace(change) == "" {
 		return errors.New("a failed check and change description are required")
 	}
 	n := len(g.Rounds)

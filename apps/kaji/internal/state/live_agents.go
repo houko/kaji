@@ -11,31 +11,31 @@ import (
 // liveTitleRunes bounds a title, as ActivityKit refuses content past 4 KB.
 const liveTitleRunes = 48
 
-// liveAgent is a conversation as the Live Activity and the widgets list it: the most urgent state among a top-level agent and those working under it.
-type liveAgent struct {
+// liveSession is a conversation as the Live Activity and the widgets list it: the most urgent state among a top-level session and those working under it.
+type liveSession struct {
 	// ServerID and ID name the conversation a tap opens.
 	ServerID, ID string
 	Title        string
 	Kind         AttentionKind
 	// Since is when the state began: the request was asked, or the turn started. It is zero when the computer does not say.
 	Since time.Time
-	// Confirmed is when the agent's computer last told that this is so.
+	// Confirmed is when the session's computer last told that this is so.
 	Confirmed time.Time
 	Muted     bool
-	// Asker is the agent that carries the state, which may be a child of ID; its pending permission is what an answer names.
-	Asker  protocol.AgentSnapshot
+	// Asker is the session that carries the state, which may be a child of ID; its pending permission is what an answer names.
+	Asker  protocol.SessionSnapshot
 	Answer livePhase
 }
 
-func (a liveAgent) key() string { return RemoteHostKey(a.ServerID, a.ID) }
+func (a liveSession) key() string { return RemoteHostKey(a.ServerID, a.ID) }
 
-// active reports whether the agent keeps an activity going: it works, or it waits for an answer to go on.
-func (a liveAgent) active() bool {
+// active reports whether the session keeps an activity going: it works, or it waits for an answer to go on.
+func (a liveSession) active() bool {
 	return a.Kind == AttentionPermission || a.Kind == AttentionQuestion || a.Kind == AttentionWorking
 }
 
 // timer is what the running clock of a counts from, zero for none. A computer's clock may run ahead, and a timer counts down to a time that has not come.
-func (a liveAgent) timer(now time.Time) time.Time {
+func (a liveSession) timer(now time.Time) time.Time {
 	switch {
 	case !a.active():
 		return time.Time{}
@@ -45,27 +45,48 @@ func (a liveAgent) timer(now time.Time) time.Time {
 	return a.Since
 }
 
-// liveAgentsOf lists the conversations of one host that are not idle, unsorted. A snoozed or archived workspace has none: the user put it away.
-func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []liveAgent {
-	muted, away := map[string]bool{}, map[string]bool{}
-	for _, w := range workspaces {
-		muted[w.ID] = w.IsMuted(now)
-		away[w.ID] = w.Archived || w.IsSnoozed(now)
+// liveSessionsOf lists the conversations of one host that are not idle, unsorted. A snoozed or archived workspace has none: the user put it away.
+func liveSessionsOf(serverID string, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) []liveSession {
+	if len(sessions) == 0 {
+		return nil
 	}
-	live := map[string]protocol.AgentSnapshot{}
-	for _, a := range agents {
-		if !a.Archived {
-			live[a.ID] = a
-		}
-	}
-	var out []liveAgent
-	at := map[string]int{}
-	for _, a := range agents {
+	const (
+		wsFlagMuted uint8 = 1 << iota
+		wsFlagAway
+	)
+	var (
+		wsFlags map[string]uint8
+		live    map[string]protocol.SessionSnapshot
+		at      map[string]int
+		out     []liveSession
+	)
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
-		kind := AgentAttention(a)
-		if kind == AttentionIdle || away[a.WorkspaceID] {
+		kind := sessionAttentionPtr(a)
+		if kind == AttentionIdle {
+			continue
+		}
+		if wsFlags == nil && len(workspaces) > 0 {
+			wsFlags = make(map[string]uint8, len(workspaces))
+			for j := range workspaces {
+				w := &workspaces[j]
+				var f uint8
+				if w.IsMuted(now) {
+					f |= wsFlagMuted
+				}
+				if w.Archived || w.IsSnoozed(now) {
+					f |= wsFlagAway
+				}
+				if f != 0 {
+					wsFlags[w.ID] = f
+				}
+			}
+		}
+		flags := wsFlags[a.WorkspaceID]
+		if flags&wsFlagAway != 0 {
 			continue
 		}
 		// A daemon before 0.1.0.18 does not say when a turn started, and what the app saw of it may be long after.
@@ -78,8 +99,30 @@ func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []pro
 		case a.TurnStartedAt != nil:
 			since = *a.TurnStartedAt
 		}
-		top := topAgent(live, a)
-		it := liveAgent{ServerID: serverID, ID: top.ID, Title: liveTitle(a, top), Kind: kind, Since: since, Muted: muted[a.WorkspaceID] || a.IsMuted(now) || top.IsMuted(now), Asker: a}
+		top := *a
+		if a.ParentSessionID != "" {
+			if live == nil {
+				live = make(map[string]protocol.SessionSnapshot, len(sessions))
+				for j := range sessions {
+					if !sessions[j].Archived {
+						live[sessions[j].ID] = sessions[j]
+					}
+				}
+			}
+			top = topSession(live, top)
+		}
+		it := liveSession{
+			ServerID: serverID,
+			ID:       top.ID,
+			Title:    liveTitleWithKind(a, &top, kind),
+			Kind:     kind,
+			Since:    since,
+			Muted:    flags&wsFlagMuted != 0 || a.IsMuted(now) || (top.ID != a.ID && top.IsMuted(now)),
+			Asker:    *a,
+		}
+		if at == nil {
+			at = make(map[string]int, 4)
+		}
 		i, listed := at[top.ID]
 		switch {
 		case !listed:
@@ -92,18 +135,23 @@ func liveAgentsOf(serverID string, workspaces []protocol.Workspace, agents []pro
 	return out
 }
 
-// liveTitle names the agent that asks, or the conversation when a child of it only works.
-func liveTitle(a, top protocol.AgentSnapshot) string {
-	if !AgentAttention(a).NeedsUser() {
-		a = top
+// liveTitle names the session that asks, or the conversation when a child of it only works.
+func liveTitle(a, top protocol.SessionSnapshot) string {
+	return liveTitleWithKind(&a, &top, sessionAttentionPtr(&a))
+}
+
+func liveTitleWithKind(a, top *protocol.SessionSnapshot, kind AttentionKind) string {
+	src := a
+	if !kind.NeedsUser() {
+		src = top
 	}
-	if t := strings.TrimSpace(a.Title); t != "" {
+	if t := strings.TrimSpace(src.Title); t != "" {
 		return clipRunes(t, liveTitleRunes)
 	}
 	if t := strings.TrimSpace(top.Title); t != "" {
 		return clipRunes(t, liveTitleRunes)
 	}
-	return nonEmptyString(a.Provider, "Kaji")
+	return nonEmptyString(src.Provider, "Kaji")
 }
 
 // liveHost is what the app last knew of one computer.
@@ -114,7 +162,7 @@ type liveHost struct {
 	// online is whether its lists are those of a live connection.
 	online     bool
 	workspaces []protocol.Workspace
-	agents     []protocol.AgentSnapshot
+	sessions   []protocol.SessionSnapshot
 	fetched    time.Time
 	// confirmed is when the computer last told that the lists are right.
 	confirmed time.Time
@@ -130,8 +178,34 @@ func (h *liveHost) lost(now time.Time) bool {
 // syncHosts brings hosts up to date with the app's lists (tracked). A computer the app is reconnecting to, or switching away from, keeps the lists it had.
 func (l *LiveState) syncHosts(now time.Time) {
 	s := l.app
-	here := map[string]bool{}
-	note := func(server, id string, hub, online bool, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, fetched time.Time) {
+	connected, workspaces, sessions := s.ConnStatus.Get() == "connected", s.Workspaces.Get(), s.Sessions.Get()
+	server, active := s.ServerInfo.Get().ServerID, s.ActiveHostID.Get()
+	remotes := s.RemoteHosts()
+	// Always read Hosts to preserve reactive signal tracking when saved hosts change.
+	savedHosts := s.Hosts.Get()
+
+	var here map[string]bool
+	singleHere := ""
+	markHere := func(srv string) {
+		if here != nil {
+			here[srv] = true
+			return
+		}
+		if singleHere == "" || singleHere == srv {
+			singleHere = srv
+			return
+		}
+		here = make(map[string]bool, len(remotes)+2)
+		here[singleHere] = true
+		here[srv] = true
+	}
+	isHere := func(srv string) bool {
+		if here != nil {
+			return here[srv]
+		}
+		return srv != "" && srv == singleHere
+	}
+	note := func(server, id string, hub, online bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, fetched time.Time) {
 		h := l.hosts[server]
 		if h == nil {
 			if !online {
@@ -140,34 +214,40 @@ func (l *LiveState) syncHosts(now time.Time) {
 			h = &liveHost{confirmed: now}
 			l.hosts[server] = h
 		}
-		here[server] = true
+		markHere(server)
 		// Lists are replaced, never edited, so another one is word from the computer, unlike a change of status.
-		if online && (!sameList(h.agents, agents) || !fetched.Equal(h.fetched)) {
+		if online && (!sameList(h.sessions, sessions) || !fetched.Equal(h.fetched)) {
 			h.confirmed = now
 		}
-		h.id, h.hub, h.workspaces, h.agents, h.fetched = id, hub, workspaces, agents, fetched
+		h.id, h.hub, h.workspaces, h.sessions, h.fetched = id, hub, workspaces, sessions, fetched
 		l.setOnline(h, online, now)
 	}
-	connected, workspaces, agents := s.ConnStatus.Get() == "connected", s.Workspaces.Get(), s.Agents.Get()
-	server, active := s.ServerInfo.Get().ServerID, s.ActiveHostID.Get()
 	if active != "" && server != "" && s.Home.directoryReady {
-		note(server, active, false, connected, workspaces, agents, time.Time{})
+		note(server, active, false, connected, workspaces, sessions, time.Time{})
 	}
-	for _, h := range s.RemoteHosts() {
+	for _, h := range remotes {
 		if h.ServerID != "" {
-			note(h.ServerID, h.ID, h.Hub, h.Status == RemoteOnline, h.Workspaces, h.Agents, h.Fetched)
+			note(h.ServerID, h.ID, h.Hub, h.Status == RemoteOnline, h.Workspaces, h.Sessions, h.Fetched)
 		}
 	}
-	saved := map[string]bool{active: true}
-	for _, h := range s.Hosts.Get() {
-		saved[h.ID] = true
-	}
-	for server, h := range l.hosts {
-		if here[server] {
+	var saved map[string]bool
+	for srv, h := range l.hosts {
+		if isHere(srv) {
 			continue
 		}
-		if h.hub || !saved[h.id] {
-			delete(l.hosts, server)
+		if h.hub {
+			delete(l.hosts, srv)
+			continue
+		}
+		if saved == nil {
+			saved = make(map[string]bool, len(savedHosts)+1)
+			saved[active] = true
+			for _, sh := range savedHosts {
+				saved[sh.ID] = true
+			}
+		}
+		if !saved[h.id] {
+			delete(l.hosts, srv)
 			continue
 		}
 		l.setOnline(h, false, now)
@@ -185,13 +265,13 @@ func (l *LiveState) setOnline(h *liveHost, online bool, now time.Time) {
 }
 
 // sameList reports whether a and b are the same slice.
-func sameList(a, b []protocol.AgentSnapshot) bool {
+func sameList(a, b []protocol.SessionSnapshot) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 // sortLive orders conversations as sortRanked orders workspaces: by urgency, the longest waiting first, and among the working the latest started first.
-func sortLive(list []liveAgent) {
-	slices.SortStableFunc(list, func(a, b liveAgent) int {
+func sortLive(list []liveSession) {
+	slices.SortStableFunc(list, func(a, b liveSession) int {
 		if a.Kind != b.Kind {
 			return int(a.Kind) - int(b.Kind)
 		}

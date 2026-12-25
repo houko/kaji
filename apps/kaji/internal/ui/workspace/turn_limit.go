@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// turnLimitRow renders a row carrying a turn limit: the warning of a turn nearing its time or cost limit, or the record of a limit that stopped the turn or holds the agent, whose actions the attention slot offers while it is the agent's current stop (turnLimitCard).
+// turnLimitRow renders a row carrying a turn limit: the warning of a turn nearing its time or cost limit, or the record of a limit that stopped the turn or holds the session, whose actions the attention slot offers while it is the session's current stop (turnLimitCard).
 func turnLimitRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	// Limit rows never change once appended, so the row is decided when it is built.
 	lim := *itemFn().Item.Limit
@@ -86,7 +86,7 @@ func turnLimitNotice(cx *core.Scope, lim protocol.TurnLimit) core.Node {
 	}
 }
 
-// turnLimitSummary is what a stop says: the limit reached and, for a limit that holds the agent's next turn, what that means.
+// turnLimitSummary is what a stop says: the limit reached and, for a limit that holds the session's next turn, what that means.
 func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []core.Node {
 	colors := ui.ColorsOf(cx)
 	out := []core.Node{
@@ -109,15 +109,15 @@ func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 	return out
 }
 
-// turnLimitCard is the attention slot's card of the limit agent agentID is stopped by: the stop and the offers to raise the limit, which lets the stopped work continue, or to continue once past it.
-func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Node {
+// turnLimitCard is the attention slot's card of the limit session sessionID is stopped by: the stop and the offers to raise the limit, which lets the stopped work continue, or to continue once past it.
+func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.Node {
 	// A stop does not change while the slot shows its card, which the stop's ID keys.
 	var lim protocol.TurnLimit
-	if ag := core.Untracked(cx, func() *protocol.AgentSnapshot { return app.Agent(agentID) }); ag != nil && ag.Limits != nil && ag.Limits.Stop != nil {
+	if ag := core.Untracked(cx, func() *protocol.SessionSnapshot { return app.Session(sessionID) }); ag != nil && ag.Limits != nil && ag.Limits.Stop != nil {
 		lim = *ag.Limits.Stop
 	}
-	current := func() *protocol.AgentSnapshot {
-		ag := app.Agent(agentID)
+	current := func() *protocol.SessionSnapshot {
+		ag := app.Session(sessionID)
 		if ag == nil || ag.Limits == nil || ag.Limits.Stop == nil || ag.Limits.Stop.StopID != lim.StopID {
 			return nil
 		}
@@ -128,7 +128,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 	value := core.NewSignal(cx, suggestedLimit(lim))
 	submit := func() {
 		if ag := current(); ag != nil {
-			app.SetAgentLimits(raiseLimitRequest(*ag, lim, value.Get()))
+			app.SetSessionLimits(raiseLimitRequest(*ag, lim, value.Get()))
 		}
 		raising.Set(false)
 	}
@@ -176,7 +176,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 						Size:     ui.SizeSmall,
 						OnPress: func() {
 							if ag := current(); ag != nil {
-								app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: ag.ID, StopID: lim.StopID, ContinueOnce: true})
+								app.SetSessionLimits(protocol.SessionLimitsSetRequest{SessionID: ag.ID, StopID: lim.StopID, ContinueOnce: true})
 							}
 						},
 					},
@@ -234,9 +234,9 @@ func suggestedLimit(lim protocol.TurnLimit) float64 {
 	return v
 }
 
-// raiseLimitRequest sets the limit that made the stop lim to v on the agent, naming the stop so the daemon continues the stopped work.
-func raiseLimitRequest(ag protocol.AgentSnapshot, lim protocol.TurnLimit, v float64) protocol.AgentLimitsSetRequest {
-	req := protocol.AgentLimitsSetRequest{AgentID: ag.ID, StopID: lim.StopID}
+// raiseLimitRequest sets the limit that made the stop lim to v on the session, naming the stop so the daemon continues the stopped work.
+func raiseLimitRequest(ag protocol.SessionSnapshot, lim protocol.TurnLimit, v float64) protocol.SessionLimitsSetRequest {
+	req := protocol.SessionLimitsSetRequest{SessionID: ag.ID, StopID: lim.StopID}
 	switch lim.Kind {
 	case protocol.LimitTurnTime:
 		n := int(math.Round(v))

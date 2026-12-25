@@ -44,7 +44,7 @@ type LaunchOptions struct {
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
+// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.Listen == "" {
 		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {

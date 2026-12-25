@@ -201,11 +201,11 @@ func MultiForgeVisualAcceptance(t *testing.T) {
 	app.Screenshot("multi-forge-composer")
 
 	// Pick an open merge request from the composer's "/" list. The composer loads the forge's items as it takes the focus, and a list asks for its rows once per query, so the query is typed again until they are in.
-	const mr = "id:agent-composer-suggestions >> text:!9 Cool the engine with regenerative channels"
-	app.Focus("id:agent-composer-input")
+	const mr = "id:session-composer-suggestions >> text:!9 Cool the engine with regenerative channels"
+	app.Focus("id:session-composer-input")
 	app.WaitUntil(10*time.Second, func() bool {
-		app.Clear("id:agent-composer")
-		app.Type("id:agent-composer", "/9")
+		app.Clear("id:session-composer")
+		app.Type("id:session-composer", "/9")
 		return app.Exists(mr)
 	})
 	app.Screenshot("multi-forge-composer-picker")
@@ -213,7 +213,7 @@ func MultiForgeVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:composer-forge-attachment-forge-change_request-9", 3*time.Second)
 
 	// Pasting an issue URL of the same repository attaches the issue automatically.
-	app.Type("id:agent-composer", "Fix https://gitlab.com/acme/rocket/-/issues/4 before release")
+	app.Type("id:session-composer", "Fix https://gitlab.com/acme/rocket/-/issues/4 before release")
 	app.WaitFor("id:composer-forge-attachment-forge-issue-4", 5*time.Second)
 	app.Settle()
 	app.Screenshot("multi-forge-composer-attached")

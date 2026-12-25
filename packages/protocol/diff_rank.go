@@ -1,6 +1,6 @@
 package protocol
 
-// Importance ordering of a diff's files: the diff pane asks the daemon, once an agent turn ends, which files explain the change best, and offers the answer as an order the reader applies (Amp's smart diff file ordering).
+// Importance ordering of a diff's files: the diff pane asks the daemon, once a session turn ends, which files explain the change best, and offers the answer as an order the reader applies (Amp's smart diff file ordering).
 const (
 	MsgCheckoutDiffRankReq  = "checkout.diff.rank.request"
 	MsgCheckoutDiffRankResp = "checkout.diff.rank.response"

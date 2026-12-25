@@ -17,7 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WorkspaceMuteLabels drives mute, tint and labels from the sidebar and the workspace header: muting a row from its menu shows the bell-off glyph and its finish notifies nobody while unmuting brings notifications back, an agent tab mutes one agent, the Color menu tints the row and the header, and pressing a label chip on a row or in the header filters the sidebar behind a clearable chip.
+// WorkspaceMuteLabels drives mute, tint and labels from the sidebar and the workspace header: muting a row from its menu shows the bell-off glyph and its finish notifies nobody while unmuting brings notifications back, a session tab mutes one session, the Color menu tints the row and the header, and pressing a label chip on a row or in the header filters the sidebar behind a clearable chip.
 func WorkspaceMuteLabels(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -25,7 +25,7 @@ func WorkspaceMuteLabels(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	// Finishes notify on this install, so a muted workspace's silence shows.
-	prefs := map[string]string{"kaji.notificationPreferences": `{"version":0,"value":"{\"events\":{\"agentFinished\":true}}"}`}
+	prefs := map[string]string{"kaji.notificationPreferences": `{"version":0,"value":"{\"events\":{\"sessionFinished\":true}}"}`}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(prefs))
@@ -33,20 +33,20 @@ func WorkspaceMuteLabels(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	newWorkspace := func(title, agentTitle string) (protocol.Workspace, protocol.AgentSnapshot) {
+	newWorkspace := func(title, sessionTitle string) (protocol.Workspace, protocol.SessionSnapshot) {
 		t.Helper()
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: res.Workspace.ID, Cwd: res.Workspace.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: agentTitle}})
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, Cwd: res.Workspace.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: sessionTitle}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res.Workspace, ag
 	}
-	pay, payAgent := newWorkspace("Payments API", "Fix refunds")
-	docs, docsAgent := newWorkspace("Docs site", "Refresh guides")
+	pay, paySession := newWorkspace("Payments API", "Fix refunds")
+	docs, docsSession := newWorkspace("Docs site", "Refresh guides")
 	edit, err := cl.EditWorkspaceLabels(ctx, protocol.WorkspaceLabelsEditRequest{WorkspaceID: pay.ID, Add: []string{"Backend", "urgent"}})
 	if err != nil || len(edit.Created) != 2 {
 		t.Fatalf("labels: %+v %v", edit, err)
@@ -68,22 +68,22 @@ func WorkspaceMuteLabels(t *testing.T) {
 		t.Fatalf("workspace %s not found", id)
 		return protocol.Workspace{}
 	}
-	runTurn := func(agentID, prompt string) {
+	runTurn := func(sessionID, prompt string) {
 		t.Helper()
-		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: prompt}); err != nil {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: prompt}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.WaitForFinish(ctx, agentID, 15000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, sessionID, 15000); err != nil {
 			t.Fatal(err)
 		}
-		app.WaitUntil(5*time.Second, func() bool { return fixture.AgentAttention(t, cl, agentID).AttentionRequired })
+		app.WaitUntil(5*time.Second, func() bool { return fixture.SessionAttention(t, cl, sessionID).AttentionRequired })
 	}
-	payNote := protocol.AgentNotificationID(payAgent.ID)
+	payNote := protocol.SessionNotificationID(paySession.ID)
 
-	// The user works in the docs workspace, so the payments agent's finishes would notify this app.
+	// The user works in the docs workspace, so the payments session's finishes would notify this app.
 	app.WaitFor("id:ws-row-"+docs.ID, 5*time.Second)
 	app.Press("id:ws-row-" + docs.ID)
-	app.WaitFor("id:agent-tab-"+docsAgent.ID, 5*time.Second)
+	app.WaitFor("id:session-tab-"+docsSession.ID, 5*time.Second)
 	app.WaitFor("id:ws-label-"+pay.ID+"-"+backendID, 5*time.Second)
 
 	// Mute the payments workspace from its row menu: the menu says it stays listed, and the row shows the bell-off glyph.
@@ -98,7 +98,7 @@ func WorkspaceMuteLabels(t *testing.T) {
 	app.WaitFor("id:ws-muted-"+pay.ID, 3*time.Second)
 
 	// Its finish raises the unread state but notifies nobody.
-	runTurn(payAgent.ID, "Check the refund retry once more")
+	runTurn(paySession.ID, "Check the refund retry once more")
 	app.Settle()
 	if fixture.Headless() && hasNotification(app, payNote) {
 		t.Fatal("a muted workspace's finish notified")
@@ -106,25 +106,25 @@ func WorkspaceMuteLabels(t *testing.T) {
 	app.WaitFor("id:ws-row-"+pay.ID, 3*time.Second)
 	app.Screenshot("mute-02-muted-row")
 
-	// An agent tab mutes that agent alone.
-	app.RightClick("id:agent-tab-" + docsAgent.ID)
-	app.Press("id:agent-tab-mute-" + docsAgent.ID)
-	app.WaitFor("id:agent-tab-mute-"+docsAgent.ID+"-1h", 3*time.Second)
-	app.Press("id:agent-tab-mute-" + docsAgent.ID + "-1h")
-	app.WaitUntil(5*time.Second, func() bool { return fixture.AgentAttention(t, cl, docsAgent.ID).IsMuted(time.Now()) })
-	app.WaitFor("id:agent-muted-"+docsAgent.ID, 3*time.Second)
-	if fixture.AgentAttention(t, cl, docsAgent.ID).MutedUntil == nil {
-		t.Fatal("the one-hour agent mute has no end")
+	// A session tab mutes that session alone.
+	app.RightClick("id:session-tab-" + docsSession.ID)
+	app.Press("id:session-tab-mute-" + docsSession.ID)
+	app.WaitFor("id:session-tab-mute-"+docsSession.ID+"-1h", 3*time.Second)
+	app.Press("id:session-tab-mute-" + docsSession.ID + "-1h")
+	app.WaitUntil(5*time.Second, func() bool { return fixture.SessionAttention(t, cl, docsSession.ID).IsMuted(time.Now()) })
+	app.WaitFor("id:session-muted-"+docsSession.ID, 3*time.Second)
+	if fixture.SessionAttention(t, cl, docsSession.ID).MutedUntil == nil {
+		t.Fatal("the one-hour session mute has no end")
 	}
-	app.Screenshot("mute-03-agent-muted")
+	app.Screenshot("mute-03-session-muted")
 
-	// Unmuting brings the notifications back, titled with the workspace and the agent.
+	// Unmuting brings the notifications back, titled with the workspace and the session.
 	app.RightClick("id:ws-row-" + pay.ID)
 	app.Press("id:ws-menu-more-" + pay.ID)
 	app.Press("id:ws-menu-mute-" + pay.ID + "-off")
 	app.WaitUntil(5*time.Second, func() bool { return !workspace(pay.ID).Muted })
 	app.WaitForGone("id:ws-muted-"+pay.ID, 3*time.Second)
-	runTurn(payAgent.ID, "And confirm the fix holds")
+	runTurn(paySession.ID, "And confirm the fix holds")
 	if fixture.Headless() {
 		app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, payNote) })
 		for _, n := range app.Notifications {

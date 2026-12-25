@@ -160,23 +160,23 @@ func TestCLIMarkWorkspace(t *testing.T) {
 	d := startCLIDaemon(t)
 	addr, dir := d.Addr(), t.TempDir()
 	ws := d.workspace(t, dir)
-	cliFails(t, addr, "agent", "workspace", "mark-unread", ws.ID)
+	cliFails(t, addr, "session", "workspace", "mark-unread", ws.ID)
 	runCLICapture(t, addr, "run", "--provider", "demo", "--workspace", ws.ID, "say hello")
 	attention := func() bool {
-		agents, err := d.cl.ListAgents(d.ctx, "", false)
-		if err != nil || len(agents) != 1 {
-			t.Fatalf("agents = %+v %v", agents, err)
+		sessions, err := d.cl.ListSessions(d.ctx, "", false)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("sessions = %+v %v", sessions, err)
 		}
-		return agents[0].AttentionRequired
+		return sessions[0].AttentionRequired
 	}
 	runCLICapture(t, addr, "workspace", "mark-read", ws.ID)
 	if attention() {
 		t.Fatal("still unread after mark-read")
 	}
-	if res := cliJSON[protocol.WorkspaceMarkUnreadResponse](t, addr, "workspace", "mark-unread", ws.ID); res.MarkedAgentID == "" || !attention() {
+	if res := cliJSON[protocol.WorkspaceMarkUnreadResponse](t, addr, "workspace", "mark-unread", ws.ID); res.MarkedSessionID == "" || !attention() {
 		t.Fatalf("mark-unread = %+v, attention %v", res, attention())
 	}
-	if res := cliJSON[protocol.WorkspaceClearAttentionResponse](t, addr, "workspace", "mark-read", ws.ID); len(res.ClearedAgentIDs) != 1 || attention() {
+	if res := cliJSON[protocol.WorkspaceClearAttentionResponse](t, addr, "workspace", "mark-read", ws.ID); len(res.ClearedSessionIDs) != 1 || attention() {
 		t.Fatalf("mark-read = %+v, attention %v", res, attention())
 	}
 	cliFails(t, addr, "ws-nosuch", "workspace", "mark-read", "ws-nosuch")
@@ -745,7 +745,7 @@ func TestCLIHostWaiting(t *testing.T) {
 	runCLICapture(t, addr, "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello")
 	runCLICapture(t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
 
-	type wait struct{ WorkspaceID, AgentID, Reason string }
+	type wait struct{ WorkspaceID, SessionID, Reason string }
 	type host struct {
 		HostID, Name, Status, Error string
 		Waiting                     []wait

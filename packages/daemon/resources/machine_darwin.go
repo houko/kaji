@@ -29,11 +29,11 @@ var (
 	symIORegistryEntryCreateCFProperty uintptr
 	symIOObjectRelease                 uintptr
 
-	symCFRelease                uintptr
-	symCFEqual                  uintptr
-	symCFGetTypeID              uintptr
-	symCFNumberGetTypeID        uintptr
-	symCFDataGetTypeID          uintptr
+	symCFRelease                 uintptr
+	symCFEqual                   uintptr
+	symCFGetTypeID               uintptr
+	symCFNumberGetTypeID         uintptr
+	symCFDataGetTypeID           uintptr
 	symCFNumberGetValue          uintptr
 	symCFDataGetLength           uintptr
 	fnCFDataGetBytePtr           func(theData uintptr) unsafe.Pointer
