@@ -7,6 +7,7 @@ require (
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e
+	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2
 	github.com/yldm-ai/kaji/packages/client v0.0.0
@@ -89,7 +90,6 @@ require (
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/sergeymakinen/go-bmp v1.0.0 // indirect
 	github.com/sergeymakinen/go-ico v1.0.0 // indirect
-	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/sourcegraph/jsonrpc2 v0.2.5 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tailscale/certstore v0.1.1-0.20260409135935-3638fb84b77d // indirect

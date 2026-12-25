@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/plugins"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -151,6 +152,9 @@ func newPluginSettingsCmd() *cobra.Command {
 					value, err := readSecretValue(os.Stdin, os.Stderr, secretKey)
 					if err != nil {
 						return err
+					}
+					if value == "" {
+						return fmt.Errorf("no value was given for %s; use --unset %s to clear it", secretKey, secretKey)
 					}
 					if changes[secretKey], err = pluginSettingValue(p, secretKey, value); err != nil {
 						return err
@@ -327,7 +331,7 @@ func newPluginRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <command> [args...]",
 		Short: "Run a slash command an enabled plugin adds and print its output",
-		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to an agent.",
+		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to an agent. A script that is still running after " + plugins.ScriptTimeout.String() + " is stopped.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := filepath.Abs(cwd)

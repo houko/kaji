@@ -3,6 +3,7 @@
 package uicmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 )
@@ -116,7 +118,7 @@ type window struct {
 	Bounds  bounds `json:"bounds"`
 	// Panel marks a window that floats above the others without becoming the key window, such as the desktop pet.
 	Panel bool `json:"panel,omitempty"`
-	// Build is the app's, and Daemon that of the daemon of its home, nil when none answers.
+	// Build is the app's, and Daemon that of the daemon it uses, nil when it does not answer.
 	Build          daemoncmd.Build  `json:"build"`
 	Daemon         *daemoncmd.Build `json:"daemon"`
 	DaemonMismatch bool             `json:"daemonMismatch"`
@@ -157,12 +159,33 @@ func appBundle(app id) string {
 	return text(app.Send(sel("bundleURL")).Send(sel("path")))
 }
 
-// appHome is the home an app variant such as Kaji Studio names in Info.plist, or "" for the default one.
-func appHome(app id) string {
-	if env := bundleInfo(app, "LSEnvironment"); env != 0 {
-		return text(field(env, "KAJI_HOME"))
+// appInfo describes a running app, without its channel.
+func appInfo(app id, pid int) App {
+	bundle := appBundle(app)
+	v := App{Name: appName(app), Bundle: bundle, CLI: bundleCLI(bundle), PID: pid}
+	proc := process.Process{Pid: int32(pid)}
+	if env, err := proc.Environ(); err == nil && len(env) > 0 {
+		userHome, _ := os.UserHomeDir()
+		v.Home, v.Daemon = envDaemon(env, userHome)
+	} else if env := bundleInfo(app, "LSEnvironment"); env != 0 {
+		// An app variant such as Kaji Studio names its home in Info.plist.
+		v.Home = text(field(env, "KAJI_HOME"))
 	}
-	return ""
+	return v
+}
+
+// envDaemon reads from an app's environment its Kaji home, or "" for the default one below userHome, and the daemon URL it was started with.
+func envDaemon(env []string, userHome string) (home, url string) {
+	vars := map[string]string{}
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		vars[key] = strings.TrimSpace(value)
+	}
+	home = cmp.Or(vars["KAJI_HOME"], vars["PASEO_HOME"])
+	if own := vars["HOME"]; home == "" && own != "" && filepath.Clean(own) != filepath.Clean(userHome) {
+		home = filepath.Join(own, ".kaji")
+	}
+	return home, vars["KAJI_DAEMON_URL"]
 }
 
 // Apps returns the running desktop apps by process ID. The channel is left empty when one app runs and --channel is not set, because reading it starts a process.
@@ -178,7 +201,7 @@ func Apps() ([]App, error) {
 	apps := []App{}
 	running := a.apps()
 	for pid, app := range running {
-		v := App{Name: appName(app), Home: appHome(app), CLI: bundleCLI(appBundle(app)), PID: pid}
+		v := appInfo(app, pid)
 		if cmdutil.FlagChannel != "" || len(running) > 1 {
 			v.Channel = bundleBuild(appBundle(app)).Channel
 		}
@@ -273,20 +296,23 @@ func withDaemon(wins []window, read func(window) *daemoncmd.Build) {
 	}
 }
 
-// appDaemon returns the build of the daemon that serves the home of w's app, or nil when none answers in time.
-func appDaemon(w window) *daemoncmd.Build {
-	home := appHome(w.app)
-	if home == "" {
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			return nil
-		}
-		// The app never sees this shell's KAJI_HOME.
-		home = filepath.Join(dir, ".kaji")
+// appDaemon returns the build of the daemon that w's app uses, or nil when it does not answer in time.
+func appDaemon(w window) *daemoncmd.Build { return appInfo(w.app, w.PID).daemonBuild() }
+
+func (a App) daemonBuild() *daemoncmd.Build {
+	home, err := a.home()
+	if err != nil {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	b, ok := daemoncmd.HomeBuild(ctx, home)
+	var b daemoncmd.Build
+	var ok bool
+	if a.Daemon != "" {
+		b, ok = daemoncmd.URLBuild(ctx, home, a.Daemon)
+	} else {
+		b, ok = daemoncmd.HomeBuild(ctx, home)
+	}
 	if !ok {
 		return nil
 	}

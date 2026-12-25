@@ -323,9 +323,23 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	if baseTitle == "" {
 		baseTitle = filepath.Base(baseCwd)
 	}
-	isGit := d.git.IsGitRepo(ctx, baseCwd)
-	if isGit && baseBranch == "" {
+	// The lanes branch off the project's checkout, or off baseCwd, which becomes a project of its own.
+	repo := baseCwd
+	if proj, ok, _ := d.store.GetProject(projectID); ok {
+		repo = proj.Path
+	}
+	if !d.git.IsGitRepo(ctx, repo) {
+		return protocol.ArenaLaunchResponse{}, fmt.Errorf("%s is not a Git repository, and an arena gives each agent its own worktree", repo)
+	}
+	if baseBranch == "" {
 		baseBranch = d.git.DefaultBranch(ctx, baseCwd)
+	}
+	// Checked before any lane exists: a lane without an agent could not be started with a corrected provider under the same key.
+	for i, slot := range req.Slots {
+		slot.Provider = nonEmptyStr(strings.TrimSpace(slot.Provider), "demo")
+		if _, ok := d.providers.Get(slot.Provider); !ok {
+			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d: unknown provider %q", i+1, slot.Provider)
+		}
 	}
 
 	key := strings.TrimSpace(req.IdempotencyKey)
@@ -361,7 +375,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			ProjectID:      projectID,
 			Cwd:            baseCwd,
 			Title:          fmt.Sprintf("%s · %s", baseTitle, label),
-			CreateWorktree: isGit,
+			CreateWorktree: true,
 			BranchName:     branch,
 			BaseBranch:     baseBranch,
 			InitialAgent: &protocol.AgentConfig{
@@ -439,10 +453,22 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 		if dirty {
 			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has uncommitted changes, which would not be merged: commit them first", winner.Title)
 		}
-		if _, err := d.git.MergeBranch(ctx, targetCwd, winner.Branch); err != nil {
-			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", winner.Branch, targetCwd, err)
+		// The agent may have switched to a branch of its own or renamed the lane's, so the branch to merge is the one checked out.
+		branch := d.git.CurrentBranch(ctx, winner.Cwd)
+		if branch == "" {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has no branch checked out in %s: check out the one to merge first", winner.Title, winner.Cwd)
 		}
-		resp.Message = fmt.Sprintf("Merged %s into %s", winner.Branch, filepath.Base(targetCwd))
+		if branch != winner.Branch && d.git.LocalBranchExists(ctx, targetCwd, winner.Branch) && !d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+winner.Branch, "refs/heads/"+branch) {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has %s checked out, which lacks commits of its branch %s: merge one into the other first", winner.Title, branch, winner.Branch)
+		}
+		if d.git.IsAncestor(ctx, targetCwd, "refs/heads/"+branch, "HEAD") {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has nothing to merge: %s has no commit that %s lacks", winner.Title, branch, targetCwd)
+		}
+		if _, err := d.git.MergeBranch(ctx, targetCwd, branch); err != nil {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", branch, targetCwd, err)
+		}
+		resp.MergedBranch = branch
+		resp.Message = fmt.Sprintf("Merged %s into %s", branch, filepath.Base(targetCwd))
 	} else {
 		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
 	}

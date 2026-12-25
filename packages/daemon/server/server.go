@@ -2275,7 +2275,8 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
+	// The project may have become a repository after it was added.
+	if req.CreateWorktree && proj != nil && (proj.IsGitRepo || d.git.IsGitRepo(ctx, proj.Path)) {
 		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
 		if err != nil {
 			return protocol.Workspace{}, err

@@ -66,7 +66,7 @@ func newArenaLaunchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "launch <prompt>",
 		Short:   "Start one agent per --agent on the same prompt, each on its own branch and worktree",
-		Long:    "Start one agent per --agent on the same prompt, each on its own branch and worktree. It branches off --workspace, else --cwd, else the workspace this command runs in, else the current directory.",
+		Long:    "Start one agent per --agent on the same prompt, each on its own branch and worktree. It branches off --workspace, else --cwd, else the workspace this command runs in, else the current directory, which must be a Git repository.",
 		Example: "  kaji arena launch \"Fix the flaky login test\" --agent claude/claude-opus-4-8 --agent codex,label=Codex\n  kaji arena ls\n  kaji arena adopt <workspace-id>",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -124,17 +124,17 @@ func newArenaLaunchCmd() *cobra.Command {
 				for i, f := range res.Failures {
 					msgs[i] = f.Label + ": " + f.Error
 				}
-				return fmt.Errorf("%d of %d agents did not start (%s); rerun with --idempotency-key %s to start only those", len(res.Failures), len(req.Slots), strings.Join(msgs, "; "), req.IdempotencyKey)
+				return fmt.Errorf("%d of %d agents did not start (%s); rerun the same command with --idempotency-key %s to start only those", len(res.Failures), len(req.Slots), strings.Join(msgs, "; "), req.IdempotencyKey)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringArrayVar(&agents, "agent", nil, "An agent to enter as provider[/model][,mode=…][,thinking=…][,label=…] (repeatable, at least two)")
-	f.StringVar(&req.BaseWorkspaceID, "workspace", "", "Workspace whose repository and base branch to use")
-	f.StringVar(&req.Cwd, "cwd", "", "Repository to work in")
+	refVar(f, &req.BaseWorkspaceID, "workspace", "Workspace whose repository and base branch to use")
+	refVar(f, &req.Cwd, "cwd", "Repository to work in")
 	f.StringVar(&req.BaseBranch, "base", "", "Branch the worktrees start from (default: the workspace's base branch or the repository's default branch)")
 	f.StringVar(&req.Title, "title", "", "Title of the workspaces (default: the base workspace's or the directory's name)")
-	f.StringVar(&req.IdempotencyKey, "idempotency-key", "", "Make the launch safe to retry: rerunning with the same key keeps the agents already started")
+	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the agents already started")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "cwd")
 	return cmd
 }
@@ -219,7 +219,7 @@ func newArenaAdoptCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "adopt <workspace>",
 		Short: "Merge an arena entry's branch into the repository and archive the other entries",
-		Long:  "Merge an arena entry's branch into the branch checked out in the repository and archive the other entries' workspaces. Only committed work is merged, so an entry with uncommitted changes is refused.",
+		Long:  "Merge an arena entry's branch into the branch checked out in the repository and archive the other entries' workspaces. Only committed work is merged, so an entry with uncommitted changes or with nothing to merge is refused, and no entry is archived then.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
