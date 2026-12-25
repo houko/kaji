@@ -2,11 +2,16 @@ package browsertools
 
 import (
 	"encoding/json"
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type logsSummaryPayload struct {
+	Console []protocol.BrowserConsoleLogEntry `json:"console"`
+	Network []protocol.BrowserNetworkLogEntry `json:"network"`
+}
 
 // Summarize renders a broker response as the text sessions read, following Paseo's browser tool summaries.
 func Summarize(resp protocol.BrowserAutomationResponse) string {
@@ -16,6 +21,12 @@ func Summarize(resp protocol.BrowserAutomationResponse) string {
 		}
 		return withDialogs(summarizeError(*resp.Error), resp.Dialogs)
 	}
+	if resp.Result != nil && resp.Result.Command == protocol.BrowserCmdSnapshot && len(resp.Dialogs) > 0 {
+		var b strings.Builder
+		writeSnapshotSummary(&b, resp.Result, 32+len(resp.Dialogs)*32)
+		writeDialogs(&b, resp.Dialogs)
+		return b.String()
+	}
 	return withDialogs(summarizeSuccess(resp.Result), resp.Dialogs)
 }
 
@@ -24,11 +35,14 @@ func SummarizeHosts(hosts []protocol.BrowserHostTarget) string {
 	if len(hosts) == 0 {
 		return "No browser hosts are connected."
 	}
-	lines := []string{"Connected browser hosts"}
+	var b strings.Builder
+	b.Grow(24 + len(hosts)*48)
+	b.WriteString("Connected browser hosts")
 	for _, h := range hosts {
-		lines = append(lines, formatHost(h))
+		b.WriteByte('\n')
+		writeHost(&b, h)
 	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }
 
 // StructuredResult is the structured tool content: the response without screenshot bytes, which travel as image content instead.
@@ -41,117 +55,172 @@ func StructuredResult(resp protocol.BrowserAutomationResponse) protocol.BrowserA
 	return resp
 }
 
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 	if r == nil {
 		return "Browser command complete."
 	}
-	plural := func(n int, one, many string) string {
-		if n == 1 {
-			return one
-		}
-		return many
-	}
 	switch r.Command {
 	case protocol.BrowserCmdSelect:
-		return fmt.Sprintf("Selected %s in browser element %s.", r.Value, r.Ref)
+		return "Selected " + r.Value + " in browser element " + r.Ref + "."
 	case protocol.BrowserCmdHover:
-		return fmt.Sprintf("Hovered browser element %s.", r.Ref)
+		return "Hovered browser element " + r.Ref + "."
 	case protocol.BrowserCmdDrag:
-		return fmt.Sprintf("Dragged browser element %s to %s.", r.SourceRef, r.TargetRef)
+		return "Dragged browser element " + r.SourceRef + " to " + r.TargetRef + "."
 	case protocol.BrowserCmdScroll:
+		var b strings.Builder
+		b.Grow(48 + len(r.Ref))
 		if r.Ref != "" {
-			return fmt.Sprintf("Scrolled browser element %s by %s, %s.", r.Ref, num(r.DeltaX), num(r.DeltaY))
+			b.WriteString("Scrolled browser element ")
+			b.WriteString(r.Ref)
+			b.WriteString(" by ")
+		} else {
+			b.WriteString("Scrolled browser by ")
 		}
-		return fmt.Sprintf("Scrolled browser by %s, %s.", num(r.DeltaX), num(r.DeltaY))
+		writeNum(&b, r.DeltaX)
+		b.WriteString(", ")
+		writeNum(&b, r.DeltaY)
+		b.WriteByte('.')
+		return b.String()
 	case protocol.BrowserCmdResize:
-		return fmt.Sprintf("Resized browser viewport to %dx%d.", r.Width, r.Height)
+		return "Resized browser viewport to " + strconv.Itoa(r.Width) + "x" + strconv.Itoa(r.Height) + "."
 	case protocol.BrowserCmdCloseTab:
-		return fmt.Sprintf("Closed browser tab %s.", r.BrowserID)
+		return "Closed browser tab " + r.BrowserID + "."
 	case protocol.BrowserCmdClick:
-		return fmt.Sprintf("Clicked browser element %s.", r.Ref)
+		return "Clicked browser element " + r.Ref + "."
 	case protocol.BrowserCmdFill:
-		return fmt.Sprintf("Filled browser element %s.", r.Ref)
+		return "Filled browser element " + r.Ref + "."
 	case protocol.BrowserCmdEvaluate:
-		lines := []string{"Browser evaluate returned:", r.ResultJSON}
 		if r.Truncated {
-			lines = append(lines, "Result was truncated.")
+			var b strings.Builder
+			b.Grow(len("Browser evaluate returned:\n") + len(r.ResultJSON) + len("\nResult was truncated."))
+			b.WriteString("Browser evaluate returned:\n")
+			b.WriteString(r.ResultJSON)
+			b.WriteString("\nResult was truncated.")
+			return b.String()
 		}
-		return strings.Join(lines, "\n")
+		return "Browser evaluate returned:\n" + r.ResultJSON
 	case protocol.BrowserCmdLogs:
 		c, n := len(r.Console), len(r.Network)
-		text := fmt.Sprintf("Read %d console %s and %d network %s.", c, plural(c, "log", "logs"), n, plural(n, "entry", "entries"))
+		var b strings.Builder
+		b.Grow(64)
+		b.WriteString("Read ")
+		b.WriteString(strconv.Itoa(c))
+		b.WriteString(" console ")
+		b.WriteString(plural(c, "log", "logs"))
+		b.WriteString(" and ")
+		b.WriteString(strconv.Itoa(n))
+		b.WriteString(" network ")
+		b.WriteString(plural(n, "entry", "entries"))
+		b.WriteByte('.')
 		if c+n == 0 {
-			return text
+			return b.String()
 		}
-		body, _ := json.MarshalIndent(map[string]any{"console": r.Console, "network": r.Network}, "", "  ")
-		return text + "\n" + string(body)
+		body, _ := json.MarshalIndent(logsSummaryPayload{Console: r.Console, Network: r.Network}, "", "  ")
+		b.Grow(1 + len(body))
+		b.WriteByte('\n')
+		b.Write(body)
+		return b.String()
 	case protocol.BrowserCmdType:
 		if r.Ref != "" {
-			return fmt.Sprintf("Typed into browser element %s.", r.Ref)
+			return "Typed into browser element " + r.Ref + "."
 		}
 		return "Typed into the focused browser element."
 	case protocol.BrowserCmdKeypress:
 		if r.Ref != "" {
-			return fmt.Sprintf("Pressed %s on browser element %s.", r.Key, r.Ref)
+			return "Pressed " + r.Key + " on browser element " + r.Ref + "."
 		}
-		return fmt.Sprintf("Pressed %s in the browser.", r.Key)
+		return "Pressed " + r.Key + " in the browser."
 	case protocol.BrowserCmdNavigate:
-		return fmt.Sprintf("Navigated browser to %s.", r.URL)
+		return "Navigated browser to " + r.URL + "."
 	case protocol.BrowserCmdBack, protocol.BrowserCmdForward, protocol.BrowserCmdReload:
-		return fmt.Sprintf("Browser %s complete.", r.Command)
+		return "Browser " + r.Command + " complete."
 	case protocol.BrowserCmdScreenshot:
-		return fmt.Sprintf("Captured browser screenshot (%dx%d).", r.Width, r.Height)
+		return "Captured browser screenshot (" + strconv.Itoa(r.Width) + "x" + strconv.Itoa(r.Height) + ")."
 	case protocol.BrowserCmdUpload:
 		n := len(r.FilePaths)
-		return fmt.Sprintf("Uploaded %d %s to browser element %s.", n, plural(n, "file", "files"), r.Ref)
+		return "Uploaded " + strconv.Itoa(n) + " " + plural(n, "file", "files") + " to browser element " + r.Ref + "."
 	case protocol.BrowserCmdListTabs:
 		n := len(r.Tabs)
 		if n == 0 {
 			return "No Kaji browser tabs are open. Call browser_new_tab to create one."
 		}
-		lines := []string{fmt.Sprintf("Found %d Kaji browser %s. Use these browserId values for tab-scoped browser tools.", n, plural(n, "tab", "tabs"))}
-		for _, t := range r.Tabs {
-			active := ""
+		var b strings.Builder
+		b.Grow(80 + n*96)
+		b.WriteString("Found ")
+		b.WriteString(strconv.Itoa(n))
+		b.WriteString(" Kaji browser ")
+		b.WriteString(plural(n, "tab", "tabs"))
+		b.WriteString(". Use these browserId values for tab-scoped browser tools.")
+		for i := range r.Tabs {
+			t := &r.Tabs[i]
+			b.WriteString("\n- browserId=")
+			b.WriteString(t.BrowserID)
 			if t.IsActive {
-				active = " active"
+				b.WriteString(" active")
 			}
 			title := t.Title
 			if title == "" {
 				title = "Untitled"
 			}
+			b.WriteString(" title=")
+			writeJSONString(&b, title)
+			b.WriteString(" url=")
+			b.WriteString(t.URL)
+			b.WriteString(" host=")
 			host := ""
 			if t.BrowserHost != nil {
 				host = t.BrowserHost.Label
 			}
-			lines = append(lines, fmt.Sprintf("- browserId=%s%s title=%s url=%s host=%s", t.BrowserID, active, quote(title), t.URL, quote(host)))
+			writeJSONString(&b, host)
 		}
-		return strings.Join(lines, "\n")
+		return b.String()
 	case protocol.BrowserCmdNewTab:
 		host := ""
 		if r.BrowserHost != nil {
 			host = r.BrowserHost.Label
 		}
-		return fmt.Sprintf("Created browser tab browserId=%s url=%s on %s. Use this browserId for tab-scoped browser tools.", r.BrowserID, r.URL, host)
+		return "Created browser tab browserId=" + r.BrowserID + " url=" + r.URL + " on " + host + ". Use this browserId for tab-scoped browser tools."
 	case protocol.BrowserCmdSnapshot:
-		nodes, refs := 0, 0
-		if r.Stats != nil {
-			nodes, refs = r.Stats.NodeCount, r.Stats.RefCount
-		}
-		title := r.Title
-		if title == "" {
-			title = "Untitled"
-		}
-		return strings.Join([]string{
-			fmt.Sprintf("Snapshot captured %d %s with %d %s.", nodes, plural(nodes, "node", "nodes"), refs, plural(refs, "ref", "refs")),
-			"Title: " + title,
-			"URL: " + r.URL,
-			"",
-			r.Snapshot,
-		}, "\n")
+		var b strings.Builder
+		writeSnapshotSummary(&b, r, 0)
+		return b.String()
 	case protocol.BrowserCmdWait:
-		return fmt.Sprintf("Browser wait matched %s.", r.Matched)
+		return "Browser wait matched " + r.Matched + "."
 	}
-	return fmt.Sprintf("Browser %s complete.", r.Command)
+	return "Browser " + r.Command + " complete."
+}
+
+func writeSnapshotSummary(b *strings.Builder, r *protocol.BrowserAutomationResult, extraCap int) {
+	nodes, refs := 0, 0
+	if r.Stats != nil {
+		nodes, refs = r.Stats.NodeCount, r.Stats.RefCount
+	}
+	title := r.Title
+	if title == "" {
+		title = "Untitled"
+	}
+	b.Grow(len(r.Snapshot) + len(title) + len(r.URL) + 80 + extraCap)
+	b.WriteString("Snapshot captured ")
+	b.WriteString(strconv.Itoa(nodes))
+	b.WriteByte(' ')
+	b.WriteString(plural(nodes, "node", "nodes"))
+	b.WriteString(" with ")
+	b.WriteString(strconv.Itoa(refs))
+	b.WriteByte(' ')
+	b.WriteString(plural(refs, "ref", "refs"))
+	b.WriteString(".\nTitle: ")
+	b.WriteString(title)
+	b.WriteString("\nURL: ")
+	b.WriteString(r.URL)
+	b.WriteString("\n\n")
+	b.WriteString(r.Snapshot)
 }
 
 func summarizeError(e protocol.BrowserAutomationError) string {
@@ -161,11 +230,14 @@ func summarizeError(e protocol.BrowserAutomationError) string {
 	case protocol.BrowserErrStaleRef:
 		return "That browser element reference is stale. Take a new browser snapshot and try again."
 	case protocol.BrowserErrHostAmbiguous:
-		lines := []string{e.Message}
+		var b strings.Builder
+		b.Grow(len(e.Message) + len(e.BrowserHosts)*48)
+		b.WriteString(e.Message)
 		for _, h := range e.BrowserHosts {
-			lines = append(lines, formatHost(h))
+			b.WriteByte('\n')
+			writeHost(&b, h)
 		}
-		return strings.Join(lines, "\n")
+		return b.String()
 	}
 	return e.Message
 }
@@ -174,30 +246,80 @@ func withDialogs(summary string, dialogs []protocol.BrowserDialogEvent) string {
 	if len(dialogs) == 0 {
 		return summary
 	}
-	parts := make([]string, 0, len(dialogs))
-	for _, d := range dialogs {
-		parts = append(parts, fmt.Sprintf("%s %s %s", d.Action, d.Type, quote(d.Message)))
-	}
-	noun := "dialog"
+	var b strings.Builder
+	b.Grow(len(summary) + 32 + len(dialogs)*32)
+	b.WriteString(summary)
+	writeDialogs(&b, dialogs)
+	return b.String()
+}
+
+func writeDialogs(b *strings.Builder, dialogs []protocol.BrowserDialogEvent) {
+	b.WriteString("\nHandled browser ")
 	if len(dialogs) > 1 {
-		noun = "dialogs"
+		b.WriteString("dialogs: ")
+	} else {
+		b.WriteString("dialog: ")
 	}
-	return fmt.Sprintf("%s\nHandled browser %s: %s.", summary, noun, strings.Join(parts, "; "))
+	for i := range dialogs {
+		if i > 0 {
+			b.WriteString("; ")
+		}
+		d := &dialogs[i]
+		b.WriteString(d.Action)
+		b.WriteByte(' ')
+		b.WriteString(d.Type)
+		b.WriteByte(' ')
+		writeJSONString(b, d.Message)
+	}
+	b.WriteByte('.')
 }
 
-func formatHost(h protocol.BrowserHostTarget) string {
-	capability := ""
+func writeHost(b *strings.Builder, h protocol.BrowserHostTarget) {
+	b.WriteString("- ")
+	b.WriteString(h.Label)
+	b.WriteString(" (")
+	b.WriteString(h.BrowserHostID)
+	b.WriteByte(')')
 	if !h.CanOpenTabs {
-		capability = " (cannot open tabs)"
+		b.WriteString(" (cannot open tabs)")
 	}
-	return fmt.Sprintf("- %s (%s)%s", h.Label, h.BrowserHostID, capability)
 }
 
-func quote(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
+func writeJSONString(b *strings.Builder, s string) {
+	// Fast path: printable ASCII without JSON or HTML-escaped characters matches json.Marshal exactly.
+	clean := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		b.WriteByte('"')
+		b.WriteString(s)
+		b.WriteByte('"')
+		return
+	}
+	encoded, _ := json.Marshal(s)
+	b.Write(encoded)
+}
+
+func writeNum(b *strings.Builder, f float64) {
+	var buf [32]byte
+	raw := strconv.AppendFloat(buf[:0], f, 'f', 3, 64)
+	end := len(raw)
+	for end > 0 && raw[end-1] == '0' {
+		end--
+	}
+	if end > 0 && raw[end-1] == '.' {
+		end--
+	}
+	b.Write(raw[:end])
 }
 
 func num(f float64) string {
-	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.3f", f), "0"), ".")
+	var b strings.Builder
+	writeNum(&b, f)
+	return b.String()
 }

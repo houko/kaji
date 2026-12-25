@@ -1624,15 +1624,23 @@ func (s *AppState) selectedWorkspaceCwdUntracked() string {
 	return ""
 }
 
-// SelectedWorkspace returns the currently selected workspace (tracked).
-func (s *AppState) SelectedWorkspace() *protocol.Workspace {
+// selectedWorkspaceRef returns a read-only pointer into the current Workspaces slice without copying the struct to the heap (tracked). Callers must never mutate the returned struct.
+func (s *AppState) selectedWorkspaceRef() *protocol.Workspace {
 	id := s.SelectedWorkspaceID.Get()
 	if id == "" {
 		return nil
 	}
 	list := s.Workspaces.Get()
 	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
-		cp := list[idx]
+		return &list[idx]
+	}
+	return nil
+}
+
+// SelectedWorkspace returns the currently selected workspace (tracked).
+func (s *AppState) SelectedWorkspace() *protocol.Workspace {
+	if ws := s.selectedWorkspaceRef(); ws != nil {
+		cp := *ws
 		return &cp
 	}
 	return nil
@@ -1671,7 +1679,8 @@ func (s *AppState) ActiveHostName() string {
 // SelectWorkspace switches active workspace and loads its sessions, files, git status/diff, commits, scripts, and terminals.
 func (s *AppState) SelectWorkspace(wsID string) {
 	prevWS := s.SelectedWorkspaceID.GetUntracked()
-	var ws *protocol.Workspace
+	var ws protocol.Workspace
+	var hasWS bool
 	var foundSession string
 
 	s.Scope.Batch(func() {
@@ -1715,7 +1724,9 @@ func (s *AppState) SelectWorkspace(wsID string) {
 			if len(s.WorkspaceFiles.GetUntracked()) > 0 {
 				s.WorkspaceFiles.Set(nil)
 			}
-			s.CheckoutStatus.Set(nil)
+			if s.CheckoutStatus.GetUntracked() != nil {
+				s.CheckoutStatus.Set(nil)
+			}
 			if len(s.GitBranches.GetUntracked()) > 0 {
 				s.GitBranches.Set(nil)
 			}
@@ -1726,10 +1737,10 @@ func (s *AppState) SelectWorkspace(wsID string) {
 
 		wsList := s.Workspaces.GetUntracked()
 		if idx := s.wsIdx.findWorkspace(wsList, wsID); idx >= 0 {
-			cp := wsList[idx]
-			ws = &cp
+			ws = wsList[idx]
+			hasWS = true
 		}
-		if ws == nil {
+		if !hasWS {
 			return
 		}
 
@@ -1751,7 +1762,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		}
 		s.showSession(foundSession)
 	})
-	if ws == nil {
+	if !hasWS {
 		return
 	}
 	if foundSession != "" {

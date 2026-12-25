@@ -13,115 +13,86 @@ import (
 
 // handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and session, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.
 func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
-	var respType string
-	var run func() (any, error)
-	decode := func(v any) error { return json.Unmarshal(sm.Data, v) }
+	var (
+		respType string
+		out      any
+		err      error
+	)
 	switch sm.Type {
 	case protocol.MsgBoardListReq:
 		respType = protocol.MsgBoardListResp
-		run = func() (any, error) {
-			var req protocol.BoardListRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.boards.ListBoards(req.ProjectID)
-			return protocol.BoardListResponse{Boards: list}, err
+		var req protocol.BoardListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			var list []protocol.Board
+			list, err = d.boards.ListBoards(req.ProjectID)
+			out = protocol.BoardListResponse{Boards: list}
 		}
 	case protocol.MsgBoardUpsertReq:
 		respType = protocol.MsgBoardUpsertResp
-		run = func() (any, error) {
-			var req protocol.BoardUpsertRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.UpsertBoard(req.Board)
+		var req protocol.BoardUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.UpsertBoard(req.Board)
 		}
 	case protocol.MsgBoardDeleteReq:
 		respType = protocol.MsgBoardDeleteResp
-		run = func() (any, error) {
-			var req protocol.BoardDeleteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.boards.DeleteBoard(req.BoardID)
+		var req protocol.BoardDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.boards.DeleteBoard(req.BoardID)
 		}
 	case protocol.MsgBoardCardListReq:
 		respType = protocol.MsgBoardCardListResp
-		run = func() (any, error) {
-			var req protocol.BoardCardListRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			b, cards, err := d.boards.Cards(req.BoardID)
-			return protocol.BoardCardListResponse{Board: b, Cards: cards}, err
+		var req protocol.BoardCardListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			var b protocol.Board
+			var cards []protocol.BoardCard
+			b, cards, err = d.boards.Cards(req.BoardID)
+			out = protocol.BoardCardListResponse{Board: b, Cards: cards}
 		}
 	case protocol.MsgBoardCardUpsertReq:
 		respType = protocol.MsgBoardCardUpsertResp
-		run = func() (any, error) {
-			var req protocol.BoardCardUpsertRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.UpsertCard(req.Card)
+		var req protocol.BoardCardUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.UpsertCard(req.Card)
 		}
 	case protocol.MsgBoardCardDeleteReq:
 		respType = protocol.MsgBoardCardDeleteResp
-		run = func() (any, error) {
-			var req protocol.BoardCardDeleteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.boards.DeleteCard(req.CardID)
+		var req protocol.BoardCardDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.boards.DeleteCard(req.CardID)
 		}
 	case protocol.MsgBoardCardMoveReq:
 		respType = protocol.MsgBoardCardMoveResp
-		run = func() (any, error) {
-			var req protocol.BoardCardMoveRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.MoveCard(req)
+		var req protocol.BoardCardMoveRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.MoveCard(req)
 		}
 	case protocol.MsgBoardCardStartReq:
 		respType = protocol.MsgBoardCardStartResp
-		run = func() (any, error) {
-			var req protocol.BoardCardStartRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.StartCard(context.WithoutCancel(ctx), req)
+		var req protocol.BoardCardStartRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.StartCard(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBoardCardSendBackReq:
 		respType = protocol.MsgBoardCardSendBackResp
-		run = func() (any, error) {
-			var req protocol.BoardCardSendBackRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.SendBack(req)
+		var req protocol.BoardCardSendBackRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SendBack(req)
 		}
 	case protocol.MsgBoardCardAcceptReq:
 		respType = protocol.MsgBoardCardAcceptResp
-		run = func() (any, error) {
-			var req protocol.BoardCardAcceptRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.Accept(req)
+		var req protocol.BoardCardAcceptRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.Accept(req)
 		}
 	case protocol.MsgBoardAutoRunSetReq:
 		respType = protocol.MsgBoardAutoRunSetResp
-		run = func() (any, error) {
-			var req protocol.BoardAutoRunSetRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.SetAutoRun(req)
+		var req protocol.BoardAutoRunSetRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SetAutoRun(req)
 		}
 	default:
 		return false
 	}
-	out, err := run()
 	if err != nil {
 		d.sendSessionReply(client, respType, sm.RequestID, nil, err)
 		return true

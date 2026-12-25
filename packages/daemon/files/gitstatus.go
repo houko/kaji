@@ -100,21 +100,21 @@ func readGitStates(absRoot string) gitStates {
 
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	git := func(args ...string) (string, bool) {
+	git := func(args ...string) ([]byte, bool) {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = absRoot
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		var stdout bytes.Buffer
 		cmd.Stdout = &stdout
 		err := cmd.Run()
-		return stdout.String(), err == nil
+		return stdout.Bytes(), err == nil
 	}
 
 	var (
-		prefix   string
-		prefixOK = true
-		status   string
-		statusOK bool
+		prefixBytes []byte
+		prefixOK    = true
+		status      []byte
+		statusOK    bool
 	)
 	if atRepoRoot {
 		// .git sits directly at absRoot, so the repository prefix is "".
@@ -125,7 +125,7 @@ func readGitStates(absRoot string) gitStates {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			prefix, prefixOK = git("rev-parse", "--show-prefix")
+			prefixBytes, prefixOK = git("rev-parse", "--show-prefix")
 		}()
 		go func() {
 			defer wg.Done()
@@ -136,32 +136,46 @@ func readGitStates(absRoot string) gitStates {
 	if !prefixOK || !statusOK {
 		return out
 	}
-	prefix = strings.TrimSuffix(prefix, "\n")
-	records := strings.Split(status, "\x00")
-	for i := 0; i < len(records); i++ {
-		if len(records[i]) < 4 {
+	prefix := bytes.TrimSuffix(prefixBytes, []byte{'\n'})
+	for len(status) > 0 {
+		var rec []byte
+		if z := bytes.IndexByte(status, 0); z >= 0 {
+			rec, status = status[:z], status[z+1:]
+		} else {
+			rec, status = status, nil
+		}
+		if len(rec) < 4 {
 			continue
 		}
-		code, name := records[i][:2], records[i][3:]
-		if strings.ContainsAny(code, "RC") {
+		c0, c1 := rec[0], rec[1]
+		name := rec[3:]
+		if c0 == 'R' || c1 == 'R' || c0 == 'C' || c1 == 'C' {
 			// The next record is the path it was renamed or copied from.
-			i++
+			if z := bytes.IndexByte(status, 0); z >= 0 {
+				status = status[z+1:]
+			} else {
+				status = nil
+			}
 		}
-		rel, ok := strings.CutPrefix(strings.TrimSuffix(name, "/"), prefix)
+		if len(name) > 0 && name[len(name)-1] == '/' {
+			name = name[:len(name)-1]
+		}
+		relBytes, ok := bytes.CutPrefix(name, prefix)
 		if !ok {
 			continue
 		}
 		state := "M"
 		switch {
-		case strings.Contains(code, "?"):
+		case c0 == '?' || c1 == '?':
 			state = "?"
-		case strings.Contains(code, "D"):
+		case c0 == 'D' || c1 == 'D':
 			state = "D"
-		case strings.Contains(code, "A"):
+		case c0 == 'A' || c1 == 'A':
 			state = "A"
-		case strings.Contains(code, "R"):
+		case c0 == 'R' || c1 == 'R':
 			state = "R"
 		}
+		rel := string(relBytes)
 		out.paths[rel] = state
 		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
 			if have := out.dirs[dir]; have == "" {
