@@ -20,15 +20,15 @@ func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
 	r := &readingPlace{conv: c, visit: core.NewSignal(cx, state.ReadVisit{})}
 	r.entry = core.NewMemo(cx, func() string {
 		v := r.visit.Get()
-		if v.Read.Seq == 0 || v.Session != c.sessionID() || v.Host != c.app.ActiveHostID.Get() {
+		if v.Read == 0 || v.Session != c.sessionID() || v.Host != c.app.ActiveHostID.Get() {
 			return ""
 		}
 		rows := c.Timeline.Get()
-		// The line needs a read row above it, which older history may still have to bring. After a rewind the sequences mean other rows.
-		if len(rows) == 0 || rows[0].Sequence > v.Read.Seq || rows[len(rows)-1].Epoch != v.Read.Epoch {
+		// The line needs a read row above it, which older history may still have to bring.
+		if len(rows) == 0 || rows[0].Sequence > v.Read {
 			return ""
 		}
-		return chatview.UnreadEntry(c.projected.Get(), v.Read.Seq, v.Opened)
+		return chatview.UnreadEntry(c.projected.Get(), v.Read, v.Opened)
 	})
 	return r
 }
@@ -51,7 +51,7 @@ func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
 		if conn != "connected" || view == nil || !view.Loaded.Get() || view.Status.Get() != state.TimelineSynced || len(rows) == 0 {
 			return
 		}
-		last := state.ReadMark{Epoch: rows[len(rows)-1].Epoch, Seq: rows[len(rows)-1].Sequence}
+		last := rows[len(rows)-1].Sequence
 		cx.Untrack(func() {
 			if !open {
 				open = true

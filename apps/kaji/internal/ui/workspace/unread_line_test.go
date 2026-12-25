@@ -3,6 +3,7 @@ package workspace
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,12 +45,12 @@ func startReading(t *testing.T) *readingScene {
 			conversation.Viewport(cx, strings.TrimPrefix(transcript, "id:"), 600, func(*core.Scope) core.Node { return nil }, func() bool { return false }),
 		}}
 	}, nsgotest.Size(700, 500))
-	s.set("b", 1, 1, 0)
+	s.set("b", 1, 1)
 	return s
 }
 
-// set gives a session the rows from first to last of history epoch: prompts at every tenth sequence and replies between.
-func (s *readingScene) set(session string, first, last int64, epoch int) {
+// set gives a session the rows from first to last of its history: prompts at every tenth sequence and replies between.
+func (s *readingScene) set(session string, first, last int64) {
 	s.t.Helper()
 	var rows []protocol.TimelineRow
 	for seq := first; seq <= last; seq++ {
@@ -57,7 +58,7 @@ func (s *readingScene) set(session string, first, last int64, epoch int) {
 		if seq%10 == 0 {
 			item = protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: fmt.Sprintf("Prompt %d", seq)}
 		}
-		rows = append(rows, protocol.TimelineRow{SessionID: session, Sequence: seq, Epoch: epoch, Item: item})
+		rows = append(rows, protocol.TimelineRow{SessionID: session, Sequence: seq, Item: item})
 	}
 	s.Post(func() {
 		s.state.TimelineSignal(session).Set(rows)
@@ -102,18 +103,18 @@ func (s *readingScene) atEnd(when string) {
 
 func TestUnreadLineStaysWhileTheSessionIsOpen(t *testing.T) {
 	s := startReading(t)
-	s.set("a", 1, 3, 0)
+	s.set("a", 1, 3)
 	s.open("a")
 	s.line("a conversation opened for the first time", "")
-	s.set("a", 1, 4, 0)
+	s.set("a", 1, 4)
 	s.line("a reply that arrives while reading", "")
 
 	s.open("b")
-	s.set("a", 1, 7, 0)
+	s.set("a", 1, 7)
 	s.open("a")
 	s.line("opened with news", "Reply 5 of a.")
 	s.atEnd("opened with news")
-	s.set("a", 1, 14, 0)
+	s.set("a", 1, 14)
 	s.line("more arrives while reading", "Reply 5 of a.")
 	s.atEnd("more arrives while reading")
 
@@ -125,7 +126,7 @@ func TestUnreadLineStaysWhileTheSessionIsOpen(t *testing.T) {
 	s.line("back from another pane", "Reply 5 of a.")
 	s.Post(func() { s.shown.Set(false) })
 	s.Settle()
-	s.set("a", 1, 16, 0)
+	s.set("a", 1, 16)
 	s.Post(func() { s.shown.Set(true) })
 	s.Settle()
 	s.line("back from another pane with news", "Reply 15 of a.")
@@ -137,27 +138,27 @@ func TestUnreadLineStaysWhileTheSessionIsOpen(t *testing.T) {
 
 func TestUnreadLineSkipsTheUsersOwnMessages(t *testing.T) {
 	s := startReading(t)
-	s.set("a", 1, 9, 0)
+	s.set("a", 1, 9)
 	s.open("a")
 	s.open("b")
-	s.set("a", 1, 10, 0)
+	s.set("a", 1, 10)
 	s.open("a")
 	s.line("only a message of the user's own is new", "")
-	s.set("a", 1, 12, 0)
+	s.set("a", 1, 12)
 	s.line("its answer arrives while reading", "")
 	s.open("b")
-	s.set("a", 1, 21, 0)
+	s.set("a", 1, 21)
 	s.open("a")
 	s.line("answers and a later message", "Reply 13 of a.")
 }
 
 func TestUnreadLineStartsWhereTheReaderStopped(t *testing.T) {
 	s := startReading(t)
-	s.set("a", 1, 40, 0)
+	s.set("a", 1, 40)
 	s.open("a")
 	s.Scroll(transcript, -400)
 	s.Settle()
-	s.set("a", 1, 44, 0)
+	s.set("a", 1, 44)
 	s.open("b")
 	s.open("a")
 	s.line("rows that arrived below the reader", "Reply 41 of a.")
@@ -165,11 +166,11 @@ func TestUnreadLineStartsWhereTheReaderStopped(t *testing.T) {
 
 func TestUnreadLineAndOlderHistory(t *testing.T) {
 	s := startReading(t)
-	s.set("a", 1, 32, 0)
+	s.set("a", 1, 32)
 	s.open("a")
 	s.open("b")
 	// Only the newest page is loaded, and all of it is new.
-	s.set("a", 51, 90, 0)
+	s.set("a", 51, 90)
 	s.open("a")
 	s.line("the read rows are not loaded", "")
 	s.atEnd("the read rows are not loaded")
@@ -178,7 +179,7 @@ func TestUnreadLineAndOlderHistory(t *testing.T) {
 	s.Settle()
 	const reading = transcript + " >> text:Reply 78 of a."
 	before := s.y(reading)
-	s.set("a", 21, 90, 0)
+	s.set("a", 21, 90)
 	if now := s.y(reading); math.Abs(float64(now-before)) > 1 {
 		t.Fatalf("older history moved what the reader reads from %v to %v", before, now)
 	}
@@ -187,14 +188,18 @@ func TestUnreadLineAndOlderHistory(t *testing.T) {
 
 func TestUnreadLineAfterARewind(t *testing.T) {
 	s := startReading(t)
-	s.set("a", 1, 8, 0)
+	s.set("a", 1, 8)
 	s.open("a")
 	s.open("b")
-	s.set("a", 1, 9, 1)
+	// The history went back to row 5 and on from there. A rewind does not use a sequence twice.
+	s.set("a", 1, 5)
+	kept := slices.Clone(s.state.TimelineSignal("a").GetUntracked())
+	s.set("a", 9, 12)
+	s.Post(func() {
+		sig := s.state.TimelineSignal("a")
+		sig.Set(append(kept, sig.GetUntracked()...))
+	})
+	s.Settle()
 	s.open("a")
-	s.line("the sequences belong to another history", "")
-	s.open("b")
-	s.set("a", 1, 12, 1)
-	s.open("a")
-	s.line("news of the new history", "Reply 11 of a.")
+	s.line("the history went back and on", "Reply 9 of a.")
 }
