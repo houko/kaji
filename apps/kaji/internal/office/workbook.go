@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xuri/excelize/v2"
@@ -35,7 +36,8 @@ type Sheet struct {
 	keyCache     [][]string
 	hasCells     bool
 	cells        [][]sheetCell // indexed by 0-based row, sorted by 1-based col
-	rowStyles    map[int]int   // 1-based row -> style ID
+	formulas     map[cellPos]string
+	rowStyles    map[int]int // 1-based row -> style ID
 	colStyles    []colStyleRange
 	colWidths    []colWidthRange
 	defaultChars float64
@@ -63,15 +65,21 @@ const (
 	cellKindError
 )
 
+const (
+	cellFlagFormula       uint8 = 1 << iota
+	cellFlagSharedFormula
+)
+
 type sheetCell struct {
-	col             int // 1-based
-	style           int
-	kind            cellKind
-	hasFormula      bool
-	isSharedFormula bool
-	raw             string
-	formula         string
+	raw   string
+	col   int32 // 1-based
+	style int32
+	kind  cellKind
+	flags uint8
 }
+
+func (c sheetCell) hasFormula() bool      { return c.flags&cellFlagFormula != 0 }
+func (c sheetCell) isSharedFormula() bool { return c.flags&cellFlagSharedFormula != 0 }
 
 type mergeRange struct {
 	fromCol, fromRow int
@@ -91,10 +99,17 @@ type Look struct {
 }
 
 type workbook struct {
+	rawData        []byte
+	pkg            *archive
 	file           *excelize.File
 	looks          map[int]Look
 	dates          map[int]bool
 	textFmt        map[int]bool
+	looksSlice     []Look
+	looksLoaded    []bool
+	datesSlice     []bool
+	textFmtSlice   []bool
+	styleFallback  []bool
 	date1904Known  bool
 	isDate1904     bool
 	sstLoaded      bool
@@ -104,13 +119,40 @@ type workbook struct {
 	sheetsByName   map[string]*Sheet
 }
 
+func (b *workbook) ensureExcelize() (*excelize.File, error) {
+	if b.file != nil {
+		return b.file, nil
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(b.rawData), excelize.Options{UnzipSizeLimit: maxUnpacked, UnzipXMLSizeLimit: maxUnpacked})
+	if err != nil {
+		return nil, err
+	}
+	b.file = f
+	return f, nil
+}
+
+// excelizeFile returns the underlying excelize.File, lazily opening it when needed.
+func (b *workbook) excelizeFile() *excelize.File {
+	f, _ := b.ensureExcelize()
+	return f
+}
+
 func (d *Document) loadWorkbook(data []byte, edits Edits) error {
+	if len(edits) == 0 {
+		if ok, err := d.loadWorkbookFast(data); ok || err != nil {
+			return err
+		}
+	}
+	if err := checkZipSize(data); err != nil {
+		return err
+	}
 	// Equal limits keep excelize from unpacking large sheets into temporary files, which a browser does not have.
 	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: maxUnpacked, UnzipXMLSizeLimit: maxUnpacked})
 	if err != nil {
 		return err
 	}
 	b := &workbook{
+		rawData:      data,
 		file:         f,
 		looks:        map[int]Look{},
 		dates:        map[int]bool{},
@@ -147,6 +189,442 @@ func (d *Document) loadWorkbook(data []byte, edits Edits) error {
 		d.Sheets = append(d.Sheets, s)
 	}
 	return nil
+}
+
+type wbSheetRef struct {
+	name string
+	rid  string
+}
+
+func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
+	pkg, err := openArchive(data)
+	if err != nil {
+		return false, err
+	}
+	mainPart, err := pkg.main()
+	if err != nil {
+		return false, nil
+	}
+	wbData, releaseWB, err := pkg.readPooled(mainPart)
+	if err != nil {
+		return false, nil
+	}
+	sheets, isDate1904, ok := parseWorkbookXML(wbData)
+	releaseWB()
+	if !ok || len(sheets) == 0 {
+		return false, nil
+	}
+	links := pkg.links(mainPart)
+	b := &workbook{
+		rawData:       data,
+		pkg:           pkg,
+		date1904Known: true,
+		isDate1904:    isDate1904,
+		sheetsByName:  make(map[string]*Sheet, len(sheets)),
+	}
+	if stylesPart := findLinkKind(links, "styles"); stylesPart != "" {
+		if sData, releaseS, err := pkg.readPooled(stylesPart); err == nil {
+			b.parseStylesFast(sData)
+			releaseS()
+		}
+	}
+	d.book = b
+	d.Sheets = make([]*Sheet, 0, len(sheets))
+	ctx, cancel := context.WithTimeout(context.Background(), calculationTime)
+	defer cancel()
+	for _, sh := range sheets {
+		var s *Sheet
+		if l, ok := links[sh.rid]; ok && l.kind == "worksheet" {
+			if raw, release, err := pkg.readPooled(l.target); err == nil {
+				s = b.scanSheet(ctx, sh.name, raw)
+				release()
+			}
+		}
+		if s == nil {
+			if _, err := b.ensureExcelize(); err != nil {
+				return false, err
+			}
+			s = b.sheet(ctx, sh.name)
+		}
+		b.sheetsByName[sh.name] = s
+		d.Sheets = append(d.Sheets, s)
+	}
+	return true, nil
+}
+
+func parseWorkbookXML(data []byte) (sheets []wbSheetRef, isDate1904 bool, ok bool) {
+	sc := newXMLScanner(data)
+	depth := 0
+	sawRoot := false
+	inSheets := false
+	for {
+		kind, name, attrs, _ := sc.next()
+		if kind == xmlEOF {
+			break
+		}
+		switch kind {
+		case xmlStart:
+			depth++
+			switch depth {
+			case 1:
+				if string(name) != "workbook" {
+					return nil, false, false
+				}
+				sawRoot = true
+			case 2:
+				switch string(name) {
+				case "workbookPr":
+					if v, has := xmlAttrRaw(attrs, "date1904", false); has {
+						isDate1904 = string(v) == "1" || equalFoldASCII(v, "true")
+					}
+				case "sheets":
+					inSheets = true
+				}
+			case 3:
+				if inSheets && string(name) == "sheet" {
+					if st, has := xmlAttrRaw(attrs, "state", false); has && (string(st) == "hidden" || string(st) == "veryHidden") {
+						continue
+					}
+					shName := xmlAttr(attrs, "name")
+					rid := xmlAttrPrefixed(attrs, "id")
+					if shName != "" && rid != "" {
+						sheets = append(sheets, wbSheetRef{name: shName, rid: rid})
+					}
+				}
+			}
+		case xmlEnd:
+			if depth == 2 {
+				inSheets = false
+			}
+			depth--
+		}
+	}
+	if sc.err != nil || !sawRoot {
+		return nil, false, false
+	}
+	return sheets, isDate1904, true
+}
+
+func isBuiltInNumFmt(id int) bool {
+	if id >= 0 && id <= 49 {
+		return true
+	}
+	if id >= 50 && id <= 58 {
+		return true
+	}
+	return false
+}
+
+func xmlBoolAttrDefaultTrue(attrs []byte, name string) bool {
+	v, ok := xmlAttrRaw(attrs, name, false)
+	if !ok {
+		return true
+	}
+	return !(string(v) == "0" || equalFoldASCII(v, "false"))
+}
+
+func xmlBoolValAttr(attrs []byte) bool {
+	v, ok := xmlAttrRaw(attrs, "val", false)
+	if !ok {
+		return true
+	}
+	return !(string(v) == "0" || equalFoldASCII(v, "false"))
+}
+
+func datedFormatCode(code string) bool {
+	parser := nfp.NumberFormatParser()
+	for _, section := range parser.Parse(code) {
+		for _, item := range section.Items {
+			if item.TType == nfp.TokenTypeDateTimes && strings.ContainsAny(strings.ToLower(item.TValue), "yd") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *workbook) parseStylesFast(data []byte) {
+	type fastFont struct {
+		bold, italic bool
+		color        string
+	}
+	type fastFill struct {
+		solid    bool
+		color    string
+		fallback bool
+	}
+	type fastXf struct {
+		numFmtID  int
+		hasFont   bool
+		fontID    int
+		hasFill   bool
+		fillID    int
+		applyFont bool
+		applyFill bool
+		applyAlgn bool
+		align     string
+	}
+	var customFmts map[int]string
+	var fonts []fastFont
+	var fills []fastFill
+	var xfs []fastXf
+
+	sc := newXMLScanner(data)
+	// Find root <styleSheet>
+	for {
+		kind, name, _, _ := sc.next()
+		if kind == xmlEOF {
+			return
+		}
+		if kind == xmlStart {
+			if string(name) != "styleSheet" {
+				return
+			}
+			break
+		}
+	}
+	for {
+		kind, name, _, _ := sc.next()
+		if kind == xmlEOF || kind == xmlEnd {
+			break
+		}
+		if kind != xmlStart {
+			continue
+		}
+		switch string(name) {
+		case "numFmts":
+			for {
+				ck, cname, cattrs, _ := sc.next()
+				if ck == xmlEOF || ck == xmlEnd {
+					break
+				}
+				if ck != xmlStart {
+					continue
+				}
+				if string(cname) == "numFmt" {
+					if id, ok := xmlAttrInt(cattrs, "numFmtId"); ok {
+						if customFmts == nil {
+							customFmts = make(map[int]string, 8)
+						}
+						customFmts[id] = xmlAttr(cattrs, "formatCode")
+					}
+				}
+				sc.skipElement()
+			}
+		case "fonts":
+			for {
+				ck, cname, _, _ := sc.next()
+				if ck == xmlEOF || ck == xmlEnd {
+					break
+				}
+				if ck != xmlStart {
+					continue
+				}
+				if string(cname) != "font" {
+					sc.skipElement()
+					continue
+				}
+				var fnt fastFont
+				for {
+					fk, fname, fattrs, _ := sc.next()
+					if fk == xmlEOF || fk == xmlEnd {
+						break
+					}
+					if fk != xmlStart {
+						continue
+					}
+					switch string(fname) {
+					case "b":
+						fnt.bold = xmlBoolValAttr(fattrs)
+					case "i":
+						fnt.italic = xmlBoolValAttr(fattrs)
+					case "color":
+						if rawRGB, ok := xmlAttrRaw(fattrs, "rgb", false); ok && len(rawRGB) > 0 {
+							s := string(rawRGB)
+							s = strings.TrimPrefix(s, "FF")
+							fnt.color = solid(s)
+						}
+					}
+					sc.skipElement()
+				}
+				fonts = append(fonts, fnt)
+			}
+		case "fills":
+			for {
+				ck, cname, _, _ := sc.next()
+				if ck == xmlEOF || ck == xmlEnd {
+					break
+				}
+				if ck != xmlStart {
+					continue
+				}
+				if string(cname) != "fill" {
+					sc.skipElement()
+					continue
+				}
+				var fl fastFill
+				for {
+					fk, fname, fattrs, _ := sc.next()
+					if fk == xmlEOF || fk == xmlEnd {
+						break
+					}
+					if fk != xmlStart {
+						continue
+					}
+					if string(fname) == "patternFill" {
+						pt, _ := xmlAttrRaw(fattrs, "patternType", false)
+						isSolid := equalFoldASCII(pt, "solid")
+						fl.solid = isSolid
+						var bgColor, fgColor string
+						var hasBg, hasFg, bgFallback, fgFallback bool
+						for {
+							pk, pname, pattrs, _ := sc.next()
+							if pk == xmlEOF || pk == xmlEnd {
+								break
+							}
+							if pk != xmlStart {
+								continue
+							}
+							isFg := string(pname) == "fgColor"
+							isBg := string(pname) == "bgColor"
+							if isSolid && (isFg || isBg) {
+								if auto, ok := xmlAttrRaw(pattrs, "auto", false); ok && (string(auto) == "1" || equalFoldASCII(auto, "true")) {
+									// auto ignored
+								} else if _, hasTheme := xmlAttrRaw(pattrs, "theme", false); hasTheme {
+									if isFg {
+										hasFg, fgFallback = true, true
+									} else {
+										hasBg, bgFallback = true, true
+									}
+								} else if _, hasIdx := xmlAttrRaw(pattrs, "indexed", false); hasIdx {
+									if isFg {
+										hasFg, fgFallback = true, true
+									} else {
+										hasBg, bgFallback = true, true
+									}
+								} else if _, hasTint := xmlAttrRaw(pattrs, "tint", false); hasTint {
+									if isFg {
+										hasFg, fgFallback = true, true
+									} else {
+										hasBg, bgFallback = true, true
+									}
+								} else if rawRGB, ok := xmlAttrRaw(pattrs, "rgb", false); ok && len(rawRGB) > 0 {
+									c := solid(string(rawRGB))
+									if isFg {
+										hasFg, fgColor = true, c
+									} else {
+										hasBg, bgColor = true, c
+									}
+								}
+							}
+							sc.skipElement()
+						}
+						if hasFg {
+							fl.color, fl.fallback = fgColor, fgFallback
+						} else if hasBg {
+							fl.color, fl.fallback = bgColor, bgFallback
+						}
+					} else {
+						sc.skipElement()
+					}
+				}
+				fills = append(fills, fl)
+			}
+		case "cellXfs":
+			for {
+				ck, cname, cattrs, _ := sc.next()
+				if ck == xmlEOF || ck == xmlEnd {
+					break
+				}
+				if ck != xmlStart {
+					continue
+				}
+				if string(cname) != "xf" {
+					sc.skipElement()
+					continue
+				}
+				xf := fastXf{
+					applyFont: xmlBoolAttrDefaultTrue(cattrs, "applyFont"),
+					applyFill: xmlBoolAttrDefaultTrue(cattrs, "applyFill"),
+					applyAlgn: xmlBoolAttrDefaultTrue(cattrs, "applyAlignment"),
+				}
+				xf.numFmtID, _ = xmlAttrInt(cattrs, "numFmtId")
+				xf.fontID, xf.hasFont = xmlAttrInt(cattrs, "fontId")
+				xf.fillID, xf.hasFill = xmlAttrInt(cattrs, "fillId")
+				for {
+					xk, xname, xattrs, _ := sc.next()
+					if xk == xmlEOF || xk == xmlEnd {
+						break
+					}
+					if xk != xmlStart {
+						continue
+					}
+					if string(xname) == "alignment" {
+						if h, ok := xmlAttrRaw(xattrs, "horizontal", false); ok {
+							switch string(h) {
+							case "center", "centerContinuous":
+								xf.align = "center"
+							case "right":
+								xf.align = "right"
+							}
+						}
+					}
+					sc.skipElement()
+				}
+				xfs = append(xfs, xf)
+			}
+		default:
+			sc.skipElement()
+		}
+	}
+	if sc.err != nil || len(xfs) == 0 {
+		return
+	}
+	n := len(xfs)
+	b.styleNumFmt = make([]int, n)
+	b.styleHasCustom = make([]bool, n)
+	b.looksSlice = make([]Look, n)
+	b.looksLoaded = make([]bool, n)
+	b.datesSlice = make([]bool, n)
+	b.textFmtSlice = make([]bool, n)
+	b.styleFallback = make([]bool, n)
+	for i, xf := range xfs {
+		id := xf.numFmtID
+		b.styleNumFmt[i] = id
+		_, isCust := customFmts[id]
+		if isCust {
+			b.styleHasCustom[i] = true
+		}
+		var look Look
+		needFallback := false
+		if xf.applyFont && xf.hasFont && xf.fontID >= 0 && xf.fontID < len(fonts) {
+			fnt := fonts[xf.fontID]
+			look.Bold, look.Italic, look.Color = fnt.bold, fnt.italic, fnt.color
+		}
+		if xf.applyFill && xf.hasFill && xf.fillID >= 0 && xf.fillID < len(fills) {
+			fl := fills[xf.fillID]
+			if fl.fallback {
+				needFallback = true
+			} else if fl.solid {
+				look.Fill = fl.color
+			}
+		}
+		if xf.applyAlgn {
+			look.Align = xf.align
+		}
+		if needFallback {
+			b.styleFallback[i] = true
+			continue
+		}
+		b.looksSlice[i] = look
+		if !isBuiltInNumFmt(id) && isCust {
+			b.datesSlice[i] = datedFormatCode(customFmts[id])
+		} else {
+			b.datesSlice[i] = id >= 14 && id <= 17 || id == 22 || id >= 27 && id <= 31 || id >= 50 && id <= 58
+			b.textFmtSlice[i] = id == 49
+		}
+		b.looksLoaded[i] = true
+	}
 }
 
 func (b *workbook) initStyleMeta() {
@@ -227,16 +705,31 @@ func (b *workbook) loadSharedStrings() {
 		return
 	}
 	b.sstLoaded = true
-	raw, ok := b.file.Pkg.Load("xl/sharedStrings.xml")
-	if !ok {
-		return
-	}
-	data, ok := raw.([]byte)
-	if !ok {
+	var data []byte
+	var release func()
+	if b.pkg != nil {
+		var err error
+		data, release, err = b.pkg.readPooled("xl/sharedStrings.xml")
+		if err != nil {
+			return
+		}
+		defer release()
+	} else if b.file != nil {
+		raw, ok := b.file.Pkg.Load("xl/sharedStrings.xml")
+		if !ok {
+			return
+		}
+		var okBytes bool
+		data, okBytes = raw.([]byte)
+		if !okBytes {
+			return
+		}
+	} else {
 		return
 	}
 	sc := newXMLScanner(data)
-	var sb strings.Builder
+	arena := make([]byte, 0, len(data)/3)
+	var spans [][2]int
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF {
@@ -248,14 +741,62 @@ func (b *workbook) loadSharedStrings() {
 		switch string(name) {
 		case "sst":
 			if uc, ok := xmlAttrInt(attrs, "uniqueCount"); ok && uc > 0 && uc < 1<<20 {
-				b.sst = make([]string, 0, uc)
+				spans = make([][2]int, 0, uc)
 			} else if cnt, ok := xmlAttrInt(attrs, "count"); ok && cnt > 0 && cnt < 1<<20 {
-				b.sst = make([]string, 0, cnt)
+				spans = make([][2]int, 0, cnt)
 			}
 		case "si":
-			b.sst = append(b.sst, scanSharedStringItem(&sc, &sb))
+			start := len(arena)
+			arena = scanSharedStringItemInto(&sc, arena)
+			spans = append(spans, [2]int{start, len(arena)})
 		}
 	}
+	if len(spans) == 0 {
+		return
+	}
+	all := string(arena)
+	b.sst = make([]string, len(spans))
+	for i, sp := range spans {
+		if sp[1] > sp[0] {
+			b.sst[i] = all[sp[0]:sp[1]]
+		}
+	}
+}
+
+func scanSharedStringItemInto(sc *xmlScanner, dst []byte) []byte {
+	inT := false
+	depth := 1
+	for depth > 0 {
+		kind, name, _, text := sc.next()
+		switch kind {
+		case xmlEOF:
+			depth = 0
+		case xmlStart:
+			if string(name) == "rPh" {
+				sc.skipElement()
+				continue
+			}
+			depth++
+			if string(name) == "t" {
+				inT = true
+			}
+		case xmlEnd:
+			if string(name) == "t" {
+				inT = false
+			}
+			depth--
+		case xmlCharData, xmlCData:
+			if !inT || len(text) == 0 {
+				continue
+			}
+			if kind == xmlCData {
+				dst = append(dst, text...)
+			} else {
+				dst = xmlAppendUnescaped(dst, text)
+			}
+		}
+	}
+	return dst
 }
 
 func scanSharedStringItem(sc *xmlScanner, sb *strings.Builder) string {
@@ -397,6 +938,36 @@ type pendingFormula struct {
 	isShared bool
 }
 
+type cellStrPatch struct {
+	r0, cellIdx int32
+	start, end  int32
+}
+
+type rowStrPatch struct {
+	r0, col0   int32
+	start, end int32
+}
+
+type localStrPatch struct {
+	idx        int32
+	start, end int32
+}
+
+type sheetScanScratch struct {
+	vScratch     []byte
+	rowCellBuf   []sheetCell
+	rowStrBuf    []string
+	cellPatches  []cellStrPatch
+	rowPatches   []rowStrPatch
+	rowCellLocal []localStrPatch
+	rowStrLocal  []localStrPatch
+	pending      []pendingFormula
+}
+
+var sheetScratchPool = sync.Pool{
+	New: func() any { return &sheetScanScratch{} },
+}
+
 func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Sheet {
 	sc := newXMLScanner(raw)
 	// Verify root element is <worksheet>.
@@ -420,13 +991,41 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 
 	s := &Sheet{Name: name, book: b, prefix: name + "!", hasCells: true, defaultChars: excelDefaultColWidth}
 	var sb strings.Builder
-	var vScratch []byte
-	var pending []pendingFormula
 	var cellBuf [16]byte
-	var rowCellBuf []sheetCell
-	var rowStrBuf []string
+	scratch := sheetScratchPool.Get().(*sheetScanScratch)
+	vScratch := scratch.vScratch[:0]
+	pending := scratch.pending[:0]
+	rowCellBuf := scratch.rowCellBuf[:0]
+	rowStrBuf := scratch.rowStrBuf[:0]
+	cellPatches := scratch.cellPatches[:0]
+	rowPatches := scratch.rowPatches[:0]
+	rowCellLocal := scratch.rowCellLocal[:0]
+	rowStrLocal := scratch.rowStrLocal[:0]
+	defer func() {
+		clear(rowCellBuf[:cap(rowCellBuf)])
+		clear(rowStrBuf[:cap(rowStrBuf)])
+		clear(pending[:cap(pending)])
+		if cap(cellPatches) <= 131072 {
+			scratch.cellPatches = cellPatches[:0]
+		} else {
+			scratch.cellPatches = nil
+		}
+		if cap(rowPatches) <= 131072 {
+			scratch.rowPatches = rowPatches[:0]
+		} else {
+			scratch.rowPatches = nil
+		}
+		scratch.vScratch = vScratch[:0]
+		scratch.pending = pending[:0]
+		scratch.rowCellBuf = rowCellBuf[:0]
+		scratch.rowStrBuf = rowStrBuf[:0]
+		scratch.rowCellLocal = rowCellLocal[:0]
+		scratch.rowStrLocal = rowStrLocal[:0]
+		sheetScratchPool.Put(scratch)
+	}()
 	var cellSlab []sheetCell
 	var strSlab []string
+	var valArena []byte
 	coveredMerges := 0
 	mergesCapped := false
 	maxRowUsed := 0
@@ -440,6 +1039,22 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 			continue
 		}
 		switch string(tag) {
+		case "dimension":
+			if refRaw, ok := xmlAttrRaw(attrs, "ref", false); ok {
+				if colon := bytes.IndexByte(refRaw, ':'); colon >= 0 {
+					if tc, tr, ok2 := parseCellRefBytes(refRaw[colon+1:]); ok2 && tr > 0 && tc > 0 {
+						estRows := min(tr, 65536)
+						estCols := min(tc, 256)
+						s.Rows = make([][]string, 0, estRows)
+						s.cells = make([][]sheetCell, 0, estRows)
+						estCells := min(estRows*estCols, 131072)
+						cellSlab = make([]sheetCell, estCells)
+						strSlab = make([]string, estCells)
+						valArena = make([]byte, 0, min(len(raw)/6, 2<<20))
+					}
+				}
+			}
+			sc.skipElement()
 		case "sheetFormatPr":
 			if rawW, ok := xmlAttrRaw(attrs, "defaultColWidth", false); ok && len(rawW) > 0 {
 				if w, err := strconv.ParseFloat(string(rawW), 64); err == nil && w > 0 {
@@ -505,6 +1120,8 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 				r0 := curRow - 1
 				rowStrBuf = rowStrBuf[:0]
 				rowCellBuf = rowCellBuf[:0]
+				rowCellLocal = rowCellLocal[:0]
+				rowStrLocal = rowStrLocal[:0]
 				curCol := 0
 				for {
 					ck, cname, cattrs, _ := sc.next()
@@ -520,15 +1137,15 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 					}
 					curCol++
 					col := curCol
-					if refRaw, ok := xmlAttrRaw(cattrs, "r", false); ok && len(refRaw) > 0 {
+					refRaw, tRaw, styleID := scanCellAttrs(cattrs)
+					if len(refRaw) > 0 {
 						if cNum, _, ok := parseCellRefBytes(refRaw); ok {
 							col = cNum
 							curCol = cNum
 						}
 					}
-					styleID, _ := xmlAttrInt(cattrs, "s")
 					ckind := cellKindNum
-					if tRaw, ok := xmlAttrRaw(cattrs, "t", false); ok && len(tRaw) > 0 {
+					if len(tRaw) > 0 {
 						switch string(tRaw) {
 						case "s":
 							ckind = cellKindShared
@@ -549,6 +1166,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 					var vIsCData bool
 					var rawVal, formula string
 					var hasFormula, isShared bool
+					rawSpanStart, rawSpanEnd := -1, -1
 					for {
 						ik, iname, iattrs, _ := sc.next()
 						if ik == xmlEOF || ik == xmlEnd {
@@ -567,7 +1185,12 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 							}
 							formula = scanSimpleText(&sc, &sb)
 						case "is":
-							rawVal = scanSharedStringItem(&sc, &sb)
+							rawSpanStart = len(valArena)
+							valArena = scanSharedStringItemInto(&sc, valArena)
+							rawSpanEnd = len(valArena)
+							if rawSpanEnd == rawSpanStart {
+								rawSpanStart, rawSpanEnd = -1, -1
+							}
 						default:
 							sc.skipElement()
 						}
@@ -591,31 +1214,124 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 							}
 						}
 					case cellKindInline:
-						// rawVal already populated by <is>
+						// rawSpan already populated in valArena by <is>
 					default:
 						if len(vBytes) > 0 {
+							rawSpanStart = len(valArena)
 							if vIsCData || bytes.IndexByte(vBytes, '&') < 0 {
-								rawVal = string(vBytes)
+								valArena = append(valArena, vBytes...)
 							} else {
-								rawVal = xmlUnescapeString(vBytes)
+								valArena = xmlAppendUnescaped(valArena, vBytes)
 							}
+							rawSpanEnd = len(valArena)
 						}
 					}
 
-					if rawVal != "" || hasFormula || styleID != 0 {
+					hasRaw := rawVal != "" || rawSpanEnd > rawSpanStart
+					if hasRaw || hasFormula || styleID != 0 {
+						cellIdx := len(rowCellBuf)
+						var flags uint8
+						if hasFormula {
+							flags |= cellFlagFormula
+							if isShared {
+								flags |= cellFlagSharedFormula
+							}
+							if formula != "" {
+								if s.formulas == nil {
+									s.formulas = make(map[cellPos]string, 8)
+								}
+								s.formulas[cellPos{row: r0, col: col}] = formula
+							}
+						}
 						rowCellBuf = append(rowCellBuf, sheetCell{
-							col:             col,
-							style:           styleID,
-							kind:            ckind,
-							hasFormula:      hasFormula,
-							isSharedFormula: isShared,
-							raw:             rawVal,
-							formula:         formula,
+							raw:   rawVal,
+							col:   int32(col),
+							style: int32(styleID),
+							kind:  ckind,
+							flags: flags,
 						})
+						if rawSpanEnd > rawSpanStart {
+							rowCellLocal = append(rowCellLocal, localStrPatch{idx: int32(cellIdx), start: int32(rawSpanStart), end: int32(rawSpanEnd)})
+						}
 					}
 
-					display := b.formatCellDisplay(name, col, curRow, ckind, rawVal, styleID, &cellBuf)
-					if display != "" || hasFormula {
+					var display string
+					dispSpanStart, dispSpanEnd := -1, -1
+					var nfID int
+					var isCustom bool
+					if styleID > 0 && styleID < len(b.styleNumFmt) {
+						nfID = b.styleNumFmt[styleID]
+						isCustom = b.styleHasCustom[styleID]
+					}
+					switch ckind {
+					case cellKindShared:
+						if rawVal != "" {
+							if !isCustom && (nfID == 0 || nfID == 49) {
+								display = rawVal
+							} else {
+								display = b.formatCellDisplay(name, col, curRow, ckind, rawVal, styleID, &cellBuf)
+							}
+						}
+					case cellKindInline:
+						if rawSpanEnd > rawSpanStart {
+							if !isCustom && (nfID == 0 || nfID == 49) {
+								dispSpanStart, dispSpanEnd = rawSpanStart, rawSpanEnd
+							} else {
+								display = b.formatCellDisplay(name, col, curRow, ckind, string(valArena[rawSpanStart:rawSpanEnd]), styleID, &cellBuf)
+							}
+						}
+					case cellKindStr, cellKindError:
+						dispSpanStart, dispSpanEnd = rawSpanStart, rawSpanEnd
+					case cellKindBool:
+						if rawVal == "1" {
+							display = "TRUE"
+						} else if rawVal == "0" {
+							display = "FALSE"
+						}
+					case cellKindNum:
+						if rawSpanEnd > rawSpanStart {
+							rawB := valArena[rawSpanStart:rawSpanEnd]
+							if !isCustom && (nfID == 0 || nfID == 49) {
+								if isCanonicalGeneralDecimalBytes(rawB) {
+									dispSpanStart, dispSpanEnd = rawSpanStart, rawSpanEnd
+								} else {
+									display = formatGeneralNumber(string(rawB))
+								}
+							} else if !isCustom && nfID == 14 {
+								if n, err := parseFloatBytes(rawB); err == nil && n >= 0 {
+									if t, err := excelize.ExcelDateToTime(n, b.date1904()); err == nil {
+										dispSpanStart = len(valArena)
+										m := int(t.Month())
+										d := t.Day()
+										y := t.Year() % 100
+										valArena = append(valArena,
+											byte('0'+m/10), byte('0'+m%10), '-',
+											byte('0'+d/10), byte('0'+d%10), '-',
+											byte('0'+y/10), byte('0'+y%10),
+										)
+										dispSpanEnd = len(valArena)
+									} else {
+										display = b.formatCellDisplay(name, col, curRow, ckind, string(rawB), styleID, &cellBuf)
+									}
+								} else {
+									display = b.formatCellDisplay(name, col, curRow, ckind, string(rawB), styleID, &cellBuf)
+								}
+							} else {
+								display = b.formatCellDisplay(name, col, curRow, ckind, string(rawB), styleID, &cellBuf)
+							}
+						}
+					default:
+						if hasRaw {
+							rv := rawVal
+							if rawSpanEnd > rawSpanStart {
+								rv = string(valArena[rawSpanStart:rawSpanEnd])
+							}
+							display = b.formatCellDisplay(name, col, curRow, ckind, rv, styleID, &cellBuf)
+						}
+					}
+
+					hasDisplay := display != "" || dispSpanEnd > dispSpanStart
+					if hasDisplay || hasFormula {
 						if col > len(rowStrBuf) {
 							if cap(rowStrBuf) >= col {
 								old := len(rowStrBuf)
@@ -628,7 +1344,10 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 							}
 						}
 						rowStrBuf[col-1] = display
-						if display == "" && hasFormula {
+						if dispSpanEnd > dispSpanStart {
+							rowStrLocal = append(rowStrLocal, localStrPatch{idx: int32(col - 1), start: int32(dispSpanStart), end: int32(dispSpanEnd)})
+						}
+						if !hasDisplay && hasFormula {
 							pending = append(pending, pendingFormula{
 								r0:       r0,
 								c0:       col - 1,
@@ -657,6 +1376,9 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 						}
 					}
 					s.cells[r0] = rowCells
+					for _, lp := range rowCellLocal {
+						cellPatches = append(cellPatches, cellStrPatch{r0: int32(r0), cellIdx: lp.idx, start: lp.start, end: lp.end})
+					}
 				}
 				if len(rowStrBuf) > 0 {
 					n := len(rowStrBuf)
@@ -677,6 +1399,9 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 						}
 					}
 					s.Rows[r0] = rowStrs
+					for _, lp := range rowStrLocal {
+						rowPatches = append(rowPatches, rowStrPatch{r0: int32(r0), col0: lp.idx, start: lp.start, end: lp.end})
+					}
 					maxRowUsed = max(maxRowUsed, curRow)
 					s.Columns = max(s.Columns, len(rowStrs))
 				}
@@ -737,6 +1462,15 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 	if maxRowUsed < len(s.Rows) {
 		s.Rows = s.Rows[:maxRowUsed]
 	}
+	if len(valArena) > 0 {
+		arenaStr := string(valArena)
+		for _, cp := range cellPatches {
+			s.cells[cp.r0][cp.cellIdx].raw = arenaStr[cp.start:cp.end]
+		}
+		for _, rp := range rowPatches {
+			s.Rows[rp.r0][rp.col0] = arenaStr[rp.start:rp.end]
+		}
+	}
 	for _, pf := range pending {
 		if _, covered := s.mergeStart(pf.c0+1, pf.r0+1); covered {
 			continue
@@ -745,14 +1479,19 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		var cellName string
 		if pf.isShared || formula == "" {
 			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
-			f, err := b.file.GetCellFormula(name, cellName)
-			if err != nil || f == "" {
+			f, err := b.ensureExcelize()
+			if err != nil {
 				continue
 			}
-			formula = f
-			if c := s.findCell(pf.r0, pf.c0+1); c != nil {
-				c.formula = formula
+			form, err := f.GetCellFormula(name, cellName)
+			if err != nil || form == "" {
+				continue
 			}
+			formula = form
+			if s.formulas == nil {
+				s.formulas = make(map[cellPos]string, 4)
+			}
+			s.formulas[cellPos{row: pf.r0, col: pf.c0 + 1}] = formula
 		}
 		s.Rows[pf.r0][pf.c0] = "=" + formula
 		if ctx.Err() != nil {
@@ -765,7 +1504,11 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		if cellName == "" {
 			cellName = string(appendCellName(cellBuf[:0], pf.c0+1, pf.r0+1))
 		}
-		if result, err := b.file.CalcCellValue(name, cellName); err == nil {
+		f, err := b.ensureExcelize()
+		if err != nil {
+			continue
+		}
+		if result, err := f.CalcCellValue(name, cellName); err == nil {
 			s.Rows[pf.r0][pf.c0] = result
 		} else if strings.HasPrefix(result, "#") {
 			s.Rows[pf.r0][pf.c0] = result
@@ -927,11 +1670,78 @@ func (b *workbook) formatCellDisplay(sheet string, col, row int, kind cellKind, 
 		}
 	}
 	// Fallback to excelize for custom/exotic number formats or ISO dates to guarantee exact parity.
+	f, err := b.ensureExcelize()
+	if err != nil {
+		return raw
+	}
 	cell := string(appendCellName(cellBuf[:0], col, row))
-	if v, err := b.file.GetCellValue(sheet, cell); err == nil {
+	if v, err := f.GetCellValue(sheet, cell); err == nil {
 		return v
 	}
 	return raw
+}
+
+func parseFloatBytes(b []byte) (float64, error) {
+	// Fast path for non-negative integers (the overwhelming majority of Excel date serials).
+	if len(b) > 0 && len(b) <= 15 {
+		v := 0
+		ok := true
+		for i := 0; i < len(b); i++ {
+			c := b[i]
+			if c < '0' || c > '9' {
+				ok = false
+				break
+			}
+			v = v*10 + int(c-'0')
+		}
+		if ok {
+			return float64(v), nil
+		}
+	}
+	return strconv.ParseFloat(string(b), 64)
+}
+
+func isCanonicalGeneralDecimalBytes(s []byte) bool {
+	n := len(s)
+	if n == 0 || n > 15 {
+		return false
+	}
+	i := 0
+	if s[0] == '-' {
+		i = 1
+		if n == 1 || (n == 2 && s[1] == '0') {
+			return false
+		}
+	}
+	dot := -1
+	digits := 0
+	for ; i < n; i++ {
+		c := s[i]
+		if c >= '0' && c <= '9' {
+			digits++
+		} else if c == '.' && dot < 0 {
+			dot = i
+		} else {
+			return false
+		}
+	}
+	if digits == 0 {
+		return false
+	}
+	start := 0
+	if s[0] == '-' {
+		start = 1
+	}
+	if s[start] == '.' || s[n-1] == '.' {
+		return false
+	}
+	if s[start] == '0' && start+1 < n && s[start+1] != '.' {
+		return false
+	}
+	if dot >= 0 && s[n-1] == '0' {
+		return false
+	}
+	return true
 }
 
 // formatGeneralNumber matches excelize's getCellDefault formatting for General numbers.
@@ -1053,10 +1863,10 @@ func evalSimpleFormula(s *Sheet, formula string) (string, bool) {
 		if len(row) == 0 {
 			continue
 		}
-		idx, _ := slices.BinarySearchFunc(row, fc, func(c sheetCell, target int) int { return c.col - target })
-		for ; idx < len(row) && row[idx].col <= tc; idx++ {
+		idx, _ := slices.BinarySearchFunc(row, fc, func(c sheetCell, target int) int { return int(c.col) - target })
+		for ; idx < len(row) && int(row[idx].col) <= tc; idx++ {
 			c := row[idx]
-			if c.hasFormula || c.kind == cellKindError {
+			if c.hasFormula() || c.kind == cellKindError {
 				return "", false
 			}
 			if c.kind != cellKindNum || c.raw == "" {
@@ -1104,7 +1914,7 @@ func (s *Sheet) findCell(r0, col int) *sheetCell {
 		return nil
 	}
 	row := s.cells[r0]
-	idx, ok := slices.BinarySearchFunc(row, col, func(c sheetCell, target int) int { return c.col - target })
+	idx, ok := slices.BinarySearchFunc(row, col, func(c sheetCell, target int) int { return int(c.col) - target })
 	if !ok {
 		return nil
 	}
@@ -1113,7 +1923,7 @@ func (s *Sheet) findCell(r0, col int) *sheetCell {
 
 func (s *Sheet) cellStyleID(r0, col int) int {
 	if c := s.findCell(r0, col); c != nil && c.style != 0 {
-		return c.style
+		return int(c.style)
 	}
 	if s.rowStyles != nil {
 		if st := s.rowStyles[r0+1]; st != 0 {
@@ -1336,11 +2146,25 @@ func (b *workbook) sheet(ctx context.Context, name string) *Sheet {
 
 // readStyle keeps the look of style id, and whether its numbers are dates.
 func (b *workbook) readStyle(id int) Look {
-	if look, ok := b.looks[id]; ok {
-		return look
+	if id >= 0 && id < len(b.looksLoaded) && b.looksLoaded[id] {
+		return b.looksSlice[id]
+	}
+	if b.looks != nil {
+		if look, ok := b.looks[id]; ok {
+			return look
+		}
+	}
+	if b.looks == nil {
+		b.looks = map[int]Look{}
+		b.dates = map[int]bool{}
+		b.textFmt = map[int]bool{}
 	}
 	b.looks[id] = Look{}
-	style, err := b.file.GetStyle(id)
+	f, err := b.ensureExcelize()
+	if err != nil {
+		return Look{}
+	}
+	style, err := f.GetStyle(id)
 	if err != nil || style == nil {
 		return Look{}
 	}
@@ -1359,10 +2183,40 @@ func (b *workbook) readStyle(id int) Look {
 			look.Align = "right"
 		}
 	}
+	isDated := dated(style)
+	isText := style.NumFmt == 49
 	b.looks[id] = look
-	b.dates[id] = dated(style)
-	b.textFmt[id] = style.NumFmt == 49
+	b.dates[id] = isDated
+	b.textFmt[id] = isText
+	if id >= 0 && id < len(b.looksLoaded) {
+		b.looksSlice[id] = look
+		b.datesSlice[id] = isDated
+		b.textFmtSlice[id] = isText
+		b.looksLoaded[id] = true
+	}
 	return look
+}
+
+func (b *workbook) isDateStyle(id int) bool {
+	if id >= 0 && id < len(b.looksLoaded) && b.looksLoaded[id] {
+		return b.datesSlice[id]
+	}
+	b.readStyle(id)
+	if id >= 0 && id < len(b.looksLoaded) && b.looksLoaded[id] {
+		return b.datesSlice[id]
+	}
+	return b.dates[id]
+}
+
+func (b *workbook) isTextStyle(id int) bool {
+	if id >= 0 && id < len(b.looksLoaded) && b.looksLoaded[id] {
+		return b.textFmtSlice[id]
+	}
+	b.readStyle(id)
+	if id >= 0 && id < len(b.looksLoaded) && b.looksLoaded[id] {
+		return b.textFmtSlice[id]
+	}
+	return b.textFmt[id]
 }
 
 // solid returns a color of a style as RRGGBB.
@@ -1408,13 +2262,19 @@ func (b *workbook) input(key string) string {
 		if c == nil {
 			return ""
 		}
-		if c.hasFormula {
-			f := c.formula
-			if c.isSharedFormula || f == "" {
-				if resolved, err := b.file.GetCellFormula(sheet, cell); err == nil && resolved != "" {
-					f = resolved
-					c.formula = resolved
-					c.isSharedFormula = false
+		if c.hasFormula() {
+			pos := cellPos{row: row - 1, col: col}
+			f := s.formulas[pos]
+			if c.isSharedFormula() || f == "" {
+				if ef, err := b.ensureExcelize(); err == nil {
+					if resolved, err := ef.GetCellFormula(sheet, cell); err == nil && resolved != "" {
+						f = resolved
+						if s.formulas == nil {
+							s.formulas = make(map[cellPos]string, 4)
+						}
+						s.formulas[pos] = resolved
+						c.flags &^= cellFlagSharedFormula
+					}
 				}
 			}
 			if f != "" {
@@ -1439,8 +2299,7 @@ func (b *workbook) input(key string) string {
 		}
 		if n, err := strconv.ParseFloat(c.raw, 64); err == nil {
 			styleID := s.cellStyleID(row-1, col)
-			b.readStyle(styleID)
-			if b.dates[styleID] {
+			if b.isDateStyle(styleID) {
 				if t, err := excelize.ExcelDateToTime(n, b.date1904()); err == nil {
 					if t = t.Round(time.Second); n == math.Trunc(n) {
 						return formatISODate(t)
@@ -1451,14 +2310,18 @@ func (b *workbook) input(key string) string {
 		}
 		return c.raw
 	}
-	if formula, err := b.file.GetCellFormula(sheet, cell); err == nil && formula != "" {
+	ef, err := b.ensureExcelize()
+	if err != nil {
+		return ""
+	}
+	if formula, err := ef.GetCellFormula(sheet, cell); err == nil && formula != "" {
 		return "=" + formula
 	}
-	raw, err := b.file.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
+	raw, err := ef.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
 	if err != nil || raw == "" {
 		return ""
 	}
-	kind, _ := b.file.GetCellType(sheet, cell)
+	kind, _ := ef.GetCellType(sheet, cell)
 	switch kind {
 	case excelize.CellTypeBool:
 		if raw == "1" || strings.EqualFold(raw, "true") {
@@ -1473,9 +2336,8 @@ func (b *workbook) input(key string) string {
 		return raw
 	}
 	if n, err := strconv.ParseFloat(raw, 64); err == nil {
-		id, _ := b.file.GetCellStyle(sheet, cell)
-		b.readStyle(id)
-		if b.dates[id] {
+		id, _ := ef.GetCellStyle(sheet, cell)
+		if b.isDateStyle(id) {
 			if t, err := excelize.ExcelDateToTime(n, b.date1904()); err == nil {
 				if t = t.Round(time.Second); n == math.Trunc(n) {
 					return t.Format(dateLayout)
@@ -1489,8 +2351,10 @@ func (b *workbook) input(key string) string {
 
 func (b *workbook) date1904() bool {
 	if !b.date1904Known {
-		props, err := b.file.GetWorkbookProps()
-		b.isDate1904 = err == nil && props.Date1904 != nil && *props.Date1904
+		if f, err := b.ensureExcelize(); err == nil {
+			props, err := f.GetWorkbookProps()
+			b.isDate1904 = err == nil && props.Date1904 != nil && *props.Date1904
+		}
 		b.date1904Known = true
 	}
 	return b.isDate1904
@@ -1528,8 +2392,7 @@ func formatISODate(t time.Time) string {
 }
 
 func (b *workbook) isPlainText(styleID int, text string) bool {
-	b.readStyle(styleID)
-	if b.textFmt[styleID] {
+	if b.isTextStyle(styleID) {
 		return true
 	}
 	switch text {
@@ -1580,8 +2443,7 @@ func (b *workbook) isPlainText(styleID int, text string) bool {
 }
 
 func (b *workbook) valueWithStyle(styleID int, text string) any {
-	b.readStyle(styleID)
-	if b.textFmt[styleID] {
+	if b.isTextStyle(styleID) {
 		return text
 	}
 	return parseCellValue(text)
@@ -1757,7 +2619,11 @@ func (b *workbook) forgetResults() error {
 }
 
 func (b *workbook) bytes() ([]byte, error) {
-	out, err := b.file.WriteToBuffer()
+	f, err := b.ensureExcelize()
+	if err != nil {
+		return nil, err
+	}
+	out, err := f.WriteToBuffer()
 	if err != nil {
 		return nil, err
 	}

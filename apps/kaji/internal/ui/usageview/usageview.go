@@ -2,9 +2,9 @@
 package usageview
 
 import (
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -264,8 +265,12 @@ func windowRow(cx *core.Scope, app *state.AppState, now *core.Signal[time.Time],
 func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnapshot, pinnable bool) core.Node {
 	now := MinuteClock(cx)
 	windows := func() []protocol.UsageMetric {
-		var out []protocol.UsageMetric
-		for _, m := range item().Metrics {
+		metrics := item().Metrics
+		if len(metrics) == 0 {
+			return nil
+		}
+		out := make([]protocol.UsageMetric, 0, len(metrics))
+		for _, m := range metrics {
 			if state.IsUsageWindow(m) {
 				out = append(out, m)
 			}
@@ -337,13 +342,31 @@ type pinnedGroup struct {
 }
 
 func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
-	var groups []pinnedGroup
-	for _, w := range windows {
-		if n := len(groups); n > 0 && groups[n-1].provider == w.Provider {
-			groups[n-1].windows = append(groups[n-1].windows, w)
-			continue
+	if len(windows) == 0 {
+		return nil
+	}
+	nGroups := 1
+	for i := 1; i < len(windows); i++ {
+		if windows[i].Provider != windows[i-1].Provider {
+			nGroups++
 		}
-		groups = append(groups, pinnedGroup{provider: w.Provider, label: w.ProviderLabel, snapshot: w.Snapshot, windows: []state.PinnedUsageWindow{w}})
+	}
+	groups := make([]pinnedGroup, 0, nGroups)
+	start := 0
+	for start < len(windows) {
+		end := start + 1
+		provider := windows[start].Provider
+		for end < len(windows) && windows[end].Provider == provider {
+			end++
+		}
+		w := windows[start]
+		groups = append(groups, pinnedGroup{
+			provider: provider,
+			label:    w.ProviderLabel,
+			snapshot: w.Snapshot,
+			windows:  windows[start:end],
+		})
+		start = end
 	}
 	return groups
 }
@@ -358,16 +381,26 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 	return motion.Button{
 		TestID: "sidebar-usage-summary",
 		LabelFunc: func() string {
-			text := locales.NavUsage(cx)
-			for _, g := range groups.Get() {
+			gs := groups.Get()
+			if len(gs) == 0 {
+				return locales.NavUsage(cx)
+			}
+			n := now.Get()
+			var b strings.Builder
+			b.WriteString(locales.NavUsage(cx))
+			for _, g := range gs {
 				for _, w := range g.windows {
-					text += ", " + w.Label + " " + ShareText(cx, w.Metric, now.Get())
+					b.WriteString(", ")
+					b.WriteString(w.Label)
+					b.WriteByte(' ')
+					b.WriteString(ShareText(cx, w.Metric, n))
 				}
 				if state.UsageKept(g.snapshot) {
-					text += ", " + ReadNote(cx, g.snapshot, now.Get())
+					b.WriteString(", ")
+					b.WriteString(ReadNote(cx, g.snapshot, n))
 				}
 			}
-			return text
+			return b.String()
 		},
 		OnPress: func(core.PressEvent) { open() },
 		Style: core.Style{

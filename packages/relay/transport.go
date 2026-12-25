@@ -103,14 +103,12 @@ func (r RawTransport) Close(code websocket.StatusCode, reason string) error {
 // SecureTransport tunnels WebSocket text/binary frames over Noise_NK_25519_ChaChaPoly_SHA256
 // with chunked authenticated records so payloads larger than 64 KiB work seamlessly.
 type SecureTransport struct {
-	conn        *websocket.Conn
-	ch          *SecureChannel
-	writeMu     sync.Mutex
-	writePlain  []byte
-	writeCipher []byte
-	readMu      sync.Mutex
-	readRaw     []byte
-	readPlain   []byte
+	conn     *websocket.Conn
+	ch       *SecureChannel
+	writeMu  sync.Mutex
+	writeBuf []byte
+	readMu   sync.Mutex
+	readRaw  []byte
 }
 
 // HandshakeClient upgrades an existing WebSocket connection into an E2EE Noise NK SecureTransport
@@ -184,12 +182,15 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 	}
 	total := len(data)
 	if total == 0 {
-		sealed, plain, err := s.ch.sealRecordTo(s.writeCipher, s.writePlain, kind, recordFlagFirst|recordFlagFinal, 0, nil)
-		s.writePlain = plain
+		sealed, nextBuf, err := s.ch.sealRecordInPlace(s.writeBuf, kind, recordFlagFirst|recordFlagFinal, 0, nil)
+		if cap(nextBuf) <= maxRetainedTransportBuf {
+			s.writeBuf = nextBuf[:0]
+		} else {
+			s.writeBuf = nil
+		}
 		if err != nil {
 			return err
 		}
-		s.writeCipher = sealed
 		return s.conn.Write(ctx, websocket.MessageBinary, sealed)
 	}
 	for off := 0; off < total; off += MaxRecordChunkSize {
@@ -201,12 +202,15 @@ func (s *SecureTransport) Write(ctx context.Context, typ websocket.MessageType, 
 		if end == total {
 			flags |= recordFlagFinal
 		}
-		sealed, plain, err := s.ch.sealRecordTo(s.writeCipher, s.writePlain, kind, flags, uint32(total), data[off:end])
-		s.writePlain = plain
+		sealed, nextBuf, err := s.ch.sealRecordInPlace(s.writeBuf, kind, flags, uint32(total), data[off:end])
+		if cap(nextBuf) <= maxRetainedTransportBuf {
+			s.writeBuf = nextBuf[:0]
+		} else {
+			s.writeBuf = nil
+		}
 		if err != nil {
 			return err
 		}
-		s.writeCipher = sealed
 		if err := s.conn.Write(ctx, websocket.MessageBinary, sealed); err != nil {
 			return err
 		}
@@ -237,14 +241,7 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		if msgType != websocket.MessageBinary {
 			continue
 		}
-		k, rec, backing, err := s.ch.openTo(s.readPlain, raw)
-		if backing != nil {
-			if cap(backing) <= maxRetainedTransportBuf {
-				s.readPlain = backing[:0]
-			} else {
-				s.readPlain = nil
-			}
-		}
+		k, rec, err := s.ch.openInPlace(raw)
 		if err != nil {
 			return 0, nil, fmt.Errorf("relay decrypt: %w", err)
 		}

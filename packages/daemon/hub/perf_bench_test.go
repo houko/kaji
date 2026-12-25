@@ -211,3 +211,18 @@ func BenchmarkLinkManagerResolve(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkLinkManagerDispatchEvent(b *testing.B) {
+	lm := NewLinkManager(nil, "local-srv", nil)
+	var count int
+	lm.SetEventHandler(func(string, protocol.SessionMessage) { count++ })
+	sm := protocol.SessionMessage{Type: protocol.MsgSessionStreamEvent}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		lm.dispatchEvent("host-01", sm)
+	}
+	if count != b.N {
+		b.Fatalf("count=%d want %d", count, b.N)
+	}
+}

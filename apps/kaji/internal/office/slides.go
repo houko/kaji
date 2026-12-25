@@ -1,7 +1,9 @@
 package office
 
 import (
+	"runtime"
 	"strconv"
+	"sync"
 
 	"github.com/beevik/etree"
 )
@@ -21,9 +23,30 @@ func (d *Document) loadSlides(edits Edits) error {
 	if err != nil {
 		return err
 	}
-	shared := &proseShared{}
+	if len(edits) == 0 && len(targets) >= 4 {
+		d.loadSlidesParallel(targets)
+		return nil
+	}
+	shared := &proseShared{useArena: len(edits) == 0}
 	for i, target := range targets {
 		d.Blocks = append(d.Blocks, Block{Slide: i + 1})
+		if len(edits) == 0 {
+			sLinks := d.pkg.readLinks(target)
+			blocks, err := d.scanSlideWithLinks(target, sLinks, shared)
+			if err != nil {
+				d.Blocks = append(d.Blocks, Block{Other: "slide"})
+				continue
+			}
+			d.Blocks = append(d.Blocks, blocks...)
+			if notesPart := findLinkKind(sLinks, "notesSlide"); notesPart != "" {
+				nLinks := d.pkg.readLinks(notesPart)
+				if notes, err := d.scanSlideWithLinks(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
+					d.Blocks = append(d.Blocks, Block{Notes: true})
+					d.Blocks = append(d.Blocks, notes...)
+				}
+			}
+			continue
+		}
 		// A slide that cannot be read leaves the others.
 		blocks, err := d.loadSlidePart(target, edits, shared)
 		if err != nil {
@@ -38,7 +61,88 @@ func (d *Document) loadSlides(edits Edits) error {
 			}
 		}
 	}
+	shared.finalizeArena()
 	return nil
+}
+
+func findLinkKind(links map[string]link, kind string) string {
+	for _, l := range links {
+		if l.kind == kind {
+			return l.target
+		}
+	}
+	return ""
+}
+
+func (d *Document) loadSlidesParallel(targets []string) {
+	type slideResult struct {
+		blocks []Block
+		notes  []Block
+		failed bool
+	}
+	n := len(targets)
+	results := make([]slideResult, n)
+	workers := min(runtime.GOMAXPROCS(0), n, 8)
+	if workers < 2 {
+		workers = 2
+	}
+	chunk := (n + workers - 1) / workers
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		lo := w * chunk
+		if lo >= n {
+			break
+		}
+		hi := min(lo+chunk, n)
+		wg.Add(1)
+		go func(lo, hi int) {
+			defer wg.Done()
+			shared := &proseShared{useArena: true}
+			for i := lo; i < hi; i++ {
+				target := targets[i]
+				sLinks := d.pkg.readLinks(target)
+				blocks, err := d.scanSlideWithLinks(target, sLinks, shared)
+				if err != nil {
+					results[i].failed = true
+					continue
+				}
+				results[i].blocks = blocks
+				if notesPart := findLinkKind(sLinks, "notesSlide"); notesPart != "" {
+					nLinks := d.pkg.readLinks(notesPart)
+					if notes, err := d.scanSlideWithLinks(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
+						results[i].notes = notes
+					}
+				}
+			}
+			shared.finalizeArena()
+		}(lo, hi)
+	}
+	wg.Wait()
+
+	total := n
+	for i := range results {
+		if results[i].failed {
+			total++
+		} else {
+			total += len(results[i].blocks)
+			if len(results[i].notes) > 0 {
+				total += 1 + len(results[i].notes)
+			}
+		}
+	}
+	d.Blocks = make([]Block, 0, total)
+	for i := range results {
+		d.Blocks = append(d.Blocks, Block{Slide: i + 1})
+		if results[i].failed {
+			d.Blocks = append(d.Blocks, Block{Other: "slide"})
+			continue
+		}
+		d.Blocks = append(d.Blocks, results[i].blocks...)
+		if len(results[i].notes) > 0 {
+			d.Blocks = append(d.Blocks, Block{Notes: true})
+			d.Blocks = append(d.Blocks, results[i].notes...)
+		}
+	}
 }
 
 func (d *Document) scanPresentation(part string, links map[string]link) ([]string, error) {
@@ -249,13 +353,17 @@ func (s *slide) table(tbl *etree.Element) *Table {
 // Streaming read-only Slide parser (bypasses etree DOM construction when slide part has no edits).
 
 func (d *Document) scanSlide(part string, shared *proseShared) ([]Block, error) {
+	return d.scanSlideWithLinks(part, d.pkg.links(part), shared)
+}
+
+func (d *Document) scanSlideWithLinks(part string, links map[string]link, shared *proseShared) ([]Block, error) {
 	data, release, err := d.pkg.readPooled(part)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	sc := newXMLScanner(data)
-	s := &slide{prose: &prose{doc: d, part: part, shared: shared}, links: d.pkg.links(part)}
+	s := &slide{prose: &prose{doc: d, part: part, shared: shared}, links: links}
 	var out []Block
 	sawTree := false
 	for {
@@ -458,8 +566,7 @@ func (s *slide) scanSlideTxBody(sc *xmlScanner, title, maybeOutline bool, out *[
 }
 
 func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered *int) *Paragraph {
-	key := s.nextKey()
-	p := s.allocParagraph(key)
+	p := s.allocParagraphNextKey()
 	if title {
 		p.Heading = 1
 	}
@@ -541,7 +648,9 @@ func (s *slide) scanSlideParagraph(sc *xmlScanner, title, outline bool, numbered
 	} else if outline && len(p.Runs) > 0 {
 		p.Marker = "•"
 	}
-	s.doc.texts[key] = p
+	if s.doc.texts != nil {
+		s.doc.texts[p.Key] = p
+	}
 	return p
 }
 
