@@ -76,7 +76,6 @@ func TimelineHistoryWindow(t *testing.T) {
 	if app.Exists("text:Follow-up 01") {
 		t.Fatal("the first turn should not load until older history is requested")
 	}
-	time.Sleep(500 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("timeline-open-long-conversation")
 
@@ -176,15 +175,14 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Type("id:agent-composer", "Summarize the README")
-	app.Key("enter")
-	time.Sleep(3 * time.Second)
-	app.Settle()
-
-	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
-	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
-	app.WaitFor("id:chat-outline-rail", 3*time.Second)
-	app.Screenshot("chat-ux/01-chat-timeline")
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	agents, err := cl.ListAgents(ctx, "", false)
+	if err != nil || len(agents) != 1 {
+		t.Fatalf("demo agent: %v %+v", err, agents)
+	}
+	demoAgentID := agents[0].ID
 	composerText := func() string { return app.Find("id:agent-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
@@ -193,6 +191,19 @@ func ChatUXVisualAcceptance(t *testing.T) {
 			t.Fatalf("composer = %q, want %q", got, want)
 		}
 	}
+	app.Type("id:agent-composer", "Summarize the README")
+	app.Key("enter")
+	waitComposer("")
+	app.WaitFor("text:Summarize the README >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoAgentID, 15000); err != nil {
+		t.Fatal(err)
+	}
+	app.Settle()
+
+	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
+	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
+	app.WaitFor("id:chat-outline-rail", 3*time.Second)
+	app.Screenshot("chat-ux/01-chat-timeline")
 
 	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
 	app.Press("id:turn-summary >> nth=0")
@@ -222,14 +233,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:perm-allow-once", 5*time.Second)
 	// While a permission waits, sending from the composer denies it with a reason, so the follow-up is queued from another client; the tray counts it and opens the queue.
-	cl := fixture.DialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("demo agent: %v %+v", err, agents)
-	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agents[0].ID, Text: "Queued follow-up"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: demoAgentID, Text: "Queued follow-up"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:tray-queue", 5*time.Second)
@@ -244,7 +248,11 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.Key("enter")
-	time.Sleep(2 * time.Second)
+	waitComposer("")
+	app.WaitFor("text:Queued follow-up >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoAgentID, 15000); err != nil {
+		t.Fatal(err)
+	}
 	app.Settle()
 
 	// 5. Up from an empty composer recalls the last prompt sent.
@@ -272,7 +280,11 @@ func ChatUXVisualAcceptance(t *testing.T) {
 
 	// 7. /exit archives the agent and leaves a fresh draft.
 	app.Key("enter")
-	time.Sleep(1500 * time.Millisecond)
+	waitComposer("")
+	app.WaitFor("text:draft for the demo agent >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoAgentID, 15000); err != nil {
+		t.Fatal(err)
+	}
 	app.Type("id:agent-composer", "/exit")
 	app.Key("enter")
 	app.WaitForGone("id:chat-more", 5*time.Second)

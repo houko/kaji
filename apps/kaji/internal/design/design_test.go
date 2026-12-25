@@ -94,3 +94,30 @@ func TestNameSaysWhatItIs(t *testing.T) {
 		}
 	}
 }
+
+func TestLogoAsksForReadableMarkup(t *testing.T) {
+	first := Brief{Kind: Logo, Text: "Harbour, a sailing log"}.Generate()
+	if KindOf(first.Path) != Logo || !strings.HasPrefix(first.Path, "designs/logo-harbour-sailing-log-") {
+		t.Fatalf("path %q", first.Path)
+	}
+	for _, part := range []string{"four concepts", `data-logo="its name"`, `viewBox="0 0 1024 1024"`, `data-layer="background"`, `data-layer="foreground"`, "16 px", "Harbour, a sailing log"} {
+		if !strings.Contains(first.Prompt, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	if strings.Contains(first.Prompt, "inline CSS, JavaScript") {
+		t.Error("asks for scripts, which an icon cannot hold")
+	}
+	for element, want := range map[string]string{ConceptHint("Sail"): "Work on the selected concept only", "": "Keep every concept"} {
+		next := Brief{Kind: Web, Source: first.Path, Element: element, Text: "Rounder"}.Generate()
+		if KindOf(next.Path) != Logo || !strings.Contains(next.Prompt, want) || !strings.Contains(next.Prompt, "data-layer") || strings.Contains(next.Prompt, "four concepts") {
+			t.Errorf("revision with %q: %s\n%s", element, next.Path, next.Prompt)
+		}
+	}
+	if name, ok := ConceptOf(ConceptHint("Sail")); name != "Sail" || !ok {
+		t.Error("a concept's hint does not name it")
+	}
+	if _, ok := ConceptOf("svg > g"); ok {
+		t.Error("a picked element counts as a concept")
+	}
+}

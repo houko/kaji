@@ -25,20 +25,19 @@ import (
 // acceptBotsWait polls the daemon until cond holds, failing the test after timeout.
 func acceptBotsWait(t *testing.T, app *nsgotest.App, what string, cond func(ctx context.Context) bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	ok := fixture.Poll(10*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		ok := cond(ctx)
+		done := cond(ctx)
 		cancel()
-		if ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("daemon never reached: %s", what)
+		if done {
+			return true
 		}
 		app.Advance(100 * time.Millisecond)
 		app.Settle()
-		time.Sleep(50 * time.Millisecond)
+		return false
+	})
+	if !ok {
+		t.Fatalf("daemon never reached: %s", what)
 	}
 }
 

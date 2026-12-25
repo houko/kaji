@@ -5968,6 +5968,46 @@ workspaceTools:
   message: "Tools"
 designNoFiles:
   message: "No HTML designs yet"
+designLogo:
+  message: "Logo"
+designLogoBrief:
+  message: "Product name, purpose and style. Name reference pictures by their path in the workspace."
+designLogoPage:
+  message: "Show page"
+designLogoIcons:
+  message: "Show icons"
+designLogoExport:
+  message: "Export icons"
+designLogoNone:
+  message: "This page has no logo that icons can be made from."
+logoDock:
+  message: "Dock"
+logoTaskbar:
+  message: "Taskbar"
+logoSkipped:
+  message: "Not exported: {formats}"
+logoBadCanvas:
+  message: "The drawing area must be 0 0 1024 1024."
+logoNoBackground:
+  message: "The background layer is missing or empty."
+logoNoForeground:
+  message: "The mark’s layer is missing or empty."
+logoLoose:
+  message: "{part} is outside the background and mark layers."
+logoUnsupported:
+  message: "{part} cannot be used in icon files."
+logoExternal:
+  message: "{part} refers to something outside the drawing."
+logoBroken:
+  message: "The drawing cannot be read: {reason}"
+logoSeeThrough:
+  message: "The background does not fill the square."
+logoCut:
+  message: "The mark reaches the edge or the rounded corners."
+logoOutsideSafe:
+  message: "The mark leaves the area that every Android phone shows."
+logoFaint:
+  message: "At 16 px the mark hardly stands out from the background."
 navigationBack:
   message: "Back"
 navigationForward:

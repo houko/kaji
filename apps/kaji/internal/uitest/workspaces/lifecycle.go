@@ -5,7 +5,6 @@ package workspaces
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,11 +29,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(repo) })
 	_ = os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n"), 0o644)
 	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "."}, {"-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-m", "init"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = repo
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
+		fixture.RunGitT(t, repo, args...)
 	}
 	pluginDir := filepath.Join(t.TempDir(), "slow-setup")
 	_ = os.MkdirAll(filepath.Join(pluginDir, "hooks"), 0o755)
@@ -289,7 +284,9 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	app.Press("id:btn-terminal-find")
 	app.WaitFor("id:find-input", 3*time.Second)
 	app.Type("id:find-input", "kaji find")
-	time.Sleep(600 * time.Millisecond)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:find-count") && strings.Contains(app.Find("id:find-count").Text, "/")
+	})
 	app.Settle()
 	app.Screenshot("terminal-depth-01-terminal-pane")
 
@@ -532,9 +529,7 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 		{"config", "user.name", "Kaji Test"},
 		{"commit", "--allow-empty", "-m", "init"},
 	} {
-		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		fixture.RunGitT(t, repo, args...)
 	}
 	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "archive-wt", CreateWorktree: true, BranchName: "feat/archive-undo"})
 	if err != nil {
@@ -566,16 +561,11 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 
 	archive()
 	app.Advance(7 * time.Second)
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, err := os.Stat(wt); os.IsNotExist(err) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("worktree still on disk after the undo window passed")
-		}
-		app.Settle()
-		time.Sleep(200 * time.Millisecond)
+	if !fixture.PollSettle(app, 15*time.Second, func() bool {
+		_, err := os.Stat(wt)
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("worktree still on disk after the undo window passed")
 	}
 }
 

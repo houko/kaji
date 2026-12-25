@@ -146,7 +146,9 @@ func TerminalSplits(t *testing.T) {
 			return err == nil && strings.Contains(out, want)
 		})
 	}
-	time.Sleep(500 * time.Millisecond)
+	if !fixture.Headless() {
+		time.Sleep(500 * time.Millisecond)
+	}
 	app.Settle()
 	app.Screenshot("terminal-splits-01-nested")
 

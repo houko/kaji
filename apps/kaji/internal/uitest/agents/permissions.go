@@ -184,15 +184,15 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 	app.Screenshot("after-detach-confirm")
 	app.Press("id:subagent-detach-confirm")
 	app.WaitForGone("id:subagent-detach-dialog", 3*time.Second)
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		snap, err := cl.GetAgent(ctx, other.ID)
-		if err == nil && snap.ParentAgentID == "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("child not detached: %v %+v", err, snap)
-		}
-		time.Sleep(100 * time.Millisecond)
+	var (
+		lastSnap protocol.AgentSnapshot
+		lastErr  error
+	)
+	if !fixture.Poll(5*time.Second, func() bool {
+		lastSnap, lastErr = cl.GetAgent(ctx, other.ID)
+		return lastErr == nil && lastSnap.ParentAgentID == ""
+	}) {
+		t.Fatalf("child not detached: %v %+v", lastErr, lastSnap)
 	}
 
 	// 8. Opened on its own, a child links back to its parent and can detach from there.

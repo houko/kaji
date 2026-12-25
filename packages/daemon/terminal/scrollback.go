@@ -1,12 +1,19 @@
 package terminal
 
-import "strings"
+import "unsafe"
+
+const (
+	scrollbackChunkShift = 16
+	scrollbackChunkBytes = 1 << scrollbackChunkShift // 64 KiB
+	scrollbackChunkMask  = scrollbackChunkBytes - 1
+	scrollbackNumChunks  = maxScrollbackBytes / scrollbackChunkBytes
+)
 
 // scrollbackRing is a bounded circular byte buffer capped at maxScrollbackBytes.
-// It grows lazily up to maxScrollbackBytes and then overwrites the oldest bytes
-// in O(len(p)) time with zero allocations or shifts.
+// It allocates fixed 32 KiB chunks lazily on demand (avoiding doubling reallocations and
+// copies during growth) and overwrites the oldest bytes in O(len(p)) time once full.
 type scrollbackRing struct {
-	buf    []byte
+	chunks [scrollbackNumChunks][]byte
 	head   int
 	length int
 }
@@ -21,58 +28,41 @@ func (r *scrollbackRing) Write(p []byte) {
 	}
 	if len(p) >= maxScrollbackBytes {
 		p = p[len(p)-maxScrollbackBytes:]
-		if len(r.buf) < maxScrollbackBytes {
-			r.buf = make([]byte, maxScrollbackBytes)
-		} else {
-			r.buf = r.buf[:maxScrollbackBytes]
+		for i := range scrollbackNumChunks {
+			chunk := r.chunks[i]
+			if chunk == nil {
+				chunk = make([]byte, scrollbackChunkBytes)
+				r.chunks[i] = chunk
+			}
+			off := i << scrollbackChunkShift
+			copy(chunk, p[off:off+scrollbackChunkBytes])
 		}
-		copy(r.buf, p)
 		r.head = 0
 		r.length = maxScrollbackBytes
 		return
 	}
 
-	// Linear growth phase before the buffer ever wraps.
-	if r.head == 0 && r.length+len(p) <= maxScrollbackBytes {
-		needed := r.length + len(p)
-		if cap(r.buf) < needed {
-			newCap := max(cap(r.buf)*2, 4096)
-			for newCap < needed {
-				newCap *= 2
-			}
-			if newCap > maxScrollbackBytes {
-				newCap = maxScrollbackBytes
-			}
-			nb := make([]byte, r.length, newCap)
-			copy(nb, r.buf[:r.length])
-			r.buf = nb
+	pos := r.head + r.length
+	if pos >= maxScrollbackBytes {
+		pos -= maxScrollbackBytes
+	}
+	rem := p
+	for len(rem) > 0 {
+		ci := pos >> scrollbackChunkShift
+		co := pos & scrollbackChunkMask
+		chunk := r.chunks[ci]
+		if chunk == nil {
+			chunk = make([]byte, scrollbackChunkBytes)
+			r.chunks[ci] = chunk
 		}
-		r.buf = append(r.buf[:r.length], p...)
-		r.length = len(r.buf)
-		return
+		n := copy(chunk[co:], rem)
+		rem = rem[n:]
+		pos += n
+		if pos >= maxScrollbackBytes {
+			pos -= maxScrollbackBytes
+		}
 	}
 
-	// Transition to full-size circular storage once total exceeds maxScrollbackBytes.
-	if len(r.buf) < maxScrollbackBytes {
-		if cap(r.buf) >= maxScrollbackBytes {
-			r.buf = r.buf[:maxScrollbackBytes]
-		} else {
-			nb := make([]byte, maxScrollbackBytes)
-			copy(nb, r.buf[:r.length])
-			r.buf = nb
-		}
-		r.head = 0
-	}
-
-	tail := r.head + r.length
-	if tail >= maxScrollbackBytes {
-		tail -= maxScrollbackBytes
-	}
-	first := min(len(p), maxScrollbackBytes-tail)
-	copy(r.buf[tail:], p[:first])
-	if first < len(p) {
-		copy(r.buf[0:], p[first:])
-	}
 	if r.length+len(p) <= maxScrollbackBytes {
 		r.length += len(p)
 	} else {
@@ -100,23 +90,25 @@ func (r *scrollbackRing) String() string {
 	if r.length == 0 {
 		return ""
 	}
-	if r.head == 0 {
-		return string(r.buf[:r.length])
-	}
-	var b strings.Builder
-	b.Grow(r.length)
-	first := min(r.length, len(r.buf)-r.head)
-	b.Write(r.buf[r.head : r.head+first])
-	if first < r.length {
-		b.Write(r.buf[:r.length-first])
-	}
-	return b.String()
+	out := make([]byte, r.length)
+	r.copyTo(out)
+	return unsafe.String(unsafe.SliceData(out), len(out))
 }
 
 func (r *scrollbackRing) copyTo(dst []byte) {
-	first := min(r.length, len(r.buf)-r.head)
-	copy(dst, r.buf[r.head:r.head+first])
-	if first < r.length {
-		copy(dst[first:], r.buf[:r.length-first])
+	pos := r.head
+	left := r.length
+	off := 0
+	for left > 0 {
+		ci := pos >> scrollbackChunkShift
+		co := pos & scrollbackChunkMask
+		take := min(left, scrollbackChunkBytes-co)
+		copy(dst[off:off+take], r.chunks[ci][co:co+take])
+		off += take
+		left -= take
+		pos += take
+		if pos >= maxScrollbackBytes {
+			pos -= maxScrollbackBytes
+		}
 	}
 }

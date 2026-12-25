@@ -235,25 +235,7 @@ func (nt *NetTunnel) readLoop() {
 			}
 		case protocol.NetTunnelData:
 			if s != nil && len(f.Data) > 0 {
-				avail := len(s.buf) - s.bufOff
-				if avail == 0 {
-					s.buf = s.buf[:0]
-					s.bufOff = 0
-				} else if len(s.buf)+len(f.Data) > cap(s.buf) {
-					if avail+len(f.Data) <= cap(s.buf) {
-						copy(s.buf, s.buf[s.bufOff:])
-						s.buf = s.buf[:avail]
-						s.bufOff = 0
-					} else if s.bufOff > 0 {
-						need := avail + len(f.Data)
-						targetCap := max(need, min(cap(s.buf)*2, protocol.NetTunnelInitialStreamWindow))
-						nb := make([]byte, avail, targetCap)
-						copy(nb, s.buf[s.bufOff:])
-						s.buf = nb
-						s.bufOff = 0
-					}
-				}
-				s.buf = append(s.buf, f.Data...)
+				s.pushChunkLocked(f.Data)
 			}
 		case protocol.NetTunnelWindowUpdate:
 			if f.StreamID == 0 {
@@ -337,8 +319,12 @@ type TunnelConn struct {
 	port             int
 	opened           bool
 	credit           int64
-	buf              []byte
-	bufOff           int
+	chunks           [][]byte
+	head             int
+	tail             int
+	chunkLen         int
+	headOff          int
+	unread           int
 	pendingStreamWin uint32
 	remoteEOF        bool
 	localEOF         bool
@@ -346,6 +332,33 @@ type TunnelConn struct {
 	err              error
 	rDeadline        time.Time
 	wDeadline        time.Time
+}
+
+// pushChunkLocked enqueues a received payload slice without copying or reallocating a linear buffer; callers hold nt.mu.
+func (s *TunnelConn) pushChunkLocked(data []byte) {
+	if s.chunkLen == len(s.chunks) {
+		newCap := len(s.chunks) * 2
+		if newCap < 32 {
+			newCap = 32
+		}
+		nb := make([][]byte, newCap)
+		if s.chunkLen > 0 {
+			first := copy(nb, s.chunks[s.head:])
+			if first < s.chunkLen {
+				copy(nb[first:], s.chunks[:s.tail])
+			}
+		}
+		s.chunks = nb
+		s.head = 0
+		s.tail = s.chunkLen
+	}
+	s.chunks[s.tail] = data
+	s.tail++
+	if s.tail == len(s.chunks) {
+		s.tail = 0
+	}
+	s.chunkLen++
+	s.unread += len(data)
 }
 
 // terminate marks a stream failed; callers hold nt.mu.
@@ -371,7 +384,7 @@ func (s *TunnelConn) waitReadLocked() error {
 		defer timer.Stop()
 	}
 	nt := s.nt
-	for len(s.buf)-s.bufOff == 0 && !s.remoteEOF && s.err == nil && !nt.closed {
+	for s.unread == 0 && !s.remoteEOF && s.err == nil && !nt.closed {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			return os.ErrDeadlineExceeded
 		}
@@ -407,14 +420,13 @@ func (s *TunnelConn) waitWriteLocked() error {
 func (s *TunnelConn) Read(p []byte) (int, error) {
 	nt := s.nt
 	nt.mu.Lock()
-	if !s.rDeadline.IsZero() || (len(s.buf)-s.bufOff == 0 && !s.remoteEOF && s.err == nil && !nt.closed) {
+	if !s.rDeadline.IsZero() || (s.unread == 0 && !s.remoteEOF && s.err == nil && !nt.closed) {
 		if err := s.waitReadLocked(); err != nil {
 			nt.mu.Unlock()
 			return 0, err
 		}
 	}
-	avail := len(s.buf) - s.bufOff
-	if avail == 0 {
+	if s.unread == 0 {
 		err := s.err
 		nt.mu.Unlock()
 		if err != nil {
@@ -422,16 +434,23 @@ func (s *TunnelConn) Read(p []byte) (int, error) {
 		}
 		return 0, io.EOF
 	}
-	n := copy(p, s.buf[s.bufOff:])
-	s.bufOff += n
-	if s.bufOff == len(s.buf) {
-		if cap(s.buf) > protocol.NetTunnelInitialStreamWindow {
-			s.buf = nil
-		} else {
-			s.buf = s.buf[:0]
+	n := 0
+	for n < len(p) && s.chunkLen > 0 {
+		cur := s.chunks[s.head]
+		copied := copy(p[n:], cur[s.headOff:])
+		n += copied
+		s.headOff += copied
+		if s.headOff == len(cur) {
+			s.chunks[s.head] = nil
+			s.head++
+			if s.head == len(s.chunks) {
+				s.head = 0
+			}
+			s.chunkLen--
+			s.headOff = 0
 		}
-		s.bufOff = 0
 	}
+	s.unread -= n
 	var sendStream, sendConn uint32
 	if !s.closed && n > 0 {
 		s.pendingStreamWin += uint32(n)
@@ -508,15 +527,16 @@ func (s *TunnelConn) Close() error {
 		s.err = net.ErrClosed
 	}
 	var sendConn uint32
-	if unread := len(s.buf) - s.bufOff; unread > 0 {
-		nt.pendingConnWin += uint32(unread)
+	if s.unread > 0 {
+		nt.pendingConnWin += uint32(s.unread)
 		if nt.pendingConnWin >= clientConnWindowUpdateThreshold {
 			sendConn = nt.pendingConnWin
 			nt.pendingConnWin = 0
 		}
 	}
-	s.buf = nil
-	s.bufOff = 0
+	clear(s.chunks)
+	s.chunks = nil
+	s.head, s.tail, s.chunkLen, s.headOff, s.unread = 0, 0, 0, 0, 0
 	delete(nt.streams, s.id)
 	nt.cond.Broadcast()
 	nt.mu.Unlock()

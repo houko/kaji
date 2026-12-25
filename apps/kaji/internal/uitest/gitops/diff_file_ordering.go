@@ -178,11 +178,11 @@ func newTurn(t *testing.T, d *server.Daemon, edit func()) {
 		t.Fatal(err)
 	}
 	var pending []protocol.AgentPermissionRequest
-	for deadline := time.Now().Add(10 * time.Second); len(pending) == 0; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the turn never asked for permission")
-		}
+	if !fixture.Poll(10*time.Second, func() bool {
 		pending = fixture.AgentAttention(t, cl, id).PendingPermissions
+		return len(pending) > 0
+	}) {
+		t.Fatal("the turn never asked for permission")
 	}
 	edit()
 	if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{AgentID: id, PermissionID: pending[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {

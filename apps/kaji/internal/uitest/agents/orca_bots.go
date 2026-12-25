@@ -927,14 +927,10 @@ func BotsRealCodexLiveGUI(t *testing.T) {
 	// 3. Verify Memory tab reloads fresh MEMORY.md containing the fact appended by real Codex.
 	app.Press("id:bot-tab-memory")
 	app.WaitFor("id:bot-memory-editor", 5*time.Second)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		app.Settle()
-		if v := app.Find("id:bot-memory-editor").Text; strings.Contains(v, "Tuesday") || strings.Contains(v, "10:00") {
-			break
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
+	fixture.PollSettle(app, 10*time.Second, func() bool {
+		v := app.Find("id:bot-memory-editor").Text
+		return strings.Contains(v, "Tuesday") || strings.Contains(v, "10:00")
+	})
 	if got := app.Find("id:bot-memory-editor").Text; !strings.Contains(got, "Tuesday") && !strings.Contains(got, "10:00") {
 		t.Fatalf("expected bot-memory-editor to show reloaded Codex memory, got %q", got)
 	}
@@ -1034,8 +1030,7 @@ func BotGroupChatVisual(t *testing.T) {
 	}
 	grpID := groups[0].ID
 	var botMsgIDs []string
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
+	fixture.Poll(15*time.Second, func() bool {
 		msgs, _ := cl.ListBotGroupMessages(ctx, grpID, 20)
 		botMsgIDs = botMsgIDs[:0]
 		for _, m := range msgs {
@@ -1043,11 +1038,8 @@ func BotGroupChatVisual(t *testing.T) {
 				botMsgIDs = append(botMsgIDs, m.ID)
 			}
 		}
-		if len(botMsgIDs) >= 2 {
-			break
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
+		return len(botMsgIDs) >= 2
+	})
 	if len(botMsgIDs) < 2 {
 		t.Fatalf("expected at least 2 auto-captured bot replies in group, got %d", len(botMsgIDs))
 	}
@@ -1367,15 +1359,14 @@ func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string
 	app.WaitFor("id:sidebar-bot-sec-audit", 120*time.Second)
 
 	var createdGroup protocol.BotGroup
-	deadline := time.Now().Add(90 * time.Second)
-	for time.Now().Before(deadline) {
+	fixture.PollWith(90*time.Second, 5*time.Millisecond, 100*time.Millisecond, func() bool {
 		groups, err := cl.ListBotGroups(ctx)
 		if err == nil && len(groups) > 0 {
 			createdGroup = groups[0]
-			break
+			return true
 		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return false
+	})
 	if createdGroup.ID == "" {
 		t.Fatalf("expected Primary Bot (%s) to autonomously create a group chat, found 0 groups", provider)
 	}
@@ -1399,20 +1390,20 @@ func waitForBotGroupReplies(t *testing.T, cl *client.Client, groupID string, tim
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	for {
+	var (
+		lastMissing []string
+		lastErr     error
+	)
+	if !fixture.PollWith(timeout, 5*time.Millisecond, 100*time.Millisecond, func() bool {
 		msgs, err := cl.ListBotGroupMessages(ctx, groupID, 200)
-		missing := slices.DeleteFunc(slices.Clone(handles), func(h string) bool {
+		lastErr = err
+		lastMissing = slices.DeleteFunc(slices.Clone(handles), func(h string) bool {
 			return slices.ContainsFunc(msgs, func(m protocol.BotGroupMessage) bool {
 				return m.SenderType == "bot" && m.SenderHandle == h && strings.TrimSpace(m.Content) != ""
 			})
 		})
-		if err == nil && len(missing) == 0 {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("no reply in group %s from %v (last error %v)", groupID, missing, err)
-		case <-time.After(500 * time.Millisecond):
-		}
+		return err == nil && len(lastMissing) == 0
+	}) {
+		t.Fatalf("no reply in group %s from %v (last error %v)", groupID, lastMissing, lastErr)
 	}
 }

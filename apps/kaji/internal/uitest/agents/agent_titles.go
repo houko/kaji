@@ -155,17 +155,16 @@ func AgentTitlesVisualAcceptance(t *testing.T) {
 // waitAgentTitle waits until the daemon reports the agent's title and title source.
 func waitAgentTitle(t *testing.T, cl *client.Client, agentID, title string, source protocol.TitleSource) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	var (
+		lastAg  protocol.AgentSnapshot
+		lastErr error
+	)
+	if !fixture.Poll(20*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		ag, err := cl.GetAgent(ctx, agentID)
+		lastAg, lastErr = cl.GetAgent(ctx, agentID)
 		cancel()
-		if err == nil && ag.Title == title && ag.TitleSource == source {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("agent title = %q (%s), %v; want %q (%s)", ag.Title, ag.TitleSource, err, title, source)
-		}
-		time.Sleep(50 * time.Millisecond)
+		return lastErr == nil && lastAg.Title == title && lastAg.TitleSource == source
+	}) {
+		t.Fatalf("agent title = %q (%s), %v; want %q (%s)", lastAg.Title, lastAg.TitleSource, lastErr, title, source)
 	}
 }
