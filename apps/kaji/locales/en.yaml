@@ -8448,3 +8448,5 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+referenceCopy:
+  message: "Copy as reference"

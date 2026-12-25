@@ -8339,3 +8339,5 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+referenceCopy:
+  message: "复制为引用"

@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -556,30 +556,11 @@ func (s *AppState) SpeakText(text string) {
 	}()
 }
 
-// OpenFileLink resolves a file path (optionally with :line suffix) from an assistant message and opens it in the Editor.
+// OpenFileLink opens the file a message or a step names, at the line it names after the path.
 func (s *AppState) OpenFileLink(rawPath string) {
-	ws := s.SelectedWorkspace()
-	if ws == nil || strings.TrimSpace(rawPath) == "" {
-		return
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.OpenFileReference(chatview.FileReference(rawPath, ws.Cwd))
 	}
-	clean := strings.TrimSpace(rawPath)
-	clean = strings.TrimPrefix(clean, "file://")
-	if idx := strings.IndexByte(clean, '#'); idx >= 0 {
-		clean = clean[:idx]
-	}
-	// Strip trailing :line or :line:col suffix
-	if parts := strings.Split(clean, ":"); len(parts) >= 2 {
-		if _, err := filepath.Match("[0-9]*", parts[1]); err == nil && len(parts[1]) > 0 && parts[1][0] >= '0' && parts[1][0] <= '9' {
-			clean = parts[0]
-		}
-	}
-	if filepath.IsAbs(clean) {
-		if rel, err := filepath.Rel(ws.Cwd, clean); err == nil && !strings.HasPrefix(rel, "..") {
-			clean = rel
-		}
-	}
-	clean = filepath.ToSlash(strings.TrimPrefix(clean, "./"))
-	s.OpenFile(clean)
 }
 
 // CreateOrUpdateLabel creates or updates a colored workspace label on the daemon.

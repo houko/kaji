@@ -8339,3 +8339,5 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+referenceCopy:
+  message: "参照としてコピー"
