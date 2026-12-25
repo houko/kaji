@@ -83,7 +83,7 @@ func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID
 	for _, id := range sessionIDs {
 		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerSessionID: callerID, ChildSessionID: id, CreatedAt: time.Now().UTC()}
 		known := false
-		for subID := range m.orch.subsByChild[id] {
+		for _, subID := range m.orch.subsByChild[id] {
 			cur := m.orch.subs[subID]
 			if cur.CallerSessionID == callerID {
 				sub, known = cur, true

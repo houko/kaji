@@ -145,12 +145,18 @@ func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 
 // readPower reads whether the machine runs on battery and how long nobody used it, nil where that is unknown.
 func readPower(ctx context.Context) (onBattery *bool, idleSeconds *int64) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if v, ok := readIdleSeconds(ctx); ok {
+			idleSeconds = &v
+		}
+	}()
 	if v, ok := readOnBattery(ctx); ok {
 		onBattery = &v
 	}
-	if v, ok := readIdleSeconds(ctx); ok {
-		idleSeconds = &v
-	}
+	wg.Wait()
 	return onBattery, idleSeconds
 }
 
