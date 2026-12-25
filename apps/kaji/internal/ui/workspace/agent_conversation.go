@@ -144,7 +144,12 @@ func (c *agentConversation) unread() bool {
 // historyLoading shows that an unread history is on its way, once that takes long enough to notice. A lost connection and a failed read have a notice of their own.
 func (c *agentConversation) historyLoading(cx *core.Scope, tint func() core.Color) core.Node {
 	slow := core.NewSignal(cx, false)
-	cx.AfterFunc(200*time.Millisecond, func() { slow.Set(true) })
+	cx.Effect(func() {
+		// The wait starts over when the chat turns to another agent.
+		c.View.Get()
+		slow.Set(false)
+		cx.AfterFunc(200*time.Millisecond, func() { slow.Set(true) })
+	})
 	return core.Show{When: func() bool {
 		v, conn := c.View.Get(), c.app.ConnStatus.Get()
 		return slow.Get() && v != nil && v.Status.Get() == state.TimelineSynced && (conn == "connected" || conn == "")

@@ -229,6 +229,10 @@ func TestPhoneUnreadHistoryIsNotEmpty(t *testing.T) {
 	if s.Exists("id:thread-empty") {
 		t.Fatal("a conversation that loads offers a first message")
 	}
+	s.Post(func() { s.state.SelectedAgentID.Set("b") })
+	s.WaitForGone("id:timeline-loading", 3*time.Second)
+	s.WaitFor("id:timeline-loading", 3*time.Second)
+	s.Post(func() { s.state.SelectedAgentID.Set("a") })
 	s.Post(func() { s.state.TimelineView("a").Loaded.Set(true) })
 	s.WaitFor("id:thread-empty", 3*time.Second)
 	if s.Exists("id:timeline-loading") {
