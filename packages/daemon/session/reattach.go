@@ -216,32 +216,32 @@ type notifRowKey struct {
 }
 
 type earlierQueue struct {
-	rows []protocol.TimelineRow
+	idxs []int
 	head int
 }
 
-func (q *earlierQueue) push(row protocol.TimelineRow) {
-	q.rows = append(q.rows, row)
+func (q *earlierQueue) push(idx int) {
+	q.idxs = append(q.idxs, idx)
 }
 
-func (q *earlierQueue) pop() (protocol.TimelineRow, bool) {
-	if q == nil || q.head >= len(q.rows) {
-		return protocol.TimelineRow{}, false
+func (q *earlierQueue) pop() (int, bool) {
+	if q == nil || q.head >= len(q.idxs) {
+		return 0, false
 	}
-	row := q.rows[q.head]
-	q.rows[q.head] = protocol.TimelineRow{}
+	idx := q.idxs[q.head]
 	q.head++
-	if q.head == len(q.rows) {
-		q.rows = nil
+	if q.head == len(q.idxs) {
+		q.idxs = nil
 		q.head = 0
 	}
-	return row, true
+	return idx, true
 }
 
 // earlierRows indexes previously stored rows of a resumed turn by event key for O(1) FIFO matching.
+// Rows live in a single flat slice and maps store compact integer indices instead of copying TimelineRow structs.
 type earlierRows struct {
-	// byToolCall stores the first row for each CallID inline (avoiding per-call queue allocations in the common unique-CallID case); duplicate CallIDs spill into byToolCallExtra.
-	byToolCall      map[string]protocol.TimelineRow
+	rows            []protocol.TimelineRow
+	byToolCall      map[string]int
 	byToolCallExtra map[string]*earlierQueue
 	byNotif         map[notifRowKey]*earlierQueue
 	byType          map[protocol.TimelineItemType]*earlierQueue
@@ -251,15 +251,16 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 	if len(rows) == 0 {
 		return nil
 	}
-	er := &earlierRows{}
-	for _, r := range rows {
+	er := &earlierRows{rows: rows}
+	for i := range rows {
+		r := &rows[i]
 		switch r.Item.Type {
 		case protocol.TimelineToolCall:
 			if er.byToolCall == nil {
-				er.byToolCall = make(map[string]protocol.TimelineRow, len(rows))
+				er.byToolCall = make(map[string]int, len(rows))
 			}
 			if _, exists := er.byToolCall[r.Item.CallID]; !exists {
-				er.byToolCall[r.Item.CallID] = r
+				er.byToolCall[r.Item.CallID] = i
 				continue
 			}
 			if er.byToolCallExtra == nil {
@@ -270,7 +271,7 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 				q = &earlierQueue{}
 				er.byToolCallExtra[r.Item.CallID] = q
 			}
-			q.push(r)
+			q.push(i)
 		case protocol.TimelineNotification:
 			if er.byNotif == nil {
 				er.byNotif = make(map[notifRowKey]*earlierQueue)
@@ -281,7 +282,7 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 				q = &earlierQueue{}
 				er.byNotif[k] = q
 			}
-			q.push(r)
+			q.push(i)
 		default:
 			if er.byType == nil {
 				er.byType = make(map[protocol.TimelineItemType]*earlierQueue)
@@ -291,7 +292,7 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 				q = &earlierQueue{}
 				er.byType[r.Item.Type] = q
 			}
-			q.push(r)
+			q.push(i)
 		}
 	}
 	return er
@@ -303,48 +304,58 @@ func (er *earlierRows) take(item protocol.TimelineItem) (protocol.TimelineRow, b
 	}
 	switch item.Type {
 	case protocol.TimelineToolCall:
-		row, ok := er.byToolCall[item.CallID]
+		idx, ok := er.byToolCall[item.CallID]
 		if !ok {
 			return protocol.TimelineRow{}, false
 		}
-		if q := er.byToolCallExtra[item.CallID]; q != nil {
-			if next, hasNext := q.pop(); hasNext {
-				er.byToolCall[item.CallID] = next
-				if q.rows == nil {
-					delete(er.byToolCallExtra, item.CallID)
+		row := er.rows[idx]
+		if er.byToolCallExtra != nil {
+			if q := er.byToolCallExtra[item.CallID]; q != nil {
+				if next, hasNext := q.pop(); hasNext {
+					er.byToolCall[item.CallID] = next
+					if q.idxs == nil {
+						delete(er.byToolCallExtra, item.CallID)
+					}
+					return row, true
 				}
-				return row, true
+				delete(er.byToolCallExtra, item.CallID)
 			}
-			delete(er.byToolCallExtra, item.CallID)
 		}
 		delete(er.byToolCall, item.CallID)
 		return row, true
 	case protocol.TimelineNotification:
 		k := notifRowKey{severity: item.Severity, text: item.Text}
-		row, ok := er.byNotif[k].pop()
-		if ok && er.byNotif[k].rows == nil {
+		idx, ok := er.byNotif[k].pop()
+		if !ok {
+			return protocol.TimelineRow{}, false
+		}
+		if er.byNotif[k].idxs == nil {
 			delete(er.byNotif, k)
 		}
-		return row, ok
+		return er.rows[idx], true
 	default:
-		row, ok := er.byType[item.Type].pop()
-		if ok && er.byType[item.Type].rows == nil {
+		idx, ok := er.byType[item.Type].pop()
+		if !ok {
+			return protocol.TimelineRow{}, false
+		}
+		if er.byType[item.Type].idxs == nil {
 			delete(er.byType, item.Type)
 		}
-		return row, ok
+		return er.rows[idx], true
 	}
 }
 
 // resume makes the sink continue with the rows its turn already has.
 func (s *managerSink) resume(rows []protocol.TimelineRow) {
 	s.earlier = newEarlierRows(rows)
-	if len(rows) == 0 {
-		s.shownLen = nil
-		return
-	}
-	s.shownLen = make(map[int64]int, len(rows))
-	for _, r := range rows {
-		s.shownLen[r.Sequence] = len(r.Item.Text)
+	s.shownLen = nil
+	for i := range rows {
+		if n := len(rows[i].Item.Text); n > 0 {
+			if s.shownLen == nil {
+				s.shownLen = make(map[int64]int, 8)
+			}
+			s.shownLen[rows[i].Sequence] = n
+		}
 	}
 }
 

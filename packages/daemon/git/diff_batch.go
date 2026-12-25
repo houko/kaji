@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -99,6 +100,11 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 	return buf.String(), false, &gitCmdError{args: args, stdout: buf.String(), stderr: stderr.String(), err: waitErr}
 }
 
+var (
+	looseZlibPool   sync.Pool
+	looseBufioPool  = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+)
+
 // readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
 // avoiding a `git cat-file --batch` subprocess when the object is stored loose.
 func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
@@ -111,12 +117,31 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 		return batchedBlob{}, false
 	}
 	defer f.Close()
-	zr, err := zlib.NewReader(f)
-	if err != nil {
-		return batchedBlob{}, false
+	var zr io.ReadCloser
+	if pooled := looseZlibPool.Get(); pooled != nil {
+		zr = pooled.(io.ReadCloser)
+		if err := zr.(zlib.Resetter).Reset(f, nil); err != nil {
+			zr, err = zlib.NewReader(f)
+			if err != nil {
+				return batchedBlob{}, false
+			}
+		}
+	} else {
+		zr, err = zlib.NewReader(f)
+		if err != nil {
+			return batchedBlob{}, false
+		}
 	}
-	defer zr.Close()
-	br := bufio.NewReaderSize(zr, 8*1024)
+	defer func() {
+		_ = zr.Close()
+		looseZlibPool.Put(zr)
+	}()
+	br := looseBufioPool.Get().(*bufio.Reader)
+	br.Reset(zr)
+	defer func() {
+		br.Reset(nil)
+		looseBufioPool.Put(br)
+	}()
 	hdr, err := br.ReadBytes(0)
 	if err != nil || len(hdr) < 7 || !bytes.HasPrefix(hdr, []byte("blob ")) {
 		return batchedBlob{}, false
