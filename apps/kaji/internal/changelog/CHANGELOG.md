@@ -30,6 +30,7 @@ What changed since the first release.
 - The commit graph goes back to the first commit and can show all branches.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
+- An archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
 
 ### Hosts
