@@ -545,7 +545,7 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
 	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
 		up := core.Untracked(cx, item)
-		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
+		return ComposerAttachmentChip(cx, app, "", protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
 	})
 }
 
