@@ -17,7 +17,7 @@ What changed since the first release.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
-- An agent can ask an advisor, a stronger model that reads its conversation and the code, for advice, a check of its plan or help when it is stuck; the "Advisor" profile sets the model.
+- An agent that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.

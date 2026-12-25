@@ -12,7 +12,17 @@ import (
 )
 
 type askAdvisorInput struct {
-	Question string `json:"question" jsonschema:"What you want advice on: the decision, plan or problem, what you lean towards, and what you already tried or ruled out. The advisor gets your conversation with it and can read the files"`
+	Question string   `json:"question" jsonschema:"What you want advice on: the decision, plan or problem, the options you see and what you already tried or ruled out. The advisor gets your conversation with it and can read the files"`
+	Advisors []string `json:"advisors,omitempty" jsonschema:"Agent profiles to ask, by name or ID. Omitted: Advisor (Claude). Name several to compare models, such as Advisor, GPT Advisor and Gemini Advisor; any other profile from list_profiles works too"`
+}
+
+type askedAdvisor struct {
+	Profile   string `json:"profile"`
+	AgentID   string `json:"agentId"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model,omitempty"`
+	Continued bool   `json:"continued,omitempty"`
+	Warning   string `json:"warning,omitempty"`
 }
 
 // registerAdvisorTools adds ask_advisor for agents. Advisors themselves do not get it, so advice never nests.
@@ -23,19 +33,26 @@ func (s *Server) registerAdvisorTools(c *catalog) {
 	}
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "ask_advisor",
-		Description: "Ask a stronger model for advice on your current work: a second opinion on a decision, a check of your plan before you build something costly to undo, or a way out when the same problem has beaten you twice. The advisor reads your conversation and the code but changes nothing, and it remembers your earlier questions. Returns at once; the advice arrives as a message. You stay responsible for the decision",
+		Description: "Ask a stronger model for advice when you cannot decide: a choice between approaches, a check of your plan before you build something costly to undo, or a way out when the same problem has beaten you twice. For a decision that matters and is contested, name several advisors to get independent opinions of different models (Claude, GPT, Gemini) in one message; each one costs a run of its own, so one is enough otherwise. Advisors read your conversation and the code but change nothing, and remember your earlier questions. Returns at once; the advice arrives as a message. You stay responsible for the decision",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in askAdvisorInput) (*sdkmcp.CallToolResult, any, error) {
-		res, err := s.agents.AskAdvisor(c.caller, in.Question)
+		asked, skipped, err := s.agents.AskAdvisors(c.caller, in.Question, in.Advisors)
 		if err != nil {
 			return nil, nil, err
 		}
-		out := map[string]any{
-			"advisor":   summarize(res.Advisor),
-			"continued": res.Continued,
-			"guidance":  "End your turn now unless you have work that does not depend on the advice; it arrives as a message. Do not poll.",
+		list := make([]askedAdvisor, len(asked))
+		for i, a := range asked {
+			list[i] = askedAdvisor{Profile: a.Advisor.ProfileName, AgentID: a.Advisor.ID, Provider: a.Advisor.Provider, Model: a.Advisor.Model, Continued: a.Continued}
+			if a.UnreadyProvider != "" {
+				list[i].Warning = fmt.Sprintf("Its provider %s is not ready on this host, so it runs your own model. The user can choose another model in the profile.", a.UnreadyProvider)
+			}
 		}
-		if res.UnreadyProvider != "" {
-			out["warning"] = fmt.Sprintf("The Advisor profile runs on %s, which is not ready on this host, so this advisor runs your own model. The user can choose another model in the Advisor profile.", res.UnreadyProvider)
+		guidance := "End your turn now unless you have work that does not depend on the advice; it arrives as a message. Do not poll."
+		if len(asked) > 1 {
+			guidance = "End your turn now unless you have work that does not depend on the advice; one message brings every answer. Do not poll. The advisors do not see each other's answers. Compare them by their reasons, not by votes: note where they agree, check what they disagree on against the code, then decide and tell the user which advice you followed and why."
+		}
+		out := map[string]any{"asked": list, "guidance": guidance}
+		if len(skipped) > 0 {
+			out["skipped"] = skipped
 		}
 		return jsonTextResult(out), nil, nil
 	})

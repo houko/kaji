@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestAskAdvisorTool(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
-	if _, err := srv.deps.Profiles.SaveProfile(protocol.AgentProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "gone", Mode: protocol.AgentModeDefault}); err != nil {
+	if _, err := srv.deps.Profiles.SaveProfile(protocol.AgentProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "gone"}); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(srv.ToolNames(""), "ask_advisor") {
@@ -23,19 +24,38 @@ func TestAskAdvisorTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var res struct {
-		Advisor   agentSummary `json:"advisor"`
-		Continued bool         `json:"continued"`
-		Guidance  string       `json:"guidance"`
-		Warning   string       `json:"warning"`
+	cs := connect(t, srv, caller.ID)
+	type result struct {
+		Asked    []askedAdvisor         `json:"asked"`
+		Skipped  []agent.SkippedAdvisor `json:"skipped"`
+		Guidance string                 `json:"guidance"`
 	}
-	call(t, connect(t, srv, caller.ID), "ask_advisor", map[string]any{"question": "Is the approach sound?"}, &res)
-	if res.Advisor.Provider != "demo" || res.Advisor.ParentAgentID != caller.ID || res.Continued || res.Guidance == "" || !strings.Contains(res.Warning, "gone") {
-		t.Fatalf("ask_advisor = %+v", res)
+	var one result
+	call(t, cs, "ask_advisor", map[string]any{"question": "Is the approach sound?"}, &one)
+	if len(one.Asked) != 1 || one.Asked[0].Profile != "Advisor" || one.Asked[0].Provider != "demo" || one.Guidance == "" || !strings.Contains(one.Asked[0].Warning, "gone") {
+		t.Fatalf("ask_advisor = %+v", one)
 	}
-	if slices.Contains(srv.ToolNames(res.Advisor.AgentID), "ask_advisor") {
+	id := one.Asked[0].AgentID
+	if slices.Contains(srv.ToolNames(id), "ask_advisor") {
 		t.Fatal("ask_advisor is offered to an advisor")
 	}
-	waitSettled(t, am, res.Advisor.AgentID)
-	waitSettled(t, am, caller.ID)
+	waitSettled(t, am, id)
+
+	for _, name := range []string{"Red", "Blue"} {
+		if _, err := srv.deps.Profiles.SaveProfile(protocol.AgentProfile{Name: name, Provider: "demo"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var several result
+	call(t, cs, "ask_advisor", map[string]any{"question": "Is the approach sound?", "advisors": []string{"Red", "Blue"}}, &several)
+	if len(several.Asked) != 2 || several.Asked[0].Profile != "Red" || several.Asked[1].Profile != "Blue" || !strings.Contains(several.Guidance, "Compare") {
+		t.Fatalf("ask_advisor = %+v", several)
+	}
+	for _, a := range several.Asked {
+		waitSettled(t, am, a.AgentID)
+	}
+	// The demo agent may stop to ask about the advice it was sent.
+	if err := am.Abort(caller.ID); err != nil {
+		t.Fatal(err)
+	}
 }

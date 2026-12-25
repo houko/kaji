@@ -11,13 +11,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func askAdvisor(t *testing.T, mgr *Manager, callerID, question string) AdvisorConsultation {
+func askAdvisor(t *testing.T, mgr *Manager, callerID, question string) AskedAdvisor {
 	t.Helper()
-	res, err := mgr.AskAdvisor(callerID, question)
-	if err != nil {
-		t.Fatal(err)
+	asked, skipped, err := mgr.AskAdvisors(callerID, question, nil)
+	if err != nil || len(asked) != 1 || len(skipped) != 0 {
+		t.Fatalf("asked %+v, skipped %+v: %v", asked, skipped, err)
 	}
-	return res
+	return asked[0]
 }
 
 func newAdvisedAgent(t *testing.T, mgr *Manager, prompt string) protocol.AgentSnapshot {
@@ -31,7 +31,7 @@ func newAdvisedAgent(t *testing.T, mgr *Manager, prompt string) protocol.AgentSn
 
 func TestAskAdvisorKeepsOneAdvisorPerAgent(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
-	saveProfile(t, mgr, protocol.AgentProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "scripted", Model: "large", ThinkingOption: "high", SystemPrompt: "Advise."})
+	saveProfile(t, mgr, protocol.AgentProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "scripted", Model: "large", ThinkingOption: "high", SystemPrompt: "Advise.", Mode: protocol.AgentModeFullAccess})
 	caller := newAdvisedAgent(t, mgr, "Refactor the lexer")
 
 	first := askAdvisor(t, mgr, caller.ID, "Split the lexer?")
@@ -66,10 +66,10 @@ func TestAskAdvisorKeepsOneAdvisorPerAgent(t *testing.T) {
 		t.Fatalf("a later question must bring only what is new:\n%s", p)
 	}
 
-	if _, err := mgr.AskAdvisor(a.ID, "Who advises you?"); err == nil {
+	if _, _, err := mgr.AskAdvisors(a.ID, "Who advises you?", nil); err == nil {
 		t.Fatal("an advisor got an advisor")
 	}
-	if _, err := mgr.AskAdvisor(caller.ID, "  "); err == nil {
+	if _, _, err := mgr.AskAdvisors(caller.ID, "  ", nil); err == nil {
 		t.Fatal("an empty question was sent")
 	}
 	waitSettled(t, mgr, caller.ID)
@@ -88,7 +88,8 @@ func TestAskAdvisorTogetherStartsOneAdvisor(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, q := range []string{"One?", "Two?", "Three?"} {
 		wg.Go(func() {
-			if _, err := mgr.AskAdvisor(caller.ID, q); err != nil {
+			// A question that finds the advisor at work is refused, never sent to a second one.
+			if _, _, err := mgr.AskAdvisors(caller.ID, q, nil); err != nil && !strings.Contains(err.Error(), "still works") {
 				t.Error(err)
 			}
 		})
@@ -103,6 +104,57 @@ func TestAskAdvisorTogetherStartsOneAdvisor(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("%d advisors, want 1", n)
+	}
+}
+
+func TestAskSeveralAdvisorsBringsOneMessage(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	saveProfile(t, mgr, protocol.AgentProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "scripted", Model: "claude-like"})
+	saveProfile(t, mgr, protocol.AgentProfile{Name: "Second", Provider: "scripted", Model: "gpt-like"})
+	saveProfile(t, mgr, protocol.AgentProfile{Name: "Third", Provider: "missing", Model: "gemini-like"})
+	caller := newAdvisedAgent(t, mgr, "Refactor the lexer")
+
+	asked, skipped, err := mgr.AskAdvisors(caller.ID, "Split it?", []string{"Advisor", "second", "Third", "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0].Advisor.Model != "claude-like" || asked[1].Advisor.Model != "gpt-like" || asked[1].Advisor.Title != "Second" || len(skipped) != 1 || skipped[0].Profile != "Third" || !strings.Contains(skipped[0].Reason, "missing") {
+		t.Fatalf("asked %+v, skipped %+v", asked, skipped)
+	}
+	first, second := asked[0].Advisor.ID, asked[1].Advisor.ID
+	answers := func(round int) string {
+		t.Helper()
+		waitFor(t, "the answers", func() bool { return len(sp.requestsFor(caller.ID)) > round })
+		waitSettled(t, mgr, caller.ID)
+		reqs := sp.requestsFor(caller.ID)
+		if len(reqs) != round+1 {
+			t.Fatalf("the caller ran %d turns, want %d", len(reqs), round+1)
+		}
+		return reqs[round].Prompt
+	}
+	if p := answers(1); strings.Count(p, "<agent-response>") != 2 || !strings.Contains(p, first) || !strings.Contains(p, second) {
+		t.Fatalf("the message lacks an answer:\n%s", p)
+	}
+
+	// A quick answer waits for the slow one, and an advisor at work takes no second question.
+	sp.gate(second)
+	if asked, _, err = mgr.AskAdvisors(caller.ID, "Which first?", []string{"Advisor", "Second"}); err != nil || len(asked) != 2 || !asked[0].Continued || asked[1].Advisor.ID != second {
+		t.Fatalf("follow-up asked %+v: %v", asked, err)
+	}
+	waitSettled(t, mgr, first)
+	if _, _, err := mgr.AskAdvisors(caller.ID, "Hello?", []string{"Second"}); err == nil || !strings.Contains(err.Error(), "still works") {
+		t.Fatalf("a busy advisor was asked again: %v", err)
+	}
+	if n := len(sp.requestsFor(caller.ID)); n != 2 {
+		t.Fatalf("the caller woke before every answer was in: %d turns", n)
+	}
+	sp.release(second)
+	if p := answers(2); strings.Count(p, "<agent-response>") != 2 {
+		t.Fatalf("the message lacks an answer:\n%s", p)
+	}
+
+	if _, _, err := mgr.AskAdvisors(caller.ID, "Hm?", []string{"Nobody"}); err == nil || !strings.Contains(err.Error(), "Second") {
+		t.Fatalf("an unknown profile must name the available ones: %v", err)
 	}
 }
 
