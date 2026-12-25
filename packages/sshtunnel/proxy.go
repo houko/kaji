@@ -134,6 +134,7 @@ func (p *Proxy) serve(conn net.Conn) {
 		return
 	}
 	p.procs[cmd] = struct{}{}
+	p.failure = ""
 	p.mu.Unlock()
 
 	go func() {

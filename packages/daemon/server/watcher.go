@@ -37,11 +37,15 @@ type workspaceWatcher struct {
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
 
-	mu         sync.Mutex
-	roots      map[string]*watchedRoot        // abs workspace root -> state
-	dirRoots   map[string]map[string]struct{} // watched dir -> roots it belongs to
-	timers     map[string]*time.Timer
-	inFlight   map[string]bool
+	mu       sync.Mutex
+	roots    map[string]*watchedRoot        // abs workspace root -> state
+	dirRoots map[string]map[string]struct{} // watched dir -> roots it belongs to
+	timers   map[string]*time.Timer
+	inFlight map[string]bool
+	// missed holds the roots that changed while their status was being read; they are read once more.
+	missed map[string]bool
+	// entries holds the roots in which something was created, removed or renamed since their last report. Those are reported even when Git's answer is the same, as it is in a folder without a repository, for ignored files, and when a change was undone.
+	entries    map[string]bool
 	lastStatus map[string]string
 	closed     bool
 	stop       chan struct{}
@@ -155,6 +159,8 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		dirRoots:   make(map[string]map[string]struct{}),
 		timers:     make(map[string]*time.Timer),
 		inFlight:   make(map[string]bool),
+		missed:     make(map[string]bool),
+		entries:    make(map[string]bool),
 		lastStatus: make(map[string]string),
 		stop:       make(chan struct{}),
 	}
@@ -230,6 +236,9 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	}
 	canaryPath := wr.canaryPath
 	w.mu.Unlock()
+
+	// What changed while the watches were being installed gave no event.
+	w.scheduleRoot(abs)
 
 	// Verify the watch round-trips: an event for a throwaway file inside the watched Git directory (or root) must arrive, otherwise the platform watcher is not delivering and the root is polled. The file stays until its event arrives or the deadline passes, because kqueue reports a directory entry only if it still exists when the directory is rescanned.
 	if canaryPath != "" {
@@ -449,9 +458,23 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 		w.forgetDir(ev.Name)
 	}
+	if ev.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0 {
+		w.mu.Lock()
+		for _, r := range roots {
+			if wr := w.roots[r]; wr != nil && hasPathPrefix(ev.Name, r) && !wr.gitPath(ev.Name) {
+				w.entries[r] = true
+			}
+		}
+		w.mu.Unlock()
+	}
 	for _, r := range roots {
 		w.scheduleRoot(r)
 	}
+}
+
+// gitPath reports whether path is the root's .git or in its Git directories, whose files come and go with every Git command.
+func (wr *watchedRoot) gitPath(path string) bool {
+	return hasPathPrefix(path, filepath.Join(wr.root, ".git")) || wr.gitDir != "" && hasPathPrefix(path, wr.gitDir) || wr.commonDir != "" && hasPathPrefix(path, wr.commonDir)
 }
 
 func (w *workspaceWatcher) rootsFor(path string) []string {
@@ -554,11 +577,18 @@ func (w *workspaceWatcher) scheduleRoot(root string) {
 func (w *workspaceWatcher) refresh(root string) {
 	w.mu.Lock()
 	delete(w.timers, root)
-	if w.closed || w.onChange == nil || w.inFlight[root] {
+	if w.closed || w.onChange == nil {
+		w.mu.Unlock()
+		return
+	}
+	if w.inFlight[root] {
+		w.missed[root] = true
 		w.mu.Unlock()
 		return
 	}
 	w.inFlight[root] = true
+	moved := w.entries[root]
+	delete(w.entries, root)
 	onTouch := w.onTouch
 	w.mu.Unlock()
 	if onTouch != nil {
@@ -568,7 +598,12 @@ func (w *workspaceWatcher) refresh(root string) {
 	defer func() {
 		w.mu.Lock()
 		delete(w.inFlight, root)
+		again := w.missed[root]
+		delete(w.missed, root)
 		w.mu.Unlock()
+		if again {
+			w.scheduleRoot(root)
+		}
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -595,7 +630,7 @@ func (w *workspaceWatcher) refresh(root string) {
 	}
 	w.mu.Unlock()
 
-	if closed || prev == sig {
+	if closed || prev == sig && !moved {
 		return
 	}
 	w.onChange(root, st)

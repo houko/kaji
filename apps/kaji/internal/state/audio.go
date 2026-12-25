@@ -238,7 +238,7 @@ func (v *vadDetector) step(rms float32, now time.Time, aiSpeaking bool) vadActio
 }
 
 // submitCapturedAudio uploads a whole utterance for one-shot transcription; used when the daemon cannot stream dictation.
-func (s *AppState) submitCapturedAudio(captured []int16) {
+func (s *AppState) submitCapturedAudio(draft *dictationDraft, captured []int16) {
 	if len(captured) < 1600 { // < 0.1s
 		s.finishUtteranceUI()
 		return
@@ -250,8 +250,6 @@ func (s *AppState) submitCapturedAudio(captured []int16) {
 	}
 	wav := encodeWAVPCM16(captured, 16000)
 	b64 := base64.StdEncoding.EncodeToString(wav)
-	baseDraft := s.ComposerDraft.GetUntracked()
-	voiceMode := s.VoiceModeEnabled.GetUntracked()
 	site, _ := s.streamingSite()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -262,12 +260,7 @@ func (s *AppState) submitCapturedAudio(captured []int16) {
 			Site:        site,
 		})
 		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				s.finishUtteranceUI()
-				return
-			}
-			s.deliverTranscript(baseDraft, resp.Text, voiceMode)
+			s.finishTranscript(draft, resp.Text, err)
 		})
 	}()
 }
