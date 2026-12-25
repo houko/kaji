@@ -316,6 +316,22 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 									},
+									core.Show{
+										When: func() bool { return isImg && !app.CompactLayout.Get() && cx.Env().CanRenderDrawings() },
+										Then: func(cx *core.Scope) core.Node {
+											return motion.Action{
+												TestID:   "lightbox-markup",
+												TextFunc: func() string { return locales.MarkupTitle(cx) },
+												Icon:     lucide.Pencil,
+												Variant:  ui.ButtonSecondary,
+												Size:     ui.SizeSmall,
+												OnPress: func() {
+													app.LightboxAttachment.Set(nil)
+													app.MarkUpComposerPicture(*att)
+												},
+											}
+										},
+									},
 									motion.Action{
 										TextFunc: func() string { return locales.ActionClose(cx) },
 										Variant:  ui.ButtonGhost,

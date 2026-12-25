@@ -1470,6 +1470,28 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+markupTitle:
+  message: 画像に書き込む
+markupBox:
+  message: 四角
+markupArrow:
+  message: 矢印
+markupPen:
+  message: ペン
+markupNote:
+  message: 番号付きメモ
+markupUndo:
+  message: 元に戻す
+markupRedo:
+  message: やり直す
+markupNoteText:
+  message: "メモ {number}"
+markupNoteRemove:
+  message: "メモ {number} を削除"
+markupSave:
+  message: メッセージに追加
+markupUnreadable:
+  message: 画像を開けませんでした。
 browserDevtoolsTitle:
   message: DevTools コンソール
 browserInspectDom:

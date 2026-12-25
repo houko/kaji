@@ -1470,6 +1470,28 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+markupTitle:
+  message: 标注图片
+markupBox:
+  message: 方框
+markupArrow:
+  message: 箭头
+markupPen:
+  message: 画笔
+markupNote:
+  message: 编号备注
+markupUndo:
+  message: 撤销
+markupRedo:
+  message: 重做
+markupNoteText:
+  message: "备注 {number}"
+markupNoteRemove:
+  message: "删除备注 {number}"
+markupSave:
+  message: 加入消息
+markupUnreadable:
+  message: 无法打开这张图片。
 browserDevtoolsTitle:
   message: 开发者控制台
 browserInspectDom:
