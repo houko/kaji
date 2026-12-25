@@ -132,6 +132,7 @@ func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewComment
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
+func TestKajiChangesWithoutLines(t *testing.T)            { gitops.ChangesWithoutLines(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitSurfaceBelongsToWorkspace(t *testing.T)   { gitops.GitSurfaceBelongsToWorkspace(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
