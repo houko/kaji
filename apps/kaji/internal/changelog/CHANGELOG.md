@@ -18,6 +18,7 @@ What changed since the first release.
 - Kaji has an agent of its own that needs no other program, only a model service.
 - The models of a service you just saved for that agent stay listed.
 - The phone app is rebuilt around conversations.
+- On phones, a short vertical swipe in an empty composer recalls the previous or next sent message.
 - Remote desktops are shown as video, on iPhone and iPad too.
 - An optional desktop pet shows what your agents are doing.
 
