@@ -541,9 +541,7 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 		resp.Message = fmt.Sprintf("Adopted %s as winner", winner.Title)
 	}
 
-	if _, err := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone }); err != nil {
-		d.logger().Warn("arena winner not moved to done", "workspace", winner.ID, "err", err)
-	}
+	_, statusErr := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone })
 
 	// Optionally archive competing workspaces in the same Arena group.
 	if req.ArchiveLosers && winner.ArenaGroupID != "" {
@@ -557,5 +555,8 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 		}
 	}
 
+	if statusErr != nil {
+		return resp, fmt.Errorf("%s, but it could not be marked as done: %w", resp.Message, statusErr)
+	}
 	return resp, nil
 }

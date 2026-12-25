@@ -393,13 +393,15 @@ func (s shore) palm(x, z, height, lean float32) {
 		wSide := fd.wBase * side
 		wNotch := wSide * .42
 		wSpine := wSide * -.025
+		len44 := fd.length * .44
+		lenDroop := fd.length * fd.droop
 		var pPts, qPts [12]xy
 		minX, maxX := origin.X, origin.X
 		minY, maxY := origin.Y, origin.Y
 		for j := 1; j <= 12; j++ {
 			u := float32(j) / 12
 			wp := wSide * palmLeafSinPi[j]
-			risep := fd.length * (.44*palmLeafSin268[j] - fd.droop*u)
+			risep := len44*palmLeafSin268[j] - lenDroop*u
 			px := c0x + u*fd.cux + risep*cyx + wp*fd.cwx
 			py := c0y + u*fd.cuy + risep*cyy + wp*fd.cwy
 			pw := c0w + u*fd.cuw + risep*cyw + wp*fd.cww
@@ -408,7 +410,7 @@ func (s shore) palm(x, z, height, lean float32) {
 
 			un := u - .046
 			wq := wNotch * palmNotchSinPi[j]
-			riseq := fd.length * (.44*palmNotchSin268[j] - fd.droop*un)
+			riseq := len44*palmNotchSin268[j] - lenDroop*un
 			qx := c0x + un*fd.cux + riseq*cyx + wq*fd.cwx
 			qy := c0y + un*fd.cuy + riseq*cyy + wq*fd.cwy
 			qw := c0w + un*fd.cuw + riseq*cyw + wq*fd.cww
@@ -431,7 +433,7 @@ func (s shore) palm(x, z, height, lean float32) {
 		spinePt := func(j int) xy {
 			u := float32(j) / 12
 			ws := wSpine * palmLeafSinPi[j]
-			rises := fd.length * (.44*palmLeafSin268[j] - fd.droop*u)
+			rises := len44*palmLeafSin268[j] - lenDroop*u
 			px := c0x + u*fd.cux + rises*cyx + ws*fd.cwx
 			py := c0y + u*fd.cuy + rises*cyy + ws*fd.cwy
 			pw := c0w + u*fd.cuw + rises*cyw + ws*fd.cww

@@ -4,19 +4,41 @@
 
 Agents you manage are now called sessions.
 
+- "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
+- The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
+- A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
+- Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
+- Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
+- Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
+- Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
+- A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
+- The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
+- When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
+- The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
+- A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
+- Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
+- `kaji session export` prints a whole conversation as Markdown or JSON.
+- A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
+- A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
+- A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
+- Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
+- A swarm now has at most 32 tasks and 8 workers at once unless you raise it in Settings > Models & permissions > Limits, and painters' pointers leave the shared canvas when they stop work.
 - Point at a message you sent to see when you sent it, copy it, send it again, or change it and send the new version in its place.
 
 ### Connected computers
@@ -50,6 +72,10 @@ Agents you manage are now called sessions.
 - Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
 - The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
 - The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
+- A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
+- One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
+- Icon buttons ease into their hover and pressed colors like the other buttons again.
+- Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 
 ## 0.1.1 - 2026-12-25
 

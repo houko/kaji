@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"strings"
 	"unsafe"
 )
 
@@ -67,7 +68,7 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 	}
 
 	baseLen := len(dst)
-	peak := 0
+	var minV, maxV int16
 	if r.intStep > 0 {
 		maxPosInt := totalLen - 1
 		stepInt := r.intStep
@@ -98,47 +99,119 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			if p == 0 {
 				v := scalePCM16Sample(carry)
 				out[0] = v
-				a := int(v)
-				if a < 0 {
-					a = -a
-				}
-				if a > peak {
-					peak = a
-				}
+				minV, maxV = v, v
 				outIdx = 1
 				p += stepInt
 			}
-			for ; outIdx < count; outIdx++ {
-				v := scalePCM16Sample(in[p-1])
-				out[outIdx] = v
-				a := int(v)
-				if a < 0 {
-					a = -a
+			// Shift in pointer so p-1 becomes index directly without subtracting 1 per iteration.
+			src := in
+			idx := p - 1
+			for ; outIdx+3 < count; outIdx += 4 {
+				v0 := scalePCM16Sample(src[idx])
+				v1 := scalePCM16Sample(src[idx+stepInt])
+				v2 := scalePCM16Sample(src[idx+stepInt*2])
+				v3 := scalePCM16Sample(src[idx+stepInt*3])
+				out[outIdx] = v0
+				out[outIdx+1] = v1
+				out[outIdx+2] = v2
+				out[outIdx+3] = v3
+				if v0 < minV {
+					minV = v0
 				}
-				if a > peak {
-					peak = a
+				if v0 > maxV {
+					maxV = v0
 				}
-				p += stepInt
+				if v1 < minV {
+					minV = v1
+				}
+				if v1 > maxV {
+					maxV = v1
+				}
+				if v2 < minV {
+					minV = v2
+				}
+				if v2 > maxV {
+					maxV = v2
+				}
+				if v3 < minV {
+					minV = v3
+				}
+				if v3 > maxV {
+					maxV = v3
+				}
+				idx += stepInt * 4
 			}
+			for ; outIdx < count; outIdx++ {
+				v := scalePCM16Sample(src[idx])
+				out[outIdx] = v
+				if v < minV {
+					minV = v
+				}
+				if v > maxV {
+					maxV = v
+				}
+				idx += stepInt
+			}
+			p = idx + 1
 		} else {
-			for ; outIdx < count; outIdx++ {
-				v := scalePCM16Sample(in[p])
-				out[outIdx] = v
-				a := int(v)
-				if a < 0 {
-					a = -a
+			idx := p
+			for ; outIdx+3 < count; outIdx += 4 {
+				v0 := scalePCM16Sample(in[idx])
+				v1 := scalePCM16Sample(in[idx+stepInt])
+				v2 := scalePCM16Sample(in[idx+stepInt*2])
+				v3 := scalePCM16Sample(in[idx+stepInt*3])
+				out[outIdx] = v0
+				out[outIdx+1] = v1
+				out[outIdx+2] = v2
+				out[outIdx+3] = v3
+				if v0 < minV {
+					minV = v0
 				}
-				if a > peak {
-					peak = a
+				if v0 > maxV {
+					maxV = v0
 				}
-				p += stepInt
+				if v1 < minV {
+					minV = v1
+				}
+				if v1 > maxV {
+					maxV = v1
+				}
+				if v2 < minV {
+					minV = v2
+				}
+				if v2 > maxV {
+					maxV = v2
+				}
+				if v3 < minV {
+					minV = v3
+				}
+				if v3 > maxV {
+					maxV = v3
+				}
+				idx += stepInt * 4
 			}
+			for ; outIdx < count; outIdx++ {
+				v := scalePCM16Sample(in[idx])
+				out[outIdx] = v
+				if v < minV {
+					minV = v
+				}
+				if v > maxV {
+					maxV = v
+				}
+				idx += stepInt
+			}
+			p = idx
 		}
 		p -= maxPosInt
 		if p < 0 {
 			p = 0
 		}
 		r.pos = float64(p)
+		peak := int(maxV)
+		if neg := -int(minV); neg > peak {
+			peak = neg
+		}
 		return dst, peak
 	}
 
@@ -155,25 +228,31 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 	pos := r.pos
 	step := r.step
 
+	roundClamp := func(v float64) int16 {
+		if v >= 0 {
+			if v >= 32767 {
+				return 32767
+			}
+			return int16(v + 0.5)
+		}
+		if v <= -32767 {
+			return -32767
+		}
+		return int16(v - 0.5)
+	}
+
 	if hasCarry {
 		// Interpolate across the carry -> in[0] boundary while pos < 1.
 		c0 := float64(carry)
 		in0 := float64(in[0])
 		for pos < 1.0 && pos < maxPos {
-			v := (c0 + (in0-c0)*pos) * scale
-			if v > 32767 {
-				v = 32767
-			} else if v < -32767 {
-				v = -32767
-			}
-			s := int16(math.Round(v))
+			s := roundClamp((c0 + (in0-c0)*pos) * scale)
 			dst = append(dst, s)
-			a := int(s)
-			if a < 0 {
-				a = -a
+			if s < minV {
+				minV = s
 			}
-			if a > peak {
-				peak = a
+			if s > maxV {
+				maxV = s
 			}
 			pos += step
 		}
@@ -182,20 +261,13 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			frac := pos - float64(i)
 			a0 := float64(in[i-1])
 			b0 := float64(in[i])
-			v := (a0 + (b0-a0)*frac) * scale
-			if v > 32767 {
-				v = 32767
-			} else if v < -32767 {
-				v = -32767
-			}
-			s := int16(math.Round(v))
+			s := roundClamp((a0 + (b0-a0)*frac) * scale)
 			dst = append(dst, s)
-			av := int(s)
-			if av < 0 {
-				av = -av
+			if s < minV {
+				minV = s
 			}
-			if av > peak {
-				peak = av
+			if s > maxV {
+				maxV = s
 			}
 			pos += step
 		}
@@ -205,20 +277,13 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			frac := pos - float64(i)
 			a0 := float64(in[i])
 			b0 := float64(in[i+1])
-			v := (a0 + (b0-a0)*frac) * scale
-			if v > 32767 {
-				v = 32767
-			} else if v < -32767 {
-				v = -32767
-			}
-			s := int16(math.Round(v))
+			s := roundClamp((a0 + (b0-a0)*frac) * scale)
 			dst = append(dst, s)
-			av := int(s)
-			if av < 0 {
-				av = -av
+			if s < minV {
+				minV = s
 			}
-			if av > peak {
-				peak = av
+			if s > maxV {
+				maxV = s
 			}
 			pos += step
 		}
@@ -229,6 +294,10 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 		pos = 0
 	}
 	r.pos = pos
+	peak := int(maxV)
+	if neg := -int(minV); neg > peak {
+		peak = neg
+	}
 	return dst, peak
 }
 
@@ -243,21 +312,29 @@ func isASCIIWS(b byte) bool {
 // parsePCMRate extracts "rate=N" from a dictation format string such as "audio/pcm;rate=16000;bits=16".
 func parsePCMRate(format string, fallback int) int {
 	n := len(format)
-	for i := 0; i+5 <= n; i++ {
-		if i > 0 && !isRateDelim(format[i-1]) {
+	search := 0
+	for search < n {
+		rel := strings.IndexByte(format[search:], '=')
+		if rel < 0 {
+			return fallback
+		}
+		eq := search + rel
+		search = eq + 1
+		// Walk backward across optional ASCII whitespace before '=' to match "rate".
+		k := eq
+		for k > 0 && isASCIIWS(format[k-1]) {
+			k--
+		}
+		if k < 4 {
 			continue
 		}
-		if (format[i]|0x20) != 'r' || (format[i+1]|0x20) != 'a' || (format[i+2]|0x20) != 't' || (format[i+3]|0x20) != 'e' {
+		if (format[k-4]|0x20) != 'r' || (format[k-3]|0x20) != 'a' || (format[k-2]|0x20) != 't' || (format[k-1]|0x20) != 'e' {
 			continue
 		}
-		j := i + 4
-		for j < n && isASCIIWS(format[j]) {
-			j++
-		}
-		if j >= n || format[j] != '=' {
+		if k-4 > 0 && !isRateDelim(format[k-5]) {
 			continue
 		}
-		j++
+		j := eq + 1
 		for j < n && isASCIIWS(format[j]) {
 			j++
 		}

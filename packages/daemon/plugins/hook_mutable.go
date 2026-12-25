@@ -51,13 +51,27 @@ func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *plugi
 		contrib = proc.contributions()
 	}
 	var dirScripts map[string]string
+	var cachedActive []protocol.PluginHook
 	if p.Source != "builtin" && hooksDir != "" {
-		dirScripts = hookDirScriptsAt(hooksDir)
+		dirScripts, cachedActive = hookDirCachedAt(hooksDir)
 	}
-	if proc == nil && len(p.Hooks) == 0 && len(dirScripts) == 0 {
-		return nil
+	if proc == nil && len(p.Hooks) == 0 {
+		if len(cachedActive) == 0 {
+			return nil
+		}
+		if len(p.HookPriorities) == 0 {
+			out := make([]protocol.PluginHook, len(cachedActive))
+			copy(out, cachedActive)
+			return out
+		}
+		out := make([]protocol.PluginHook, len(cachedActive))
+		for i, h := range cachedActive {
+			out[i] = protocol.PluginHook{Name: h.Name, Priority: hookPriority(p, h.Name)}
+		}
+		return out
 	}
-	var out []protocol.PluginHook
+	var outBuf [16]protocol.PluginHook
+	out := outBuf[:0]
 	for _, name := range lifecycleHookNames {
 		has := proc != nil && contrib.hasHook(name)
 		if !has && p.Source != "builtin" {
@@ -71,7 +85,12 @@ func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *plugi
 			out = append(out, protocol.PluginHook{Name: name, Priority: hookPriority(p, name)})
 		}
 	}
-	return out
+	if len(out) == 0 {
+		return nil
+	}
+	res := make([]protocol.PluginHook, len(out))
+	copy(res, out)
+	return res
 }
 
 // skipFailedParticipant records a participant of a mutable hook that failed or timed out: the hook goes on without it, and the plugin's log and a plugin notification (opening the session) say why.

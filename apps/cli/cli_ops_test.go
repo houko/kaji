@@ -258,3 +258,33 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 		t.Fatalf("--wait=false should return without waiting, got %+v", res)
 	}
 }
+
+func TestCLIAllowsOneCommandForTheSession(t *testing.T) {
+	d := startCLIDaemon(t)
+	run := cliJSON[sessioncmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	if run.Status != "permission" {
+		t.Fatalf("run = %+v, want a permission request", run)
+	}
+	if err := runCLIError(d.Addr(), "permit", "allow", run.SessionID, "--scope", "command"); err == nil || !strings.Contains(err.Error(), "--always") {
+		t.Errorf("--scope without --always: %v", err)
+	}
+	if err := runCLIError(d.Addr(), "permit", "allow", run.SessionID, "--always", "--scope", "everything"); err == nil || !strings.Contains(err.Error(), "everything") {
+		t.Errorf("an unknown scope: %v", err)
+	}
+	runCLICapture(t, d.Addr(), "permit", "allow", run.SessionID, "--always", "--scope", "command")
+	cliJSON[sessioncmd.WaitResult](t, d.Addr(), "wait", run.SessionID, "--timeout", "20s")
+
+	rules := cliJSON[[]protocol.PermissionRule](t, d.Addr(), "permit", "rules", run.SessionID)
+	if len(rules) != 1 || rules[0].Command != "git status" || rules[0].Exact {
+		t.Fatalf("rules = %+v, want git status", rules)
+	}
+	if out, err := runCLI(t, "--host", d.WSURL(), "permit", "rules", run.SessionID); err != nil || !strings.Contains(out, "git status") || !strings.Contains(out, "with any arguments") {
+		t.Errorf("permit rules = %q %v", out, err)
+	}
+	if err := runCLIError(d.Addr(), "permit", "revoke", run.SessionID); err == nil {
+		t.Error("revoke without a rule or --all succeeded")
+	}
+	if left := cliJSON[[]protocol.PermissionRule](t, d.Addr(), "permit", "revoke", run.SessionID, rules[0].ID); len(left) != 0 {
+		t.Errorf("rules after revoke = %+v", left)
+	}
+}
