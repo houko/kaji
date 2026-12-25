@@ -203,15 +203,23 @@ func (s *Store) RevealWebhookSecret(id string, rotate bool) (string, error) {
 func (s *Store) ClaimWebhookDelivery(endpointID, deliveryID string, now time.Time, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`DELETE FROM webhook_deliveries WHERE received_at < ?`, now.Add(-ttl).UnixNano()); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return false, err
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO webhook_deliveries(endpoint_id, delivery_id, received_at) VALUES (?, ?, ?)`, endpointID, deliveryID, now.UnixNano())
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM webhook_deliveries WHERE received_at < ?`, now.Add(-ttl).UnixNano()); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(`INSERT OR IGNORE INTO webhook_deliveries(endpoint_id, delivery_id, received_at) VALUES (?, ?, ?)`, endpointID, deliveryID, now.UnixNano())
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n == 1, err
+	if err != nil {
+		return false, err
+	}
+	return n == 1, tx.Commit()
 }
 
 // ReleaseWebhookDelivery forgets a claimed delivery that could not be accepted, so the sender's retry is not taken for a duplicate.
@@ -271,11 +279,9 @@ func (s *Store) PopScheduleTrigger(scheduleID string) (protocol.ScheduleRunTrigg
 
 // HasScheduleTriggers reports whether the schedule has queued events.
 func (s *Store) HasScheduleTriggers(scheduleID string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM schedule_trigger_queue WHERE schedule_id = ? LIMIT 1`, scheduleID).Scan(&n)
-	return n > 0, err
+	var exists int
+	err := s.roDB().QueryRow(`SELECT EXISTS(SELECT 1 FROM schedule_trigger_queue WHERE schedule_id = ?)`, scheduleID).Scan(&exists)
+	return exists != 0, err
 }
 
 // ClearScheduleTriggers drops the schedule's queued events.

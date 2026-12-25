@@ -237,7 +237,7 @@ func TestMostAheadBaseRefPrefersOrigin(t *testing.T) {
 	r.git("update-ref", "refs/remotes/origin/main", "HEAD")
 	r.git("reset", "--hard", head)
 	got, err := r.svc.mostAheadBaseRef(r.ctx, r.dir, "main")
-	if err != nil || got != "origin/main" {
+	if err != nil || got != "refs/remotes/origin/main" {
 		t.Fatalf("mostAheadBaseRef = %q, %v", got, err)
 	}
 	if _, err := r.svc.mostAheadBaseRef(r.ctx, r.dir, "missing"); err == nil {

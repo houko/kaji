@@ -22,7 +22,7 @@ func NewForgeCmd() *cobra.Command {
 	cmdutil.AddOnFlag(cmd)
 
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client, dir string) error) error {
-		dir, err := checkoutDir(cwd)
+		dir, err := cmdutil.WorkingDir(cwd)
 		if err != nil {
 			return err
 		}

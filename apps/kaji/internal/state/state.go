@@ -28,6 +28,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -73,6 +74,10 @@ const (
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
 	PaneDesign   PaneKind = "design"
+	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
+	PaneRepository PaneKind = "repository"
+	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
+	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
 	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
@@ -109,7 +114,8 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
-	ImageData      []byte // image tabs: raw bytes for the preview
+	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
+	DataError      string // why Data could not be loaded
 	SubscriptionID string
 	DiskState      string // "" | DiskChanged | DiskDeleted
 	DiskRevision   string // revision found on disk while DiskState is DiskChanged
@@ -118,6 +124,9 @@ type OpenFileTab struct {
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
+func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
 // LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
 type LiveTerminal struct {
@@ -289,6 +298,7 @@ type AppState struct {
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
+	fileWatches  map[string]func(protocol.FileVersion) // by subscription
 	Instructions *core.Persisted[InstructionBook]
 	Deliveries   *core.Persisted[map[string]DesignDelivery]
 	// Outbox holds messages written while their host is disconnected (outbox.go).
@@ -355,6 +365,9 @@ type AppState struct {
 	ReviewNotes *ReviewNotesState
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
 	Boards *BoardsState
+	// canvasView is the canvas on show, nil without one.
+	canvasView    *CanvasView
+	canvasWatches canvasWatches
 	// Bots holds the Orca Bots workspace, groups, templates, items, memory, and connectors state.
 	Bots *BotsState
 	// StudioCompany holds the connected host's Studio company profile.
@@ -452,6 +465,8 @@ type AppState struct {
 	ForgeComposer *ForgeComposerState
 	// AgentPRRefs maps agent ID to the change requests linked from that agent's output.
 	AgentPRRefs *core.Signal[map[string][]protocol.AgentPRRef]
+	// agentWorkers maps agent ID to the process that runs its sessions (see SelectedAgentWorker).
+	agentWorkers *core.Signal[map[string]protocol.AgentWorkerStatus]
 
 	// Connected hosts: sessions on the active daemon and workspaces of the other saved hosts
 	ConnectedClients *core.Signal[[]protocol.ConnectedClient]
@@ -497,6 +512,9 @@ type AppState struct {
 	Home *HomeState
 	// Control is the phone's Control list and its decisions.
 	Control *ControlState
+
+	// Live is the phone's Live Activity and widgets; nil in a secondary window, as the first one keeps them.
+	Live *LiveState
 
 	// Regenerate title on agents and workspaces
 	Titles *TitlesState
@@ -544,6 +562,11 @@ type AppState struct {
 	keepAwakeChoices uint64
 	closed           bool
 	tsync            *timelineSync
+	agentIdx         idIndex
+	wsIdx            idIndex
+	badgeWS          badgeWSIndex
+	wsAgentSummary   *core.Memo[*wsAgentSummaryIndex]
+	timelineMeta     map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
 	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]
@@ -556,6 +579,9 @@ type AppState struct {
 	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
 	cfgSave    daemonConfigSave
 	cfgSaveSeq uint64
+	// providerReads counts the providers read one at a time, and providerReadAt holds the count at each one's last read (UI goroutine only).
+	providerReads  uint64
+	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost string
 	cfgWaiting  []waitingConfigEdit
@@ -751,6 +777,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.AgentPRRefs = core.NewSignalFunc(cx, map[string][]protocol.AgentPRRef(nil), nil)
+	s.agentWorkers = core.NewSignalFunc(cx, map[string]protocol.AgentWorkerStatus(nil), nil)
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
@@ -762,6 +789,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.rememberNav(cx)
 	s.rememberNavBeforeSettings(cx)
 
+	s.wsAgentSummary = core.NewMemoFunc(cx, func() *wsAgentSummaryIndex {
+		return buildWSAgentSummaryIndex(s.Agents.Get())
+	}, nil)
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
 	s.Outbox = newOutboxState(cx, s)
@@ -842,6 +872,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
+	if opts.Tailnet == nil {
+		s.Live = newLiveState(cx, s)
+	}
 	s.watchDictation(cx)
 
 	cx.Cleanup(func() {
@@ -960,6 +993,16 @@ func (s *AppState) dialing(seq uint64) bool {
 func (s *AppState) Client() *client.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.client
+}
+
+// HostClient is the connection to the host hostID, or nil while the app has none to it.
+func (s *AppState) HostClient(hostID string) *client.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil || s.clientHostID != hostID {
+		return nil
+	}
 	return s.client
 }
 
@@ -1426,7 +1469,7 @@ func (s *AppState) refreshAll(done func()) {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
-	providersSince := s.providerPushes
+	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadAgentPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
@@ -1501,7 +1544,7 @@ func (s *AppState) refreshAll(done func()) {
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
-					s.Providers.Set(provs)
+					s.setProviders(provs, providerReads)
 				}
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
@@ -1541,8 +1584,15 @@ func (s *AppState) refreshAll(done func()) {
 		go func() {
 			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer scancel()
-			sessions, _ := cl.ListProviderSessions(sctx, "")
-			s.Scope.Post(func() { s.Sessions.Set(sessions) })
+			sessions, err := cl.ListProviderSessions(sctx, "")
+			if err != nil {
+				return
+			}
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.Sessions.Set(sessions)
+				}
+			})
 		}()
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
@@ -1569,10 +1619,9 @@ func (s *AppState) selectedWorkspaceCwdUntracked() string {
 	if id == "" {
 		return ""
 	}
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == id {
-			return w.Cwd
-		}
+	list := s.Workspaces.GetUntracked()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		return list[idx].Cwd
 	}
 	return ""
 }
@@ -1583,11 +1632,10 @@ func (s *AppState) SelectedWorkspace() *protocol.Workspace {
 	if id == "" {
 		return nil
 	}
-	for _, w := range s.Workspaces.Get() {
-		if w.ID == id {
-			cp := w
-			return &cp
-		}
+	list := s.Workspaces.Get()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }
@@ -1598,11 +1646,10 @@ func (s *AppState) SelectedAgent() *protocol.AgentSnapshot {
 	if id == "" {
 		return nil
 	}
-	for _, a := range s.Agents.Get() {
-		if a.ID == id {
-			cp := a
-			return &cp
-		}
+	list := s.Agents.Get()
+	if idx := s.agentIdx.findAgent(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }
@@ -1626,58 +1673,89 @@ func (s *AppState) ActiveHostName() string {
 // SelectWorkspace switches active workspace and loads its agents, files, git status/diff, commits, scripts, and terminals.
 func (s *AppState) SelectWorkspace(wsID string) {
 	prevWS := s.SelectedWorkspaceID.GetUntracked()
-	if s.Shell != nil && s.CompactLayout.GetUntracked() {
-		// A phone opens the conversation, whatever lay over it or was open beside it.
-		s.Shell.leaveOverlays()
-		s.ActivePane.Set(PaneChat)
-	}
-	s.SelectedWorkspaceID.Set(wsID)
-	s.TrackWorkspaceTab(wsID)
-	s.ActiveNav.Set(NavWorkspace)
-
-	if prevWS != wsID {
-		s.Shell.saveWorkspaceSession(prevWS)
-		// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
-		s.unsubscribeOpenFiles(s.OpenFiles.GetUntracked())
-		s.OpenFiles.Set(nil)
-		s.OpenFilePath.Set("")
-		s.OpenFileContent.Set("")
-		s.OpenFileOriginal.Set("")
-		s.SelectedDiffPath.Set("")
-		s.WorkspaceScripts.Set(nil)
-		s.ScriptsError.Set("")
-		s.Terminals.Set(nil)
-		s.ActiveTerminalID.Set("")
-		s.WorkspaceEnv.Set(map[string]string{})
-		s.WorkspaceSecrets.Set(nil)
-		s.ForgeIssues.Set(nil)
-		s.Shell.restoreWorkspaceSession(wsID)
-	}
-
 	var ws *protocol.Workspace
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == wsID {
-			cp := w
-			ws = &cp
-			break
+	var foundAgent string
+
+	s.Scope.Batch(func() {
+		if s.Shell != nil && s.CompactLayout.GetUntracked() {
+			// A phone opens the conversation, whatever lay over it or was open beside it.
+			s.Shell.leaveOverlays()
+			s.ActivePane.Set(PaneChat)
 		}
-	}
+		s.SelectedWorkspaceID.Set(wsID)
+		s.TrackWorkspaceTab(wsID)
+		s.ActiveNav.Set(NavWorkspace)
+
+		if prevWS != wsID {
+			s.Shell.saveWorkspaceSession(prevWS)
+			// Clear workspace-scoped UI state so previous workspace files/diffs/comments/terminals never leak.
+			if openFiles := s.OpenFiles.GetUntracked(); len(openFiles) > 0 {
+				s.unsubscribeOpenFiles(openFiles)
+				s.OpenFiles.Set(nil)
+			}
+			s.OpenFilePath.Set("")
+			s.OpenFileContent.Set("")
+			s.OpenFileOriginal.Set("")
+			s.SelectedDiffPath.Set("")
+			if len(s.WorkspaceScripts.GetUntracked()) > 0 {
+				s.WorkspaceScripts.Set(nil)
+			}
+			s.ScriptsError.Set("")
+			if len(s.Terminals.GetUntracked()) > 0 {
+				s.Terminals.Set(nil)
+			}
+			s.ActiveTerminalID.Set("")
+			if len(s.WorkspaceEnv.GetUntracked()) > 0 {
+				s.WorkspaceEnv.Set(map[string]string{})
+			}
+			if len(s.WorkspaceSecrets.GetUntracked()) > 0 {
+				s.WorkspaceSecrets.Set(nil)
+			}
+			if len(s.ForgeIssues.GetUntracked()) > 0 {
+				s.ForgeIssues.Set(nil)
+			}
+			if len(s.WorkspaceFiles.GetUntracked()) > 0 {
+				s.WorkspaceFiles.Set(nil)
+			}
+			s.CheckoutStatus.Set(nil)
+			if len(s.GitBranches.GetUntracked()) > 0 {
+				s.GitBranches.Set(nil)
+			}
+			s.DiffReview.clear()
+			s.GitHistory.clear()
+			s.Shell.restoreWorkspaceSession(wsID)
+		}
+
+		wsList := s.Workspaces.GetUntracked()
+		if idx := s.wsIdx.findWorkspace(wsList, wsID); idx >= 0 {
+			cp := wsList[idx]
+			ws = &cp
+		}
+		if ws == nil {
+			return
+		}
+
+		// Pick an agent in this workspace if available.
+		if preferred := s.Shell.preferredAgent(wsID); preferred != "" {
+			foundAgent = preferred
+		} else if s.wsAgentSummary != nil {
+			idx := core.Untracked(s.Scope, s.wsAgentSummary.Get)
+			if st, ok := idx.byWS[wsID]; ok && st.firstLiveIdx >= 0 && st.firstLiveIdx < len(idx.agents) {
+				foundAgent = idx.agents[st.firstLiveIdx].ID
+			}
+		} else {
+			for _, a := range s.Agents.GetUntracked() {
+				if a.WorkspaceID == wsID && !a.Archived {
+					foundAgent = a.ID
+					break
+				}
+			}
+		}
+		s.SelectedAgentID.Set(foundAgent)
+	})
 	if ws == nil {
 		return
 	}
-
-	// Pick an agent in this workspace if available.
-	var foundAgent string
-	for _, a := range s.Agents.GetUntracked() {
-		if a.WorkspaceID == wsID && !a.Archived {
-			foundAgent = a.ID
-			break
-		}
-	}
-	if preferred := s.Shell.preferredAgent(wsID); preferred != "" {
-		foundAgent = preferred
-	}
-	s.SelectedAgentID.Set(foundAgent)
 	if foundAgent != "" {
 		s.LoadTimeline(foundAgent)
 	}
@@ -1690,11 +1768,13 @@ func (s *AppState) SelectWorkspace(wsID string) {
 
 // SelectAgent switches to a specific agent and fetches its authoritative timeline.
 func (s *AppState) SelectAgent(agentID string) {
-	s.SelectedAgentID.Set(agentID)
-	if agentID != "" {
-		s.SelectedProfileID.Set("")
-		for _, a := range s.Agents.GetUntracked() {
-			if a.ID == agentID {
+	s.Scope.Batch(func() {
+		s.SelectedAgentID.Set(agentID)
+		if agentID != "" {
+			s.SelectedProfileID.Set("")
+			list := s.Agents.GetUntracked()
+			if idx := s.agentIdx.findAgent(list, agentID); idx >= 0 {
+				a := list[idx]
 				s.ComposerProvider.Set(a.Provider)
 				if a.Model != "" {
 					s.ComposerModel.Set(a.Model)
@@ -1706,9 +1786,10 @@ func (s *AppState) SelectAgent(agentID string) {
 					s.ComposerThinking.Set(a.ThinkingOption)
 				}
 				s.ComposerOptions.Set(a.ProviderOptions)
-				break
 			}
 		}
+	})
+	if agentID != "" {
 		s.LoadTimeline(agentID)
 	}
 }
@@ -1735,60 +1816,108 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	history := s.GitHistory.scope(cwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		files, _ := cl.ListFiles(ctx, cwd, "")
-		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
-		var diffResp protocol.CheckoutDiffResponse
-		if diffOK {
-			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
-		}
-		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
-		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
-		terms, termsErr := cl.ListTerminals(ctx, wsID)
-		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
-		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
-
-		s.Scope.Post(func() {
-			if s.Client() != cl || s.SelectedWorkspaceID.GetUntracked() != wsID {
-				return
+	// Each part is asked for and shown on its own, so that a slow one holds up no other. A part that fails leaves what showed before.
+	read := func(ask func(ctx context.Context) (show func())) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			show := ask(ctx)
+			s.Scope.Post(func() {
+				if s.Client() == cl && s.SelectedWorkspaceID.GetUntracked() == wsID {
+					show()
+				}
+			})
+		}()
+	}
+	read(func(ctx context.Context) func() {
+		files, err := cl.ListFiles(ctx, cwd, "")
+		return func() {
+			if err == nil {
+				s.WorkspaceFiles.Set(files)
 			}
-			s.WorkspaceFiles.Set(files)
-			if stErr == nil {
+		}
+	})
+	read(func(ctx context.Context) func() {
+		st, err := cl.CheckoutStatus(ctx, cwd, baseBranch)
+		return func() {
+			if err == nil {
 				s.setCheckoutStatus(st)
 			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		var resp protocol.CheckoutDiffResponse
+		var err error
+		if diffOK {
+			resp, err = cl.CheckoutDiff(ctx, diffReq)
+		}
+		return func() {
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
-				s.DiffFiles.Set(diffResp.Files)
-				s.DiffReview.Error.Set(diffResp.Error)
-				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
-				}
+			cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+			if !reflect.DeepEqual(cur, diffReq) || curOK != diffOK {
+				return
 			}
-			if notesErr == nil {
-				s.ReviewNotes.apply(notes)
+			if err != nil {
+				s.DiffReview.ReadFailed(diffReq, err)
+				return
 			}
-			if reviewsErr == nil {
-				s.Reviews.apply(reviews...)
+			s.DiffReview.Show(diffReq, resp)
+			if len(resp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+				s.SelectedDiffPath.Set(resp.Files[0].Path)
 			}
-			s.GitHistory.applyFirst(history, commits)
-			s.GitBranches.Set(branches)
-			if scriptErr == nil {
-				s.ScriptsError.Set(scriptConfigErr)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		commits, err := cl.CheckoutCommits(ctx, history.request(0, historyPage))
+		return func() { s.GitHistory.applyFirst(history, commits, err) }
+	})
+	read(func(ctx context.Context) func() {
+		branches, err := cl.CheckoutBranches(ctx, cwd)
+		return func() {
+			if err == nil {
+				s.GitBranches.Set(branches)
 			}
-			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
-				s.WorkspaceScripts.Set(scriptList)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		scripts, configErr, err := cl.ListScripts(ctx, wsID, cwd)
+		return func() {
+			if err != nil {
+				return
 			}
-			if termsErr == nil {
+			s.ScriptsError.Set(configErr)
+			if scriptsAtStart == s.scriptRevision {
+				s.WorkspaceScripts.Set(scripts)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		terms, err := cl.ListTerminals(ctx, wsID)
+		return func() {
+			if err == nil {
 				s.applyTerminalList(termsAtStart, terms)
 			}
-		})
-	}()
+		}
+	})
+	read(func(ctx context.Context) func() {
+		notes, err := cl.ListReviewNotes(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.ReviewNotes.apply(notes)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		reviews, err := cl.ListReviews(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.Reviews.apply(reviews...)
+			}
+		}
+	})
 }
 
-// setCheckoutStatus shows st unless the status shown for the same checkout was read later: a surface refresh runs several requests in turn, so its status can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
+// setCheckoutStatus shows st unless the status shown for the same checkout was read later: the status a surface refresh asked for can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
 func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(cur.UpdatedAt) {
 		return
@@ -2071,6 +2200,12 @@ func (s *AppState) SteerActiveAgent(text string) {
 	}()
 }
 
+// Limits for requests that have git change a checkout. They are longer than the daemon's own, so its answer arrives.
+const (
+	GitChangeTimeout = 3 * time.Minute
+	GitSwitchTimeout = 35 * time.Minute
+)
+
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
@@ -2080,7 +2215,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
 		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -2148,14 +2283,28 @@ func conversationMarkdown(ag protocol.AgentSnapshot, rows []protocol.TimelineRow
 func (s *AppState) StopActiveAgent() {
 	cl := s.Client()
 	agID := s.SelectedAgentID.GetUntracked()
-	if cl == nil || agID == "" {
+	if agID == "" {
+		return
+	}
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = cl.AbortAgent(ctx, agID)
+		if err := cl.AbortAgent(ctx, agID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(locales.AgentStopFailed(s.Scope, s.failureReason(err))) })
+		}
 	}()
+}
+
+// failureReason is why a request failed, for a message that says what did.
+func (s *AppState) failureReason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return locales.HostAnswerTimeout(s.Scope)
+	}
+	return err.Error()
 }
 
 func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
@@ -2507,6 +2656,19 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}()
 }
 
+// WorkspacePath is where the selected workspace has a file of a diff, which names it from the repository root: the workspace can be a folder below that.
+func (s *AppState) WorkspacePath(file string) string {
+	st, ws := s.CheckoutStatus.GetUntracked(), s.SelectedWorkspace()
+	if st == nil || ws == nil || st.Cwd != ws.Cwd || st.Dir == "" {
+		return file
+	}
+	rel, err := filepath.Rel(filepath.FromSlash(st.Dir), filepath.FromSlash(file))
+	if err != nil {
+		return file
+	}
+	return filepath.ToSlash(rel)
+}
+
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
 	s.EditorReveal.Set(EditorReveal{})
@@ -2791,6 +2953,14 @@ func (s *AppState) clearHostChoices() {
 	s.Providers.Set(nil)
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}
+	s.Sessions.Set(nil)
+	s.Workflows.Set(nil)
+	s.WorkflowRuns.Set(nil)
+	s.Tunnels.Set(nil)
+	s.PushDevices.Set(nil)
+	s.SpeechStatus.Set(protocol.SpeechStatus{})
+	s.Profiles.Set(nil)
+	s.Skills.Set(nil)
 	s.Shell.ProjectSuggestions.Set(nil)
 	s.Shell.ProjectSuggestionsLoaded.Set(false)
 	s.Shell.ProjectSuggestionsLoading.Set(false)
@@ -3149,16 +3319,16 @@ func (s *AppState) upsertAgent(a protocol.AgentSnapshot) {
 	if a.Archived {
 		s.releaseSideChatPane(a.ID)
 	}
-	list := append([]protocol.AgentSnapshot(nil), s.Agents.GetUntracked()...)
-	for i := range list {
-		if list[i].ID == a.ID {
-			list[i] = a
-			s.Agents.Set(list)
-			return
-		}
+	list := s.Agents.GetUntracked()
+	if idx := s.agentIdx.findAgent(list, a.ID); idx >= 0 {
+		list[idx] = a
+		s.Agents.Set(list)
+		return
 	}
-	list = append([]protocol.AgentSnapshot{a}, list...)
-	s.Agents.Set(list)
+	next := make([]protocol.AgentSnapshot, len(list)+1)
+	next[0] = a
+	copy(next[1:], list)
+	s.Agents.Set(next)
 }
 
 func (s *AppState) removeAgent(id string) {
@@ -3184,24 +3354,65 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 	}
 	if ev.Row != nil {
 		sig := s.TimelineSignal(ev.AgentID)
-		rows := append([]protocol.TimelineRow(nil), sig.GetUntracked()...)
-		replaced := false
-		for i := range rows {
-			if rows[i].Sequence == ev.Row.Sequence {
-				rows[i] = *ev.Row
-				replaced = true
-				break
+		rows := sig.GetUntracked()
+		seq := ev.Row.Sequence
+		n := len(rows)
+		idx := -1
+		if n > 0 && rows[n-1].Sequence == seq {
+			idx = n - 1
+		} else if n > 0 && seq < rows[n-1].Sequence {
+			if pos, found := slices.BinarySearchFunc(rows, seq, func(r protocol.TimelineRow, target int64) int {
+				return cmp.Compare(r.Sequence, target)
+			}); found {
+				idx = pos
 			}
 		}
+		affectsCheckpoint := rowAffectsTurnDiff(ev.Row)
+		changed := true
+		rowIdx := idx
 		switch {
 		case ev.Row.Retired:
-			rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Sequence == ev.Row.Sequence })
-		case !replaced:
-			rows = s.placeLiveTimelineRow(rows, *ev.Row)
+			if idx >= 0 {
+				if rowAffectsTurnDiff(&rows[idx]) {
+					affectsCheckpoint = true
+				}
+				rows = slices.Delete(rows, idx, idx+1)
+				rowIdx = idx
+			} else {
+				changed = false
+			}
+		case idx >= 0:
+			if rowAffectsTurnDiff(&rows[idx]) {
+				affectsCheckpoint = true
+			}
+			rows[idx] = *ev.Row
+		default:
+			if n == 0 || seq > rows[n-1].Sequence {
+				rows = append(rows, *ev.Row)
+				rowIdx = n
+			} else {
+				rows, rowIdx = s.placeLiveTimelineRowAt(rows, *ev.Row)
+			}
 			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}
-		sig.Set(rows)
-		s.noteLiveTimelineRow(*ev.Row)
+		if changed {
+			if s.timelineMeta == nil {
+				s.timelineMeta = make(map[string]*timelineStreamMeta)
+			}
+			meta := s.timelineMeta[ev.AgentID]
+			if meta == nil {
+				meta = &timelineStreamMeta{}
+				s.timelineMeta[ev.AgentID] = meta
+			}
+			meta.applySeq++
+			if affectsCheckpoint {
+				meta.checkpointSeq++
+			}
+			meta.slicePtr = sliceDataPtr(rows)
+			meta.sliceLen = len(rows)
+			sig.Set(rows)
+		}
+		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
 	if ev.Type == protocol.StreamTurnCompleted {

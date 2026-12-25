@@ -41,6 +41,27 @@ func (r *Registry) Refresh(ctx context.Context, providerID string) (protocol.Pro
 	return snap, err
 }
 
+// RefreshIn returns a provider's snapshot with the models and modes it reports for a session in dir. The catalog the registry keeps is the one outside any project and stays as it is. For a provider whose catalog is the same everywhere, and without a dir, it is Refresh.
+func (r *Registry) RefreshIn(ctx context.Context, providerID, dir string) (protocol.ProviderSnapshotEntry, error) {
+	pp, ok := r.profile(providerID)
+	if !ok || dir == "" {
+		return r.Refresh(ctx, providerID)
+	}
+	cp, ok := pp.base.(ProjectCatalogProvider)
+	if !ok {
+		return r.Refresh(ctx, providerID)
+	}
+	pctx, cancel := context.WithTimeout(ctx, catalogRefreshTimeout)
+	defer cancel()
+	cat, err := cp.FetchCatalogIn(pctx, pp.launch, dir)
+	if err != nil {
+		return protocol.ProviderSnapshotEntry{}, err
+	}
+	snap := pp.snapshot(ctx, &cat)
+	r.decorate(&snap)
+	return snap, nil
+}
+
 // ListCommands returns a provider's native slash commands and skills for cwd, de-duplicated and sorted.
 func (r *Registry) ListCommands(ctx context.Context, providerID, cwd string) ([]protocol.SlashCommand, error) {
 	if _, ok := r.Get(providerID); !ok {

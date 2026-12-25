@@ -17,6 +17,8 @@ main() {
 	dir="$root/server/$version"
 	bin="$dir/kaji"
 	link="$root/bin/kaji"
+	# The daemon of this host is meant, whichever one the user's shell points kaji at.
+	unset KAJI_HOST
 
 	case "$(uname -s)" in
 	Linux) os=linux ;;

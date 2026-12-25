@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -335,7 +336,12 @@ func TestResolveUploadFilesStaysInWorkspace(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].Name != "a.txt" || files[0].DataBase64 != "aGVsbG8=" || !strings.HasPrefix(files[0].MimeType, "text/plain") {
 		t.Fatalf("unexpected upload resolution %+v %v", files, err)
 	}
-	for _, p := range []string{"../x", outside, "link.txt"} {
+	st, err := store.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	for _, p := range []string{"../x", outside, "link.txt", "kaji.db"} {
 		if _, err := ResolveUploadFiles(root, []string{p}); err == nil {
 			t.Errorf("%s: expected rejection", p)
 		}

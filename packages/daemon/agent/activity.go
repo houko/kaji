@@ -43,10 +43,11 @@ func (m *Manager) Activity(agentID string, limit, offset int) (AgentActivity, er
 	}
 	offset = max(offset, 0)
 	// Some rows (status, permission) produce no line, so read pages of rows back from the newest until enough entries are collected.
-	var entries []string
+	var pages [][]string
+	total := 0
 	before := int64(math.MaxInt64)
 	older := true
-	for older && len(entries) < limit+offset {
+	for older && total < limit+offset {
 		rows, more, err := m.store.FetchTimelineBefore(agentID, before, activityPageRows, false)
 		if err != nil {
 			return AgentActivity{}, err
@@ -55,15 +56,22 @@ func (m *Manager) Activity(agentID string, limit, offset int) (AgentActivity, er
 			older = false
 			break
 		}
-		var page []string
+		page := make([]string, 0, len(rows))
 		for _, r := range rows {
 			if line := activityLine(r.Item); line != "" {
 				page = append(page, line)
 			}
 		}
-		entries = append(page, entries...)
+		if len(page) > 0 {
+			pages = append(pages, page)
+			total += len(page)
+		}
 		before = rows[0].Sequence
 		older = more
+	}
+	entries := make([]string, 0, total)
+	for i := len(pages) - 1; i >= 0; i-- {
+		entries = append(entries, pages[i]...)
 	}
 	end := max(len(entries)-offset, 0)
 	start := max(end-limit, 0)
@@ -175,11 +183,17 @@ func activityLine(item protocol.TimelineItem) string {
 }
 
 func clip(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
+	if len(s) <= n {
 		return s
 	}
-	return string(r[:n]) + "…"
+	count := 0
+	for i := range s {
+		if count == n {
+			return s[:i] + "…"
+		}
+		count++
+	}
+	return s
 }
 
 // LastAssistantText returns the agent's most recent assistant message.

@@ -17,6 +17,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+var locationLabels = [3]func(*core.Scope) string{locales.BeachPier, locales.BeachCove, locales.BeachHuts}
+
 const stopDistance = 10
 
 type point = math3d.Vec3
@@ -173,7 +175,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 			control("west", lucide.ChevronLeft, func() string { return locales.BeachWest(cx) }, false, func() { stop(-1) }),
 			core.View{Style: core.Style{Background: paper, CornerRadius: 24, Width: core.Pt(156), Height: core.Pt(44), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{
 				theme.Textf(func() string {
-					return []func(*core.Scope) string{locales.BeachPier, locales.BeachCove, locales.BeachHuts}[location.Get()+1](cx)
+					return locationLabels[location.Get()+1](cx)
 				}, 15, ui.Semibold, ink),
 			}},
 			control("east", lucide.ChevronRight, func() string { return locales.BeachEast(cx) }, false, func() { stop(1) }),

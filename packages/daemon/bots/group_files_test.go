@@ -90,3 +90,29 @@ func TestGroupFileOfAnotherCase(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A Mac's disks take both spellings of an accented letter for one name, others keep two files.
+func TestGroupFileOfAnotherUnicodeForm(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	ann, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := svc.UpsertGroup(protocol.BotGroup{Name: "Team", MemberBotIDs: []string{ann.Handle}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{GroupID: g.ID, Name: "caf\u00e9.md", Content: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const decomposed = "cafe\u0301.md"
+	_, statErr := os.Stat(filepath.Join(snap.Dir, decomposed))
+	_, err = svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{GroupID: g.ID, Name: decomposed, Content: "two"})
+	if statErr == nil && (err == nil || !strings.Contains(err.Error(), `caf\u00e9.md`)) || statErr != nil && err != nil {
+		t.Errorf("write the other spelling: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(snap.Dir, "caf\u00e9.md")); err != nil || string(b) != "one" {
+		t.Errorf("the file = %q %v", b, err)
+	}
+}

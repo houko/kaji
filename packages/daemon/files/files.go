@@ -3,6 +3,7 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,6 +25,8 @@ type Service struct {
 
 	gitMu   sync.Mutex
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
+
+	walkCache workspaceWalkCache
 }
 
 func NewService() *Service { return &Service{} }
@@ -41,8 +45,17 @@ func (s *Service) Close() {
 	}
 }
 
-// resolveSafe finds the entry rel names in root. An absolute path names itself, so it must lie in root.
+// resolveSafe is locate for an entry that is to be used, which a file of Kaji's own database must not be.
 func resolveSafe(root, rel string) (string, error) {
+	full, err := locate(root, rel)
+	if err == nil && store.OwnFile(full) {
+		return "", store.ErrOwnFile
+	}
+	return full, err
+}
+
+// locate finds the entry rel names in root. An absolute path names itself, so it must lie in root.
+func locate(root, rel string) (string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
@@ -68,6 +81,15 @@ func resolveSafe(root, rel string) (string, error) {
 	return full, nil
 }
 
+// InWorkspace is how the workspace at root names the entry name: relative to root, in slashes. An absolute name must lie in root.
+func InWorkspace(root, name string) (string, error) {
+	full, err := locate(root, name)
+	if err != nil {
+		return "", err
+	}
+	return relativeTo(root, full), nil
+}
+
 func relativeInside(dir, path string) (string, bool) {
 	rel, err := filepath.Rel(dir, path)
 	return rel, err == nil && filepath.IsLocal(rel)
@@ -88,7 +110,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 	}
 	absRoot, _ := filepath.Abs(root)
 	states := s.gitStates(absRoot)
-	var out []protocol.FileEntry
+	out := make([]protocol.FileEntry, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
 		if hiddenEntries[name] {
@@ -96,7 +118,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 		full := filepath.Join(dir, name)
 		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-		state := states.of(relativeTo(root, full), e.IsDir())
+		state := states.of(relativeToAbs(absRoot, full), e.IsDir())
 		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
 			e = inner
 			name += "/" + e.Name()
@@ -104,7 +126,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 		fe := protocol.FileEntry{
 			Name:     name,
-			Path:     relativeTo(root, full),
+			Path:     relativeToAbs(absRoot, full),
 			IsDir:    e.IsDir(),
 			GitState: state,
 		}
@@ -182,7 +204,7 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 			info = fresh
 		}
 	}
-	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	isBinary := !utf8.Valid(b) || bytes.IndexByte(b[:min(512, len(b))], 0) >= 0
 	kind, mimeType := classifyFile(rel, b)
 	resp := protocol.FileReadResponse{
 		Path:       rel,
@@ -215,7 +237,27 @@ func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
+	if err := ignoreUploads(root, filepath.Dir(full)); err != nil {
+		return err
+	}
 	return os.WriteFile(full, data, 0o644)
+}
+
+// ignoreUploads keeps attachments out of git when dir is root's upload directory: they are no part of the project, so they must not be committed with its changes nor make its worktree count as changed. The rule lives in the directory itself, which leaves the project's own ignore files alone.
+func ignoreUploads(root, dir string) error {
+	uploads, err := resolveSafe(root, protocol.AttachmentUploadDir)
+	if err != nil || dir != uploads {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("*\n")
+	return errors.Join(err, f.Close())
 }
 
 // ReadBytes reads raw file bytes within root (up to 16 MiB).

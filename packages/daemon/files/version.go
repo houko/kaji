@@ -3,6 +3,7 @@
 package files
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -92,7 +94,7 @@ func classifyFile(rel string, sample []byte) (kind, mimeType string) {
 
 // isLikelyBinary reports NUL bytes or invalid UTF-8 in a sample, tolerating a multi-byte rune cut at the end of the sample.
 func isLikelyBinary(sample []byte) bool {
-	if strings.IndexByte(string(sample), 0) >= 0 {
+	if bytes.IndexByte(sample, 0) >= 0 {
 		return true
 	}
 	if utf8.Valid(sample) {
@@ -167,10 +169,19 @@ func readSample(full string) []byte {
 
 // Save writes text content to root/rel only if the file still has expectedRevision (an empty expectedRevision requires the file to be absent). It writes through a temporary file and an atomic rename, preserving the file mode, and re-checks the revision right before the rename. A mismatch returns a conflict carrying the version found on disk instead of overwriting.
 func (s *Service) Save(root, rel, content, expectedRevision string) protocol.FileSaveResult {
-	defer s.InvalidateGitStatus(root)
 	if len(content) > MaxEditableFileBytes {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: "file is too large to edit"}
 	}
+	return s.save(root, rel, []byte(content), expectedRevision, false)
+}
+
+// SaveBytes is Save for content that need not be text, such as an Office document.
+func (s *Service) SaveBytes(root, rel string, data []byte, expectedRevision string) protocol.FileSaveResult {
+	return s.save(root, rel, data, expectedRevision, true)
+}
+
+func (s *Service) save(root, rel string, data []byte, expectedRevision string, binary bool) protocol.FileSaveResult {
+	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
@@ -188,7 +199,7 @@ func (s *Service) Save(root, rel, content, expectedRevision string) protocol.Fil
 		if current.Revision != expectedRevision {
 			return protocol.FileSaveResult{Status: protocol.FileSaveConflict, Version: current}
 		}
-		if current.Kind == protocol.FileKindBinary {
+		if current.Kind == protocol.FileKindBinary && !binary {
 			return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: "binary files cannot be edited"}
 		}
 		if info, err := os.Stat(full); err == nil {
@@ -206,7 +217,7 @@ func (s *Service) Save(root, rel, content, expectedRevision string) protocol.Fil
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
-	if _, err := f.WriteString(content); err != nil {
+	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
@@ -356,6 +367,10 @@ func copyEntry(src, dst string) (bool, error) {
 			}
 		}
 	default:
+		// It can be in the folder that is copied.
+		if store.OwnFile(src) {
+			return false, store.ErrOwnFile
+		}
 		in, err := os.Open(src)
 		if err != nil {
 			return false, err
@@ -378,6 +393,10 @@ func copyEntry(src, dst string) (bool, error) {
 
 func relativeTo(root, full string) string {
 	absRoot, _ := filepath.Abs(root)
+	return relativeToAbs(absRoot, full)
+}
+
+func relativeToAbs(absRoot, full string) string {
 	rel, err := filepath.Rel(absRoot, full)
 	if err != nil {
 		return filepath.ToSlash(full)

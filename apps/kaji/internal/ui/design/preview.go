@@ -19,13 +19,16 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 	pickerReady := core.NewSignal(cx, false)
 	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
 	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
+	submitted := core.NewMemo(cx, func() bool {
+		return app.NewDelivery(source, g.html.Get()).Submitted
+	})
 	wide := core.NewSignal(cx, false)
 	spacious := core.NewSignal(cx, false)
 	return core.View{Style: fill, OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 610); spacious.Set(b.Size.Width >= 800) }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, Padding: core.Symmetric(6, 10), FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1}},
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
-				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, d, g)}},
+				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, app, d, g)}},
 				labelled(spacious.Get, motion.Action{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, OnPress: func() { d.ChangeSource("") }}),
 				refreshButton(cx, g),
 				motion.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
@@ -61,7 +64,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 				}},
 				labelled(wide.Get, motion.Action{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
-					if app.NewDelivery(source, g.html.Get()).Submitted {
+					if submitted.Get() {
 						return locales.DeliveryReview(cx)
 					}
 					return locales.DesignImplement(cx)
@@ -79,7 +82,8 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 				return core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), Width: core.Pct(48)} }, Children: []core.Node{
 					core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
 						page := core.NewMemo(cx, func() string {
-							if !ready() {
+							// A failed reload keeps the page that shows.
+							if g.html.Get() == "" {
 								return ""
 							}
 							return design.Preview(g.html.Get(), run.Get())

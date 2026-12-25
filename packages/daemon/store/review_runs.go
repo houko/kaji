@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS review_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_review_runs_ws ON review_runs(workspace_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_review_runs_reviewer ON review_runs(reviewer_agent_id);
+CREATE INDEX IF NOT EXISTS idx_review_runs_reviewer_created ON review_runs(reviewer_agent_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_review_runs_status ON review_runs(status, created_at);
 `
 
 func (s *Store) migrateReviewRuns() error {
@@ -61,8 +63,8 @@ func (s *Store) ReviewRunByReviewer(agentID string) (protocol.ReviewRun, bool, e
 }
 
 func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM review_runs WHERE `+cond+` ORDER BY created_at DESC LIMIT 1`, arg).Scan(&raw)
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT data FROM review_runs WHERE `+cond+` ORDER BY created_at DESC LIMIT 1`, arg).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ReviewRun{}, false, nil
 	}
@@ -70,7 +72,7 @@ func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, boo
 		return protocol.ReviewRun{}, false, err
 	}
 	var r protocol.ReviewRun
-	return r, true, json.Unmarshal([]byte(raw), &r)
+	return r, true, json.Unmarshal(raw, &r)
 }
 
 // ListReviewRuns returns a workspace's newest runs first, at most limit of them.
@@ -89,19 +91,19 @@ func (s *Store) ListPendingReviewSends() ([]protocol.ReviewRun, error) {
 }
 
 func (s *Store) queryReviewRuns(query string, args ...any) ([]protocol.ReviewRun, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.roDB().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.ReviewRun
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var r protocol.ReviewRun
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

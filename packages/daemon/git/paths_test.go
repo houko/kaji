@@ -236,3 +236,89 @@ func TestPageLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffPathsAreFromTheRoot checks that a diff names files from the repository root wherever it is asked for, and takes a name written another way.
+func TestDiffPathsAreFromTheRoot(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("sub/s.txt", "one\n")
+	r.commitAll("sub")
+	r.write("sub/s.txt", "edited\n")
+	r.write("sub/newsub.txt", "new\n")
+	r.write("un.txt", "new\n")
+	sub := filepath.Join(r.dir, "sub")
+	all := []string{"sub/newsub.txt", "sub/s.txt", "un.txt"}
+	for _, dir := range []string{r.dir, sub} {
+		for _, c := range []struct {
+			paths, want []string
+			problem     string
+		}{
+			{nil, all, ""},
+			{[]string{"./sub/s.txt"}, []string{"sub/s.txt"}, ""},
+			{[]string{"./sub//newsub.txt"}, []string{"sub/newsub.txt"}, ""},
+			{[]string{"sub/../un.txt"}, []string{"un.txt"}, ""},
+			{[]string{"sub/newsub.txt", "un.txt"}, []string{"sub/newsub.txt", "un.txt"}, ""},
+			{[]string{"./sub/"}, []string{"sub/newsub.txt", "sub/s.txt"}, ""},
+			{[]string{"."}, all, ""},
+			{[]string{"s.txt"}, nil, "no such file: s.txt"},
+			{[]string{"../un.txt"}, nil, "no such file: ../un.txt"},
+		} {
+			resp, err := r.svc.DiffWithOptions(r.ctx, dir, DiffOptions{Paths: c.paths})
+			var got []string
+			for _, f := range resp.Files {
+				got = append(got, f.Path)
+			}
+			slices.Sort(got)
+			if err != nil || !slices.Equal(got, c.want) || !strings.Contains(resp.Problem, c.problem) || (resp.Problem == "") != (c.problem == "") {
+				t.Errorf("diff of %q in %s = %q, problem %q, %v; want %q, %q", c.paths, dir, got, resp.Problem, err, c.want, c.problem)
+			}
+			if resp.Cwd != dir {
+				t.Errorf("diff in %s answers for %s", dir, resp.Cwd)
+			}
+		}
+	}
+	for dir, want := range map[string]string{r.dir: "", sub: "sub"} {
+		if st := r.svc.LocalStatus(r.ctx, dir, ""); !st.IsGitRepo || st.Dir != want {
+			t.Errorf("status in %s has the folder %q, want %q", dir, st.Dir, want)
+		}
+	}
+	raw, err := r.svc.FileVersion(r.ctx, sub, "sub/newsub.txt", blobID([]byte("new\n")), 1<<20)
+	if err != nil || string(raw) != "new\n" {
+		t.Fatalf("version of a file below the root = %q, %v", raw, err)
+	}
+	if d, err := r.svc.CommitDiff(r.ctx, r.dir, "HEAD", "./sub/s.txt", ""); err != nil || len(d.Files) != 1 {
+		t.Fatalf("commit diff of ./sub/s.txt = %+v, %v", d.Files, err)
+	}
+}
+
+// TestResetRestackOverTrackedNames has a file of the old head stand in the way under the same name although git tracks what is there.
+func TestResetRestackOverTrackedNames(t *testing.T) {
+	r := restackRepo(t)
+	r.write("mod", "a file\n")
+	r.write("Readme", "text\n")
+	r.commitAll("feat: files")
+	rs, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.git("rm", "-q", "mod")
+	r.git("mv", "Readme", "README")
+	r.write("mod/a", "in a folder\n")
+	r.write(".gitignore", "*.log\n")
+	r.commitAll("feat: other names")
+	if rs, err = r.svc.VerifyRestack(r.ctx, rs); err != nil || rs.Status != protocol.RestackMismatch {
+		t.Fatalf("restack = %+v, %v", rs, err)
+	}
+	r.write("mod/mine.log", "my own text\n")
+	if err := r.svc.ResetRestack(r.ctx, rs); err == nil || !strings.Contains(err.Error(), "does not track: mod/mine.log;") {
+		t.Fatalf("reset over an ignored file in the folder = %v", err)
+	}
+	if err := os.Remove(filepath.Join(r.dir, "mod", "mine.log")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.ResetRestack(r.ctx, rs); err != nil {
+		t.Fatal(err)
+	}
+	if r.git("rev-parse", "HEAD") != rs.OldHead || r.git("status", "--porcelain") != "" {
+		t.Fatalf("after the reset HEAD is %s, status %q", r.git("rev-parse", "HEAD"), r.git("status", "--porcelain"))
+	}
+}

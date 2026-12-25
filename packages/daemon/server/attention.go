@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -391,18 +392,27 @@ type presentClient struct {
 	presence clientPresence
 }
 
-// attentionAudience lists the authenticated clients allowed to receive eventType, with their latest presence.
-func (d *Daemon) attentionAudience(eventType string) []presentClient {
-	d.mu.RLock()
-	list := make([]*wsClient, 0, len(d.clients))
-	for _, c := range d.clients {
-		list = append(list, c)
+var attentionAudiencePool = sync.Pool{
+	New: func() any {
+		s := make([]presentClient, 0, 32)
+		return &s
+	},
+}
+
+// fillAttentionAudience populates dst with the authenticated clients allowed to receive eventType, with their latest presence.
+func (d *Daemon) fillAttentionAudience(eventType string, dst []presentClient) []presentClient {
+	list := d.clientsSnapshot()
+	if len(list) == 0 {
+		return dst[:0]
 	}
-	d.mu.RUnlock()
-	out := make([]presentClient, 0, len(list))
+	outMask := outboundPermMask(eventType)
+	out := dst[:0]
 	for _, c := range list {
+		if !c.permissions().allowsMask(outMask) {
+			continue
+		}
 		c.mu.Lock()
-		ok := c.authenticated && !c.closed && c.perms.allowsOutbound(eventType)
+		ok := c.authenticated && !c.closed
 		p := presenceFromHeartbeat(c.presence)
 		c.mu.Unlock()
 		if ok {
@@ -412,25 +422,107 @@ func (d *Daemon) attentionAudience(eventType string) []presentClient {
 	return out
 }
 
-func audienceStates(aud []presentClient) []clientPresence {
-	states := make([]clientPresence, len(aud))
-	for i, a := range aud {
-		states[i] = a.presence
+// attentionAudience lists the authenticated clients allowed to receive eventType, with their latest presence.
+func (d *Daemon) attentionAudience(eventType string) []presentClient {
+	list := d.clientsSnapshot()
+	if len(list) == 0 {
+		return nil
 	}
-	return states
+	return d.fillAttentionAudience(eventType, make([]presentClient, 0, len(list)))
+}
+
+func computeAudienceNotificationPlan(aud []presentClient, target *attentionTarget, pushEligible bool, now time.Time) notificationPlan {
+	recent := -1
+	var recentAt time.Time
+	for i := range aud {
+		s := &aud[i].presence
+		if s.lastActivityAt.IsZero() {
+			continue
+		}
+		at := s.lastActivityAt
+		if at.After(now) {
+			at = now
+		}
+		if now.Sub(at) > presenceThreshold {
+			continue
+		}
+		if s.appVisible && s.focusedOn(target) {
+			return notificationPlan{inAppRecipient: -1}
+		}
+		if recent < 0 || at.After(recentAt) {
+			recent, recentAt = i, at
+		}
+	}
+	if recent >= 0 {
+		return notificationPlan{inAppRecipient: recent}
+	}
+	return notificationPlan{inAppRecipient: -1, shouldPush: pushEligible}
+}
+
+func withAudienceInAppFallback(plan notificationPlan, aud []presentClient, hasPushTarget func() bool) notificationPlan {
+	if !plan.shouldPush || hasPushTarget() {
+		return plan
+	}
+	best := -1
+	for i := range aud {
+		if aud[i].presence.lastActivityAt.IsZero() {
+			continue
+		}
+		if best < 0 || aud[i].presence.lastActivityAt.After(aud[best].presence.lastActivityAt) {
+			best = i
+		}
+	}
+	if best >= 0 {
+		return notificationPlan{inAppRecipient: best}
+	}
+	return plan
+}
+
+// workspaceMuteAndSnooze reads the workspace once to resolve mute expiry, snooze state, and the workspace record.
+func (d *Daemon) workspaceMuteAndSnooze(workspaceID string, now time.Time) (ws protocol.Workspace, hasWS bool, muted bool, snoozed bool) {
+	if workspaceID == "" {
+		return ws, false, false, false
+	}
+	w, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil || !ok {
+		return ws, false, false, false
+	}
+	if w.MuteExpired(now) {
+		if updated, err := d.changeWorkspace(workspaceID, func(ws *protocol.Workspace) {
+			if ws.MuteExpired(now) {
+				ws.Muted, ws.MutedUntil = false, nil
+			}
+		}); err == nil {
+			w = updated
+		}
+	}
+	return w, true, w.IsMuted(now), w.IsSnoozed(now)
 }
 
 // dispatchAgentAttention routes an agent attention signal: every client hears agent_attention_required, the one client the plan picks is told to notify, and a push goes to devices whose preferences accept it when nobody is present.
 func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
-	aud := d.attentionAudience(protocol.MsgAgentAttentionEvent)
-	states := audienceStates(aud)
-	muted := d.agentAttentionMuted(sig.Agent)
+	audPtr := attentionAudiencePool.Get().(*[]presentClient)
+	aud := d.fillAttentionAudience(protocol.MsgAgentAttentionEvent, *audPtr)
+	defer func() {
+		clear(aud)
+		if cap(aud) <= 2048 {
+			*audPtr = aud[:0]
+			attentionAudiencePool.Put(audPtr)
+		}
+	}()
+
+	now := time.Now()
+	ws, hasWS, wsMuted, wsSnoozed := d.workspaceMuteAndSnooze(sig.Agent.WorkspaceID, now)
+	agentMuted := d.agents.ClearExpiredMute(sig.Agent.ID, now)
+	muted := wsMuted || agentMuted
 	kind := protocol.NotificationKind{Kind: "agent", Reason: sig.Reason, Muted: muted}
-	plan := computeNotificationPlan(states, &attentionTarget{kind: "agent", id: sig.Agent.ID}, true, time.Now())
-	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
+	plan := computeAudienceNotificationPlan(aud, &attentionTarget{kind: "agent", id: sig.Agent.ID}, true, now)
+	plan = withAudienceInAppFallback(plan, aud, func() bool { return d.hub.HasAttentionPushTarget(kind) })
 	if wakesSnooze(sig.Reason) {
-		d.wakeWorkspace(sig.Agent.WorkspaceID)
-	} else if d.workspaceSnoozed(sig.Agent.WorkspaceID) {
+		if hasWS && ws.SnoozedUntil != nil {
+			d.wakeWorkspace(sig.Agent.WorkspaceID)
+		}
+	} else if wsSnoozed {
 		// A snoozed workspace finishes quietly: no push and no in-app notification; it shows the unread finish when it wakes.
 		plan = notificationPlan{inAppRecipient: -1}
 	}
@@ -446,7 +538,11 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 	}
 	n := protocol.BuildAgentAttentionNotification(d.cfgMgr.ServerID(), sig.Agent, sig.Reason, assistant)
 	if sig.Reason == protocol.AttentionFinished {
-		d.finishedNotificationText(&n, sig.Agent, assistant)
+		var wsPtr *protocol.Workspace
+		if hasWS {
+			wsPtr = &ws
+		}
+		d.finishedNotificationTextWithWorkspace(&n, sig.Agent, wsPtr, assistant)
 	}
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview
@@ -463,17 +559,33 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 		})
 	}
 
-	now := time.Now().UTC()
-	for i, a := range aud {
-		d.sendSessionReply(a.client, protocol.MsgAgentAttentionEvent, "", protocol.AgentAttentionEvent{
-			AgentID:      sig.Agent.ID,
-			WorkspaceID:  sig.Agent.WorkspaceID,
-			Reason:       sig.Reason,
-			Timestamp:    now,
-			ShouldNotify: plan.inAppRecipient == i,
-			Notification: n,
-			Muted:        muted,
-		}, nil)
+	if len(aud) == 0 {
+		return
+	}
+	nowUTC := now.UTC()
+	base := protocol.AgentAttentionEvent{
+		AgentID:      sig.Agent.ID,
+		WorkspaceID:  sig.Agent.WorkspaceID,
+		Reason:       sig.Reason,
+		Timestamp:    nowUTC,
+		Notification: n,
+		Muted:        muted,
+	}
+	var frameSilent, frameNotify []byte
+	if plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud) {
+		ev := base
+		ev.ShouldNotify = true
+		frameNotify, _ = marshalSessionEvent(protocol.MsgAgentAttentionEvent, ev)
+	}
+	if len(aud) > 1 || frameNotify == nil {
+		frameSilent, _ = marshalSessionEvent(protocol.MsgAgentAttentionEvent, base)
+	}
+	for i := range aud {
+		if plan.inAppRecipient == i && frameNotify != nil {
+			aud[i].client.enqueue(websocket.MessageText, frameNotify)
+		} else if frameSilent != nil {
+			aud[i].client.enqueue(websocket.MessageText, frameSilent)
+		}
 	}
 }
 
@@ -505,15 +617,26 @@ func (d *Daemon) handleTerminalHookActivity(terminalID, provider, event, state s
 }
 
 func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason string) {
-	aud := d.attentionAudience(protocol.MsgTerminalAttentionEvent)
-	states := audienceStates(aud)
-	muted := d.workspaceMuted(info.WorkspaceID)
+	audPtr := attentionAudiencePool.Get().(*[]presentClient)
+	aud := d.fillAttentionAudience(protocol.MsgTerminalAttentionEvent, *audPtr)
+	defer func() {
+		clear(aud)
+		if cap(aud) <= 2048 {
+			*audPtr = aud[:0]
+			attentionAudiencePool.Put(audPtr)
+		}
+	}()
+
+	now := time.Now()
+	ws, hasWS, muted, wsSnoozed := d.workspaceMuteAndSnooze(info.WorkspaceID, now)
 	kind := protocol.NotificationKind{Kind: "terminal", Reason: reason, Muted: muted}
-	plan := computeNotificationPlan(states, &attentionTarget{kind: "terminal", id: info.ID}, true, time.Now())
-	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
+	plan := computeAudienceNotificationPlan(aud, &attentionTarget{kind: "terminal", id: info.ID}, true, now)
+	plan = withAudienceInAppFallback(plan, aud, func() bool { return d.hub.HasAttentionPushTarget(kind) })
 	if reason == protocol.TerminalAttentionNeedsInput {
-		d.wakeWorkspace(info.WorkspaceID)
-	} else if d.workspaceSnoozed(info.WorkspaceID) {
+		if hasWS && ws.SnoozedUntil != nil {
+			d.wakeWorkspace(info.WorkspaceID)
+		}
+	} else if wsSnoozed {
 		plan = notificationPlan{inAppRecipient: -1}
 	}
 	if muted && !kind.NotificationUrgent() {
@@ -534,17 +657,33 @@ func (d *Daemon) dispatchTerminalAttention(info protocol.TerminalInfo, reason st
 			_, _ = d.hub.SendAttentionPush(ctx, protocol.AttentionNotification{Title: title, Body: body, Data: data}, kind)
 		})
 	}
-	for i, a := range aud {
-		d.sendSessionReply(a.client, protocol.MsgTerminalAttentionEvent, "", protocol.TerminalAttentionEvent{
-			ServerID:     d.cfgMgr.ServerID(),
-			TerminalID:   info.ID,
-			WorkspaceID:  info.WorkspaceID,
-			Cwd:          info.Cwd,
-			Reason:       reason,
-			Title:        title,
-			Body:         body,
-			ShouldNotify: plan.inAppRecipient == i,
-			Muted:        muted,
-		}, nil)
+	if len(aud) == 0 {
+		return
+	}
+	base := protocol.TerminalAttentionEvent{
+		ServerID:    d.cfgMgr.ServerID(),
+		TerminalID:  info.ID,
+		WorkspaceID: info.WorkspaceID,
+		Cwd:         info.Cwd,
+		Reason:      reason,
+		Title:       title,
+		Body:        body,
+		Muted:       muted,
+	}
+	var frameSilent, frameNotify []byte
+	if plan.inAppRecipient >= 0 && plan.inAppRecipient < len(aud) {
+		ev := base
+		ev.ShouldNotify = true
+		frameNotify, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, ev)
+	}
+	if len(aud) > 1 || frameNotify == nil {
+		frameSilent, _ = marshalSessionEvent(protocol.MsgTerminalAttentionEvent, base)
+	}
+	for i := range aud {
+		if plan.inAppRecipient == i && frameNotify != nil {
+			aud[i].client.enqueue(websocket.MessageText, frameNotify)
+		} else if frameSilent != nil {
+			aud[i].client.enqueue(websocket.MessageText, frameSilent)
+		}
 	}
 }

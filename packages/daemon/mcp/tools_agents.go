@@ -37,7 +37,7 @@ type createAgentInput struct {
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the agent"`
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From an agent: get a message when the new agent finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
-	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider"`
+	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider. auto starts the agent in a new worktree of your (or the cwd or workspaceId) project on the least loaded host that has the project and room"`
 	Budget           *budgetInput      `json:"budget,omitempty" jsonschema:"From an agent: what the subagent may spend (turns, tokens, costUsd); it is told when it runs low and stops when it runs out. Omitted: the daemon's default child budget"`
 }
 
@@ -93,7 +93,7 @@ type setModeInput struct {
 }
 
 type respondPermissionInput struct {
-	AgentID   string `json:"agentId" jsonschema:"Agent ID"`
+	AgentID   string `json:"agentId" jsonschema:"Agent ID, or serverId/agentId for a swarm worker on a connected host"`
 	RequestID string `json:"requestId" jsonschema:"Permission request ID"`
 	Decision  string `json:"decision" jsonschema:"allow_once, allow_always or deny"`
 }
@@ -296,7 +296,7 @@ func (s *Server) registerAgentTools(c *catalog) {
 		}
 		mode := in.ModeID
 		if strings.TrimSpace(in.Profile) != "" {
-			if !s.remote.isLocal(in.ServerID) {
+			if in.ServerID == serverAuto || !s.remote.isLocal(in.ServerID) {
 				return nil, nil, errors.New("profile names a profile of this host; pass the provider, model and systemPrompt for an agent on another host")
 			}
 			if s.deps.Profiles == nil {
@@ -330,6 +330,9 @@ func (s *Server) registerAgentTools(c *catalog) {
 			},
 			Prompt: prompt,
 			Budget: in.Budget.budget(),
+		}
+		if in.ServerID == serverAuto {
+			return s.placeAgent(ctx, c, createReq)
 		}
 		if !s.remote.isLocal(in.ServerID) {
 			// The caller agent lives on this daemon, so the remote agent is created without parent notifications.
@@ -490,6 +493,10 @@ func (s *Server) registerAgentTools(c *catalog) {
 		Name:        "stop_agent",
 		Description: "Abort the currently running turn of a coding agent (same as cancel_agent)",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in stopAgentInput) (*sdkmcp.CallToolResult, any, error) {
+		if !s.remote.isLocal(in.ServerID) {
+			// As with an agent here, the caller needs no message about the end it causes.
+			am.UnsubscribeFinish(c.caller, protocol.AgentRef(in.ServerID, in.AgentID))
+		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgAbortAgentReq, map[string]string{"agentId": in.AgentID}); ok {
 			return res, nil, err
 		}
@@ -591,11 +598,13 @@ func (s *Server) registerAgentTools(c *catalog) {
 		default:
 			return nil, nil, fmt.Errorf("unknown decision %q (want allow_once, allow_always or deny)", in.Decision)
 		}
-		if err := am.ResolvePermission(protocol.PermissionResponseRequest{
-			AgentID:      in.AgentID,
-			PermissionID: in.RequestID,
-			Decision:     decision,
-		}); err != nil {
+		answer := protocol.PermissionResponseRequest{AgentID: in.AgentID, PermissionID: in.RequestID, Decision: decision}
+		if serverID, agentID, ok := protocol.ParseAgentRef(in.AgentID); ok && !s.remote.isLocal(serverID) {
+			answer.AgentID = agentID
+			res, _, err := s.remote.forward(ctx, serverID, protocol.MsgPermissionRespReq, answer)
+			return res, nil, err
+		}
+		if err := am.ResolvePermission(answer); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"success": true}), nil, nil
@@ -686,4 +695,52 @@ func (s *Server) registerAgentTools(c *catalog) {
 		}
 		return jsonTextResult(run), nil, nil
 	})
+}
+
+// placeAgent starts the agent of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host.
+func (s *Server) placeAgent(ctx context.Context, c *catalog, req protocol.CreateAgentRequest) (*sdkmcp.CallToolResult, any, error) {
+	place := s.remote.placer()
+	if place == nil {
+		return nil, nil, errors.New("this daemon cannot choose a host")
+	}
+	if req.Budget != nil {
+		return nil, nil, errors.New("budget needs a subagent on this host; omit server_id or budget")
+	}
+	if strings.TrimSpace(req.Prompt) == "" {
+		return nil, nil, errors.New("initialPrompt is required")
+	}
+	if me, ok := s.agents.Get(c.caller); c.caller != "" && ok {
+		if req.WorkspaceID == "" && req.Cwd == "" {
+			req.WorkspaceID, req.Cwd = me.WorkspaceID, me.Cwd
+		}
+		if req.Config.Provider == "" {
+			req.Config.Provider, req.Config.Model, req.Config.ThinkingOption = me.Provider, me.Model, me.ThinkingOption
+		}
+	}
+	if req.Config.Provider == "" {
+		return nil, nil, errors.New("provider is required")
+	}
+	ws := protocol.CreateWorkspaceRequest{Cwd: req.Cwd, CreateWorktree: true, InitialAgent: &req.Config, InitialPrompt: req.Prompt, Placement: &protocol.PlacementRequest{}}
+	if req.WorkspaceID != "" {
+		w, ok, err := s.st.GetWorkspace(req.WorkspaceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			return nil, nil, errors.New("workspace not found")
+		}
+		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
+	}
+	resp, err := place(ctx, ws)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]any{"workspaceId": resp.Workspace.ID, "branch": resp.Workspace.Branch, "host": "this host"}
+	if resp.Agent != nil {
+		out["agentId"] = resp.Agent.ID
+	}
+	if resp.Host != nil {
+		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
+	}
+	return jsonTextResult(out), nil, nil
 }

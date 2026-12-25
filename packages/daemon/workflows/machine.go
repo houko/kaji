@@ -36,10 +36,14 @@ const (
 	attemptCanceled    = "canceled"
 )
 
-var errStepTimeout = errors.New("step timed out")
+var (
+	errStepTimeout = errors.New("step timed out")
+	// errAgentStopped ends a step whose agent someone stopped, so nothing goes on with half an answer. It does not wrap context.Canceled, which would count the run as canceled.
+	errAgentStopped = errors.New("the agent was stopped before the step finished")
+)
 
-// WorktreeFunc creates or reuses a git worktree of repoRoot on branch (new branches start from base) and returns its directory.
-type WorktreeFunc func(ctx context.Context, repoRoot, branch, base string) (string, error)
+// WorktreeFunc creates the git worktree req asks for, sets it up unless its code comes from outside the repository, and returns its directory.
+type WorktreeFunc func(ctx context.Context, req protocol.WorktreeCreateRequest) (string, error)
 
 // SetWorktreeCreator lets agent states target a git worktree (`target.worktree`).
 func (e *Engine) SetWorktreeCreator(fn WorktreeFunc) {
@@ -350,34 +354,25 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 }
 
 func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
+	nSteps := len(run.Steps)
 	c := &evalContext{
-		vars:      run.Variables,
-		values:    run.Values,
-		outputs:   map[string]string{},
-		exitCodes: map[string]int{},
-		stepOut:   map[string]map[string]any{},
-		outcomes:  map[string]string{},
-		attempts:  map[string]int{},
-		gate:      map[string]string{},
-		runID:     run.ID,
-		subject:   run.SubjectKey,
+		vars:     run.Variables,
+		values:   run.Values,
+		outputs:  make(map[string]string, nSteps),
+		attempts: run.LoopCounts,
+		runSteps: run.Steps,
+		runID:    run.ID,
+		subject:  run.SubjectKey,
 	}
-	for id, n := range run.LoopCounts {
-		c.attempts[id] = n
-	}
-	for _, a := range run.Steps {
+	for i := range run.Steps {
+		a := &run.Steps[i]
 		if a.FinishedAt == nil {
 			continue
 		}
 		c.outputs[a.StepID] = a.Output
-		c.exitCodes[a.StepID] = a.ExitCode
-		c.stepOut[a.StepID] = a.Outputs
-		if a.Outcome != "" {
-			c.outcomes[a.StepID] = a.Outcome
-		}
 	}
 	if g := run.Gate; g != nil {
-		c.gate["choice"], c.gate["note"], c.gate["actor"] = g.Choice, g.Note, g.Actor
+		c.gate = map[string]string{"choice": g.Choice, "note": g.Note, "actor": g.Actor}
 	}
 	return c
 }
@@ -594,9 +589,10 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		}
 
 		idx, resuming := resumableAttempt(run, stateID)
+		var ectx *evalContext
 		if !resuming {
-			ectx := e.machineContext(&run)
 			if step.When != "" {
+				ectx = e.machineContext(&run)
 				pass, err := evalCondition(step.When, ectx)
 				if err != nil {
 					finish("failed", fmt.Sprintf("states.%s.when: %v", stateID, err), nil)
@@ -618,6 +614,9 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 				continue
 			}
 			run.LoopCounts[stateID]++
+			if ectx != nil {
+				ectx.attempts[stateID] = run.LoopCounts[stateID]
+			}
 			run.Steps = append(run.Steps, protocol.WorkflowStepRun{
 				StepID: stateID, Name: step.Name, Kind: step.Kind, Status: "running", StartedAt: time.Now().UTC(),
 				WorkflowAttemptFields: protocol.WorkflowAttemptFields{Attempt: run.LoopCounts[stateID]},
@@ -626,7 +625,7 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			persist()
 		}
 
-		outcome, err := e.execState(runCtx, wf, &run, idx, step, persist)
+		outcome, err := e.execState(runCtx, wf, &run, idx, step, ectx, persist)
 		if runCtx.Err() != nil {
 			if e.closing.Load() {
 				return
@@ -685,14 +684,20 @@ func (e *Engine) transition(run *protocol.WorkflowRun, wf protocol.WorkflowSpec,
 		return true
 	case transitionTerminal:
 		var outputs map[string]any
+		var ectx *evalContext
+		if len(res.terminal.Outputs) > 0 || strings.Contains(res.terminal.Reason, "{{") {
+			ectx = e.machineContext(run)
+		}
 		if len(res.terminal.Outputs) > 0 {
-			ectx := e.machineContext(run)
-			outputs = map[string]any{}
+			outputs = make(map[string]any, len(res.terminal.Outputs))
 			for k, tpl := range res.terminal.Outputs {
 				outputs[k] = renderTemplate(tpl, ectx)
 			}
 		}
-		reason := renderTemplate(res.terminal.Reason, e.machineContext(run))
+		reason := res.terminal.Reason
+		if ectx != nil {
+			reason = renderTemplate(reason, ectx)
+		}
 		switch res.terminal.Terminal {
 		case protocol.WorkflowTerminalDone:
 			finish("completed", reason, outputs)
@@ -736,10 +741,12 @@ func classify(parent, stepCtx context.Context, err error) string {
 	return protocol.WorkflowOutcomeError
 }
 
-func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, persist func()) (string, error) {
+func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, ectx *evalContext, persist func()) (string, error) {
 	sctx, cancel := stepContext(ctx, step)
 	defer cancel()
-	ectx := e.machineContext(run)
+	if ectx == nil {
+		ectx = e.machineContext(run)
+	}
 	attempt := &run.Steps[idx]
 
 	switch step.Kind {
@@ -875,6 +882,10 @@ func (e *Engine) execAgentState(ctx, sctx context.Context, run *protocol.Workflo
 	}
 	attempt.Output = strings.TrimSpace(res.LastMessage)
 	attempt.Outputs = extractJSONObject(attempt.Output)
+	if res.Canceled {
+		// The agent is kept, because its work is not done.
+		return protocol.WorkflowOutcomeError, errAgentStopped
+	}
 	if step.AutoArchive {
 		_, _ = e.agents.Archive(agentID, true)
 	}
@@ -930,8 +941,20 @@ func extractJSONObject(text string) map[string]any {
 		return nil
 	}
 	try := func(s string) map[string]any {
+		s = strings.TrimSpace(s)
+		if len(s) < 2 || s[0] != '{' || s[len(s)-1] != '}' {
+			return nil
+		}
+		// RFC 8259: a JSON object must begin with `}` (empty) or `"` (quoted key) after `{`.
+		k := 1
+		for k < len(s) && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r') {
+			k++
+		}
+		if k >= len(s) || (s[k] != '"' && s[k] != '}') {
+			return nil
+		}
 		var m map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(s)), &m) == nil {
+		if json.Unmarshal([]byte(s), &m) == nil {
 			return m
 		}
 		return nil
@@ -939,32 +962,100 @@ func extractJSONObject(text string) map[string]any {
 	if m := try(text); m != nil {
 		return m
 	}
-	if i := strings.LastIndex(text, "```json"); i >= 0 {
-		rest := text[i+len("```json"):]
-		if j := strings.Index(rest, "```"); j >= 0 {
-			if m := try(rest[:j]); m != nil {
-				return m
+	if strings.Contains(text, "```json") {
+		if i := strings.LastIndex(text, "```json"); i >= 0 {
+			rest := text[i+len("```json"):]
+			if j := strings.Index(rest, "```"); j >= 0 {
+				if m := try(rest[:j]); m != nil {
+					return m
+				}
 			}
 		}
 	}
-	for end := strings.LastIndex(text, "}"); end >= 0; end = strings.LastIndex(text[:end], "}") {
-		depth := 0
-		for start := end; start >= 0; start-- {
-			switch text[start] {
-			case '}':
-				depth++
-			case '{':
-				depth--
-			}
-			if depth == 0 {
-				if m := try(text[start : end+1]); m != nil {
-					return m
-				}
+	n := len(text)
+	// Fast scan for the first '{' that could start a JSON object (RFC 8259: followed by optional whitespace then '"' or '}').
+	// If none exists anywhere in text, skip brace matching altogether.
+	firstMaybe := -1
+	for pos := 0; pos < n; {
+		o := strings.IndexByte(text[pos:], '{')
+		if o < 0 {
+			return nil
+		}
+		i := pos + o
+		k := i + 1
+		for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
+			k++
+		}
+		if k < n && (text[k] == '"' || text[k] == '}') {
+			firstMaybe = i
+			break
+		}
+		pos = i + 1
+	}
+	if firstMaybe < 0 {
+		return nil
+	}
+	firstClose := strings.IndexByte(text[firstMaybe+1:], '}')
+	if firstClose < 0 {
+		return nil
+	}
+	firstClose += firstMaybe + 1
+	type openBrace struct {
+		pos       int
+		maybeJSON bool
+	}
+	type span struct{ start, end int }
+	var stackBuf [32]openBrace
+	stack := stackBuf[:0]
+	var spansBuf [32]span
+	spans := spansBuf[:0]
+	nextOpen := firstMaybe
+	nextClose := firstClose
+	for nextOpen >= 0 || nextClose >= 0 {
+		if len(stack) == 0 {
+			if nextOpen < 0 {
 				break
 			}
+			if nextClose >= 0 && nextClose < nextOpen {
+				if c := strings.IndexByte(text[nextOpen+1:], '}'); c >= 0 {
+					nextClose = nextOpen + 1 + c
+				} else {
+					break
+				}
+			}
 		}
-		if end == 0 {
-			break
+		if nextOpen >= 0 && (nextClose < 0 || nextOpen < nextClose) {
+			i := nextOpen
+			k := i + 1
+			for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
+				k++
+			}
+			maybe := k < n && (text[k] == '"' || text[k] == '}')
+			stack = append(stack, openBrace{pos: i, maybeJSON: maybe})
+			if o := strings.IndexByte(text[i+1:], '{'); o >= 0 {
+				nextOpen = i + 1 + o
+			} else {
+				nextOpen = -1
+			}
+		} else {
+			i := nextClose
+			if len(stack) > 0 {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if top.maybeJSON {
+					spans = append(spans, span{start: top.pos, end: i})
+				}
+			}
+			if c := strings.IndexByte(text[i+1:], '}'); c >= 0 {
+				nextClose = i + 1 + c
+			} else {
+				nextClose = -1
+			}
+		}
+	}
+	for i := len(spans) - 1; i >= 0; i-- {
+		if m := try(text[spans[i].start : spans[i].end+1]); m != nil {
+			return m
 		}
 	}
 	return nil
@@ -982,21 +1073,21 @@ func (e *Engine) prepareWorktree(ctx context.Context, repoRoot string, wt protoc
 	}
 	switch wt.Mode {
 	case "branch-off":
-		return create(ctx, repoRoot, renderTemplate(wt.NewBranch, ectx), wt.Base)
+		return create(ctx, protocol.WorktreeCreateRequest{RepoRoot: repoRoot, Branch: renderTemplate(wt.NewBranch, ectx), BaseBranch: wt.Base})
 	case "checkout-branch":
-		return create(ctx, repoRoot, renderTemplate(wt.Branch, ectx), "")
+		return create(ctx, protocol.WorktreeCreateRequest{RepoRoot: repoRoot, Branch: renderTemplate(wt.Branch, ectx)})
 	case "checkout-pr":
-		n := strings.TrimPrefix(strings.TrimSpace(renderTemplate(wt.PRNumber, ectx)), "#")
-		if _, err := strconv.Atoi(n); err != nil {
-			return "", fmt.Errorf("checkout-pr: invalid pull request number %q", n)
+		number := strings.TrimPrefix(strings.TrimSpace(renderTemplate(wt.PRNumber, ectx)), "#")
+		n, err := strconv.Atoi(number)
+		if err != nil || n <= 0 {
+			return "", fmt.Errorf("checkout-pr: invalid pull request number %q", number)
 		}
-		branch := "kaji-pr-" + n
-		fetch := exec.CommandContext(ctx, "git", "fetch", "origin", "pull/"+n+"/head:"+branch)
-		fetch.Dir = repoRoot
-		if out, err := fetch.CombinedOutput(); err != nil {
-			return "", fmt.Errorf("fetch pull request %s: %v: %s", n, err, strings.TrimSpace(string(out)))
-		}
-		return create(ctx, repoRoot, branch, "")
+		return create(ctx, protocol.WorktreeCreateRequest{
+			RepoRoot:       repoRoot,
+			Branch:         fmt.Sprintf("kaji-pr-%d", n),
+			Action:         protocol.WorktreeActionCheckout,
+			CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: n},
+		})
 	}
 	return "", fmt.Errorf("unknown worktree mode %q", wt.Mode)
 }
@@ -1160,18 +1251,47 @@ func (e *Engine) DispatchHook(event, cwd string, payload map[string]string) []pr
 	if e.store == nil || event == "" || e.closing.Load() {
 		return nil
 	}
-	list, err := e.store.ListWorkflows()
-	if err != nil {
+	key := strings.ToLower(event)
+	e.mu.Lock()
+	loaded := e.hookIndexLoaded
+	var matches []protocol.WorkflowSpec
+	if loaded {
+		if list := e.hookIndex[key]; len(list) > 0 {
+			matches = append([]protocol.WorkflowSpec(nil), list...)
+		}
+	}
+	e.mu.Unlock()
+
+	if !loaded {
+		list, err := e.store.ListWorkflows()
+		if err != nil {
+			return nil
+		}
+		hooks := make(map[string][]protocol.WorkflowSpec)
+		for _, wf := range list {
+			trig := strings.TrimSpace(wf.Trigger)
+			if name, ok := cutPrefixFold(trig, "hook:"); ok {
+				if k := strings.ToLower(strings.TrimSpace(name)); k != "" {
+					hooks[k] = append(hooks[k], wf)
+				}
+			}
+		}
+		e.mu.Lock()
+		e.hookIndex = hooks
+		e.hookIndexLoaded = true
+		if list := e.hookIndex[key]; len(list) > 0 {
+			matches = append([]protocol.WorkflowSpec(nil), list...)
+		}
+		e.mu.Unlock()
+	}
+
+	if len(matches) == 0 {
 		return nil
 	}
 	var started []protocol.WorkflowRun
-	for _, wf := range list {
-		trig := strings.TrimSpace(wf.Trigger)
-		name, ok := cutPrefixFold(trig, "hook:")
-		if !ok || !strings.EqualFold(strings.TrimSpace(name), event) {
-			continue
-		}
-		vars := map[string]string{"event.name": event}
+	for _, wf := range matches {
+		vars := make(map[string]string, len(payload)+1)
+		vars["event.name"] = event
 		for k, v := range payload {
 			vars["event."+k] = v
 		}

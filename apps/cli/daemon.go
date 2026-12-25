@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,8 +15,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,6 +25,7 @@ func newDaemonCmd() *cobra.Command {
 
 	var listen, webUIDir string
 	var desktopManaged, serviceManaged, webUI, practice bool
+	var member daemoncmd.MemberFlags
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the Kaji daemon in the foreground",
@@ -31,9 +33,15 @@ func newDaemonCmd() *cobra.Command {
 			if listen == "" {
 				listen = os.Getenv("KAJI_LISTEN")
 			}
+			if member.Base == "" && !desktopManaged && !practice && daemoncmd.ClusterSupported {
+				return daemoncmd.RunDaemon(listen, serviceManaged, webUI, webUIDir)
+			}
 			webHandler, err := resolveWebUI(webUI, webUIDir)
 			if err != nil {
 				return err
+			}
+			if member.Base != "" {
+				return daemoncmd.RunDaemonMember(member, listen, serviceManaged, webHandler)
 			}
 			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, practice)
 		},
@@ -44,6 +52,7 @@ func newDaemonCmd() *cobra.Command {
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
 	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")
 	_ = runCmd.Flags().MarkHidden("service-managed")
+	member.Register(runCmd.Flags())
 	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
@@ -90,18 +99,50 @@ func newDaemonCmd() *cobra.Command {
 	pairCmd.Flags().StringVar(&anyTLSLink, "anytls", "", "Lead the paired device through an AnyTLS server: anytls://password@server:port/?daemon=<this computer's LAN address>, or - to read the link from standard input. The pairing link then holds the AnyTLS password")
 
 	setPassCmd := &cobra.Command{
-		Use:   "set-password <password>",
+		Use:   "set-password [password]",
 		Short: "Configure daemon password authentication",
-		Args:  cobra.ExactArgs(1),
+		Long:  "Set the password clients of this computer's daemon have to give. Without an argument it is read from standard input or a prompt that does not echo, so it stays out of the process list and the shell history.",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := config.Open(cmdutil.FlagHome)
+			mgr, err := daemoncmd.OpenLocalConfig("daemon set-password")
 			if err != nil {
 				return err
 			}
-			if err := mgr.SetPassword(args[0]); err != nil {
+			var password string
+			if len(args) == 1 {
+				password = args[0]
+			} else {
+				if password, err = toolcmd.ReadSecretValue(os.Stdin, os.Stderr, "the daemon password"); err != nil {
+					return err
+				}
+				if password == "" {
+					return errors.New("no password was given")
+				}
+			}
+			// A running daemon may have saved its settings while the prompt waited.
+			if _, err := mgr.Reload(); err != nil {
 				return err
 			}
-			cmdutil.PrintDone("password_updated", "", "Daemon password updated.")
+			if err := mgr.SetPassword(password); err != nil {
+				return err
+			}
+			hash := mgr.Config().PasswordHash
+			applied, _, err := daemoncmd.ApplyConfig(mgr.HomeDir())
+			if err != nil {
+				return err
+			}
+			if cfg, err := mgr.Reload(); err != nil {
+				return err
+			} else if cfg.PasswordHash != hash {
+				return errors.New("the password was not kept, because the daemon saved its settings at the same moment; run the command again")
+			}
+			cmdutil.PrintOutput(map[string]any{"action": "password_updated", "applied": applied}, func() {
+				if applied {
+					fmt.Println("Daemon password updated.")
+				} else {
+					fmt.Println("Daemon password saved; no running daemon answers, so it applies when the daemon starts.")
+				}
+			})
 			return nil
 		},
 	}

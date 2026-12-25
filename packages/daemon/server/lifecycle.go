@@ -91,7 +91,7 @@ func (d *Daemon) handleLifecycleSessionRPC(ctx context.Context, client *wsClient
 		d.sendSessionReply(client, protocol.MsgDaemonLogsResp, sm.RequestID, protocol.DaemonLogsResponse{Path: path, Lines: redactLines(lines)}, err)
 		return true
 	}
-	if d.handleUpdateGateRPC(client, sm) {
+	if d.handleUpdateGateRPC(client, sm) || d.handleClusterRPC(client, sm) {
 		return true
 	}
 	return d.handleKeepAwakeRPC(client, sm)

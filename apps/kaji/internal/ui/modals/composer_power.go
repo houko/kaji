@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -75,11 +76,33 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 // composerCommandItems are the palette's rows that Send's More… opens on: the composer's commands and keys, and the saved prompts.
 func composerCommandItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	composer, prompts := locales.ShortcutGroupComposer(cx), locales.SavedPromptsSection(cx)
-	var out []base.CommandItem
-	for _, it := range commandItems(cx, app, nil) {
-		if it.Group == composer || it.Group == prompts {
-			out = append(out, it)
+	out := composerItems(cx, app)
+	for i := range out {
+		if id, ok := commandShortcuts[out[i].ID]; ok {
+			out[i].Shortcut = app.Shell.ShortcutCombo(id)
 		}
+	}
+	kbIcon := lucide.Keyboard()
+	for _, a := range state.ShortcutActions {
+		if coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
+			continue
+		}
+		group := shortcuts.GroupLabel(cx, a.Group)
+		if group != composer && group != prompts {
+			continue
+		}
+		key := ""
+		if !a.Scope.Focused() {
+			key = app.Shell.ShortcutCombo(a.ID)
+		}
+		out = append(out, base.CommandItem{
+			ID:       "shortcut:" + a.ID,
+			Disabled: a.Live != nil && !a.Live(app),
+			Label:    shortcuts.Label(cx, a.ID),
+			Group:    group,
+			Icon:     kbIcon,
+			Shortcut: key,
+		})
 	}
 	return out
 }

@@ -8,7 +8,82 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"runtime"
+	"sync"
 )
+
+type pngEncoderPool struct {
+	pool sync.Pool
+}
+
+func (p *pngEncoderPool) Get() *png.EncoderBuffer {
+	if v := p.pool.Get(); v != nil {
+		return v.(*png.EncoderBuffer)
+	}
+	return nil
+}
+
+func (p *pngEncoderPool) Put(b *png.EncoderBuffer) {
+	p.pool.Put(b)
+}
+
+var sharedPNGEncoder = png.Encoder{
+	CompressionLevel: png.DefaultCompression,
+	BufferPool:       &pngEncoderPool{},
+}
+
+func decodeSegments(segments []Segment) ([]image.Image, error) {
+	frames := make([]image.Image, len(segments))
+	if len(segments) == 1 {
+		img, err := png.Decode(bytes.NewReader(segments[0].PNG))
+		if err != nil {
+			return nil, err
+		}
+		frames[0] = img
+		return frames, nil
+	}
+	workers := min(len(segments), runtime.GOMAXPROCS(0))
+	if workers < 1 {
+		workers = 1
+	}
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+		nextIdx  int
+	)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				mu.Lock()
+				if firstErr != nil || nextIdx >= len(segments) {
+					mu.Unlock()
+					return
+				}
+				i := nextIdx
+				nextIdx++
+				mu.Unlock()
+				img, err := png.Decode(bytes.NewReader(segments[i].PNG))
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					return
+				}
+				frames[i] = img
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return frames, nil
+}
 
 // MaxFullPageSegments caps how many viewport frames a full-page screenshot stitches, which keeps the PNG within the session frame budget. Frames are stitched only where the target cannot render a whole page itself (core.Ref.Snapshot answers core.CodeUnavailable).
 const MaxFullPageSegments = 12
@@ -45,13 +120,9 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 	if len(segments) == 0 || viewportHeight <= 0 {
 		return nil, 0, 0, errors.New("no frames to stitch")
 	}
-	frames := make([]image.Image, len(segments))
-	for i, s := range segments {
-		img, err := png.Decode(bytes.NewReader(s.PNG))
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		frames[i] = img
+	frames, err := decodeSegments(segments)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	first := frames[0].Bounds()
 	scale := float64(first.Dy()) / viewportHeight
@@ -64,7 +135,7 @@ func StitchPNG(segments []Segment, viewportHeight float64) ([]byte, int, int, er
 		draw.Draw(canvas, image.Rect(0, y, b.Dx(), y+b.Dy()), f, b.Min, draw.Src)
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, canvas); err != nil {
+	if err := sharedPNGEncoder.Encode(&buf, canvas); err != nil {
 		return nil, 0, 0, err
 	}
 	return buf.Bytes(), canvas.Bounds().Dx(), canvas.Bounds().Dy(), nil
@@ -81,24 +152,75 @@ func PNGSize(data []byte) (int, int, error) {
 
 // StitchPNGWithin stitches segments into one PNG of at most maxBytes, dropping frames from the bottom of the page until it fits, and reports whether any were dropped. A single frame that is still too large is an error.
 func StitchPNGWithin(segments []Segment, viewportHeight float64, maxBytes int) ([]byte, int, int, bool, error) {
-	if len(segments) == 0 {
+	if len(segments) == 0 || viewportHeight <= 0 {
 		return nil, 0, 0, false, errors.New("no frames to stitch")
 	}
-	for n := len(segments); n > 0; n /= 2 {
-		var data []byte
-		var w, h int
-		var err error
-		if n == 1 {
-			data = segments[0].PNG
-			w, h, err = PNGSize(data)
-		} else {
-			data, w, h, err = StitchPNG(segments[:n], viewportHeight)
-		}
+	if len(segments) == 1 {
+		data := segments[0].PNG
+		w, h, err := PNGSize(data)
 		if err != nil {
 			return nil, 0, 0, false, err
 		}
 		if len(data) <= maxBytes {
-			return data, w, h, n < len(segments), nil
+			return data, w, h, false, nil
+		}
+		return nil, 0, 0, false, fmt.Errorf("the captured frame is larger than the %d MB screenshot limit", maxBytes>>20)
+	}
+
+	// Decode all frames once in parallel instead of re-decoding on every halving step.
+	frames, err := decodeSegments(segments)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	first := frames[0].Bounds()
+	width := first.Dx()
+	scale := float64(first.Dy()) / viewportHeight
+	ys := make([]int, len(frames))
+	hasOverlap := false
+	for i := range frames {
+		ys[i] = int(math.Round(segments[i].OffsetY * scale))
+		if i > 0 && ys[i] < ys[i-1]+frames[i-1].Bounds().Dy() {
+			hasOverlap = true
+		}
+	}
+	fullHeight := ys[len(frames)-1] + frames[len(frames)-1].Bounds().Dy()
+	canvas := image.NewRGBA(image.Rect(0, 0, width, fullHeight))
+	if !hasOverlap {
+		for i, f := range frames {
+			b := f.Bounds()
+			draw.Draw(canvas, image.Rect(0, ys[i], b.Dx(), ys[i]+b.Dy()), f, b.Min, draw.Src)
+		}
+	}
+
+	var buf bytes.Buffer
+	for n := len(segments); n > 0; n /= 2 {
+		if n == 1 {
+			data := segments[0].PNG
+			if len(data) <= maxBytes {
+				return data, width, first.Dy(), n < len(segments), nil
+			}
+			continue
+		}
+		h := ys[n-1] + frames[n-1].Bounds().Dy()
+		var img image.Image
+		if !hasOverlap {
+			img = canvas.SubImage(image.Rect(0, 0, width, h))
+		} else {
+			subCanvas := canvas.SubImage(image.Rect(0, 0, width, h)).(*image.RGBA)
+			for i := 0; i < n; i++ {
+				b := frames[i].Bounds()
+				draw.Draw(subCanvas, image.Rect(0, ys[i], b.Dx(), ys[i]+b.Dy()), frames[i], b.Min, draw.Src)
+			}
+			img = subCanvas
+		}
+		buf.Reset()
+		if err := sharedPNGEncoder.Encode(&buf, img); err != nil {
+			return nil, 0, 0, false, err
+		}
+		if buf.Len() <= maxBytes {
+			out := make([]byte, buf.Len())
+			copy(out, buf.Bytes())
+			return out, width, h, n < len(segments), nil
 		}
 	}
 	return nil, 0, 0, false, fmt.Errorf("the captured frame is larger than the %d MB screenshot limit", maxBytes>>20)
@@ -121,13 +243,17 @@ func CropPNGWithin(data []byte, maxBytes int) ([]byte, int, int, bool, error) {
 		return nil, 0, 0, false, fmt.Errorf("cannot crop a %T", img)
 	}
 	b := img.Bounds()
+	var buf bytes.Buffer
+	buf.Grow(min(len(data), maxBytes+4096))
 	for h := b.Dy() / 2; h > 0; h /= 2 {
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, sub.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+h))); err != nil {
+		buf.Reset()
+		if err := sharedPNGEncoder.Encode(&buf, sub.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+h))); err != nil {
 			return nil, 0, 0, false, err
 		}
 		if buf.Len() <= maxBytes {
-			return buf.Bytes(), b.Dx(), h, true, nil
+			out := make([]byte, buf.Len())
+			copy(out, buf.Bytes())
+			return out, b.Dx(), h, true, nil
 		}
 	}
 	return nil, 0, 0, false, fmt.Errorf("the captured page is larger than the %d MB screenshot limit", maxBytes>>20)

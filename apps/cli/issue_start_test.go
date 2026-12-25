@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -42,6 +43,7 @@ func TestWorkspaceFromIssueCLI(t *testing.T) {
 	} {
 		c.refused(want, create(args...)...)
 	}
+	c.refused("does not exist", "workspace", "create", "--path", filepath.Join(repo, "nosuch"), "--issue", "3", "--provider", "demo")
 	if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
 		t.Fatalf("refused commands left %+v, %v", list, err)
 	}

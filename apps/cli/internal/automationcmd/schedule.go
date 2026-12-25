@@ -146,14 +146,13 @@ func printScheduleRow(sc protocol.Schedule) {
 }
 
 func withScheduleClient(fn func(ctx context.Context, cl *client.Client) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
-	if err != nil {
-		return err
-	}
-	defer cl.Close()
-	return fn(ctx, cl)
+	return cmdutil.WithClient(cmdutil.RequestTimeout, fn)
+}
+
+// createdSchedule is what schedule create prints for scripts; Run is the first run that --run-now started.
+type createdSchedule struct {
+	protocol.Schedule
+	Run *protocol.ScheduleRun `json:"run,omitempty"`
 }
 
 func findSchedule(ctx context.Context, cl *client.Client, id string) (protocol.Schedule, error) {
@@ -226,10 +225,13 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
-			if cwd == "" && cmdutil.FlagHost != "" {
-				return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
 			}
-			var err error
+			if cwd == "" && host != "" {
+				return errors.New("--cwd is required with --host or $KAJI_HOST (the local directory does not exist on the remote daemon)")
+			}
 			if sc.Cwd, err = cmdutil.WorkingDir(cwd); err != nil {
 				return err
 			}
@@ -243,30 +245,52 @@ func newScheduleCreateCmd() *cobra.Command {
 				}
 				sc.ExpiresAt = exp
 			}
-			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+			timeout := cmdutil.ProviderCheckTimeout
+			if runNow {
+				timeout += cmdutil.WorktreeTimeout
+			}
+			return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
 				p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
 				if err != nil {
 					return err
 				}
-				if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
-					return err
-				}
-				if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
+				if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: sc.Model, Mode: sc.Mode, Thinking: sc.ThinkingOption, Dir: sc.Cwd}); err != nil {
 					return err
 				}
 				saved, err := cl.CreateSchedule(ctx, sc)
 				if err != nil {
 					return err
 				}
-				if runNow {
-					if _, err := cl.RunScheduleOnce(ctx, saved.ID); err != nil {
-						return err
+				created := createdSchedule{Schedule: saved}
+				show := func() {
+					cmdutil.PrintOutput(created, func() {
+						fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+						err = printNewWebhook(ctx, cl, saved)
+					})
+				}
+				if !runNow {
+					show()
+					return err
+				}
+				// The schedule is kept whatever becomes of its first run, so a person sees it before the run starts; scripts get one document with both.
+				if !cmdutil.StructuredOutput() {
+					show()
+				}
+				run, runErr := cl.RunScheduleOnce(ctx, saved.ID)
+				if runErr == nil {
+					created.Run = &run
+					if run.Status == protocol.ScheduleRunFailed {
+						runErr = errors.New(run.Error)
 					}
 				}
-				cmdutil.PrintOutput(saved, func() {
-					fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
-					err = printNewWebhook(ctx, cl, saved)
-				})
+				if cmdutil.StructuredOutput() {
+					show()
+				} else if runErr == nil && !cmdutil.FlagQuiet {
+					fmt.Printf("Started run %s (%s)\n", run.ID, run.Status)
+				}
+				if runErr != nil {
+					return fmt.Errorf("schedule %s was created, but its first run failed: %w", saved.ID, runErr)
+				}
 				return err
 			})
 		},
@@ -473,7 +497,8 @@ func newScheduleRunOnceCmd() *cobra.Command {
 		Short: "Trigger a single run without affecting the cadence",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+			// The run's worktree is created before the daemon answers.
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				run, err := cl.RunScheduleOnce(ctx, args[0])
 				if err != nil {
 					return err
@@ -501,7 +526,7 @@ func newScheduleRunOnceCmd() *cobra.Command {
 func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, prompt, provider, model, mode, cwd, isolation, expiresIn string
+	var name, prompt, provider, model, mode, thinking, cwd, isolation, expiresIn string
 	var maxRuns int
 	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
 	var preRun string
@@ -513,14 +538,14 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
+			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			anyChanged = anyChanged || triggers.any(changed)
 			if !anyChanged {
 				return errors.New("specify at least one field to update")
 			}
-			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				sc, err := findSchedule(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -530,9 +555,9 @@ func newScheduleUpdateCmd() *cobra.Command {
 				} else if err := cadence.apply(&sc, false); err != nil {
 					return err
 				}
-				newAgentOnly := changed("provider") || changed("model") || changed("mode") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
+				newAgentOnly := changed("provider") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
 				if newAgentOnly && sc.TargetsAgent() {
-					return errors.New("--provider/--model/--mode/--cwd/--isolation/--archive-on-finish only apply to new-agent schedules")
+					return errors.New("--provider/--model/--mode/--thinking/--cwd/--isolation/--archive-on-finish only apply to new-agent schedules")
 				}
 				if changed("name") {
 					sc.Name = name
@@ -556,19 +581,8 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if changed("mode") {
 					sc.Mode = mode
 				}
-				if changed("provider") || changed("model") || changed("mode") {
-					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
-					if err != nil {
-						return err
-					}
-					if changed("mode") {
-						if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
-							return err
-						}
-					}
-					if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
-						return err
-					}
+				if changed("thinking") {
+					sc.ThinkingOption = strings.TrimSpace(thinking)
 				}
 				if changed("cwd") {
 					dir, err := cmdutil.WorkingDir(cwd)
@@ -576,6 +590,26 @@ func newScheduleUpdateCmd() *cobra.Command {
 						return err
 					}
 					sc.Cwd = dir
+				}
+				if changed("provider") || changed("model") || changed("mode") || changed("thinking") {
+					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+					if err != nil {
+						return err
+					}
+					// Only what the flags change is checked, so that a choice the provider no longer lists does not keep the rest from being edited.
+					choice := cmdutil.ProviderChoice{CurrentModel: sc.Model, Dir: sc.Cwd}
+					if changed("provider") || changed("model") {
+						choice.Model = sc.Model
+					}
+					if changed("provider") || changed("model") || changed("thinking") {
+						choice.Thinking = sc.ThinkingOption
+					}
+					if changed("mode") {
+						choice.Mode = sc.Mode
+					}
+					if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, choice); err != nil {
+						return err
+					}
 				}
 				if changed("isolation") {
 					sc.Isolation = isolation
@@ -633,6 +667,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().StringVar(&provider, "provider", "", "New agent provider, or provider/model")
 	c.Flags().StringVar(&model, "model", "", "New agent model")
 	c.Flags().StringVar(&mode, "mode", "", "New agent provider mode")
+	c.Flags().StringVar(&thinking, "thinking", "", "New agent thinking option ID (empty: the model's default)")
 	c.Flags().StringVar(&cwd, "cwd", "", "New working directory")
 	c.Flags().StringVar(&isolation, "isolation", "", "Per-run workspace: local, worktree, or empty to reuse the cwd")
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's agent and per-run workspace when the run ends")

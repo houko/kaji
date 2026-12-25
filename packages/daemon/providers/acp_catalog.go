@@ -49,6 +49,14 @@ var acpCatalog = []protocol.ACPCatalogEntry{
 	{ID: "vtcode", Title: "VT Code", Description: "An open-source coding agent with LLM-native code understanding and robust shell safety. Supports multiple LLM providers with automatic failover and efficient context management.", Version: "0.96.14", InstallLink: "https://github.com/vinhnx/VTCode/blob/main/docs/guides/zed-acp.md", Command: []string{"vtcode", "acp"}, Env: map[string]string{"VT_ACP_ENABLED": "1", "VT_ACP_ZED_ENABLED": "1"}},
 }
 
+var acpCatalogByID = func() map[string]int {
+	m := make(map[string]int, len(acpCatalog))
+	for i, e := range acpCatalog {
+		m[e.ID] = i
+	}
+	return m
+}()
+
 // ACPCatalog returns the ACP provider presets.
 func ACPCatalog() []protocol.ACPCatalogEntry {
 	out := make([]protocol.ACPCatalogEntry, len(acpCatalog))
@@ -61,10 +69,13 @@ func ACPCatalog() []protocol.ACPCatalogEntry {
 
 // FindACPCatalogEntry returns the preset with the given id.
 func FindACPCatalogEntry(id string) (protocol.ACPCatalogEntry, bool) {
-	for _, e := range ACPCatalog() {
-		if e.ID == id {
-			return e, true
-		}
+	idx, ok := acpCatalogByID[id]
+	if !ok {
+		return protocol.ACPCatalogEntry{}, false
 	}
-	return protocol.ACPCatalogEntry{}, false
+	e := acpCatalog[idx]
+	if len(e.Command) > 0 {
+		e.Command = append([]string(nil), e.Command...)
+	}
+	return e, true
 }

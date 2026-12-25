@@ -72,14 +72,7 @@ func (d *Daemon) setWorkspaceMute(req protocol.WorkspaceMuteRequest) (protocol.W
 	if err != nil {
 		return ws, err
 	}
-	ws.Muted = req.Muted
-	ws.MutedUntil = until
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.Muted, ws.MutedUntil = req.Muted, until })
 }
 
 // setWorkspaceColor tints an active workspace with a palette colour, or clears its tint.
@@ -95,13 +88,7 @@ func (d *Daemon) setWorkspaceColor(req protocol.WorkspaceColorRequest) (protocol
 	if ws.Color == color {
 		return ws, nil
 	}
-	ws.Color = color
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.Color = color })
 }
 
 // labelEdits serializes name-based label edits, so two agents adding the same new name at once create one label.
@@ -173,11 +160,9 @@ func (d *Daemon) editWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (p
 		d.broadcastSessionEvent(protocol.MsgLabelUpdateEvent, l)
 	}
 	if !slices.Equal(ids, ws.LabelIDs) {
-		ws.LabelIDs = ids
-		if ws, err = d.store.SaveWorkspace(ws); err != nil {
+		if ws, err = d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.LabelIDs = ids }); err != nil {
 			return protocol.WorkspaceLabelsEditResponse{}, err
 		}
-		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, ws)
 	}
 
 	names := make([]string, 0, len(ws.LabelIDs))
@@ -203,12 +188,13 @@ func (d *Daemon) workspaceMuted(workspaceID string) bool {
 	}
 	now := time.Now()
 	if ws.MuteExpired(now) {
-		ws.Muted = false
-		ws.MutedUntil = nil
-		if saved, err := d.store.SaveWorkspace(ws); err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		if ws, err = d.changeWorkspace(workspaceID, func(ws *protocol.Workspace) {
+			if ws.MuteExpired(now) {
+				ws.Muted, ws.MutedUntil = false, nil
+			}
+		}); err != nil {
+			return false
 		}
-		return false
 	}
 	return ws.IsMuted(now)
 }
@@ -224,9 +210,13 @@ func (d *Daemon) finishedNotificationText(n *protocol.AttentionNotification, ag 
 	var ws *protocol.Workspace
 	if w, ok, err := d.store.GetWorkspace(ag.WorkspaceID); err == nil && ok {
 		ws = &w
-		if strings.TrimSpace(w.Title) != "" {
-			n.Title = protocol.WorkspaceAgentTitle(w.Title, ag.Title)
-		}
+	}
+	d.finishedNotificationTextWithWorkspace(n, ag, ws, assistant)
+}
+
+func (d *Daemon) finishedNotificationTextWithWorkspace(n *protocol.AttentionNotification, ag protocol.AgentSnapshot, ws *protocol.Workspace, assistant string) {
+	if ws != nil && strings.TrimSpace(ws.Title) != "" {
+		n.Title = protocol.WorkspaceAgentTitle(ws.Title, ag.Title)
 	}
 	if body := protocol.FinishedNotificationBody(ws, d.agents.TurnStartedAt(ag.ID), assistant); body != "" {
 		n.Body = body
