@@ -253,7 +253,7 @@ func TestBoardsKeepTheirPictures(t *testing.T) {
 	if err := next.Open("lead", 500, 400, true); err != nil {
 		t.Fatal(err)
 	}
-	if f := <-frames; f.Width != 500 || len(f.Lines) != 0 || len(f.Workers) != 2 {
+	if f := <-frames; f.Width != 500 || len(f.Lines) != 0 || len(f.Workers) != 1 || f.Workers[0].Name != "Sea" || f.Workers[0].ID != 0 {
 		t.Fatalf("after clearing: %+v", f)
 	}
 	next.Forget("lead")

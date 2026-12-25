@@ -48,9 +48,8 @@ func SwarmCanvas(t *testing.T) {
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 15*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
-	fixture.ShowTools(app)
-	app.WaitFor("id:btn-canvas", 15*time.Second)
-	app.Press("id:btn-canvas")
+	app.WaitFor("id:station-canvas", 15*time.Second)
+	app.Press("id:station-canvas")
 	app.WaitFor("id:canvas-picture", 5*time.Second)
 	app.WaitFor("id:canvas-painters", 10*time.Second)
 	time.Sleep(2500 * time.Millisecond)
@@ -65,6 +64,16 @@ func SwarmCanvas(t *testing.T) {
 	app.Screenshot("swarm-canvas/finished")
 	app.WaitFor("label:Canvas, 0 painters at work", 5*time.Second)
 
+	fixture.ShowTools(app)
+	agents, err := cl.ListAgents(ctx, res.Workspace.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range agents {
+		if tab := "id:agent-tab-" + a.ID; app.Exists(tab) != (a.Labels[protocol.LabelCanvas] == a.ID) {
+			t.Errorf("tab of %s: shown is %v", a.Title, app.Exists(tab))
+		}
+	}
 	// The tab closes, and opening it again brings the picture back.
 	app.Press("id:tab-close-canvas")
 	app.WaitForGone("id:canvas-picture", 5*time.Second)

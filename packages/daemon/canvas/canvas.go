@@ -93,7 +93,7 @@ func (b *Board) Size() (width, height int) {
 	return b.width, b.height
 }
 
-// Clear empties the picture and gives it a new size. Pointers stay, but drop what they were drawing.
+// Clear empties the picture and gives it a new size. Pointers that are on the board stay, but drop what they were drawing; those that left are forgotten.
 func (b *Board) Clear(width, height int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -101,6 +101,10 @@ func (b *Board) Clear(width, height int) {
 	for _, w := range b.workers {
 		w.dropJobs()
 		w.pos = Point{min(w.pos[0], float64(width)), min(w.pos[1], float64(height))}
+	}
+	b.workers = slices.DeleteFunc(b.workers, func(w *Worker) bool { return w.info.Gone })
+	for i, w := range b.workers {
+		w.info.ID = i
 	}
 	b.joined = nil
 	b.send(b.whole())
