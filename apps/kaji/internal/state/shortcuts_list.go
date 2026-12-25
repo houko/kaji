@@ -57,5 +57,6 @@ func ListOptionAction(n int) string { return "list.option." + strconv.Itoa(n) }
 
 // dispatchShortcuts send the task in Home's dispatch bar, whose editor binds them while it has the keyboard focus. Enter dispatches and opens the workspace through the bar's own send.
 var dispatchShortcuts = []ShortcutAction{
+	{ID: "dispatch.send", Default: "mod+enter", Group: ShortcutGroupComposer, Scope: ScopeDispatch, Run: func(app *AppState) bool { return app.Home.Dispatch(false) }},
 	{ID: "dispatch.send.stay", Default: "mod+shift+enter", Group: ShortcutGroupComposer, Scope: ScopeDispatch, Run: func(app *AppState) bool { return app.Home.Dispatch(true) }},
 }

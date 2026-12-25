@@ -46,6 +46,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
+	placeholder := func() string {
+		if conversation.Running() {
+			return runningPlaceholder(cx, app, conversation.Session().Provider)
+		}
+		return locales.SessionSplitPlaceholder(cx)
+	}
 
 	return core.View{
 		TestID: "pane-session-split",
@@ -150,22 +156,23 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							chat.Composer{
-								TestID:          "session-split-composer",
-								OnFocus:         func() { composerFocused.Set(true) },
-								OnBlur:          func() { composerFocused.Set(false) },
-								OnPaste:         app.AttachSplitPasted,
-								State:           convState,
-								Draft:           app.SplitDraft.Get,
-								OnDraftChange:   app.SplitDraft.Set,
-								Label:           locales.SessionSplitPlaceholder(cx),
-								PlaceholderFunc: func() string { return locales.SessionSplitPlaceholder(cx) },
-								SendLabel:       locales.SessionSend(cx),
-								StopLabel:       locales.SessionStop(cx),
-								Running:         conversation.Running,
-								SendDisabled:    func() bool { return len(uploads()) > 0 },
-								OnSend:          send,
-								OnStop:          app.StopSplitSession,
-								HasAttachments:  func() bool { return len(app.SplitAttachments.Get()) > 0 || len(uploads()) > 0 },
+								TestID:             "session-split-composer",
+								OnFocus:            func() { composerFocused.Set(true) },
+								OnBlur:             func() { composerFocused.Set(false) },
+								OnPaste:            app.AttachSplitPasted,
+								State:              convState,
+								Draft:              app.SplitDraft.Get,
+								OnDraftChange:      app.SplitDraft.Set,
+								SubmitBehaviorFunc: ReturnKey(cx, app),
+								Label:              locales.SessionSplitPlaceholder(cx),
+								PlaceholderFunc:    placeholder,
+								SendLabel:          locales.SessionSend(cx),
+								StopLabel:          locales.SessionStop(cx),
+								Running:            conversation.Running,
+								SendDisabled:       func() bool { return len(uploads()) > 0 },
+								OnSend:             send,
+								OnStop:             app.StopSplitSession,
+								HasAttachments:     func() bool { return len(app.SplitAttachments.Get()) > 0 || len(uploads()) > 0 },
 								Attachments: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},

@@ -563,14 +563,15 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices uint64
-	closed           bool
-	tsync            *timelineSync
+	keepAwakeChoices  uint64
+	closed            bool
+	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
 	badgeWS           badgeWSIndex
 	lastSessionUpsert sessionUpsertDelta
 	wsSessionSummary  *core.Memo[*wsSessionSummaryIndex]
+	sessionTree       *core.Memo[*sessionTreeIndex]
 	timelineMeta      map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent session and subagent id; created lazily.
 	subagentTimelines map[SubagentRef]*core.Signal[[]protocol.TimelineRow]
@@ -799,6 +800,35 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.wsSessionSummary = core.NewMemoFunc(cx, func() *wsSessionSummaryIndex {
 		return buildWSAgentSummaryIndex(s.Sessions.Get())
 	}, nil)
+	{
+		var (
+			tree          sessionTreeIndex
+			treePtr       uintptr
+			treeLen       int
+			treeUpsertSeq uint64
+			treeBuilt     bool
+		)
+		s.sessionTree = core.NewMemoFunc(cx, func() *sessionTreeIndex {
+			sessions := s.Sessions.Get()
+			sPtr := sliceDataPtr(sessions)
+			delta := &s.lastSessionUpsert
+			if treeBuilt &&
+				delta.seq == treeUpsertSeq+1 &&
+				sPtr == treePtr && len(sessions) == treeLen &&
+				sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+				delta.prevWSID == delta.newWSID && delta.prevParentID == delta.newParentID {
+				treeUpsertSeq = delta.seq
+				tree.sessions = sessions
+				return &tree
+			}
+			tree.reset(sessions)
+			treePtr = sPtr
+			treeLen = len(sessions)
+			treeUpsertSeq = delta.seq
+			treeBuilt = true
+			return &tree
+		}, nil)
+	}
 	s.Browser = newBrowserState(s)
 	s.Browser.watch(cx)
 	s.Chat = newChatUXState(cx, s)
@@ -1744,7 +1774,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 				}
 			}
 		}
-		s.SelectedSessionID.Set(foundSession)
+		s.showSession(foundSession)
 	})
 	if !hasWS {
 		return
@@ -1826,30 +1856,42 @@ func (s *AppState) leaveWorkspace() {
 
 // SelectSession switches to a specific session and fetches its authoritative timeline.
 func (s *AppState) SelectSession(sessionID string) {
-	s.Scope.Batch(func() {
-		s.SelectedSessionID.Set(sessionID)
-		if sessionID != "" {
-			s.SelectedProfileID.Set("")
-			list := s.Sessions.GetUntracked()
-			if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
-				a := list[idx]
-				s.ComposerProvider.Set(a.Provider)
-				if a.Model != "" {
-					s.ComposerModel.Set(a.Model)
-				}
-				if a.Mode != "" {
-					s.ComposerMode.Set(a.Mode)
-				}
-				if a.ThinkingOption != "" {
-					s.ComposerThinking.Set(a.ThinkingOption)
-				}
-				s.ComposerOptions.Set(a.ProviderOptions)
-			}
-		}
-	})
+	s.Scope.Batch(func() { s.showSession(sessionID) })
 	if sessionID != "" {
 		s.LoadTimeline(sessionID)
 	}
+}
+
+// showSession selects a session and gives the composer its settings.
+func (s *AppState) showSession(sessionID string) {
+	s.SelectedSessionID.Set(sessionID)
+	if sessionID == "" {
+		return
+	}
+	s.SelectedProfileID.Set("")
+	list := s.Sessions.GetUntracked()
+	idx := s.sessionIdx.findSession(list, sessionID)
+	if idx < 0 {
+		return
+	}
+	a := list[idx]
+	if a.Provider != s.ComposerProvider.GetUntracked() {
+		// What was chosen for another provider says nothing about this one.
+		s.ComposerModel.Set("")
+		s.ComposerMode.Set("default")
+		s.ComposerThinking.Set("medium")
+	}
+	s.ComposerProvider.Set(a.Provider)
+	if a.Model != "" {
+		s.ComposerModel.Set(a.Model)
+	}
+	if a.Mode != "" {
+		s.ComposerMode.Set(a.Mode)
+	}
+	if a.ThinkingOption != "" {
+		s.ComposerThinking.Set(a.ThinkingOption)
+	}
+	s.ComposerOptions.Set(a.ProviderOptions)
 }
 
 // LoadTimeline makes the session's chat current: its latest whole turns on first open, a catch-up afterwards (see timeline_sync.go).
@@ -2314,27 +2356,7 @@ func (s *AppState) ExportActiveConversationMarkdown() string {
 	if ag == nil {
 		return ""
 	}
-	return conversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
-}
-
-// conversationMarkdown formats a session's timeline rows into Markdown, or "" when there are none.
-func conversationMarkdown(ag protocol.SessionSnapshot, rows []protocol.TimelineRow) string {
-	if len(rows) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "# %s (%s)\n\n", ag.Title, ag.Provider)
-	for _, r := range rows {
-		switch r.Item.Type {
-		case protocol.TimelineUserMessage:
-			fmt.Fprintf(&b, "## User\n\n%s\n\n", r.Item.Text)
-		case protocol.TimelineAssistantMessage:
-			fmt.Fprintf(&b, "## Assistant\n\n%s\n\n", r.Item.Text)
-		case protocol.TimelineToolCall:
-			fmt.Fprintf(&b, "> Tool `%s` (%s)\n\n", r.Item.ToolName, r.Item.ToolStatus)
-		}
-	}
-	return b.String()
+	return protocol.ConversationMarkdown(*ag, s.TimelineSignal(ag.ID).GetUntracked())
 }
 
 func (s *AppState) StopActiveSession() { s.abortSession(s.SelectedSessionID.GetUntracked()) }
@@ -2381,7 +2403,7 @@ func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
 	}()
 }
 
-// ResolvePermission answers a session's permission request with dec.
+// ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
 func (s *AppState) ResolvePermission(sessionID, permID string, dec protocol.PermissionDecision) {
 	s.resolvePermission(sessionID, permID, dec, "")
 }
@@ -2393,17 +2415,29 @@ func (s *AppState) DenyPermission(sessionID, permID, reason string) {
 
 func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.PermissionDecision, message string) {
 	req := protocol.PermissionResponseRequest{SessionID: sessionID, PermissionID: permID, Decision: dec, Message: message}
+	scoped := func(sessions []protocol.SessionSnapshot) {
+		for _, a := range sessions {
+			for _, p := range a.PendingPermissions {
+				if a.ID == sessionID && p.ID == permID {
+					req.Scope = alwaysScope(dec, p)
+				}
+			}
+		}
+	}
 	// A session of another host, which Home lists beside the active host's, hears the decision through that host.
 	if h, ok := s.remoteHostOf(sessionID); ok {
+		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
 		}, sessionID)
 		return
 	}
-	s.resolveLocalPermission(sessionID, permID, dec, message)
+	scoped(s.Sessions.GetUntracked())
+	s.resolveLocalPermission(req)
 }
-func (s *AppState) resolveLocalPermission(sessionID, permID string, dec protocol.PermissionDecision, message string) {
-	req := protocol.PermissionResponseRequest{SessionID: sessionID, PermissionID: permID, Decision: dec, Message: message}
+
+func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest) {
+	sessionID, permID, message := req.SessionID, req.PermissionID, req.Message
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -2461,6 +2495,26 @@ func (s *AppState) resolveLocalPermission(sessionID, permID string, dec protocol
 				}
 			})
 		}
+	}()
+}
+
+// RemovePermissionRule takes back what the user allowed for the rest of a session, so the agent asks about it again.
+func (s *AppState) RemovePermissionRule(sessionID, ruleID string) {
+	cl := s.Client()
+	if cl == nil || sessionID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ag, err := cl.RemovePermissionRule(ctx, protocol.PermissionRuleRemoveRequest{SessionID: sessionID, RuleID: ruleID})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertSession(ag)
+		})
 	}()
 }
 
@@ -2654,8 +2708,8 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed.
-func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func()) {
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there, else a notice offers it.
+func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
@@ -2681,20 +2735,34 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 			if resp.Session != nil {
 				s.upsertSession(*resp.Session)
 			}
-			s.NewWorkspaceOpen.Set(false)
-			if onCreated != nil {
-				onCreated()
+			show := func() {
+				s.NewWorkspaceOpen.Set(false)
+				terminal := s.readyTerminalLaunch(key)
+				s.SelectWorkspace(resp.Workspace.ID)
+				if resp.Session != nil {
+					s.SelectSession(resp.Session.ID)
+				}
+				if terminal {
+					s.ActivePane.Set(PaneTerminal)
+				} else if pane != "" {
+					s.ActivePane.Set(pane)
+				}
 			}
-			terminal := s.readyTerminalLaunch(key)
-			s.SelectWorkspace(resp.Workspace.ID)
-			if resp.Session != nil {
-				s.SelectSession(resp.Session.ID)
+			if onCreated == nil || onCreated() {
+				show()
+				return
 			}
-			if terminal {
-				s.ActivePane.Set(PaneTerminal)
-			} else if pane != "" {
-				s.ActivePane.Set(pane)
-			}
+			host := s.ActiveHostID.GetUntracked()
+			s.Toasts.Show(ui.ToastContent{
+				Type:   ui.ToastSuccess,
+				Title:  locales.ShellFolderCreated(s.Scope, cmp.Or(resp.Workspace.Title, resp.Workspace.ID)),
+				Action: locales.ShellOpen(s.Scope),
+				OnAction: func() {
+					if host == s.ActiveHostID.GetUntracked() {
+						show()
+					}
+				},
+			})
 		})
 		s.RefreshAll()
 	}()
@@ -3399,6 +3467,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newRetire = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
 		}
 		prevWSID := prev.WorkspaceID
+		prevParentID := prev.ParentSessionID
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3408,6 +3477,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			id:             a.ID,
 			prevWSID:       prevWSID,
 			newWSID:        a.WorkspaceID,
+			prevParentID:   prevParentID,
+			newParentID:    a.ParentSessionID,
 			prevBadge:      prevBadge,
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,

@@ -69,12 +69,20 @@ const (
 	triggerForge   = "#"
 )
 
+// completionByteFreqRank ranks ASCII bytes by typical frequency in workspace paths (lower = rarer = better IndexByte anchor).
+var completionByteFreqRank = [128]uint8{
+	'e': 26, 't': 25, 'a': 24, 'o': 23, 'i': 22, 'n': 21, 's': 20, 'r': 19,
+	'l': 18, 'd': 17, 'c': 16, 'u': 15, 'm': 14, 'p': 13, 'h': 12, 'g': 11,
+	'b': 10, 'f': 9, 'y': 8, 'w': 7, 'k': 6, 'v': 5, 'x': 4, 'z': 3, 'j': 2, 'q': 1,
+	'/': 27, '-': 18, '_': 18, '.': 15, '0': 14, '1': 13, '2': 12,
+}
+
 // foldQuery precomputes ASCII case-insensitive search metadata for an already-lowercased query so matching across thousands of workspace files avoids repeating per-query work.
 type foldQuery struct {
-	q                string
-	ascii            bool
-	firstLo, firstHi byte
-	lastLo           byte
+	q                  string
+	ascii              bool
+	anchorOff          int
+	anchorLo, anchorHi byte
 }
 
 func newFoldQuery(lowerQuery string) foldQuery {
@@ -87,14 +95,26 @@ func newFoldQuery(lowerQuery string) foldQuery {
 		return fq
 	}
 	fq.ascii = true
-	firstLo := lowerQuery[0]
-	fq.firstLo = firstLo
-	if firstLo >= 'a' && firstLo <= 'z' {
-		fq.firstHi = firstLo - ('a' - 'A')
-	} else {
-		fq.firstHi = firstLo
+	bestOff := 0
+	bestRank := uint8(255)
+	for i := 0; i < len(lowerQuery); i++ {
+		r := completionByteFreqRank[lowerQuery[i]]
+		if r < bestRank {
+			bestRank = r
+			bestOff = i
+			if r == 0 {
+				break
+			}
+		}
 	}
-	fq.lastLo = lowerQuery[len(lowerQuery)-1]
+	lo := lowerQuery[bestOff]
+	hi := lo
+	if lo >= 'a' && lo <= 'z' {
+		hi = lo - ('a' - 'A')
+	}
+	fq.anchorOff = bestOff
+	fq.anchorLo = lo
+	fq.anchorHi = hi
 	return fq
 }
 
@@ -109,27 +129,28 @@ func (fq foldQuery) matches(s string) bool {
 	if !fq.ascii {
 		return strings.Contains(strings.ToLower(s), fq.q)
 	}
-	firstLo, firstHi, lastLo := fq.firstLo, fq.firstHi, fq.lastLo
+	off := fq.anchorOff
+	aLo, aHi := fq.anchorLo, fq.anchorHi
 	q := fq.q
 	limit := len(s) - n
 	for i := 0; i <= limit; {
-		rem := s[i : limit+1]
+		rem := s[i+off : limit+off+1]
 		var idx int
-		if firstLo == firstHi {
-			idx = strings.IndexByte(rem, firstLo)
+		if aLo == aHi {
+			idx = strings.IndexByte(rem, aLo)
 		} else {
-			iLo := strings.IndexByte(rem, firstLo)
+			iLo := strings.IndexByte(rem, aLo)
 			switch {
 			case iLo == 0:
 				idx = 0
 			case iLo > 0:
-				if iHi := strings.IndexByte(rem[:iLo], firstHi); iHi >= 0 {
+				if iHi := strings.IndexByte(rem[:iLo], aHi); iHi >= 0 {
 					idx = iHi
 				} else {
 					idx = iLo
 				}
 			default:
-				idx = strings.IndexByte(rem, firstHi)
+				idx = strings.IndexByte(rem, aHi)
 			}
 		}
 		if idx < 0 {
@@ -139,12 +160,11 @@ func (fq foldQuery) matches(s string) bool {
 		if n == 1 {
 			return true
 		}
-		if asciiLowerByte(s[i+n-1]) != lastLo {
-			i++
-			continue
-		}
 		matched := true
-		for j := 1; j < n-1; j++ {
+		for j := 0; j < n; j++ {
+			if j == off {
+				continue
+			}
 			if asciiLowerByte(s[i+j]) != q[j] {
 				matched = false
 				break

@@ -4,7 +4,6 @@ package providers
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
-	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -332,7 +330,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	defer sess.Close(kajiAbortTimeout)
 	turn.window = int(info.ContextWindow)
 
-	prompt := kajiPrompt(req.Prompt, req.Attachments)
+	prompt := kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
 	for {
 		if err := sess.Prompt(ctx, prompt); err != nil {
 			return turn.result(info.Cursor), err
@@ -616,15 +614,13 @@ func kajiMcpServers(servers map[string]protocol.McpServerConfig, sink EventSink)
 	return out
 }
 
-func kajiPrompt(text string, attachments []protocol.SessionAttachment) agent.Prompt {
+func kajiPrompt(cwd, text string, attachments []protocol.SessionAttachment) agent.Prompt {
 	var p agent.Prompt
 	var rest []protocol.SessionAttachment
 	for _, a := range attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {
-				p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: a.MimeType, Data: base64.StdEncoding.EncodeToString(b)})
-				continue
-			}
+		if pic, ok := openPicture(cwd, a); ok {
+			p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: pic.MimeType, Data: pic.base64()})
+			continue
 		}
 		rest = append(rest, a)
 	}
