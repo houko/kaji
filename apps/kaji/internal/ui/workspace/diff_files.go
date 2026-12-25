@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -123,7 +122,7 @@ func diffGitOp(app *state.AppState) gitOp {
 			return
 		}
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), state.GitChangeTimeout)
 			defer cancel()
 			if err := op(ctx, ws.Cwd); err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -628,7 +627,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 				if cl == nil {
 					return
 				}
-				p := file().Path
+				p := app.WorkspacePath(file().Path)
 				runGitOp(func(ctx context.Context, cwd string) error { return op(cl, ctx, cwd, []string{p}) }, "")
 			},
 		}
@@ -729,7 +728,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 											Size:      24,
 											LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
 											Disabled:  func() bool { return file().Status == "deleted" },
-											OnPress:   func() { app.OpenFile(file().Path) },
+											OnPress:   func() { app.OpenFile(app.WorkspacePath(file().Path)) },
 										},
 										core.Show{
 											When: func() bool { return file().Staged },

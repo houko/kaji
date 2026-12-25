@@ -1069,7 +1069,8 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 // restoreMirrorCheckout switches a mirror's checkout back to where it was before the mirror started, refusing while it has local changes.
 func (d *Daemon) restoreMirrorCheckout(ctx context.Context, rec store.MirrorRecord) error {
 	m := rec.Mirror
-	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
+	// A client that goes away would leave the checkout half restored.
+	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionMoveGitTimeout)
 	defer cancel()
 	same, err := d.checkoutUnchanged(gctx, rec)
 	if err != nil {

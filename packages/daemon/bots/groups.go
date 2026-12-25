@@ -305,8 +305,12 @@ func groupFileName(dir, raw string) (string, error) {
 	if strings.EqualFold(name, groupMetaFileName) || strings.EqualFold(name, groupMemoryFileName) {
 		return "", fmt.Errorf("%q is reserved for group metadata/memory", name)
 	}
-	// On a disk that ignores case this name would reach a file of another spelling.
+	// On a disk that ignores case or how accented letters are composed, this name would reach a file of another spelling.
 	if exists(name) {
+		file, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return "", err
@@ -316,9 +320,13 @@ func groupFileName(dir, raw string) (string, error) {
 			if e.Name() == name {
 				return name, nil
 			}
-			if strings.EqualFold(e.Name(), name) {
+			if info, err := e.Info(); err == nil && os.SameFile(info, file) {
 				other = e.Name()
 			}
+		}
+		if other != "" && !strings.EqualFold(other, name) {
+			// Both spellings look the same on a screen.
+			return "", fmt.Errorf("the group already has this file as %q, composed of other characters (%+q): use that name", other, other)
 		}
 		if other != "" {
 			return "", fmt.Errorf("the group already has this file as %q: use that name", other)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -599,7 +600,7 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.SessionAttachm
 	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				images = append(images, map[string]any{
 					"type":     "image",
 					"mimeType": a.MimeType,

@@ -54,18 +54,20 @@ func newSubagentsModelCmd() *cobra.Command {
 			if len(args) == 0 && cmd.Flags().Changed("thinking") {
 				return errors.New("--thinking needs a provider and model")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
+				// The check can wait for the provider to report its models, so it comes before the settings are read: they are written back as a whole, with what others changed meanwhile.
+				var want protocol.ChildSessionModel
+				if len(args) == 1 {
+					var err error
+					if want, err = childSessionModel(ctx, cl, args[0], strings.TrimSpace(thinking)); err != nil {
+						return err
+					}
+				}
 				cfg, err := cl.GetDaemonConfig(ctx)
 				if err != nil {
 					return err
 				}
 				if inherit || len(args) == 1 {
-					var want protocol.ChildSessionModel
-					if !inherit {
-						if want, err = childSessionModel(ctx, cl, args[0], strings.TrimSpace(thinking)); err != nil {
-							return err
-						}
-					}
 					cfg.ChildSessionModel = want
 					if cfg, err = cl.SetDaemonConfig(ctx, cfg); err != nil {
 						return err
@@ -97,7 +99,7 @@ func childSessionModel(ctx context.Context, cl *client.Client, ref, thinking str
 	if err != nil {
 		return protocol.ChildSessionModel{}, err
 	}
-	if err := cmdutil.CheckProviderChoice(p, model, thinking); err != nil {
+	if _, err := cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: model, Thinking: thinking}); err != nil {
 		return protocol.ChildSessionModel{}, err
 	}
 	if !p.Enabled || p.Status != protocol.ProviderStatusReady {

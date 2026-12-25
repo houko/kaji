@@ -1,5 +1,10 @@
 package protocol
 
+import (
+	"slices"
+	"strings"
+)
+
 // Provider catalog, profile, diagnostic, update, and ACP preset RPCs.
 const (
 	MsgProviderVerifyReq       = "provider.verify.request"
@@ -58,6 +63,14 @@ type AgentOptionControl struct {
 	ModelPrefixes []string `json:"modelPrefixes,omitempty"`
 }
 
+// AppliesTo reports whether the control is offered for model.
+func (c AgentOptionControl) AppliesTo(model string) bool {
+	if len(c.Models) == 0 && len(c.ModelPrefixes) == 0 {
+		return true
+	}
+	return slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) })
+}
+
 // ProviderDiagnostic is a label/value report about one provider's installation and catalog.
 type ProviderDiagnostic struct {
 	Provider string          `json:"provider"`
@@ -109,10 +122,11 @@ const (
 	VerifyUnexpected  = "unexpected"
 )
 
-// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks).
+// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks). Cwd makes a refresh answer with the models and modes of a session in that directory.
 type ProviderTargetRequest struct {
 	Provider string `json:"provider"`
 	Force    bool   `json:"force,omitempty"`
+	Cwd      string `json:"cwd,omitempty"`
 }
 
 // ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).

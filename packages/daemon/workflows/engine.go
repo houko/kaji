@@ -839,6 +839,9 @@ func (e *Engine) runStep(
 		if res.Session.Status == protocol.SessionStatusError {
 			return finish("failed", errors.New(res.Session.LastError))
 		}
+		if res.Canceled {
+			return finish("failed", errSessionStopped)
+		}
 		return finish("completed", nil)
 
 	case "condition":

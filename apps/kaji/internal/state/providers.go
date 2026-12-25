@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -129,8 +128,7 @@ func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.
 func ControlsForModel(p protocol.ProviderSnapshotEntry, model string) []protocol.AgentOptionControl {
 	var out []protocol.AgentOptionControl
 	for _, c := range p.Controls {
-		everyModel := len(c.Models) == 0 && len(c.ModelPrefixes) == 0
-		if everyModel || slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) }) {
+		if c.AppliesTo(model) {
 			out = append(out, c)
 		}
 	}

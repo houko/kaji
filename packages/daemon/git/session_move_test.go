@@ -80,6 +80,8 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(src, ".env"), "SECRET=1\n")
+	writeFile(t, filepath.Join(src, "notes", ".kaji", "uploads", ".gitignore"), "*\n")
+	writeFile(t, filepath.Join(src, "notes", ".kaji", "uploads", "shot.txt"), "sent to the session\n")
 	head := mustGit(t, src, "rev-parse", "HEAD")
 
 	opts := defaultMoveOptions(t)
@@ -93,9 +95,9 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 	if snap.Git.Branch != "feature/move" || snap.Git.HeadSHA != head || snap.Git.Subdir != "notes" || snap.Commits != 1 {
 		t.Fatalf("snapshot git %+v commits %d", snap.Git, snap.Commits)
 	}
-	// app.go and logo.bin changed; notes/todo.md and TODO are untracked; .env is ignored.
-	if snap.Files != 4 {
-		t.Fatalf("files = %d, want 4", snap.Files)
+	// app.go and logo.bin changed; notes/todo.md and TODO are untracked; .env is ignored; the attachment and the rule that ignores it go along.
+	if snap.Files != 6 {
+		t.Fatalf("files = %d, want 6", snap.Files)
 	}
 	for _, name := range []string{protocol.SessionMovePartBundle, protocol.SessionMovePartPatch, protocol.SessionMovePartUntracked} {
 		if partFile(opts.Dir, snap.Parts, name) == "" {
@@ -126,10 +128,11 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("worktree HEAD %s, want %s", got, head)
 	}
 	for name, want := range map[string]string{
-		"app.go":        "package app\n\nvar Edited = true\n",
-		"lib.go":        "package app\n\nfunc Lib() {}\n",
-		"notes/todo.md": "- finish the move\n",
-		"logo.bin":      string([]byte{0, 1, 2, 255, 0, 7}),
+		"app.go":                       "package app\n\nvar Edited = true\n",
+		"lib.go":                       "package app\n\nfunc Lib() {}\n",
+		"notes/todo.md":                "- finish the move\n",
+		"notes/.kaji/uploads/shot.txt": "sent to the session\n",
+		"logo.bin":                     string([]byte{0, 1, 2, 255, 0, 7}),
 	} {
 		b, err := os.ReadFile(filepath.Join(wt, name))
 		if err != nil || string(b) != want {

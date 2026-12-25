@@ -49,7 +49,9 @@ type liveSession struct {
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
-	handover    chan struct{}
+	handover chan struct{}
+	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
+	withdrawn   map[string]chan struct{}
 	alwaysAllow map[string]bool
 	env         map[string]string
 	// deleted stops late provider callbacks (background work, subagents) from writing a deleted session back to the store.
@@ -336,8 +338,10 @@ func (m *Manager) getRegistry() *providers.Registry {
 // Create registers a new managed session and optionally launches its first turn asynchronously. A directory that does not exist is refused, except for an imported session, whose conversation outlives its directory.
 func (m *Manager) Create(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	if req.Cwd != "" && req.ResumeFrom == nil {
-		if info, err := os.Stat(req.Cwd); err != nil || !info.IsDir() {
+		if info, err := os.Stat(req.Cwd); err != nil {
 			return protocol.SessionSnapshot{}, fmt.Errorf("directory %q does not exist", req.Cwd)
+		} else if !info.IsDir() {
+			return protocol.SessionSnapshot{}, fmt.Errorf("%q is not a directory", req.Cwd)
 		}
 	}
 	return m.create(req, "")
@@ -499,10 +503,9 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (
 
 // sendMessage delivers a prompt without the queue/steer/interrupt routing of Deliver. A ClientMessageID makes the send idempotent and becomes the user row ID; a non-nil src marks a prompt sent by another session or by the daemon.
 func (m *Manager) sendMessage(req protocol.SendSessionMessageRequest, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
-	if messageID := protocol.NormalizeClientMessageID(req.ClientMessageID); messageID != "" {
-		return m.sendWithReceipt(req, messageID, src)
-	}
-	return m.deliverMessage(req, "", src)
+	return m.withReceipt(req, func(messageID string) (protocol.SessionSnapshot, error) {
+		return m.deliverMessage(req, messageID, src)
+	})
 }
 
 // deliverMessage records and dispatches one prompt, or queues it if the session is running; userMessageID, when set, is used as the user row ID (and kept on the queued entry until dispatch). A non-nil src marks a prompt sent by another session or by the daemon.
@@ -707,12 +710,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 
 // Steer sends a live mid-turn steering instruction to a running session (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the session is currently idle, it falls back cleanly to SendMessage.
 func (m *Manager) Steer(sessionID, text string) (protocol.SessionSnapshot, error) {
-	return m.steer(sessionID, text, nil)
+	return m.steer(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text}, "", nil)
 }
 
-func (m *Manager) steer(sessionID, text string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
+// steer is Steer for a whole request, whose message ID and stall limit apply when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
+func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
+	sessionID, text := req.SessionID, strings.TrimSpace(req.Text)
+	if text == "" && len(req.Attachments) == 0 {
 		return protocol.SessionSnapshot{}, errors.New("steer text is required")
 	}
 	m.mu.RLock()
@@ -726,16 +730,22 @@ func (m *Manager) steer(sessionID, text string, src *protocol.SessionMessageSour
 	if la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
 		la.mu.Unlock()
 		la.steerRowMu.Unlock()
-		return m.sendMessage(protocol.SendSessionMessageRequest{
-			SessionID: sessionID,
-			Text:      text,
-		}, src)
+		req.Text = text
+		return m.deliverMessage(req, messageID, src)
 	}
 	defer la.steerRowMu.Unlock()
 
 	la.snap.MoveProposal = nil
-	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}
-	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) {
+	msg := protocol.QueuedMessage{
+		ID:               "q-" + uuid.NewString()[:8],
+		Text:             text,
+		Attachments:      req.Attachments,
+		CreatedAt:        time.Now().UTC(),
+		ClientMessageID:  messageID,
+		Source:           src,
+		TurnStallMinutes: req.TurnStallMinutes,
+	}
+	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueFirstLocked(msg)
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
@@ -1296,6 +1306,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
+	la.compact.finishedLast = false
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
 	la.snap.PendingPermissions = nil
@@ -1552,11 +1563,7 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 		if _, exists := m.getRegistry().Get(req.Provider); !exists {
 			return protocol.SessionSnapshot{}, fmt.Errorf("unknown provider %q", req.Provider)
 		}
-		model := req.Model
-		if model == "" {
-			model = current.Model
-		}
-		budget = m.handoffBudgetTokens(req.Provider, model)
+		budget = m.handoffBudgetTokens(req.Provider, req.Model)
 	}
 	la.mu.Lock()
 	oldProvider, oldModel := la.snap.Provider, la.snap.Model
@@ -1574,6 +1581,8 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	switchNow := false
 	if req.Provider != "" && req.Provider != oldProvider {
 		la.snap.Provider = req.Provider
+		// Models and thinking levels belong to a provider, so the new one starts on its own defaults unless the request names others.
+		la.snap.Model, la.snap.ThinkingOption = "", ""
 		if la.cancelTurn != nil {
 			stageProviderSwitchLocked(la, oldProvider)
 		} else {
@@ -1696,6 +1705,38 @@ func (m *Manager) WaitForFinish(ctx context.Context, sessionID string) (protocol
 	return res, err
 }
 
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the session's queue: it also ends once that message is withdrawn, or at once when it already was.
+func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.WaitForFinishResponse, error) {
+	la, ok := m.lookup(sessionID)
+	if messageID == "" || !ok {
+		return m.WaitForFinish(ctx, sessionID)
+	}
+	la.mu.Lock()
+	withdrawn, noted := la.withdrawn[messageID]
+	if !noted && queueIndex(la.snap.QueuedMessages, messageID) >= 0 {
+		withdrawn = la.withdrawnLocked(messageID)
+	}
+	la.mu.Unlock()
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Without a channel the message left the queue to run, and receiving from nil blocks until the wait is over.
+	go func() {
+		select {
+		case <-withdrawn:
+			cancel()
+		case <-wctx.Done():
+		}
+	}()
+	res, err := m.WaitForFinish(wctx, sessionID)
+	select {
+	case <-withdrawn:
+		snap, _ := m.Get(sessionID)
+		return protocol.WaitForFinishResponse{Session: snap, Withdrawn: true}, nil
+	default:
+		return res, err
+	}
+}
+
 // waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered.
 func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
@@ -1734,7 +1775,12 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 		}
 		// The turn is read before its reply, so the reply is never older than the turn.
 		snap, turnID, canceled := la.snap, la.lastTurnID, la.lastTurnCanceled
+		compacted := la.compact.finishedLast
 		la.mu.Unlock()
+		if canceled && compacted {
+			// The stopped turn is over and done with: what ended last is the compaction asked for after it, which has no reply.
+			return protocol.WaitForFinishResponse{Session: snap}, "", nil
+		}
 		res := protocol.WaitForFinishResponse{Session: snap, LastMessage: m.lastTurnReply(sessionID, turnID), Canceled: canceled}
 		if canceled {
 			turnID = ""

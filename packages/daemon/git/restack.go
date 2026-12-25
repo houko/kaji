@@ -3,6 +3,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -118,11 +119,9 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 
 // ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, when the branch gained commits after the restack, when tracked files have uncommitted changes, and when an untracked file stands where the old head has one, so the reset only ever discards the rewrite it was asked to undo.
 func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
-	out, err := runGit(ctx, r.Cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
-		return err
-	}
-	if branch := strings.TrimSpace(out); branch != r.Branch {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	if branch := cmp.Or(s.CurrentBranch(ctx, r.Cwd), "HEAD"); branch != r.Branch {
 		return fmt.Errorf("the worktree is on %s now, not the restacked branch %s", branch, r.Branch)
 	}
 	head, err := revParse(ctx, r.Cwd, "HEAD")
@@ -143,14 +142,22 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	if err != nil {
 		return err
 	}
-	var inWay []string
+	var taken []string
 	for _, name := range nulList(back) {
 		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
-			inWay = append(inWay, name)
+			// Any case, as a file system that ignores it finds the file under another name.
+			taken = append(taken, ":(top,literal,icase)"+name)
 		}
 	}
-	if len(inWay) > 0 {
-		return fmt.Errorf("the reset would overwrite files that git does not track: %s; move them away first", strings.Join(inWay, ", "))
+	if len(taken) > 0 {
+		// What stands there can be tracked: a folder that replaced the file, or the file with its name in another case. Ignored files are listed too.
+		untracked, err := runGit(ctx, root, append([]string{"ls-files", "--others", "-z", "--"}, taken...)...)
+		if err != nil {
+			return err
+		}
+		if inWay := nulList(untracked); len(inWay) > 0 {
+			return fmt.Errorf("the reset would overwrite files that git does not track: %s; move them away first", strings.Join(inWay, ", "))
+		}
 	}
 	// Unlike --hard, --keep fails instead of overwriting.
 	_, err = runGit(ctx, root, "reset", "--keep", r.BackupRef)
@@ -160,6 +167,9 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 // DeleteRestackRef drops the backup ref of a restack that never reached its session or rewrote nothing.
 func (s *Service) DeleteRestackRef(ctx context.Context, r protocol.Restack) {
 	if r.BackupRef != "" {
+		// The restack may have failed because its client went away.
+		ctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
 		_, _ = runGit(ctx, r.Cwd, "update-ref", "-d", r.BackupRef, r.OldHead)
 	}
 }

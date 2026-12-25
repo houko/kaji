@@ -20,22 +20,15 @@ const (
 
 // wireWorkflowHooks lets workflow session states create worktrees through the daemon's git service, resumes interrupted state-machine runs, and dispatches session lifecycle transitions to hook-triggered workflows.
 func (d *Daemon) wireWorkflowHooks() {
-	d.workflows.SetWorktreeCreator(func(ctx context.Context, repoRoot, branch, base string) (string, error) {
-		wtDir, err := d.git.CreateWorktree(ctx, repoRoot, branch, base, "")
+	d.workflows.SetWorktreeCreator(func(ctx context.Context, req protocol.WorktreeCreateRequest) (string, error) {
+		res, err := d.git.CreateWorktreeFromRequest(ctx, req)
 		if err != nil {
 			return "", err
 		}
-		if d.plugins.IsEnabled("worktree-include") {
-			_, _ = d.git.ApplyWorktreeInclude(ctx, repoRoot, wtDir)
+		if res.UntrustedSource == nil {
+			d.runWorktreeSetup(ctx, req.RepoRoot, res.Path, res.Branch, res.BaseBranch)
 		}
-		d.shareWorktreeDirectories(ctx, repoRoot, wtDir)
-		_ = d.plugins.RunHook(ctx, "onWorktreeCreate", wtDir, map[string]any{
-			"repoRoot":    repoRoot,
-			"worktreeDir": wtDir,
-			"branch":      branch,
-			"baseBranch":  base,
-		})
-		return wtDir, nil
+		return res.Path, nil
 	})
 	// Resume interrupted runs only now that worktree targets can be served.
 	d.workflows.RecoverMachineRuns()

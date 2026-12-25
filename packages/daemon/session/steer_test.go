@@ -4,6 +4,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -244,4 +245,100 @@ func TestClientsGetASteeredRowBeforeItIsTakenBack(t *testing.T) {
 	if !slices.Equal(retired, []bool{false, true}) {
 		t.Fatalf("the steered row was sent as retired = %v", retired)
 	}
+}
+
+// A message sent again with its ID, as after a lost connection, must not steer or interrupt a second time.
+func TestSteerAndInterruptDeliverAMessageIDOnce(t *testing.T) {
+	for behavior, want := range map[string][]string{
+		protocol.ActiveTurnSteer:     {"task", "[Steer] now"},
+		protocol.ActiveTurnInterrupt: {"task", "now"},
+	} {
+		t.Run(behavior, func(t *testing.T) {
+			mgr, sp, _ := newOrchestrationManager(t)
+			mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+			id := startGated(t, mgr, sp, "steerable")
+			req := protocol.SendSessionMessageRequest{SessionID: id, Text: "now", ClientMessageID: "cm-1", ActiveTurnBehavior: behavior}
+			snap, err := mgr.SendMessage(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if behavior == protocol.ActiveTurnInterrupt {
+				if q := snap.QueuedMessages; len(q) != 1 || q[0].ClientMessageID != "cm-1" {
+					t.Fatalf("queue = %+v, want the message with its ID", q)
+				}
+				waitStarted(t, sp, id)
+				// The row follows the start of the turn's status, so wait for both.
+				waitFor(t, "the interrupting message to run", func() bool { return len(userTexts(t, mgr, id)) == 2 })
+			}
+			if _, err := mgr.SendMessage(req); err != nil {
+				t.Fatal(err)
+			}
+			if snap, _ := mgr.Get(id); snap.Status != protocol.SessionStatusRunning || len(snap.QueuedMessages) != 0 {
+				t.Fatalf("sending it again left the session %s with %q queued", snap.Status, queuedTexts(snap))
+			}
+			if got := userTexts(t, mgr, id); !slices.Equal(got, want) {
+				t.Fatalf("messages = %q, want %q", got, want)
+			}
+			conflict := req
+			conflict.Text = "something else"
+			if _, err := mgr.SendMessage(conflict); !errors.Is(err, ErrRequestKeyConflict) {
+				t.Fatalf("other text with the same ID: %v", err)
+			}
+			sp.release(id)
+			waitSettled(t, mgr, id)
+		})
+	}
+}
+
+// A running turn takes text only, so a picture sent into it must wait with its message instead of being dropped.
+func TestSteerWithAttachmentsWaitsForTheNextTurn(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+	id := startGated(t, mgr, sp, "steerable")
+	stall := 7
+	picture := protocol.SessionAttachment{Type: "image", Name: "shot.png", MimeType: "image/png", Data: "aGk="}
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Attachments: []protocol.SessionAttachment{picture}, ClientMessageID: "cm-2", ActiveTurnBehavior: protocol.ActiveTurnSteer, TurnStallMinutes: &stall})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := snap.QueuedMessages
+	if len(q) != 2 || q[1].Text != "later" || q[0].ClientMessageID != "cm-2" || len(q[0].Attachments) != 1 || q[0].Attachments[0].Name != "shot.png" || q[0].TurnStallMinutes == nil || *q[0].TurnStallMinutes != stall {
+		t.Fatalf("queue = %+v", q)
+	}
+	sp.release(id)
+	waitSettled(t, mgr, id)
+	if reqs := sp.requestsFor(id); len(reqs) != 3 || len(reqs[1].Attachments) != 1 {
+		t.Fatalf("turns = %+v", reqs)
+	}
+	if _, err := mgr.Steer(id, " "); err == nil {
+		t.Fatal("a steer with neither text nor attachments must be refused")
+	}
+}
+
+func TestRewindingFilesToASteeredMessageIsRefused(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+	id := startGated(t, mgr, sp, "steerable")
+	if _, err := mgr.Steer(id, "now"); err != nil {
+		t.Fatal(err)
+	}
+	rows := activeRows(t, mgr, id)
+	task, steer := userRow(t, rows, "task"), userRow(t, rows, "[Steer] now")
+	for _, mode := range []string{"files", "both"} {
+		_, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: id, ToSequence: steer.Sequence, Mode: mode})
+		if err == nil || !strings.Contains(err.Error(), "start of a turn") || !strings.Contains(err.Error(), fmt.Sprintf("position %d,", task.Sequence)) {
+			t.Fatalf("rewinding %s to a steered message: %v", mode, err)
+		}
+	}
+	if snap, _ := mgr.Get(id); snap.Status != protocol.SessionStatusRunning {
+		t.Fatalf("a refused rewind left the turn %s", snap.Status)
+	}
+	if _, _, _, err := mgr.rewindTarget(protocol.RewindSessionRequest{SessionID: id, ToSequence: steer.Sequence}, "conversation"); err != nil {
+		t.Fatalf("the conversation can go back to a steered message: %v", err)
+	}
+	sp.release(id)
+	waitSettled(t, mgr, id)
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -122,6 +123,8 @@ type shipCLI struct {
 
 func (c shipCLI) run(v any, args ...string) {
 	c.t.Helper()
+	// Fields left out of the answer must not keep what an earlier one set.
+	reflect.ValueOf(v).Elem().SetZero()
 	if err := json.Unmarshal([]byte(runCLICapture(c.t, c.addr, args...)), v); err != nil {
 		c.t.Fatalf("kaji %v: %v", args, err)
 	}

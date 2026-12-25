@@ -71,8 +71,12 @@ func messageFingerprint(req protocol.SendSessionMessageRequest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// sendWithReceipt delivers a message at most once per client message ID. A completed retry returns the session's current snapshot; a retry with different content is rejected.
-func (m *Manager) sendWithReceipt(req protocol.SendSessionMessageRequest, messageID string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
+// withReceipt runs deliver at most once per client message ID and hands it that ID, which is "" for a message without one. A completed retry returns the session's current snapshot; a retry with different content is rejected. deliver must not send with a receipt again.
+func (m *Manager) withReceipt(req protocol.SendSessionMessageRequest, deliver func(messageID string) (protocol.SessionSnapshot, error)) (protocol.SessionSnapshot, error) {
+	messageID := protocol.NormalizeClientMessageID(req.ClientMessageID)
+	if messageID == "" {
+		return deliver("")
+	}
 	unlock := m.receipts.lock(req.SessionID, messageID)
 	defer unlock()
 
@@ -98,9 +102,9 @@ func (m *Manager) sendWithReceipt(req protocol.SendSessionMessageRequest, messag
 	if err := m.store.SaveMessageReceipt(req.SessionID, messageID, store.MessageReceipt{Fingerprint: fp, State: store.MessageReceiptPending}); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
-	snap, err := m.deliverMessage(req, messageID, src)
+	snap, err := deliver(messageID)
 	if err != nil {
-		// deliverMessage only fails before the prompt is recorded or dispatched, so the same ID may be retried.
+		// A delivery only fails before the prompt is recorded or dispatched, so the same ID may be retried.
 		_ = m.store.DeleteMessageReceipt(req.SessionID, messageID)
 		return protocol.SessionSnapshot{}, err
 	}

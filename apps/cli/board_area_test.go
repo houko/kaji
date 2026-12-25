@@ -339,6 +339,16 @@ settings:
 	if shown.Values["token"] != "hush" {
 		t.Fatalf("--show-secrets = %v", shown.Values)
 	}
+	// A value given with --secret stays hidden though the plugin does not declare the setting as a secret.
+	withStdin(t, "hush-hush\n", func() {
+		c.run(&shown, "plugin", "settings", "set", "helper", "--secret", "greeting")
+	})
+	if shown.Values["greeting"] != "********" {
+		t.Fatalf("--secret printed %v", shown.Values["greeting"])
+	}
+	if got, err := cl.GetPluginSettings(t.Context(), "helper"); err != nil || got["greeting"] != "hush-hush" {
+		t.Fatalf("stored settings = %v, %v", got, err)
+	}
 	// The tests' standard input is empty.
 	c.refused("no value was given for token", "plugin", "settings", "set", "helper", "--secret", "token")
 	c.refused("nothing to change", "plugin", "settings", "set", "helper")
@@ -364,7 +374,7 @@ settings:
 		t.Fatalf("settings after the call = %v, %v", got, err)
 	}
 	c.refused("JSON object", "plugin", "call", "helper", "status", "--params", "null")
-	c.refused("want key=value", "plugin", "call", "helper", "status", "loose")
+	c.refused("not key=value", "plugin", "call", "helper", "status", "loose")
 }
 
 func TestArenaCLI(t *testing.T) {
@@ -391,6 +401,10 @@ func TestArenaCLI(t *testing.T) {
 	}
 
 	winner, loser := res.Lanes[0].Workspace, res.Lanes[1].Workspace
+	ids := runCLICapture(t, c.addr, "arena", "launch", "Write it", "--cwd", repo, "--session", "demo", "--session", "demo", "-o", "table", "-q")
+	if got := strings.Fields(ids); len(got) != 2 || !strings.HasPrefix(got[0], "ws-") {
+		t.Errorf("arena launch -q printed %q", ids)
+	}
 	if err := os.WriteFile(filepath.Join(winner.Cwd, "answer.txt"), []byte("left\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

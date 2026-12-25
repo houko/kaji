@@ -1,6 +1,11 @@
 package protocol
 
-import "testing"
+import (
+	"path"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 func TestNotificationSoundPreferences(t *testing.T) {
 	def := ParseNotificationPreferences(nil)
@@ -32,5 +37,26 @@ func TestNotificationIdentities(t *testing.T) {
 	}
 	if AttachmentUploadPath(`..\..\evil.png`) != ".kaji/uploads/evil.png" || AttachmentUploadPath("shot.png") != ".kaji/uploads/shot.png" {
 		t.Fatalf("upload path: %q", AttachmentUploadPath(`..\..\evil.png`))
+	}
+}
+
+func TestAttachmentUploadPathShortensLongNames(t *testing.T) {
+	seen := map[string]bool{}
+	for name, ext := range map[string]string{
+		strings.Repeat("n", 251) + ".png":   ".png",
+		strings.Repeat("n", 250) + ".png":   ".png",
+		strings.Repeat("画", 80) + ".txt":    ".txt",
+		"x" + strings.Repeat("画", 80):       "",
+		"notes." + strings.Repeat("n", 240): "",
+	} {
+		got := AttachmentUploadPath(name)
+		base := path.Base(got)
+		if path.Dir(got) != AttachmentUploadDir || len(base) > maxUploadName || !utf8.ValidString(base) || !strings.HasPrefix(name, base[:100]) || !strings.HasSuffix(base, ext) || seen[got] {
+			t.Fatalf("upload path of %q: %q", name, got)
+		}
+		seen[got] = true
+	}
+	if name := strings.Repeat("n", maxUploadName); AttachmentUploadPath(name) != AttachmentUploadDir+"/"+name {
+		t.Fatal("a name that is short enough was changed")
 	}
 }

@@ -74,6 +74,12 @@ func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status proto
 	})
 }
 
+func (o *recordingOps) DefaultProvider() string { return "claude" }
+
+func (o *recordingOps) ProviderModes(string) []protocol.SessionMode {
+	return []protocol.SessionMode{{ID: "default"}, {ID: "full-access"}}
+}
+
 func (o *recordingOps) ScheduleCapReached() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -188,6 +194,48 @@ func TestDispatcherFailedStartReturnsCardToTodo(t *testing.T) {
 	if _, ok := PickAutoRun([]protocol.BoardCard{c}, 5); ok {
 		t.Fatal("auto-run would retry a failed card")
 	}
+}
+
+func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	add := func(c protocol.BoardCard) protocol.BoardCard {
+		t.Helper()
+		c.BoardID = b.ID
+		saved, err := d.UpsertCard(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	follows := add(protocol.BoardCard{Title: "Follows", Model: "opus", ModeID: "plan"})
+	keeps := add(protocol.BoardCard{Title: "Keeps its mode", Model: "opus", ModeID: "full-access"})
+	own := add(protocol.BoardCard{Title: "Own provider", Provider: "claude", Model: "opus", ModeID: "plan"})
+	started := add(protocol.BoardCard{Title: "Started", Model: "opus"})
+	if _, err := d.StartCard(t.Context(), protocol.BoardCardStartRequest{CardID: started.ID}); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(what string, want map[string][2]string) {
+		t.Helper()
+		for id, w := range want {
+			c, err := d.Card(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Model != w[0] || c.ModeID != w[1] {
+				t.Errorf("%s: %q has model %q and mode %q, want %v", what, c.Title, c.Model, c.ModeID, w)
+			}
+		}
+	}
+
+	// The board had no provider, so its cards ran on the default one already.
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on the same provider", map[string][2]string{follows.ID: {"opus", "plan"}, keeps.ID: {"opus", "full-access"}})
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on another provider", map[string][2]string{follows.ID: {"", ""}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan"}, started.ID: {"opus", ""}})
 }
 
 func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {

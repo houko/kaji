@@ -33,7 +33,7 @@ func withAutoMode(modes []protocol.SessionMode) []protocol.SessionMode {
 }
 
 // defaultLikeModes are the ids harnesses give their ask-before-acting mode; auto runs on the first one a harness offers.
-var defaultLikeModes = []string{"default", "code", "agent", "build"}
+var defaultLikeModes = protocol.SessionModeAliases(protocol.SessionModeAuto)
 
 // IsDefaultLikeMode reports whether a harness mode id is one auto mode runs on, so a harness reporting it while the agent is in auto mode is not a switch away from auto.
 func IsDefaultLikeMode(id string) bool {

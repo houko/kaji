@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -308,4 +309,36 @@ func TestCLIGitOnConnectedHost(t *testing.T) {
 		cliFails(t, addr, "--on needs an absolute path", onBuildServer(append(args, "--cwd", ".")...)...)
 	}
 	cliFails(t, addr, "pass --workspace", onBuildServer("review", "ls")...)
+}
+
+// A command that an error suggests has to reach the host the failed one was meant for.
+func TestCLIHintsNameConnectedHost(t *testing.T) {
+	d, remote := startCLIDaemon(t), startCLIDaemon(t)
+	linkHost(t, d, remote, buildServer)
+	addr, dir := d.Addr(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "data.bin"), []byte{0, 1, 2, 0}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws := remote.workspace(t, dir)
+	plan := cliJSON[sessioncmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", dir, "write a plan")...).SessionID
+	for want, args := range map[string][]string{
+		"kaji provider ls":          {"run", "--provider", "nosuch", "--cwd", dir, "hello"},
+		"kaji provider models demo": {"run", "--provider", "demo/nosuch", "--cwd", dir, "hello"},
+		"kaji session prompts":      {"session", "rewind", plan, "--to", "0", "-y"},
+		"kaji question approve":     {"question", "answer", plan, "yes"},
+		"kaji file download":        {"file", "cat", "data.bin", "--workspace", ws.ID},
+		"kaji terminal ls":          {"terminal", "kill", "nosuch"},
+	} {
+		cliFails(t, addr, want+" --on 'Build Server'", onBuildServer(args...)...)
+	}
+
+	runCLICapture(t, addr, onBuildServer("provider", "models", "demo")...)
+	if out := runCLICapture(t, addr, onBuildServer("provider", "ls")...); !strings.Contains(out, `"demo"`) {
+		t.Fatalf("provider ls --on = %s", out)
+	}
+	cliFails(t, addr, "pass --project", onBuildServer("board", "ls")...)
+	board := cliJSON[protocol.Board](t, addr, onBuildServer("board", "create", "Backlog", "--project", ws.ProjectID)...)
+	if list, err := remote.cl.ListBoards(remote.ctx, ws.ProjectID); err != nil || !slices.ContainsFunc(list, func(b protocol.Board) bool { return b.ID == board.ID }) {
+		t.Fatalf("boards of the host = %+v %v", list, err)
+	}
 }

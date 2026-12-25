@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -399,5 +400,50 @@ func TestReviewLateVerdictAndModeClamp(t *testing.T) {
 	run, err := f.runner.Finish("", reviewer.ID, "Looks fine.", protocol.ReviewVerdictPass)
 	if err != nil || run.Status != protocol.ReviewStatusDone || run.Verdict != protocol.ReviewVerdictPass {
 		t.Fatalf("late verdict = %+v, %v", run, err)
+	}
+}
+
+// TestNoteBelowRepositoryRoot has a reviewer in a folder of the repository name files from there or from the root. Notes name them from the root.
+func TestNoteBelowRepositoryRoot(t *testing.T) {
+	f := newReviewFixture(t, false)
+	repo := f.ws.Cwd
+	gitCmd(t, repo, "checkout", "-q", "main")
+	writeFile(t, repo, "main.go", "package root\n")
+	writeFile(t, repo, "sub/main.go", "package sub\n")
+	writeFile(t, repo, "sub/other.go", "package sub // other\n")
+	writeFile(t, repo, "sub/changed.go", "package sub // before\n")
+	gitCmd(t, repo, "add", "main.go", "sub")
+	gitCmd(t, repo, "commit", "-qm", "sub")
+	gitCmd(t, repo, "checkout", "-q", "feat/total")
+	gitCmd(t, repo, "merge", "-q", "--ff-only", "main")
+	writeFile(t, repo, "sub/changed.go", "package sub // after\n")
+
+	ctx, sub := context.Background(), filepath.Join(repo, "sub")
+	ws, err := f.st.SaveWorkspace(protocol.Workspace{ID: "ws-sub", Title: "Sub", Cwd: sub, Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.am.Create(protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: sub, Config: protocol.SessionConfig{Provider: f.target.Provider, Model: "kaji-fast", Title: "Sub"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.runner.Request(ctx, protocol.ReviewRunRequest{SessionID: target.ID, Focus: "hang forever"}, RequestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ path, file, anchor string }{
+		{"sub/other.go", "sub/other.go", "package sub // other"},
+		{"other.go", "sub/other.go", "package sub // other"},
+		{"changed.go", "sub/changed.go", "package sub // after"},
+		{"main.go", "main.go", "package root"},
+		{"sub/main.go", "sub/main.go", "package sub"},
+	} {
+		note, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: c.path, StartLine: 1, Body: "Look."})
+		if err != nil || note.File != c.file || note.AnchorText != c.anchor {
+			t.Errorf("note on %s = %s %q, %v, want %s %q", c.path, note.File, note.AnchorText, err, c.file, c.anchor)
+		}
+	}
+	if _, _, err := f.runner.AddNote(ctx, NoteInput{ReviewID: res.Run.ID, Path: "nosuch.go", StartLine: 1, Body: "Look."}); err == nil {
+		t.Error("a note on a missing file was accepted")
 	}
 }

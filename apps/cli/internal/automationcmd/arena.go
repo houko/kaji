@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -85,35 +83,55 @@ func newArenaLaunchCmd() *cobra.Command {
 				req.Slots = append(req.Slots, slot)
 			}
 			if req.Cwd != "" {
-				abs, err := filepath.Abs(req.Cwd)
+				dir, err := cmdutil.WorkingDir(req.Cwd)
 				if err != nil {
 					return err
 				}
-				req.Cwd = abs
+				req.Cwd = dir
 			}
 			// With a key the daemon keeps the lanes that started when another one fails, and a rerun starts only the missing ones.
 			if req.IdempotencyKey == "" {
 				req.IdempotencyKey = uuid.NewString()
 			}
-			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				dir := req.Cwd
 				if req.BaseWorkspaceID != "" {
 					ws, err := cmdutil.FindWorkspace(ctx, cl, req.BaseWorkspaceID)
 					if err != nil {
 						return err
 					}
-					req.BaseWorkspaceID = ws.ID
+					req.BaseWorkspaceID, dir = ws.ID, ws.Cwd
 				} else if req.Cwd == "" {
 					if ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, ""); err == nil {
-						req.BaseWorkspaceID = ws.ID
+						req.BaseWorkspaceID, dir = ws.ID, ws.Cwd
 					} else if req.Cwd, err = os.Getwd(); err != nil {
 						return err
+					} else {
+						dir = req.Cwd
+					}
+				}
+				// Checked before the worktrees are created, so that a refused arena leaves none behind.
+				for i, slot := range req.Slots {
+					p, err := cmdutil.FindProvider(ctx, cl, slot.Provider)
+					if err == nil {
+						err = cmdutil.CheckProviderReady(p)
+					}
+					if err == nil {
+						_, err = cmdutil.CheckProviderChoice(ctx, cl, p, cmdutil.ProviderChoice{Model: slot.Model, Mode: slot.Mode, Thinking: slot.ThinkingOption, Dir: dir})
+					}
+					if err != nil {
+						return fmt.Errorf("arena lane %d: %w", i+1, err)
 					}
 				}
 				res, err := cl.LaunchArena(ctx, req)
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() {
+				ids := make([]string, len(res.Lanes))
+				for i, l := range res.Lanes {
+					ids[i] = l.Workspace.ID
+				}
+				cmdutil.PrintOutputIDs(res, ids, func() {
 					fmt.Printf("Arena %s\n", res.GroupID)
 					printArenaLanes(res.Lanes)
 				})
@@ -240,7 +258,7 @@ func newArenaAdoptCmd() *cobra.Command {
 		Long:  "Merge an arena entry's branch into the branch checked out in the repository and archive the other entries' workspaces. Only committed work is merged, so an entry with uncommitted changes or with nothing to merge is refused, and no entry is archived then.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				ws, err := cmdutil.FindWorkspace(ctx, cl, args[0])
 				if err != nil {
 					return err

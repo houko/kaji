@@ -3,16 +3,21 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,6 +259,8 @@ func TestCheckoutGitCLI(t *testing.T) {
 	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "Theirs")
 	testGit(t, other, "push", "-q", "origin", "main")
 	c.run(&out, at("switch", "main")...)
+	c.refused("switch to main, which follows it", at("switch", "origin/main")...)
+	c.refused("not a branch", at("switch", commit.Hash)...)
 	var back struct {
 		Branch string `json:"branch"`
 	}
@@ -331,6 +338,12 @@ func TestCheckoutGitCLI(t *testing.T) {
 	c.refused("branch_base", at("diff", "--mode", "bogus")...)
 	c.refused("base branch not found: nope", at("diff", "--mode", "branch_base", "--base", "nope")...)
 	c.refused("no such file: nope", at("diff", "--path", "nope")...)
+	writeRepoFile(t, repo, "sub/new.txt", "below\n")
+	for _, dir := range []string{repo, filepath.Join(repo, "sub")} {
+		if text := c.table("checkout", "--cwd", dir, "diff", "--patch", "--path", "./sub/new.txt"); !strings.Contains(text, "+below") {
+			t.Fatalf("diff of ./sub/new.txt in %s prints %q", dir, text)
+		}
+	}
 	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "diff")
 	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "fetch")
 }
@@ -379,6 +392,7 @@ func TestGenerateNeedsAModel(t *testing.T) {
 	commit := []string{"checkout", "--cwd", repo, "commit", "--generate"}
 	pr := []string{"pr", "create", "--generate", "--cwd", repo}
 	c.refused("nothing staged", commit...)
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "commit", "--generate")
 	writeRepoFile(t, repo, "new.txt", "new\n")
 	testGit(t, repo, "add", "new.txt")
 	c.refused("nothing committed", commit...)
@@ -391,9 +405,12 @@ func TestGenerateNeedsAModel(t *testing.T) {
 	}
 
 	answerMetadata(t, c, session, `{"message":"Add new.txt"}`)
-	c.run(&map[string]any{}, commit...)
+	hash := runCLICapture(t, c.addr, append(commit, "-o", "table", "-q")...)
 	if got := testGit(t, repo, "log", "-1", "--format=%s"); got != "Add new.txt" {
 		t.Fatalf("committed %q", got)
+	}
+	if head := testGit(t, repo, "rev-parse", "HEAD"); hash != head+"\n" {
+		t.Errorf("commit -q printed %q, want %s", hash, head)
 	}
 	answerMetadata(t, c, session, `{"title":"Generated","body":"By a model."}`)
 	c.run(&map[string]any{}, append(pr, "--title", "Mine")...)
@@ -645,6 +662,11 @@ func TestReviewNotesCLI(t *testing.T) {
 	if !old.OnOldSide() || old.AnchorText != "func main() {}" {
 		t.Fatalf("old note = %+v", old)
 	}
+	var full protocol.ReviewNote
+	if c.run(&full, note("add", filepath.Join(repo, "main.go")+":3", "--body", "By its full path")...); full.File != "main.go" {
+		t.Fatalf("note by an absolute path = %+v", full)
+	}
+	c.run(&map[string]any{}, note("rm", full.ID, "-y")...)
 	c.refused("only 3 lines", note("add", "main.go:9", "--body", "x")...)
 	c.refused("path:line", note("add", "main.go", "--body", "x")...)
 	c.refused("empty", note("add", "main.go:1")...)
@@ -873,5 +895,388 @@ func TestWorktreeRelativeCwd(t *testing.T) {
 	c.run(&res, "worktree", "create", "--cwd", ".", "--branch", "feat/rel")
 	if !filepath.IsAbs(res.Path) || testGit(t, res.Path, "branch", "--show-current") != "feat/rel" {
 		t.Fatalf("worktree = %+v", res)
+	}
+	// The daemon gets the absolute path of a folder that is not here too, so it never finds another one below its own directory.
+	c.refused("does not exist", "worktree", "create", "--cwd", "nosuch", "--branch", "feat/stray")
+	for _, args := range [][]string{{"worktree", "ls"}, {"checkout", "status"}, {"checkout", "diff"}} {
+		if err := runCLIError(c.addr, append(args, "--cwd", "nosuch")...); err != nil && strings.Contains(err.Error(), "absolute path") {
+			t.Errorf("kaji %v sent a relative directory: %v", args, err)
+		}
+	}
+
+	// From a folder inside the repository a relative worktree path is not the one git would find from the repository.
+	var second protocol.WorktreeCreateResult
+	c.run(&second, "worktree", "create", "--branch", "feat/rel-two")
+	sub := filepath.Join(repo, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	relative := func(path string) string {
+		t.Helper()
+		rel, err := filepath.Rel(sub, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rel
+	}
+	runCLICapture(t, c.addr, "worktree", "archive", "--cwd", "..", relative(res.Path))
+	runCLICapture(t, c.addr, "worktree", "rm", "--cwd", "..", relative(second.Path))
+	for _, path := range []string{res.Path, second.Path} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", path, err)
+		}
+	}
+}
+
+// The directories of this computer mean nothing to a daemon on another one, so a relative path is refused before anything is sent.
+func TestRelativePathForARemoteDaemon(t *testing.T) {
+	for _, args := range [][]string{
+		{"worktree", "ls", "--cwd", "app"},
+		{"worktree", "create", "--branch", "x", "--cwd", "app"},
+		{"worktree", "archive", "--cwd", "/srv/app", "../app-wt-x"},
+		{"worktree", "rm", "--cwd", "/srv/app", "./app-wt-x"},
+		{"checkout", "status", "--cwd", "app"},
+		{"forge", "info", "--cwd", "app"},
+		{"pr", "checkout", "7", "--cwd", "app"},
+		{"clone", "acme/rocket", "--dir", "code/rocket"},
+		{"open", "app"},
+		{"mirror", "se-1", "app"},
+		{"hub", "sync", "app", "/srv/app"},
+		{"hub", "sync", "/srv/app", "app"},
+		{"bot", "import", "scan", "helper"},
+		{"bot", "import", "apply", "helper"},
+		{"kiln", "build", "robot.scene.yaml"},
+		{"kiln", "save", "robot.glb", "here.glb"},
+		{"kiln", "movie", "robot.glb"},
+	} {
+		cliFails(t, "10.0.0.5:6767", "needs an absolute path", args...)
+	}
+}
+
+// A pull request named by --pr-number is checked out as `kaji pr checkout` does it: a fork's setup waits for trust, and no branch is moved.
+func TestPullRequestNumberCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake gh is a shell script")
+	}
+	repo, remote := newGitRepo(t)
+	writeRepoFile(t, repo, ".gitignore", ".env\n")
+	writeRepoFile(t, repo, ".worktreeinclude", ".env\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Share .env")
+	testGit(t, repo, "push", "-q", "origin", "main")
+	writeRepoFile(t, repo, ".env", "TOKEN=secret\n")
+	fork := filepath.Join(t.TempDir(), "contrib", "rocket.git")
+	testGit(t, t.TempDir(), "clone", "-q", "--bare", remote, fork)
+	testGit(t, repo, "switch", "-q", "-c", "work")
+	testGit(t, repo, "commit", "-q", "--allow-empty", "-m", "From the fork")
+	testGit(t, repo, "push", "-q", fork, "work")
+	testGit(t, repo, "push", "-q", "origin", "work:refs/pull/9/head")
+	head := testGit(t, repo, "rev-parse", "HEAD")
+	testGit(t, repo, "switch", "-q", "main")
+	testGit(t, repo, "branch", "-D", "work")
+
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case "$1 $2" in
+"repo view") echo '{"name":"rocket","owner":{"login":"acme"}}' ;;
+"api graphql") echo '{"data":{"repository":{"pullRequest":{"number":9,"baseRefName":"main","headRefName":"work","isCrossRepository":true,"headRepositoryOwner":{"login":"contrib"},"headRepository":{"sshUrl":"","url":"` + fork + `"}}}}}' ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c := startGitCLI(t)
+
+	setUp := func(dir string) bool {
+		_, err := os.Stat(filepath.Join(dir, ".env"))
+		return err == nil
+	}
+	create := func(want string, args ...string) protocol.Workspace {
+		t.Helper()
+		var list []protocol.Workspace
+		c.run(&list, append([]string{"workspace", "create", "--path", repo, "--pr-number", "9"}, args...)...)
+		ws := list[0]
+		if ws.Branch != want || ws.UntrustedSource == nil || ws.UntrustedSource.HeadRepository != "contrib/rocket" || testGit(t, ws.Cwd, "rev-parse", "HEAD") != head {
+			t.Fatalf("workspace of the pull request = %+v, from %+v, want branch %s", ws, ws.UntrustedSource, want)
+		}
+		if setUp(ws.Cwd) {
+			t.Fatal("an untrusted checkout was set up")
+		}
+		return ws
+	}
+	ws := create("contrib/work")
+	testGit(t, ws.Cwd, "commit", "-q", "--allow-empty", "-m", "Mine")
+	mine := testGit(t, ws.Cwd, "rev-parse", "HEAD")
+	c.run(&map[string]any{}, "worktree", "archive", ws.Cwd, "--cwd", repo)
+	again := create("contrib/work-1")
+	create("main-1", "--new-branch", "main")
+	if testGit(t, repo, "rev-parse", "contrib/work") != mine || testGit(t, repo, "rev-parse", "main") != testGit(t, repo, "rev-parse", "origin/main") {
+		t.Fatal("a checkout moved an existing branch")
+	}
+	var res protocol.WorktreeCreateResult
+	c.run(&res, "worktree", "create", "--cwd", repo, "--mode", "checkout-pr", "--pr-number", "9")
+	if res.Branch != "contrib/work-2" || res.UntrustedSource == nil || setUp(res.Path) {
+		t.Fatalf("worktree of the pull request = %+v", res)
+	}
+	c.run(&res, "worktree", "create", "--cwd", repo, "--mode", "checkout-pr", "--pr-number", "9", "--new-branch", "mine")
+	if res.Branch != "mine" || res.UntrustedSource == nil {
+		t.Fatalf("named worktree of the pull request = %+v", res)
+	}
+
+	var trusted protocol.Workspace
+	c.run(&trusted, "pr", "trust", again.ID)
+	if trusted.UntrustedSource != nil || !setUp(again.Cwd) {
+		t.Fatalf("trusted workspace = %+v", trusted)
+	}
+}
+
+// A flag that the mode has no use for, or a number that names no pull request, is refused in the command's own words before anything is created.
+func TestWorktreeFlagsThatDoNotFitCLI(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	for _, n := range []string{"0", "-1"} {
+		c.refused("--pr-number must be positive", "workspace", "create", "--path", repo, "--pr-number", n)
+		c.refused("--pr-number must be positive", "worktree", "create", "--cwd", repo, "--branch", "x", "--pr-number", n)
+		c.refused("--pr-number must be positive", "run", "--provider", "demo", "--cwd", repo, "--pr-number", n, "hello")
+	}
+	c.refused("--mode checkout-pr requires --pr-number", "workspace", "create", "--path", repo, "--mode", "checkout-pr")
+	c.refused("require --isolation worktree", "workspace", "create", "--path", repo, "--isolation", "local", "--branch", "x")
+	c.refused("--worktree-mode checkout-pr requires --pr-number", "run", "--provider", "demo", "--cwd", repo, "--new-workspace", "worktree", "--worktree-mode", "checkout-pr", "hello")
+	c.refused("require --new-workspace worktree", "run", "--provider", "demo", "--cwd", repo, "--branch", "x", "hello")
+	for _, args := range [][]string{
+		{"--new-branch", "x"},
+		{"--branch", "x", "--pr-number", "7"},
+		{"--mode", "branch-off", "--new-branch", "x", "--branch", "main"},
+		{"--mode", "branch-off", "--new-branch", "x", "--base", "main", "--pr-number", "7"},
+		{"--mode", "checkout-branch", "--branch", "main", "--new-branch", "x"},
+		{"--mode", "checkout-branch", "--branch", "main", "--base", "main"},
+		{"--mode", "checkout-branch", "--branch", "main", "--pr-number", "7"},
+		{"--mode", "checkout-pr", "--pr-number", "7", "--branch", "x"},
+		{"--mode", "checkout-pr", "--pr-number", "7", "--base", "main"},
+	} {
+		c.refused(args[len(args)-2], append([]string{"worktree", "create", "--cwd", repo}, args...)...)
+	}
+	if branches, trees := testGit(t, repo, "branch", "--format", "%(refname:short)"), testGit(t, repo, "worktree", "list"); branches != "main" || strings.Contains(trees, "\n") {
+		t.Fatalf("refused commands left the branches %q and the worktrees %q", branches, trees)
+	}
+}
+
+func TestWorktreeArchiveDetachedCLI(t *testing.T) {
+	c := startGitCLI(t)
+	repo, _ := newGitRepo(t)
+	var res protocol.WorktreeCreateResult
+	c.run(&res, "worktree", "create", "--cwd", repo, "--branch", "feat/x")
+	testGit(t, res.Path, "checkout", "-q", "--detach")
+	testGit(t, res.Path, "commit", "-q", "--allow-empty", "-m", "On no branch")
+	for _, name := range []string{"archive", "rm"} {
+		c.refused("no branch or tag holds its commit", "worktree", name, res.Path, "--cwd", repo)
+	}
+	if text := c.table("worktree", "archive", res.Path, "--cwd", repo, "--force"); !strings.HasPrefix(text, "Archived ") || strings.Contains(text, "branch") {
+		t.Fatalf("archive prints %q", text)
+	}
+}
+
+// Notes name files from the repository root, as the diff does, also when the workspace is a folder below it.
+func TestReviewNotesBelowRepositoryRoot(t *testing.T) {
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
+	repo, _ := newGitRepo(t)
+	sub := filepath.Join(repo, "sub")
+	writeRepoFile(t, sub, "main.go", "package sub\n\nfunc old() {}\n")
+	testGit(t, repo, "add", "-A")
+	testGit(t, repo, "commit", "-q", "-m", "Add sub")
+	testGit(t, repo, "switch", "-q", "-c", "work")
+	writeRepoFile(t, repo, "main.go", "package main\n\nfunc main() { root() }\n")
+	writeRepoFile(t, sub, "main.go", "package sub\n\nfunc fresh() {}\n")
+	var list []protocol.Workspace
+	c.run(&list, "workspace", "create", "--path", sub)
+	ws := list[0]
+	if ws.Cwd != sub {
+		t.Fatalf("workspace at %s, want %s", ws.Cwd, sub)
+	}
+	note := func(args ...string) []string {
+		return append(append([]string{"review", "note"}, args...), "--workspace", ws.ID)
+	}
+	for _, path := range []string{"main.go", filepath.Join(sub, "main.go")} {
+		var n, old protocol.ReviewNote
+		c.run(&n, note("add", path+":3", "--body", "New side")...)
+		c.run(&old, note("add", path+":3", "--old", "--body", "Old side")...)
+		if n.File != "sub/main.go" || n.AnchorText != "func fresh() {}" || n.Outdated || old.File != "sub/main.go" || old.AnchorText != "func old() {}" {
+			t.Fatalf("notes on %s = %+v and %+v", path, n, old)
+		}
+	}
+
+	// The app writes notes on files above the workspace too, some with the name of one inside it.
+	cl := client.New(client.Options{URL: "ws://" + c.addr + "/ws"}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	resolved, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"main.go", filepath.Join(resolved, "main.go")} {
+		if _, err := cl.UpsertReviewNotes(t.Context(), ws.ID, []protocol.ReviewNote{{File: name, StartLine: 2, EndLine: 2, Body: "Root", AnchorText: "func main() { root() }"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRepoFile(t, repo, "main.go", "package main\n\n// Above the root function.\nfunc main() { root() }\n")
+	writeRepoFile(t, sub, "main.go", "package sub\n\n// Above the sub function.\nfunc fresh() {}\n")
+	var notes []protocol.ReviewNote
+	c.run(&notes, note("ls")...)
+	root := 0
+	for _, n := range notes {
+		if n.File == "main.go" {
+			root++
+		}
+		if !n.OnOldSide() && (n.Outdated || n.StartLine != 3) {
+			t.Fatalf("note did not follow its line: %+v", n)
+		}
+	}
+	if len(notes) != 6 || root != 2 {
+		t.Fatalf("notes = %+v", notes)
+	}
+
+	var run struct {
+		SessionID string `json:"sessionId"`
+	}
+	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
+	c.run(&map[string]any{}, note("send", "--session", run.SessionID)...)
+	for _, want := range []string{"`sub/main.go:4`", "Above the sub function.", "`main.go:4`", "Above the root function."} {
+		eventually(t, want+" to reach the session", func() bool { return session.got(want) })
+	}
+}
+
+// answerOffline runs a command that asks for a confirmation and answers yes once the command has no connection to the daemon left, so that a person may take any time to answer. It returns what the command printed on stdout.
+func (c shipCLI) answerOffline(args ...string) string {
+	c.t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer ln.Close()
+	var open atomic.Int32
+	go func() {
+		for {
+			from, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			open.Add(1)
+			go func() {
+				defer open.Add(-1)
+				defer from.Close()
+				to, err := net.Dial("tcp", c.addr)
+				if err != nil {
+					return
+				}
+				defer to.Close()
+				go func() {
+					_, _ = io.Copy(to, from)
+					to.Close()
+				}()
+				_, _ = io.Copy(from, to)
+			}()
+		}
+	}()
+
+	stdoutMu.Lock()
+	defer stdoutMu.Unlock()
+	pipe := func() (*os.File, *os.File) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		c.t.Cleanup(func() { r.Close(); w.Close() })
+		return r, w
+	}
+	stdin, answer := pipe()
+	out, stdout := pipe()
+	asked, stderr := pipe()
+	oldIn, oldOut, oldErr := os.Stdin, os.Stdout, os.Stderr
+	os.Stdin, os.Stdout, os.Stderr = stdin, stdout, stderr
+	defer func() { os.Stdin, os.Stdout, os.Stderr = oldIn, oldOut, oldErr }()
+	root := newRootCmd()
+	root.SetArgs(append([]string{"--host", ln.Addr().String(), "-o", "json"}, args...))
+	root.SilenceUsage, root.SilenceErrors = true, true
+	done := make(chan error, 1)
+	go func() {
+		err := root.Execute()
+		stdout.Close()
+		stderr.Close()
+		done <- err
+	}()
+	if text, err := bufio.NewReader(asked).ReadString(']'); err != nil {
+		c.t.Fatalf("kaji %v asked nothing: %q, %v", args, text, <-done)
+	}
+	eventually(c.t, "the connection to close while the question is open", func() bool { return open.Load() == 0 })
+	if _, err := answer.WriteString("y\n"); err != nil {
+		c.t.Fatal(err)
+	}
+	b, _ := io.ReadAll(out)
+	if err := <-done; err != nil {
+		c.t.Fatalf("kaji %v: %v", args, err)
+	}
+	return string(b)
+}
+
+func TestConfirmationsHoldNoConnection(t *testing.T) {
+	session := &scriptedSession{}
+	c := startGitCLI(t, session)
+	repo, _ := newGitRepo(t)
+	var list []protocol.Workspace
+	c.run(&list, "workspace", "create", "--path", repo)
+	ws := list[0]
+	c.run(&map[string]any{}, "review", "note", "add", "main.go:1", "--body", "One", "--workspace", ws.ID)
+	c.run(&map[string]any{}, "review", "note", "add", "main.go:3", "--body", "Two", "--workspace", ws.ID)
+	c.answerOffline("review", "note", "rm", "--all", "--workspace", ws.ID)
+	var notes []protocol.ReviewNote
+	if c.run(&notes, "review", "note", "ls", "--all", "--workspace", ws.ID); len(notes) != 0 {
+		t.Fatalf("notes left = %+v", notes)
+	}
+
+	var run struct {
+		SessionID string `json:"sessionId"`
+	}
+	c.run(&run, "run", "--provider", "gitscript", "--workspace", ws.ID, "hello")
+	runCLICapture(t, c.addr, "project", "update", ws.ProjectID, "--ship-mode", "trunk")
+	c.refused("ship canceled", "workspace", "ship", ws.ID)
+	var shipped protocol.WorkspaceShipResponse
+	if out := c.answerOffline("workspace", "ship", ws.ID); json.Unmarshal([]byte(out), &shipped) != nil || shipped.Session == nil || shipped.Session.ID != run.SessionID {
+		t.Fatalf("ship printed %q", out)
+	}
+
+	c.run(&run, "run", "--provider", "demo", "--cwd", t.TempDir(), "hello")
+	c.run(&map[string]any{}, "send", run.SessionID, "go on")
+	var prompts []protocol.TimelinePrompt
+	c.run(&prompts, "session", "prompts", run.SessionID)
+	if len(prompts) != 2 {
+		t.Fatalf("prompts = %+v", prompts)
+	}
+	second := strconv.FormatInt(prompts[1].Seq, 10)
+	c.refused("rewind canceled", "session", "rewind", run.SessionID, "--to", second)
+	c.answerOffline("session", "rewind", run.SessionID, "--to", second)
+	if c.run(&prompts, "session", "prompts", run.SessionID); len(prompts) != 1 {
+		t.Fatalf("prompts after the rewind = %+v", prompts)
+	}
+
+	plugin := areaRepo(t)
+	release := func(version string) {
+		writeTestFile(t, plugin, "kaji-plugin.yaml", "id: helper\nname: Helper\nversion: "+version+"\n")
+		testGit(t, plugin, "add", "-A")
+		testGit(t, plugin, "commit", "-q", "-m", version)
+	}
+	release("1.0.0")
+	c.run(&map[string]any{}, "plugin", "install", "file:///"+strings.TrimPrefix(filepath.ToSlash(plugin), "/"))
+	release("1.1.0")
+	c.refused("update declined", "plugin", "update", "helper")
+	c.answerOffline("plugin", "update", "helper")
+	var installed protocol.PluginManifest
+	if c.run(&installed, "plugin", "show", "helper"); installed.Version != "1.1.0" {
+		t.Fatalf("the plugin after the update = %+v", installed)
 	}
 }

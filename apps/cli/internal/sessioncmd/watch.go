@@ -77,7 +77,7 @@ func (w *sessionWatch) drain() ([]watchEvent, error) {
 
 // waitOutcome is the result of waiting for a session, using Paseo's run/wait status vocabulary.
 type waitOutcome struct {
-	Status      string // completed | timeout | permission | question | error | canceled | queued
+	Status      string // completed | timeout | permission | question | error | canceled | queued | withdrawn
 	Session     protocol.SessionSnapshot
 	LastMessage string
 	QueuedID    string // the message that still waits in the session's queue, with the status queued
@@ -89,8 +89,8 @@ const waitChunk = 10 * time.Minute
 // waitingPoll is how often a session that ended its turn to wait for others is looked at again.
 const waitingPoll = 500 * time.Millisecond
 
-// waitForSession blocks until the session's work ends (a turn that ends to wait for other sessions, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the session while waiting.
-func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, sessionID string, timeout time.Duration, onEvent func(protocol.SessionStreamEvent)) (waitOutcome, error) {
+// waitForSession blocks until the session's work ends (a turn that ends to wait for other sessions, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). With queuedID, the ID a sent message has in the session's queue, it also ends once that message is withdrawn. onEvent, when set, receives every stream event for the session while waiting.
+func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, sessionID, queuedID string, timeout time.Duration, onEvent func(protocol.SessionStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
@@ -118,9 +118,9 @@ func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, ses
 			}
 			cctx, ccancel := context.WithTimeout(wctx, chunk+30*time.Second)
 			// Rounded up, because the daemon reads 0 as its own default of a minute.
-			res, err := cl.WaitForFinish(cctx, sessionID, int((chunk+time.Millisecond-1)/time.Millisecond))
+			res, err := cl.WaitForQueuedMessage(cctx, sessionID, queuedID, int((chunk+time.Millisecond-1)/time.Millisecond))
 			ccancel()
-			if err == nil && !res.TimedOut && res.Session.WaitingOn != nil && blockedOn(res.Session) == "" {
+			if err == nil && !res.TimedOut && !res.Withdrawn && res.Session.WaitingOn != nil && blockedOn(res.Session) == "" {
 				select {
 				case <-wctx.Done():
 					return
@@ -183,6 +183,8 @@ func flushWatch(w *sessionWatch, sessionID string, onEvent func(protocol.Session
 func classifyWait(res protocol.WaitForFinishResponse) waitOutcome {
 	out := waitOutcome{Session: res.Session, LastMessage: res.LastMessage}
 	switch blocked := blockedOn(res.Session); {
+	case res.Withdrawn:
+		out.Status = "withdrawn"
 	case blocked != "":
 		out.Status = blocked
 	case res.TimedOut:

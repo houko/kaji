@@ -567,7 +567,7 @@ func (d *Daemon) cleanupDeletableBranch(ws protocol.Workspace) string {
 	return branch
 }
 
-// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started and returns why the worktree is still on disk, nil when it is gone or was meant to stay.
+// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started and returns why the worktree is still on disk, errWorkspaceRestored when an undo ended it, nil when the worktree is gone or was meant to stay.
 func (d *Daemon) waitWorktreeRemoval(workspaceID string) error {
 	d.lifecycle.mu.Lock()
 	d.lifecycle.ensure()
@@ -575,12 +575,18 @@ func (d *Daemon) waitWorktreeRemoval(workspaceID string) error {
 	d.lifecycle.mu.Unlock()
 	if op != nil {
 		<-op.done
+		if op.undone {
+			return errWorkspaceRestored
+		}
 	}
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
 	if err != nil {
 		return err
 	}
-	if ok && ws.Archived && ws.WorktreeRemovalError != nil {
+	if ok && !ws.Archived {
+		return errWorkspaceRestored
+	}
+	if ok && ws.WorktreeRemovalError != nil {
 		return errors.New(ws.WorktreeRemovalError.Message)
 	}
 	return nil

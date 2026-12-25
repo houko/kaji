@@ -38,11 +38,16 @@ type worktreeLifecycle struct {
 // errUncommittedWorktree refuses an archive that would have to delete uncommitted work.
 var errUncommittedWorktree = errors.New("uncommitted changes")
 
+// errWorkspaceRestored ends an archive whose workspace came back during the teardown.
+var errWorkspaceRestored = errors.New("was restored while its worktree was being removed, so it is not archived")
+
 type lifecycleOp struct {
 	cancel context.CancelFunc
 	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
 	abort context.CancelFunc
 	done  chan struct{}
+	// undone tells, once done is closed, that an undo ended the removal of a worktree.
+	undone bool
 }
 
 const (
@@ -433,13 +438,11 @@ func (d *Daemon) reblockChangedSetup(ws *protocol.Workspace) (bool, error) {
 	if projectAllowsSetup(proj, cfg.Hash()) {
 		return false, nil
 	}
-	ws.SetupBlocked = true
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = true })
 	if err != nil {
 		return false, err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.publishSetupSnapshot(saved.ID, d.blockedSetupSnapshot(saved))
 	return true, nil
 }
@@ -464,13 +467,11 @@ func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
 	}
-	ws.SetupBlocked = false
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = false })
 	if err != nil {
 		return err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return nil
 }
 
@@ -597,12 +598,13 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
 		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
 			if !cur.Archived {
+				op.undone = true
 				return
 			}
 			ws = cur
 		}
 		// The teardown of a worktree already half deleted has run, and would miss files now.
-		partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+		partial := partlyRemoved(ws)
 		if !partial {
 			err := d.runWorktreeTeardown(ctx, ws, &proj)
 			if ctx.Err() != nil {
@@ -610,6 +612,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				stopping := l.stopping
 				l.mu.Unlock()
 				if !stopping {
+					op.undone = true
 					return
 				}
 				err = errors.New("the daemon stopped before it deleted the worktree")
@@ -719,9 +722,9 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 		return unavailable("workspace_not_archived", "This workspace is not archived."), &ws
 	}
 	recoverable := func(action protocol.WorkspaceRecoveryAction) protocol.WorkspaceRecoveryState {
-		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch}
+		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch, WorktreeRemovalError: ws.WorktreeRemovalError}
 	}
-	if dirExists {
+	if dirExists && !partlyRemoved(ws) {
 		return recoverable(protocol.RecoveryUnarchive), &ws
 	}
 	if ws.Kind != protocol.WorkspaceKindWorktree {
@@ -741,7 +744,7 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 	return recoverable(protocol.RecoveryRestore), &ws
 }
 
-// restoreWorkspaceRecovery recreates a missing worktree on its branch when needed, then unarchives the workspace and the sessions archive took down.
+// restoreWorkspaceRecovery recreates a missing or partly deleted worktree on its branch when needed, then unarchives the workspace and the sessions archive took down.
 func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
 	resp := protocol.WorkspaceRecoveryRestoreResponse{WorkspaceID: workspaceID}
 	d.cancelWorktreeRemoval(workspaceID)
@@ -763,7 +766,7 @@ func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID strin
 	return resp, nil
 }
 
-// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed, and unarchives the workspace and its sessions.
+// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed or partly deleted, and unarchives the workspace and its sessions.
 func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
 	d.cancelWorktreeRemoval(workspaceID)
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
@@ -773,7 +776,7 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	if !ws.Archived {
 		return ws, nil
 	}
-	if ws.Kind == protocol.WorkspaceKindWorktree && !isDir(ws.Cwd) {
+	if ws.Kind == protocol.WorkspaceKindWorktree && (!isDir(ws.Cwd) || partlyRemoved(ws)) {
 		if err := d.recreateWorktree(ctx, ws); err != nil {
 			return ws, err
 		}
@@ -781,18 +784,28 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	return d.unarchiveWorkspaceRecord(ws)
 }
 
-// recreateWorktree prunes the stale registration and adds the worktree back at its original path, on its branch when it still exists or as a new branch from the base otherwise.
+// partlyRemoved reports whether files of the archived worktree workspace ws may be gone because a deletion of its worktree broke off. What is left is not whole, and usually no worktree to git any more.
+func partlyRemoved(ws protocol.Workspace) bool {
+	return ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+}
+
+// recreateWorktree prunes the stale registration and adds the worktree back at its original path, on its branch when it still exists or as a new branch from the base otherwise. What a deletion that broke off left there is kept and completed.
 func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) error {
 	source := d.worktreeSourceCheckout(ws)
 	if source == "" {
 		return errors.New("the source repository needed to restore this worktree no longer exists")
 	}
-	_ = d.git.PruneWorktrees(ctx, source)
 	branch := ws.Branch
 	if branch == "" {
 		branch = "restored/" + ws.ID
 	}
-	_, err := d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	var err error
+	if isDir(ws.Cwd) {
+		err = d.git.RestorePartialWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	} else {
+		_ = d.git.PruneWorktrees(ctx, source)
+		_, err = d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	}
 	if err != nil {
 		return fmt.Errorf("restore worktree: %w", err)
 	}
@@ -806,17 +819,13 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 	for _, sessionID := range ws.ArchivedSessionIDs {
 		_, _ = d.sessions.Archive(sessionID, false)
 	}
-	ws.Archived = false
-	ws.ArchivedAt = nil
-	ws.ArchivedSessionIDs = nil
-	ws.SnoozedUntil = nil
-	ws.WorktreeRemovalError = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
+		ws.Archived = false
+		ws.ArchivedAt = nil
+		ws.ArchivedSessionIDs = nil
+		ws.SnoozedUntil = nil
+		ws.WorktreeRemovalError = nil
+	})
 }
 
 func isDir(path string) bool {

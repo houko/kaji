@@ -105,6 +105,19 @@ func PinTree(ctx context.Context, cwd, ref, tree string) (string, error) {
 	return sha, nil
 }
 
+// RestoreSnapshot writes the files below cwd that the snapshot ref holds, untracked ones included. It leaves the index and files the snapshot lacks alone.
+func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	// A snapshot of an empty directory, as in a new project, has nothing to restore, and git restore fails on it.
+	if out, err := runGit(ctx, cwd, "ls-tree", ref); err == nil && strings.TrimSpace(out) == "" {
+		return nil
+	}
+	// Overlay mode keeps files the snapshot lacks; restoring only the worktree keeps its untracked files untracked instead of staging them.
+	_, err := runGit(ctx, cwd, "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
+	return err
+}
+
 // PinRef points ref at an existing commit, such as a forked session's copy of another session's checkpoint, so git gc keeps the commit while ref exists.
 func PinRef(ctx context.Context, cwd, ref, sha string) error {
 	_, err := runGit(ctx, cwd, "update-ref", ref, sha)

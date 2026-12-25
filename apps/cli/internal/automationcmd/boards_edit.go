@@ -56,9 +56,13 @@ func newBoardCreateCmd() *cobra.Command {
 			if strings.TrimSpace(args[0]) == "" {
 				return errors.New("a board needs a name")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				projectID, err := target.project(ctx, cl)
 				if err != nil {
+					return err
+				}
+				b.Provider = strings.ToLower(strings.TrimSpace(b.Provider))
+				if err := checkBoardChoice(ctx, cl, projectID, cmdutil.ProviderChoice{Model: b.Model, Mode: b.ModeID, Thinking: b.ThinkingOptionID}, b.Provider); err != nil {
 					return err
 				}
 				b.ProjectID, b.Name = projectID, args[0]
@@ -76,13 +80,74 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
+// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the daemon's default provider. The board keeps what it is given, and only the session of a card would show the mistake.
+func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, provider string, fallbacks ...string) error {
+	if provider == "" && choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
+		return nil
+	}
+	id := cmdutil.FirstNonEmpty(append([]string{provider}, fallbacks...)...)
+	if id == "" {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			return err
+		}
+		if id = cfg.DefaultProvider; id == "" {
+			return nil
+		}
+	}
+	p, err := cmdutil.FindProvider(ctx, cl, id)
+	if err != nil {
+		return err
+	}
+	if choice.Dir, err = projectDir(ctx, cl, projectID); err != nil {
+		return err
+	}
+	_, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice)
+	return err
+}
+
+// providerChange resolves a provider setting before and after a change, where an empty one stands for the next of fallbacks and at last for the daemon's default provider. It returns the new provider, and "" when the change leaves the same one.
+func providerChange(ctx context.Context, cl *client.Client, before, after string, fallbacks ...string) (string, error) {
+	resolve := func(id string) (string, error) {
+		if id = cmdutil.FirstNonEmpty(append([]string{id}, fallbacks...)...); id != "" {
+			return id, nil
+		}
+		cfg, err := cl.GetDaemonConfig(ctx)
+		return cfg.DefaultProvider, err
+	}
+	if before == after {
+		return "", nil
+	}
+	old, err := resolve(before)
+	if err != nil {
+		return "", err
+	}
+	now, err := resolve(after)
+	if err != nil || strings.EqualFold(old, now) {
+		return "", err
+	}
+	return now, nil
+}
+
+// modeOnProvider returns mode, or "" when the provider does not offer it.
+func modeOnProvider(ctx context.Context, cl *client.Client, provider, mode string) (string, error) {
+	p, err := cmdutil.FindProvider(ctx, cl, provider)
+	if err != nil {
+		return "", err
+	}
+	if len(p.Modes) > 0 && protocol.ResolveSessionMode(p.Modes, mode) == "" {
+		return "", nil
+	}
+	return mode, nil
+}
+
 func newBoardSetCmd() *cobra.Command {
 	var target boardTarget
 	var want protocol.Board
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Rename a board or change the session settings its cards start with",
-		Long:  "Rename a board or change the session settings its cards start with. Only the flags given change; pass an empty value to clear one. Use `kaji board autorun` for auto-run.",
+		Long:  "Rename a board or change the session settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too; the cards that have not started and name no provider of their own lose theirs as well. Use `kaji board autorun` for auto-run.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -92,11 +157,13 @@ func newBoardSetCmd() *cobra.Command {
 			if changed("name") && strings.TrimSpace(want.Name) == "" {
 				return errors.New("--name must not be empty")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
 					return err
 				}
+				before := b.Provider
+				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				for flag, apply := range map[string]func(){
 					"name":              func() { b.Name = want.Name },
 					"provider":          func() { b.Provider = want.Provider },
@@ -109,6 +176,28 @@ func newBoardSetCmd() *cobra.Command {
 					if changed(flag) {
 						apply()
 					}
+				}
+				provider, err := providerChange(ctx, cl, before, b.Provider)
+				if err != nil {
+					return err
+				}
+				if provider != "" {
+					// Models and thinking levels belong to a provider.
+					if !changed("model") {
+						b.Model = ""
+					}
+					if !changed("thinking") {
+						b.ThinkingOptionID = ""
+					}
+					if !changed("mode") {
+						if b.ModeID, err = modeOnProvider(ctx, cl, provider, b.ModeID); err != nil {
+							return err
+						}
+					}
+				}
+				// The flags left out are empty in want.
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, want.Provider, b.Provider); err != nil {
+					return err
 				}
 				saved, err := cl.UpsertBoard(ctx, b)
 				if err != nil {
@@ -239,7 +328,7 @@ func newBoardEditCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <card>",
 		Short: "Change a card's title, prompt, attachments or session settings",
-		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. --image and --file add to what is attached, or replace it together with --clear-attachments.",
+		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. Another provider also clears the card's model, and a mode it does not have, unless they are given too. --image and --file add to what is attached, or replace it together with --clear-attachments.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
@@ -250,7 +339,7 @@ func newBoardEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -261,7 +350,16 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("prompt") {
 					c.Prompt = want.Prompt
 				}
+				res, err := cl.ListBoardCards(ctx, c.BoardID)
+				if err != nil {
+					return err
+				}
+				provider := ""
+				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				if changed("provider") {
+					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, res.Board.Provider); err != nil {
+						return err
+					}
 					c.Provider = want.Provider
 				}
 				if changed("model") {
@@ -270,14 +368,24 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("mode") {
 					c.ModeID = want.ModeID
 				}
+				if provider != "" {
+					// Models belong to a provider.
+					if !changed("model") {
+						c.Model = ""
+					}
+					if !changed("mode") {
+						if c.ModeID, err = modeOnProvider(ctx, cl, provider, c.ModeID); err != nil {
+							return err
+						}
+					}
+				}
+				if err := checkBoardChoice(ctx, cl, res.Board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, want.Provider, c.Provider, res.Board.Provider); err != nil {
+					return err
+				}
 				if clearAttachments {
 					c.Attachments = nil
 				}
 				if len(files) > 0 {
-					res, err := cl.ListBoardCards(ctx, c.BoardID)
-					if err != nil {
-						return err
-					}
 					added, err := attachToBoard(ctx, cl, res.Board, files)
 					if err != nil {
 						return err

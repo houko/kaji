@@ -79,6 +79,7 @@ func NewBoardCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and session"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
 	cmd.AddCommand(boardEditCmds()...)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -170,9 +171,13 @@ func newBoardAddCmd() *cobra.Command {
 			if strings.TrimSpace(args[0]) == "" {
 				return errors.New("a card needs a title")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
+					return err
+				}
+				card.Provider = strings.ToLower(strings.TrimSpace(card.Provider))
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
 					return err
 				}
 				card.BoardID, card.Title = b.ID, args[0]
@@ -203,15 +208,23 @@ func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, fil
 	if len(files) == 0 {
 		return nil, nil
 	}
-	list, err := cl.ListProjects(ctx)
+	dir, err := projectDir(ctx, cl, b.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == b.ProjectID })
-	if i < 0 {
-		return nil, fmt.Errorf("project not found: %s", b.ProjectID)
+	return cmdutil.Upload(ctx, cl, dir, files)
+}
+
+func projectDir(ctx context.Context, cl *client.Client, projectID string) (string, error) {
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return "", err
 	}
-	return cmdutil.Upload(ctx, cl, list[i].Path, files)
+	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == projectID })
+	if i < 0 {
+		return "", fmt.Errorf("project not found: %s", projectID)
+	}
+	return list[i].Path, nil
 }
 
 func newBoardStartCmd() *cobra.Command {

@@ -26,6 +26,8 @@ func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) er
 func (boardToolOps) LastReply(string) string                                             { return "" }
 func (boardToolOps) ArchiveWorkspace(string) error                                       { return nil }
 func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
+func (boardToolOps) DefaultProvider() string                                             { return "" }
+func (boardToolOps) ProviderModes(string) []protocol.SessionMode                         { return nil }
 func (boardToolOps) ScheduleCapReached() bool                                            { return false }
 func (boardToolOps) Changed(protocol.BoardChanged)                                       {}
 

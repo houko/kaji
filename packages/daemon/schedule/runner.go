@@ -1132,7 +1132,7 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose session is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
 	waitRes, err := r.sessions.WaitForFinish(r.ctx, run.SessionID)
 	for err == nil && waitRes.Session.Status == protocol.SessionStatusError && r.sessions.WaitForResume(r.ctx, run.SessionID) {
@@ -1147,6 +1147,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		status, summary, errText = protocol.ScheduleRunFailed, "", err.Error()
 	case waitRes.Session.Status == protocol.SessionStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Session.LastError
+	case waitRes.Canceled:
+		status, summary, errText = protocol.ScheduleRunFailed, "", "the session was stopped before the run finished"
 	}
 	switch {
 	case sc.Silent:
@@ -1156,7 +1158,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		if archived && run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)
 		}
-	case sc.ArchiveOnFinish && !sc.TargetsSession():
+	case sc.ArchiveOnFinish && !sc.TargetsSession() && !waitRes.Canceled:
 		_, _ = r.sessions.Archive(run.SessionID, true)
 		if run.WorkspaceID != "" && ops != nil {
 			_ = ops.ArchiveWorkspace(r.ctx, run.WorkspaceID)

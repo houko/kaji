@@ -31,7 +31,7 @@ var (
 	pushRejectedRe = regexp.MustCompile(`(?i)\[rejected\]|\[remote rejected\]|updates were rejected|non-fast-forward|fetch first|hook declined|pre-push|failed to push some refs`)
 	pushHookRe     = regexp.MustCompile(`(?i)\b(?:pre-push|prepush|husky|lefthook)\b|hook declined to push`)
 	lintOutputRe   = regexp.MustCompile(`(?i)\b(?:eslint|oxlint|lint-staged|golangci-lint|lint)\b`)
-	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind`)
+	behindRemoteRe = regexp.MustCompile(`(?i)non-fast-forward|fetch first|tip of your current branch is behind|remote ref updated since checkout`)
 )
 
 // commitFailure classifies a failed `git commit`: unmerged paths become MERGE_CONFLICT with the paused operation, a failure a commit hook caused becomes COMMIT_HOOK_FAILED with the output tail, and anything else keeps what git said.
@@ -78,6 +78,8 @@ func pushFailure(err error) error {
 	return err
 }
 
+const behindRemoteMessage = "Push rejected: the remote branch has commits this branch does not have"
+
 func classifyPushOutput(output string) *protocol.CheckoutError {
 	output = strings.TrimSpace(output)
 	if pushUnreachableRe.MatchString(output) || !pushRejectedRe.MatchString(output) {
@@ -90,7 +92,7 @@ func classifyPushOutput(output string) *protocol.CheckoutError {
 	case pushHookRe.MatchString(output):
 		msg = "Pre-push hook failed"
 	case behindRemoteRe.MatchString(output):
-		msg = "Push rejected: the remote branch has commits this branch does not have"
+		msg = behindRemoteMessage
 	}
 	tail, truncated := tailLog(output)
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: msg, Output: tail, OutputTruncated: truncated}

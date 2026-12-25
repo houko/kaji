@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -183,8 +184,12 @@ func newReviewNoteCmd() *cobra.Command {
 				return err
 			}
 			return withNotes(func(ctx context.Context, cl *client.Client, ws protocol.Workspace, _ []protocol.ReviewNote) error {
-				note := protocol.ReviewNote{ID: "rn-" + uuid.NewString()[:12], File: file, StartLine: start - 1, EndLine: end - 1, Side: protocol.ReviewNoteSideNew, Body: text}
-				content, err := noteFileContent(ctx, cl, ws, file, old)
+				name, err := rootFileName(ctx, cl, ws, file)
+				if err != nil {
+					return err
+				}
+				note := protocol.ReviewNote{ID: "rn-" + uuid.NewString()[:12], File: name, StartLine: start - 1, EndLine: end - 1, Side: protocol.ReviewNoteSideNew, Body: text}
+				content, err := noteFileContent(ctx, cl, ws, file, name, old)
 				if err != nil {
 					return err
 				}
@@ -262,23 +267,39 @@ func newReviewNoteCmd() *cobra.Command {
 			if rmAll == (len(args) > 0) {
 				return errors.New("name the notes, or pass --all alone")
 			}
-			return withNotes(func(ctx context.Context, cl *client.Client, ws protocol.Workspace, notes []protocol.ReviewNote) error {
-				found := notes
+			remove := func(ctx context.Context, cl *client.Client, workspaceID string, notes []protocol.ReviewNote) error {
+				if len(notes) > 0 {
+					if _, err := cl.DeleteReviewNotes(ctx, workspaceID, noteIDs(notes), false); err != nil {
+						return err
+					}
+				}
+				printNoteAction("deleted", notes)
+				return nil
+			}
+			var unconfirmed []protocol.ReviewNote
+			err := withNotes(func(ctx context.Context, cl *client.Client, ws protocol.Workspace, notes []protocol.ReviewNote) error {
+				if rmAll && !yes && len(notes) > 0 {
+					unconfirmed = notes
+					return nil
+				}
 				if !rmAll {
 					var err error
-					if found, err = pickNotes(notes, args); err != nil {
-						return err
-					}
-				} else if len(notes) > 0 && !yes && !cmdutil.Confirm(fmt.Sprintf("Delete every note of %s (%d)?", ws.ID, len(notes))) {
-					return errors.New("delete canceled")
-				}
-				if len(found) > 0 {
-					if _, err := cl.DeleteReviewNotes(ctx, ws.ID, noteIDs(found), false); err != nil {
+					if notes, err = pickNotes(notes, args); err != nil {
 						return err
 					}
 				}
-				printNoteAction("deleted", found)
-				return nil
+				return remove(ctx, cl, ws.ID, notes)
+			})
+			if err != nil || len(unconfirmed) == 0 {
+				return err
+			}
+			// The confirmation waits for a person, so the connection is opened again after it.
+			id := unconfirmed[0].WorkspaceID
+			if !cmdutil.Confirm(fmt.Sprintf("Delete every note of %s (%d)?", id, len(unconfirmed))) {
+				return errors.New("delete canceled")
+			}
+			return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+				return remove(ctx, cl, id, unconfirmed)
 			})
 		},
 	}
@@ -316,13 +337,21 @@ func newReviewNoteCmd() *cobra.Command {
 				if len(found) == 0 {
 					return fmt.Errorf("workspace %s has no open notes", ws.ID)
 				}
+				st, err := cl.CheckoutStatus(ctx, ws.Cwd, ws.BaseBranch)
+				if err != nil {
+					return err
+				}
 				contents := map[string]string{}
 				for _, n := range found {
 					if _, ok := contents[n.File]; ok || n.OnOldSide() || n.Outdated {
 						continue
 					}
+					dir, name, ok := placeRootFile(ws.Cwd, st.Dir, n.File)
+					if !ok {
+						continue
+					}
 					// Without the lines around it the note still reads, so a file that cannot be read is no reason to fail.
-					if res, err := cl.ReadFile(ctx, ws.Cwd, n.File); err == nil && !res.Binary {
+					if res, err := cl.ReadFile(ctx, dir, name); err == nil && !res.Binary {
 						contents[n.File] = res.Content
 					}
 				}
@@ -355,8 +384,36 @@ func noteText(cmd *cobra.Command, body *bodyFlags) (string, error) {
 	return text, err
 }
 
-// noteFileContent reads the side of a file a note is written on: the file as it is now, or as it was before the workspace's changes.
-func noteFileContent(ctx context.Context, cl *client.Client, ws protocol.Workspace, file string, old bool) (string, error) {
+// rootFileName is how the diff and the notes on it name a file of the workspace: from the repository root, which can be above the workspace.
+func rootFileName(ctx context.Context, cl *client.Client, ws protocol.Workspace, file string) (string, error) {
+	st, err := cl.CheckoutStatus(ctx, ws.Cwd, ws.BaseBranch)
+	if err != nil {
+		return "", err
+	}
+	name, inside := strings.CutPrefix(file, slashed(ws.Cwd)+"/")
+	if !inside && (path.IsAbs(file) || filepath.IsAbs(file)) {
+		// The daemon knows the links in the path.
+		return file, nil
+	}
+	return path.Join(st.Dir, name), nil
+}
+
+// placeRootFile finds the directory and the name to read a file by that is named from the repository root, for a workspace at cwd that is dir below that root.
+func placeRootFile(cwd, dir, file string) (in, name string, ok bool) {
+	if dir == "" {
+		return cwd, file, true
+	}
+	if name, ok := strings.CutPrefix(file, dir+"/"); ok {
+		return cwd, name, true
+	}
+	root, ok := strings.CutSuffix(slashed(cwd), "/"+dir)
+	return root, file, ok
+}
+
+func slashed(dir string) string { return path.Clean(strings.ReplaceAll(dir, "\\", "/")) }
+
+// noteFileContent reads the side of a file a note is written on: the file as it is now, or as it was before the workspace's changes. file names it for the workspace and name for the diff.
+func noteFileContent(ctx context.Context, cl *client.Client, ws protocol.Workspace, file, name string, old bool) (string, error) {
 	if !old {
 		res, err := cl.ReadFile(ctx, ws.Cwd, file)
 		if err != nil {
@@ -367,12 +424,12 @@ func noteFileContent(ctx context.Context, cl *client.Client, ws protocol.Workspa
 		}
 		return res.Content, nil
 	}
-	resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: ws.Cwd, Mode: protocol.DiffModeAll, BaseRef: ws.BaseBranch, Paths: []string{file}, LoadGenerated: true})
+	resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: ws.Cwd, Mode: protocol.DiffModeAll, BaseRef: ws.BaseBranch, Paths: []string{name}, LoadGenerated: true})
 	if err != nil {
 		return "", err
 	}
 	for _, f := range resp.Files {
-		if f.Path == file && f.OldContent != "" {
+		if f.Path == name && f.OldContent != "" {
 			return f.OldContent, nil
 		}
 	}

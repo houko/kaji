@@ -101,3 +101,42 @@ func TestBuildMCPClientCommands(t *testing.T) {
 		t.Fatalf("single quotes must be escaped: %s", quoted.Claude)
 	}
 }
+
+func TestResolveSessionMode(t *testing.T) {
+	modes := func(ids ...string) []SessionMode {
+		out := make([]SessionMode, len(ids))
+		for i, id := range ids {
+			out[i].ID = id
+		}
+		return out
+	}
+	kaji := modes("default", "auto", "plan", "full-access")
+	muse := modes("onRequest", "promptUnmatched", "denyUnmatched", "allowAll")
+	opencode := modes("build", "auto", "plan")
+	cases := []struct {
+		modes      []SessionMode
+		mode, want string
+	}{
+		{kaji, "full-access", "full-access"},
+		{kaji, "auto", "auto"},
+		{kaji, "yolo", ""},
+		{muse, "full-access", "allowAll"},
+		{muse, "plan", "denyUnmatched"},
+		{muse, "default", "onRequest"},
+		{muse, "promptUnmatched", "promptUnmatched"},
+		{muse, "bogus", ""},
+		{opencode, "default", "build"},
+		// The auto beside build is Kaji's reviewed mode, which is not full access.
+		{opencode, "full-access", ""},
+		{modes("session", "auto", "ask"), "full-access", "session"},
+		{modes("read-only", "auto"), "full-access", "auto"},
+		{modes("read-only", "auto"), "plan", "read-only"},
+		{modes("Default", "YOLO"), "full-access", "YOLO"},
+		{nil, "default", ""},
+	}
+	for _, c := range cases {
+		if got := ResolveSessionMode(c.modes, c.mode); got != c.want {
+			t.Errorf("ResolveSessionMode(%v, %q) = %q, want %q", c.modes, c.mode, got, c.want)
+		}
+	}
+}

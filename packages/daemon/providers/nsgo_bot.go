@@ -102,7 +102,7 @@ func (p *NSGoBotProvider) FetchCatalog(ctx context.Context, launch LaunchOverrid
 	if !ok {
 		return ProviderCatalog{}, errNSGoBotNoModel
 	}
-	return ProviderCatalog{Models: []protocol.AgentModelDefinition{{Provider: p.ID(), ID: m.ID, Label: m.Name, IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: int(m.ContextWindow)}}}, nil
+	return ProviderCatalog{ModelsComplete: true, Models: []protocol.AgentModelDefinition{{Provider: p.ID(), ID: m.ID, Label: m.Name, IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: int(m.ContextWindow)}}}, nil
 }
 
 // CheckConnection reaches the bot without sending it a message, which would stay in the user's conversation.

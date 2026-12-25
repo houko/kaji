@@ -34,6 +34,51 @@ func TestBotProactiveSettingsCLI(t *testing.T) {
 	c.refused("daily, weekly or off", "bot", "create", "Eve", "--memory-upkeep", "hourly")
 }
 
+func TestBotProviderAndPermissionCLI(t *testing.T) {
+	c, cl := startAreaDaemon(t, "", tunableProvider{})
+	var bot protocol.Bot
+	c.run(&bot, "bot", "create", "Ann", "--provider", "Demo", "--model", "kaji-fast", "--permission", "auto")
+	check := func(want string, mode protocol.BotPermissionMode) {
+		t.Helper()
+		b, err := cl.GetBot(t.Context(), bot.ID)
+		if err != nil || b.Name != "Ann" || b.Provider+"/"+b.Model != want || b.PermissionMode != mode {
+			t.Fatalf("bot = %+v, %v; want %s in mode %s", b, err, want, mode)
+		}
+	}
+	check("demo/kaji-fast", protocol.BotPermAuto)
+
+	for _, bad := range []struct {
+		want string
+		args []string
+	}{
+		{"unknown provider", []string{"--provider", "nope"}},
+		{"has no model", []string{"--provider", "demo", "--model", "none"}},
+		{"ask, accept_edits, auto or full", []string{"--permission", "yolo"}},
+		{"at least 1", []string{"--look-around-hours", "0"}},
+		{"at least 1", []string{"--look-around-hours", "-5"}},
+	} {
+		c.refused(bad.want, append([]string{"bot", "create", "Eve"}, bad.args...)...)
+		c.refused(bad.want, append([]string{"bot", "set", bot.ID, "--purpose", "x"}, bad.args...)...)
+	}
+	c.refused("has no model", "bot", "set", bot.ID, "--model", "none")
+	c.refused("ask, accept_edits, auto or full", "bot", "set", bot.ID, "--permission", "")
+	c.refused("--name must not be empty", "bot", "set", bot.ID, "--name", " ")
+	c.refused("--provider must not be empty", "bot", "set", bot.ID, "--provider", "")
+	check("demo/kaji-fast", protocol.BotPermAuto)
+	if list, err := cl.ListBots(t.Context()); err != nil || len(list) != 1 || list[0].Purpose != bot.Purpose {
+		t.Fatalf("refused commands left %+v, %v", list, err)
+	}
+
+	c.run(&bot, "bot", "set", bot.ID, "--provider", "Demo", "--permission", "ask")
+	check("demo/kaji-fast", protocol.BotPermAsk)
+	c.run(&bot, "bot", "set", bot.ID, "--provider", "tunable")
+	check("tunable/", protocol.BotPermAsk)
+	c.run(&bot, "bot", "set", bot.ID, "--provider", "demo", "--model", "kaji-fast")
+	check("demo/kaji-fast", protocol.BotPermAsk)
+	c.run(&bot, "bot", "set", bot.ID, "--model", "")
+	check("demo/", protocol.BotPermAsk)
+}
+
 func TestBotGroupSetCLI(t *testing.T) {
 	c, cl := startAreaDaemon(t, "")
 	ids := map[string]string{}

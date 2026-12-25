@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -258,17 +257,10 @@ func acpModeAlias(st *acpSessionState, mode string) string {
 	if mode == "" || (mode != protocol.SessionModeAuto && st.hasMode(mode)) {
 		return mode
 	}
-	var candidates []string
-	switch mode {
-	case "full-access":
-		candidates = []string{"bypassPermissions", "yolo", "full-access", "auto", "agent"}
-	case "plan":
-		candidates = []string{"plan", "read-only", "readonly"}
-	case "default":
-		candidates = defaultLikeModes
-	case protocol.SessionModeAuto:
+	candidates := protocol.SessionModeAliases(mode)
+	if mode == protocol.SessionModeAuto {
 		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review. Only an agent without a default-like mode keeps its native auto, which withAutoMode then offers in place of Kaji's.
-		candidates = append(slices.Clone(defaultLikeModes), protocol.SessionModeAuto)
+		candidates = append(candidates, protocol.SessionModeAuto)
 	}
 	for _, c := range candidates {
 		for _, m := range st.Modes {
@@ -445,8 +437,13 @@ func (p *ACPProvider) ListCommands(_ context.Context, _ string, _ LaunchOverride
 	return append([]protocol.SlashCommand(nil), p.lastCommands...), nil
 }
 
-// FetchCatalog runs a short ACP handshake (initialize + session/new in the home directory) to read the agent's models, modes, thinking levels and advertised commands.
+// FetchCatalog reads the catalog of a session in the home directory.
 func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
+	return p.FetchCatalogIn(ctx, launch, probeDir())
+}
+
+// FetchCatalogIn runs a short ACP handshake (initialize + session/new in dir) to read the agent's models, modes, thinking levels and advertised commands.
+func (p *ACPProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride, dir string) (ProviderCatalog, error) {
 	bin, args, env, ok := p.launch(launch)
 	if !ok {
 		return ProviderCatalog{}, errNotInstalled
@@ -460,7 +457,7 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	var cmdMu sync.Mutex
 	var cmds []protocol.SlashCommand
 	gotCommands := make(chan struct{}, 1)
-	rpc, err := startStdioRPC(ctx, bin, args, probeDir(), env, func(method string, params json.RawMessage) {
+	rpc, err := startStdioRPC(ctx, bin, args, dir, env, func(method string, params json.RawMessage) {
 		if method != "session/update" {
 			return
 		}
@@ -496,7 +493,7 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 			return ProviderCatalog{}, err
 		}
 	}
-	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": probeDir(), "mcpServers": []any{}})
+	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
 	if err != nil {
 		return ProviderCatalog{}, err
 	}
@@ -512,5 +509,6 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	if len(cmds) > 0 {
 		p.SetCommands(cmds)
 	}
-	return ProviderCatalog{Models: st.Models, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
+	// acpSelectionCalls leaves a session that lists models on its own model when asked for one it does not list.
+	return ProviderCatalog{Models: st.Models, ModelsComplete: len(st.Models) > 0, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
 }

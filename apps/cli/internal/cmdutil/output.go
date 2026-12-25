@@ -49,6 +49,14 @@ func ValidateOutputFlags() error {
 	}
 }
 
+// ValidateStreamFormat refuses YAML for a command that prints while something goes on: it has text or one JSON document per line.
+func ValidateStreamFormat(command string) error {
+	if OutputFormat() == FormatYAML {
+		return fmt.Errorf("%s prints text or, with --json, one JSON document per line, but not yaml", command)
+	}
+	return nil
+}
+
 // StructuredOutput reports whether the command should print machine-readable data instead of human text.
 func StructuredOutput() bool {
 	return OutputFormat() != FormatTable

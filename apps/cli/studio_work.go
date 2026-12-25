@@ -113,6 +113,7 @@ func newStudioAssignCmd() *cobra.Command {
 			if !cmd.Flags().Changed("auto-resume") {
 				o.AutoResume = o.Enqueue && !o.NativeSwarm && !o.Swarm
 			}
+			provider, model = strings.ToLower(strings.TrimSpace(provider)), strings.TrimSpace(model)
 			if recruit == "" && (provider != "" || model != "") {
 				return errors.New("--provider and --model describe the lead hired with --recruit")
 			}
@@ -176,6 +177,9 @@ func newStudioAssignCmd() *cobra.Command {
 						if hired != "antigravity" {
 							return errors.New("--agy-swarm needs an Antigravity lead; hire one with --provider antigravity")
 						}
+					}
+					if err := cmdutil.CheckProviderAndModel(ctx, cl, provider, model, ""); err != nil {
+						return err
 					}
 					// The same starter the Studio screen hires: it asks for permission and does nothing on its own.
 					off := false

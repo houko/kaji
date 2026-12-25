@@ -26,12 +26,10 @@ func (d *Daemon) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protoc
 	if err != nil {
 		return ws, err
 	}
-	ws.SnoozedUntil = wake
-	saved, err := d.store.SaveWorkspace(ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SnoozedUntil = wake })
 	if err != nil {
 		return ws, err
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.scheduleSnoozeWake()
 	return saved, nil
 }
@@ -41,13 +39,14 @@ func (d *Daemon) wakeWorkspace(workspaceID string) bool {
 	if workspaceID == "" {
 		return false
 	}
-	ws, ok, err := d.store.GetWorkspace(workspaceID)
-	if err != nil || !ok || ws.SnoozedUntil == nil {
-		return false
-	}
-	ws.SnoozedUntil = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
+	saved, ok, err := d.store.UpdateWorkspace(workspaceID, func(ws *protocol.Workspace) bool {
+		if ws.SnoozedUntil == nil {
+			return false
+		}
+		ws.SnoozedUntil = nil
+		return true
+	})
+	if err != nil || !ok {
 		return false
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)

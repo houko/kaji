@@ -28,6 +28,13 @@ type creationRejectedError struct{ err error }
 func (e creationRejectedError) Error() string { return e.err.Error() }
 func (e creationRejectedError) Unwrap() error { return e.err }
 
+// creationKeyConflictError marks a key that an earlier, different request has used.
+type creationKeyConflictError struct{ kind protocol.CreationKind }
+
+func (e creationKeyConflictError) Error() string {
+	return string(e.kind) + "_request_key_conflict"
+}
+
 // creationObserver receives every committed snapshot of one creation.
 type creationObserver func(protocol.CreationSnapshot)
 
@@ -112,7 +119,7 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 	}
 	if ok && rec.Fingerprint != fp {
 		c.mu.Unlock()
-		return protocol.CreationSnapshot{}, fmt.Errorf("%s_request_key_conflict", in.kind)
+		return protocol.CreationSnapshot{}, creationKeyConflictError{in.kind}
 	}
 	if run := c.active[identity]; run != nil {
 		c.mu.Unlock()
@@ -472,15 +479,16 @@ func (d *Daemon) sendCreationUpdate(client *wsClient, snap protocol.CreationSnap
 
 // createWorkspaceKeyed runs workspace.create.request through the creation service: workspace, then the optional initial session, then its prompt.
 func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-	return d.createGroupedWorkspace(ctx, client, req, "")
+	return d.createGroupedWorkspace(ctx, client, req, req, "")
 }
 
-func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, groupID string) (protocol.CreateWorkspaceResponse, error) {
+// createGroupedWorkspace is createWorkspaceKeyed for a workspace of an arena, or of none with an empty groupID. asked is the request as its key stands for it: a rerun has to repeat asked, while what else is in req may have changed.
+func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, req, asked protocol.CreateWorkspaceRequest, groupID string) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
-	intent := req
+	intent := asked
 	intent.IdempotencyKey = ""
 	intent.Subscribe = false
 	prompt := strings.TrimSpace(req.InitialPrompt)

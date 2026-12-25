@@ -463,14 +463,15 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 		snap protocol.SessionSnapshot
 		err  error
 	)
-	switch {
-	case running && behavior == protocol.ActiveTurnSteer && canSteer:
-		snap, err = m.steer(req.SessionID, req.Text, src)
-	case running && behavior != protocol.ActiveTurnQueue:
-		snap, err = m.interruptWith(req, src)
-	default:
-		snap, err = m.sendMessage(req, src)
-	}
+	snap, err = m.withReceipt(req, func(messageID string) (protocol.SessionSnapshot, error) {
+		switch {
+		case running && behavior == protocol.ActiveTurnSteer && canSteer:
+			return m.steer(req, messageID, src)
+		case running && behavior != protocol.ActiveTurnQueue:
+			return m.interruptWith(req, messageID, src)
+		}
+		return m.deliverMessage(req, messageID, src)
+	})
 	if err != nil && subID != "" {
 		m.dropSubscription(subID)
 	}
@@ -496,7 +497,7 @@ func (m *Manager) Deliver(req protocol.SendSessionMessageRequest) (DeliveryRecei
 }
 
 // interruptWith puts the message at the front of the queue and cancels the running turn, which then dispatches it.
-func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
+func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageID string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[req.SessionID]
 	m.mu.RUnlock()
@@ -507,14 +508,15 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, src *pro
 	cancel := la.cancelTurn
 	if cancel == nil {
 		la.mu.Unlock()
-		return m.sendMessage(req, src)
+		return m.deliverMessage(req, messageID, src)
 	}
 	msg := protocol.QueuedMessage{
-		ID:          "q-" + uuid.NewString()[:8],
-		Text:        req.Text,
-		Attachments: req.Attachments,
-		CreatedAt:   time.Now().UTC(),
-		Source:      src,
+		ID:              "q-" + uuid.NewString()[:8],
+		Text:            req.Text,
+		Attachments:     req.Attachments,
+		CreatedAt:       time.Now().UTC(),
+		ClientMessageID: messageID,
+		Source:          src,
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
 	}

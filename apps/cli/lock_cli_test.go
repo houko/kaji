@@ -45,6 +45,11 @@ func TestCLILockFailsUntilTheSessionHoldsIt(t *testing.T) {
 	if _, err := run("lock", "acquire", "--cwd", repo, "--session", ids[1]); err == nil || !strings.Contains(err.Error(), "number 1 in the queue") {
 		t.Fatalf("a queued acquire must fail: %v", err)
 	}
+	for _, step := range []struct{ verb, want string }{{"acquire", "device\n"}, {"release", "device\n"}, {"release", ""}} {
+		if out, err := run("lock", step.verb, "device", "--session", ids[0], "-o", "table", "-q"); err != nil || out != step.want {
+			t.Fatalf("lock %s -q = %q %v, want %q", step.verb, out, err, step.want)
+		}
+	}
 	out, err := run("lock", "ls")
 	var list []protocol.SessionLock
 	if err != nil || json.Unmarshal([]byte(out), &list) != nil || len(list) != 1 || list[0].Name != "app" || list[0].Holder.SessionID != ids[0] || len(list[0].Queue) != 1 {

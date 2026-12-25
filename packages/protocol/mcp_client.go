@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -25,6 +26,42 @@ const (
 	SessionModeDefault    = "default"
 	SessionModeFullAccess = "full-access"
 )
+
+// SessionModeAliases lists the IDs that providers give one of Kaji's generic modes, the best match first. Auto has those of the ask-before-acting modes it runs on; a provider's own mode has none.
+func SessionModeAliases(mode string) []string {
+	switch mode {
+	case SessionModeFullAccess:
+		return []string{"bypassPermissions", "yolo", SessionModeFullAccess, "allowAll", SessionModeAuto, "session"}
+	case SessionModePlan:
+		return []string{SessionModePlan, "read-only", "readonly", "denyUnmatched"}
+	case SessionModeDefault:
+		return []string{SessionModeDefault, "code", "session", "build", "onRequest"}
+	case SessionModeAuto:
+		return []string{SessionModeDefault, "code", "session", "build"}
+	}
+	return nil
+}
+
+// ResolveSessionMode returns the ID that mode has in a provider's mode list, or "" when the provider does not offer it.
+func ResolveSessionMode(modes []SessionMode, mode string) string {
+	if slices.ContainsFunc(modes, func(m SessionMode) bool { return m.ID == mode }) {
+		return mode
+	}
+	find := func(ids []string) string {
+		for _, id := range ids {
+			if i := slices.IndexFunc(modes, func(m SessionMode) bool { return strings.EqualFold(m.ID, id) }); i >= 0 {
+				return modes[i].ID
+			}
+		}
+		return ""
+	}
+	aliases := SessionModeAliases(mode)
+	if find(SessionModeAliases(SessionModeAuto)) != "" {
+		// Beside an ask-before-acting mode, auto is Kaji's own reviewed mode and not the provider's.
+		aliases = slices.DeleteFunc(aliases, func(id string) bool { return id == SessionModeAuto })
+	}
+	return find(aliases)
+}
 
 // MCPClientPreset is the access level offered when connecting an outside agent (T3 Code's read only, supervised and full access).
 type MCPClientPreset string

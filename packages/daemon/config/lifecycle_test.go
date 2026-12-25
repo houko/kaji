@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestDefaultPairing(t *testing.T) {
@@ -174,5 +176,49 @@ func TestLogFileRotationAndTail(t *testing.T) {
 	}
 	if lines, err := TailFile(filepath.Join(t.TempDir(), "missing.log"), 5, 100); err != nil || lines != nil {
 		t.Fatalf("missing file tail = %v, %v", lines, err)
+	}
+}
+
+// `kaji daemon set-password` writes config.yaml from its own process, and a daemon that saves a setting before it reloads must not bring the old password back.
+func TestPasswordSetByAnotherProcessIsKept(t *testing.T) {
+	t.Setenv("KAJI_PASSWORD", "")
+	t.Setenv("PASEO_PASSWORD", "")
+	home := t.TempDir()
+	daemon, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveSetting := func(mode protocol.KeepAwakeMode) {
+		t.Helper()
+		if _, err := daemon.UpdateConfig(func(c *protocol.DaemonConfig) { c.KeepAwake = mode }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cli.SetPassword("s3cret"); err != nil {
+		t.Fatal(err)
+	}
+	saveSetting(protocol.KeepAwakeOff)
+	saved, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]*Manager{"daemon": daemon, "config.yaml": saved} {
+		if !m.PasswordConfigured() || !m.VerifyPassword("s3cret") || m.VerifyPassword("other") {
+			t.Errorf("%s lost the password", name)
+		}
+	}
+	if saved.Config().KeepAwake != protocol.KeepAwakeOff {
+		t.Fatalf("keep_awake = %s", saved.Config().KeepAwake)
+	}
+	if err := cli.SetPassword(""); err != nil {
+		t.Fatal(err)
+	}
+	saveSetting(protocol.KeepAwakeSession)
+	if daemon.PasswordConfigured() {
+		t.Fatal("the daemon brought a removed password back")
 	}
 }

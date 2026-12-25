@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -50,7 +51,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 				cmdutil.PrintOutput(resp, func() {
 					snap := resp.Snapshot
 					if snap == nil {
-						fmt.Println("no setup has run for this workspace")
+						fmt.Println("no setup has run for this workspace since the daemon started")
 						return
 					}
 					fmt.Printf("status: %s\n", snap.Status)
@@ -63,6 +64,11 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 							code = fmt.Sprint(*c.ExitCode)
 						}
 						fmt.Printf("%d. %-10s exit=%-3s %6dms  %s\n", c.Index, c.Status, code, c.DurationMs, c.Command)
+						if log := strings.TrimRight(c.Log, "\r\n"); c.Status == protocol.SetupCommandFailed && log != "" {
+							for line := range strings.Lines(log + "\n") {
+								fmt.Print("   | " + line)
+							}
+						}
 					}
 					for _, dir := range snap.Detail.SharedDirectories {
 						if dir.Linked {
@@ -105,18 +111,27 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s archived\n", ws.ID) })
-			if *removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree {
+			note := ""
+			if *removeWorktree {
 				list, err := cl.ListWorkspaces(ctx, false)
 				if err != nil {
 					return err
 				}
+				if ws.Kind != protocol.WorkspaceKindWorktree {
+					note = fmt.Sprintf("The folder %s stays, because Kaji did not create it for this workspace. If it is a worktree, kaji worktree archive removes it.", ws.Cwd)
+				}
 				for _, w := range list {
-					if w.Cwd == ws.Cwd {
-						fmt.Fprintf(os.Stderr, "The worktree %s stays, because workspace %s uses it too.\n", ws.Cwd, w.ID)
-						break
+					if w.ID == ws.ID {
+						return fmt.Errorf("workspace %s was restored while its worktree was being removed, so it is not archived", ws.ID)
+					}
+					if w.Cwd == ws.Cwd && ws.Kind == protocol.WorkspaceKindWorktree {
+						note = fmt.Sprintf("The worktree %s stays, because workspace %s uses it too.", ws.Cwd, w.ID)
 					}
 				}
+			}
+			cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s archived\n", ws.ID) })
+			if note != "" {
+				fmt.Fprintln(os.Stderr, note)
 			}
 			return nil
 		})
@@ -135,9 +150,12 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 				cmdutil.PrintOutput(st, func() {
 					if st.Kind == protocol.RecoveryKindRecoverable {
 						fmt.Printf("%-12s recoverable (%s)\n", st.WorkspaceID, st.Action)
-						return
+					} else {
+						fmt.Printf("%-12s unavailable: %s\n", st.WorkspaceID, st.Message)
 					}
-					fmt.Printf("%-12s unavailable: %s\n", st.WorkspaceID, st.Message)
+					if st.WorktreeRemovalError != nil {
+						fmt.Println(worktreeRemovalNote(st.WorkspaceID, *st.WorktreeRemovalError))
+					}
 				})
 				return nil
 			})
@@ -145,7 +163,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "restore <workspace-id>",
-		Short: "Unarchive a workspace, recreating its worktree on its branch when the directory is gone",
+		Short: "Unarchive a workspace, recreating its worktree on its branch when the directory is gone or a removal left only part of it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {

@@ -249,14 +249,17 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 	st := rt.d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
 	st.PullRequest = pr
 	// The forge read can take seconds: re-read the record so an archive, trust or rename made meanwhile is not overwritten by the stale copy.
-	ws, ok, err = rt.d.store.GetWorkspace(id)
-	if err != nil || !ok || ws.Archived {
+	ws, ok, err = rt.d.store.UpdateWorkspace(id, func(cur *protocol.Workspace) bool {
+		if cur.Archived {
+			return false
+		}
+		cur.CheckoutStatus = &st
+		return true
+	})
+	if err != nil || !ok {
 		return err
 	}
-	ws.CheckoutStatus = &st
-	if saved, err := rt.d.store.SaveWorkspace(ws); err == nil {
-		rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
+	rt.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, ws)
 	rt.d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": ws.Cwd, "status": st})
 	rt.d.maybeAutoArchiveMergedPR(ws.Cwd, st)
 	if pr != nil && pr.State == "open" {
@@ -280,18 +283,14 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		wreq.TargetDir = git.WorktreeDirForSlug(repoRoot, req.WorktreeSlug)
 	}
 	if req.PRNumber > 0 && req.CheckoutSource == nil {
-		// PRNumber fetches the pull/merge request head into a local branch; branch-off then reuses that existing branch for the worktree.
-		prBranch, err := d.git.FetchPullRequestHead(ctx, repoRoot, req.PRNumber, req.BranchName)
-		if err != nil {
-			return protocol.WorktreeCreateResult{}, err
-		}
-		wreq.Branch = prBranch
+		// The same path as a checkout source, so a fork's head is gated like one. Without a forge it may be a merge request too.
+		wreq.Action, wreq.RefName = protocol.WorktreeActionCheckout, ""
+		wreq.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: req.PRNumber}
 	}
-	checkoutBranch := req.WorktreeAction == protocol.WorktreeActionCheckout && req.CheckoutSource == nil
-	if wreq.Branch == "" && req.CheckoutSource == nil && !checkoutBranch {
+	if wreq.Branch == "" && wreq.CheckoutSource == nil && wreq.Action != protocol.WorktreeActionCheckout {
 		wreq.Branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 	}
-	if (wreq.Action == "" || wreq.Action == protocol.WorktreeActionBranchOff) && wreq.CheckoutSource == nil && strings.TrimSpace(wreq.RefName) == "" && req.PRNumber <= 0 {
+	if (wreq.Action == "" || wreq.Action == protocol.WorktreeActionBranchOff) && wreq.CheckoutSource == nil && strings.TrimSpace(wreq.RefName) == "" {
 		// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers), which also applies worktree-include and the legacy onWorktreeCreate hook.
 		wtDir, branch, err := d.createWorktreeWithPlugins(ctx, repoRoot, wreq.Branch, baseBranch, wreq.TargetDir)
 		if err != nil {

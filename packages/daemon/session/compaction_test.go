@@ -451,3 +451,39 @@ func TestWaitForFinishLastsUntilTheOverflowedPromptIsAnswered(t *testing.T) {
 		t.Fatalf("wait ended with %q (canceled %v, timed out %v), %v", res.LastMessage, res.Canceled, res.TimedOut, err)
 	}
 }
+
+func TestWaitAfterCompactingAStoppedSession(t *testing.T) {
+	mgr := newCompactionManager(t)
+	ag := createSession(t, mgr, "demo", "first")
+	waitSession(t, mgr, ag.ID, idleAfter(0))
+	wait := func() protocol.WaitForFinishResponse {
+		t.Helper()
+		res, err := mgr.WaitForFinish(t.Context(), ag.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	stop := func() {
+		t.Helper()
+		if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang forever"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mgr.Abort(ag.ID); err != nil {
+			t.Fatal(err)
+		}
+		if res := wait(); !res.Canceled {
+			t.Fatalf("stopped turn = %+v", res)
+		}
+	}
+	stop()
+	if resp, err := mgr.Compact(protocol.SessionCompactRequest{SessionID: ag.ID}); err != nil || resp.Unsupported {
+		t.Fatalf("compact = %+v, %v", resp, err)
+	}
+	res := wait()
+	if res.Canceled || res.LastMessage != "" || res.Session.CompactionCount != 1 {
+		t.Fatalf("after the compaction: canceled %v, message %q, compactions %d", res.Canceled, res.LastMessage, res.Session.CompactionCount)
+	}
+	// The next stopped turn is reported again.
+	stop()
+}

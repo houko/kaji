@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -54,7 +55,7 @@ func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploa
 		if total > protocol.BrowserUploadMaxBytes {
 			return nil, fmt.Errorf("browser_upload files exceed the %d MB limit", protocol.BrowserUploadMaxBytes>>20)
 		}
-		data, err := os.ReadFile(real)
+		data, err := store.ReadFile(real)
 		if err != nil {
 			return nil, fmt.Errorf("browser_upload cannot read %s: %w", p, err)
 		}

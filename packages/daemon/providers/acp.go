@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -495,6 +496,9 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
 	}
+	if store.OwnFile(target) {
+		return "", store.ErrOwnFile
+	}
 	return target, nil
 }
 
@@ -632,7 +636,7 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			continue
 		}
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
+			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
 				blocks = append(blocks, map[string]any{
 					"type":     "image",
 					"mimeType": a.MimeType,

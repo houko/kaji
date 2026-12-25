@@ -125,6 +125,12 @@ func openDatabase(homeDir string) (*Store, error) {
 		db:         db,
 		generation: time.Now().UnixNano(),
 	}
+	if dsn != ":memory:" {
+		if abs, err := filepath.Abs(dsn); err == nil {
+			dsn = abs
+		}
+		openStores.Store(s, dsn)
+	}
 	return s, nil
 }
 
@@ -134,6 +140,7 @@ func (s *Store) Close() error {
 	defer cancel()
 	// sql.DB.Close does not wait for a connection that is in use. Taking the only one does.
 	conn, _ := s.db.Conn(ctx)
+	defer openStores.Delete(s)
 	err := s.db.Close()
 	if conn != nil {
 		err = errors.Join(err, conn.Close())

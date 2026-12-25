@@ -43,7 +43,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgProviderRefreshReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		snap, err := d.providers.Refresh(ctx, req.Provider)
+		snap, err := d.providers.RefreshIn(ctx, req.Provider, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgProviderRefreshResp, sm.RequestID, snap, err)
 		return true
 

@@ -2134,6 +2134,12 @@ func (s *AppState) SteerActiveSession(text string) {
 	}()
 }
 
+// Limits for requests that have git change a checkout. They are longer than the daemon's own, so its answer arrives.
+const (
+	GitChangeTimeout = 3 * time.Minute
+	GitSwitchTimeout = 35 * time.Minute
+)
+
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
@@ -2143,7 +2149,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
 		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -2582,6 +2588,19 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 			s.RefreshAll()
 		}
 	}()
+}
+
+// WorkspacePath is where the selected workspace has a file of a diff, which names it from the repository root: the workspace can be a folder below that.
+func (s *AppState) WorkspacePath(file string) string {
+	st, ws := s.CheckoutStatus.GetUntracked(), s.SelectedWorkspace()
+	if st == nil || ws == nil || st.Cwd != ws.Cwd || st.Dir == "" {
+		return file
+	}
+	rel, err := filepath.Rel(filepath.FromSlash(st.Dir), filepath.FromSlash(file))
+	if err != nil {
+		return file
+	}
+	return filepath.ToSlash(rel)
 }
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
