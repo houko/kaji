@@ -133,6 +133,8 @@ type Manager struct {
 	autoCompactDefault func() protocol.AutoCompactConfig
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
 	checkpoints *checkpointWork
+	// unreadable maps each agent whose record could not be read when the manager was made to its workspace. Such an agent exists although nothing here lists it.
+	unreadable map[string]string
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -146,10 +148,14 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		profiles:  profiles.NewManager(st),
 
 		checkpoints: newCheckpointWork(),
+		unreadable:  make(map[string]string),
 	}
-	existing, err := st.ListAgents("", true)
+	existing, unreadable, err := st.ScanAgents("", true)
 	if err != nil {
 		return nil, err
+	}
+	for _, a := range unreadable {
+		m.unreadable[a.ID] = a.ParentID
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
@@ -198,6 +204,25 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	m.rearmUsageResumes()
 	m.resumeWaits()
 	return m, nil
+}
+
+// Gone reports that agentID does not exist, neither among the agents nor as one whose record cannot be read, so what belongs to it can be cleaned up.
+func (m *Manager) Gone(agentID string) bool {
+	if _, ok := m.lookup(agentID); ok {
+		return false
+	}
+	_, unreadable := m.unreadable[agentID]
+	return !unreadable
+}
+
+// HasUnreadable reports whether a workspace has an agent whose record cannot be read.
+func (m *Manager) HasUnreadable(workspaceID string) bool {
+	for _, id := range m.unreadable {
+		if id == workspaceID {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) Subscribe(id string, l Listener) func() {
