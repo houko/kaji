@@ -15,7 +15,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225174857-b1fd7a28863f
-	github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225192735-173a1364ae78
+	github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225201439-bd9f2e115193
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261222232328-e0652a7b444a
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735

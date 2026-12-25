@@ -294,7 +294,7 @@ func (v *DeployView) ended(err error) {
 	if showing := core.Untracked(app.Scope, func() bool { return d.showing(v) }); !showing {
 		v.unseen.Set(true)
 		v.scope.AfterFunc(deployUnseenKept, func() { v.unseen.Set(false) })
-	} else if !notStopped { // the panel says no more than that it was stopped
+	} else if !notStopped { // the panel's headline says that it was stopped
 		return
 	}
 	toast := ui.ToastContent{Title: locales.DeployApplied(app.Scope), Description: v.Choice.App + " · " + v.Choice.Name}

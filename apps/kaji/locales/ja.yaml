@@ -8425,6 +8425,7 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   apply: "{count} 件の変更を適用"
   typeName: "確認のため {app} と入力"
   stopWaiting: "停止"
+  stopping: "停止中…"
   applying: "適用中"
   waiting: "正常になるのを待っています"
   done: "完了"

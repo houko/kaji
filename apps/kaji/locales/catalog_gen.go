@@ -69,6 +69,7 @@ func init() {
 			"drift":          "外部で変更",
 			"copy":           "コピー",
 			"stopWaiting":    "停止",
+			"stopping":       "停止中…",
 			"applying":       "適用中",
 			"waiting":        "正常になるのを待っています",
 			"done":           "完了",
