@@ -86,17 +86,20 @@ func (q *editorQuote) lineBounds(line, column int, end editor.Position) (core.Bo
 
 func (q *editorQuote) button(cx *core.Scope) core.Node {
 	return core.Show{When: q.selected.Get, Then: func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
 		return core.View{
-			Style: core.Style{Position: core.Absolute, ZIndex: 10},
+			// The button's own fill lets the text under it through.
+			Style: core.Style{Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
 			StyleFunc: func() core.Style {
 				at := q.place.Get()
-				return core.Style{Top: core.Pt(at.Y), Left: core.Pt(at.X)}
+				return core.Style{Top: core.Pt(at.Y), Left: core.Pt(at.X), Background: colors.Surface()}
 			},
 			Children: []core.Node{motion.Action{
 				TestID:   "quote-selection",
 				TextFunc: func() string { return locales.ComposerQuote(cx) },
 				Icon:     lucide.TextQuote,
 				Variant:  ui.ButtonSecondary,
+				Style:    core.Style{CornerRadius: ui.RadiusControl},
 				Size:     ui.SizeSmall,
 				OnPress: func() {
 					sel := q.ref.Selections()[0]
