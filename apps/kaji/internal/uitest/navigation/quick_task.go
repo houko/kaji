@@ -55,7 +55,7 @@ func QuickTask(t *testing.T) {
 		// Only the operating system presses such a key on a target; the command palette runs the same action.
 		app.Key("mod+k")
 		app.WaitFor("id:command-center-palette", 3*time.Second)
-		app.Type("id:command-center-palette >> role:combobox", "Quick task")
+		app.Type("id:command-center-palette >> role:textbox", "Quick task")
 		app.Press("id:command-center-palette >> role:option >> text:Quick task")
 	}
 	if panelShows(panel) {
