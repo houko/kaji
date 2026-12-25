@@ -1,5 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import { useEffect, useSyncExternalStore } from "react";
 
 export const GITHUB_REPO = "yldm-ai/kaji";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
@@ -33,13 +32,49 @@ export const PACKAGES: Record<Platform, { format: PackageFormat; file: RegExp }[
   ],
 };
 
-export const ReleaseSchema = z.object({
-  tag_name: z.string(),
-  published_at: z.string().nullable(),
-  assets: z.array(z.object({ name: z.string(), browser_download_url: z.url(), size: z.number() })),
-});
-export type Release = z.infer<typeof ReleaseSchema>;
-export type ReleaseFile = Release["assets"][number];
+export interface ReleaseFile {
+  name: string;
+  browser_download_url: string;
+  size: number;
+}
+
+export interface Release {
+  tag_name: string;
+  published_at: string | null;
+  assets: ReleaseFile[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseReleaseFile(value: unknown): ReleaseFile {
+  if (!isRecord(value)) throw new TypeError("Invalid release asset");
+  const { name, browser_download_url, size } = value;
+  if (typeof name !== "string") throw new TypeError("Invalid asset name");
+  if (typeof browser_download_url !== "string") throw new TypeError("Invalid asset URL");
+  // Validates well-formed absolute URL, matching z.url().
+  new URL(browser_download_url);
+  if (typeof size !== "number" || !Number.isFinite(size)) throw new TypeError("Invalid asset size");
+  return { name, browser_download_url, size };
+}
+
+export const ReleaseSchema = {
+  parse(value: unknown): Release {
+    if (!isRecord(value)) throw new TypeError("Invalid release payload");
+    const { tag_name, published_at, assets } = value;
+    if (typeof tag_name !== "string") throw new TypeError("Invalid release tag_name");
+    if (published_at !== null && typeof published_at !== "string") {
+      throw new TypeError("Invalid release published_at");
+    }
+    if (!Array.isArray(assets)) throw new TypeError("Invalid release assets");
+    return {
+      tag_name,
+      published_at,
+      assets: assets.map(parseReleaseFile),
+    };
+  },
+};
 
 export function findFile(
   release: Release | undefined,
@@ -60,19 +95,74 @@ export function detectPlatform(userAgent: string, touchPoints = 0): Platform | u
   return undefined;
 }
 
-async function fetchLatestRelease(signal: AbortSignal): Promise<Release> {
+const RELEASE_STALE_MS = 5 * 60_000;
+
+interface ReleaseState {
+  readonly data: Release | undefined;
+  readonly isError: boolean;
+}
+
+const EMPTY_RELEASE_STATE: ReleaseState = { data: undefined, isError: false };
+
+let releaseState: ReleaseState = EMPTY_RELEASE_STATE;
+let releaseFetchedAt = 0;
+let releaseInFlight: Promise<void> | undefined;
+const releaseListeners = new Set<() => void>();
+
+function notifyReleaseListeners() {
+  for (const listener of releaseListeners) listener();
+}
+
+function subscribeRelease(listener: () => void) {
+  releaseListeners.add(listener);
+  return () => {
+    releaseListeners.delete(listener);
+  };
+}
+
+function getReleaseSnapshot(): ReleaseState {
+  return releaseState;
+}
+
+function getServerReleaseSnapshot(): ReleaseState {
+  return EMPTY_RELEASE_STATE;
+}
+
+async function fetchLatestReleaseOnce(): Promise<Release> {
   const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-    signal,
     headers: { Accept: "application/vnd.github+json" },
   });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   return ReleaseSchema.parse(await response.json());
 }
 
-export function useLatestRelease() {
-  return useQuery({
-    queryKey: ["latest-release"],
-    queryFn: ({ signal }) => fetchLatestRelease(signal),
-    staleTime: 5 * 60_000,
-  });
+function ensureLatestRelease() {
+  if (releaseInFlight) return;
+  if (releaseState.data && Date.now() - releaseFetchedAt < RELEASE_STALE_MS) return;
+
+  releaseInFlight = (async () => {
+    try {
+      let data: Release;
+      try {
+        data = await fetchLatestReleaseOnce();
+      } catch {
+        data = await fetchLatestReleaseOnce();
+      }
+      releaseFetchedAt = Date.now();
+      releaseState = { data, isError: false };
+    } catch {
+      releaseState = { data: releaseState.data, isError: true };
+    } finally {
+      releaseInFlight = undefined;
+      notifyReleaseListeners();
+    }
+  })();
+}
+
+export function useLatestRelease(enabled = true): ReleaseState {
+  const state = useSyncExternalStore(subscribeRelease, getReleaseSnapshot, getServerReleaseSnapshot);
+  useEffect(() => {
+    if (enabled) ensureLatestRelease();
+  }, [enabled]);
+  return state;
 }

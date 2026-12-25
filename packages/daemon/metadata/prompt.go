@@ -4,9 +4,12 @@ package metadata
 
 import (
 	"encoding/json"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -23,6 +26,34 @@ const (
 
 // maxProjectConfigBytes bounds the project config read, matching Paseo's MAX_PASEO_CONFIG_BYTES.
 const maxProjectConfigBytes = 256 * 1024
+
+const maxProjectInstructionsCache = 256
+
+type projectFileSig struct {
+	exists  bool
+	mode    fs.FileMode
+	size    int64
+	modNano int64
+}
+
+func statProjectFile(path string) projectFileSig {
+	info, err := os.Stat(path)
+	if err != nil {
+		return projectFileSig{}
+	}
+	return projectFileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+}
+
+type cachedProjectInstructions struct {
+	paseoSig projectFileSig
+	kajiSig  projectFileSig
+	ins      ProjectInstructions
+}
+
+var (
+	projectInsMu    sync.RWMutex
+	projectInsCache = make(map[string]*cachedProjectInstructions, 16)
+)
 
 // ProjectInstructions holds per-project style overrides keyed by metadata kind.
 type ProjectInstructions map[StyleKey]string
@@ -57,36 +88,63 @@ func ReadProjectInstructions(repoRoot string) ProjectInstructions {
 	if repoRoot == "" {
 		return nil
 	}
-	if b, ok := readBounded(filepath.Join(repoRoot, "paseo.json")); ok {
-		var cfg struct {
-			MetadataGeneration projectMetadataConfig `json:"metadataGeneration"`
-		}
-		if json.Unmarshal(b, &cfg) == nil {
-			if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
-				return ins
-			}
-		}
-	}
-	if b, ok := readBounded(filepath.Join(repoRoot, "kaji.yaml")); ok {
-		var cfg struct {
-			MetadataGeneration projectMetadataConfig `yaml:"metadataGeneration"`
-		}
-		if yaml.Unmarshal(b, &cfg) == nil {
-			if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
-				return ins
-			}
-		}
-	}
-	return nil
-}
+	paseoPath := filepath.Join(repoRoot, "paseo.json")
+	kajiPath := filepath.Join(repoRoot, "kaji.yaml")
+	paseoSig := statProjectFile(paseoPath)
+	kajiSig := statProjectFile(kajiPath)
 
-func readBounded(path string) ([]byte, bool) {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Size() > maxProjectConfigBytes {
-		return nil, false
+	projectInsMu.RLock()
+	cached := projectInsCache[repoRoot]
+	projectInsMu.RUnlock()
+	if cached != nil && cached.paseoSig == paseoSig && cached.kajiSig == kajiSig {
+		if cached.ins == nil {
+			return nil
+		}
+		return maps.Clone(cached.ins)
 	}
-	b, err := os.ReadFile(path)
-	return b, err == nil
+
+	var result ProjectInstructions
+	if paseoSig.exists && !paseoSig.mode.IsDir() && paseoSig.size <= maxProjectConfigBytes {
+		if b, err := os.ReadFile(paseoPath); err == nil {
+			var cfg struct {
+				MetadataGeneration projectMetadataConfig `json:"metadataGeneration"`
+			}
+			if json.Unmarshal(b, &cfg) == nil {
+				if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
+					result = ins
+				}
+			}
+		}
+	}
+	if result == nil && kajiSig.exists && !kajiSig.mode.IsDir() && kajiSig.size <= maxProjectConfigBytes {
+		if b, err := os.ReadFile(kajiPath); err == nil {
+			var cfg struct {
+				MetadataGeneration projectMetadataConfig `yaml:"metadataGeneration"`
+			}
+			if yaml.Unmarshal(b, &cfg) == nil {
+				if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
+					result = ins
+				}
+			}
+		}
+	}
+
+	entry := &cachedProjectInstructions{
+		paseoSig: paseoSig,
+		kajiSig:  kajiSig,
+		ins:      result,
+	}
+	projectInsMu.Lock()
+	if len(projectInsCache) >= maxProjectInstructionsCache {
+		clear(projectInsCache)
+	}
+	projectInsCache[repoRoot] = entry
+	projectInsMu.Unlock()
+
+	if result == nil {
+		return nil
+	}
+	return maps.Clone(result)
 }
 
 // StyleSection is the default guidance for one kind of metadata. A project override replaces it wholesale so the two never conflict.

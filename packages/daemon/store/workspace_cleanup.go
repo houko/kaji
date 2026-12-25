@@ -33,31 +33,38 @@ func (s *Store) SaveWorkspaceCleanupRun(run protocol.WorkspaceCleanupRun) error 
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`
 		INSERT INTO workspace_cleanup_runs(id, started_at, data) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
 	`, run.ID, run.StartedAt.UnixNano(), string(b)); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`DELETE FROM workspace_cleanup_runs WHERE id NOT IN (SELECT id FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?)`, WorkspaceCleanupRunLimit)
-	return err
+	if _, err := tx.Exec(`DELETE FROM workspace_cleanup_runs WHERE id NOT IN (SELECT id FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?)`, WorkspaceCleanupRunLimit); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ListWorkspaceCleanupRuns returns the kept cleanup run receipts, newest first.
 func (s *Store) ListWorkspaceCleanupRuns() ([]protocol.WorkspaceCleanupRun, error) {
-	rows, err := s.db.Query(`SELECT data FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?`, WorkspaceCleanupRunLimit)
+	rows, err := s.roDB().Query(`SELECT data FROM workspace_cleanup_runs ORDER BY started_at DESC LIMIT ?`, WorkspaceCleanupRunLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.WorkspaceCleanupRun
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var run protocol.WorkspaceCleanupRun
-		if err := json.Unmarshal([]byte(raw), &run); err != nil {
+		if err := json.Unmarshal(raw, &run); err != nil {
 			return nil, err
 		}
 		out = append(out, run)

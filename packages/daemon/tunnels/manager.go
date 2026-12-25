@@ -76,12 +76,21 @@ type exposure struct {
 	cmd    *exec.Cmd
 }
 
+type cachedBin struct {
+	path      string
+	ok        bool
+	checkedAt time.Time
+}
+
+const binCacheTTL = 5 * time.Second
+
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
 	mu        sync.Mutex
 	providers map[string]Provider
 	exposures map[string]*exposure
 	binPath   map[string]string
+	binCache  map[string]cachedBin
 	onChange  func(protocol.TunnelExposure)
 
 	extOnce  sync.Once
@@ -93,6 +102,7 @@ func NewManager() *Manager {
 		providers: make(map[string]Provider),
 		exposures: make(map[string]*exposure),
 		binPath:   make(map[string]string),
+		binCache:  make(map[string]cachedBin),
 	}
 	for _, p := range builtinProviders() {
 		m.providers[p.ID] = p
@@ -122,6 +132,7 @@ func (m *Manager) RegisterProvider(p Provider) error {
 		return fmt.Errorf("tunnel provider %q is already registered", p.ID)
 	}
 	m.providers[p.ID] = p
+	delete(m.binCache, p.ID)
 	return nil
 }
 
@@ -134,6 +145,7 @@ func (m *Manager) SetBinaryPath(provider, path string) {
 	} else {
 		m.binPath[provider] = strings.TrimSpace(path)
 	}
+	delete(m.binCache, provider)
 }
 
 func normalizeProvider(id string) string {
@@ -145,20 +157,40 @@ func normalizeProvider(id string) string {
 }
 
 func (m *Manager) resolveBin(provider string) (string, bool) {
+	return m.resolveBinFresh(provider, false)
+}
+
+func (m *Manager) resolveBinFresh(provider string, forceMiss bool) (string, bool) {
+	now := time.Now()
 	m.mu.Lock()
+	if entry, ok := m.binCache[provider]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
+		if entry.ok || !forceMiss {
+			m.mu.Unlock()
+			return entry.path, entry.ok
+		}
+	}
 	override := m.binPath[provider]
 	p, ok := m.providers[provider]
 	m.mu.Unlock()
 	if !ok {
 		return "", false
 	}
+	var resolved string
+	var found bool
 	if override != "" {
 		if path, err := exec.LookPath(override); err == nil {
-			return path, true
+			resolved, found = path, true
 		}
 	}
-	path, err := exec.LookPath(p.Binary)
-	return path, err == nil
+	if !found {
+		if path, err := exec.LookPath(p.Binary); err == nil {
+			resolved, found = path, true
+		}
+	}
+	m.mu.Lock()
+	m.binCache[provider] = cachedBin{path: resolved, ok: found, checkedAt: now}
+	m.mu.Unlock()
+	return resolved, found
 }
 
 // Providers lists registered providers with their availability.
@@ -271,7 +303,7 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 	m.mu.Unlock()
 	m.Close(id)
 
-	bin, ok := m.resolveBin(provider)
+	bin, ok := m.resolveBinFresh(provider, true)
 	if !ok {
 		return protocol.TunnelExposure{}, fmt.Errorf("%s CLI not found on PATH", p.Binary)
 	}
@@ -453,7 +485,7 @@ func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, erro
 	if err != nil {
 		return protocol.TunnelStatus{}, fmt.Errorf("invalid local port %q", portStr)
 	}
-	if _, installed := m.resolveBin(provider); !installed {
+	if _, installed := m.resolveBinFresh(provider, true); !installed {
 		return protocol.TunnelStatus{Provider: provider, Installed: false, Error: provider + " binary not found on PATH"}, fmt.Errorf("%s CLI not found on PATH", provider)
 	}
 	e, err := m.Expose(protocol.TunnelExposureOpenRequest{ID: daemonExposureID(provider), ProviderID: provider, Host: host, Port: port, Label: "Kaji daemon"})

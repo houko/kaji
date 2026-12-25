@@ -8063,3 +8063,37 @@ nodeTerminals:
   message: "ターミナル {count} 件"
 nodeLoadMinute:
   message: "1 分平均"
+officeLoading:
+  message: "文書を開いています…"
+officeProtected:
+  message: "この文書はパスワードで保護されているか、古い Office 形式のため表示できません。"
+officeTooLarge:
+  message: "この文書は大きすぎて表示できません。上限は {limit} です。"
+officeOpenFailed:
+  message: "この文書を開けません: {error}"
+officeOffline:
+  message: "この文書のオフラインコピーはありません。"
+officeHostTooOld:
+  message: "Office 文書を保存するには、このホストの Kaji を更新してください。"
+officeSlide:
+  message: "スライド {number}"
+officeNotes:
+  message: "発表者ノート"
+officeChart:
+  message: "グラフ（表示できません）"
+officePicture:
+  message: "画像（表示できません）"
+officeObject:
+  message: "オブジェクト（表示できません）"
+officeSlideFailed:
+  message: "このスライドは表示できません。"
+officeSheetFailed:
+  message: "このシートは表示できません。"
+officeSheets:
+  message: "シート"
+officeCell:
+  message: "セル {cell}"
+officeCellPlaceholder:
+  message: "値または =数式"
+officeEditText:
+  message: "テキストを編集"

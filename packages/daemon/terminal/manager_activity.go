@@ -127,17 +127,24 @@ func (m *Manager) CaptureLines(req protocol.TerminalCaptureRequest) (protocol.Te
 		return protocol.TerminalCaptureResult{}, fmt.Errorf("terminal %q not found", req.TerminalID)
 	}
 	s.mu.Lock()
-	var lines []string
+	var (
+		lines   []string
+		rawText string
+		fromEmu bool
+	)
 	if s.emu != nil {
 		lines = s.emu.Lines(req.Ansi)
+		fromEmu = true
 	} else {
-		text := s.scrollback.String()
-		if !req.Ansi {
-			text = stripANSI(strings.ReplaceAll(text, "\r\n", "\n"))
-		}
-		lines = splitTerminalLines(text)
+		rawText = s.scrollback.String()
 	}
 	s.mu.Unlock()
+	if !fromEmu {
+		if !req.Ansi {
+			rawText = stripANSI(rawText)
+		}
+		lines = splitTerminalLines(rawText)
+	}
 	selected := selectCaptureLines(lines, req.Start, req.End)
 	return protocol.TerminalCaptureResult{
 		Output:     strings.Join(selected, "\n"),

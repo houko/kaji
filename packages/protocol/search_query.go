@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -44,6 +45,13 @@ const (
 
 // SearchFields lists the fields the query language understands, in the order they are suggested.
 var SearchFields = []string{"in", "provider", "model", "status", "workspace", "project", "label", "archived", "pinned", "parent", "file", "pr", "after", "before", "commit"}
+
+var searchFieldSet = map[string]bool{
+	"in": true, "provider": true, "model": true, "status": true,
+	"workspace": true, "project": true, "label": true, "archived": true,
+	"pinned": true, "parent": true, "file": true, "pr": true,
+	"after": true, "before": true, "commit": true,
+}
 
 // searchFieldValues are the fixed values a field takes; fields that take free values (provider IDs, paths, dates) are absent.
 var searchFieldValues = map[string][]string{
@@ -133,7 +141,7 @@ func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 		}
 		field := strings.ToLower(tok.field)
 		v := strings.TrimSpace(tok.value)
-		if !slices.Contains(SearchFields, field) {
+		if !searchFieldSet[field] {
 			// A bare "name:" is still being typed, so it is searched as text without a warning yet.
 			if v != "" {
 				warns = append(warns, SearchWarning{Code: SearchWarnUnknownField, Token: tok.raw})
@@ -176,8 +184,15 @@ func (q *SearchQuery) applyField(field, v string, now time.Time) bool {
 	lv := strings.ToLower(v)
 	switch field {
 	case "in":
-		kind := map[string]string{"title": SearchKindTitle, "titles": SearchKindTitle, "message": SearchKindMessage, "messages": SearchKindMessage, "tool": SearchKindTool, "tools": SearchKindTool}[lv]
-		if kind == "" {
+		var kind string
+		switch lv {
+		case "title", "titles":
+			kind = SearchKindTitle
+		case "message", "messages":
+			kind = SearchKindMessage
+		case "tool", "tools":
+			kind = SearchKindTool
+		default:
 			return false
 		}
 		q.Kinds = appendUnique(q.Kinds, kind)
@@ -318,7 +333,7 @@ func scanSearchTokens(q string) []searchToken {
 			j++
 		}
 		name := string(rs[i:j])
-		if j < len(rs) && rs[j] == ':' && isSearchFieldName(name) && !strings.HasPrefix(string(rs[j+1:]), "//") {
+		if j < len(rs) && rs[j] == ':' && isSearchFieldName(name) && !(j+2 < len(rs) && rs[j+1] == '/' && rs[j+2] == '/') {
 			tok.field = name
 			j++
 			if j < len(rs) && rs[j] == '"' {
@@ -370,17 +385,125 @@ func isFoldedMark(r rune) bool {
 	return unicode.Is(unicode.Mn, r) && r != 0x3099 && r != 0x309A
 }
 
-func searchFolder() transform.Transformer {
-	return transform.Chain(norm.NFKD, runes.Remove(runes.Predicate(isFoldedMark)), norm.NFC, cases.Fold())
+var searchFolderPool = sync.Pool{
+	New: func() any {
+		return transform.Chain(norm.NFKD, runes.Remove(runes.Predicate(isFoldedMark)), norm.NFC, cases.Fold())
+	},
+}
+
+func isASCIISpace(c byte) bool {
+	return c == ' ' || (c >= '\t' && c <= '\r')
+}
+
+// collapseWhitespace collapses Unicode whitespace runs into single spaces and trims ends in one pass.
+func collapseWhitespace(s string) string {
+	var b strings.Builder
+	inSpace := true
+	started := false
+	for i := 0; i < len(s); {
+		if s[i] < utf8.RuneSelf {
+			c := s[i]
+			i++
+			if isASCIISpace(c) {
+				inSpace = true
+				continue
+			}
+			if started && inSpace {
+				b.WriteByte(' ')
+			}
+			if !started {
+				b.Grow(len(s) - i + 1)
+				started = true
+			}
+			b.WriteByte(c)
+			inSpace = false
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		i += sz
+		if unicode.IsSpace(r) {
+			inSpace = true
+			continue
+		}
+		if started && inSpace {
+			b.WriteByte(' ')
+		}
+		if !started {
+			b.Grow(len(s) - i + sz)
+			started = true
+		}
+		b.WriteRune(r)
+		inSpace = false
+	}
+	return b.String()
 }
 
 // NormalizeSearchText is the form both the search index and queries are compared in: compatibility-decomposed, accents removed, Unicode case-folded and with whitespace runs collapsed to one space, so "Café" and "cafe" match.
 func NormalizeSearchText(s string) string {
-	folded, _, err := transform.String(searchFolder(), s)
+	if s == "" {
+		return ""
+	}
+	// Fast path for pure ASCII: NFKD/NFC/combining-mark removal are no-ops, so
+	// normalization is purely ASCII lowercasing and whitespace collapsing.
+	ascii := true
+	needsChange := false
+	prevSpace := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+		if isASCIISpace(c) {
+			if prevSpace || c != ' ' {
+				needsChange = true
+			}
+			prevSpace = true
+		} else {
+			if c >= 'A' && c <= 'Z' {
+				needsChange = true
+			}
+			prevSpace = false
+		}
+	}
+	if ascii {
+		if prevSpace {
+			needsChange = true
+		}
+		if !needsChange {
+			return s
+		}
+		var b strings.Builder
+		b.Grow(len(s))
+		inSpace := true
+		started := false
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if isASCIISpace(c) {
+				inSpace = true
+				continue
+			}
+			if started && inSpace {
+				b.WriteByte(' ')
+			}
+			started = true
+			inSpace = false
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			b.WriteByte(c)
+		}
+		return b.String()
+	}
+
+	tr := searchFolderPool.Get().(transform.Transformer)
+	tr.Reset()
+	folded, _, err := transform.String(tr, s)
+	searchFolderPool.Put(tr)
 	if err != nil {
 		folded = strings.ToLower(s)
 	}
-	return strings.Join(strings.Fields(folded), " ")
+	return collapseWhitespace(folded)
 }
 
 // SearchSnippet cuts about maxRunes of text around the first of terms (normalized) it contains, or from the start when none is found, with whitespace collapsed and ellipses where the text was cut.
@@ -389,29 +512,57 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 	if len(terms) > 0 {
 		// Normalize rune by rune, remembering where each normalized byte came from, so a match maps back to the original text.
 		var b strings.Builder
-		var from []int
+		b.Grow(len(text))
+		from := make([]int, 0, len(text))
+		var tr transform.Transformer
+		var runeBuf [utf8.UTFMax]byte
 		space := true
 		for off, r := range text {
-			var piece string
-			switch {
-			case unicode.IsSpace(r):
+			if r < utf8.RuneSelf {
+				c := byte(r)
+				if isASCIISpace(c) {
+					if space {
+						continue
+					}
+					space = true
+					b.WriteByte(' ')
+					from = append(from, off)
+					continue
+				}
+				space = false
+				if c >= 'A' && c <= 'Z' {
+					c += 'a' - 'A'
+				}
+				b.WriteByte(c)
+				from = append(from, off)
+				continue
+			}
+			if unicode.IsSpace(r) {
 				if space {
 					continue
 				}
-				piece, space = " ", true
-			case r < utf8.RuneSelf:
-				piece, space = string(unicode.ToLower(r)), false
-			default:
-				p, _, err := transform.String(searchFolder(), string(r))
-				if err != nil || p == "" {
-					continue
-				}
-				piece, space = p, false
+				space = true
+				b.WriteByte(' ')
+				from = append(from, off)
+				continue
 			}
-			b.WriteString(piece)
-			for range len(piece) {
+			if tr == nil {
+				tr = searchFolderPool.Get().(transform.Transformer)
+			}
+			tr.Reset()
+			n := utf8.EncodeRune(runeBuf[:], r)
+			p, _, err := transform.String(tr, string(runeBuf[:n]))
+			if err != nil || p == "" {
+				continue
+			}
+			space = false
+			b.WriteString(p)
+			for range len(p) {
 				from = append(from, off)
 			}
+		}
+		if tr != nil {
+			searchFolderPool.Put(tr)
 		}
 		normalized := b.String()
 		for _, t := range terms {
@@ -420,20 +571,42 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 			}
 		}
 	}
-	runesText := []rune(text)
-	start := 0
+
+	// Slice [start, end] in rune coordinates without allocating []rune(text).
+	startRune := 0
 	if at > 0 {
-		start = utf8.RuneCountInString(text[:at]) - maxRunes/3
-		if start < 0 {
-			start = 0
+		startRune = utf8.RuneCountInString(text[:at]) - maxRunes/3
+		if startRune < 0 {
+			startRune = 0
 		}
 	}
-	end := min(start+maxRunes, len(runesText))
-	snippet := strings.Join(strings.Fields(string(runesText[start:end])), " ")
-	if start > 0 {
+	byteStart := 0
+	runeIdx := 0
+	for byteStart < len(text) && runeIdx < startRune {
+		if text[byteStart] < utf8.RuneSelf {
+			byteStart++
+		} else {
+			_, sz := utf8.DecodeRuneInString(text[byteStart:])
+			byteStart += sz
+		}
+		runeIdx++
+	}
+	byteEnd := byteStart
+	endRune := startRune + maxRunes
+	for byteEnd < len(text) && runeIdx < endRune {
+		if text[byteEnd] < utf8.RuneSelf {
+			byteEnd++
+		} else {
+			_, sz := utf8.DecodeRuneInString(text[byteEnd:])
+			byteEnd += sz
+		}
+		runeIdx++
+	}
+	snippet := collapseWhitespace(text[byteStart:byteEnd])
+	if startRune > 0 {
 		snippet = "…" + snippet
 	}
-	if end < len(runesText) {
+	if byteEnd < len(text) {
 		snippet += "…"
 	}
 	return snippet

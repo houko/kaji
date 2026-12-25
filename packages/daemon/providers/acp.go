@@ -44,9 +44,10 @@ type ACPProviderSpec struct {
 // ACPProvider runs an Agent Client Protocol (JSON-RPC 2.0 over stdio) coding agent subprocess,
 // falling back to line-streaming CLI mode when the provider is not configured for ACP/RPC.
 type ACPProvider struct {
-	spec   ACPProviderSpec
-	conf   protocol.ProviderUserConf
-	vendor acpVendor
+	spec          ACPProviderSpec
+	conf          protocol.ProviderUserConf
+	vendor        acpVendor
+	defaultModels []protocol.AgentModelDefinition
 
 	cmdMu        sync.Mutex
 	lastCommands []protocol.SlashCommand
@@ -56,7 +57,13 @@ func NewACPProvider(spec ACPProviderSpec, conf protocol.ProviderUserConf) *ACPPr
 	if spec.Source == "" {
 		spec.Source = "builtin"
 	}
-	return &ACPProvider{spec: spec, conf: conf, vendor: acpVendors[spec.Vendor]}
+	defaultModels := spec.Models
+	if len(defaultModels) == 0 {
+		defaultModels = []protocol.AgentModelDefinition{
+			{Provider: spec.ID, ID: "default", Label: "Default", IsDefault: true, IsSelectable: true},
+		}
+	}
+	return &ACPProvider{spec: spec, conf: conf, vendor: acpVendors[spec.Vendor], defaultModels: defaultModels}
 }
 
 func (p *ACPProvider) ID() string { return p.spec.ID }
@@ -80,9 +87,7 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 	}
 	models := p.spec.Models
 	if len(models) == 0 {
-		models = []protocol.AgentModelDefinition{
-			{Provider: p.spec.ID, ID: "default", Label: "Default", IsDefault: true, IsSelectable: true},
-		}
+		models = p.defaultModels
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       p.spec.ID,
@@ -171,6 +176,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 
 	var (
 		result    TurnResult
+		lastText  strings.Builder
 		seenTools = make(map[string]bool)
 		stateMu   sync.Mutex
 		state     acpSessionState
@@ -186,27 +192,26 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	// Only trust capabilities from this process, never a different session's cached catalog.
 	swarm := p.spec.ID == "antigravity" && strings.HasPrefix(req.Prompt, "/swarm ")
 	var ready chan struct{}
+	var onCommands func([]protocol.SlashCommand)
 	if swarm {
 		ready = make(chan struct{}, 1)
+		onCommands = func(cmds []protocol.SlashCommand) {
+			for _, cmd := range cmds {
+				if cmd.Name == "/swarm" {
+					select {
+					case ready <- struct{}{}:
+					default:
+					}
+					return
+				}
+			}
+		}
 	}
 	// Notifications are handled in arrival order on the read goroutine; requests that wait on the user or on disk reply from their own goroutine.
 	conn := stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
 		switch r.Method {
 		case "session/update":
-			if swarm {
-				for _, cmd := range parseACPCommands(r.Params) {
-					if cmd.Name == "/swarm" {
-						select {
-						case ready <- struct{}{}:
-						default:
-						}
-					}
-				}
-			}
-			if !replaying.Load() {
-				p.handleACPUpdate(r.Params, sink, &result, seenTools, toolCalls, mcpNames)
-			}
-			p.handleACPSessionUpdate(r.Params, sink, &stateMu, &state, &usage)
+			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, replaying.Load(), onCommands)
 		case "session/request_permission":
 			go p.handleACPPermission(ctx, r, req)
 		case "fs/read_text_file":
@@ -367,6 +372,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	promptErr = exitError(promptErr)
 	_ = conn.Close()
 	<-conn.Drained()
+	result.LastText = lastText.String()
 	waitErr := waitHarness(cmd)
 	if promptErr != nil {
 		return result, promptErr
@@ -380,7 +386,377 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	return result, nil
 }
 
-func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, result *TurnResult, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
+const (
+	acpChunkNone uint8 = iota
+	acpChunkMessage
+	acpChunkThought
+)
+
+// fastExtractACPTextChunk parses common streaming agent_message_chunk / agent_thought_chunk notifications
+// directly from JSON bytes without reflection or intermediate allocations, returning ok=false on any
+// non-trivial JSON shape (such as \uXXXX escapes, non-string fields, or other update kinds) so the caller
+// falls back to encoding/json.
+func fastExtractACPTextChunk(raw []byte) (uint8, string, bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return acpChunkNone, "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	var (
+		kind     uint8
+		text     string
+		hasText  bool
+		seenUpd  bool
+	)
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
+		if !ok {
+			return acpChunkNone, "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return acpChunkNone, "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		key := raw[kStart:kEnd]
+		if string(key) == "update" {
+			if seenUpd || i >= len(raw) || raw[i] != '{' {
+				return acpChunkNone, "", false
+			}
+			seenUpd = true
+			i = skipJSONWS(raw, i+1)
+			for i < len(raw) && raw[i] != '}' {
+				ukStart, ukEnd, unext, uok := scanSimpleJSONString(raw, i)
+				if !uok {
+					return acpChunkNone, "", false
+				}
+				i = skipJSONWS(raw, unext)
+				if i >= len(raw) || raw[i] != ':' {
+					return acpChunkNone, "", false
+				}
+				i = skipJSONWS(raw, i+1)
+				ukey := raw[ukStart:ukEnd]
+				switch string(ukey) {
+				case "sessionUpdate":
+					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+					if !vok {
+						return acpChunkNone, "", false
+					}
+					switch string(raw[vStart:vEnd]) {
+					case "agent_message_chunk":
+						kind = acpChunkMessage
+					case "agent_thought_chunk":
+						kind = acpChunkThought
+					default:
+						return acpChunkNone, "", false
+					}
+					i = vnext
+				case "content":
+					if i >= len(raw) || raw[i] != '{' {
+						return acpChunkNone, "", false
+					}
+					i = skipJSONWS(raw, i+1)
+					for i < len(raw) && raw[i] != '}' {
+						ckStart, ckEnd, cnext, cok := scanSimpleJSONString(raw, i)
+						if !cok {
+							return acpChunkNone, "", false
+						}
+						i = skipJSONWS(raw, cnext)
+						if i >= len(raw) || raw[i] != ':' {
+							return acpChunkNone, "", false
+						}
+						i = skipJSONWS(raw, i+1)
+						ckey := raw[ckStart:ckEnd]
+						if string(ckey) == "text" {
+							t, tnext, tok := readFastJSONString(raw, i)
+							if !tok {
+								return acpChunkNone, "", false
+							}
+							text = t
+							hasText = true
+							i = tnext
+						} else if string(ckey) == "type" {
+							_, _, tnext, tok := scanSimpleJSONString(raw, i)
+							if !tok {
+								return acpChunkNone, "", false
+							}
+							i = tnext
+						} else {
+							return acpChunkNone, "", false
+						}
+						i = skipJSONWS(raw, i)
+						if i < len(raw) && raw[i] == ',' {
+							i = skipJSONWS(raw, i+1)
+							if i >= len(raw) || raw[i] == '}' {
+								return acpChunkNone, "", false
+							}
+						} else if i >= len(raw) || raw[i] != '}' {
+							return acpChunkNone, "", false
+						}
+					}
+					if i >= len(raw) || raw[i] != '}' {
+						return acpChunkNone, "", false
+					}
+					i++
+				default:
+					return acpChunkNone, "", false
+				}
+				i = skipJSONWS(raw, i)
+				if i < len(raw) && raw[i] == ',' {
+					i = skipJSONWS(raw, i+1)
+					if i >= len(raw) || raw[i] == '}' {
+						return acpChunkNone, "", false
+					}
+				} else if i >= len(raw) || raw[i] != '}' {
+					return acpChunkNone, "", false
+				}
+			}
+			if i >= len(raw) || raw[i] != '}' {
+				return acpChunkNone, "", false
+			}
+			i++
+		} else if string(key) == "sessionId" {
+			_, _, vnext, vok := scanSimpleJSONString(raw, i)
+			if !vok {
+				return acpChunkNone, "", false
+			}
+			i = vnext
+		} else {
+			return acpChunkNone, "", false
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return acpChunkNone, "", false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return acpChunkNone, "", false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' {
+		return acpChunkNone, "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	if i != len(raw) || kind == acpChunkNone || !hasText {
+		return acpChunkNone, "", false
+	}
+	return kind, text, true
+}
+
+func skipJSONWS(b []byte, i int) int {
+	for i < len(b) {
+		switch b[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// scanSimpleJSONString scans a JSON string literal containing no escape sequences or control bytes.
+func scanSimpleJSONString(b []byte, i int) (start, end, next int, ok bool) {
+	if i >= len(b) || b[i] != '"' {
+		return 0, 0, 0, false
+	}
+	i++
+	start = i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return start, i, i + 1, true
+		}
+		if c == '\\' || c < 0x20 {
+			return 0, 0, 0, false
+		}
+		i++
+	}
+	return 0, 0, 0, false
+}
+
+// readFastJSONString reads a JSON string literal supporting common single-character escapes.
+// Any \uXXXX escape falls back to encoding/json.
+func readFastJSONString(b []byte, i int) (string, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return "", 0, false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return string(b[start:i]), i + 1, true
+		}
+		if c < 0x20 {
+			return "", 0, false
+		}
+		if c == '\\' {
+			var stackBuf [256]byte
+			out := append(stackBuf[:0], b[start:i]...)
+			for i < len(b) {
+				ch := b[i]
+				if ch == '"' {
+					return string(out), i + 1, true
+				}
+				if ch < 0x20 {
+					return "", 0, false
+				}
+				if ch == '\\' {
+					i++
+					if i >= len(b) {
+						return "", 0, false
+					}
+					switch b[i] {
+					case '"', '\\', '/':
+						out = append(out, b[i])
+					case 'n':
+						out = append(out, '\n')
+					case 'r':
+						out = append(out, '\r')
+					case 't':
+						out = append(out, '\t')
+					case 'b':
+						out = append(out, '\b')
+					case 'f':
+						out = append(out, '\f')
+					default:
+						return "", 0, false
+					}
+					i++
+					continue
+				}
+				out = append(out, ch)
+				i++
+			}
+			return "", 0, false
+		}
+		i++
+	}
+	return "", 0, false
+}
+
+type acpContentText struct {
+	Text string
+}
+
+func (c *acpContentText) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || b[0] != '{' {
+		return nil
+	}
+	var obj struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return err
+	}
+	c.Text = obj.Text
+	return nil
+}
+
+// handleACPSessionNotification parses a session/update notification in a single pass,
+// keeping the high-frequency agent_message_chunk and agent_thought_chunk paths free of map[string]any allocations and O(N^2) string concatenation.
+func (p *ACPProvider) handleACPSessionNotification(
+	raw json.RawMessage,
+	sink EventSink,
+	lastText *strings.Builder,
+	seenTools map[string]bool,
+	toolCalls map[string]*ACPToolCall,
+	mcpNames []string,
+	stateMu *sync.Mutex,
+	st *acpSessionState,
+	usage *protocol.AgentUsage,
+	replaying bool,
+	onCommands func([]protocol.SlashCommand),
+) {
+	if kind, text, ok := fastExtractACPTextChunk(raw); ok {
+		if replaying || text == "" {
+			return
+		}
+		if kind == acpChunkMessage {
+			sink.OnAssistantDelta(text)
+			lastText.WriteString(text)
+		} else {
+			sink.OnReasoningDelta(text)
+		}
+		return
+	}
+
+	var env struct {
+		Update struct {
+			SessionUpdate string         `json:"sessionUpdate"`
+			Content       acpContentText `json:"content"`
+			CurrentModeID string         `json:"currentModeId"`
+			Title         *string        `json:"title"`
+			Used          float64        `json:"used"`
+			Size          float64        `json:"size"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(raw, &env) != nil {
+		return
+	}
+	u := &env.Update
+	switch u.SessionUpdate {
+	case "agent_message_chunk":
+		if replaying || u.Content.Text == "" {
+			return
+		}
+		sink.OnAssistantDelta(u.Content.Text)
+		lastText.WriteString(u.Content.Text)
+	case "agent_thought_chunk":
+		if replaying || u.Content.Text == "" {
+			return
+		}
+		sink.OnReasoningDelta(u.Content.Text)
+	case "tool_call", "tool_call_update", "plan":
+		if !replaying {
+			p.handleACPUpdate(raw, sink, lastText, seenTools, toolCalls, mcpNames)
+		}
+	case "available_commands_update":
+		cmds := parseACPCommands(raw)
+		if onCommands != nil {
+			onCommands(cmds)
+		}
+		p.SetCommands(cmds)
+		if s, ok := sink.(CommandsSink); ok {
+			s.OnCommands(cmds)
+		}
+	case "current_mode_update":
+		if u.CurrentModeID == "" {
+			return
+		}
+		stateMu.Lock()
+		st.CurrentModeID = u.CurrentModeID
+		stateMu.Unlock()
+		reportSessionInfo(sink, SessionInfo{ModeID: u.CurrentModeID})
+	case "config_option_update":
+		var params struct {
+			Update json.RawMessage `json:"update"`
+		}
+		if json.Unmarshal(raw, &params) == nil && len(params.Update) > 0 {
+			stateMu.Lock()
+			st.applyConfigOptions(params.Update)
+			stateMu.Unlock()
+		}
+	case "usage_update":
+		if u.Size <= 0 || u.Used < 0 {
+			return
+		}
+		stateMu.Lock()
+		usage.ContextWindowMaxTokens = int(u.Size)
+		usage.ContextWindowUsed = int(u.Used)
+		snapshot := *usage
+		stateMu.Unlock()
+		sink.OnUsage(snapshot)
+	case "session_info_update":
+		if u.Title != nil && strings.TrimSpace(*u.Title) != "" {
+			reportSessionInfo(sink, SessionInfo{Title: strings.TrimSpace(*u.Title)})
+		}
+	}
+}
+
+func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastText *strings.Builder, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
 	var params struct {
 		Update map[string]any `json:"update"`
 	}
@@ -394,7 +770,7 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, resul
 		if content, ok := u["content"].(map[string]any); ok {
 			if txt, _ := content["text"].(string); txt != "" {
 				sink.OnAssistantDelta(txt)
-				result.LastText += txt
+				lastText.WriteString(txt)
 			}
 		}
 	case "agent_thought_chunk":
@@ -736,6 +1112,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	defer untrackHarness(cmd)
 
 	var result TurnResult
+	var lastText strings.Builder
 	lines := stdiorpc.NewLineReader(stdout)
 	for raw := range lines.Lines() {
 		line := string(raw)
@@ -743,20 +1120,22 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 		if err := json.Unmarshal(raw, &ev); err == nil {
 			if txt, ok := ev["text"].(string); ok && txt != "" {
 				sink.OnAssistantDelta(txt)
-				result.LastText += txt
+				lastText.WriteString(txt)
 				continue
 			}
 			if delta, ok := ev["delta"].(string); ok && delta != "" {
 				sink.OnAssistantDelta(delta)
-				result.LastText += delta
+				lastText.WriteString(delta)
 				continue
 			}
 		}
 		if strings.TrimSpace(line) != "" {
 			sink.OnAssistantDelta(line + "\n")
-			result.LastText += line + "\n"
+			lastText.WriteString(line)
+			lastText.WriteByte('\n')
 		}
 	}
+	result.LastText = lastText.String()
 	if readErr := lines.Err(); readErr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()

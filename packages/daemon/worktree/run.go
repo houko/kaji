@@ -163,8 +163,8 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 
 // Accumulator keeps the first and last bytes of a stream within MaxCommandOutputBytes, Paseo's middle-truncation accumulator.
 type Accumulator struct {
-	head      string
-	tail      string
+	head      []byte
+	tail      []byte
 	truncated bool
 }
 
@@ -177,24 +177,59 @@ func headTailBudgets(max int) (int, int) {
 	return head, avail - head
 }
 
-// Append adds a chunk of output.
+// Append adds a chunk of output in amortized O(len(chunk)) time.
 func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
 		return
 	}
 	headBudget, tailBudget := headTailBudgets(MaxCommandOutputBytes)
 	if !a.truncated {
-		combined := a.head + chunk
-		if len(combined) <= MaxCommandOutputBytes {
-			a.head = combined
+		if len(a.head)+len(chunk) <= MaxCommandOutputBytes {
+			a.head = append(a.head, chunk...)
 			return
 		}
-		a.head = headBytes(combined, headBudget)
-		a.tail = tailBytes(combined, tailBudget)
+		// Transition once from un-truncated to head + tail.
+		oldHeadLen := len(a.head)
+		a.head = append(a.head, chunk...)
+		full := a.head
+		headEnd := headBytesLen(full, headBudget)
+		tailStart := tailBytesOffset(full, tailBudget)
+		a.tail = make([]byte, len(full)-tailStart, max(tailBudget*2, len(full)-tailStart))
+		copy(a.tail, full[tailStart:])
+		if headEnd < oldHeadLen || cap(full) > MaxCommandOutputBytes {
+			h := make([]byte, headEnd)
+			copy(h, full[:headEnd])
+			a.head = h
+		} else {
+			a.head = full[:headEnd]
+		}
 		a.truncated = true
 		return
 	}
-	a.tail = tailBytes(a.tail+chunk, tailBudget)
+	if tailBudget == 0 {
+		return
+	}
+	if len(chunk) >= tailBudget {
+		start := len(chunk) - tailBudget
+		for start < len(chunk) && !utf8.RuneStart(chunk[start]) {
+			start++
+		}
+		keep := len(chunk) - start
+		if cap(a.tail) < tailBudget*2 {
+			a.tail = make([]byte, keep, tailBudget*2)
+		} else {
+			a.tail = a.tail[:keep]
+		}
+		copy(a.tail, chunk[start:])
+		return
+	}
+	a.tail = append(a.tail, chunk...)
+	if len(a.tail) > tailBudget*2 {
+		start := tailBytesOffset(a.tail, tailBudget)
+		keep := len(a.tail) - start
+		copy(a.tail[:keep], a.tail[start:])
+		a.tail = a.tail[:keep]
+	}
 }
 
 // Truncated reports whether output was dropped from the middle.
@@ -203,20 +238,40 @@ func (a *Accumulator) Truncated() bool { return a.truncated }
 // String renders the retained output with the truncation marker when needed.
 func (a *Accumulator) String() string {
 	if !a.truncated {
-		return a.head
+		return string(a.head)
 	}
-	return a.head + truncationMarker + a.tail
+	_, tailBudget := headTailBudgets(MaxCommandOutputBytes)
+	tailStart := tailBytesOffset(a.tail, tailBudget)
+	tail := a.tail[tailStart:]
+	var b strings.Builder
+	b.Grow(len(a.head) + len(truncationMarker) + len(tail))
+	b.Write(a.head)
+	b.WriteString(truncationMarker)
+	b.Write(tail)
+	return b.String()
 }
 
-// headBytes cuts s to at most n bytes without splitting a UTF-8 sequence.
-func headBytes(s string, n int) string {
-	if len(s) <= n {
-		return s
+// headBytesLen returns the largest byte length <= n that does not split a UTF-8 sequence.
+func headBytesLen(b []byte, n int) int {
+	if len(b) <= n {
+		return len(b)
 	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
+	for n > 0 && !utf8.RuneStart(b[n]) {
 		n--
 	}
-	return s[:n]
+	return n
+}
+
+// tailBytesOffset returns the starting index in b that keeps at most n bytes without splitting a UTF-8 sequence.
+func tailBytesOffset(b []byte, n int) int {
+	if len(b) <= n {
+		return 0
+	}
+	i := len(b) - n
+	for i < len(b) && !utf8.RuneStart(b[i]) {
+		i++
+	}
+	return i
 }
 
 // tailBytes keeps at most the last n bytes of s without splitting a UTF-8 sequence.
@@ -233,32 +288,79 @@ func tailBytes(s string, n int) string {
 
 // ProcessCarriageReturns renders progress bars that redraw a line with \r as their final state, like Paseo's processCarriageReturns.
 func ProcessCarriageReturns(text string) string {
-	if !strings.Contains(text, "\r") {
+	if strings.IndexByte(text, '\r') < 0 {
 		return text
 	}
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if !strings.Contains(line, "\r") {
-			continue
+	var out strings.Builder
+	out.Grow(len(text))
+	var asciiBuf []byte
+	var runeBuf []rune
+	for len(text) > 0 {
+		var line string
+		hasNL := false
+		if nl := strings.IndexByte(text, '\n'); nl >= 0 {
+			line = text[:nl]
+			text = text[nl+1:]
+			hasNL = true
+		} else {
+			line = text
+			text = ""
 		}
-		var buf []rune
-		cursor := 0
-		for _, r := range line {
-			if r == '\r' {
-				cursor = 0
-				continue
-			}
-			if cursor < len(buf) {
-				buf[cursor] = r
-			} else {
-				buf = append(buf, r)
-			}
-			cursor++
+		if len(line) > 0 && line[len(line)-1] == '\r' && hasNL {
+			line = line[:len(line)-1]
 		}
-		lines[i] = string(buf)
+		if strings.IndexByte(line, '\r') < 0 {
+			out.WriteString(line)
+		} else if isASCIIString(line) {
+			asciiBuf = asciiBuf[:0]
+			cursor := 0
+			for i := 0; i < len(line); i++ {
+				c := line[i]
+				if c == '\r' {
+					cursor = 0
+					continue
+				}
+				if cursor < len(asciiBuf) {
+					asciiBuf[cursor] = c
+				} else {
+					asciiBuf = append(asciiBuf, c)
+				}
+				cursor++
+			}
+			out.Write(asciiBuf)
+		} else {
+			runeBuf = runeBuf[:0]
+			cursor := 0
+			for _, r := range line {
+				if r == '\r' {
+					cursor = 0
+					continue
+				}
+				if cursor < len(runeBuf) {
+					runeBuf[cursor] = r
+				} else {
+					runeBuf = append(runeBuf, r)
+				}
+				cursor++
+			}
+			for _, r := range runeBuf {
+				out.WriteRune(r)
+			}
+		}
+		if hasNL {
+			out.WriteByte('\n')
+		}
 	}
-	return strings.Join(lines, "\n")
+	return out.String()
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // Progress accumulates setup events into the protocol snapshot detail.

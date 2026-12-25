@@ -8063,3 +8063,37 @@ nodeTerminals:
   message: "{count} 个终端"
 nodeLoadMinute:
   message: "1 分钟平均"
+officeLoading:
+  message: "正在打开文档…"
+officeProtected:
+  message: "此文档受密码保护或为旧版 Office 格式，无法显示。"
+officeTooLarge:
+  message: "此文档过大，无法显示。上限为 {limit}。"
+officeOpenFailed:
+  message: "无法打开此文档：{error}"
+officeOffline:
+  message: "此文档没有离线副本。"
+officeHostTooOld:
+  message: "请更新此主机上的 Kaji 以保存 Office 文档。"
+officeSlide:
+  message: "幻灯片 {number}"
+officeNotes:
+  message: "演讲者备注"
+officeChart:
+  message: "图表（无法显示）"
+officePicture:
+  message: "图片（无法显示）"
+officeObject:
+  message: "对象（无法显示）"
+officeSlideFailed:
+  message: "无法显示此幻灯片。"
+officeSheetFailed:
+  message: "无法显示此工作表。"
+officeSheets:
+  message: "工作表"
+officeCell:
+  message: "单元格 {cell}"
+officeCellPlaceholder:
+  message: "值或 =公式"
+officeEditText:
+  message: "编辑文本"

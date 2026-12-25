@@ -6,8 +6,11 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -54,19 +57,69 @@ type WorktreeCleanupState struct {
 
 // WorktreeCleanupState reads the checkout status (without the forge lookup), the unpushed commit count and whether the upstream branch is gone.
 func (s *Service) WorktreeCleanupState(ctx context.Context, cwd, baseBranch string) WorktreeCleanupState {
-	st := s.LocalStatus(ctx, cwd, baseBranch)
-	out := WorktreeCleanupState{Status: st}
-	if !st.IsGitRepo {
-		return out
+	if ctx.Err() != nil {
+		return s.worktreeCleanupStateUncached(ctx, cwd, baseBranch)
 	}
+	key := filepath.Clean(cwd) + "\x00" + baseBranch
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.cleanupFlight.DoChan(key, func() (any, error) {
+		return s.worktreeCleanupStateUncached(runCtx, cwd, baseBranch), nil
+	})
+	select {
+	case res := <-ch:
+		out := res.Val.(WorktreeCleanupState)
+		out.Status.Cwd = cwd
+		if len(out.Status.ConflictFiles) > 0 {
+			out.Status.ConflictFiles = slices.Clone(out.Status.ConflictFiles)
+		}
+		return out
+	case <-ctx.Done():
+		return WorktreeCleanupState{Status: protocol.CheckoutStatus{Cwd: cwd, UpdatedAt: time.Now().UTC()}}
+	}
+}
+
+func (s *Service) worktreeCleanupStateUncached(ctx context.Context, cwd, baseBranch string) WorktreeCleanupState {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return WorktreeCleanupState{Status: protocol.CheckoutStatus{Cwd: cwd, UpdatedAt: time.Now().UTC()}}
+	}
+	resolvedBase := baseBranch
+	if resolvedBase == "" {
+		if b, directOK := readDirectDefaultBranch(layout); directOK {
+			resolvedBase = b
+		} else {
+			resolvedBase = s.defaultBranchViaGit(ctx, cwd)
+		}
+	}
+
 	args := []string{"--no-optional-locks", "rev-list", "--count", "HEAD", "--not", "--remotes"}
-	if st.BaseBranch != "" {
-		if base := s.branchRef(ctx, cwd, st.BaseBranch); s.resolvesToCommit(ctx, cwd, base) {
+	if resolvedBase != "" {
+		base := s.branchRef(ctx, cwd, resolvedBase)
+		if strings.HasPrefix(base, "refs/heads/") || s.resolvesToCommit(ctx, cwd, base) {
 			args = append(args, base)
 		}
 	}
-	countOut, err := runGit(ctx, cwd, args...)
-	if err != nil {
+
+	// Run LocalStatus and rev-list --count concurrently since resolvedBase is already known.
+	var (
+		st       protocol.CheckoutStatus
+		countOut string
+		countErr error
+		wg       sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		st = s.LocalStatus(ctx, cwd, resolvedBase)
+	}()
+	go func() {
+		defer wg.Done()
+		countOut, countErr = runGit(ctx, cwd, args...)
+	}()
+	wg.Wait()
+
+	out := WorktreeCleanupState{Status: st}
+	if !st.IsGitRepo || countErr != nil {
 		return out
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(countOut))
@@ -74,8 +127,10 @@ func (s *Service) WorktreeCleanupState(ctx context.Context, cwd, baseBranch stri
 		return out
 	}
 	out.Unpushed = n
-	if upstream, err := runGit(ctx, cwd, "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch); err == nil {
-		out.UpstreamGone = strings.Contains(upstream, "[gone]")
+	if st.Upstream != "" && st.Branch != "" && st.Branch != "(detached)" {
+		if upstreamOut, upstreamErr := runGit(ctx, cwd, "--no-optional-locks", "for-each-ref", "--format=%(upstream:track)", "refs/heads/"+st.Branch); upstreamErr == nil {
+			out.UpstreamGone = strings.Contains(upstreamOut, "[gone]")
+		}
 	}
 	out.Known = true
 	return out

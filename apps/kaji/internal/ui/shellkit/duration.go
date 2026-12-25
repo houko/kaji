@@ -1,7 +1,7 @@
 package shellkit
 
 import (
-	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -9,12 +9,12 @@ import (
 func ShortDuration(d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(max(d, 0).Seconds()))
+		return strconv.Itoa(int(max(d, 0)/time.Second)) + "s"
 	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
+		return strconv.Itoa(int(d/time.Minute)) + "m"
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
+		return strconv.Itoa(int(d/time.Hour)) + "h"
 	default:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
+		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 	}
 }

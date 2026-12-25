@@ -141,6 +141,10 @@ func newGeneratedIndex(ctx context.Context, cwd string, files []protocol.Checkou
 	for _, f := range files {
 		paths = append(paths, f.Path)
 	}
+	return newGeneratedIndexFromPaths(ctx, cwd, paths, load)
+}
+
+func newGeneratedIndexFromPaths(ctx context.Context, cwd string, paths []string, load bool) *generatedIndex {
 	return &generatedIndex{attrs: generatedAttributes(ctx, cwd, paths), load: load}
 }
 

@@ -101,6 +101,8 @@ type ServerFeatures struct {
 	GitHost bool `json:"gitHost,omitempty"`
 	// AgentBrief advertises agent.brief.request.
 	AgentBrief bool `json:"agentBrief,omitempty"`
+	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
+	SaveFileData bool `json:"saveFileData,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

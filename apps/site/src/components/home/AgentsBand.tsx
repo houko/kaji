@@ -1,15 +1,21 @@
 import { BUILT_IN_AGENTS, PLUGIN_AGENTS, PRESET_AGENTS } from "../../data/agents";
-import { BrandMark } from "../brand/BrandMarks";
+import { HomeBrandMark } from "../brand/HomeBrandMarks";
 import { PageLink } from "../layout/PageLink";
 import { useSite } from "../layout/SiteContext";
 import { ArrowIcon } from "../ui/icons";
 
 const FEATURED = ["antigravity", "goose", "amp-acp", "grok", "qwen-code", "cline"];
+const OPTIONAL_BY_ID = new Map([...PLUGIN_AGENTS, ...PRESET_AGENTS].map((agent) => [agent.id, agent]));
+const HOME_AGENTS = [
+  ...BUILT_IN_AGENTS,
+  ...FEATURED.flatMap((id) => {
+    const agent = OPTIONAL_BY_ID.get(id);
+    return agent ? [agent] : [];
+  }),
+];
 
 export function AgentsBand() {
   const { t } = useSite();
-  const optional = [...PLUGIN_AGENTS, ...PRESET_AGENTS];
-  const agents = [...BUILT_IN_AGENTS, ...FEATURED.flatMap((id) => optional.find((agent) => agent.id === id) ?? [])];
   return (
     <section className="bg-white py-20 sm:py-24">
       <div className="wrap grid gap-10 lg:grid-cols-[1fr_1.45fr] lg:items-center lg:gap-16">
@@ -25,12 +31,12 @@ export function AgentsBand() {
           </PageLink>
         </div>
         <ul className="flex flex-wrap gap-2.5">
-          {agents.map((agent) => (
+          {HOME_AGENTS.map((agent) => (
             <li
               key={agent.id}
               className="flex min-h-12 items-center gap-2.5 rounded-full bg-frost pr-5 pl-4 font-medium ring-1 ring-line ring-inset"
             >
-              <BrandMark id={agent.mark ?? agent.id} className="size-5" />
+              <HomeBrandMark id={agent.mark ?? agent.id} className="size-5" />
               {agent.name}
             </li>
           ))}

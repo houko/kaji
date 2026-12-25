@@ -25,11 +25,25 @@ func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 	return phone.Sheet{TestID: "import-session-dialog", Open: app.ImportSessionOpen.Get, OnClose: func() { app.ImportSessionOpen.Set(false) }, Title: title, NoTitle: true, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
 		filter := core.NewSignal(cx, "")
-		// The host lists them provider by provider.
-		sessions := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary {
-			list := importableSessions(app, filter.Get())
+		// The host lists them provider by provider; sort once when Sessions changes rather than on every keystroke.
+		sortedSessions := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary {
+			list := slices.Clone(app.Sessions.Get())
 			slices.SortStableFunc(list, func(a, b protocol.ProviderSessionSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 			return list
+		}, nil)
+		sessions := core.NewMemoFunc(cx, func() []protocol.ProviderSessionSummary {
+			all := sortedSessions.Get()
+			q := strings.ToLower(strings.TrimSpace(filter.Get()))
+			if q == "" {
+				return all
+			}
+			var out []protocol.ProviderSessionSummary
+			for _, s := range all {
+				if containsFoldLower(s.Title, q) || containsFoldLower(s.Provider, q) || containsFoldLower(s.Cwd, q) {
+					out = append(out, s)
+				}
+			}
+			return out
 		}, nil).Get
 		return core.Group{
 			sheetHeading(cx, title, core.Show{When: refreshing.Get, Then: func(*core.Scope) core.Node {
