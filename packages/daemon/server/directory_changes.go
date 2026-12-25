@@ -21,7 +21,7 @@ import (
 // directoryMaxTombstones bounds remembered removals per collection; a cursor older than the oldest dropped tombstone gets a snapshot.
 const directoryMaxTombstones = 5000
 
-// directorySync sequences the daemon directory (projects, workspaces, agents) with one epoch and a shared monotonic sequence (Paseo VersionedCollection). Each sync reconciles the collections against the live store, so a value's sequence advances only when its content changed, and removals become tombstones.
+// directorySync sequences the daemon directory (projects, workspaces, sessions) with one epoch and a shared monotonic sequence (Paseo VersionedCollection). Each sync reconciles the collections against the live store, so a value's sequence advances only when its content changed, and removals become tombstones.
 type directorySync struct {
 	// fetchMu serializes list-then-reconcile, so a request that listed the store earlier can never reconcile after a later one and roll values back.
 	fetchMu    sync.Mutex
@@ -31,7 +31,7 @@ type directorySync struct {
 	expiredSeq int64
 	projects   *versionedSet[protocol.Project]
 	workspaces *versionedSet[protocol.Workspace]
-	agents     *versionedSet[protocol.AgentSnapshot]
+	sessions   *versionedSet[protocol.SessionSnapshot]
 }
 
 type valueFingerprint [2]uint64
@@ -67,7 +67,7 @@ func newDirectorySync() *directorySync {
 		epoch:      uuid.NewString(),
 		projects:   newVersionedSet[protocol.Project](),
 		workspaces: newVersionedSet[protocol.Workspace](),
-		agents:     newVersionedSet[protocol.AgentSnapshot](),
+		sessions:   newVersionedSet[protocol.SessionSnapshot](),
 	}
 }
 
@@ -239,7 +239,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	agentTypedFast     = reflect.TypeOf(protocol.AgentSnapshot{}).NumField() == 50
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 50
 )
 
 func (sh *structHasher) hashProject(p *protocol.Project) valueFingerprint {
@@ -305,14 +305,14 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 		sh.writeByte(1)
 		sh.hashValue(reflect.ValueOf(w.CheckoutStatus).Elem(), false)
 	}
-	sh.writeStringSlice(w.ActiveAgentIDs, true)
+	sh.writeStringSlice(w.ActiveSessionIDs, true)
 	sh.writeUint64(uint64(w.Sequence))
 	sh.writeTime(w.CreatedAt)
 	sh.writeTime(w.UpdatedAt)
 	sh.writeTimePtr(w.ArchivedAt)
 	sh.writeString(w.OriginalWorkDir)
 	sh.writeString(w.ArenaStart)
-	sh.writeStringSlice(w.ArchivedAgentIDs, true)
+	sh.writeStringSlice(w.ArchivedSessionIDs, true)
 	if w.WorktreeRemovalError == nil {
 		sh.writeByte(0)
 	} else {
@@ -333,7 +333,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeTimePtr(w.CommentUpdatedAt)
 	sh.writeString(w.ParentWorkspaceID)
 	sh.writeString(string(w.CreatedBy))
-	sh.writeString(w.CreatorAgentID)
+	sh.writeString(w.CreatorSessionID)
 	sh.writeString(w.BoardCardID)
 	sh.writeBool(w.Muted)
 	sh.writeTimePtr(w.MutedUntil)
@@ -341,9 +341,9 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	return sh.sum()
 }
 
-func (sh *structHasher) hashAgentSnapshot(a *protocol.AgentSnapshot) valueFingerprint {
+func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFingerprint {
 	sh.reset()
-	if !agentTypedFast {
+	if !sessionTypedFast {
 		sh.hashValue(reflect.ValueOf(a).Elem(), false)
 		return sh.sum()
 	}
@@ -364,7 +364,7 @@ func (sh *structHasher) hashAgentSnapshot(a *protocol.AgentSnapshot) valueFinger
 	sh.writeString(a.ThinkingOption)
 	sh.writeString(string(a.Status))
 	sh.writeString(a.ActiveTurnID)
-	sh.writeString(a.ParentAgentID)
+	sh.writeString(a.ParentSessionID)
 	sh.writeBool(a.Archived)
 	sh.writeBool(a.AttentionRequired)
 	sh.writeString(a.AttentionReason)
@@ -627,8 +627,8 @@ func computeFingerprint[T any](sh *structHasher, v *T) valueFingerprint {
 		return sh.hashProject(x)
 	case *protocol.Workspace:
 		return sh.hashWorkspace(x)
-	case *protocol.AgentSnapshot:
-		return sh.hashAgentSnapshot(x)
+	case *protocol.SessionSnapshot:
+		return sh.hashSessionSnapshot(x)
 	}
 	sh.reset()
 	sh.hashValue(reflect.ValueOf(v).Elem(), false)
@@ -741,7 +741,7 @@ func (s *versionedSet[T]) after(seq int64, snapshot bool) ([]T, []string) {
 }
 
 // read reconciles against the given lists and answers a cursor with changes or a snapshot.
-func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []protocol.Project, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot) protocol.DirectoryChangesResponse {
+func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []protocol.Project, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot) protocol.DirectoryChangesResponse {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for i := range workspaces {
@@ -749,7 +749,7 @@ func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []proto
 	}
 	reconcile(ds, ds.projects, projects, func(p *protocol.Project) string { return p.ID }, (*structHasher).hashProject)
 	reconcile(ds, ds.workspaces, workspaces, func(w *protocol.Workspace) string { return w.ID }, (*structHasher).hashWorkspace)
-	reconcile(ds, ds.agents, agents, func(a *protocol.AgentSnapshot) string { return a.ID }, (*structHasher).hashAgentSnapshot)
+	reconcile(ds, ds.sessions, sessions, func(a *protocol.SessionSnapshot) string { return a.ID }, (*structHasher).hashSessionSnapshot)
 
 	resp := protocol.DirectoryChangesResponse{
 		Mode:   protocol.DirectoryModeChanges,
@@ -769,11 +769,11 @@ func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []proto
 	snapshot := resp.Mode == protocol.DirectoryModeSnapshot
 	resp.Projects, resp.RemovedProjects = ds.projects.after(after, snapshot)
 	resp.Workspaces, resp.RemovedWorkspaces = ds.workspaces.after(after, snapshot)
-	resp.Agents, resp.RemovedAgents = ds.agents.after(after, snapshot)
+	resp.Sessions, resp.RemovedSessions = ds.sessions.after(after, snapshot)
 	return resp
 }
 
-// directoryChanges answers directory.changes from the live store and agent manager.
+// directoryChanges answers directory.changes from the live store and session manager.
 func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protocol.DirectoryChangesResponse, error) {
 	d.dirSyncOnce.Do(func() { d.dirSync = newDirectorySync() })
 	d.dirSync.fetchMu.Lock()
@@ -786,6 +786,6 @@ func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protoco
 	if err != nil {
 		return protocol.DirectoryChangesResponse{}, err
 	}
-	agents := d.agents.List("", false)
-	return d.dirSync.read(req.Cursor, projects, workspaces, agents), nil
+	sessions := d.sessions.List("", false)
+	return d.dirSync.read(req.Cursor, projects, workspaces, sessions), nil
 }

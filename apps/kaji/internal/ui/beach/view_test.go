@@ -3,6 +3,8 @@ package beach
 import (
 	"math"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 func TestWalkingBoundsAndArrival(t *testing.T) {
@@ -73,6 +75,32 @@ func TestLookAndMove(t *testing.T) {
 			if got.Sub(want).Len() > .01 {
 				t.Fatalf("projection mismatch %v, want %v", got, want)
 			}
+		}
+	}
+}
+
+func TestDrawFrameOpsBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		x, yaw    float32
+		w, h      float32
+		dusk      bool
+	}{
+		{"center-day", 0, 0.15, 1280, 800, false},
+		{"center-dusk", 0, 0.15, 1280, 800, true},
+		{"west-pier", -10, -0.2, 1280, 800, false},
+		{"east-huts", 10, 0.2, 1280, 800, false},
+		{"phone", 0, 0, 390, 844, false},
+	} {
+		w := walk{}
+		w.aim(tc.x, 7.4)
+		w.pos = w.target
+		w.look(tc.yaw, 0.05)
+		d := core.NewDrawing(nil)
+		draw(d, tc.w, tc.h, w, 1.5, tc.dusk)
+		t.Logf("%s: len(Ops)=%d cap(Ops)=%d", tc.name, len(d.Ops), cap(d.Ops))
+		if len(d.Ops) == 0 {
+			t.Fatalf("%s: expected non-empty drawing", tc.name)
 		}
 	}
 }

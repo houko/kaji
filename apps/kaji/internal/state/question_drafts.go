@@ -18,20 +18,20 @@ import (
 )
 
 // questionDraftMap is every pending question's attachment draft: question ID, then answer key (the question's header, else its text), then the files uploaded for it. Each question keeps its own draft, apart from the composer's (t3code's question attachments).
-type questionDraftMap = map[string]map[string][]protocol.AgentAttachment
+type questionDraftMap = map[string]map[string][]protocol.SessionAttachment
 
 // QuestionAttachments returns the files attached to one answer of a pending question, tracked.
-func (s *AppState) QuestionAttachments(questionID, key string) []protocol.AgentAttachment {
+func (s *AppState) QuestionAttachments(questionID, key string) []protocol.SessionAttachment {
 	return s.QuestionDrafts.Get()[questionID][key]
 }
 
 // QuestionDraftAttachments returns every answer's attachments of a pending question for its answer request: uploaded paths only, without the image previews.
-func (s *AppState) QuestionDraftAttachments(questionID string) map[string][]protocol.AgentAttachment {
+func (s *AppState) QuestionDraftAttachments(questionID string) map[string][]protocol.SessionAttachment {
 	draft := s.QuestionDrafts.GetUntracked()[questionID]
 	if len(draft) == 0 {
 		return nil
 	}
-	out := make(map[string][]protocol.AgentAttachment, len(draft))
+	out := make(map[string][]protocol.SessionAttachment, len(draft))
 	for k, atts := range draft {
 		for _, a := range atts {
 			a.Data = ""
@@ -41,8 +41,8 @@ func (s *AppState) QuestionDraftAttachments(questionID string) map[string][]prot
 	return out
 }
 
-// AttachQuestionFiles uploads picked files into the asking agent's directory and adds them to one answer's draft.
-func (s *AppState) AttachQuestionFiles(agentID, questionID, key string, files []core.File) {
+// AttachQuestionFiles uploads picked files into the asking session's directory and adds them to one answer's draft.
+func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files []core.File) {
 	for _, f := range files {
 		if f.Path == "" || !s.checkUploadSize(f.Path) {
 			continue
@@ -55,17 +55,17 @@ func (s *AppState) AttachQuestionFiles(agentID, questionID, key string, files []
 					s.NotifyError(err.Error())
 					return
 				}
-				s.attachQuestionBytes(agentID, questionID, key, filepath.Base(path), "", data)
+				s.attachQuestionBytes(sessionID, questionID, key, filepath.Base(path), "", data)
 			})
 		}()
 	}
 }
 
 // AttachQuestionPasted attaches what a paste into a question's answer carries: images and files copied as data, and files copied by URL.
-func (s *AppState) AttachQuestionPasted(agentID, questionID, key string, p core.PasteEvent) {
+func (s *AppState) AttachQuestionPasted(sessionID, questionID, key string, p core.PasteEvent) {
 	for _, f := range p.Files {
 		if len(f.Data) > 0 {
-			s.attachQuestionBytes(agentID, questionID, key, pastedFileName(f), f.MIME, f.Data)
+			s.attachQuestionBytes(sessionID, questionID, key, pastedFileName(f), f.MIME, f.Data)
 		}
 	}
 	var picked []core.File
@@ -74,7 +74,7 @@ func (s *AppState) AttachQuestionPasted(agentID, questionID, key string, p core.
 			picked = append(picked, f)
 		}
 	}
-	s.AttachQuestionFiles(agentID, questionID, key, picked)
+	s.AttachQuestionFiles(sessionID, questionID, key, picked)
 }
 
 // RemoveQuestionAttachment drops one file from an answer's draft; the uploaded copy stays, as the composer's does.
@@ -82,7 +82,7 @@ func (s *AppState) RemoveQuestionAttachment(questionID, key, path string) {
 	s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
 		next := copyQuestionDrafts(m)
 		atts := next[questionID][key]
-		kept := make([]protocol.AgentAttachment, 0, len(atts))
+		kept := make([]protocol.SessionAttachment, 0, len(atts))
 		for _, a := range atts {
 			if a.Path != path {
 				kept = append(kept, a)
@@ -122,12 +122,12 @@ type QuestionAnswer struct {
 }
 
 // QuestionAnswerKey is the key a question's answer goes under: its header, else its text.
-func QuestionAnswerKey(item protocol.AgentQuestionItem) string {
+func QuestionAnswerKey(item protocol.SessionQuestionItem) string {
 	return cmp.Or(item.Header, item.Question)
 }
 
 // QuestionAnswerOf returns q's answer so far (tracked). Until the user picks, each single-choice question has its first option picked.
-func (s *AppState) QuestionAnswerOf(q protocol.AgentQuestionRequest) QuestionAnswer {
+func (s *AppState) QuestionAnswerOf(q protocol.SessionQuestionRequest) QuestionAnswer {
 	if a, ok := s.QuestionAnswers.Get()[q.ID]; ok {
 		return a
 	}
@@ -141,7 +141,7 @@ func (s *AppState) QuestionAnswerOf(q protocol.AgentQuestionRequest) QuestionAns
 }
 
 // updateQuestionAnswer replaces q's answer with what edit makes of a copy of it.
-func (s *AppState) updateQuestionAnswer(q protocol.AgentQuestionRequest, edit func(a *QuestionAnswer)) {
+func (s *AppState) updateQuestionAnswer(q protocol.SessionQuestionRequest, edit func(a *QuestionAnswer)) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
 	a.Picked = maps.Clone(a.Picked)
 	edit(&a)
@@ -156,7 +156,7 @@ func (s *AppState) updateQuestionAnswer(q protocol.AgentQuestionRequest, edit fu
 }
 
 // PickQuestionOption picks option label of q's question index: a single choice replaces the pick and moves the digit keys on to the next question, a multiple choice toggles it.
-func (s *AppState) PickQuestionOption(q protocol.AgentQuestionRequest, index int, label string) {
+func (s *AppState) PickQuestionOption(q protocol.SessionQuestionRequest, index int, label string) {
 	if index < 0 || index >= len(q.Questions) {
 		return
 	}
@@ -190,7 +190,7 @@ func (s *AppState) PickQuestionOption(q protocol.AgentQuestionRequest, index int
 }
 
 // PickQuestionDigit picks option n (from 1) of the question q's digit keys answer, and sends the answer when that was a single choice on its last question. It reports whether n named an option.
-func (s *AppState) PickQuestionDigit(q protocol.AgentQuestionRequest, n int) bool {
+func (s *AppState) PickQuestionDigit(q protocol.SessionQuestionRequest, n int) bool {
 	i := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) }).Active
 	if q.Kind == QuestionKindPlan || i >= len(q.Questions) || n < 1 || n > len(q.Questions[i].Options) {
 		return false
@@ -204,7 +204,7 @@ func (s *AppState) PickQuestionDigit(q protocol.AgentQuestionRequest, n int) boo
 }
 
 // SetQuestionNotes sets q's notes: a form's free-text answer or a plan's feedback.
-func (s *AppState) SetQuestionNotes(q protocol.AgentQuestionRequest, notes string) {
+func (s *AppState) SetQuestionNotes(q protocol.SessionQuestionRequest, notes string) {
 	s.updateQuestionAnswer(q, func(a *QuestionAnswer) { a.Notes = notes })
 }
 
@@ -212,10 +212,10 @@ func (s *AppState) SetQuestionNotes(q protocol.AgentQuestionRequest, notes strin
 const QuestionKindPlan = "plan"
 
 // SubmitQuestion sends q's answer: a form's picks with its notes and attachments, or a plan's approval with its feedback.
-func (s *AppState) SubmitQuestion(q protocol.AgentQuestionRequest) {
+func (s *AppState) SubmitQuestion(q protocol.SessionQuestionRequest) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
 	notes := strings.TrimSpace(a.Notes)
-	req := protocol.QuestionAnswerRequest{AgentID: q.AgentID, QuestionID: q.ID, Approved: true}
+	req := protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Approved: true}
 	if q.Kind == QuestionKindPlan {
 		req.Feedback = notes
 		s.AnswerQuestion(req)
@@ -230,16 +230,16 @@ func (s *AppState) SubmitQuestion(q protocol.AgentQuestionRequest) {
 }
 
 // DeclineQuestion answers q with a refusal: a plan goes back for revision with its feedback.
-func (s *AppState) DeclineQuestion(q protocol.AgentQuestionRequest) {
+func (s *AppState) DeclineQuestion(q protocol.SessionQuestionRequest) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
-	s.AnswerQuestion(protocol.QuestionAnswerRequest{AgentID: q.AgentID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
+	s.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
 }
 
-func (s *AppState) attachQuestionBytes(agentID, questionID, key, name, mimeType string, data []byte) {
+func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeType string, data []byte) {
 	cl := s.Client()
 	var cwd string
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID {
 			cwd = a.Cwd
 			break
 		}
@@ -273,7 +273,7 @@ func (s *AppState) attachQuestionBytes(agentID, questionID, key, name, mimeType 
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		att := protocol.AgentAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: rel}
+		att := protocol.SessionAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: rel}
 		if strings.HasPrefix(mimeType, "image/") {
 			att.Type = "image"
 			if len(data) <= 512*1024 {
@@ -284,9 +284,9 @@ func (s *AppState) attachQuestionBytes(agentID, questionID, key, name, mimeType 
 			s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
 				next := copyQuestionDrafts(m)
 				if next[questionID] == nil {
-					next[questionID] = make(map[string][]protocol.AgentAttachment)
+					next[questionID] = make(map[string][]protocol.SessionAttachment)
 				}
-				kept := make([]protocol.AgentAttachment, 0, len(next[questionID][key])+1)
+				kept := make([]protocol.SessionAttachment, 0, len(next[questionID][key])+1)
 				for _, a := range next[questionID][key] {
 					if a.Path != att.Path {
 						kept = append(kept, a)
@@ -303,7 +303,7 @@ func (s *AppState) attachQuestionBytes(agentID, questionID, key, name, mimeType 
 func copyQuestionDrafts(m questionDraftMap) questionDraftMap {
 	next := make(questionDraftMap, len(m)+1)
 	for q, draft := range m {
-		cp := make(map[string][]protocol.AgentAttachment, len(draft))
+		cp := make(map[string][]protocol.SessionAttachment, len(draft))
 		for k, atts := range draft {
 			cp[k] = atts
 		}

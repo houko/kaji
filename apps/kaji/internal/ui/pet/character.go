@@ -1,4 +1,4 @@
-// Package pet is the desktop pet: one of the Studio's own characters in a small see-through window over the other apps, acting out what the agents are doing.
+// Package pet is the desktop pet: one of the Studio's own characters in a small see-through window over the other apps, acting out what the sessions are doing.
 package pet
 
 import (

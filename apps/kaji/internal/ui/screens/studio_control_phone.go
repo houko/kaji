@@ -93,9 +93,9 @@ func (c *controlPhone) stop(e controlEmployee) {
 	if !c.online() {
 		return
 	}
-	if e.AgentID != "" {
+	if e.SessionID != "" {
 		c.cx.PlayHaptic(core.HapticLight)
-		c.app.Bots.StopAgent(e.AgentID)
+		c.app.Bots.StopSession(e.SessionID)
 		return
 	}
 	c.control(e, "stop")

@@ -102,15 +102,15 @@ func TestStoreCRUDAndTimelineRewind(t *testing.T) {
 	}
 
 	// Timeline append, paged fetch, and rewind retirement.
-	r1, err := st.AppendTimelineRow("ag-1", 1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Hello"})
+	r1, err := st.AppendTimelineRow("se-1", 1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r2, err := st.AppendTimelineRow("ag-1", 1, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Hi there"})
+	r2, err := st.AppendTimelineRow("se-1", 1, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Hi there"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r3, err := st.AppendTimelineRow("ag-1", 1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Bad path"})
+	r3, err := st.AppendTimelineRow("se-1", 1, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Bad path"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +118,10 @@ func TestStoreCRUDAndTimelineRewind(t *testing.T) {
 		t.Fatalf("unexpected sequences: %d %d %d", r1.Sequence, r2.Sequence, r3.Sequence)
 	}
 
-	if err := st.RetireTimelineAfter("ag-1", 2); err != nil {
+	if err := st.RetireTimelineAfter("se-1", 2); err != nil {
 		t.Fatal(err)
 	}
-	rows, hasMore, lastSeq, err := st.FetchTimeline("ag-1", 0, 200, false)
+	rows, hasMore, lastSeq, err := st.FetchTimeline("se-1", 0, 200, false)
 	if err != nil {
 		t.Fatal(err)
 	}

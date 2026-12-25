@@ -84,7 +84,7 @@ func (s *Store) GetScheduleRun(id string) (protocol.ScheduleRun, bool, error) {
 	return r, true, json.Unmarshal([]byte(raw), &r)
 }
 
-// DeleteScheduleRun removes a run that never reached its agent, such as one deferred because its agent turned busy at dispatch.
+// DeleteScheduleRun removes a run that never reached its session, such as one deferred because its session turned busy at dispatch.
 func (s *Store) DeleteScheduleRun(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

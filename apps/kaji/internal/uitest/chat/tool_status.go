@@ -96,7 +96,7 @@ func ToolRowStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.RemoveAll(dir) })
-			res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release 1.4", InitialAgent: &protocol.AgentConfig{Provider: "mixed-steps", Title: "Check 1.4"}, InitialPrompt: mixedPrompt})
+			res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release 1.4", InitialSession: &protocol.SessionConfig{Provider: "mixed-steps", Title: "Check 1.4"}, InitialPrompt: mixedPrompt})
 			if err != nil || res.Agent == nil {
 				t.Fatalf("create workspace: %v", err)
 			}

@@ -18,13 +18,13 @@ func (d *Daemon) handleCanvasRPC(client *wsClient, sm protocol.SessionMessage) b
 		var req protocol.CanvasRequest
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil {
-			err = d.watchCanvas(client, req.AgentID)
+			err = d.watchCanvas(client, req.SessionID)
 		}
 		d.sendSessionReply(client, protocol.MsgCanvasWatchResp, sm.RequestID, req, err)
 	case protocol.MsgCanvasUnwatchReq:
 		var req protocol.CanvasRequest
 		err := json.Unmarshal(sm.Data, &req)
-		client.setCanvasStop(req.AgentID, nil)
+		client.setCanvasStop(req.SessionID, nil)
 		d.sendSessionReply(client, protocol.MsgCanvasUnwatchResp, sm.RequestID, req, err)
 	default:
 		return false
@@ -32,16 +32,16 @@ func (d *Daemon) handleCanvasRPC(client *wsClient, sm protocol.SessionMessage) b
 	return true
 }
 
-// setCanvasStop replaces what ends the client's watch of an agent's canvas. It returns false when the client is gone.
-func (c *wsClient) setCanvasStop(agentID string, stop func()) bool {
+// setCanvasStop replaces what ends the client's watch of a session's canvas. It returns false when the client is gone.
+func (c *wsClient) setCanvasStop(sessionID string, stop func()) bool {
 	c.mu.Lock()
-	prev, closed := c.canvasStops[agentID], c.closed
-	delete(c.canvasStops, agentID)
+	prev, closed := c.canvasStops[sessionID], c.closed
+	delete(c.canvasStops, sessionID)
 	if stop != nil && !closed {
 		if c.canvasStops == nil {
 			c.canvasStops = make(map[string]func())
 		}
-		c.canvasStops[agentID] = stop
+		c.canvasStops[sessionID] = stop
 	}
 	c.mu.Unlock()
 	if prev != nil {
@@ -50,14 +50,14 @@ func (c *wsClient) setCanvasStop(agentID string, stop func()) bool {
 	return !closed
 }
 
-// watchCanvas streams an agent's canvas to client until it unwatches or disconnects.
-func (d *Daemon) watchCanvas(client *wsClient, agentID string) error {
-	board, err := d.canvases.Get(agentID)
+// watchCanvas streams a session's canvas to client until it unwatches or disconnects.
+func (d *Daemon) watchCanvas(client *wsClient, sessionID string) error {
+	board, err := d.canvases.Get(sessionID)
 	if err != nil {
 		return err
 	}
 	done := make(chan struct{})
-	if !client.setCanvasStop(agentID, func() { close(done) }) {
+	if !client.setCanvasStop(sessionID, func() { close(done) }) {
 		return nil
 	}
 	go func() {
@@ -72,7 +72,7 @@ func (d *Daemon) watchCanvas(client *wsClient, agentID string) error {
 					frames, stop = board.Watch()
 					continue
 				}
-				d.sendEvent(client, protocol.MsgCanvasFrameEvent, protocol.CanvasFrameEvent{AgentID: agentID, Frame: f})
+				d.sendEvent(client, protocol.MsgCanvasFrameEvent, protocol.CanvasFrameEvent{SessionID: sessionID, Frame: f})
 			}
 			for len(client.sendCh) > canvasSendBacklog {
 				select {

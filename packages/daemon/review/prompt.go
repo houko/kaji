@@ -11,7 +11,7 @@ import (
 
 type reviewerPromptInput struct {
 	run    protocol.ReviewRun
-	target protocol.AgentSnapshot
+	target protocol.SessionSnapshot
 	// scope describes the changes to read and the git command that shows them.
 	scope string
 	// rendered is the review saved prompt rendered with the focus and changed files.
@@ -24,11 +24,11 @@ type reviewerPromptInput struct {
 // reviewerPrompt is a reviewer's first message: who it reviews and how to report, the review saved prompt, then the checks to apply.
 func reviewerPrompt(in reviewerPromptInput) string {
 	var b strings.Builder
-	who := fmt.Sprintf("agent %s", in.target.ID)
+	who := fmt.Sprintf("session %s", in.target.ID)
 	if t := strings.TrimSpace(in.target.Title); t != "" {
-		who = fmt.Sprintf("%q (agent %s)", t, in.target.ID)
+		who = fmt.Sprintf("%q (session %s)", t, in.target.ID)
 	}
-	fmt.Fprintf(&b, "You are a code reviewer working separately from the agent that made these changes, %s. Judge them as a fresh reader against the checks below.\n\n", who)
+	fmt.Fprintf(&b, "You are a code reviewer working separately from the session that made these changes, %s. Judge them as a fresh reader against the checks below.\n\n", who)
 	fmt.Fprintf(&b, "Scope: %s.\n", in.scope)
 	if !in.readOnly {
 		b.WriteString("Only read: do not edit, create or delete files and do not run commands that change the checkout.\n")
@@ -90,16 +90,16 @@ func attachedRequestPrompt(run protocol.ReviewRun, scope protocol.ReviewScope, a
 	return b.String()
 }
 
-// findingsHeading opens the message that sends a review's findings to the reviewed agent.
-func findingsHeading(run protocol.ReviewRun, reviewer protocol.AgentSnapshot) string {
+// findingsHeading opens the message that sends a review's findings to the reviewed session.
+func findingsHeading(run protocol.ReviewRun, reviewer protocol.SessionSnapshot) string {
 	verdict := "changes requested"
 	if run.Verdict == protocol.ReviewVerdictPass {
 		verdict = "pass"
 	}
 	var b strings.Builder
-	name := "The review agent"
+	name := "The review session"
 	if t := strings.TrimSpace(reviewer.Title); t != "" {
-		name = fmt.Sprintf("The review agent %q", t)
+		name = fmt.Sprintf("The review session %q", t)
 	}
 	fmt.Fprintf(&b, "%s reviewed your changes (%s): %d findings, verdict %s.", name, run.Scope, run.Findings.Total, verdict)
 	if run.Summary != "" {

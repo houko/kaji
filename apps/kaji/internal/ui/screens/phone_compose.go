@@ -26,7 +26,7 @@ const (
 	workAll     = "everyone"
 )
 
-// workTo is who new work goes to: a provider's agent, someone of the company, a department, the least busy department (workAuto) or everyone (workAll). Its Key names it in test ids and among the recents.
+// workTo is who new work goes to: a provider's session, someone of the company, a department, the least busy department (workAuto) or everyone (workAll). Its Key names it in test ids and among the recents.
 type workTo struct {
 	Key      string
 	Provider string
@@ -35,7 +35,7 @@ type workTo struct {
 	Level    int
 }
 
-func workAgent(provider string) workTo { return workTo{Key: "agent-" + provider, Provider: provider} }
+func workAgent(provider string) workTo { return workTo{Key: "session-" + provider, Provider: provider} }
 
 func workRoom(room string, level int) workTo {
 	return workTo{Key: fmt.Sprintf("room-%d-%s", level+1, room), Room: room, Level: level}
@@ -44,7 +44,7 @@ func workRoom(room string, level int) workTo {
 // order reports whether the work becomes a mission of the company.
 func (t workTo) order() bool { return t.Provider == "" && t.Key != "" && t.Key != workAll }
 
-// workCompose is the page that starts work, whoever does it. An agent's task is Home's dispatch, with its draft for each project; a mission is the office's own order form; what goes to everyone has a text of its own.
+// workCompose is the page that starts work, whoever does it. A session's task is Home's dispatch, with its draft for each project; a mission is the office's own order form; what goes to everyone has a text of its own.
 type workCompose struct {
 	app  *state.AppState
 	form orderForm
@@ -57,14 +57,14 @@ type workCompose struct {
 	all   *core.Signal[string]
 	// filled is the verification command the page put in itself, from the project's last mission.
 	filled string
-	// found is the agents' draft as the page came upon it, which nobody has typed into since.
+	// found is the sessions' draft as the page came upon it, which nobody has typed into since.
 	found string
 
 	finding, projects, branches, checking, options *core.Signal[bool]
 	text                                           *core.Ref
 }
 
-// PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, agent or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
+// PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
 func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node {
 	sh, h := app.Shell, app.Home
 	closed := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
@@ -83,7 +83,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 			w.all.Set("")
 		}
 	}
-	// A task taken back from Home, and a shortcut, ask for the agents' side by raising FocusDispatch.
+	// A task taken back from Home, and a shortcut, ask for the sessions' side by raising FocusDispatch.
 	cx.Effect(func() {
 		if h.FocusDispatch.Get() {
 			cx.Untrack(func() {
@@ -128,14 +128,14 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 		if !sh.ComposeOpen.Get() {
 			return
 		}
-		w.agents()
+		w.sessions()
 		w.people()
 		h.Config.Get()
 		cx.Untrack(func() {
 			if w.to.Get().Key == "" {
 				typed := h.Draft()
 				w.begin(cx, sh.ComposeTo.Get())
-				// What was typed for nobody yet goes to who is chosen now. What waited here for an agent stays.
+				// What was typed for nobody yet goes to who is chosen now. What waited here for a session stays.
 				if to := w.to.Get(); typed != w.found && to.Key != "" && to.Provider == "" {
 					waiting := w.read(to)
 					w.write(to, typed)
@@ -160,14 +160,14 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 			placed = on
 		})
 	})
-	// The agent starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
+	// The session starts with Home's settings, so its provider is always the ringed one: a provider picked in the options takes the ring along, and new defaults of the host give way to it.
 	cx.Effect(func() {
 		provider := h.Config.Get().Provider
 		cx.Untrack(func() {
 			to := w.to.Get()
 			switch {
 			case !sh.ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
-			case !h.ConfigChosen() && slices.Contains(w.agents(), to):
+			case !h.ConfigChosen() && slices.Contains(w.sessions(), to):
 				h.SetProvider(to.Provider)
 			default:
 				w.to.Set(workAgent(provider))
@@ -257,7 +257,7 @@ func (w *workCompose) line() {
 	}
 	// A department shows once it was written to.
 	rooms := slices.DeleteFunc(append(w.departments(), workTo{Key: workAuto}), func(t workTo) bool { return recent(t) == workRecents })
-	known := slices.Concat(rooms, w.people(), w.agents())
+	known := slices.Concat(rooms, w.people(), w.sessions())
 	slices.SortStableFunc(known, func(a, b workTo) int { return cmp.Compare(recent(a), recent(b)) })
 	for _, t := range known {
 		if !slices.Contains(keys, t.Key) {
@@ -267,8 +267,8 @@ func (w *workCompose) line() {
 	w.lined.Set(append(keys, workAll))
 }
 
-// agents are the providers that can start an agent (tracked).
-func (w *workCompose) agents() []workTo {
+// sessions are the providers that can start a session (tracked).
+func (w *workCompose) sessions() []workTo {
 	var out []workTo
 	for _, p := range w.app.Providers.Get() {
 		if p.Enabled && p.Status != protocol.ProviderStatusUnavailable {
@@ -314,7 +314,7 @@ func (w *workCompose) departments() []workTo {
 }
 
 func (w *workCompose) everyone() []workTo {
-	return slices.Concat(w.agents(), w.people(), []workTo{{Key: workAuto}}, w.departments(), []workTo{{Key: workAll}})
+	return slices.Concat(w.sessions(), w.people(), []workTo{{Key: workAuto}}, w.departments(), []workTo{{Key: workAll}})
 }
 
 func (w *workCompose) name(cx *core.Scope, t workTo) string {
@@ -780,7 +780,7 @@ func workProjectTile(cx *core.Scope, id, name func() string) core.Node {
 	}, Children: []core.Node{letter}}
 }
 
-// branch is where an agent's changes go: a branch of its own, named by what it starts from when that is no default, or the one that is checked out.
+// branch is where a session's changes go: a branch of its own, named by what it starts from when that is no default, or the one that is checked out.
 func (w *workCompose) branch(cx *core.Scope) string {
 	h := w.app.Home
 	p := h.Project()

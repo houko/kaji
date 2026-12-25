@@ -11,6 +11,9 @@ import (
 // clusterRefresh spaces the looks at the daemons while Settings shows them.
 const clusterRefresh = 3 * time.Second
 
+// clusterActionTimeout bounds how long a daemon takes to accept an action.
+const clusterActionTimeout = 45 * time.Second
+
 // DaemonCluster holds the daemons that share the active host's address, as Settings > Daemon shows them.
 type DaemonCluster struct {
 	// Status is nil until the host answered, and for a daemon that predates it. It stays while one daemon takes over from another.
@@ -91,7 +94,7 @@ func (s *AppState) RunClusterAction(req protocol.ClusterActionRequest) {
 	}
 	c.Sending.Set(true)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), clusterActionTimeout)
 		defer cancel()
 		err := cl.ClusterAction(ctx, req)
 		s.Scope.Post(func() {

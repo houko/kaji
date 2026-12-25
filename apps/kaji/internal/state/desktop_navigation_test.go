@@ -29,7 +29,7 @@ func TestDesktopHistoryBranchesAndResetsPerHost(t *testing.T) {
 	}
 }
 
-func TestDesktopNavigationRespectsAgentAndTabLifetime(t *testing.T) {
+func TestDesktopNavigationRespectsSessionAndTabLifetime(t *testing.T) {
 	s := newPaneTestState(t)
 	cx, sh := s.Scope, s.Shell
 	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1"}})
@@ -38,16 +38,16 @@ func TestDesktopNavigationRespectsAgentAndTabLifetime(t *testing.T) {
 	sh.FocusMode = core.NewSignal(cx, false)
 	sh.TerminalDock = core.NewSignal(cx, "")
 	sh.watchDesktopNavigation(cx)
-	s.SelectAgent("ag-review")
+	s.SelectSession("se-review")
 	s.ActivePane.Set(PaneDesign)
-	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-review" || s.ActivePane.GetUntracked() != PaneChat {
+	if !sh.Navigate(-1) || s.SelectedSessionID.GetUntracked() != "se-review" || s.ActivePane.GetUntracked() != PaneChat {
 		t.Fatal("back did not restore the reviewer's chat")
 	}
-	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-impl" {
-		t.Fatal("back did not restore the original agent")
+	if !sh.Navigate(-1) || s.SelectedSessionID.GetUntracked() != "se-impl" {
+		t.Fatal("back did not restore the original session")
 	}
-	if !sh.Navigate(1) || s.SelectedAgentID.GetUntracked() != "ag-review" {
-		t.Fatal("forward did not restore the selected agent")
+	if !sh.Navigate(1) || s.SelectedSessionID.GetUntracked() != "se-review" {
+		t.Fatal("forward did not restore the selected session")
 	}
 	s.ActivePane.Set(PaneTerminal)
 	s.ActivePane.Set(PaneChat)
@@ -55,12 +55,12 @@ func TestDesktopNavigationRespectsAgentAndTabLifetime(t *testing.T) {
 	if sh.Navigate(1) {
 		t.Fatal("new destination retained forward history")
 	}
-	s.Agents.Set([]protocol.AgentSnapshot{{ID: "ag-impl", WorkspaceID: "ws-1"}, {ID: "ag-review", WorkspaceID: "ws-1", Archived: true}})
-	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-impl" {
-		t.Fatal("history reopened an archived agent")
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-impl", WorkspaceID: "ws-1"}, {ID: "se-review", WorkspaceID: "ws-1", Archived: true}})
+	if !sh.Navigate(-1) || s.SelectedSessionID.GetUntracked() != "se-impl" {
+		t.Fatal("history reopened an archived session")
 	}
 	if sh.Navigate(1) {
-		t.Fatal("forward navigated to an archived agent")
+		t.Fatal("forward navigated to an archived session")
 	}
 	if !sh.ToggleTerminalDock() || sh.TerminalDock.GetUntracked() != "ws-1" {
 		t.Fatal("dock has no owner")

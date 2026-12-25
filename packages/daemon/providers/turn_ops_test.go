@@ -33,19 +33,19 @@ func TestApplyTurnEnvAppendsSortedOverrides(t *testing.T) {
 
 func TestAskPermissionDetailedFallsBackToDecision(t *testing.T) {
 	req := TurnRequest{
-		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			return protocol.PermissionDeny, nil
 		},
 	}
-	resp, err := req.AskPermissionDetailed(context.Background(), protocol.AgentPermissionRequest{ID: "perm-1", AgentID: "ag-1"})
+	resp, err := req.AskPermissionDetailed(context.Background(), protocol.SessionPermissionRequest{ID: "perm-1", SessionID: "se-1"})
 	if err != nil || resp.Decision != protocol.PermissionDeny || resp.PermissionID != "perm-1" {
 		t.Fatalf("resp=%+v err=%v", resp, err)
 	}
 
-	req.AskPermissionResponse = func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+	req.AskPermissionResponse = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 		return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: "no"}, nil
 	}
-	resp, _ = req.AskPermissionDetailed(context.Background(), protocol.AgentPermissionRequest{})
+	resp, _ = req.AskPermissionDetailed(context.Background(), protocol.SessionPermissionRequest{})
 	if resp.Message != "no" {
 		t.Fatalf("detailed callback not preferred: %+v", resp)
 	}

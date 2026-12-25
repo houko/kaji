@@ -12,11 +12,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComputerTools is the daemon's remote desktop service as the computer_* tools use it: an agent looks at this computer's screen and drives its pointer and keyboard.
+// ComputerTools is the daemon's remote desktop service as the computer_* tools use it: a session looks at this computer's screen and drives its pointer and keyboard.
 type ComputerTools interface {
-	Displays(a remotedesktop.Agent) ([]protocol.RemoteDisplay, error)
-	Screenshot(a remotedesktop.Agent, displayID int) (remotedesktop.AgentShot, error)
-	Input(a remotedesktop.Agent, displayID int, in protocol.RemoteDesktopInput) error
+	Displays(a remotedesktop.Controller) ([]protocol.RemoteDisplay, error)
+	Screenshot(a remotedesktop.Controller, displayID int) (remotedesktop.SessionShot, error)
+	Input(a remotedesktop.Controller, displayID int, in protocol.RemoteDesktopInput) error
 }
 
 const computerXYHint = "x and y are pixels of the latest computer_screenshot of the same display, from its top left corner."
@@ -66,17 +66,17 @@ type computerKeyInput struct {
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Keys held while it is pressed: cmd, ctrl, alt, shift"`
 }
 
-// registerComputerTools adds the computer_* tools. They work only while the host's user has turned on computer use; every call counts the agent as controlling the computer, which the host shows and can end.
+// registerComputerTools adds the computer_* tools. They work only while the host's user has turned on computer use; every call counts the session as controlling the computer, which the host shows and can end.
 func (s *Server) registerComputerTools(c *catalog) {
 	ct := s.deps.Computer
 	group := protocol.KajiToolGroupComputer
-	agentOf := func(req *sdkmcp.CallToolRequest) (remotedesktop.Agent, error) {
-		id, err := callerAgentID(c.caller, req, "")
+	sessionOf := func(req *sdkmcp.CallToolRequest) (remotedesktop.Controller, error) {
+		id, err := callerSessionID(c.caller, req, "")
 		if err != nil || id == "" {
-			return remotedesktop.Agent{}, fmt.Errorf("the computer tools are for Kaji agents")
+			return remotedesktop.Controller{}, fmt.Errorf("the computer tools are for Kaji sessions")
 		}
-		name, owner := s.computerAgentName(id)
-		return remotedesktop.Agent{ID: id, Name: name, Owner: owner}, nil
+		name, owner := s.computerSessionName(id)
+		return remotedesktop.Controller{ID: id, Name: name, Owner: owner}, nil
 	}
 	fail := func(err error) (*sdkmcp.CallToolResult, any, error) {
 		return &sdkmcp.CallToolResult{IsError: true, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: err.Error()}}}, nil, nil
@@ -86,9 +86,9 @@ func (s *Server) registerComputerTools(c *catalog) {
 	}
 	input := func(req *sdkmcp.CallToolRequest, displayID int, done string, ins ...protocol.RemoteDesktopInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
-			return fail(remotedesktop.ErrAgentsDisabled)
+			return fail(remotedesktop.ErrSessionsDisabled)
 		}
-		a, err := agentOf(req)
+		a, err := sessionOf(req)
 		if err != nil {
 			return fail(err)
 		}
@@ -105,9 +105,9 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Description: "List this computer's displays: ID, size, position and which is primary. The other computer_* tools take a displayId; the primary display is used when it is omitted.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ computerDisplaysInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
-			return fail(remotedesktop.ErrAgentsDisabled)
+			return fail(remotedesktop.ErrSessionsDisabled)
 		}
-		a, err := agentOf(req)
+		a, err := sessionOf(req)
 		if err != nil {
 			return fail(err)
 		}
@@ -133,9 +133,9 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Description: "Take a screenshot of this computer's screen (the user's real desktop, all apps) as a JPEG whose longer side is at most 1280 pixels. Coordinates for computer_click, computer_move, computer_drag and computer_scroll are pixels of this picture. Take a new one after acting to see what changed.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerScreenshotInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
-			return fail(remotedesktop.ErrAgentsDisabled)
+			return fail(remotedesktop.ErrSessionsDisabled)
 		}
-		a, err := agentOf(req)
+		a, err := sessionOf(req)
 		if err != nil {
 			return fail(err)
 		}
@@ -208,12 +208,12 @@ func (s *Server) registerComputerTools(c *catalog) {
 	})
 }
 
-// computerAgentName is how the host's notice names an agent operating the computer, its bot's name else its title, and who Disconnect stops: the bot, across all its agents, for a bot's agent.
-func (s *Server) computerAgentName(agentID string) (name, owner string) {
-	if s.agents == nil {
+// computerSessionName is how the host's notice names a session operating the computer, its bot's name else its title, and who Disconnect stops: the bot, across all its sessions, for a bot's session.
+func (s *Server) computerSessionName(sessionID string) (name, owner string) {
+	if s.sessions == nil {
 		return "", ""
 	}
-	ag, ok := s.agents.Get(agentID)
+	ag, ok := s.sessions.Get(sessionID)
 	if !ok {
 		return "", ""
 	}

@@ -12,25 +12,25 @@ import (
 )
 
 // OnChange sets the callback that hears that Status of an agent may have changed. It runs on the goroutine of the change, so it must not block.
-func (h *Host) OnChange(fn func(agentID string)) {
+func (h *Host) OnChange(fn func(sessionID string)) {
 	h.mu.Lock()
 	h.onChange = fn
 	h.mu.Unlock()
 }
 
 // changed tells about a change, except while the host lets go of its workers: they go on, and the next daemon shows them.
-func (h *Host) changed(agentID string) {
+func (h *Host) changed(sessionID string) {
 	h.mu.Lock()
 	fn, detached := h.onChange, h.detached
 	h.mu.Unlock()
 	if fn != nil && !detached {
-		fn(agentID)
+		fn(sessionID)
 	}
 }
 
 // Status describes the agent's worker; ok is false while it has none. The daemon and the start of the turn are the caller's to add.
-func (h *Host) Status(agentID string) (w protocol.AgentWorker, ok bool) {
-	c := h.client(agentID)
+func (h *Host) Status(sessionID string) (w protocol.AgentWorker, ok bool) {
+	c := h.client(sessionID)
 	if c == nil {
 		return w, false
 	}
@@ -104,5 +104,5 @@ func (c *client) noteActivity() {
 	}
 	c.activity = now
 	c.mu.Unlock()
-	c.host.changed(c.agentID)
+	c.host.changed(c.sessionID)
 }

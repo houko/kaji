@@ -48,7 +48,7 @@ func archiveConfirmSheet(cx *core.Scope, app *state.AppState, archive func(delet
 				phone.DangerAction(cx, "archive-confirm-delete", remove, nil, func() { archive(true) }),
 			}
 		}, Else: func(cx *core.Scope) core.Node {
-			return phone.Button{TestID: "archive-confirm-delete", Kind: phone.Primary, Text: func() string { return locales.AgentArchive(cx) }, OnPress: func() { archive(false) }}
+			return phone.Button{TestID: "archive-confirm-delete", Kind: phone.Primary, Text: func() string { return locales.SessionArchive(cx) }, OnPress: func() { archive(false) }}
 		}},
 	)}}
 }
@@ -69,7 +69,7 @@ func bulkArchiveSheet(cx *core.Scope, app *state.AppState) core.Node {
 			}}
 		}),
 		phone.DangerAction(cx, "bulk-archive-confirm", func() string {
-			return archiveDeleteLabel(cx, slices.ContainsFunc(risks(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.AgentArchive)
+			return archiveDeleteLabel(cx, slices.ContainsFunc(risks(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.SessionArchive)
 		}, nil, sh.ConfirmBulkArchive),
 	)}}
 }

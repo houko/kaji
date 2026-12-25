@@ -22,12 +22,12 @@ func TestUnreadableRecordLeavesTheOthersListed(t *testing.T) {
 		if _, err := st.SaveWorkspace(protocol.Workspace{ID: id, ProjectID: id, Cwd: "/work/" + id}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: id, WorkspaceID: id, Cwd: "/work/" + id}); err != nil {
+		if _, err := st.SaveSession(protocol.SessionSnapshot{ID: id, WorkspaceID: id, Cwd: "/work/" + id}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const broken = `{"id":"bad","title":"cut o`
-	tables := []string{"projects", "workspaces", "agents"}
+	tables := []string{"projects", "workspaces", "sessions"}
 	for _, table := range tables {
 		if _, err := st.db.Exec(`UPDATE `+table+` SET data = ? WHERE id = 'bad'`, broken); err != nil {
 			t.Fatal(err)
@@ -47,8 +47,8 @@ func TestUnreadableRecordLeavesTheOthersListed(t *testing.T) {
 	if list, err := st.ListWorkspaces(true); err != nil || len(list) != 1 || list[0].ID != "good" {
 		t.Fatalf("workspaces = %+v, %v", list, err)
 	}
-	if list, err := st.ListAgents("", true); err != nil || len(list) != 1 || list[0].ID != "good" {
-		t.Fatalf("agents = %+v, %v", list, err)
+	if list, err := st.ListSessions("", true); err != nil || len(list) != 1 || list[0].ID != "good" {
+		t.Fatalf("sessions = %+v, %v", list, err)
 	}
 	if _, _, err := st.GetProject("bad"); err == nil {
 		t.Fatal("reading the damaged project itself must fail")
@@ -56,8 +56,8 @@ func TestUnreadableRecordLeavesTheOthersListed(t *testing.T) {
 	if _, _, err := st.GetWorkspace("bad"); err == nil {
 		t.Fatal("reading the damaged workspace itself must fail")
 	}
-	if _, _, err := st.GetAgent("bad"); err == nil {
-		t.Fatal("reading the damaged agent itself must fail")
+	if _, _, err := st.GetSession("bad"); err == nil {
+		t.Fatal("reading the damaged session itself must fail")
 	}
 	for _, table := range tables {
 		var raw string
@@ -65,9 +65,9 @@ func TestUnreadableRecordLeavesTheOthersListed(t *testing.T) {
 			t.Fatalf("the damaged row in %s became %q, %v", table, raw, err)
 		}
 	}
-	// Whoever asks whether every agent has stopped must hear that one is unknown.
-	if _, err := ReadStoppedAgents(home); err == nil {
-		t.Fatal("a stopped daemon's agents were listed without the damaged one")
+	// Whoever asks whether every session has stopped must hear that one is unknown.
+	if _, err := ReadStoppedSessions(home); err == nil {
+		t.Fatal("a stopped daemon's sessions were listed without the damaged one")
 	}
 }
 
@@ -92,8 +92,8 @@ func TestScanNamesWhatTheListsLeaveOut(t *testing.T) {
 	}
 }
 
-// An agent goes on although the record of its workspace is damaged.
-func TestAgentOfAnUnreadableWorkspaceIsStillSaved(t *testing.T) {
+// A session goes on although the record of its workspace is damaged.
+func TestSessionOfAnUnreadableWorkspaceIsStillSaved(t *testing.T) {
 	st, err := Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestAgentOfAnUnreadableWorkspaceIsStillSaved(t *testing.T) {
 	if _, err := st.db.Exec(`UPDATE workspaces SET data = '{'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveAgent(protocol.AgentSnapshot{ID: "agent", WorkspaceID: "ws", Title: "Fix the parser"}); err != nil {
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "session", WorkspaceID: "ws", Title: "Fix the parser"}); err != nil {
 		t.Fatal(err)
 	}
 }

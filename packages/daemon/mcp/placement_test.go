@@ -9,9 +9,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func machine(cores int, cpu, load float64, agents int, memGB uint64) protocol.MachineStatus {
+func machine(cores int, cpu, load float64, sessions int, memGB uint64) protocol.MachineStatus {
 	mem := memGB << 30
-	return protocol.MachineStatus{Cores: cores, CPUBusyPercent: &cpu, Load1: &load, RunningAgents: agents, MemoryAvailable: &mem}
+	return protocol.MachineStatus{Cores: cores, CPUBusyPercent: &cpu, Load1: &load, RunningSessions: sessions, MemoryAvailable: &mem}
 }
 
 func TestPlaceWorkerFollowsLoad(t *testing.T) {
@@ -30,14 +30,14 @@ func TestPlaceWorkerFollowsLoad(t *testing.T) {
 	skipped := &swarmHost{name: "off", skip: "not connected"}
 
 	for name, c := range map[string]struct{ got, want string }{
-		"the idle host takes work until it is as loaded": {place(4, host("busy", machine(4, 75, 1, 0, 32)), host("idle", machine(4, 0, 0, 0, 32))), "idle idle idle busy"},
-		"the load average counts when the CPU is quiet":  {place(1, host("queued", machine(4, 5, 8, 0, 32)), host("calm", machine(4, 50, 2, 0, 32))), "calm"},
-		"running agents count although they are waiting": {place(1, host("agents", machine(8, 0, 0, 6, 32)), host("calm", machine(8, 25, 2, 0, 32))), "calm"},
-		"bigger hosts take more":                         {place(3, host("small", machine(2, 0, 0, 0, 32)), host("big", machine(16, 0, 0, 0, 32))), "small big big"},
-		"ties stay here":                                 {place(1, host("local", machine(8, 0, 0, 0, 32)), host("far", machine(8, 0, 0, 0, 32))), "local"},
-		"memory runs out after two":                      {place(3, host("busy", machine(8, 90, 7, 0, 32)), host("tight", machine(8, 0, 0, 0, 2))), "tight tight busy"},
-		"without room anywhere the least loaded has it":  {place(1, host("a", machine(8, 90, 7, 0, 0)), host("b", machine(8, 0, 0, 0, 0))), "b"},
-		"a skipped host takes nothing":                   {place(1, skipped), "none"},
+		"the idle host takes work until it is as loaded":   {place(4, host("busy", machine(4, 75, 1, 0, 32)), host("idle", machine(4, 0, 0, 0, 32))), "idle idle idle busy"},
+		"the load average counts when the CPU is quiet":    {place(1, host("queued", machine(4, 5, 8, 0, 32)), host("calm", machine(4, 50, 2, 0, 32))), "calm"},
+		"running sessions count although they are waiting": {place(1, host("sessions", machine(8, 0, 0, 6, 32)), host("calm", machine(8, 25, 2, 0, 32))), "calm"},
+		"bigger hosts take more":                           {place(3, host("small", machine(2, 0, 0, 0, 32)), host("big", machine(16, 0, 0, 0, 32))), "small big big"},
+		"ties stay here":                                   {place(1, host("local", machine(8, 0, 0, 0, 32)), host("far", machine(8, 0, 0, 0, 32))), "local"},
+		"memory runs out after two":                        {place(3, host("busy", machine(8, 90, 7, 0, 32)), host("tight", machine(8, 0, 0, 0, 2))), "tight tight busy"},
+		"without room anywhere the least loaded has it":    {place(1, host("a", machine(8, 90, 7, 0, 0)), host("b", machine(8, 0, 0, 0, 0))), "b"},
+		"a skipped host takes nothing":                     {place(1, skipped), "none"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: placed on %q, want %q", name, c.got, c.want)

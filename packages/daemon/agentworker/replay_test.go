@@ -21,13 +21,13 @@ type textSink struct {
 
 func (s textSink) OnAssistantDelta(text string) { s.text <- text }
 
-// The agent manager resumes the turn and the session from different goroutines, so the turn's may come first and catch up before the session is there.
+// The session manager resumes the turn and the session from different goroutines, so the turn's may come first and catch up before the session is there.
 func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 	acked := make(chan struct{}, 1)
 	host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
 		switch r.Method {
 		case "attach":
-			_ = r.Reply(obj{"wire": 2, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
+			_ = r.Reply(obj{"wire": 3, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
 			_ = conn.Notify("events", []obj{{"seq": 1, "kind": "assistant", "turnId": "turn-1", "text": "before"}, {"seq": 2, "kind": "replayed"}})
 		case "ack":
 			acked <- struct{}{}
@@ -38,7 +38,7 @@ func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sink := textSink{text: make(chan string, 1)}
-	go func() { _, _ = host.ResumeTurn(ctx, providers.TurnRequest{AgentID: "a", TurnID: "turn-1"}, sink) }()
+	go func() { _, _ = host.ResumeTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1"}, sink) }()
 	select {
 	case <-sink.text:
 	case <-time.After(10 * time.Second):
@@ -50,7 +50,7 @@ func TestEndOfTheReplayWaitsForTheSession(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	drained := make(chan struct{})
-	host.ResumeSession(providers.TurnRequest{AgentID: "a"}, func() { close(drained) })
+	host.ResumeSession(providers.TurnRequest{SessionID: "a"}, func() { close(drained) })
 	select {
 	case <-drained:
 	case <-time.After(10 * time.Second):
@@ -67,7 +67,7 @@ func TestMessagesTheWorkerDidNotTakeComeBackWithTheTurn(t *testing.T) {
 			host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
 				switch r.Method {
 				case "attach":
-					_ = r.Reply(obj{"wire": 2, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
+					_ = r.Reply(obj{"wire": 3, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
 				case "turn.steer":
 					_ = r.Reply(nil, errors.New("the turn takes no messages"))
 					_ = conn.Notify("events", []obj{{"seq": 1, "kind": "done", "turnId": "turn-1", "result": result}})
@@ -79,7 +79,7 @@ func TestMessagesTheWorkerDidNotTakeComeBackWithTheTurn(t *testing.T) {
 			steer <- "refused"
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			res, err := host.ResumeTurn(ctx, providers.TurnRequest{AgentID: "a", TurnID: "turn-1", SteerCh: steer}, textSink{})
+			res, err := host.ResumeTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1", SteerCh: steer}, textSink{})
 			if err != nil || res.LastText != "ok" {
 				t.Fatalf("result %+v, %v", res, err)
 			}

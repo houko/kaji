@@ -25,17 +25,29 @@ func ReadModel(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrInput
 	}
-	if info.Size() > limit {
+	size := info.Size()
+	if size > limit {
 		return nil, ErrModelTooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	// Pre-allocate exact size+1 so static files take a single allocation and read.
+	buf := make([]byte, size+1)
+	n, err := io.ReadFull(file, buf)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return buf[:n], nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > limit {
+	// File grew concurrently past initial stat size; drain up to limit+1.
+	rest, err := io.ReadAll(io.LimitReader(file, limit-int64(n)+1))
+	if err != nil {
+		return nil, err
+	}
+	buf = append(buf[:n], rest...)
+	if len(buf) > limit {
 		return nil, ErrModelTooLarge
 	}
-	return data, nil
+	return buf, nil
 }
 
 // ReadModelChunk reads up to limit bytes of a GLB model starting at offset, rejecting files exceeding protocol.MaxKilnModelBytes.
@@ -65,16 +77,13 @@ func ReadModelChunk(path string, offset int64, limit int) (data []byte, totalSiz
 	if offset >= totalSize {
 		return nil, totalSize, true, nil
 	}
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return nil, totalSize, false, err
-	}
 	remain := totalSize - offset
 	toRead := int64(limit)
 	if remain < toRead {
 		toRead = remain
 	}
 	buf := make([]byte, toRead)
-	n, err := io.ReadFull(file, buf)
+	n, err := file.ReadAt(buf, offset)
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return nil, totalSize, false, err
 	}

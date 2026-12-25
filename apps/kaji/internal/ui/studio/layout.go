@@ -15,6 +15,7 @@ type officeLayout struct {
 	// hires is the number of specialist desks per desk room this plan is furnished for (officeLayout.staffed); zero, as loaded, furnishes every seat.
 	hires     int
 	obstacles []rect
+	roomIndex map[string]int
 	Version   int        `json:"version"`
 	Bounds    rect       `json:"bounds"`
 	Lifts     [2]float32 `json:"lifts"`
@@ -148,9 +149,11 @@ func readStorey(files fs.FS, name string, upper bool) (officeLayout, error) {
 		return officeLayout{}, fmt.Errorf("office layout: %w", err)
 	}
 	l.level = map[string]int{"research": 1, "engineering": 2, "creative": 3, "publishing": 4}[name]
+	l.roomIndex = make(map[string]int, len(l.Rooms))
 	for i := range l.Rooms {
 		l.Rooms[i].upper = upper
 		l.Rooms[i].level = l.level
+		l.roomIndex[l.Rooms[i].ID] = i
 	}
 	l.collectObstacles()
 	return l, nil
@@ -277,6 +280,9 @@ func (s seat) desk() [2]float32 {
 // layoutRoom is the office room with this id.
 func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
 func (layout *officeLayout) room(id string) (*roomLayout, bool) {
+	if idx, ok := layout.roomIndex[id]; ok && idx < len(layout.Rooms) {
+		return &layout.Rooms[idx], true
+	}
 	for i := range layout.Rooms {
 		if layout.Rooms[i].ID == id {
 			return &layout.Rooms[i], true

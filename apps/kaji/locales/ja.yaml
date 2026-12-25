@@ -3,7 +3,7 @@ appName:
 NSCameraUsageDescription:
   message: パソコンに表示されたコードを読み取ってペアリングします。
 NSMicrophoneUsageDescription:
-  message: メッセージの音声入力とエージェントとの会話に使います。
+  message: メッセージの音声入力とセッションとの会話に使います。
 NSSpeechRecognitionUsageDescription:
   message: 話した内容を文字にします。
 NSLocalNetworkUsageDescription:
@@ -35,9 +35,9 @@ openProject:
 commandCenter:
   message: コマンドセンター
 commandSearchPlaceholder:
-  message: ワークスペース、エージェント、プロジェクト、操作を検索...
+  message: ワークスペース、セッション、プロジェクト、操作を検索...
 commandSearchPrefixes:
-  message: "検索…  >操作  @エージェント  #PR  ,設定  label: host: is:archived"
+  message: "検索…  >操作  @セッション  #PR  ,設定  label: host: is:archived"
 commandNoResults:
   message: 一致するコマンドがありません
 sidebarFilterPlaceholder:
@@ -94,8 +94,8 @@ machineOnBattery:
   message: "バッテリー駆動"
 machineIdle:
   message: "アイドル {duration}"
-machineAgentsRunning:
-  message: "{count} 件のエージェントが実行中"
+machineSessionsRunning:
+  message: "{count} 件のセッションが実行中"
 machineNeedsUpdate:
   message: "要アップデート"
 hostRestartDaemon:
@@ -124,14 +124,14 @@ paneRepository:
   message: "リポジトリ"
 repositoryUnavailable:
   message: "このワークスペースにはリポジトリビューがありません"
-repositoryAgentTitle:
-  message: "エージェントが作業中です"
-repositoryAgentDesc:
-  message: "{agents} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
-repositoryAgentContinue:
+repositorySessionTitle:
+  message: "セッションが作業中です"
+repositorySessionDesc:
+  message: "{sessions} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+repositorySessionContinue:
   message: "続行する"
-repositoryAgentHeld:
-  message: "エージェントが作業中のため実行しませんでした"
+repositorySessionHeld:
+  message: "セッションが作業中のため実行しませんでした"
 repositoryFileChanged:
   message: "その間にファイルが変更されたため、書き込みませんでした"
 repositoryStashLeft:
@@ -152,33 +152,33 @@ paneSplitReview:
   message: "レビューを横に表示"
 paneSplitClose:
   message: "分割を閉じる"
-agentStatusInitializing:
+sessionStatusInitializing:
   message: 起動中
-agentStatusIdle:
+sessionStatusIdle:
   message: 待機中
-agentStatusRunning:
+sessionStatusRunning:
   message: 実行中
-agentStatusError:
+sessionStatusError:
   message: エラー
-agentStatusClosed:
+sessionStatusClosed:
   message: 終了
-agentStatusAttention:
+sessionStatusAttention:
   message: 確認待ち
-agentNew:
-  message: 新規エージェント
-agentStop:
+sessionNew:
+  message: 新規セッション
+sessionStop:
   message: 停止
-agentSend:
+sessionSend:
   message: 送信
-agentQueue:
+sessionQueue:
   message: キュー追加
-agentRewind:
+sessionRewind:
   message: 巻き戻し
-agentFork:
+sessionFork:
   message: フォーク
-agentForked:
-  message: "エージェントをフォークしました: {title}"
-agentArchive:
+sessionForked:
+  message: "セッションをフォークしました: {title}"
+sessionArchive:
   message: アーカイブ
 titleRegenerate:
   message: "タイトルを再生成"
@@ -188,95 +188,95 @@ titleRegenerateConfirmDescription:
   message: "このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。"
 titleRegenerateConfirm:
   message: "タイトルを置き換える"
-agentMoveAction:
+sessionMoveAction:
   message: "別のホストで続ける…"
-agentMoveTitle:
+sessionMoveTitle:
   message: "別のホストで続ける"
-agentMoveHost:
+sessionMoveHost:
   message: "ホスト"
-agentMoveNoHosts:
+sessionMoveNoHosts:
   message: "接続済みのホストがありません。「設定 → ホスト」で追加してください。"
-agentMoveHostOffline:
+sessionMoveHostOffline:
   message: "{name}（オフライン）"
-agentMoveModeMove:
+sessionMoveModeMove:
   message: "移動"
-agentMoveModeCopy:
+sessionMoveModeCopy:
   message: "コピー"
-agentMoveModeMoveHint:
-  message: "このエージェントはここで読み取り専用になり、新しいエージェントへのリンクが付きます。"
-agentMoveModeCopyHint:
-  message: "このエージェントはここにそのまま残ります。"
-agentMoveEstimating:
+sessionMoveModeMoveHint:
+  message: "このセッションはここで読み取り専用になり、新しいセッションへのリンクが付きます。"
+sessionMoveModeCopyHint:
+  message: "このセッションはここにそのまま残ります。"
+sessionMoveEstimating:
   message: "変更を計測中…"
-agentMoveFiles:
+sessionMoveFiles:
   message: "{count, plural, other {# ファイル}}"
-agentMoveCommits:
+sessionMoveCommits:
   message: "{count, plural, other {未プッシュのコミット # 件}}"
-agentMoveProject:
+sessionMoveProject:
   message: "{name} に追加"
-agentMoveSkipped:
+sessionMoveSkipped:
   message: "{count, plural, other {未追跡の # 件はここに残ります}}"
-agentMoveAddProject:
+sessionMoveAddProject:
   message: "{host} にリポジトリをクローン"
-agentMoveStartMove:
+sessionMoveStartMove:
   message: "{host} に移動"
-agentMoveStartCopy:
+sessionMoveStartCopy:
   message: "{host} にコピー"
-agentMovePreparing:
+sessionMovePreparing:
   message: "変更をまとめています"
-agentMoveSending:
+sessionMoveSending:
   message: "{host} に送信中"
-agentMoveImporting:
+sessionMoveImporting:
   message: "{host} で準備中"
-agentMoveProgress:
+sessionMoveProgress:
   message: "{sent} / {total} · 平均 {rate}/秒"
-agentMoveDone:
+sessionMoveDone:
   message: "{host} で続行しました"
-agentMoveDoneBranch:
+sessionMoveDoneBranch:
   message: "ブランチ {branch}"
-agentMoveFailed:
+sessionMoveFailed:
   message: "移動に失敗しました"
-agentMoveCanceled:
+sessionMoveCanceled:
   message: "移動をキャンセルしました"
-agentMoveCancel:
+sessionMoveCancel:
   message: "移動をキャンセル"
-agentMoveOpen:
+sessionMoveOpen:
   message: "{host} で開く"
-agentMoveRetry:
+sessionMoveRetry:
   message: "再試行"
-agentMoveBlockBusy:
-  message: "エージェントがアイドル状態で、キューや回答待ちがない必要があります。"
-agentMoveBlockMoved:
-  message: "このエージェントはすでに {host} に移動しています。"
-agentMoveBlockNotRepo:
-  message: "エージェントのフォルダはコミットのある git リポジトリではありません。"
-agentMoveBlockNoRemote:
+sessionMoveBlockBusy:
+  message: "セッションがアイドル状態で、キューや回答待ちがない必要があります。"
+sessionMoveBlockMoved:
+  message: "このセッションはすでに {host} に移動しています。"
+sessionMoveBlockNotRepo:
+  message: "セッションのフォルダはコミットのある git リポジトリではありません。"
+sessionMoveBlockNoRemote:
   message: "リポジトリに origin リモートがありません。"
-agentMoveBlockLFS:
+sessionMoveBlockLFS:
   message: "Git LFS ファイルを含むリポジトリはこのホストに残ります。"
-agentMoveBlockSubmodules:
+sessionMoveBlockSubmodules:
   message: "git サブモジュールを含むリポジトリは移動できません。"
-agentMoveBlockConflicts:
+sessionMoveBlockConflicts:
   message: "先にマージの競合を解消してください。"
-agentMoveBlockTooLarge:
+sessionMoveBlockTooLarge:
   message: "変更が {size} あり、上限の {limit} を超えています。先にブランチをプッシュしてください。"
-agentMoveBlockTooManyFiles:
+sessionMoveBlockTooManyFiles:
   message: "{files} は上限の {limit} を超えています。"
-agentMoveBlockHostOffline:
+sessionMoveBlockHostOffline:
   message: "{host} はオフラインです。"
-agentMoveBlockProviderMissing:
+sessionMoveBlockProviderMissing:
   message: "{host} では {provider} を利用できません。"
-agentMoveBlockProjectMissing:
+sessionMoveBlockProjectMissing:
   message: "{host} にはこのリポジトリのプロジェクトがありません。"
-agentMoveBlockBranchDiverged:
-  message: "{host} の {branch} には、このエージェントにないコミットがあります。"
-agentMovedBanner:
+sessionMoveBlockBranchDiverged:
+  message: "{host} の {branch} には、このセッションにないコミットがあります。"
+sessionMovedBanner:
   message: "{host} に移動しました。ここでの会話は読み取り専用です。"
-agentMoveProposalMove:
-  message: "エージェントが {host} で続けることを求めています。"
-agentMoveProposalCopy:
-  message: "エージェントが {host} へのコピーを求めています。"
-agentMoveProposalReview:
+sessionMoveProposalMove:
+  message: "セッションが {host} で続けることを求めています。"
+sessionMoveProposalCopy:
+  message: "セッションが {host} へのコピーを求めています。"
+sessionMoveProposalReview:
   message: "確認"
 workspaceMirrorAction:
   message: "ローカルのチェックアウトにミラー…"
@@ -299,7 +299,7 @@ workspaceMirrorModeLive:
 workspaceMirrorModeOnce:
   message: "1 回"
 workspaceMirrorModeLiveHint:
-  message: "停止するまでエージェントのコミットと編集に追従します。チェックアウトを編集すると一時停止します。"
+  message: "停止するまでセッションのコミットと編集に追従します。チェックアウトを編集すると一時停止します。"
 workspaceMirrorModeOnceHint:
   message: "現在のワークスペースをコピーします。"
 workspaceMirrorStart:
@@ -350,39 +350,39 @@ workspaceAutomations:
   message: "{count, plural, other {オートメーション # 件}}"
 workspaceAutomationsOpen:
   message: オートメーションで開く
-agentMoveProposalDismiss:
+sessionMoveProposalDismiss:
   message: "断る"
-agentPRChecksFailed:
+sessionPRChecksFailed:
   message: チェック失敗
-agentPRUnresolvedThreads:
+sessionPRUnresolvedThreads:
   message: "{count, plural, other {未解決のスレッド # 件}}"
-agentPRConflict:
+sessionPRConflict:
   message: マージコンフリクトあり
-agentPRBehind:
+sessionPRBehind:
   message: ベースブランチより遅れています
-agentPRCreated:
-  message: このエージェントが作成
-agentPRFailureCLIMissing:
+sessionPRCreated:
+  message: このセッションが作成
+sessionPRFailureCLIMissing:
   message: "この変更リクエストを追跡するには {cli} をインストールしてください"
-agentPRFailureNotAuthenticated:
+sessionPRFailureNotAuthenticated:
   message: "この変更リクエストを追跡するには {command} でサインインしてください"
-agentPRFailureNotFound:
+sessionPRFailureNotFound:
   message: 見つからないか、サインイン中のアカウントにアクセス権がありません
-agentPRFailureRateLimited:
+sessionPRFailureRateLimited:
   message: レート制限中です。後で再試行します
-agentPRFailureError:
+sessionPRFailureError:
   message: 状態を読み取れませんでした
-agentDelete:
+sessionDelete:
   message: 削除
-agentCopyMessage:
+sessionCopyMessage:
   message: コピー
-agentWorkingFor:
+sessionWorkingFor:
   message: "{duration} 実行中"
-agentWorkedFor:
+sessionWorkedFor:
   message: "{duration} 完了"
-agentTurnStalled:
+sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
-agentTurnStalledTools:
+sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
@@ -414,16 +414,16 @@ turnLimitUnitTurns:
   message: ターン
 turnLimitUnitTokens:
   message: トークン
-agentReasoning:
+sessionReasoning:
   message: 思考プロセス
-agentToolOutput:
+sessionToolOutput:
   message: 出力
-agentNoMessages:
+sessionNoMessages:
   message: 会話を始める
-agentNoMessagesHint:
+sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
-  message: このワークスペースでエージェントに依頼する...
+  message: このワークスペースでセッションに依頼する...
 composerProvider:
   message: プロバイダー
 composerModel:
@@ -440,8 +440,8 @@ composerVoiceStop:
   message: 音声停止
 composerMicHint:
   message: "音声入力 · 長押しで音声会話"
-composerAgentConfig:
-  message: "エージェント設定"
+composerSessionConfig:
+  message: "セッション設定"
 composerCommands:
   message: スラッシュコマンド
 composerQueuedCount:
@@ -546,10 +546,10 @@ diffNoteSent:
   message: 送信済み
 diffSendNotesTo:
   message: コメントの送信先
-diffSendNotesNewAgent:
-  message: 新しいエージェント
+diffSendNotesNewSession:
+  message: 新しいセッション
 diffSendNotesShortcut:
-  message: コメントをエージェントに送信
+  message: コメントをセッションに送信
 diffNotesClearAll:
   message: すべてクリア
 diffNotesClearTitle:
@@ -574,12 +574,12 @@ diffCommentToComposerLabel:
   message: コンポーザーに引用
 diffCommentQuoted:
   message: コンポーザーに引用しました
-diffThreadToAgent:
-  message: エージェントへ
+diffThreadToSession:
+  message: セッションへ
 diffSendTo:
-  message: "{agent} に送信"
-diffSendToNewAgent:
-  message: 新しいエージェントに送信
+  message: "{session} に送信"
+diffSendToNewSession:
+  message: 新しいセッションに送信
 diffSendToChoose:
   message: 送信先…
 reviewNextFile:
@@ -592,18 +592,18 @@ reviewPrevHunk:
   message: 前の変更
 gitPRThreadsUnresolved:
   message: "{count, plural, other {未解決 # 件 → Review}}"
-diffReviewAgent:
+diffReviewSession:
   message: レビュー
-diffReviewAgentChecks:
+diffReviewSessionChecks:
   message: チェック
-diffReviewAgentAllChecks:
+diffReviewSessionAllChecks:
   message: 該当するすべてのチェック
-diffReviewAgentRun:
+diffReviewSessionRun:
   message: レビューを実行
-diffReviewAgentChecksSkipped:
+diffReviewSessionChecksSkipped:
   message: 読み込めないリポジトリのチェックがあります
-reviewNeedsAgent:
-  message: 変更をレビューするエージェントを選択してください
+reviewNeedsSession:
+  message: 変更をレビューするセッションを選択してください
 reviewAttached:
   message: 実行中のレビューに追加しました
 reviewRunning:
@@ -620,8 +620,8 @@ reviewVerdictChanges:
   message: 修正が必要
 reviewStopped:
   message: レビュアーが結論を出さずに停止しました
-reviewSendToAgent:
-  message: エージェントに送信
+reviewSendToSession:
+  message: セッションに送信
 reviewOpenInDiff:
   message: 差分で開く
 reviewOpenReviewer:
@@ -629,7 +629,7 @@ reviewOpenReviewer:
 reviewDismiss:
   message: 閉じる
 reviewSendPending:
-  message: エージェントが待機中になったら送信
+  message: セッションが待機中になったら送信
 reviewNoteReviewer:
   message: レビュアー
 reviewSeverityInfo:
@@ -723,7 +723,7 @@ scriptsOpenBrowser:
 sidebarScriptsRunning:
   message: "実行中: {names}"
 scriptsConfigure:
-  message: エージェントに設定してもらう
+  message: セッションに設定してもらう
 scriptsConfigFailed:
   message: kaji.yaml のスクリプトを読み込めませんでした
 projectsTitle:
@@ -972,16 +972,16 @@ settingsPrompts:
   message: プロンプト
 settingsTunnelsHub:
   message: トンネルとハブ
-settingsAgentAutomation:
-  message: "エージェントの自動化"
+settingsSessionAutomation:
+  message: "セッションの自動化"
 settingsComputerAccess:
   message: "ブラウザとコンピュータの操作"
 settingsAllOff:
   message: "すべてオフ"
 settingsEnabledCount:
   message: "{count} 件有効"
-settingsGroupAgents:
-  message: エージェント
+settingsGroupSessions:
+  message: セッション
 settingsGroupCode:
   message: コード
 settingsGroupConnections:
@@ -1063,7 +1063,7 @@ usageTabQuotas:
 usageTabResources:
   message: "リソース"
 resourcesEmpty:
-  message: "実行中のエージェント、ターミナル、スクリプトはありません。"
+  message: "実行中のセッション、ターミナル、スクリプトはありません。"
 resourcesSortMemory:
   message: "メモリ"
 resourcesSortCPU:
@@ -1072,8 +1072,8 @@ resourcesSortName:
   message: "名前"
 resourcesOther:
   message: "その他"
-resourcesKindAgent:
-  message: "エージェント"
+resourcesKindSession:
+  message: "セッション"
 resourcesKindTerminal:
   message: "ターミナル"
 resourcesKindScript:
@@ -1084,14 +1084,14 @@ resourcesEnd:
   message: "終了"
 resourcesEndTitle:
   message: "{name} を終了しますか？"
-resourcesEndAgent:
-  message: "エージェントの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。"
+resourcesEndSession:
+  message: "セッションの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。"
 resourcesEndTerminal:
   message: "ターミナルと、その中で実行中のすべてのプロセスを閉じます。"
 resourcesEndScript:
   message: "スクリプトとそのプロセスグループを停止します。"
 pressureMemoryTitle:
-  message: "メモリ不足でエージェントが遅くなっています"
+  message: "メモリ不足でセッションが遅くなっています"
 pressureDiskTitle:
   message: "ディスク容量がほぼありません"
 pressureCPUTitle:
@@ -1131,7 +1131,7 @@ workflowsCancel:
 workflowsGateWaiting:
   message: 承認待ち
 profilesTitle:
-  message: エージェントプロファイル
+  message: セッションプロファイル
 profilesSubtitle:
   message: プロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。
 profilesNewTitle:
@@ -1144,8 +1144,8 @@ profilesApply:
   message: 適用
 profileApplied:
   message: "プロファイル {name} を適用しました"
-profileAppliedToAgent:
-  message: "プロファイル {name} のモデルとモードを適用しました。指示と MCP サーバーは新しいエージェントにのみ反映されます。"
+profileAppliedToSession:
+  message: "プロファイル {name} のモデルとモードを適用しました。指示と MCP サーバーは新しいセッションにのみ反映されます。"
 skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
@@ -1325,7 +1325,7 @@ toolOutputLabel:
 toolDiffLabel:
   message: ファイル変更差分
 rewindModalTitle:
-  message: エージェントを巻き戻す
+  message: セッションを巻き戻す
 rewindModeConversation:
   message: 会話履歴のみ
 rewindModeFiles:
@@ -1410,10 +1410,10 @@ workspaceCreatedByUser:
   message: "アプリで作成"
 workspaceCreatedByCLI:
   message: "CLI で作成"
-workspaceCreatedByAgent:
-  message: "エージェントが作成"
-workspaceCreatedByNamedAgent:
-  message: "{agent} が作成"
+workspaceCreatedBySession:
+  message: "セッションが作成"
+workspaceCreatedByNamedSession:
+  message: "{session} が作成"
 workspaceCreatedByOtherClient:
   message: "別のデバイスで作成"
 workspaceCreatedBySchedule:
@@ -1521,9 +1521,9 @@ workerBackground:
 workerIdle:
   message: "待機中"
 workerDetail:
-  message: "このエージェントを実行するプロセスです。Kaji が自動で起動し、終了します。"
+  message: "このセッションを実行するプロセスです。Kaji が自動で起動し、終了します。"
 workerNoneDetail:
-  message: "このエージェントのワーカーは動いていません。必要なら次のターンで起動します。"
+  message: "このセッションのワーカーは動いていません。必要なら次のターンで起動します。"
 workerState:
   message: "状態"
 workerTurn:
@@ -1621,7 +1621,7 @@ chatDropFilesTitle:
 chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
-  message: 画像やソースファイルがアクティブなエージェントに添付されます
+  message: 画像やソースファイルがアクティブなセッションに添付されます
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:
@@ -2186,7 +2186,7 @@ navSpaces:
   message: "スペース"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
-  message: エージェントフリート・カンバン
+  message: セッションフリート・カンバン
 fleetSubtitle:
   message: 並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。
 fleetViewLanes:
@@ -2303,8 +2303,8 @@ cleanupKeepWaiting:
   message: "{days, plural, other {# 日後に非アクティブのルールが適用}}"
 cleanupKeepRecentlyActive:
   message: 直近 1 時間以内にアクティビティあり
-cleanupKeepAgentRunning:
-  message: エージェントが実行中
+cleanupKeepSessionRunning:
+  message: セッションが実行中
 cleanupKeepTerminalRunning:
   message: ターミナルでコマンドを実行中
 cleanupKeepSetupRunning:
@@ -2456,7 +2456,7 @@ arenaSubtitle:
 arenaBaseRepo:
   message: ベースワークスペース / リポジトリ
 arenaPromptPlaceholder:
-  message: 複数のエージェントで並列検証したいタスクを入力…
+  message: 複数のセッションで並列検証したいタスクを入力…
 arenaAddSlot:
   message: レーンを追加
 arenaLaunchBtn:
@@ -2468,13 +2468,13 @@ workspaceEnvSaved:
 browserDesignMode:
   message: デザインモード
 browserDesignHint:
-  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。
+  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
 browserDesignCaptureSample:
   message: 要素を取得
 browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
-  message: エージェントに送信
+  message: セッションに送信
 explorerPorts:
   message: ポート
 explorerPortsEmpty:
@@ -2496,9 +2496,9 @@ wsEnvSyncDisk:
 secretsTitle:
   message: シークレット
 secretsSubtitle:
-  message: 環境変数としてエージェント、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。
+  message: 環境変数としてセッション、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。
 secretsModelNote:
-  message: マスクは Kaji 内で行われます。エージェントが出力した値はプロバイダーが先に受け取るため、モデルには見えます。
+  message: マスクは Kaji 内で行われます。セッションが出力した値はプロバイダーが先に受け取るため、モデルには見えます。
 secretsEmpty:
   message: シークレットはありません
 secretsAdd:
@@ -2561,8 +2561,8 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
-gitChecksSendAgent:
-  message: 失敗チェックをエージェントに送信
+gitChecksSendSession:
+  message: 失敗チェックをセッションに送信
 settingsAccess:
   message: アクセス
 accessClientsTitle:
@@ -2588,11 +2588,11 @@ accessPresetOwnerDesc:
 accessPresetOperator:
   message: オペレーター
 accessPresetOperatorDesc:
-  message: エージェントの実行、ファイルと端末の編集、ワークスペースと自動化の管理
+  message: セッションの実行、ファイルと端末の編集、ワークスペースと自動化の管理
 accessPresetViewer:
   message: 閲覧者
 accessPresetViewerDesc:
-  message: ワークスペース、エージェント、デーモン状態の閲覧
+  message: ワークスペース、セッション、デーモン状態の閲覧
 accessPresetCustom:
   message: カスタム
 accessCreateInvite:
@@ -2636,15 +2636,15 @@ accessMCPNamePlaceholder:
 accessMCPPresetRead:
   message: 読み取り専用
 accessMCPPresetReadDesc:
-  message: ワークスペース、エージェント、スケジュール、チャットの閲覧
+  message: ワークスペース、セッション、スケジュール、チャットの閲覧
 accessMCPPresetSupervised:
   message: 監督付き
 accessMCPPresetSupervisedDesc:
-  message: 危険なツールの前に承認を求めるエージェントの起動・メッセージ送信・停止も可能
+  message: 危険なツールの前に承認を求めるセッションの起動・メッセージ送信・停止も可能
 accessMCPPresetFull:
   message: フルアクセス
 accessMCPPresetFullDesc:
-  message: ワークスペース、ターミナル、スケジュール、承認を省略するエージェントの管理も可能
+  message: ワークスペース、ターミナル、スケジュール、承認を省略するセッションの管理も可能
 accessMCPExpiry:
   message: サインインの有効期間
 accessMCPDays:
@@ -2677,8 +2677,8 @@ accessMCPExpired:
   message: 期限切れ
 creatingWorkspace:
   message: ワークスペースを作成中…
-startingAgent:
-  message: エージェントを起動中…
+startingSession:
+  message: セッションを起動中…
 sendingPrompt:
   message: プロンプトを送信中…
 timelineLoadOlder:
@@ -2690,7 +2690,7 @@ timelineUpdating:
 timelineReconnecting:
   message: 再接続中
 timelineSyncFailed:
-  message: エージェントの履歴を更新できませんでした。
+  message: セッションの履歴を更新できませんでした。
 timelineSyncRetry:
   message: 再試行
 timelineJumpToPrompt:
@@ -2761,8 +2761,8 @@ attentionReady:
   message: "レビュー待ち"
 attentionWorking:
   message: "実行中"
-attentionWaitingAgents:
-  message: "エージェント {count} 件を待機中"
+attentionWaitingSessions:
+  message: "セッション {count} 件を待機中"
 attentionWaitingLock:
   message: "ロック {name} を待機中"
 activityWriting:
@@ -2830,7 +2830,7 @@ settingsNotifications:
 notifyEnabled:
   message: 通知を有効にする
 notifyEnabledDetail:
-  message: このデバイスでエージェントとターミナルからの通知を受け取ります
+  message: このデバイスでセッションとターミナルからの通知を受け取ります
 notifyPausedDetail:
   message: このデバイスのすべての通知が一時停止されています
 notifyPlaySound:
@@ -2866,23 +2866,23 @@ notifyTestNotShown:
 notifyTestTitle:
   message: "Kaji の通知は有効です"
 notifyTestBody:
-  message: "エージェントとターミナルはこのように通知します。"
+  message: "セッションとターミナルはこのように通知します。"
 notifyEvents:
   message: イベント
-notifyTitleAgentPermission:
-  message: エージェントが権限を要求
-notifyAgentPermissionDetail:
+notifyTitleSessionPermission:
+  message: セッションが権限を要求
+notifySessionPermissionDetail:
   message: 承認、プラン、質問
-notifyAgentErrorLabel:
-  message: エージェントのエラー
-notifyAgentErrorDetail:
-  message: エージェントがエラーで停止したとき
-notifyTitleAgentError:
-  message: エージェントの対応が必要
-notifyTitleAgentFinished:
-  message: エージェントが完了
-notifyAgentFinishedDetail:
-  message: エージェントがターンを完了したとき
+notifySessionErrorLabel:
+  message: セッションのエラー
+notifySessionErrorDetail:
+  message: セッションがエラーで停止したとき
+notifyTitleSessionError:
+  message: セッションの対応が必要
+notifyTitleSessionFinished:
+  message: セッションが完了
+notifySessionFinishedDetail:
+  message: セッションがターンを完了したとき
 notifyTitleTerminalNeedsInput:
   message: ターミナルが入力を待機
 notifyTerminalNeedsInputDetail:
@@ -2894,7 +2894,7 @@ notifyTerminalFinishedDetail:
 notifyMutedUrgent:
   message: "ミュート中のワークスペースからの確認"
 notifyMutedUrgentDetail:
-  message: "ワークスペースやエージェントをミュートしても、権限の確認と質問は通知します"
+  message: "ワークスペースやセッションをミュートしても、権限の確認と質問は通知します"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
@@ -2908,17 +2908,17 @@ notifyPermissionUnavailable:
 notifyPermissionAllow:
   message: 許可する
 notifyActionNotDelivered:
-  message: "デーモンに接続できません。エージェントを開いて対応してください。"
+  message: "デーモンに接続できません。セッションを開いて対応してください。"
 notifyActionStale:
   message: "このリクエストはすでに処理されたか、変更されています。"
-widgetAgentsName:
+widgetSessionsName:
   message: "エージェント"
-widgetAgentsDescription:
-  message: "実行中または対応待ちのエージェントを表示します。"
+widgetSessionsDescription:
+  message: "実行中または対応待ちのセッションを表示します。"
 liveActivity:
   message: "ライブアクティビティ"
 liveActivityDetail:
-  message: "実行中のエージェントのタイトルをロック画面に表示します"
+  message: "実行中のセッションのタイトルをロック画面に表示します"
 liveApprovals:
   message: "ロック画面で承認"
 liveApprovalsDetail:
@@ -2942,17 +2942,17 @@ liveAsOf:
 liveWhileRunning:
   message: "Kaji 実行中のみ"
 liveNone:
-  message: "実行中のエージェントはありません"
-settingsAgentTools:
-  message: エージェントツール
+  message: "実行中のセッションはありません"
+settingsSessionTools:
+  message: セッションツール
 settingsKajiTools:
-  message: エージェントに Kaji ツールを提供
+  message: セッションに Kaji ツールを提供
 settingsKajiToolsDesc:
-  message: Kaji が起動したエージェントがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+  message: Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
 settingsToolGroupOrchestration:
   message: オーケストレーション
 settingsToolGroupOrchestrationDesc:
-  message: エージェント、キュー、プロバイダー
+  message: セッション、キュー、プロバイダー
 settingsToolGroupWorkspace:
   message: ワークスペース
 settingsToolGroupWorkspaceDesc:
@@ -2968,11 +2968,11 @@ settingsToolGroupBrowser:
 settingsToolGroupVisuals:
   message: "ビジュアル返信"
 settingsToolGroupVisualsDesc:
-  message: "エージェントがチャットに表示するグラフ・表・図"
+  message: "セッションがチャットに表示するグラフ・表・図"
 composerSubagents:
   message: "サブエージェント: {model}"
 composerSubagentsFollow:
-  message: "メインエージェントと同じ"
+  message: "メインセッションと同じ"
 composerSubagentsScope:
   message: "{host} のすべての会話に適用"
 composerModelDefault:
@@ -3068,9 +3068,9 @@ subagentDetach:
 subagentDetachTitle:
   message: "サブエージェントを切り離しますか？"
 subagentDetachMessage:
-  message: "{title} はこの一覧から外れ、独立したエージェントとして続行します。"
+  message: "{title} はこの一覧から外れ、独立したセッションとして続行します。"
 subagentParent:
-  message: "親エージェント"
+  message: "親セッション"
 subagentStatusRunning:
   message: "実行中"
 subagentStatusIdle:
@@ -3108,13 +3108,13 @@ sideChatOpenMain:
 sideChatPlaceholder:
   message: "この会話について質問"
 sideChatEmpty:
-  message: "エージェントの作業を止めずに、さっと質問できます。"
+  message: "セッションの作業を止めずに、さっと質問できます。"
 sideChatNoAnswer:
   message: "サイドチャットにはまだ回答がありません"
-sideChatNeedsAgent:
-  message: "サイドチャットを始めるにはエージェントを開いてください"
-compactNeedsAgent:
-  message: "会話を圧縮するにはエージェントを開いてください"
+sideChatNeedsSession:
+  message: "サイドチャットを始めるにはセッションを開いてください"
+compactNeedsSession:
+  message: "会話を圧縮するにはセッションを開いてください"
 connRelayRemoved:
   message: "「{host}」はリレー経由でペアリングされていますが、Kaji はリレーに対応しなくなりました。Tailscale でペアリングし直してください。"
 connAnyTLSRefused:
@@ -3125,22 +3125,22 @@ connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
-agentSplitOpen:
+sessionSplitOpen:
   message: "分割ビューで開く"
-agentSplitToggle:
-  message: "エージェント分割を切り替え"
-agentSplitSwap:
+sessionSplitToggle:
+  message: "セッション分割を切り替え"
+sessionSplitSwap:
   message: "入れ替え"
-agentSplitOpenMain:
+sessionSplitOpenMain:
   message: "メインビューで開く"
-agentSplitUngroup:
+sessionSplitUngroup:
   message: "分割を解除"
-agentSplitEmpty:
+sessionSplitEmpty:
   message: "まだメッセージはありません。"
-agentSplitPlaceholder:
-  message: "このエージェントにメッセージ"
-agentSplitNoOther:
-  message: "横に開ける他のエージェントがありません"
+sessionSplitPlaceholder:
+  message: "このセッションにメッセージ"
+sessionSplitNoOther:
+  message: "横に開ける他のセッションがありません"
 setupTitle:
   message: Worktree セットアップ
 setupStatusRunning:
@@ -3242,7 +3242,7 @@ gitRecoveryInstruction:
 gitRecoveryTarget:
   message: 送信先
 gitRecoveryFix:
-  message: エージェントで修正
+  message: セッションで修正
 gitRenameBranch:
   message: ブランチ名を変更
 gitBranchRenamed:
@@ -3263,12 +3263,12 @@ gitShipTargetBranchUpdate:
   message: "ブランチ {branch} をプッシュしてオープン中の PR を更新"
 gitShipTargetCustom:
   message: "{branch} で保存済みプロンプト {prompt} を実行"
-gitShipAgent:
-  message: "エージェント：{agent}"
-gitShipNewAgent:
-  message: "エージェント：新しいエージェント"
+gitShipSession:
+  message: "セッション：{session}"
+gitShipNewSession:
+  message: "セッション：新しいセッション"
 gitShipSent:
-  message: "{agent} がシップ中"
+  message: "{session} がシップ中"
 gitShipping:
   message: シップ中
 shipApprove:
@@ -3278,7 +3278,7 @@ shipAnswer:
 shipStop:
   message: 停止
 shipResolve:
-  message: エージェントに解決させる
+  message: セッションに解決させる
 shipRebase:
   message: "{upstream} にリベース"
 shipReview:
@@ -3298,7 +3298,7 @@ shipCreatePR:
 shipCreatePRForm:
   message: "{cr} を作成…"
 shipFixChecks:
-  message: 失敗したチェックをエージェントに渡す
+  message: 失敗したチェックをセッションに渡す
 shipMerge:
   message: マージ
 shipArchive:
@@ -3384,7 +3384,7 @@ shipCommitFileToggle:
 gitRestack:
   message: コミットを整理
 gitRestackSent:
-  message: "{agent} が {count, plural, other {# 件のコミット}}を整理中"
+  message: "{session} が {count, plural, other {# 件のコミット}}を整理中"
 gitRestackDone:
   message: "整理済み：{from} → {count, plural, other {# 件のコミット}}"
 gitRestackViewCommits:
@@ -3421,8 +3421,8 @@ gitCheckNoFailedJobs:
   message: このチェックで取得できる失敗ジョブのログはありません
 gitOpenInBrowser:
   message: ブラウザで開く
-gitSendLogsToAgent:
-  message: ログをエージェントに送信
+gitSendLogsToSession:
+  message: ログをセッションに送信
 gitReviews:
   message: レビュー
 gitReviewsEmpty:
@@ -3448,11 +3448,11 @@ diffTurnInProgress:
 diffTurnStat:
   message: "+{additions} −{deletions} · {files, plural, other {# ファイル}}"
 diffNoTurns:
-  message: チェックポイント付きのエージェントのターンはまだありません
+  message: チェックポイント付きのセッションのターンはまだありません
 diffCheckpointMissing:
   message: このターンのチェックポイントはリポジトリにもうありません
 diffSharedWorktree:
-  message: "共有ワークツリー: このターン中に他のエージェントもここで実行されたため、その変更も含まれます"
+  message: "共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます"
 diffHideTests:
   message: テストを隠す
 diffFileOrder:
@@ -3604,7 +3604,7 @@ metadataSaveError:
 autoReviewTitle:
   message: "自動レビュー"
 autoReviewDescription:
-  message: "Kaji の安全ルールだけでは承認できないとき、自動モードのエージェントのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使います"
+  message: "Kaji の安全ルールだけでは承認できないとき、自動モードのセッションのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使います"
 autoReviewModel:
   message: "レビュー用モデル"
 autoReviewModelHint:
@@ -3616,7 +3616,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のエージェントは kaji agent limits で上書きできます。
+  message: 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。
 settingsLimitsTurnTime:
   message: ターンの時間上限
 settingsLimitsTurnTimeDetail:
@@ -3625,14 +3625,14 @@ settingsLimitsTurnCost:
   message: ターンの費用上限
 settingsLimitsCostDetail:
   message: 超えたターンを停止します
-settingsLimitsAgentCost:
-  message: エージェントごとの費用上限
-settingsLimitsAgentCostDetail:
+settingsLimitsSessionCost:
+  message: セッションごとの費用上限
+settingsLimitsSessionCostDetail:
   message: 上限を引き上げるまで次のターンを保留します
 settingsLimitsChildTurns:
   message: サブエージェントのターン予算
 settingsLimitsChildDetail:
-  message: 予算なしで他のエージェントが作成したエージェントに適用し、80% で警告します
+  message: 予算なしで他のセッションが作成したセッションに適用し、80% で警告します
 settingsLimitsChildTokens:
   message: サブエージェントのトークン予算
 settingsLimitsChildCost:
@@ -3722,7 +3722,7 @@ terminalNewFromProfile:
 newWsLaunch:
   message: 起動
 newWsLaunchChat:
-  message: チャットエージェント
+  message: チャットセッション
 newWsLaunchTerminal:
   message: 空のターミナル
 settingsTerminalHooks:
@@ -3791,14 +3791,14 @@ schedulesTimezone:
   message: "タイムゾーン"
 schedulesTarget:
   message: "対象"
-schedulesTargetNewAgent:
-  message: "毎回新しいエージェント"
-schedulesTargetExistingAgent:
-  message: "既存のエージェント（ハートビート）"
-schedulesAgent:
-  message: "エージェント"
-schedulesAgentRequired:
-  message: "プロンプトを送るエージェントを選択してください"
+schedulesTargetNewSession:
+  message: "毎回新しいセッション"
+schedulesTargetExistingSession:
+  message: "既存のセッション（ハートビート）"
+schedulesSession:
+  message: "セッション"
+schedulesSessionRequired:
+  message: "プロンプトを送るセッションを選択してください"
 schedulesProvider:
   message: "プロバイダー"
 schedulesModel:
@@ -3822,13 +3822,13 @@ schedulesArchiveOnFinish:
 schedulesPreRun:
   message: "実行前チェック"
 schedulesPreRunDetail:
-  message: "終了コード 0 でエージェントを実行、2 で今回をスキップ"
+  message: "終了コード 0 でセッションを実行、2 で今回をスキップ"
 schedulesPreRunTimeout:
   message: "チェックのタイムアウト"
 schedulesSilent:
   message: "サイレント実行"
 schedulesSilentDetail:
-  message: "エージェントが求めたときだけ通知"
+  message: "セッションが求めたときだけ通知"
 schedulesWebhook:
   message: "Webhook"
 schedulesWebhookOff:
@@ -3905,10 +3905,10 @@ schedulesRuntimeDeferred:
   message: "{count} 件延期"
 schedulesDeferredBadge:
   message: "延期 ×{count}"
-schedulesDeferredAgentRunning:
-  message: "エージェントが作業中、{time} に再試行"
+schedulesDeferredSessionRunning:
+  message: "セッションが作業中、{time} に再試行"
 schedulesDeferredUserActive:
-  message: "エージェントが会話中、{time} に再試行"
+  message: "セッションが会話中、{time} に再試行"
 schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
 schedulesDeferredDaemonRestart:
@@ -3946,7 +3946,7 @@ daemonStart:
 daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
-  message: "Kaji を閉じてもエージェントが動き続けます"
+  message: "Kaji を閉じてもセッションが動き続けます"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -3956,17 +3956,17 @@ daemonManageBuiltIn:
 daemonManageBuiltInDetail:
   message: "次回起動時に適用"
 daemonQuitGuard:
-  message: "エージェント実行中は終了を確認"
+  message: "セッション実行中は終了を確認"
 daemonQuitGuardDetail:
-  message: "実行中のエージェントが止まる場合は 2 回で終了"
+  message: "実行中のセッションが止まる場合は 2 回で終了"
 daemonKeepAwake:
   message: "コンピュータをスリープさせない"
 daemonKeepAwakeOff:
   message: "オフ"
 daemonKeepAwakeOn:
   message: "オン"
-daemonKeepAwakeAgent:
-  message: "エージェント実行中のみ"
+daemonKeepAwakeSession:
+  message: "セッション実行中のみ"
 daemonKeepAwakeActive:
   message: "スリープを防止しています"
 daemonKeepAwakeFailed:
@@ -3978,13 +3978,13 @@ daemonRunningWorkDetail:
 daemonBusyIdle:
   message: "アイドル"
 daemonBusyTurns:
-  message: "実行中のエージェント {count} 個"
+  message: "実行中のセッション {count} 個"
 daemonBusySchedules:
   message: "スケジュール実行 {count} 件"
 daemonBusyWorkflows:
   message: "ワークフロー実行 {count} 件"
 daemonBusyMoves:
-  message: "エージェントの移動 {count} 件"
+  message: "セッションの移動 {count} 件"
 daemonBusyKilnJobs:
   message: "Kiln ジョブ {count} 件"
 daemonBusyOAuthFlows:
@@ -4039,8 +4039,8 @@ daemonUpdateConfirmTitle:
   message: "今すぐデーモンを再起動しますか？"
 daemonUpdateConfirmStops:
   message: "今すぐ再起動すると次の作業が止まります:"
-quitGuardAgentsRunning:
-  message: "{count} 個のエージェントが実行中"
+quitGuardSessionsRunning:
+  message: "{count} 個のセッションが実行中"
 quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
@@ -4126,13 +4126,13 @@ clusterStopScripts:
 clusterDrainTitle:
   message: "このデーモンを入れ替えますか？"
 clusterDrainActiveText:
-  message: "ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。エージェント、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
+  message: "ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
 clusterDrainScriptsText:
   message: "まだ動いているスクリプト {count} 個を停止し、デーモンを終了します。"
 clusterRollBackTitle:
   message: "v{version} に戻しますか？"
 clusterRollBackText:
-  message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。エージェント、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
+  message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:
@@ -4256,7 +4256,7 @@ hostSetupErrFailed:
 hostUpgradeRunning:
   message: "{host} の Kaji を {version} に更新しています"
 hostUpgradeKeepsWork:
-  message: "エージェントとターミナルは動作を続けます"
+  message: "セッションとターミナルは動作を続けます"
 hostUpgradeDone:
   message: "{host} の Kaji を {version} に更新しました"
 hostUpgradeFailed:
@@ -4318,11 +4318,11 @@ pluginsHooks:
 pluginsHookPriority:
   message: "優先度 {priority}"
 pluginsHookTurnBefore:
-  message: "エージェントに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"
+  message: "セッションに届く前に各プロンプトを書き換えたりキャンセルしたりできます。"
 pluginsHookPermissionBefore:
-  message: "自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのエージェントは確認を求めません。"
+  message: "自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのセッションは確認を求めません。"
 pluginsHookTurnAfter:
-  message: "待機中のエージェントに続行を依頼できます（連続 3 ターンまで）。"
+  message: "待機中のセッションに続行を依頼できます（連続 3 ターンまで）。"
 pluginsCheckUpdates:
   message: "アップデートを確認"
 pluginsApplyUpdate:
@@ -4341,16 +4341,16 @@ pluginsColorThemeDefault:
   message: "デフォルト"
 pluginsActions:
   message: "アクション"
-browserAgentTab:
-  message: エージェントが開いたタブ
+browserSessionTab:
+  message: セッションが開いたタブ
 browserViewportReset:
   message: ビューポートをリセット
 browserCopyHostName:
   message: ブラウザーホスト名をコピー
 settingsBrowserTools:
-  message: エージェント用ブラウザーツール
+  message: セッション用ブラウザーツール
 settingsBrowserToolsDetail:
-  message: browser_* MCP ツールでエージェントがブラウザーのタブを開き、読み取り、操作できるようにします
+  message: browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
 settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
@@ -4358,11 +4358,11 @@ settingsUsageLimitAutoResumeDetail:
 settingsReviewAutoSend:
   message: レビューの指摘を自動で送信
 settingsReviewAutoSendDetail:
-  message: レビュアーが指摘を残して終了したら、レビュー対象のエージェントが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます
+  message: レビュアーが指摘を残して終了したら、レビュー対象のセッションが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されます
 settingsAutoCompact:
   message: コンテキストを自動圧縮
 settingsAutoCompactDetail:
-  message: ターン終了時にエージェントのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します
+  message: ターン終了時にセッションのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します
 settingsAutoCompactThreshold:
   message: 自動圧縮のしきい値
 settingsAutoCompactInstructions:
@@ -4378,7 +4378,7 @@ voiceStateMuted:
 voiceStateTranscribing:
   message: 文字起こし中…
 voiceAssistantToggle:
-  message: 音声モードを音声アシスタントエージェントに送る
+  message: 音声モードを音声アシスタントセッションに送る
 voiceAssistantProvider:
   message: 音声アシスタントのプロバイダー
 voiceLanguage:
@@ -4427,10 +4427,10 @@ skillsBundleKeep:
   message: 残す
 skillsBundleFolders:
   message: "インストール先：{folders}"
-agentArchivedToast:
+sessionArchivedToast:
   message: "{title} をアーカイブしました"
-agentNothingToArchive:
-  message: アーカイブするエージェントがありません
+sessionNothingToArchive:
+  message: アーカイブするセッションがありません
 queueOrder:
   message: メッセージを並べ替える
 queueFirst:
@@ -4467,18 +4467,18 @@ shareTitle:
   message: Kaji に共有
 shareHost:
   message: ホスト
-shareExistingAgent:
-  message: 既存のエージェント
-shareNewAgent:
-  message: 新しいエージェント
+shareExistingSession:
+  message: 既存のセッション
+shareNewSession:
+  message: 新しいセッション
 shareWorkspace:
   message: ワークスペース
 shareMessage:
   message: メッセージ
-shareSearchAgents:
-  message: エージェントを検索
-shareNoAgents:
-  message: 一致するエージェントはありません
+shareSearchSessions:
+  message: セッションを検索
+shareNoSessions:
+  message: 一致するセッションはありません
 shareHostOffline:
   message: ホストはオフラインです。メッセージは接続時に送信されます。
 shareDiscard:
@@ -4518,10 +4518,10 @@ chatMoreActions:
 composerSendBackground:
   message: バックグラウンドで開始
 composerSendAndNew:
-  message: 送信して新しいエージェントを開始
+  message: 送信して新しいセッションを開始
 composerSendSteer:
   message: 実行中のターンに指示
-agentSteered:
+sessionSteered:
   message: "メッセージを送信しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
@@ -4537,7 +4537,7 @@ composerQuote:
   message: 引用
 composerQuoteClipped:
   message: "引用を {limit} 文字に短縮しました"
-composerReferenceAgent:
+composerReferenceSession:
   message: プロンプトで参照
 composerCopyPromptLink:
   message: プロンプトリンクをコピー
@@ -4604,9 +4604,9 @@ savedPromptTypeBool:
 savedPromptTypeNumber:
   message: 数値
 savedPromptRunSettings:
-  message: 新しいエージェントの設定
+  message: 新しいセッションの設定
 savedPromptRunSettingsDetail:
-  message: プロンプトがエージェントを開始するときに使います。空欄はコンポーザーの選択に従います
+  message: プロンプトがセッションを開始するときに使います。空欄はコンポーザーの選択に従います
 savedPromptProviderAny:
   message: コンポーザーの選択
 savedPromptSaved:
@@ -4682,7 +4682,7 @@ chatDetailLevelTitle:
 chatDisplayLabel:
   message: チャットの表示
 chatDisplayDescription:
-  message: チャットに表示するエージェントの作業量
+  message: チャットに表示するセッションの作業量
 chatDisplayFull:
   message: すべて
 chatDisplayCollapseToolCalls:
@@ -4779,8 +4779,8 @@ goalTurnRowOf:
   message: "ゴールのターン {turn}/{max}"
 goalAchieved:
   message: "ゴール達成 · {count, plural, other {# ターン}} · {duration}"
-goalNeedsAgent:
-  message: ゴールを設定するエージェントを選択してください
+goalNeedsSession:
+  message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
 goalCommandUsage:
@@ -4813,8 +4813,8 @@ shellAddProject:
   message: "プロジェクトを追加"
 shellAddSelected:
   message: "{count, plural, other {# 件を追加}}"
-shellAgent:
-  message: "エージェント"
+shellSession:
+  message: "セッション"
 shellArchiveCountTitle:
   message: "{count, plural, other {# 個のワークスペースをアーカイブしますか？}}"
 shellArchiveProject:
@@ -4869,8 +4869,8 @@ shellFolderRequired:
   message: "フォルダを選択してください"
 shellGroupActions:
   message: "操作"
-shellGroupAgent:
-  message: "エージェント"
+shellGroupSession:
+  message: "セッション"
 shellGroupArchived:
   message: "アーカイブ済みのワークスペース"
 shellGroupByProject:
@@ -4889,8 +4889,8 @@ shellSidebarView:
   message: "グループと絞り込み"
 shellGroupTabs:
   message: "タブ"
-shellInterruptAgent:
-  message: "エージェントを中断"
+shellInterruptSession:
+  message: "セッションを中断"
 shellLinesAdded:
   message: "{count, plural, other {# 行追加}}"
 shellLinesDeleted:
@@ -4935,20 +4935,20 @@ homeHostOffline:
   message: "オフライン"
 homeShowMore:
   message: "{count, plural, other {さらに # 件表示}}"
-homeAgentConfig:
+homeSessionConfig:
   message: "エージェント"
 homeWorktree:
   message: "ワークツリー"
-homeAgentCount:
-  message: "{count, plural, other {# エージェント}}"
+homeSessionCount:
+  message: "{count, plural, other {# セッション}}"
 homeOtherLocation:
   message: "他の場所…"
 homeManageProjects:
   message: "プロジェクトを管理…"
 homeReady:
   message: "確認待ち"
-homeMoreAgents:
-  message: "{count, plural, other {+# エージェント}}"
+homeMoreSessions:
+  message: "{count, plural, other {+# セッション}}"
 homeMoreActions:
   message: "その他の操作"
 homeTryDemo:
@@ -4958,7 +4958,7 @@ homeLastTurn:
 homeReply:
   message: "返信"
 homeReplyPlaceholder:
-  message: "エージェントに返信"
+  message: "セッションに返信"
 homeDenyPlaceholder:
   message: "理由を添えて拒否"
 homeWakes:
@@ -4986,7 +4986,7 @@ shellNextWorkspace:
 shellNoProject:
   message: "プロジェクトなし"
 shellNoSuggestions:
-  message: "プロジェクト外に最近のエージェントセッションはありません"
+  message: "プロジェクト外に最近のセッションはありません"
 shellOnboardAppearance:
   message: "テーマを選ぶ"
 shellOnboardPhone:
@@ -5016,7 +5016,7 @@ shellOnboardExample:
 shellOnboardCharges:
   message: "プロバイダーのアカウントを使用します。料金が発生する場合があります。"
 shellOnboardReviewDraft:
-  message: "設定を完了し、ホームで添付ファイルやエージェント数を確認してから送信してください。"
+  message: "設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。"
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:
@@ -5030,7 +5030,7 @@ shellPanes:
 shellParentFolder:
   message: "親フォルダ"
 shellPhoneHint:
-  message: "スマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもエージェントを確認できます。"
+  message: "スマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもセッションを確認できます。"
 shellPinned:
   message: "ピン留め"
 shellPinWorkspace:
@@ -5050,11 +5050,11 @@ shellProviderReady:
 shellProviderSettings:
   message: "プロバイダ設定"
 shellReadingHistory:
-  message: "エージェント履歴を読み込み中…"
+  message: "セッション履歴を読み込み中…"
 shellRecordShortcut:
   message: "ショートカットを記録"
-shellReloadAgent:
-  message: "エージェントを再読み込み"
+shellReloadSession:
+  message: "セッションを再読み込み"
 shellRename:
   message: "名前を変更"
 shellRepoPlaceholder:
@@ -5068,7 +5068,7 @@ shellResetAll:
 shellResetShortcut:
   message: "既定に戻す"
 shellResumeUnavailable:
-  message: "このエージェントには再開コマンドがありません"
+  message: "このセッションには再開コマンドがありません"
 shellRevealInFiles:
   message: "ファイルで表示"
 shellSearchFiles:
@@ -5096,7 +5096,7 @@ shellSkip:
 shellStepOf:
   message: "ステップ {step}/{total}"
 shellSuggested:
-  message: "エージェント履歴からの候補"
+  message: "セッション履歴からの候補"
 shellSwitchMode:
   message: "モード: {name}"
 shellSwitchModel:
@@ -5148,13 +5148,13 @@ shellWhatsNewKeysHome:
 shellKeepLegacyKeys:
   message: "以前のショートカットを使う"
 
-composerAgentLinkCopied:
-  message: エージェントのリンクをコピーしました
+composerSessionLinkCopied:
+  message: セッションのリンクをコピーしました
 
-composerCopyAgentLink:
-  message: エージェントのリンクをコピー
+composerCopySessionLink:
+  message: セッションのリンクをコピー
 
-composerAgentRefArchived:
+composerSessionRefArchived:
   message: アーカイブ済み
 
 composerSuggestMentions:
@@ -5364,7 +5364,7 @@ botsAccessPrincipalPlaceholder:
   message: "U12345 または @ユーザー名"
 botsAccessNamePlaceholder:
   message: 表示名
-botsHomeAgentTitle:
+botsHomeSessionTitle:
   message: ボット実行セッション
 botsNewChat:
   message: 新しいチャット
@@ -5429,7 +5429,7 @@ newWsTitlePlaceholder:
 newWsWorktreeTitle:
   message: 独立した Git ワークツリーを作成
 newWsWorktreeDetail:
-  message: メインチェックアウトに影響せず別ブランチでエージェントを実行します
+  message: メインチェックアウトに影響せず別ブランチでセッションを実行します
 newWsBranchPlaceholder:
   message: feat/my-task（空欄で自動生成）
 newWsInitialPrompt:
@@ -5473,11 +5473,11 @@ integrationsJiraRefresh:
 projectsCloneGitHub:
   message: GitHub からクローン
 fleetLaneApprovalSummary:
-  message: "{total} エージェント · {attn} 件承認待ち"
+  message: "{total} セッション · {attn} 件承認待ち"
 fleetLaneRunningSummary:
-  message: "{total} エージェント · {running} 件実行中"
+  message: "{total} セッション · {running} 件実行中"
 fleetLaneIdleSummary:
-  message: "{total} エージェント · 待機中"
+  message: "{total} セッション · 待機中"
 workspaceKindDirectory:
   message: ディレクトリ
 workspaceKindWorktree:
@@ -5522,8 +5522,8 @@ gitCommitsLoading:
   message: "コミットを読み込み中"
 gitReadRetry:
   message: "再試行"
-agentStopFailed:
-  message: "エージェントを停止できませんでした: {reason}"
+sessionStopFailed:
+  message: "セッションを停止できませんでした: {reason}"
 hostAnswerTimeout:
   message: "時間内に応答がありませんでした"
 gitNoCommits:
@@ -5648,19 +5648,19 @@ chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:
   message: ここまで巻き戻す
-eventAgentFinished:
+eventSessionFinished:
   message: "{name}が完了しました"
-eventAgentErrored:
+eventSessionErrored:
   message: "{name}は完了しませんでした"
-eventAgentNeedsPermission:
+eventSessionNeedsPermission:
   message: "{name}が許可を待っています"
-eventAgentClosed:
+eventSessionClosed:
   message: "{name}が閉じられました"
-eventAgentQuestion:
+eventSessionQuestion:
   message: "{name}からの質問"
-eventAgentReply:
+eventSessionReply:
   message: "{name}からの返信"
-eventAgentMessage:
+eventSessionMessage:
   message: "{name}からのメッセージ"
 eventPluginContinue:
   message: "{name}が会話を続けました"
@@ -5717,7 +5717,7 @@ usageErrorNotInstalled:
 usageErrorNoQuota:
   message: "使用量の上限が報告されていません"
 usageErrorExpired:
-  message: "サインインの期限が切れました。エージェントを開くか、もう一度サインインしてください。"
+  message: "サインインの期限が切れました。セッションを開くか、もう一度サインインしてください。"
 usageErrorRateLimited:
   message: "プロバイダーが使用量の読み取り回数を制限しています"
 usageErrorUnreachable:
@@ -5790,10 +5790,10 @@ settingsRemoteDesktop:
   message: "リモート操作を許可"
 settingsRemoteDesktopDetail:
   message: "管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます"
-settingsAgentComputerUse:
-  message: "エージェントにこのコンピュータの操作を許可"
-settingsAgentComputerUseDetail:
-  message: "エージェントとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
+settingsSessionComputerUse:
+  message: "セッションにこのコンピュータの操作を許可"
+settingsSessionComputerUseDetail:
+  message: "セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:
@@ -5835,7 +5835,7 @@ designRevise:
 designImplement:
   message: "プロジェクトに実装"
 designConfirm:
-  message: "エージェントにプロジェクトのコード変更を依頼しますか？"
+  message: "セッションにプロジェクトのコード変更を依頼しますか？"
 designPhone:
   message: "スマホ幅"
 designDesktop:
@@ -5853,7 +5853,7 @@ designWaiting:
 designInvalid:
   message: "この HTML はプレビューできません。"
 designStopped:
-  message: "エージェントはこのファイルを作らずに停止しました"
+  message: "セッションはこのファイルを作らずに停止しました"
 designRetry:
   message: "やり直す"
 designMissing:
@@ -7451,7 +7451,7 @@ shellOnboardSpecialists:
 shellOnboardHeadcount:
   message: "{count, plural, other {計 # 人}}"
 shellOnboardWorkLanguage:
-  message: "エージェントの使用言語"
+  message: "セッションの使用言語"
 shellOnboardWorkLanguageOwner:
   message: "あなたの言語"
 shellOnboardNoLimit:
@@ -7543,7 +7543,7 @@ studioControlReassign:
 studioControlAutoRoom:
   message: "自動割当"
 studioControlStandalone:
-  message: "単独エージェント"
+  message: "単独セッション"
 studioControlReplyPlaceholder:
   message: "返信を入力…"
 studioControlReply:
@@ -7748,7 +7748,7 @@ phoneAlwaysAllow:
 phoneAlwaysAllowAsk:
   message: "{tool} を常に許可しますか？"
 phoneAlwaysAllowScope:
-  message: "このエージェントは今後、内容にかかわらず {tool} を使う前に確認しません。"
+  message: "このセッションは今後、内容にかかわらず {tool} を使う前に確認しません。"
 phoneAlwaysAllowed:
   message: "常に許可しました"
 phoneApproved:
@@ -7898,7 +7898,7 @@ phThreadPermissions:
 phThreadStash:
   message: "下書きを退避"
 phThreadSendNew:
-  message: "新しいエージェントに送信"
+  message: "新しいセッションに送信"
 phThreadScopeTurn:
   message: "このターン"
 phThreadScopeUncommitted:
@@ -7998,7 +7998,7 @@ phThreadCommit:
 phOpsMonthSpend:
   message: "今月の費用"
 phThreadBrief:
-  message: "エージェントへの指示"
+  message: "セッションへの指示"
 phThreadShowAll:
   message: "すべて表示"
 phThreadScope:
@@ -8029,7 +8029,7 @@ phWorkPickProject:
 phWorkOptions:
   message: "オプション"
 phWorkFind:
-  message: "人やエージェントを検索"
+  message: "人やセッションを検索"
 phWorkNewTask:
   message: "新しいタスク"
 phWorkFindIn:
@@ -8064,10 +8064,10 @@ phWorkNewGroup:
   message: "新しいグループ"
 phWorkFree:
   message: "待機中"
-phWorkAgents:
-  message: "エージェント"
-phWorkNewAgent:
-  message: "新しいエージェント"
+phWorkSessions:
+  message: "セッション"
+phWorkNewSession:
+  message: "新しいセッション"
 phWorkImport:
   message: "セッションを読み込む"
 phWorkCleanup:
@@ -8121,8 +8121,8 @@ phSpaceYesterday:
   message: "昨日"
 phSettingsCode:
   message: "コード"
-phSettingsAgents:
-  message: "エージェント"
+phSettingsSessions:
+  message: "セッション"
 phSettingsConnection:
   message: "接続"
 phSettingsResets:
@@ -8266,7 +8266,7 @@ placementOff:
 placementRestarting:
   message: "自動タスクなし：再起動中"
 placementFull:
-  message: "自動タスクなし：すでに {max} 件のエージェントが実行中"
+  message: "自動タスクなし：すでに {max} 件のセッションが実行中"
 placementCPU:
   message: "自動タスクなし：CPU が {limit} 超"
 placementMemory:
@@ -8277,18 +8277,32 @@ placementSilent:
   message: "自動タスクなし：応答なし"
 placementUsed:
   message: "上限の {percent}"
-placementAgents:
-  message: "エージェント {running} / {max}"
+placementSessions:
+  message: "セッション {running} / {max}"
 placementQueued:
   message: "{count} 件待機中"
+placementOutdated:
+  message: "自動タスクなし：デーモンの更新が必要"
+placementNotLinked:
+  message: "自動タスクなし：現在のコンピュータと未接続"
+placementLimits:
+  message: "上限：CPU {cpu}、メモリ {memory}、ディスクの空き {disk}"
+nodeDrainTitle:
+  message: "{host} のデーモン（PID {pid}）を入れ替えますか？"
+nodeRollBackTitle:
+  message: "{host} を v{version} に戻しますか？"
+nodeUpdateTitle:
+  message: "{host} のデーモンを今すぐ更新しますか？"
+nodeUpdateText:
+  message: "Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
 settingsPlacement:
   message: "自動タスク"
 settingsPlacementAccept:
   message: "自動タスクを受け入れる"
 settingsPlacementAcceptDetail:
   message: "Kaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。"
-settingsPlacementAgents:
-  message: "同時に実行するエージェント"
+settingsPlacementSessions:
+  message: "同時に実行するセッション"
 settingsPlacementCPU:
   message: "CPU の上限"
 settingsPlacementMemory:

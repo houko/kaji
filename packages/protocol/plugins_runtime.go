@@ -7,28 +7,28 @@ import (
 
 // Plugin runtime: long-running plugin processes, plugin RPC subscriptions, logs, notifications, timeline cards, and managed git/npm sources.
 const (
-	MsgPluginLogsReq            = "plugin.logs.get.request"
-	MsgPluginLogsResp           = "plugin.logs.get.response"
-	MsgPluginReloadReq          = "plugin.reload.request"
-	MsgPluginReloadResp         = "plugin.reload.response"
-	MsgPluginSourceInstallReq   = "plugin.source.install.request"
-	MsgPluginSourceInstallResp  = "plugin.source.install.response"
-	MsgPluginUpdatePreviewReq   = "plugin.update.preview.request"
-	MsgPluginUpdatePreviewResp  = "plugin.update.preview.response"
-	MsgPluginUpdateApplyReq     = "plugin.update.apply.request"
-	MsgPluginUpdateApplyResp    = "plugin.update.apply.response"
-	MsgPluginRPCSubscribeReq    = "plugin.rpc.subscribe.request"
-	MsgPluginRPCSubscribeResp   = "plugin.rpc.subscribe.response"
-	MsgPluginRPCUnsubscribeReq  = "plugin.rpc.unsubscribe.request"
-	MsgPluginRPCUnsubscribeResp = "plugin.rpc.unsubscribe.response"
-	MsgPluginRPCEvent           = "plugin.rpc.event"
-	MsgPluginRPCClosedEvent     = "plugin.rpc.closed"
-	MsgPluginNotificationEvent  = "plugin.notification"
-	MsgPluginListChangedEvent   = "plugin.list.changed"
-	MsgPluginGlobalSetReq       = "plugin.global.set.request"
-	MsgPluginGlobalSetResp      = "plugin.global.set.response"
-	MsgAgentTimelineAppendReq   = "agent.timeline.append.request"
-	MsgAgentTimelineAppendResp  = "agent.timeline.append.response"
+	MsgPluginLogsReq             = "plugin.logs.get.request"
+	MsgPluginLogsResp            = "plugin.logs.get.response"
+	MsgPluginReloadReq           = "plugin.reload.request"
+	MsgPluginReloadResp          = "plugin.reload.response"
+	MsgPluginSourceInstallReq    = "plugin.source.install.request"
+	MsgPluginSourceInstallResp   = "plugin.source.install.response"
+	MsgPluginUpdatePreviewReq    = "plugin.update.preview.request"
+	MsgPluginUpdatePreviewResp   = "plugin.update.preview.response"
+	MsgPluginUpdateApplyReq      = "plugin.update.apply.request"
+	MsgPluginUpdateApplyResp     = "plugin.update.apply.response"
+	MsgPluginRPCSubscribeReq     = "plugin.rpc.subscribe.request"
+	MsgPluginRPCSubscribeResp    = "plugin.rpc.subscribe.response"
+	MsgPluginRPCUnsubscribeReq   = "plugin.rpc.unsubscribe.request"
+	MsgPluginRPCUnsubscribeResp  = "plugin.rpc.unsubscribe.response"
+	MsgPluginRPCEvent            = "plugin.rpc.event"
+	MsgPluginRPCClosedEvent      = "plugin.rpc.closed"
+	MsgPluginNotificationEvent   = "plugin.notification"
+	MsgPluginListChangedEvent    = "plugin.list.changed"
+	MsgPluginGlobalSetReq        = "plugin.global.set.request"
+	MsgPluginGlobalSetResp       = "plugin.global.set.response"
+	MsgSessionTimelineAppendReq  = "session.timeline.append.request"
+	MsgSessionTimelineAppendResp = "session.timeline.append.response"
 )
 
 // Plugin process states reported in PluginManifest.Status.
@@ -43,13 +43,13 @@ const (
 // DefaultPluginHookPriority is the priority of a plugin hook its manifest gives none (see PluginManifest.HookPriorities).
 const DefaultPluginHookPriority = 100
 
-// Sources of the prompt that starts a turn, as agent.turn.before reports it: the user, the user's queued message, the agent's goal, a schedule run, another agent, an agent.turn.after continue, and the daemon resending a prompt after an account usage limit reset.
+// Sources of the prompt that starts a turn, as session.turn.before reports it: the user, the user's queued message, the session's goal, a schedule run, another session, a session.turn.after continue, and the daemon resending a prompt after an account usage limit reset.
 const (
 	PluginTurnSourceUser     = "user"
 	PluginTurnSourceQueue    = "queue"
 	PluginTurnSourceGoal     = "goal"
 	PluginTurnSourceSchedule = "schedule"
-	PluginTurnSourceAgent    = "agent"
+	PluginTurnSourceSession  = "session"
 	PluginTurnSourcePlugin   = "plugin"
 	PluginTurnSourceResume   = "resume"
 )
@@ -238,8 +238,8 @@ type PluginRPCClosedPayload struct {
 
 // PluginNotificationOpen is the target a client opens when the notification is tapped.
 type PluginNotificationOpen struct {
-	Type        string            `json:"type"` // "agent" | "workspace" | "screen"
-	AgentID     string            `json:"agentId,omitempty"`
+	Type        string            `json:"type"` // "session" | "workspace" | "screen"
+	SessionID   string            `json:"sessionId,omitempty"`
 	WorkspaceID string            `json:"workspaceId,omitempty"`
 	ScreenID    string            `json:"screenId,omitempty"`
 	Params      map[string]string `json:"params,omitempty"`
@@ -263,11 +263,11 @@ type PluginGlobalSetRequest struct {
 	Enabled bool `json:"enabled"`
 }
 
-// AgentTimelineAppendRequest appends a plugin card to an agent timeline.
-type AgentTimelineAppendRequest struct {
-	AgentID  string         `json:"agentId"`
-	PluginID string         `json:"pluginId"`
-	Title    string         `json:"title,omitempty"`
-	Text     string         `json:"text,omitempty"`
-	Data     map[string]any `json:"data,omitempty"`
+// SessionTimelineAppendRequest appends a plugin card to a session timeline.
+type SessionTimelineAppendRequest struct {
+	SessionID string         `json:"sessionId"`
+	PluginID  string         `json:"pluginId"`
+	Title     string         `json:"title,omitempty"`
+	Text      string         `json:"text,omitempty"`
+	Data      map[string]any `json:"data,omitempty"`
 }

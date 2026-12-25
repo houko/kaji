@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// phoneScene is a workspace with one agent, mounted as the phone shows it and marked as connected.
+// phoneScene is a workspace with one session, mounted as the phone shows it and marked as connected.
 type phoneScene struct {
 	*nsgotest.App
 	state *state.AppState
@@ -42,17 +42,17 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 		})
 		app.CompactLayout.Set(true)
 		app.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work", CreatedAt: cx.WallTime()}})
-		app.Agents.Set([]protocol.AgentSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.AgentStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})
 		start := cx.WallTime().Add(-5 * time.Minute)
 		timeline := make([]protocol.TimelineRow, len(rows))
 		for i, it := range rows {
 			it.TurnID = "t"
-			timeline[i] = protocol.TimelineRow{AgentID: "a", Sequence: int64(i + 1), Timestamp: start.Add(time.Duration(i) * 20 * time.Second), Item: it}
+			timeline[i] = protocol.TimelineRow{SessionID: "a", Sequence: int64(i + 1), Timestamp: start.Add(time.Duration(i) * 20 * time.Second), Item: it}
 		}
 		app.TimelineSignal("a").Set(timeline)
 		return page(cx, app)
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Environment(env), nsgotest.Idiom(core.IdiomPhone))
-	s.state.OpenAgent("a")
+	s.state.OpenSession("a")
 	s.Settle()
 	return s
 }
@@ -81,7 +81,7 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
 		t.Run(lang, func(t *testing.T) {
 			app := startPhone(t, core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}, loginTurn(), PhoneView)
-			for _, id := range []string{"mobile-workspace-header", "user-message", "thread-steps", "assistant-message", "agent-composer-input"} {
+			for _, id := range []string{"mobile-workspace-header", "user-message", "thread-steps", "assistant-message", "session-composer-input"} {
 				if !app.Exists("id:" + id) {
 					t.Errorf("%s is missing", id)
 				}
@@ -139,7 +139,7 @@ func TestPhoneFoldedStepsSayHowManyFailed(t *testing.T) {
 	}
 }
 
-// TestPhoneComposerNeverCutsAWord writes to an agent at work, when the composer's last line holds the most.
+// TestPhoneComposerNeverCutsAWord writes to a session at work, when the composer's last line holds the most.
 func TestPhoneComposerNeverCutsAWord(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
 		for _, width := range []core.Points{320, 390} {
@@ -152,10 +152,10 @@ func TestPhoneComposerNeverCutsAWord(t *testing.T) {
 							app.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Label: "Claude", Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{{ID: "m", Label: model, IsDefault: true, ThinkingOptions: []protocol.AgentSelectOption{{ID: "medium", Label: "Medium"}}}}}})
 							return PhoneView(cx, app)
 						})
-						s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
+						s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 							a := all[0]
-							a.Status = protocol.AgentStatusRunning
-							return []protocol.AgentSnapshot{a}
+							a.Status = protocol.SessionStatusRunning
+							return []protocol.SessionSnapshot{a}
 						})
 						s.state.ComposerModel.Set("m")
 						s.state.ComposerThinking.Set("medium")

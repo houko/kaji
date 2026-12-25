@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// startDictationApp starts an app without a daemon, so that what is sent waits in the outbox, with agent "mine" on screen and a draft in its composer.
+// startDictationApp starts an app without a daemon, so that what is sent waits in the outbox, with session "mine" on screen and a draft in its composer.
 func startDictationApp(t *testing.T) (*nsgotest.App, *AppState) {
 	t.Helper()
 	var s *AppState
@@ -18,7 +18,7 @@ func startDictationApp(t *testing.T) (*nsgotest.App, *AppState) {
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, Speech: true}), nsgotest.Storage(map[string]string{}), nsgotest.Secrets(map[string]string{}))
 	s.ActiveHostID.Set("far")
-	s.SelectedAgentID.Set("mine")
+	s.SelectedSessionID.Set("mine")
 	app.Settle()
 	s.ComposerDraft.Set("Draft")
 	app.Settle()
@@ -65,7 +65,7 @@ func TestDictationKeepsToItsDraft(t *testing.T) {
 			change func(s *AppState) // what the user does after "hello wor" was heard
 			final  string            // the engine's last word, "hello world again" by default
 			want   string            // the composer on screen at the end
-			mine   string            // what agent "mine" keeps, want by default
+			mine   string            // what session "mine" keeps, want by default
 			ends   bool              // whether the change turns the microphone off
 		}{
 			{name: "listens", change: func(*AppState) {}, want: "Draft hello world again"},
@@ -74,12 +74,12 @@ func TestDictationKeepsToItsDraft(t *testing.T) {
 			{name: "recognized word changed", change: func(s *AppState) { s.ComposerDraft.Set("Draft hello there") }, final: "Hello, world. Again.", want: "Draft hello there Again."},
 			{name: "everything deleted", change: func(s *AppState) { s.ComposerDraft.Set("") }, want: "again"},
 			{name: "sent", change: func(s *AppState) { s.SendPrompt(s.ComposerDraft.GetUntracked()) }, want: "", ends: true},
-			{name: "another agent", change: func(s *AppState) { s.SelectedAgentID.Set("theirs") }, want: "Their draft", mine: "Draft hello wor", ends: true},
+			{name: "another session", change: func(s *AppState) { s.SelectedSessionID.Set("theirs") }, want: "Their draft", mine: "Draft hello wor", ends: true},
 			{name: "composer closed", change: (*AppState).EndDictation, want: "Draft hello wor", ends: true},
 		} {
 			t.Run(engine.name+"/"+tt.name, func(t *testing.T) {
 				app, s := startDictationApp(t)
-				s.Chat.put(s.Chat.AgentDraftKey("theirs"), ComposerDraftEntry{Text: "Their draft"})
+				s.Chat.put(s.Chat.SessionDraftKey("theirs"), ComposerDraftEntry{Text: "Their draft"})
 				r := engine.start(app, s)
 				r.hear("hello wor")
 				app.Settle()
@@ -103,7 +103,7 @@ func TestDictationKeepsToItsDraft(t *testing.T) {
 					t.Fatalf("the draft is %q, want %q", got, tt.want)
 				}
 				if tt.mine != "" {
-					s.SelectedAgentID.Set("mine")
+					s.SelectedSessionID.Set("mine")
 					app.Settle()
 					if got := s.ComposerDraft.GetUntracked(); got != tt.mine {
 						t.Fatalf("the draft it began in is %q, want %q", got, tt.mine)

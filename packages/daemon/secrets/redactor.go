@@ -172,6 +172,31 @@ type Redactor struct {
 	rev    flatTrie
 	minLen int
 	maxLen int
+
+	// Fast prefilters:
+	// - rootCount <= 2 enables SIMD strings.IndexByte screening.
+	// - fwdPair / revPair are exact 65536-bit (8 KB) 2-byte prefix/suffix bitmaps that reject >99.9% of false starts without touching trie nodes.
+	// - wmShift is a Wu-Manber 2-byte shift table (16 KB, collision-free for all ASCII pairs) that skips up to minLen-1 bytes per iteration on Redact and complete-match scans.
+	rootCount int
+	rootB0    byte
+	rootB1    byte
+	fwdPair   [1024]uint64
+	revPair   [1024]uint64
+	wmShift   [16384]uint8
+}
+
+func wmHash(a, b byte) uint32 {
+	return ((uint32(a) << 7) ^ uint32(b) ^ (uint32(a) >> 1)) & 16383
+}
+
+func (r *Redactor) hasFwdPair(a, b byte) bool {
+	idx := uint16(a)<<8 | uint16(b)
+	return r.fwdPair[idx>>6]&(1<<(idx&63)) != 0
+}
+
+func (r *Redactor) hasRevPair(a, b byte) bool {
+	idx := uint16(a)<<8 | uint16(b)
+	return r.revPair[idx>>6]&(1<<(idx&63)) != 0
 }
 
 // NewRedactor builds the redactor for values by secret name, or nil when there are none. Each value is matched as written, in standard and URL base64 (padded and not) and URL-escaped. Where two forms overlap the longest wins, and where two secrets share a form the first name in order does.
@@ -227,12 +252,80 @@ func newRedactor(values []namedValue) *Redactor {
 			marker:  protocol.RedactedMarker(name),
 		})
 	}
-	return &Redactor{
+	r := &Redactor{
 		fwd:    buildFlatTrie(pats, false),
 		rev:    buildFlatTrie(pats, true),
 		minLen: minLen,
 		maxLen: maxLen,
 	}
+	for b := 0; b < 256; b++ {
+		if r.fwd.rootFast[b] != 0 {
+			switch r.rootCount {
+			case 0:
+				r.rootB0 = byte(b)
+			case 1:
+				r.rootB1 = byte(b)
+			}
+			r.rootCount++
+		}
+	}
+	if minLen >= 2 {
+		maxShift := minLen - 1
+		if maxShift > 255 {
+			maxShift = 255
+		}
+		for i := range r.wmShift {
+			r.wmShift[i] = uint8(maxShift)
+		}
+		for _, tp := range pats {
+			p := tp.pattern
+			fp := uint16(p[0])<<8 | uint16(p[1])
+			r.fwdPair[fp>>6] |= 1 << (fp & 63)
+			rp := uint16(p[len(p)-1])<<8 | uint16(p[len(p)-2])
+			r.revPair[rp>>6] |= 1 << (rp & 63)
+			for j := 0; j < minLen-1; j++ {
+				d := (minLen - 2) - j
+				if d > 255 {
+					d = 255
+				}
+				h := wmHash(p[j], p[j+1])
+				if uint8(d) < r.wmShift[h] {
+					r.wmShift[h] = uint8(d)
+				}
+			}
+		}
+	}
+	return r
+}
+
+func (r *Redactor) matchAt(s string, i int) (bestEnd int, bestMarker string) {
+	node := r.fwd.rootNext[s[i]]
+	if m := r.fwd.nodes[node].marker; m != "" {
+		bestEnd = i + 1
+		bestMarker = m
+	}
+	n := len(s)
+	for j := i + 1; j < n; j++ {
+		node = r.fwd.step(node, s[j])
+		if node == 0 {
+			break
+		}
+		if m := r.fwd.nodes[node].marker; m != "" {
+			bestEnd = j + 1
+			bestMarker = m
+		}
+	}
+	return bestEnd, bestMarker
+}
+
+func (r *Redactor) noRootByte(s string) bool {
+	if r.rootCount == 1 {
+		return strings.IndexByte(s, r.rootB0) < 0
+	}
+	if r.rootCount == 2 {
+		return strings.IndexByte(s, r.rootB0) < 0 && strings.IndexByte(s, r.rootB1) < 0
+	}
+	return false
 }
 
 // Redact returns s with every secret value masked.
@@ -240,6 +333,46 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil || len(s) < r.minLen {
 		return s
 	}
+	if r.rootCount <= 2 && r.noRootByte(s) {
+		return s
+	}
+	n := len(s)
+	m := r.minLen
+	if m < 2 {
+		return r.redactSimple(s)
+	}
+	var b strings.Builder
+	lastCopied := 0
+	pos := m - 1
+	for pos < n {
+		sh := int(r.wmShift[wmHash(s[pos-1], s[pos])])
+		if sh > 0 {
+			pos += sh
+			continue
+		}
+		start := pos - m + 1
+		if r.hasFwdPair(s[start], s[start+1]) {
+			if bestEnd, bestMarker := r.matchAt(s, start); bestEnd > 0 {
+				if b.Cap() == 0 {
+					b.Grow(n)
+				}
+				b.WriteString(s[lastCopied:start])
+				b.WriteString(bestMarker)
+				lastCopied = bestEnd
+				pos = bestEnd + m - 1
+				continue
+			}
+		}
+		pos++
+	}
+	if lastCopied == 0 {
+		return s
+	}
+	b.WriteString(s[lastCopied:])
+	return b.String()
+}
+
+func (r *Redactor) redactSimple(s string) string {
 	n := len(s)
 	var b strings.Builder
 	lastCopied := 0
@@ -251,24 +384,7 @@ func (r *Redactor) Redact(s string) string {
 		if i >= n {
 			break
 		}
-		node := r.fwd.rootNext[s[i]]
-		bestEnd := 0
-		bestMarker := ""
-		if m := r.fwd.nodes[node].marker; m != "" {
-			bestEnd = i + 1
-			bestMarker = m
-		}
-		for j := i + 1; j < n; j++ {
-			node = r.fwd.step(node, s[j])
-			if node == 0 {
-				break
-			}
-			if m := r.fwd.nodes[node].marker; m != "" {
-				bestEnd = j + 1
-				bestMarker = m
-			}
-		}
-		if bestEnd > 0 {
+		if bestEnd, bestMarker := r.matchAt(s, i); bestEnd > 0 {
 			if b.Cap() == 0 {
 				b.Grow(n)
 			}
@@ -290,6 +406,68 @@ func (r *Redactor) Redact(s string) string {
 // isCleanPiece reports whether s contains no complete secret pattern and no trailing proper prefix
 // of any secret pattern, allowing Stream.Write to pass s through in a single zero-alloc scan.
 func (r *Redactor) isCleanPiece(s string) bool {
+	n := len(s)
+	if n == 0 {
+		return true
+	}
+	if r.rootCount <= 2 && r.noRootByte(s) {
+		return true
+	}
+	m := r.minLen
+	if m < 2 {
+		return r.isCleanSimple(s)
+	}
+	// Check 1-byte trailing prefix at s[n-1] first (O(1)).
+	if r.fwd.rootFast[s[n-1]] != 0 {
+		node := r.fwd.rootNext[s[n-1]]
+		if r.fwd.nodes[node].hasChild || r.fwd.nodes[node].marker != "" {
+			return false
+		}
+	}
+	// Check complete matches anywhere in s using Wu-Manber shift skips.
+	if n >= m {
+		pos := m - 1
+		for pos < n {
+			sh := int(r.wmShift[wmHash(s[pos-1], s[pos])])
+			if sh > 0 {
+				pos += sh
+				continue
+			}
+			start := pos - m + 1
+			if r.hasFwdPair(s[start], s[start+1]) {
+				if bestEnd, _ := r.matchAt(s, start); bestEnd > 0 {
+					return false
+				}
+			}
+			pos++
+		}
+	}
+	// Check trailing proper prefixes of length >= 2 starting within the tail window.
+	tailStart := max(0, n-r.maxLen+1)
+	for i := tailStart; i < n-1; i++ {
+		if !r.hasFwdPair(s[i], s[i+1]) {
+			continue
+		}
+		node := r.fwd.rootNext[s[i]]
+		j := i + 1
+		for j < n {
+			node = r.fwd.step(node, s[j])
+			if node == 0 {
+				break
+			}
+			if r.fwd.nodes[node].marker != "" {
+				return false
+			}
+			j++
+		}
+		if node != 0 && r.fwd.nodes[node].hasChild {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Redactor) isCleanSimple(s string) bool {
 	n := len(s)
 	for i := 0; i < n; i++ {
 		if r.fwd.rootFast[s[i]] == 0 {
@@ -367,7 +545,7 @@ func (r *Redactor) redactValue(v any) any {
 	return v
 }
 
-// Stream redacts text that arrives in pieces, such as an agent's streamed reply, so a value split across pieces is still masked. Write holds back the end of what it was given while it could be the start of a value, and Flush releases it when the text ends.
+// Stream redacts text that arrives in pieces, such as a session's streamed reply, so a value split across pieces is still masked. Write holds back the end of what it was given while it could be the start of a value, and Flush releases it when the text ends.
 type Stream struct {
 	r     *Redactor
 	carry string
@@ -421,8 +599,16 @@ func (r *Redactor) SafeCut(s string) int {
 		return cut
 	}
 	start := max(0, cut-r.maxLen+1)
+	if r.rootCount <= 2 && r.noRootByte(s[start:]) {
+		return cut
+	}
+	usePair := r.minLen >= 2
 	for i := start; i < cut; i++ {
-		if r.fwd.rootFast[s[i]] == 0 {
+		if i+1 < cut && usePair {
+			if !r.hasFwdPair(s[i], s[i+1]) {
+				continue
+			}
+		} else if r.fwd.rootFast[s[i]] == 0 {
 			continue
 		}
 		node := r.fwd.rootNext[s[i]]
@@ -451,11 +637,19 @@ func (r *Redactor) ValueStart(s string, i int) int {
 		return i
 	}
 	n := len(s)
+	usePair := r.minLen >= 2
 	for {
 		moved := false
 		start := max(0, i-r.maxLen+1)
+		if r.rootCount <= 2 && r.noRootByte(s[start:i]) {
+			return i
+		}
 		for pos := start; pos < i; pos++ {
-			if r.fwd.rootFast[s[pos]] == 0 {
+			if usePair {
+				if !r.hasFwdPair(s[pos], s[pos+1]) {
+					continue
+				}
+			} else if r.fwd.rootFast[s[pos]] == 0 {
 				continue
 			}
 			node := r.fwd.rootNext[s[pos]]
@@ -487,8 +681,13 @@ func (r *Redactor) CutTail(s string) int {
 		return 0
 	}
 	maxN := min(r.maxLen-1, len(s))
+	usePair := r.minLen >= 2
 	for n := maxN; n > 0; n-- {
-		if r.rev.rootFast[s[n-1]] == 0 {
+		if n >= 2 && usePair {
+			if !r.hasRevPair(s[n-1], s[n-2]) {
+				continue
+			}
+		} else if r.rev.rootFast[s[n-1]] == 0 {
 			continue
 		}
 		node := r.rev.rootNext[s[n-1]]

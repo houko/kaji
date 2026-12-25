@@ -34,7 +34,7 @@ func startCard(t *testing.T, place RequestPlace, req state.ControlRequest) (*nsg
 }
 
 func askToRun(command string) state.ControlRequest {
-	return state.ControlRequest{Key: "permission:p1", Kind: state.ControlPermission, Card: state.SlotCard{Kind: state.SlotPermission, Permission: protocol.AgentPermissionRequest{ID: "p1", ToolName: "Bash", Command: command}}}
+	return state.ControlRequest{Key: "permission:p1", Kind: state.ControlPermission, Card: state.SlotCard{Kind: state.SlotPermission, Permission: protocol.SessionPermissionRequest{ID: "p1", ToolName: "Bash", Command: command}}}
 }
 
 func TestRequestCardShortCommand(t *testing.T) {
@@ -92,16 +92,16 @@ func TestRequestCardAlwaysAsks(t *testing.T) {
 }
 
 func TestRequestCardQuestions(t *testing.T) {
-	ask := func(items ...protocol.AgentQuestionItem) state.ControlRequest {
-		return state.ControlRequest{Key: "question:q1", Kind: state.ControlQuestion, Card: state.SlotCard{Kind: state.SlotQuestion, Question: protocol.AgentQuestionRequest{ID: "q1", Questions: items}}}
+	ask := func(items ...protocol.SessionQuestionItem) state.ControlRequest {
+		return state.ControlRequest{Key: "question:q1", Kind: state.ControlQuestion, Card: state.SlotCard{Kind: state.SlotQuestion, Question: protocol.SessionQuestionRequest{ID: "q1", Questions: items}}}
 	}
-	choice := protocol.AgentQuestionItem{Question: "Which one?", Options: []protocol.AgentQuestionOption{{Label: "First"}, {Label: "Second"}}}
+	choice := protocol.SessionQuestionItem{Question: "Which one?", Options: []protocol.SessionQuestionOption{{Label: "First"}, {Label: "Second"}}}
 	for name, c := range map[string]struct {
 		req     state.ControlRequest
 		answers bool
 	}{
 		"one choice":    {ask(choice), true},
-		"free answer":   {ask(protocol.AgentQuestionItem{Question: "Why?"}), false},
+		"free answer":   {ask(protocol.SessionQuestionItem{Question: "Why?"}), false},
 		"two questions": {ask(choice, choice), false},
 	} {
 		app, _ := startCard(t, InDeck, c.req)
@@ -112,7 +112,7 @@ func TestRequestCardQuestions(t *testing.T) {
 			t.Errorf("%s: the deck sends to the conversation = %v", name, got)
 		}
 	}
-	app, _ := startCard(t, InThread, ask(protocol.AgentQuestionItem{Question: "Why?"}))
+	app, _ := startCard(t, InThread, ask(protocol.SessionQuestionItem{Question: "Why?"}))
 	if !app.Exists("id:request-reply-input") || !app.Exists("id:request-reply-send") {
 		t.Fatal("the conversation has no field for a free answer")
 	}

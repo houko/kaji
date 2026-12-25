@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Observation is account usage a running agent reported in its own stream (Claude rate_limit_event, Codex account/rateLimits/updated). It carries data only and never triggers a fetch, so an agent's work never spends the vendor's usage endpoint rate limit.
+// Observation is account usage a running session reported in its own stream (Claude rate_limit_event, Codex account/rateLimits/updated). It carries data only and never triggers a fetch, so a session's work never spends the vendor's usage endpoint rate limit.
 type Observation struct {
 	// Provider is the usage snapshot id the observation belongs to ("claude", "codex").
 	Provider string

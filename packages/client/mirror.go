@@ -54,7 +54,7 @@ func (c *Client) UnsubscribeWorkspaceMirror(ctx context.Context, workspaceID str
 }
 
 // DownloadMirrorPart streams one part of a workspace mirror package into w over the binary file transfer frames and checks its size and SHA-256 against part.
-func (c *Client) DownloadMirrorPart(ctx context.Context, packageID string, part protocol.AgentMovePart, w io.Writer) error {
+func (c *Client) DownloadMirrorPart(ctx context.Context, packageID string, part protocol.SessionMovePart, w io.Writer) error {
 	sid := c.nextStreamID.Add(1)
 	// Frames that find the channel full are dropped by the read loop, which the digest check below reports; the daemon paces its sending so a draining reader keeps up.
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 128)}

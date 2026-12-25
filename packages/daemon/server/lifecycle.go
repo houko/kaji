@@ -164,7 +164,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 			{"CPU cores", fmt.Sprint(runtime.NumCPU())},
 		}),
 		d.diagDiskSection(),
-		d.diagAgentSection(),
+		d.diagSessionSection(),
 		d.diagKeepAwakeSection(),
 		d.diagWorkspaceSection(),
 		d.diagProviderSection(ctx),
@@ -189,18 +189,18 @@ func (d *Daemon) diagDiskSection() string {
 	})
 }
 
-func (d *Daemon) diagAgentSection() string {
-	agents := d.agents.List("", true)
+func (d *Daemon) diagSessionSection() string {
+	sessions := d.sessions.List("", true)
 	byProvider := map[string]int{}
 	byStatus := map[string]int{}
 	pending := 0
-	for _, a := range agents {
+	for _, a := range sessions {
 		byProvider[a.Provider]++
 		byStatus[string(a.Status)]++
 		pending += len(a.PendingPermissions)
 	}
-	return formatDiagSection("Agents", [][2]string{
-		{"Total", fmt.Sprint(len(agents))},
+	return formatDiagSection("Sessions", [][2]string{
+		{"Total", fmt.Sprint(len(sessions))},
 		{"By provider", formatDiagCounts(byProvider)},
 		{"By status", formatDiagCounts(byStatus)},
 		{"Pending permissions", fmt.Sprint(pending)},
@@ -405,11 +405,11 @@ func redactLines(lines []string) []string {
 	return lines
 }
 
-// runningAgentCount counts agents mid-turn; SSH host setup will not replace a daemon while any are (Orca managed-server-update-check.ts).
-func (d *Daemon) runningAgentCount() int {
+// runningSessionCount counts sessions mid-turn; SSH host setup will not replace a daemon while any are (Orca managed-server-update-check.ts).
+func (d *Daemon) runningSessionCount() int {
 	n := 0
-	for _, a := range d.agents.List("", false) {
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+	for _, a := range d.sessions.List("", false) {
+		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 			n++
 		}
 	}

@@ -6,7 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Recall walks the messages already sent to an agent from an empty composer, like a shell's Up/Down history (Paseo composer/recall.ts). A message stays recalled only while the composer still holds its exact text; the first edit hands the arrows back to the caret.
+// Recall walks the messages already sent to a session from an empty composer, like a shell's Up/Down history (Paseo composer/recall.ts). A message stays recalled only while the composer still holds its exact text; the first edit hands the arrows back to the caret.
 type Recall struct {
 	recalled bool
 	index    int
@@ -23,7 +23,7 @@ func (r *Recall) Active(draft string) bool {
 	return draft == "" || r.IsShowing(draft)
 }
 
-// Reset forgets the recalled message, as switching agents does.
+// Reset forgets the recalled message, as switching sessions does.
 func (r *Recall) Reset() { *r = Recall{} }
 
 // Key returns the text the composer should show for Up (up) or Down, and false to leave the key to the input. sent is newest first and only read for keys recall acts on.

@@ -17,6 +17,26 @@ import (
 
 var errWorkerGone = errors.New("the agent's worker process ended unexpectedly")
 
+var entryQueuePool = sync.Pool{
+	New: func() any {
+		s := make([]entry, 0, 512)
+		return &s
+	},
+}
+
+func getEntryQueue() []entry {
+	return (*entryQueuePool.Get().(*[]entry))[:0]
+}
+
+func putEntryQueue(s []entry) {
+	if cap(s) == 0 || cap(s) > 32768 {
+		return
+	}
+	clear(s[:len(s)])
+	s = s[:0]
+	entryQueuePool.Put(&s)
+}
+
 func isShuttingDown(err error) bool {
 	var rpc *stdiorpc.Error
 	return errors.As(err, &rpc) && rpc.Code == codeShuttingDown
@@ -24,10 +44,10 @@ func isShuttingDown(err error) bool {
 
 // client is the daemon's connection to one worker. Its run loop applies the worker's events in order.
 type client struct {
-	host    *Host
-	agentID string
-	conn    *stdiorpc.Conn
-	state   attachState
+	host      *Host
+	sessionID string
+	conn      *stdiorpc.Conn
+	state     attachState
 
 	mu   sync.Mutex
 	cond *sync.Cond // signals new events, registrations and the end of the connection
@@ -69,9 +89,9 @@ type clientTurn struct {
 	err    error
 }
 
-func newClient(h *Host, agentID string, nc net.Conn) *client {
+func newClient(h *Host, sessionID string, nc net.Conn) *client {
 	c := &client{
-		host: h, agentID: agentID,
+		host: h, sessionID: sessionID,
 		turns: make(map[string]*clientTurn), discarded: make(map[string]bool), asks: make(map[string]context.CancelFunc),
 		subagents: make(map[string]bool), unclaimed: make(map[string]bool), gone: make(chan struct{}),
 	}
@@ -90,7 +110,7 @@ func (c *client) begin() {
 		c.unclaimed[t.ID] = true
 	}
 	c.activity, c.idleSince, c.startedAt = c.activityLocked(), c.state.IdleSince, processStart(c.state.PID)
-	providers.SetHarnessProcesses(c.agentID, c.state.Harness)
+	providers.SetHarnessProcesses(c.sessionID, c.state.Harness)
 	go c.run()
 	go func() {
 		<-c.conn.Drained()
@@ -114,8 +134,11 @@ func (c *client) receive(r *stdiorpc.Request) {
 		return
 	}
 	c.mu.Lock()
+	if c.queue == nil {
+		c.queue = getEntryQueue()
+	}
 	c.queue = append(c.queue, batch...)
-	c.cond.Broadcast()
+	c.cond.Signal()
 	c.mu.Unlock()
 }
 
@@ -137,7 +160,7 @@ func (c *client) end() {
 	c.mu.Unlock()
 	close(c.gone)
 	c.host.forget(c)
-	providers.SetHarnessProcesses(c.agentID, nil)
+	providers.SetHarnessProcesses(c.sessionID, nil)
 	if detached {
 		return
 	}
@@ -335,7 +358,7 @@ func (c *client) steer(t *clientTurn) (unsent []string) {
 				return unsent
 			}
 			if err := c.call(context.Background(), methodSteer, steerParams{TurnID: t.id, Text: text}); err != nil {
-				log.Printf("agent %s: steer turn %s: %v", c.agentID, t.id, err)
+				log.Printf("session %s: steer turn %s: %v", c.sessionID, t.id, err)
 				unsent = append(unsent, text)
 			}
 		case <-t.done:
@@ -386,13 +409,23 @@ func isOutputEntry(e *entry) bool {
 
 // run applies the worker's events in order.
 func (c *client) run() {
-	var work []entry
+	work := getEntryQueue()
+	defer func() {
+		putEntryQueue(work)
+	}()
 	var smallBatch [64]entry
 	for {
 		c.mu.Lock()
+		if c.queue == nil && !c.over {
+			c.queue = getEntryQueue()
+		}
 		for {
 			if c.over {
+				q := c.queue
+				c.queue = nil
+				c.qHead = 0
 				c.mu.Unlock()
+				putEntryQueue(q)
 				return
 			}
 			if c.qHead < len(c.queue) && c.readyLocked(&c.queue[c.qHead]) {
@@ -475,8 +508,8 @@ func (c *client) run() {
 		if skip {
 			clear(batch)
 			if usedWork {
-				if cap(work) > 16384 {
-					work = nil
+				if cap(work) > 32768 {
+					work = getEntryQueue()
 				} else {
 					work = work[:0]
 				}
@@ -494,8 +527,8 @@ func (c *client) run() {
 			batch[i] = entry{}
 		}
 		if usedWork {
-			if cap(work) > 16384 {
-				work = nil
+			if cap(work) > 32768 {
+				work = getEntryQueue()
 			} else {
 				work = work[:0]
 			}
@@ -503,7 +536,7 @@ func (c *client) run() {
 	}
 }
 
-// readyLocked reports whether the receiver of e is known: after a restart the agent manager takes sessions and turns up one by one. Caller holds c.mu.
+// readyLocked reports whether the receiver of e is known: after a restart the session manager takes sessions and turns up one by one. Caller holds c.mu.
 func (c *client) readyLocked(e *entry) bool {
 	if e.TurnID == "" || e.Kind == kindBegin {
 		return c.session != nil || c.discarded[e.TurnID]
@@ -539,7 +572,7 @@ func (c *client) apply(e *entry, turn *clientTurn, session *providers.TurnReques
 			}
 		}
 	case kindHarness:
-		providers.SetHarnessProcesses(c.agentID, e.harness())
+		providers.SetHarnessProcesses(c.sessionID, e.harness())
 	case kindReplayed:
 		c.mu.Lock()
 		drained := c.drained
@@ -583,7 +616,7 @@ func (c *client) apply(e *entry, turn *clientTurn, session *providers.TurnReques
 	default:
 		applyOutput(turn.sink, e)
 	}
-	if e.agentScoped() {
+	if e.sessionScoped() {
 		_ = c.conn.Notify(methodAck, ackParams{Seq: e.Seq})
 	}
 }
@@ -595,9 +628,9 @@ func applyOutput(sink providers.EventSink, e *entry) {
 	case kindAssistant:
 		sink.OnAssistantDelta(e.Text)
 	case kindToolStart:
-		sink.OnToolCallStart(e.CallID, e.Tool, e.detail())
+		sink.OnToolCallStart(e.callID(), e.tool(), e.detail())
 	case kindToolEnd:
-		sink.OnToolCallUpdate(e.CallID, e.status(), e.detail())
+		sink.OnToolCallUpdate(e.callID(), e.status(), e.detail())
 	case kindTodos:
 		sink.OnTodos(e.todos())
 	case kindNotice:
@@ -615,7 +648,7 @@ func applyOutput(sink providers.EventSink, e *entry) {
 	}
 }
 
-// beginAutonomous hands a turn the harness started on its own to the agent manager and tells the worker whether the agent took it.
+// beginAutonomous hands a turn the harness started on its own to the session manager and tells the worker whether the agent took it.
 func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) {
 	starter, ok := session.Background.(providers.AutonomousTurnResumer)
 	if ok {

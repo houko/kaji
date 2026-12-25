@@ -26,7 +26,7 @@ func MobileContactFinds(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		// Stands until the daemon's own list arrives, which would otherwise replace the sessions seeded below.
-		st.Sessions.Set([]protocol.ProviderSessionSummary{{SessionID: "not-loaded"}})
+		st.ProviderSessions.Set([]protocol.ProviderSessionSummary{{ProviderSessionID: "not-loaded"}})
 		return shell.Root{App: st}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	fixture.StartPhoneDemo(app)
@@ -34,8 +34,8 @@ func MobileContactFinds(t *testing.T) {
 	app.WaitFor("text:Analysis for", 8*time.Second)
 	// A search finds a reply once it is saved, which is when its turn ends.
 	app.WaitUntil(8*time.Second, func() bool {
-		ag := core.Untracked(st.Scope, st.SelectedAgent)
-		return ag != nil && ag.Status == protocol.AgentStatusIdle
+		ag := core.Untracked(st.Scope, st.SelectedSession)
+		return ag != nil && ag.Status == protocol.SessionStatusIdle
 	})
 	app.Press("id:thread-contact")
 	app.WaitFor("id:phone-contact", 3*time.Second)
@@ -73,13 +73,13 @@ func MobileContactFinds(t *testing.T) {
 	app.Screenshot("contact-finds/context-window-dialog")
 	stays("context-window-dialog")
 	app.WaitUntil(20*time.Second, func() bool {
-		seen := core.Untracked(st.Scope, st.Sessions.Get)
-		return len(seen) == 0 || seen[0].SessionID != "not-loaded"
+		seen := core.Untracked(st.Scope, st.ProviderSessions.Get)
+		return len(seen) == 0 || seen[0].ProviderSessionID != "not-loaded"
 	})
 	app.Post(func() {
-		st.Sessions.Set([]protocol.ProviderSessionSummary{
-			{Provider: "demo", SessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-26 * time.Hour)},
-			{Provider: "claude", SessionID: "s2", Cwd: "/srv/pier", Title: "Paint the pier before the ferry arrives on Friday", UpdatedAt: time.Now()},
+		st.ProviderSessions.Set([]protocol.ProviderSessionSummary{
+			{Provider: "demo", ProviderSessionID: "s1", Cwd: "/srv/harbor", Title: "Move the buoys", UpdatedAt: time.Now().Add(-26 * time.Hour)},
+			{Provider: "claude", ProviderSessionID: "s2", Cwd: "/srv/pier", Title: "Paint the pier before the ferry arrives on Friday", UpdatedAt: time.Now()},
 		})
 	})
 	menu("contact-import-session", "import-session-dialog")
@@ -90,7 +90,7 @@ func MobileContactFinds(t *testing.T) {
 	app.WaitForGone("id:phone-contact", 4*time.Second)
 	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
 	app.WaitUntil(3*time.Second, func() bool {
-		ag := core.Untracked(st.Scope, st.SelectedAgent)
+		ag := core.Untracked(st.Scope, st.SelectedSession)
 		return ag != nil && ag.Title == "Move the buoys"
 	})
 }

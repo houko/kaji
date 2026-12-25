@@ -156,13 +156,13 @@ func autoReviewNoteRow(cx *core.Scope, r *protocol.AutoReview) core.Node {
 }
 
 // modeDescription is the localized description of Kaji's generic permission modes, or the provider's own description for its native modes.
-func modeDescription(cx *core.Scope, m protocol.AgentMode) string {
+func modeDescription(cx *core.Scope, m protocol.SessionMode) string {
 	switch m.ID {
 	case "default":
 		return locales.ModeDescriptionDefault(cx)
 	case "plan":
 		return locales.ModeDescriptionPlan(cx)
-	case protocol.AgentModeAuto:
+	case protocol.SessionModeAuto:
 		return locales.ModeDescriptionAuto(cx)
 	case "full-access":
 		return locales.ModeDescriptionFullAccess(cx)

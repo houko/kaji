@@ -22,10 +22,10 @@ func (c *Client) GeneratePullRequestText(ctx context.Context, cwd, baseRef strin
 	return out, err
 }
 
-// RegenerateAgentTitle asks the daemon's metadata model for a new agent title from its first prompt and reply. A user-set title is replaced only with force.
-func (c *Client) RegenerateAgentTitle(ctx context.Context, agentID string, force bool) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentTitleRegenerateReq, protocol.AgentTitleRegenerateRequest{AgentID: agentID, Force: force}, &out)
+// RegenerateSessionTitle asks the daemon's metadata model for a new session title from its first prompt and reply. A user-set title is replaced only with force.
+func (c *Client) RegenerateSessionTitle(ctx context.Context, sessionID string, force bool) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionTitleRegenerateReq, protocol.SessionTitleRegenerateRequest{SessionID: sessionID, Force: force}, &out)
 	return out, err
 }
 

@@ -9,7 +9,7 @@ import (
 
 // The Ship primary action: one button whose text is the next delivery step, derived from the checkout and its change request by ShipAction, with the other steps in its menu.
 
-// PendingKind is what the selected agent waits on the user for, which comes before any delivery step.
+// PendingKind is what the selected session waits on the user for, which comes before any delivery step.
 type PendingKind uint8
 
 const (
@@ -24,16 +24,16 @@ type ShipStepKind string
 const (
 	// ShipNone is no step: the checkout is not a git repository.
 	ShipNone ShipStepKind = ""
-	// ShipApprove and ShipAnswer focus the agent's pending permission request or question.
+	// ShipApprove and ShipAnswer focus the session's pending permission request or question.
 	ShipApprove ShipStepKind = "approve"
 	ShipAnswer  ShipStepKind = "answer"
 	ShipStop    ShipStepKind = "stop"
-	// ShipResolve drafts a prompt in the composer asking the agent to resolve the merge, rebase or cherry-pick stopped on conflicts.
+	// ShipResolve drafts a prompt in the composer asking the session to resolve the merge, rebase or cherry-pick stopped on conflicts.
 	ShipResolve ShipStepKind = "resolve"
 	// ShipRebase replays the local commits onto the upstream branch of a diverged checkout.
 	ShipRebase ShipStepKind = "rebase"
 	ShipPull   ShipStepKind = "pull"
-	// ShipReview opens the Review pane on the agent's latest turn.
+	// ShipReview opens the Review pane on the session's latest turn.
 	ShipReview       ShipStepKind = "review"
 	ShipCommitPushPR ShipStepKind = "commit_push_pr"
 	ShipCommitPush   ShipStepKind = "commit_push"
@@ -48,7 +48,7 @@ const (
 	// ShipCreatePR opens a change request for a pushed branch with generated text; ShipCreatePRForm opens the form that edits it first.
 	ShipCreatePR     ShipStepKind = "create_pr"
 	ShipCreatePRForm ShipStepKind = "create_pr_form"
-	// ShipFixChecks hands the change request's failed checks to the agent.
+	// ShipFixChecks hands the change request's failed checks to the session.
 	ShipFixChecks ShipStepKind = "fix_checks"
 	ShipMerge     ShipStepKind = "merge"
 	ShipArchive   ShipStepKind = "archive"
@@ -139,11 +139,11 @@ type GitState struct {
 	Dirty         bool
 	// Conflicted marks a merge, rebase or cherry-pick stopped in the checkout.
 	Conflicted bool
-	// Unreviewed marks changes of the agent's latest turn the user has not opened in Review yet.
+	// Unreviewed marks changes of the session's latest turn the user has not opened in Review yet.
 	Unreviewed bool
 }
 
-// NewGitState reads st; hasRemote adds what the status does not carry, such as the project's origin URL, and unreviewed the Review state of the agent's latest turn.
+// NewGitState reads st; hasRemote adds what the status does not carry, such as the project's origin URL, and unreviewed the Review state of the session's latest turn.
 func NewGitState(st *protocol.CheckoutStatus, hasRemote, unreviewed bool) GitState {
 	if st == nil {
 		return GitState{Unread: true}

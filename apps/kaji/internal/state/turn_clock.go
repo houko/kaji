@@ -7,7 +7,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TurnClock remembers when each agent and mission last had a turn event: it asked, finished, failed or started, or the user wrote. A snapshot only says when it last changed, which every line of output moves, and forgets a finish once it is read.
+// TurnClock remembers when each session and mission last had a turn event: it asked, finished, failed or started, or the user wrote. A snapshot only says when it last changed, which every line of output moves, and forgets a finish once it is read.
 type TurnClock struct{ marks map[turnMarkKey]turnMark }
 
 type turnMarkKey struct {
@@ -26,15 +26,15 @@ type turnMark struct {
 // NewTurnClock returns a clock that has seen nothing.
 func NewTurnClock() *TurnClock { return &TurnClock{marks: map[turnMarkKey]turnMark{}} }
 
-// agent notes snapshot a of host hostID and returns the time of its last turn event.
-func (c *TurnClock) agent(hostID string, a protocol.AgentSnapshot) time.Time {
-	return c.agentPtr(hostID, &a)
+// session notes snapshot a of host hostID and returns the time of its last turn event.
+func (c *TurnClock) session(hostID string, a protocol.SessionSnapshot) time.Time {
+	return c.sessionPtr(hostID, &a)
 }
 
-func (c *TurnClock) agentPtr(hostID string, a *protocol.AgentSnapshot) time.Time {
+func (c *TurnClock) sessionPtr(hostID string, a *protocol.SessionSnapshot) time.Time {
 	key := turnMarkKey{scope: hostID, id: a.ID}
 	was, known := c.marks[key]
-	running := a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing
+	running := a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
 	m := turnMark{at: was.at, running: running, turn: a.ActiveTurnID, wrote: a.LastUserText}
 	later := func(t time.Time) {
 		if t.After(m.at) {

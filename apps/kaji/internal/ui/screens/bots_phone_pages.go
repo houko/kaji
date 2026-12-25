@@ -188,7 +188,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 			}}
 		}},
 		core.View{Children: []core.Node{
-			core.Each(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
+			core.EachFunc(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, equalBotConnector, func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
 				return botPhoneConnector(cx, app, item)
 			}),
 			phone.ActionRow{TestID: "bot-connector-add-row", Icon: lucide.Plus, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: offline, OnPress: func() { addConnector.Set(true) }},
@@ -202,7 +202,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 				return phone.Pad(0, empty)
 			}},
 			core.View{Children: []core.Node{
-				core.Each(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, func(cx *core.Scope, item func() protocol.BotAccessRule, _ func() int) core.Node {
+				core.EachFunc(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, equalBotAccessRule, func(cx *core.Scope, item func() protocol.BotAccessRule, _ func() int) core.Node {
 					id := item().ID
 					return core.Group{core.View{TestID: "bot-access-rule-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
 						core.View{Style: core.Style{Width: core.Pt(23)}, Children: []core.Node{theme.Icon(lucide.UserRound, 21, colors.Muted)}},

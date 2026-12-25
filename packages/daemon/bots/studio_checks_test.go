@@ -101,8 +101,8 @@ func TestStudioTaskDependencies(t *testing.T) {
 			t.Fatal(plan)
 		}
 	}
-	tasks, err := parseStudioTasks(`[{"title":"A","status":"integrated","agentId":"foreign"},{"title":"B","dependsOn":[1]}]`)
-	if err != nil || tasks[0].Status != "queued" || tasks[0].AgentID != "" || tasks[1].DependsOn[0] != 1 {
+	tasks, err := parseStudioTasks(`[{"title":"A","status":"integrated","sessionId":"foreign"},{"title":"B","dependsOn":[1]}]`)
+	if err != nil || tasks[0].Status != "queued" || tasks[0].SessionID != "" || tasks[1].DependsOn[0] != 1 {
 		t.Fatal(tasks, err)
 	}
 }

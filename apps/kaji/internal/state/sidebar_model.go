@@ -147,7 +147,7 @@ func workspaceMatchesProjectQuery(w protocol.Workspace, query string, hasSpace b
 func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	app := sh.app
 	all := app.Workspaces.Get()
-	agents := app.Agents.Get()
+	sessions := app.Sessions.Get()
 	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
 	queryHasSpace := strings.IndexByte(query, ' ') >= 0
 	labelID := app.SelectedLabelID.Get()
@@ -155,7 +155,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	activeFirst := app.SidebarActiveFirst.Get()
 	nested := sh.SidebarNested.Get()
 	hidden := sh.HiddenProvenance.Get()
-	prov := newProvenanceIndex(agents, hidden)
+	prov := newProvenanceIndex(sessions, hidden)
 
 	var pinned, regular []protocol.Workspace
 	for i := range all {
@@ -179,11 +179,11 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		}
 	}
 	if activeFirst && len(regular) > 1 {
-		// Precompute urgency bucket per workspace in O(A) instead of scanning agents inside sort.SliceStable O(W log W * A).
+		// Precompute urgency bucket per workspace in O(A) instead of scanning sessions inside sort.SliceStable O(W log W * A).
 		// 0 = attention, 1 = running, 2 = idle/inactive (represented as absent or 2).
 		urgencyByWS := make(map[string]uint8, len(regular))
-		for i := range agents {
-			a := &agents[i]
+		for i := range sessions {
+			a := &sessions[i]
 			if a.Archived {
 				continue
 			}
@@ -192,14 +192,14 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 			if ok && cur == 0 {
 				continue
 			}
-			if protocol.AgentNeedsInput(*a) {
+			if protocol.SessionNeedsInput(*a) {
 				urgencyByWS[wsID] = 0
 				continue
 			}
 			if a.SideChatOf != "" {
 				continue
 			}
-			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 				urgencyByWS[wsID] = 1
 			}
 		}

@@ -1,0 +1,126 @@
+package remotedesktop
+
+import (
+	"image"
+	"testing"
+)
+
+func makePatternRGBA(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		row := img.Pix[y*img.Stride : y*img.Stride+w*4]
+		for x := 0; x < w; x++ {
+			off := x * 4
+			row[off] = byte((x * 3 + y) & 0xff)
+			row[off+1] = byte((x + y*5) & 0xff)
+			row[off+2] = byte((x ^ y) & 0xff)
+			row[off+3] = 0xff
+		}
+	}
+	return img
+}
+
+func paintRect(img *image.RGBA, r image.Rectangle, delta byte) {
+	r = r.Intersect(img.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			off := img.PixOffset(x, y)
+			img.Pix[off] += delta
+			img.Pix[off+1] += delta
+			img.Pix[off+2] += delta
+		}
+	}
+}
+
+func BenchmarkChangedRectsUnchanged1080p(b *testing.B) {
+	prev := makePatternRGBA(1920, 1080)
+	cur := image.NewRGBA(prev.Bounds())
+	copy(cur.Pix, prev.Pix)
+	b.SetBytes(int64(len(cur.Pix)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rects, key := changedRects(prev, cur)
+		if key || len(rects) != 0 {
+			b.Fatalf("expected unchanged, got key=%v rects=%d", key, len(rects))
+		}
+	}
+}
+
+func BenchmarkChangedRectsSmallDirty1080p(b *testing.B) {
+	prev := makePatternRGBA(1920, 1080)
+	cur := image.NewRGBA(prev.Bounds())
+	copy(cur.Pix, prev.Pix)
+	// Two small dirty areas (~2% of screen, typical typing/cursor updates).
+	paintRect(cur, image.Rect(120, 100, 320, 180), 17)
+	paintRect(cur, image.Rect(1200, 700, 1400, 760), 23)
+	b.SetBytes(int64(len(cur.Pix)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rects, key := changedRects(prev, cur)
+		if key || len(rects) == 0 {
+			b.Fatalf("expected small dirty rects, got key=%v rects=%d", key, len(rects))
+		}
+	}
+}
+
+func BenchmarkChangedRectsMostlyDirty1080p(b *testing.B) {
+	prev := makePatternRGBA(1920, 1080)
+	cur := image.NewRGBA(prev.Bounds())
+	copy(cur.Pix, prev.Pix)
+	paintRect(cur, image.Rect(0, 0, 1920, 900), 11)
+	b.SetBytes(int64(len(cur.Pix)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rects, key := changedRects(prev, cur)
+		if !key || len(rects) != 1 {
+			b.Fatalf("expected keyframe, got key=%v rects=%d", key, len(rects))
+		}
+	}
+}
+
+func BenchmarkScaleIntoRetina2x(b *testing.B) {
+	src := makePatternRGBA(3024, 1964)
+	dst := image.NewRGBA(image.Rect(0, 0, 1512, 982))
+	b.SetBytes(int64(len(src.Pix)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		scaleInto(dst, src)
+	}
+}
+
+func BenchmarkScaleIntoArbitrary(b *testing.B) {
+	src := makePatternRGBA(3024, 1964)
+	dst := image.NewRGBA(image.Rect(0, 0, 1280, 831))
+	b.SetBytes(int64(len(src.Pix)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		scaleInto(dst, src)
+	}
+}
+
+func BenchmarkEncodeRects8Dirty(b *testing.B) {
+	frame := makePatternRGBA(1920, 1080)
+	rects := []image.Rectangle{
+		image.Rect(0, 0, 256, 128),
+		image.Rect(320, 128, 640, 256),
+		image.Rect(704, 256, 1024, 384),
+		image.Rect(1088, 384, 1408, 512),
+		image.Rect(128, 512, 448, 640),
+		image.Rect(512, 640, 832, 768),
+		image.Rect(960, 768, 1280, 896),
+		image.Rect(1408, 896, 1728, 1024),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, jpegs, err := encodeRects(frame, rects, defaultQuality)
+		if err != nil || len(jpegs) != len(rects) {
+			b.Fatalf("encodeRects failed: %v", err)
+		}
+	}
+}

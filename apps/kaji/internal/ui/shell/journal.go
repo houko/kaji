@@ -164,7 +164,7 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 		tools = append(tools, station(k, c, motion.Miniature("pane-"+string(k), 44, 40)))
 	}
 	// Only a swarm that paints has a canvas.
-	tools = append(tools, core.Show{When: func() bool { return a.CanvasAgent() != "" }, Then: func(cx *core.Scope) core.Node {
+	tools = append(tools, core.Show{When: func() bool { return a.CanvasSession() != "" }, Then: func(cx *core.Scope) core.Node {
 		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
 		return station(state.PaneCanvas, choice{label(), icon, func() { a.OpenPane(state.PaneCanvas) }}, core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(icon, 26, mint)}})
 	}})
@@ -215,14 +215,14 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 		return core.Text{ContentFunc: f, MaxLines: 1, Style: core.Style{FontSize: size, Color: col, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}}
 	}
 	type ribbonActionsKey struct {
-		nav        state.NavSection
-		narrow     bool // w < 885
-		medium     bool // w < 1100
-		sidebar    bool
-		explorer   bool
-		details    bool
-		showMsg    bool
-		msgOpen    bool
+		nav      state.NavSection
+		narrow   bool // w < 885
+		medium   bool // w < 1100
+		sidebar  bool
+		explorer bool
+		details  bool
+		showMsg  bool
+		msgOpen  bool
 	}
 	actionsKey := core.NewMemo(cx, func() ribbonActionsKey {
 		w := cx.Env().Window().Width

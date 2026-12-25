@@ -39,7 +39,7 @@ func (s *Service) SwarmBase(ctx context.Context, cwd string) (SwarmBase, error) 
 }
 
 // TakeSwarmBranch brings a remote worker's branch, whose commits origin lacks are in bundle ("" for none), into the repository at repoDir and returns the name it has there.
-func (s *Service) TakeSwarmBranch(ctx context.Context, repoDir string, g protocol.AgentMoveGit, bundle, branch string) (string, error) {
+func (s *Service) TakeSwarmBranch(ctx context.Context, repoDir string, g protocol.SessionMoveGit, bundle, branch string) (string, error) {
 	g.Branch = branch
 	return s.PrepareMoveBranch(ctx, repoDir, g, bundle, branch)
 }

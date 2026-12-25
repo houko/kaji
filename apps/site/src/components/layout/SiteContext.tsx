@@ -1,5 +1,6 @@
-import { useParams } from "@tanstack/react-router";
-import { localeFromPrefix, MESSAGES, type Locale, type LocaleInfo, type Messages } from "../../i18n";
+import { useRouteContext } from "@tanstack/react-router";
+import type { Messages } from "../../i18n/loader";
+import type { Locale, LocaleInfo } from "../../i18n/locale";
 
 const LOCALE_KEY = "kaji-site-locale";
 
@@ -27,7 +28,5 @@ interface Site {
 
 /** The address decides the language, so prerendered pages are already in it. */
 export function useSite(): Site {
-  const { locale: prefix } = useParams({ strict: false });
-  const locale = localeFromPrefix(prefix);
-  return { locale, t: MESSAGES[locale.code] };
+  return useRouteContext({ from: "__root__" });
 }

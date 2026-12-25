@@ -17,7 +17,7 @@ type PhoneKind uint8
 const (
 	// PhoneRow is a timeline row that stands on its own: the user's message, a reply, an error or a card.
 	PhoneRow PhoneKind = iota
-	// PhoneWork is everything the agent did in one turn, in one row.
+	// PhoneWork is everything the session did in one turn, in one row.
 	PhoneWork
 	// PhoneFiles is what a finished turn changed.
 	PhoneFiles
@@ -27,22 +27,22 @@ const (
 
 // PhoneEntry is one line of the phone's conversation.
 type PhoneEntry struct {
-	Kind PhoneKind
 	// Key is stable while a turn runs and once it is done.
 	Key string
 	// Row is the row of a PhoneRow, and for PhoneFiles the one that carries the turn's diff.
 	Row protocol.TimelineRow
-	// Turn is the sequence of the row the turn of a PhoneWork starts with, and Steps what the agent did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer.
+	// Turn is the sequence of the row the turn of a PhoneWork starts with, and Steps what the session did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer.
 	Turn  int64
 	Steps []protocol.TimelineRow
-	// Live marks the work the agent is doing now.
-	Live bool
 	// Elapsed is how long a finished turn took.
 	Elapsed time.Duration
 	At      time.Time
+	Kind    PhoneKind
+	// Live marks the work the session is doing now.
+	Live bool
 }
 
-// PhoneTurns lays rows out for the phone's conversation. open says the agent is still on its latest turn, and working that it does not wait for the user. A finished turn folds into one row of work and its last reply, except the ones unfolded names, which the user may be reading.
+// PhoneTurns lays rows out for the phone's conversation. open says the session is still on its latest turn, and working that it does not wait for the user. A finished turn folds into one row of work and its last reply, except the ones unfolded names, which the user may be reading.
 func PhoneTurns(rows []protocol.TimelineRow, open, working bool, unfolded func(turn int64) bool) []PhoneEntry {
 	if out, ok := phoneTurnsCached(rows, open, working, unfolded); ok {
 		return out
@@ -133,7 +133,7 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []protocol.TimelineRow, open, 
 	return out, rest
 }
 
-// isStep reports whether r is part of what the agent did rather than something it says to the user.
+// isStep reports whether r is part of what the session did rather than something it says to the user.
 func isStep(r protocol.TimelineRow) bool {
 	return isStepPtr(&r)
 }
@@ -163,7 +163,7 @@ func lastReply(turn []protocol.TimelineRow) int {
 	return -1
 }
 
-// Step is one row of the phone's list of steps: a tool call, a thought, a task list or something the agent said on the way. Files read one after another are one step.
+// Step is one row of the phone's list of steps: a tool call, a thought, a task list or something the session said on the way. Files read one after another are one step.
 type Step struct {
 	Key  string
 	Rows []protocol.TimelineRow
@@ -177,7 +177,7 @@ func (s Step) Failed() bool {
 	return slices.ContainsFunc(s.Rows, func(r protocol.TimelineRow) bool { return CallFailed(r.Item) })
 }
 
-// Steps groups what the agent did into steps. Of the task lists only the latest is one, at the place of the first.
+// Steps groups what the session did into steps. Of the task lists only the latest is one, at the place of the first.
 func Steps(rows []protocol.TimelineRow) []Step {
 	reads := func(r protocol.TimelineRow) bool {
 		return r.Item.Type == protocol.TimelineToolCall && r.Item.Detail != nil && r.Item.Detail.Type == protocol.ToolDetailRead && r.Item.ToolStatus != protocol.ToolCallFailed

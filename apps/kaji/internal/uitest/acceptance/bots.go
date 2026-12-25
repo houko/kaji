@@ -480,7 +480,7 @@ func AcceptBots(t *testing.T) {
 			return strings.Contains(m.Content, "please draft the release notes")
 		})
 	})
-	// Clearing stops and archives the member agents first, which can take longer than the UI wait under load.
+	// Clearing stops and archives the member sessions first, which can take longer than the UI wait under load.
 	app.WaitForGone("id:bot-group-messages >> text:/please draft the release notes/", 5*time.Second)
 
 	// Deleting the group asks first.
@@ -491,7 +491,7 @@ func AcceptBots(t *testing.T) {
 		gs, err := cl.ListBotGroups(ctx)
 		return err == nil && len(gs) == 0
 	})
-	// Deleting stops and archives the member agents first, as clearing does.
+	// Deleting stops and archives the member sessions first, as clearing does.
 	app.WaitForGone("id:sidebar-bot-group-"+group.ID, 5*time.Second)
 
 	// ---- Settings > Bots ----

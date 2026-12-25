@@ -18,9 +18,9 @@ type WorkspaceLayout struct {
 	ActiveFile string   `json:"activeFile,omitempty"`
 	// SideChat is the side chat a PaneSideChat split shows.
 	SideChat string `json:"sideChat,omitempty"`
-	// SplitAgent is the agent a PaneAgentChat split shows; SplitRatio is the split pane's share of the pane row, 0 for an even split.
-	SplitAgent string  `json:"splitAgent,omitempty"`
-	SplitRatio float64 `json:"splitRatio,omitempty"`
+	// SplitSession is the session a PaneSessionChat split shows; SplitRatio is the split pane's share of the pane row, 0 for an even split.
+	SplitSession string  `json:"splitSession,omitempty"`
+	SplitRatio   float64 `json:"splitRatio,omitempty"`
 	// ToolPanes are the tool panes opened in the workspace (AppState.OpenToolPanes).
 	ToolPanes []PaneKind `json:"toolPanes,omitempty"`
 	// Terminals is the arrangement of the terminal tabs and their splits (AppState.TerminalLayout).
@@ -28,7 +28,7 @@ type WorkspaceLayout struct {
 }
 
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
-type workspaceSession struct {
+type workspaceLayoutState struct {
 	layout          WorkspaceLayout
 	openFiles       []OpenFileTab
 	openFilePath    string
@@ -37,9 +37,9 @@ type workspaceSession struct {
 	openFileOrig    string
 	selectedDiff    string
 	activeTerminal  string
-	attachments     []protocol.AgentAttachment
+	attachments     []protocol.SessionAttachment
 	draft           string
-	agentID         string
+	sessionID       string
 }
 
 // DirtyCloseRequest asks to confirm closing editor tabs that have unsaved edits.
@@ -61,7 +61,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 		tabs := app.OpenFiles.Get()
 		cur := app.OpenFilePath.Get()
 		sideChat := app.SideChatID.Get()
-		splitAgent := app.SplitAgentID.Get()
+		splitSession := app.SplitSessionID.Get()
 		ratio := app.SplitRatio.Get()
 		tools := app.OpenToolPanes.Get()
 		terminals := app.TerminalLayout.Get()
@@ -74,7 +74,7 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			for _, t := range tabs {
 				paths = append(paths, t.Path)
 			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitAgent: splitAgent, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitSession: splitSession, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
 		})
 	})
 }
@@ -94,14 +94,14 @@ func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
 }
 
 func sameLayout(a, b WorkspaceLayout) bool {
-	return a.ActivePane == b.ActivePane && a.SplitPane == b.SplitPane && a.ActiveFile == b.ActiveFile && a.SideChat == b.SideChat && a.SplitAgent == b.SplitAgent && a.SplitRatio == b.SplitRatio &&
+	return a.ActivePane == b.ActivePane && a.SplitPane == b.SplitPane && a.ActiveFile == b.ActiveFile && a.SideChat == b.SideChat && a.SplitSession == b.SplitSession && a.SplitRatio == b.SplitRatio &&
 		slices.Equal(a.OpenFiles, b.OpenFiles) && slices.Equal(a.ToolPanes, b.ToolPanes) && sameTerminalLayout(a.Terminals, b.Terminals)
 }
 
 // PurgeWorkspaceLayout forgets an archived workspace's tabs, as Paseo's purgeWorkspace does.
 func (sh *ShellUIState) PurgeWorkspaceLayout(wsID string) {
 	delete(sh.sessions, wsID)
-	delete(sh.preferAgent, wsID)
+	delete(sh.preferSession, wsID)
 	key := sh.layoutKey(wsID)
 	cur := core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)
 	if _, ok := cur[key]; !ok {
@@ -129,17 +129,17 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		paths = append(paths, t.Path)
 	}
 	layout := WorkspaceLayout{
-		ActivePane: app.ActivePane.GetUntracked(),
-		SplitPane:  app.SplitPane.GetUntracked(),
-		OpenFiles:  paths,
-		ActiveFile: app.OpenFilePath.GetUntracked(),
-		SideChat:   app.SideChatID.GetUntracked(),
-		SplitAgent: app.SplitAgentID.GetUntracked(),
-		SplitRatio: app.SplitRatio.GetUntracked(),
-		ToolPanes:  app.OpenToolPanes.GetUntracked(),
-		Terminals:  app.TerminalLayout.GetUntracked(),
+		ActivePane:   app.ActivePane.GetUntracked(),
+		SplitPane:    app.SplitPane.GetUntracked(),
+		OpenFiles:    paths,
+		ActiveFile:   app.OpenFilePath.GetUntracked(),
+		SideChat:     app.SideChatID.GetUntracked(),
+		SplitSession: app.SplitSessionID.GetUntracked(),
+		SplitRatio:   app.SplitRatio.GetUntracked(),
+		ToolPanes:    app.OpenToolPanes.GetUntracked(),
+		Terminals:    app.TerminalLayout.GetUntracked(),
 	}
-	sh.sessions[wsID] = &workspaceSession{
+	sh.sessions[wsID] = &workspaceLayoutState{
 		layout:          layout,
 		openFiles:       append([]OpenFileTab(nil), tabs...),
 		openFilePath:    app.OpenFilePath.GetUntracked(),
@@ -148,9 +148,9 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		openFileOrig:    app.OpenFileOriginal.GetUntracked(),
 		selectedDiff:    app.SelectedDiffPath.GetUntracked(),
 		activeTerminal:  app.ActiveTerminalID.GetUntracked(),
-		attachments:     append([]protocol.AgentAttachment(nil), app.PendingAttachments.GetUntracked()...),
+		attachments:     append([]protocol.SessionAttachment(nil), app.PendingAttachments.GetUntracked()...),
 		draft:           app.ComposerDraft.GetUntracked(),
-		agentID:         app.SelectedAgentID.GetUntracked(),
+		sessionID:       app.SelectedSessionID.GetUntracked(),
 	}
 	if !sh.pendingRestore[wsID] {
 		sh.storeLayout(wsID, layout)
@@ -174,8 +174,8 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.PendingAttachments.Set(sess.attachments)
 		app.ComposerDraft.Set(sess.draft)
 		sh.applyPanes(sess.layout)
-		if sess.agentID != "" {
-			sh.preferAgent[wsID] = sess.agentID
+		if sess.sessionID != "" {
+			sh.preferSession[wsID] = sess.sessionID
 		}
 		return
 	}
@@ -206,17 +206,17 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	if split == PaneSideChat && !sh.liveSideChat(l.SideChat) {
 		split = ""
 	}
-	// So does an agent archived or gone; the split keeps an agent of another workspace.
-	if split == PaneAgentChat && !splitCandidate(sh.app.agentUntracked(l.SplitAgent)) {
+	// So does a session archived or gone; the split keeps a session of another workspace.
+	if split == PaneSessionChat && !splitCandidate(sh.app.sessionUntracked(l.SplitSession)) {
 		split = ""
 	}
 	sh.app.TerminalLayout.Set(l.Terminals)
 	sh.app.SplitRatio.Set(l.SplitRatio)
-	if split == PaneAgentChat {
-		sh.app.SplitAgentID.Set(l.SplitAgent)
-		sh.app.LoadTimeline(l.SplitAgent)
+	if split == PaneSessionChat {
+		sh.app.SplitSessionID.Set(l.SplitSession)
+		sh.app.LoadTimeline(l.SplitSession)
 	} else {
-		sh.app.SplitAgentID.Set("")
+		sh.app.SplitSessionID.Set("")
 	}
 	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
 	sh.app.Scope.Batch(func() {
@@ -233,7 +233,7 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 }
 
 func (sh *ShellUIState) liveSideChat(id string) bool {
-	a := sh.app.agentUntracked(id)
+	a := sh.app.sessionUntracked(id)
 	return a != nil && a.SideChatOf != "" && !a.Archived
 }
 
@@ -288,14 +288,14 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 	}()
 }
 
-// preferredAgent returns the agent the workspace showed when the user left it, if it is still there.
-func (sh *ShellUIState) preferredAgent(wsID string) string {
-	id := sh.preferAgent[wsID]
-	delete(sh.preferAgent, wsID)
+// preferredSession returns the session the workspace showed when the user left it, if it is still there.
+func (sh *ShellUIState) preferredSession(wsID string) string {
+	id := sh.preferSession[wsID]
+	delete(sh.preferSession, wsID)
 	if id == "" {
 		return ""
 	}
-	for _, a := range sh.app.Agents.GetUntracked() {
+	for _, a := range sh.app.Sessions.GetUntracked() {
 		if a.ID == id && a.WorkspaceID == wsID && !a.Archived {
 			return id
 		}

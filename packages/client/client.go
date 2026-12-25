@@ -25,7 +25,7 @@ type Options struct {
 	ClientType protocol.ClientType
 	AuthToken  string
 	AppVersion string
-	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
+	// BroadcastDelivery keeps the daemon's legacy delivery, where every session timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow a session they are about to create use it so no early delta is missed.
 	BroadcastDelivery bool
 	ClientName        string // optional display name reported in hello clientInfo
 	Platform          string // optional platform reported in hello clientInfo
@@ -39,9 +39,9 @@ type EventHandlers struct {
 	OnProjectUpdate   func(protocol.Project)
 	OnWorkspaceUpdate func(protocol.Workspace)
 	OnLabelUpdate     func(protocol.WorkspaceLabel)
-	OnAgentUpdate     func(protocol.AgentSnapshot)
-	OnAgentDeleted    func(agentID string)
-	OnStreamEvent     func(protocol.AgentStreamEvent)
+	OnSessionUpdate   func(protocol.SessionSnapshot)
+	OnSessionDeleted  func(sessionID string)
+	OnStreamEvent     func(protocol.SessionStreamEvent)
 	OnTerminalUpdate  func(protocol.TerminalInfo)
 	OnScriptUpdate    func(protocol.ScriptStatus)
 	OnScheduleUpdate  func(protocol.Schedule)
@@ -50,10 +50,10 @@ type EventHandlers struct {
 	OnBrowserCommand  func(protocol.BrowserCommand)
 	OnFileUpdate      func(protocol.FileUpdatePayload)
 	OnDisconnect      func(err error)
-	// OnCreationUpdate receives workspace.create.update / agent.create.update milestones for keyed creations this client subscribed to.
+	// OnCreationUpdate receives workspace.create.update / session.create.update milestones for keyed creations this client subscribed to.
 	OnCreationUpdate func(protocol.CreationSnapshot)
-	// OnAgentAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
-	OnAgentAttention    func(protocol.AgentAttentionEvent)
+	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
+	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
@@ -67,7 +67,7 @@ type EventHandlers struct {
 
 	// OnBrowserAutomation receives browser_* tool commands for a client registered as a browser host.
 	OnBrowserAutomation func(protocol.BrowserAutomationRequest)
-	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
+	// OnUsageUpdate receives one provider's usage snapshot after a running session observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
 	// Orca Bots push events.
 	OnBotChanged            func(protocol.BotChangedEvent)
@@ -264,12 +264,12 @@ func parseRPCRequestID(b []byte) (uint64, bool) {
 
 func internSessionMsgType(b []byte) string {
 	switch string(b) {
-	case protocol.MsgAgentStreamEvent:
-		return protocol.MsgAgentStreamEvent
-	case protocol.MsgAgentUpdateEvent:
-		return protocol.MsgAgentUpdateEvent
-	case protocol.MsgAgentDeletedEvent:
-		return protocol.MsgAgentDeletedEvent
+	case protocol.MsgSessionStreamEvent:
+		return protocol.MsgSessionStreamEvent
+	case protocol.MsgSessionUpdateEvent:
+		return protocol.MsgSessionUpdateEvent
+	case protocol.MsgSessionDeletedEvent:
+		return protocol.MsgSessionDeletedEvent
 	case protocol.MsgFetchTimelineResp:
 		return protocol.MsgFetchTimelineResp
 	case protocol.MsgRPCError:
@@ -292,8 +292,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgCheckoutDiffUpdateEvent
 	case protocol.MsgWorkflowUpdateEvent:
 		return protocol.MsgWorkflowUpdateEvent
-	case protocol.MsgAgentAttentionEvent:
-		return protocol.MsgAgentAttentionEvent
+	case protocol.MsgSessionAttentionEvent:
+		return protocol.MsgSessionAttentionEvent
 	case protocol.MsgTerminalAttentionEvent:
 		return protocol.MsgTerminalAttentionEvent
 	case protocol.MsgFileUpdateEvent:
@@ -308,8 +308,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgWorkspaceSetupProgressEvent
 	case protocol.MsgWorkspaceCreateUpdate:
 		return protocol.MsgWorkspaceCreateUpdate
-	case protocol.MsgAgentCreateUpdate:
-		return protocol.MsgAgentCreateUpdate
+	case protocol.MsgSessionCreateUpdate:
+		return protocol.MsgSessionCreateUpdate
 	default:
 		return string(b)
 	}
@@ -858,7 +858,7 @@ func (c *Client) pingLoop(ctx context.Context) {
 
 func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh chan<- protocol.ServerInfoPayload, errCh chan<- error) {
 	gotInfo := false
-	var streamEv protocol.AgentStreamEvent
+	var streamEv protocol.SessionStreamEvent
 	for {
 		msgType, data, err := transport.Read(ctx)
 		if err != nil {
@@ -950,14 +950,14 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 					continue
 				}
 			}
-			if sm.Type == protocol.MsgAgentStreamEvent {
+			if sm.Type == protocol.MsgSessionStreamEvent {
 				if c.handlers.OnStreamEvent != nil {
 					if json.Unmarshal(sm.Data, &streamEv) == nil {
 						ev := streamEv
-						streamEv = protocol.AgentStreamEvent{}
+						streamEv = protocol.SessionStreamEvent{}
 						c.handlers.OnStreamEvent(ev)
 					} else {
-						streamEv = protocol.AgentStreamEvent{}
+						streamEv = protocol.SessionStreamEvent{}
 					}
 				}
 				continue
@@ -1096,25 +1096,25 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnLabelUpdate(l)
 			}
 		}
-	case protocol.MsgAgentUpdateEvent:
-		if c.handlers.OnAgentUpdate != nil {
-			var a protocol.AgentSnapshot
+	case protocol.MsgSessionUpdateEvent:
+		if c.handlers.OnSessionUpdate != nil {
+			var a protocol.SessionSnapshot
 			if json.Unmarshal(sm.Data, &a) == nil {
-				c.handlers.OnAgentUpdate(a)
+				c.handlers.OnSessionUpdate(a)
 			}
 		}
-	case protocol.MsgAgentDeletedEvent:
-		if c.handlers.OnAgentDeleted != nil {
+	case protocol.MsgSessionDeletedEvent:
+		if c.handlers.OnSessionDeleted != nil {
 			var m struct {
-				AgentID string `json:"agentId"`
+				SessionID string `json:"sessionId"`
 			}
 			if json.Unmarshal(sm.Data, &m) == nil {
-				c.handlers.OnAgentDeleted(m.AgentID)
+				c.handlers.OnSessionDeleted(m.SessionID)
 			}
 		}
-	case protocol.MsgAgentStreamEvent:
+	case protocol.MsgSessionStreamEvent:
 		if c.handlers.OnStreamEvent != nil {
-			var ev protocol.AgentStreamEvent
+			var ev protocol.SessionStreamEvent
 			if json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnStreamEvent(ev)
 			}
@@ -1168,18 +1168,18 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBrowserCommand(cmd)
 			}
 		}
-	case protocol.MsgWorkspaceCreateUpdate, protocol.MsgAgentCreateUpdate:
+	case protocol.MsgWorkspaceCreateUpdate, protocol.MsgSessionCreateUpdate:
 		if c.handlers.OnCreationUpdate != nil {
 			var snap protocol.CreationSnapshot
 			if json.Unmarshal(sm.Data, &snap) == nil {
 				c.handlers.OnCreationUpdate(snap)
 			}
 		}
-	case protocol.MsgAgentAttentionEvent:
-		if c.handlers.OnAgentAttention != nil {
-			var ev protocol.AgentAttentionEvent
+	case protocol.MsgSessionAttentionEvent:
+		if c.handlers.OnSessionAttention != nil {
+			var ev protocol.SessionAttentionEvent
 			if json.Unmarshal(sm.Data, &ev) == nil {
-				c.handlers.OnAgentAttention(ev)
+				c.handlers.OnSessionAttention(ev)
 			}
 		}
 	case protocol.MsgTerminalAttentionEvent:
@@ -1420,7 +1420,7 @@ func (c *Client) ListWorkspaces(ctx context.Context, includeArchived bool) ([]pr
 }
 
 func (c *Client) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-	if req.InitialAgent != nil && len(req.InitialAgent.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
+	if req.InitialSession != nil && len(req.InitialSession.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
 		return protocol.CreateWorkspaceResponse{}, errRulesUnsupported
 	}
 	var out protocol.CreateWorkspaceResponse
@@ -1474,27 +1474,27 @@ func (c *Client) AssignLabels(ctx context.Context, workspaceID string, labelIDs 
 	return out, c.Call(ctx, protocol.MsgLabelAssignReq, map[string]any{"workspaceId": workspaceID, "labelIds": labelIDs}, &out)
 }
 
-func (c *Client) ListAgents(ctx context.Context, workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, error) {
-	var out []protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgFetchAgentsReq, map[string]any{"workspaceId": workspaceID, "includeArchived": includeArchived}, &out)
+func (c *Client) ListSessions(ctx context.Context, workspaceID string, includeArchived bool) ([]protocol.SessionSnapshot, error) {
+	var out []protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgFetchSessionsReq, map[string]any{"workspaceId": workspaceID, "includeArchived": includeArchived}, &out)
 }
 
-func (c *Client) GetAgent(ctx context.Context, agentID string) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgFetchAgentReq, map[string]string{"agentId": agentID}, &out)
+func (c *Client) GetSession(ctx context.Context, sessionID string) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgFetchSessionReq, map[string]string{"sessionId": sessionID}, &out)
 }
 
-func (c *Client) CreateAgent(ctx context.Context, req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+func (c *Client) CreateSession(ctx context.Context, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	if len(req.Config.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
-		return protocol.AgentSnapshot{}, errRulesUnsupported
+		return protocol.SessionSnapshot{}, errRulesUnsupported
 	}
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgCreateAgentReq, req, &out)
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgCreateSessionReq, req, &out)
 }
 
-func (c *Client) SendMessage(ctx context.Context, req protocol.SendAgentMessageRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgSendAgentMsgReq, req, &out)
+func (c *Client) SendMessage(ctx context.Context, req protocol.SendSessionMessageRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgSendSessionMsgReq, req, &out)
 }
 
 // SubscribeCreation reads the keyed creation's snapshot (nil when the daemon never saw the key); with follow, later milestones arrive via OnCreationUpdate until it settles.
@@ -1504,43 +1504,43 @@ func (c *Client) SubscribeCreation(ctx context.Context, kind protocol.CreationKi
 	return out.Snapshot, err
 }
 
-func (c *Client) AbortAgent(ctx context.Context, agentID string) error {
-	return c.Call(ctx, protocol.MsgAbortAgentReq, map[string]string{"agentId": agentID}, nil)
+func (c *Client) AbortSession(ctx context.Context, sessionID string) error {
+	return c.Call(ctx, protocol.MsgAbortSessionReq, map[string]string{"sessionId": sessionID}, nil)
 }
 
-func (c *Client) UpdateAgent(ctx context.Context, req protocol.UpdateAgentRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgUpdateAgentReq, req, &out)
+func (c *Client) UpdateSession(ctx context.Context, req protocol.UpdateSessionRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgUpdateSessionReq, req, &out)
 }
 
-func (c *Client) ArchiveAgent(ctx context.Context, agentID string, archived bool) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgArchiveAgentReq, map[string]any{"agentId": agentID, "archived": archived}, &out)
+func (c *Client) ArchiveSession(ctx context.Context, sessionID string, archived bool) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgArchiveSessionReq, map[string]any{"sessionId": sessionID, "archived": archived}, &out)
 }
 
-func (c *Client) DeleteAgent(ctx context.Context, agentID string) error {
-	return c.Call(ctx, protocol.MsgDeleteAgentReq, map[string]string{"agentId": agentID}, nil)
+func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
+	return c.Call(ctx, protocol.MsgDeleteSessionReq, map[string]string{"sessionId": sessionID}, nil)
 }
 
-func (c *Client) RewindAgent(ctx context.Context, req protocol.RewindAgentRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgRewindAgentReq, req, &out)
+func (c *Client) RewindSession(ctx context.Context, req protocol.RewindSessionRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgRewindSessionReq, req, &out)
 }
 
-func (c *Client) ForkAgent(ctx context.Context, req protocol.ForkAgentRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	return out, c.Call(ctx, protocol.MsgForkAgentReq, req, &out)
+func (c *Client) ForkSession(ctx context.Context, req protocol.ForkSessionRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	return out, c.Call(ctx, protocol.MsgForkSessionReq, req, &out)
 }
 
-func (c *Client) WaitForFinish(ctx context.Context, agentID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
+func (c *Client) WaitForFinish(ctx context.Context, sessionID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
 	var out protocol.WaitForFinishResponse
-	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs}, &out)
+	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: sessionID, TimeoutMs: timeoutMs}, &out)
 }
 
-// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the agent's queue: it also ends, with Withdrawn set, once that message is withdrawn. A daemon that does not report this waits as WaitForFinish does.
-func (c *Client) WaitForQueuedMessage(ctx context.Context, agentID, messageID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the session's queue: it also ends, with Withdrawn set, once that message is withdrawn. A daemon that does not report this waits as WaitForFinish does.
+func (c *Client) WaitForQueuedMessage(ctx context.Context, sessionID, messageID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
 	var out protocol.WaitForFinishResponse
-	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs, QueuedMessageID: messageID}, &out)
+	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: sessionID, TimeoutMs: timeoutMs, QueuedMessageID: messageID}, &out)
 }
 
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
@@ -1554,7 +1554,7 @@ func (c *Client) ResolvePermission(ctx context.Context, req protocol.PermissionR
 
 func (c *Client) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	var out []protocol.ProviderSessionSummary
-	return out, c.Call(ctx, protocol.MsgFetchSessionsReq, map[string]string{"cwd": cwd}, &out)
+	return out, c.Call(ctx, protocol.MsgFetchProviderSessionsReq, map[string]string{"cwd": cwd}, &out)
 }
 
 func (c *Client) ListProviders(ctx context.Context) ([]protocol.ProviderSnapshotEntry, error) {

@@ -95,12 +95,12 @@ func TestOMPExtensionTurn(t *testing.T) {
 
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "omp", Label: "OMP", Command: "omp", Extension: newOMPExtension}, protocol.ProviderUserConf{BinaryPath: writeHelperWrapper(t, "omp")})
 	sink := newRecordingSink()
-	var asked protocol.AgentQuestionRequest
+	var asked protocol.SessionQuestionRequest
 	res, err := p.RunTurn(context.Background(), TurnRequest{
 		Cwd:        t.TempDir(),
 		Prompt:     "go",
 		McpServers: map[string]protocol.McpServerConfig{"echo": {Type: "http", URL: hs.URL}},
-		AskQuestion: func(_ context.Context, q protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(_ context.Context, q protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			asked = q
 			return protocol.QuestionAnswerRequest{QuestionID: q.ID, Approved: true, Answers: map[string]string{"env": "Production", "notes": "ship it"}}, nil
 		},

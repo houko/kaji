@@ -37,8 +37,8 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			return phoneStrip(cx, "browser-tabs", core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(b.wsID()) }, func(t state.BrowserTab) string { return t.ID }, func(cx *core.Scope, t func() state.BrowserTab, _ func() int) core.Node {
 				tab := core.Untracked(cx, t)
 				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(state.BrowserURLLabel(t().URL), locales.BrowserNewTab(cx)) }, Label: func() string {
-					if t().ByAgent {
-						return t().Label() + " · " + locales.BrowserAgentTab(cx)
+					if t().BySession {
+						return t().Label() + " · " + locales.BrowserSessionTab(cx)
 					}
 					return t().Label()
 				}, On: func() bool { return b.activeID() == tab.ID }, OnPress: func() { br.Activate(tab.WorkspaceID, tab.ID) }}
@@ -47,7 +47,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 		b.address(cx),
 		b.designing(cx),
 		core.View{Style: phone.Fill, Children: []core.Node{
-			// The pages stay behind the start page, hidden but in their full size, as an agent may drive a tab that nobody looks at.
+			// The pages stay behind the start page, hidden but in their full size, as a session may drive a tab that nobody looks at.
 			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
 				if b.empty() {
 					return core.Style{Visibility: core.VisibilityHidden}
@@ -150,7 +150,7 @@ func (b *phoneBrowser) picked(cx *core.Scope) core.Node {
 	}
 	return core.Show{When: func() bool { return app.BrowserDesignMode.Get() && app.BrowserPickedElement.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		send := func() {
-			app.SendDesignPickToAgent(core.Untracked(cx, pick), b.instruction.GetUntracked())
+			app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked())
 			b.instruction.Set("")
 		}
 		return core.View{TestID: "browser-design-card", Children: []core.Node{phoneDock(cx,

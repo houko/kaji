@@ -369,7 +369,7 @@ type EvaluateResult struct {
 	JSON   string `json:"json"`
 }
 
-// EvaluateScript calls the agent's function in the page, with the ref's element when given, and returns its awaited result as JSON. A non-function expression is returned as its value.
+// EvaluateScript calls the session's function in the page, with the ref's element when given, and returns its awaited result as JSON. A non-function expression is returned as its value.
 func EvaluateScript(function, resolveExpr string) string {
 	elementExpr := "undefined"
 	if resolveExpr != "" {
@@ -442,7 +442,7 @@ type PageMetrics struct {
 	ScrollHeight float64 `json:"scrollHeight"`
 }
 
-// StaleRefMessage is the error agents see for a stale or unknown ref.
+// StaleRefMessage is the error sessions see for a stale or unknown ref.
 func StaleRefMessage(ref string) string {
 	return fmt.Sprintf("Browser element ref %s is stale or not from the latest snapshot of this tab. Call browser_snapshot and use a ref from it.", ref)
 }

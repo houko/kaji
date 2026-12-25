@@ -6,20 +6,20 @@ import (
 	"time"
 )
 
-func TestAgentHookState(t *testing.T) {
+func TestSessionHookState(t *testing.T) {
 	reset := time.Now().Add(time.Hour)
-	for want, a := range map[string]AgentSnapshot{
-		HookStateRunning:      {Status: AgentStatusRunning},
-		HookStateNeedsInput:   {Status: AgentStatusRunning, PendingQuestions: []AgentQuestionRequest{{ID: "q"}}},
-		HookStateWaiting:      {Status: AgentStatusIdle, WaitingOn: &AgentWaitingOn{Lock: "build"}},
-		HookStateWaitingReset: {Status: AgentStatusError, UsageLimit: &AgentUsageLimit{ResetAt: &reset, AutoResume: true, Mode: UsageResumeContinue}},
-		HookStateFailed:       {Status: AgentStatusError},
+	for want, a := range map[string]SessionSnapshot{
+		HookStateRunning:      {Status: SessionStatusRunning},
+		HookStateNeedsInput:   {Status: SessionStatusRunning, PendingQuestions: []SessionQuestionRequest{{ID: "q"}}},
+		HookStateWaiting:      {Status: SessionStatusIdle, WaitingOn: &SessionWaitingOn{Lock: "build"}},
+		HookStateWaitingReset: {Status: SessionStatusError, UsageLimit: &SessionUsageLimit{ResetAt: &reset, AutoResume: true, Mode: UsageResumeContinue}},
+		HookStateFailed:       {Status: SessionStatusError},
 		// An unread finish is still idle: what the user has read does not matter.
-		HookStateIdle:     {Status: AgentStatusIdle, AttentionRequired: true, AttentionReason: AttentionFinished},
-		HookStateClosed:   {Status: AgentStatusClosed},
-		HookStateArchived: {Status: AgentStatusIdle, Archived: true},
+		HookStateIdle:     {Status: SessionStatusIdle, AttentionRequired: true, AttentionReason: AttentionFinished},
+		HookStateClosed:   {Status: SessionStatusClosed},
+		HookStateArchived: {Status: SessionStatusIdle, Archived: true},
 	} {
-		if got := AgentHookState(a); got != want {
+		if got := SessionHookState(a); got != want {
 			t.Errorf("state = %s, want %s", got, want)
 		}
 	}
@@ -31,12 +31,12 @@ func TestEventWebhookConfigValidate(t *testing.T) {
 			t.Errorf("%+v: %v", c, err)
 		}
 	}
-	for _, c := range []EventWebhookConfig{{URL: "example.com/hunter2"}, {URL: "ftp://example.com/hunter2"}, {URL: "http://%zz/hunter2"}, {Events: []string{"agent.done"}}} {
+	for _, c := range []EventWebhookConfig{{URL: "example.com/hunter2"}, {URL: "ftp://example.com/hunter2"}, {URL: "http://%zz/hunter2"}, {Events: []string{"session.done"}}} {
 		if err := c.Validate(); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%+v: error = %v", c, err)
 		}
 	}
-	if (EventWebhookConfig{}).Wants(HookAgentIdle) {
+	if (EventWebhookConfig{}).Wants(HookSessionIdle) {
 		t.Error("events wanted without a URL")
 	}
 }
