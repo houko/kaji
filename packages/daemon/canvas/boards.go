@@ -160,17 +160,21 @@ func (b *Boards) run(agentID string, h *hosted) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
 	saved := time.Now()
+	dirty := false
 	for range t.C {
-		h.Step(Tick)
+		if f := h.Step(Tick); !f.Empty() {
+			dirty = true
+		}
 		_, here := h.Waiting()
-		if here > 0 && time.Since(saved) < saveEvery {
+		if here > 0 && (!dirty || time.Since(saved) < saveEvery) {
 			continue
 		}
 		b.mu.Lock()
 		// Nobody joins while b.mu is held.
 		_, here = h.Waiting()
-		if b.open[agentID] == h {
+		if b.open[agentID] == h && (dirty || here == 0) {
 			_ = b.save(agentID, h) // the next save has it all
+			dirty = false
 		}
 		saved = time.Now()
 		if here == 0 {

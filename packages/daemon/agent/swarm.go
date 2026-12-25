@@ -133,11 +133,23 @@ func (m *Manager) SwarmOf(callerID string) (store.Swarm, bool) {
 func (m *Manager) Swarms() []store.Swarm {
 	m.orch.mu.Lock()
 	defer m.orch.mu.Unlock()
-	var out []store.Swarm
-	for id, sw := range m.orch.swarms {
-		if m.swarmAtWorkLocked(id) {
-			out = append(out, sw)
+	if len(m.orch.swarms) == 0 {
+		return nil
+	}
+	active := make(map[string]struct{}, len(m.orch.swarms))
+	for _, sub := range m.orch.subs {
+		if !sub.Done && sub.GroupID != "" {
+			if _, ok := m.orch.swarms[sub.GroupID]; ok {
+				active[sub.GroupID] = struct{}{}
+			}
 		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	out := make([]store.Swarm, 0, len(active))
+	for id := range active {
+		out = append(out, m.orch.swarms[id])
 	}
 	return out
 }

@@ -157,12 +157,14 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 		}
 		return protocol.CheckoutStatus{HeadSHA: st.HeadSHA, Branch: st.Branch, Upstream: st.Upstream, Ahead: st.Ahead, Behind: st.Behind, StagedCount: st.StagedCount, ModifiedCount: st.ModifiedCount, Untracked: st.Untracked, Additions: st.Additions, Deletions: st.Deletions, ConflictFiles: st.ConflictFiles, Operation: st.Operation}
 	}, sameCheckout)
-	pending := 0
+	var stopReload func() bool
 	reload := func() {
-		pending++
-		mine := pending
-		cx.AfterFunc(repositoryReloadDelay, func() {
-			if mine == pending && r.top != "" {
+		if stopReload != nil {
+			stopReload()
+		}
+		stopReload = cx.AfterFunc(repositoryReloadDelay, func() {
+			stopReload = nil
+			if r.top != "" {
 				r.view.Reload()
 			}
 		})

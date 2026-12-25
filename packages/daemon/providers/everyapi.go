@@ -30,6 +30,15 @@ const EveryAPIShimCommand = "_everyapi-shim"
 // everyAPIPrograms maps the tools of `everyapi use` that Kaji runs to the programs EveryAPI starts for them.
 var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy"}
 
+var (
+	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
+	everyAPIMissingToolErr = map[string]error{
+		"claude":      errors.New("claude CLI not found on PATH; EveryAPI starts the installed one"),
+		"codex":       errors.New("codex CLI not found on PATH; EveryAPI starts the installed one"),
+		"antigravity": errors.New("agy CLI not found on PATH; EveryAPI starts the installed one"),
+	}
+)
+
 // everyAPIProfile is a built-in provider that runs an agent through EveryAPI.
 type everyAPIProfile struct {
 	id      string
@@ -76,14 +85,19 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 	}
 	p := r.newProfile(e.id, kind, base, conf)
 	p.routed = true
+	p.everyAPIExtends = e.extends
 	return p
 }
 
 // describeEveryAPI presents the adapter's snapshot as the routed profile. The adapter describes a program Kaji does not start here.
 func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry, resolved, found bool) {
-	for _, e := range everyAPIProfiles {
-		if e.id == p.id {
-			snap.Extends = e.extends
+	if p.everyAPIExtends != "" {
+		snap.Extends = p.everyAPIExtends
+	} else {
+		for _, e := range everyAPIProfiles {
+			if e.id == p.id {
+				snap.Extends = e.extends
+			}
 		}
 	}
 	if p.conf.Description == "" {
@@ -100,16 +114,19 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry,
 
 // everyAPIProblem says why a launch through EveryAPI cannot work, nil for any other launch. found tells whether the launcher itself is installed.
 func (p *profileProvider) everyAPIProblem(found bool) error {
-	tool := everyAPITool(p.launch.Command)
+	tool := p.everyAPIToolStr
 	switch {
 	case tool == "":
 		return nil
 	case !found:
-		return errors.New("everyapi CLI not found on PATH")
+		return errEveryAPICLINotFound
 	case p.launchErr != nil:
 		return p.launchErr
 	}
 	if _, ok := lookupBinary(everyAPIPrograms[tool], ""); !ok {
+		if err, known := everyAPIMissingToolErr[tool]; known {
+			return err
+		}
 		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", everyAPIPrograms[tool])
 	}
 	return nil

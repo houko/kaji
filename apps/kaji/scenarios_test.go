@@ -355,6 +355,8 @@ func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
 
 func TestKajiDesignCompact(t *testing.T) { workspaces.DesignCompact(t) }
 
+func TestKajiDesignLogo(t *testing.T) { workspaces.DesignLogo(t) }
+
 func TestKajiDesignPicker(t *testing.T) { workspaces.DesignPicker(t) }
 
 func TestKajiDesignNavigation(t *testing.T) { workspaces.DesignNavigation(t) }

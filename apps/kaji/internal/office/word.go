@@ -14,13 +14,18 @@ type wordStyle struct {
 	numID, level  string
 }
 
+type listKey struct {
+	numID string
+	level int
+}
+
 type word struct {
 	*prose
 	links  map[string]link
 	styles map[string]wordStyle
-	// formats are the marker formats of a list's levels by "list ID/level", and counts the numbers given so far.
-	formats map[string]string
-	counts  map[string]int
+	// formats are the marker formats of a list's levels by (numID, level), and counts the numbers given so far.
+	formats map[listKey]string
+	counts  map[listKey]int
 }
 
 func (d *Document) loadWord(edits Edits) error {
@@ -36,7 +41,7 @@ func (d *Document) loadWord(edits Edits) error {
 	if body == nil {
 		return ErrNotDocument
 	}
-	w := &word{prose: &prose{doc: d, part: part, edits: edits, word: true}, links: d.pkg.links(part), counts: map[string]int{}}
+	w := &word{prose: &prose{doc: d, part: part, edits: edits, word: true}, links: d.pkg.links(part), counts: map[listKey]int{}}
 	w.readStyles()
 	w.readLists()
 	d.Blocks = w.blocks(body)
@@ -49,48 +54,84 @@ func (w *word) readStyles() {
 	if err != nil {
 		return
 	}
-	for _, s := range root.ChildElements() {
-		if s.Tag == "style" && attr(s, "type") == "paragraph" {
-			num := child(s, "pPr", "numPr")
-			w.styles[attr(s, "styleId")] = wordStyle{
-				name:    strings.ToLower(attr(child(s, "name"), "val")),
-				basedOn: attr(child(s, "basedOn"), "val"),
-				numID:   attr(child(num, "numId"), "val"),
-				level:   attr(child(num, "ilvl"), "val"),
+	for _, tok := range root.Child {
+		s, ok := tok.(*etree.Element)
+		if !ok || s.Tag != "style" || attr(s, "type") != "paragraph" {
+			continue
+		}
+		var st wordStyle
+		for _, ctok := range s.Child {
+			c, ok := ctok.(*etree.Element)
+			if !ok {
+				continue
+			}
+			switch c.Tag {
+			case "name":
+				st.name = strings.ToLower(attr(c, "val"))
+			case "basedOn":
+				st.basedOn = attr(c, "val")
+			case "pPr":
+				if num := child(c, "numPr"); num != nil {
+					for _, ntok := range num.Child {
+						nc, ok := ntok.(*etree.Element)
+						if !ok {
+							continue
+						}
+						switch nc.Tag {
+						case "numId":
+							st.numID = attr(nc, "val")
+						case "ilvl":
+							st.level = attr(nc, "val")
+						}
+					}
+				}
 			}
 		}
+		w.styles[attr(s, "styleId")] = st
 	}
 }
 
 func (w *word) readLists() {
-	w.formats = map[string]string{}
+	w.formats = map[listKey]string{}
 	root, err := w.doc.pkg.xml(w.doc.pkg.linked(w.part, "numbering"))
 	if err != nil {
 		return
 	}
 	kinds := map[string]*etree.Element{}
-	for _, e := range root.ChildElements() {
-		if e.Tag == "abstractNum" {
+	for _, tok := range root.Child {
+		if e, ok := tok.(*etree.Element); ok && e.Tag == "abstractNum" {
 			kinds[attr(e, "abstractNumId")] = e
 		}
 	}
-	for _, e := range root.ChildElements() {
-		kind := kinds[attr(child(e, "abstractNumId"), "val")]
-		if e.Tag != "num" || kind == nil {
+	for _, tok := range root.Child {
+		e, ok := tok.(*etree.Element)
+		if !ok || e.Tag != "num" {
 			continue
 		}
-		for _, l := range kind.ChildElements() {
-			if l.Tag == "lvl" {
-				w.formats[attr(e, "numId")+"/"+attr(l, "ilvl")] = attr(child(l, "numFmt"), "val")
+		kind := kinds[attr(child(e, "abstractNumId"), "val")]
+		if kind == nil {
+			continue
+		}
+		numID := attr(e, "numId")
+		for _, ltok := range kind.Child {
+			l, ok := ltok.(*etree.Element)
+			if !ok || l.Tag != "lvl" {
+				continue
 			}
+			lvl, _ := strconv.Atoi(attr(l, "ilvl"))
+			w.formats[listKey{numID, lvl}] = attr(child(l, "numFmt"), "val")
 		}
 	}
 }
 
 // blocks reads the content of a body or a table cell.
 func (w *word) blocks(parent *etree.Element) []Block {
-	var out []Block
-	for _, e := range parent.ChildElements() {
+	out := make([]Block, 0, len(parent.Child))
+	for _, tok := range parent.Child {
+		e, ok := tok.(*etree.Element)
+		if !ok {
+			continue
+		}
 		switch e.Tag {
 		case "p":
 			p := w.paragraph(e)
@@ -112,17 +153,44 @@ func (w *word) blocks(parent *etree.Element) []Block {
 
 // describe fills in what the paragraph properties pr and the style they name say of p.
 func (w *word) describe(p *Paragraph, pr *etree.Element) {
-	switch attr(child(pr, "jc"), "val") {
-	case "center":
-		p.Align = "center"
-	case "right", "end":
-		p.Align = "right"
+	var numID, level, id string
+	if pr != nil {
+		for _, tok := range pr.Child {
+			c, ok := tok.(*etree.Element)
+			if !ok {
+				continue
+			}
+			switch c.Tag {
+			case "jc":
+				switch attr(c, "val") {
+				case "center":
+					p.Align = "center"
+				case "right", "end":
+					p.Align = "right"
+				}
+			case "numPr":
+				for _, ntok := range c.Child {
+					nc, ok := ntok.(*etree.Element)
+					if !ok {
+						continue
+					}
+					switch nc.Tag {
+					case "numId":
+						numID = attr(nc, "val")
+					case "ilvl":
+						level = attr(nc, "val")
+					}
+				}
+			case "pStyle":
+				id = attr(c, "val")
+			}
+		}
 	}
-	num := child(pr, "numPr")
-	numID, level := attr(child(num, "numId"), "val"), attr(child(num, "ilvl"), "val")
-	id := attr(child(pr, "pStyle"), "val")
 	// A style may be based on another, and a damaged file may do so in a circle.
 	for range 16 {
+		if id == "" {
+			break
+		}
 		s, ok := w.styles[id]
 		if !ok {
 			break
@@ -130,8 +198,10 @@ func (w *word) describe(p *Paragraph, pr *etree.Element) {
 		if p.Heading == 0 {
 			if s.name == "title" {
 				p.Heading = 1
-			} else if n, err := strconv.Atoi(strings.TrimPrefix(s.name, "heading ")); err == nil && strings.HasPrefix(s.name, "heading ") {
-				p.Heading = min(max(n, 1), 6)
+			} else if rest, ok := strings.CutPrefix(s.name, "heading "); ok {
+				if n, err := strconv.Atoi(rest); err == nil {
+					p.Heading = min(max(n, 1), 6)
+				}
 			}
 		}
 		if numID == "" && s.numID != "" {
@@ -142,25 +212,34 @@ func (w *word) describe(p *Paragraph, pr *etree.Element) {
 		}
 		id = s.basedOn
 	}
-	if level == "" {
-		level = "0"
-	}
-	format, listed := w.formats[numID+"/"+level]
-	if !listed || numID == "0" || format == "none" {
+	if numID == "" || numID == "0" {
 		return
 	}
-	p.Level, _ = strconv.Atoi(level)
-	p.Level = min(max(p.Level, 0), 8)
+	lvl := 0
+	if level != "" {
+		lvl, _ = strconv.Atoi(level)
+	}
+	key := listKey{numID, lvl}
+	format, listed := w.formats[key]
+	if !listed || format == "none" {
+		return
+	}
+	p.Level = min(max(lvl, 0), 8)
 	for deeper := p.Level + 1; deeper <= 8; deeper++ {
-		delete(w.counts, numID+"/"+strconv.Itoa(deeper))
+		delete(w.counts, listKey{numID, deeper})
 	}
 	if format == "bullet" {
 		p.Marker = "•"
 		return
 	}
-	w.counts[numID+"/"+level]++
-	p.Marker = number(w.counts[numID+"/"+level], format) + "."
+	w.counts[key]++
+	p.Marker = number(w.counts[key], format) + "."
 }
+
+var romanNumerals = [...]struct {
+	value int
+	text  string
+}{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}}
 
 // number writes n in a list's number format; formats without a case here show as decimals.
 func number(n int, format string) string {
@@ -173,10 +252,7 @@ func number(n int, format string) string {
 		return letters
 	case "lowerRoman", "upperRoman":
 		var b strings.Builder
-		for _, r := range []struct {
-			value int
-			text  string
-		}{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}} {
+		for _, r := range romanNumerals {
 			for ; n >= r.value; n -= r.value {
 				b.WriteString(r.text)
 			}

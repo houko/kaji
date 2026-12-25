@@ -107,13 +107,15 @@ func BrowserAutomationLivePage(t *testing.T) {
 			ch <- d.ExecuteBrowserTool(ctx, browsertools.ExecuteInput{Command: cmd, Timeout: 25 * time.Second})
 		}()
 		deadline := time.Now().Add(30 * time.Second)
+		delay := 2 * time.Millisecond
 		for time.Now().Before(deadline) {
 			select {
 			case res := <-ch:
 				return res
 			default:
 				app.Settle()
-				time.Sleep(20 * time.Millisecond)
+				time.Sleep(delay)
+				delay = fixture.NextPollDelay(delay, 20*time.Millisecond)
 			}
 		}
 		t.Fatalf("%s did not answer", cmd.Command)

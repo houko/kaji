@@ -98,7 +98,9 @@ func checkNodes(t *testing.T, app *nsgotest.App, draining, gone, shot string) {
 	for range readings {
 		app.Advance(time.Second)
 		app.Settle()
-		time.Sleep(950 * time.Millisecond)
+		if !fixture.Headless() {
+			time.Sleep(950 * time.Millisecond)
+		}
 	}
 	app.Settle()
 	app.Screenshot(shot)

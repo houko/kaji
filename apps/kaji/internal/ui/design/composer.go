@@ -46,6 +46,9 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 					if source != "" {
 						return locales.DesignChanges(cx)
 					}
+					if d.Kind.Get() == design.Logo {
+						return locales.DesignLogoBrief(cx)
+					}
 					return locales.DesignBrief(cx)
 				},
 				Style: core.Style{Height: core.Pt(height), FontSize: 15, TextAlignVertical: core.TextAlignVerticalTop, Padding: core.Symmetric(5, 6)},
@@ -112,7 +115,7 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 	}
 	return core.View{TestID: "design-format", Style: row,
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
-		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides)},
+		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides), option(design.Logo, lucide.Hexagon, locales.DesignLogo)},
 	}
 }
 

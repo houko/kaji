@@ -105,8 +105,30 @@ func hasOriginPrefixPort(origin, prefix, port string) bool {
 	return len(origin) == len(prefix)+len(port) && strings.HasPrefix(origin, prefix) && origin[len(prefix):] == port
 }
 
+var (
+	// Read-only 3-index header slices (cap == len) prevent accidental mutation if callers append.
+	corsMethodsHeaderVal     = []string{"GET, POST, DELETE, OPTIONS"}[:1:1]
+	corsHeadersHeaderVal     = []string{"Content-Type, Authorization, X-Kaji-Token"}[:1:1]
+	corsCredentialsHeaderVal = []string{"true"}[:1:1]
+	corsVaryOriginHeaderVal  = []string{"Origin"}[:1:1]
+	originKajiAppHeaderVal   = []string{"kaji://app"}[:1:1]
+	originPaseoAppHeaderVal  = []string{"paseo://app"}[:1:1]
+)
+
 // securityMiddleware rejects requests whose Host header is not allowlisted (DNS rebinding) and requests from browser origins that are not allowed (cross-site WebSocket hijacking and CSRF). Allowed origins receive CORS headers.
 func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
+	cachedAddr := d.listenAddr
+	var localhostOrigin, ipv4Origin, ipv6Origin string
+	var localhostHeader, ipv4Header, ipv6Header []string
+	if _, port, err := net.SplitHostPort(cachedAddr); err == nil && port != "" {
+		localhostOrigin = "http://localhost:" + port
+		ipv4Origin = "http://127.0.0.1:" + port
+		ipv6Origin = "http://[::1]:" + port
+		localhostHeader = []string{localhostOrigin}[:1:1]
+		ipv4Header = []string{ipv4Origin}[:1:1]
+		ipv6Header = []string{ipv6Origin}[:1:1]
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isWebhookPath(r.URL.Path) {
 			// Webhook senders reach the daemon under whatever Host a tunnel or proxy gives it and are no browser page; each delivery is authenticated by its signature instead (handleScheduleWebhook).
@@ -117,15 +139,48 @@ func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 			http.Error(w, "invalid Host header", http.StatusForbidden)
 			return
 		}
-		origin := r.Header.Get("Origin")
+		var origin string
+		if vals := r.Header["Origin"]; len(vals) > 0 {
+			origin = vals[0]
+		}
 		if origin != "" {
-			if d.originAllowed(origin, r.Host) {
+			var originSlice []string
+			allowed := false
+			switch origin {
+			case "kaji://app":
+				allowed, originSlice = true, originKajiAppHeaderVal
+			case "paseo://app":
+				allowed, originSlice = true, originPaseoAppHeaderVal
+			default:
+				if d.listenAddr == cachedAddr && localhostOrigin != "" {
+					switch origin {
+					case localhostOrigin:
+						allowed, originSlice = true, localhostHeader
+					case ipv4Origin:
+						allowed, originSlice = true, ipv4Header
+					case ipv6Origin:
+						allowed, originSlice = true, ipv6Header
+					}
+				}
+				if !allowed && d.originAllowed(origin, r.Host) {
+					allowed = true
+				}
+			}
+			if allowed {
 				h := w.Header()
-				h.Set("Access-Control-Allow-Origin", origin)
-				h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Kaji-Token")
-				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Add("Vary", "Origin")
+				if originSlice != nil {
+					h["Access-Control-Allow-Origin"] = originSlice
+				} else {
+					h["Access-Control-Allow-Origin"] = []string{origin}
+				}
+				h["Access-Control-Allow-Methods"] = corsMethodsHeaderVal
+				h["Access-Control-Allow-Headers"] = corsHeadersHeaderVal
+				h["Access-Control-Allow-Credentials"] = corsCredentialsHeaderVal
+				if existing := h["Vary"]; len(existing) == 0 {
+					h["Vary"] = corsVaryOriginHeaderVal
+				} else {
+					h["Vary"] = append(existing, "Origin")
+				}
 			} else if requiresTrustedOrigin(r) {
 				http.Error(w, "origin not allowed", http.StatusForbidden)
 				return
