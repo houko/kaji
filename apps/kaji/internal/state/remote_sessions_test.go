@@ -216,6 +216,18 @@ func TestVisibleRemoteHostsPrefersSessions(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"hub-build", "studio"}) {
 		t.Fatalf("a host reached both ways shows once, through the app's session, and the active daemon not at all: %v", ids)
 	}
+	studio := hosts["studio"]
+	studio.Status = RemoteOffline
+	hosts["studio"] = studio
+	if shown := visibleRemoteHosts(hosts, "srv-me"); len(shown) != 2 || shown[1].ID != "hub-studio" {
+		t.Fatalf("a host only the link reaches shows through it: %+v", shown)
+	}
+	link := hosts["hub-studio"]
+	link.Status = RemoteOffline
+	hosts["hub-studio"] = link
+	if shown := visibleRemoteHosts(hosts, "srv-me"); len(shown) != 2 || shown[1].ID != "studio" {
+		t.Fatalf("a host that is out of reach shows once: %+v", shown)
+	}
 }
 
 func TestRouteHost(t *testing.T) {

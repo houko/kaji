@@ -585,7 +585,8 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 	second = append(second, phone.Label(branch, phone.TypeMono.Merge(core.Style{LineHeight: 18, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1), phoneRowEnd(cx, app, item, l.idx))
 	row := base.Button{
-		TestID: "ws-row-" + id,
+		TestID:   "ws-row-" + id,
+		Selected: picked,
 		LabelFunc: func() string {
 			status := theme.AttentionLabel(cx, kind())
 			if working() {
@@ -621,7 +622,6 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			}
 			return core.Style{Background: colors.Background()}
 		},
-		Selected: picked,
 		Children: []core.Node{
 			phoneTint(cx, app, item),
 			row,
