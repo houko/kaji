@@ -163,8 +163,9 @@ func (d *Daemon) notifyCheckoutMutation(cwd string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		st := d.git.Status(ctx, cwd, "")
-		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
+		if st, err := d.git.ReadStatus(ctx, cwd, ""); err == nil {
+			d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
+		}
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()
 }

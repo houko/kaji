@@ -1810,7 +1810,6 @@ func (s *AppState) noteCheckoutStatus(cwd string, st protocol.CheckoutStatus) {
 				continue
 			}
 		}
-		s.workspaceWrites.mark(w.ID)
 		list[i].CheckoutStatus = &next
 		changed = true
 	}

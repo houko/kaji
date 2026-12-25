@@ -48,6 +48,7 @@ What changed since the first release.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
+- A workspace keeps its pull request while GitHub does not answer.
 - A file on another computer can be saved to this one.
 - Kaji says when a worktree could not be deleted, and tries again when you ask.
 

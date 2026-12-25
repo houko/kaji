@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -133,5 +134,63 @@ func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
 	}
 	if st := svc.LocalStatus(ctx, repo, "main"); st.Additions != added || added != 4 {
 		t.Fatalf("status counts +%d, its changes +%d, want +4", st.Additions, added)
+	}
+}
+
+// A forge that does not answer says nothing about the pull request, so the branch keeps the one it had. Only the forge's own word takes it away.
+func TestStatusKeepsThePullRequestWhileTheForgeIsSilent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake gh is a shell script")
+	}
+	ctx := context.Background()
+	repo, bin := t.TempDir(), t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "feat/seven"}, {"-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "-q", "--allow-empty", "-m", "initial"}} {
+		if _, err := runGit(ctx, repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gh := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	svc := NewService()
+	number := func() int {
+		t.Helper()
+		if pr := svc.Status(ctx, repo, "main").PullRequest; pr != nil {
+			return pr.Number
+		}
+		return 0
+	}
+
+	const found = `echo '{"number":7,"state":"OPEN","headRefName":"feat/seven","baseRefName":"main"}'`
+	const offline = `echo 'error connecting to api.github.com' >&2; exit 1`
+	gh(found)
+	if n := number(); n != 7 {
+		t.Fatalf("the status has pull request %d, want 7", n)
+	}
+	gh(offline)
+	if n := number(); n != 7 {
+		t.Errorf("offline, the status has pull request %d, want 7", n)
+	}
+	gh(`echo 'no pull requests found for branch "feat/seven"' >&2; exit 1`)
+	if n := number(); n != 0 {
+		t.Errorf("the status kept pull request %d after GitHub said there is none", n)
+	}
+	gh(offline)
+	if n := number(); n != 0 {
+		t.Errorf("pull request %d came back", n)
+	}
+
+	gh(found)
+	number()
+	if _, err := runGit(ctx, repo, "checkout", "-q", "-b", "feat/eight"); err != nil {
+		t.Fatal(err)
+	}
+	gh(offline)
+	if n := number(); n != 0 {
+		t.Errorf("another branch shows pull request %d", n)
 	}
 }

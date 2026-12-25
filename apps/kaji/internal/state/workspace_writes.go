@@ -21,14 +21,28 @@ func (l *writeLog) mark(id string) {
 	l.last[id] = n
 }
 
-// mergeWorkspaceSnapshot returns fetched, a workspace list read after write number since, with the workspaces written locally since then kept as they are now. The list read can predate them: RefreshAll's snapshot taken at connect lands after the demo or a new workspace was created and selected, and replacing the list with it would drop the selected workspace and unmount the open workspace, with its panes' state, until the next refresh.
+// mergeWorkspaceSnapshot returns fetched, a workspace list read after write number since, with the workspaces written locally since then kept as they are now. The list read can predate them: RefreshAll's snapshot taken at connect lands after the demo or a new workspace was created and selected, and replacing the list with it would drop the selected workspace and unmount the open workspace, with its panes' state, until the next refresh. A checkout status pushed since the list was read is no such write: the fetched record takes it over.
 func (s *AppState) mergeWorkspaceSnapshot(fetched []protocol.Workspace, since uint64) []protocol.Workspace {
 	current := s.Workspaces.GetUntracked()
 	newer := map[string]protocol.Workspace{}
+	statuses := map[string]protocol.Workspace{}
 	for _, w := range current {
 		if s.workspaceWrites.last[w.ID] > since {
 			newer[w.ID] = w
+		} else if w.CheckoutStatus != nil {
+			statuses[w.ID] = w
 		}
+	}
+	for i, w := range fetched {
+		cur, ok := statuses[w.ID]
+		if !ok || cur.Cwd != w.Cwd || w.CheckoutStatus != nil && !cur.CheckoutStatus.UpdatedAt.After(w.CheckoutStatus.UpdatedAt) {
+			continue
+		}
+		st := *cur.CheckoutStatus
+		if w.BaseBranch != "" {
+			st.BaseBranch = w.BaseBranch
+		}
+		fetched[i].CheckoutStatus = &st
 	}
 	if len(newer) == 0 {
 		return fetched

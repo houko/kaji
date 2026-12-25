@@ -241,12 +241,18 @@ func (rt *changeRequestRuntime) pollWorkspace(ctx context.Context, id string) er
 	fp := prFingerprint(pr)
 	rt.mu.Lock()
 	prev, seen := rt.lastPR[id]
-	rt.lastPR[id] = fp
 	rt.mu.Unlock()
 	if seen && prev == fp {
 		return nil
 	}
-	st := rt.d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
+	st, err := rt.d.git.ReadStatus(ctx, ws.Cwd, ws.BaseBranch)
+	if err != nil {
+		// lastPR stays, so the next poll announces the pull request.
+		return err
+	}
+	rt.mu.Lock()
+	rt.lastPR[id] = fp
+	rt.mu.Unlock()
 	st.PullRequest = pr
 	// The forge read can take seconds: re-read the record so an archive, trust or rename made meanwhile is not overwritten by the stale copy.
 	ws, ok, err = rt.d.store.GetWorkspace(id)

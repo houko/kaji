@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,6 +38,13 @@ type Service struct {
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
 	signIns   signInCache
+	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
+	foundPRs sync.Map
+}
+
+type foundPR struct {
+	branch string
+	pr     protocol.PullRequestInfo
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -158,30 +166,60 @@ func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 
 // Status inspects git status, ahead/behind, diff stats, and optional PR info for cwd.
 func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
-	st := s.LocalStatus(ctx, cwd, baseBranch)
-	if !st.IsGitRepo {
-		return st
+	st, _ := s.ReadStatus(ctx, cwd, baseBranch)
+	return st
+}
+
+// ReadStatus is Status for a caller that replaces what is known about cwd: the error says that git could not finish, so the status shows less than there is. A forge that does not answer is no error; the branch keeps the pull request it was last seen with.
+func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	st, err := s.localStatus(ctx, cwd, baseBranch)
+	if err != nil || !st.IsGitRepo {
+		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
 	st.Forge = s.ForgeInfo(ctx, cwd)
-	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		if st.Forge != nil {
-			st.PullRequest = s.currentPR(ctx, cwd, st.Forge)
-		} else {
-			st.PullRequest = stampPR(s.lookupGitHubPR(ctx, cwd), "github")
-		}
+	if ctx.Err() != nil {
+		return st, ctx.Err()
 	}
-	return st
+	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
+		var pr *protocol.PullRequestInfo
+		if st.Forge != nil {
+			pr, err = s.currentPR(ctx, cwd, st.Forge)
+		} else {
+			pr, err = s.lookupGitHubPR(ctx, cwd)
+			pr = stampPR(pr, "github")
+		}
+		key := filepath.Clean(cwd)
+		switch {
+		case err != nil:
+			if known, ok := s.foundPRs.Load(key); ok && known.(foundPR).branch == st.Branch {
+				last := known.(foundPR).pr
+				pr = &last
+			}
+		case pr == nil:
+			s.foundPRs.Delete(key)
+		default:
+			s.foundPRs.Store(key, foundPR{branch: st.Branch, pr: *pr})
+		}
+		st.PullRequest = pr
+	}
+	return st, nil
 }
 
 // LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.
 func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
+	st, _ := s.localStatus(ctx, cwd, baseBranch)
+	return st
+}
+
+// localStatus is LocalStatus, with an error when git status failed or ctx ended before everything was read.
+func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
 	st := protocol.CheckoutStatus{
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
 	if !s.IsGitRepo(ctx, cwd) {
-		return st
+		return st, ctx.Err()
 	}
 	st.IsGitRepo = true
 	if baseBranch == "" {
@@ -189,8 +227,8 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 	}
 	st.BaseBranch = baseBranch
 
-	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch")
-	if err == nil {
+	out, statusErr := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch")
+	if statusErr == nil {
 		for _, line := range strings.Split(out, "\n") {
 			line = strings.TrimRight(line, "\r")
 			switch {
@@ -244,7 +282,7 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 	if st.Untracked > 0 {
 		st.Additions += untrackedLines(ctx, cwd)
 	}
-	return st
+	return st, cmp.Or(statusErr, ctx.Err())
 }
 
 const (
@@ -744,17 +782,14 @@ func AutoBranchName(prompt string) string {
 	return "kaji/" + slug + "-" + uuid.NewString()[:8]
 }
 
-func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.PullRequestInfo {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil
-	}
-	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
-	cmd.Dir = cwd
-	out, err := cmd.Output()
+// lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.
+func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
+	out, err := runGHTimeout(ctx, cwd, 4*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
 	if err != nil {
-		return nil
+		if strings.Contains(strings.ToLower(err.Error()), "no pull requests found") {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var raw struct {
 		Number           int    `json:"number"`
@@ -777,8 +812,11 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 			DetailsURL string `json:"detailsUrl"`
 		} `json:"statusCheckRollup"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil || raw.Number == 0 {
-		return nil
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, err
+	}
+	if raw.Number == 0 {
+		return nil, nil
 	}
 	pr := &protocol.PullRequestInfo{
 		Number:     raw.Number,
@@ -802,7 +840,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 			URL:        c.DetailsURL,
 		})
 	}
-	return pr
+	return pr, nil
 }
 
 var githubPRURL = regexp.MustCompile(`https?://\S+/pull/(\d+)`)
@@ -825,7 +863,7 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
 	}
-	if pr := s.lookupGitHubPR(ctx, cwd); pr != nil {
+	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil
 	}
 	m := githubPRURL.FindStringSubmatch(string(out))
