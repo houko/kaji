@@ -61,7 +61,7 @@ func (noopAssertion) Release() {}
 
 func BenchmarkPower_Holder_Set(b *testing.B) {
 	h := newHolder(
-		protocol.KeepAwakeAgent,
+		protocol.KeepAwakeSession,
 		func(func(error)) (Assertion, error) { return noopAssertion{}, nil },
 		func(time.Duration, func()) func() bool { return func() bool { return true } },
 		ReleaseDelay,

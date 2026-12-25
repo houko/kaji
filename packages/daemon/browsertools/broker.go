@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,11 @@ import (
 
 // DefaultTimeout is how long the broker waits for a browser host to answer, as Paseo's DEFAULT_BROWSER_TOOLS_TIMEOUT_MS.
 const DefaultTimeout = 15 * time.Second
+
+var (
+	prefixInstance   = []byte("instance:")
+	prefixConnection = []byte("connection:")
+)
 
 // HostClient is a UI connection that registered as a browser host.
 type HostClient struct {
@@ -68,6 +75,22 @@ type Broker struct {
 	hostByBrowserID map[string]string
 }
 
+func defaultRequestID() string {
+	u := uuid.New()
+	var buf [8 + 36]byte
+	copy(buf[:8], "browser_")
+	hex.Encode(buf[8:16], u[0:4])
+	buf[16] = '-'
+	hex.Encode(buf[17:21], u[4:6])
+	buf[21] = '-'
+	hex.Encode(buf[22:26], u[6:8])
+	buf[26] = '-'
+	hex.Encode(buf[27:31], u[8:10])
+	buf[31] = '-'
+	hex.Encode(buf[32:44], u[10:16])
+	return string(buf[:])
+}
+
 // NewBroker creates a broker; a zero timeout uses DefaultTimeout.
 func NewBroker(defaultTimeout time.Duration) *Broker {
 	if defaultTimeout <= 0 {
@@ -77,7 +100,7 @@ func NewBroker(defaultTimeout time.Duration) *Broker {
 	_, _ = rand.Read(key)
 	return &Broker{
 		defaultTimeout:  defaultTimeout,
-		newRequestID:    func() string { return "browser_" + uuid.NewString() },
+		newRequestID:    defaultRequestID,
 		hostIDKey:       key,
 		hosts:           make(map[string]*registeredHost),
 		pending:         make(map[string]*pendingRequest),
@@ -90,23 +113,30 @@ func (b *Broker) Register(client HostClient) (protocol.BrowserHostTarget, func()
 	// The discovery ID is keyed so another connection cannot claim this window by guessing it.
 	mac := hmac.New(sha256.New, b.hostIDKey)
 	if client.InstanceID != "" {
-		mac.Write([]byte("instance:" + client.InstanceID))
+		_, _ = mac.Write(prefixInstance)
+		_, _ = io.WriteString(mac, client.InstanceID)
 	} else {
-		mac.Write([]byte("connection:" + client.ConnectionID))
+		_, _ = mac.Write(prefixConnection)
+		_, _ = io.WriteString(mac, client.ConnectionID)
 	}
-	hostID := hex.EncodeToString(mac.Sum(nil))
+	var sum [sha256.Size]byte
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], mac.Sum(sum[:0]))
+	hostID := string(hexBuf[:])
+
+	supported := make(map[string]bool, len(client.SupportedCommands))
+	for _, c := range client.SupportedCommands {
+		supported[c] = true
+	}
+	trimmedLabel := strings.TrimSpace(client.Label)
 
 	b.mu.Lock()
 	b.unregisterLocked(hostID, 0)
 	b.seq++
 	seq := b.seq
-	label := strings.TrimSpace(client.Label)
+	label := trimmedLabel
 	if label == "" {
-		label = fmt.Sprintf("%s · Connection %d", hostKindOrDefault(client.HostKind), seq)
-	}
-	supported := make(map[string]bool, len(client.SupportedCommands))
-	for _, c := range client.SupportedCommands {
-		supported[c] = true
+		label = hostKindOrDefault(client.HostKind) + " · Connection " + strconv.Itoa(seq)
 	}
 	target := protocol.BrowserHostTarget{BrowserHostID: hostID, Label: label, CanOpenTabs: supported[protocol.BrowserCmdNewTab]}
 	b.hosts[hostID] = &registeredHost{client: client, target: target, seq: seq, supported: supported}
@@ -200,11 +230,14 @@ func (b *Broker) Execute(ctx context.Context, in ExecuteInput) protocol.BrowserA
 	if fail == nil {
 		fail = unsupportedFailure(host, cmd.Command, reqID)
 	}
-	b.mu.Unlock()
 	if fail != nil {
+		b.mu.Unlock()
 		return *fail
 	}
-	return b.send(ctx, host, req, true, timeout)
+	ch := make(chan protocol.BrowserAutomationResponse, 1)
+	b.pending[req.RequestID] = &pendingRequest{host: host, remember: true, ch: ch}
+	b.mu.Unlock()
+	return b.sendPending(ctx, host, req, ch, timeout)
 }
 
 // Receive delivers a host's response to its waiting request. It reports false when no request from that connection is waiting.
@@ -233,27 +266,37 @@ func (b *Broker) Receive(resp protocol.BrowserAutomationResponse, connectionID s
 
 func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutomationRequest, timeout time.Duration) protocol.BrowserAutomationResponse {
 	b.mu.Lock()
-	hosts := make([]*registeredHost, 0, len(b.order))
-	for _, id := range b.order {
-		hosts = append(hosts, b.hosts[id])
-	}
-	b.mu.Unlock()
-	if len(hosts) == 0 {
+	n := len(b.order)
+	if n == 0 {
+		b.mu.Unlock()
 		return noHostFailure(req.RequestID)
 	}
-	for _, h := range hosts {
+	if n == 1 {
+		h := b.hosts[b.order[0]]
 		if f := unsupportedFailure(h, protocol.BrowserCmdListTabs, req.RequestID); f != nil {
+			b.mu.Unlock()
 			return *f
 		}
+		ch := make(chan protocol.BrowserAutomationResponse, 1)
+		b.pending[req.RequestID] = &pendingRequest{host: h, remember: true, ch: ch}
+		b.mu.Unlock()
+		return b.sendPending(ctx, h, req, ch, timeout)
 	}
-	if len(hosts) == 1 {
-		return b.send(ctx, hosts[0], req, true, timeout)
+	hosts := make([]*registeredHost, n)
+	for i, id := range b.order {
+		h := b.hosts[id]
+		if f := unsupportedFailure(h, protocol.BrowserCmdListTabs, req.RequestID); f != nil {
+			b.mu.Unlock()
+			return *f
+		}
+		hosts[i] = h
 	}
+	b.mu.Unlock()
 
-	responses := make([]protocol.BrowserAutomationResponse, len(hosts))
+	responses := make([]protocol.BrowserAutomationResponse, n)
 	var wg sync.WaitGroup
+	wg.Add(n)
 	for i, h := range hosts {
-		wg.Add(1)
 		go func(i int, h *registeredHost) {
 			defer wg.Done()
 			sub := req
@@ -263,18 +306,28 @@ func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutoma
 	}
 	wg.Wait()
 
-	tabs := []protocol.BrowserTabInfo{}
-	for i, resp := range responses {
-		if !resp.OK {
+	totalTabs := 0
+	for i := range responses {
+		if !responses[i].OK {
+			resp := responses[i]
 			resp.RequestID = req.RequestID
 			return resp
 		}
-		b.mu.Lock()
-		if b.hosts[hosts[i].target.BrowserHostID] == hosts[i] {
-			b.rememberLocked(hosts[i].target.BrowserHostID, resp.Result)
+		totalTabs += len(responses[i].Result.Tabs)
+	}
+
+	b.mu.Lock()
+	for i := range responses {
+		hid := hosts[i].target.BrowserHostID
+		if b.hosts[hid] == hosts[i] {
+			b.rememberLocked(hid, responses[i].Result)
 		}
-		b.mu.Unlock()
-		tabs = append(tabs, resp.Result.Tabs...)
+	}
+	b.mu.Unlock()
+
+	tabs := make([]protocol.BrowserTabInfo, 0, totalTabs)
+	for i := range responses {
+		tabs = append(tabs, responses[i].Result.Tabs...)
 	}
 	return protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: protocol.BrowserCmdListTabs, Tabs: tabs})
 }
@@ -291,22 +344,28 @@ func (b *Broker) selectHostForNewTabLocked(reqID, hostID string) (*registeredHos
 		f := noHostFailure(reqID)
 		return nil, &f
 	}
-	var eligible []*registeredHost
+	var first *registeredHost
+	eligibleCount := 0
 	for _, id := range b.order {
 		if h := b.hosts[id]; h.target.CanOpenTabs {
-			eligible = append(eligible, h)
+			if eligibleCount == 0 {
+				first = h
+			}
+			eligibleCount++
 		}
 	}
-	switch len(eligible) {
+	switch eligibleCount {
 	case 1:
-		return eligible[0], nil
+		return first, nil
 	case 0:
 		f := protocol.BrowserFailure(reqID, protocol.BrowserErrUnsupported, "None of the connected browser hosts support opening tabs.", false)
 		return nil, &f
 	}
-	targets := make([]protocol.BrowserHostTarget, 0, len(eligible))
-	for _, h := range eligible {
-		targets = append(targets, h.target)
+	targets := make([]protocol.BrowserHostTarget, 0, eligibleCount)
+	for _, id := range b.order {
+		if h := b.hosts[id]; h.target.CanOpenTabs {
+			targets = append(targets, h.target)
+		}
 	}
 	f := protocol.BrowserFailure(reqID, protocol.BrowserErrHostAmbiguous, "Choose a browser host and retry with its browserHostId.", false)
 	f.Error.BrowserHosts = targets
@@ -318,7 +377,7 @@ func (b *Broker) selectHostForTabLocked(reqID, browserID string) (*registeredHos
 		if h := b.hosts[hostID]; h != nil {
 			return h, nil
 		}
-		f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, fmt.Sprintf("The app hosting browser tab %s disconnected.", browserID), true)
+		f := protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The app hosting browser tab "+browserID+" disconnected.", true)
 		return nil, &f
 	}
 	if len(b.order) == 0 {
@@ -328,7 +387,7 @@ func (b *Broker) selectHostForTabLocked(reqID, browserID string) (*registeredHos
 	if len(b.order) == 1 {
 		return b.hosts[b.order[0]], nil
 	}
-	f := protocol.BrowserFailure(reqID, protocol.BrowserErrTabNotFound, fmt.Sprintf("Browser tab %s is not associated with a connected browser automation host. Call browser_list_tabs and use one of the returned browserId values.", browserID), false)
+	f := protocol.BrowserFailure(reqID, protocol.BrowserErrTabNotFound, "Browser tab "+browserID+" is not associated with a connected browser automation host. Call browser_list_tabs and use one of the returned browserId values.", false)
 	return nil, &f
 }
 
@@ -353,9 +412,16 @@ func (b *Broker) rememberLocked(hostID string, res *protocol.BrowserAutomationRe
 func (b *Broker) send(ctx context.Context, h *registeredHost, req protocol.BrowserAutomationRequest, remember bool, timeout time.Duration) protocol.BrowserAutomationResponse {
 	ch := make(chan protocol.BrowserAutomationResponse, 1)
 	b.mu.Lock()
+	if b.hosts[h.target.BrowserHostID] != h {
+		b.mu.Unlock()
+		return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrNoHost, "The browser automation host disconnected before responding.", true)
+	}
 	b.pending[req.RequestID] = &pendingRequest{host: h, remember: remember, ch: ch}
 	b.mu.Unlock()
+	return b.sendPending(ctx, h, req, ch, timeout)
+}
 
+func (b *Broker) sendPending(ctx context.Context, h *registeredHost, req protocol.BrowserAutomationRequest, ch chan protocol.BrowserAutomationResponse, timeout time.Duration) protocol.BrowserAutomationResponse {
 	if err := h.client.Send(req); err != nil {
 		b.mu.Lock()
 		_, still := b.pending[req.RequestID]
@@ -365,6 +431,13 @@ func (b *Broker) send(ctx context.Context, h *registeredHost, req protocol.Brows
 			return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnknown, "Browser automation request failed to send: "+err.Error(), false)
 		}
 		return <-ch
+	}
+
+	// Fast path when the host already answered before we need a timer.
+	select {
+	case resp := <-ch:
+		return resp
+	default:
 	}
 
 	timer := time.NewTimer(timeout)

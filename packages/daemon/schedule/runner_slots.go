@@ -328,6 +328,7 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 	}
 	r.mu.Lock()
 	missed := cronwake.Reconcile(r.cron, r.entries, now, slept)
+	r.nextValid = false
 	r.mu.Unlock()
 	for _, job := range missed {
 		job.Run()

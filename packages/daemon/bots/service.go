@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
@@ -1371,6 +1373,38 @@ func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protoco
 	return s.runLookAround(ctx, idOrHandle, time.Now().UTC())
 }
 
+// appendLowerASCII appends s lowercased into dst if s is pure ASCII; otherwise returns (nil, false).
+func appendLowerASCII(dst []byte, s string) ([]byte, bool) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return nil, false
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		dst = append(dst, c)
+	}
+	return dst, true
+}
+
+func hasSeenPrefixedNumberTitle(seen map[string]struct{}, lowerPrefix string, num int, title string) bool {
+	trimmed := strings.TrimSpace(title)
+	var buf [256]byte
+	if len(lowerPrefix)+20+len(trimmed) <= len(buf) {
+		p := append(buf[:0], lowerPrefix...)
+		p = strconv.AppendInt(p, int64(num), 10)
+		p = append(p, ':', ' ')
+		if p, ok := appendLowerASCII(p, trimmed); ok {
+			_, exists := seen[string(p)]
+			return exists
+		}
+	}
+	key := lowerPrefix + strconv.Itoa(num) + ": " + strings.ToLower(trimmed)
+	_, exists := seen[key]
+	return exists
+}
+
 func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time.Time) (protocol.BotLookAroundResult, error) {
 	if !s.botsEnabled() {
 		return protocol.BotLookAroundResult{}, errors.New("bots are disabled")
@@ -1381,16 +1415,63 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	}
 	allExisting, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
 	seenTitles := make(map[string]struct{}, len(allExisting))
-	beforeIDs := make(map[string]bool, len(allExisting))
-	var openSugs []protocol.BotSuggestion
-	for _, ex := range allExisting {
-		seenTitles[strings.ToLower(strings.TrimSpace(ex.Title))] = struct{}{}
-		if ex.Status == protocol.BotSuggestionOpen {
-			beforeIDs[ex.ID] = true
-			openSugs = append(openSugs, ex)
+	needBeforeIDs := s.deps.Sessions != nil && !b.Paused
+	var beforeIDs map[string]bool
+	if needBeforeIDs {
+		beforeIDs = make(map[string]bool, len(allExisting))
+	}
+	openSugs := make([]protocol.BotSuggestion, 0, len(allExisting))
+	if len(allExisting) > 0 {
+		// Arena-allocate all lowercased existing titles in a single backing string.
+		totalLen := 0
+		for i := range allExisting {
+			totalLen += len(allExisting[i].Title)
+		}
+		var titleArena strings.Builder
+		titleArena.Grow(totalLen)
+		var spanBuf [128][2]int
+		var spans [][2]int
+		if len(allExisting) <= len(spanBuf) {
+			spans = spanBuf[:0]
+		} else {
+			spans = make([][2]int, 0, len(allExisting))
+		}
+		for i := range allExisting {
+			ex := &allExisting[i]
+			t := strings.TrimSpace(ex.Title)
+			start := titleArena.Len()
+			allASCII := true
+			for j := 0; j < len(t); j++ {
+				if t[j] >= utf8.RuneSelf {
+					allASCII = false
+					break
+				}
+			}
+			if allASCII {
+				for j := 0; j < len(t); j++ {
+					c := t[j]
+					if c >= 'A' && c <= 'Z' {
+						c += 'a' - 'A'
+					}
+					titleArena.WriteByte(c)
+				}
+			} else {
+				titleArena.WriteString(strings.ToLower(t))
+			}
+			spans = append(spans, [2]int{start, titleArena.Len()})
+			if ex.Status == protocol.BotSuggestionOpen {
+				if needBeforeIDs {
+					beforeIDs[ex.ID] = true
+				}
+				openSugs = append(openSugs, *ex)
+			}
+		}
+		buf := titleArena.String()
+		for _, sp := range spans {
+			seenTitles[buf[sp[0]:sp[1]]] = struct{}{}
 		}
 	}
-	addedLocal := false
+	addedLocalCount := 0
 
 	// 1. Fast read-only scan of sessions waiting for attention.
 	if s.deps.Sessions != nil {
@@ -1400,7 +1481,17 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 				continue
 			}
 			if ag.AttentionRequired {
-				title := fmt.Sprintf("Follow up on %s", firstNonEmpty(ag.Title, ag.ID))
+				label := firstNonEmpty(ag.Title, ag.ID)
+				var kbuf [256]byte
+				if len("follow up on ")+len(label) <= len(kbuf) {
+					p := append(kbuf[:0], "follow up on "...)
+					if p, ok := appendLowerASCII(p, strings.TrimSpace(label)); ok {
+						if _, exists := seenTitles[string(p)]; exists {
+							continue
+						}
+					}
+				}
+				title := "Follow up on " + label
 				if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 					BotID:        b.ID,
 					Title:        title,
@@ -1409,7 +1500,7 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 					CreatedAt:    now,
 				}, seenTitles, now); err == nil && added {
 					openSugs = append(openSugs, saved)
-					addedLocal = true
+					addedLocalCount++
 				}
 			}
 		}
@@ -1420,11 +1511,15 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	if err != nil {
 		return protocol.BotLookAroundResult{}, err
 	}
-	for _, item := range open {
+	for i := range open {
+		item := &open[i]
 		if item.AssigneeType != "bot" || item.Studio != nil || item.GroupID != "" || item.SessionID != "" {
 			continue
 		}
 		if item.Status == protocol.BotItemWaiting && b.IsPrimary && now.Sub(item.UpdatedAt) >= time.Duration(max(1, b.LookAroundHours))*time.Hour {
+			if hasSeenPrefixedNumberTitle(seenTitles, "check blocker on #", item.Number, item.Title) {
+				continue
+			}
 			if saved, added, err := s.addSuggestionDedup(b.ID, protocol.BotSuggestion{
 				BotID: b.ID, ItemID: item.ID, CreatedAt: now,
 				Title:        fmt.Sprintf("Check blocker on #%d: %s", item.Number, item.Title),
@@ -1432,11 +1527,14 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 				ActionPrompt: "Check whether the blocker has cleared using read-only evidence. Update the same item with the result and next step. If still blocked, keep it waiting with a reason. Ask before any external action.",
 			}, seenTitles, now); err == nil && added {
 				openSugs = append(openSugs, saved)
-				addedLocal = true
+				addedLocalCount++
 			}
 			continue
 		}
 		if item.Status != protocol.BotItemPlanned {
+			continue
+		}
+		if hasSeenPrefixedNumberTitle(seenTitles, "start planned item #", item.Number, item.Title) {
 			continue
 		}
 		title := fmt.Sprintf("Start planned item #%d: %s", item.Number, item.Title)
@@ -1449,14 +1547,14 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 			CreatedAt:    now,
 		}, seenTitles, now); err == nil && added {
 			openSugs = append(openSugs, saved)
-			addedLocal = true
+			addedLocalCount++
 		}
 	}
 
 	// The read-only plan session is archived automatically once its inspection turn finishes.
 	var scanSessionID string
 	ranLLM := false
-	if s.deps.Sessions != nil && !b.Paused {
+	if needBeforeIDs {
 		scanSessionID = s.runLLMLookAround(ctx, b)
 		ranLLM = true
 	}
@@ -1468,16 +1566,25 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	s.emitBot(&saved, saved.ID, false)
 
 	allOpen := openSugs
-	if ranLLM || addedLocal {
+	newCount := addedLocalCount
+	if ranLLM {
+		allOpen, _ = s.deps.Store.ListBotSuggestions(b.ID, false)
+		newCount = 0
+		for _, sug := range allOpen {
+			if !beforeIDs[sug.ID] {
+				newCount++
+			}
+		}
+	} else if addedLocalCount > 0 {
 		allOpen, _ = s.deps.Store.ListBotSuggestions(b.ID, false)
 	}
-	newCount := 0
-	for _, sug := range allOpen {
-		if !beforeIDs[sug.ID] {
-			newCount++
-		}
-	}
-	summary := fmt.Sprintf("Look Around checked repositories, workspaces, and items in read-only mode (%d new suggestions, %d open).", newCount, len(allOpen))
+	var sumBuf [128]byte
+	sp := append(sumBuf[:0], "Look Around checked repositories, workspaces, and items in read-only mode ("...)
+	sp = strconv.AppendInt(sp, int64(newCount), 10)
+	sp = append(sp, " new suggestions, "...)
+	sp = strconv.AppendInt(sp, int64(len(allOpen)), 10)
+	sp = append(sp, " open)."...)
+	summary := string(sp)
 	return protocol.BotLookAroundResult{
 		BotID:          b.ID,
 		SessionID:      scanSessionID,

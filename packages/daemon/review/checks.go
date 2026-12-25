@@ -115,15 +115,27 @@ type RepoConfig struct {
 }
 
 type cachedRepoCfg struct {
-	info os.FileInfo
+	meta fastFileMeta
 	cfg  RepoConfig
 	err  error
 }
 
 type cachedCheckFile struct {
-	info  os.FileInfo
+	meta  fastFileMeta
 	check protocol.ReviewCheck
 	err   error
+}
+
+type cachedCheckStamp struct {
+	path string
+	meta fastFileMeta
+}
+
+type cachedCheckDir struct {
+	dirMeta fastFileMeta
+	files   []cachedCheckStamp
+	checks  []protocol.ReviewCheck
+	err     error
 }
 
 var (
@@ -132,13 +144,12 @@ var (
 
 	checkFileCacheMu sync.RWMutex
 	checkFileCache   = map[string]cachedCheckFile{}
+
+	checkDirCacheMu sync.RWMutex
+	checkDirCache   = map[string]*cachedCheckDir{}
 )
 
 const maxReviewCacheEntries = 512
-
-func sameFileStamp(a, b os.FileInfo) bool {
-	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
-}
 
 // LoadRepoConfig reads the `review` section of the checkout's kaji.yaml; a checkout without one gives an empty config.
 func LoadRepoConfig(dir string) (RepoConfig, error) {
@@ -146,17 +157,14 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 		return RepoConfig{}, nil
 	}
 	p := filepath.Join(dir, "kaji.yaml")
-	info, err := os.Stat(p)
-	if errors.Is(err, os.ErrNotExist) {
+	meta := fastStat(p)
+	if !meta.exists {
 		return RepoConfig{}, nil
-	}
-	if err != nil {
-		return RepoConfig{}, err
 	}
 	repoConfigCacheMu.RLock()
 	cached, ok := repoConfigCache[p]
 	repoConfigCacheMu.RUnlock()
-	if ok && sameFileStamp(info, cached.info) {
+	if ok && cached.meta == meta {
 		return cached.cfg, cached.err
 	}
 
@@ -181,14 +189,15 @@ func LoadRepoConfig(dir string) (RepoConfig, error) {
 	if len(repoConfigCache) >= maxReviewCacheEntries {
 		clear(repoConfigCache)
 	}
-	repoConfigCache[p] = cachedRepoCfg{info: info, cfg: cfg, err: parseErr}
+	repoConfigCache[p] = cachedRepoCfg{meta: meta, cfg: cfg, err: parseErr}
 	repoConfigCacheMu.Unlock()
 	return cfg, parseErr
 }
 
 // LoadChecks returns the checks a checkout's reviews can apply, merged by name with the later source winning: the built-in check, .agents/checks/*.md (Amp's format), .kaji/checks/*.md, then the `review.checks` list of kaji.yaml. A check that does not parse or validate is left out and reported in the returned error, which joins every problem; the rest are still returned, sorted by name and capped at protocol.ReviewChecksMax.
 func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
-	byName := map[string]protocol.ReviewCheck{protocol.ReviewDefaultCheck: DefaultCheck()}
+	byName := make(map[string]protocol.ReviewCheck, 1+len(cfg.Checks)+16)
+	byName[protocol.ReviewDefaultCheck] = DefaultCheck()
 	var errs []error
 	if dir != "" {
 		for _, sub := range []string{SessionsChecksDir, KajiChecksDir} {
@@ -209,25 +218,49 @@ func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
 		}
 		byName[c.Name] = c
 	}
-	names := make([]string, 0, len(byName))
-	for n := range byName {
-		names = append(names, n)
+	out := make([]protocol.ReviewCheck, 0, len(byName))
+	for _, c := range byName {
+		out = append(out, c)
 	}
-	slices.Sort(names)
-	if len(names) > protocol.ReviewChecksMax {
-		errs = append(errs, fmt.Errorf("%d checks declared, only the first %d by name are used", len(names), protocol.ReviewChecksMax))
-		names = names[:protocol.ReviewChecksMax]
-	}
-	out := make([]protocol.ReviewCheck, 0, len(names))
-	for _, n := range names {
-		out = append(out, byName[n])
+	slices.SortFunc(out, func(a, b protocol.ReviewCheck) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	if len(out) > protocol.ReviewChecksMax {
+		errs = append(errs, fmt.Errorf("%d checks declared, only the first %d by name are used", len(out), protocol.ReviewChecksMax))
+		out = out[:protocol.ReviewChecksMax]
 	}
 	return out, errors.Join(errs...)
 }
 
+func (c *cachedCheckDir) valid(dirMeta fastFileMeta) bool {
+	if c.dirMeta != dirMeta {
+		return false
+	}
+	for i := range c.files {
+		if fastStat(c.files[i].path) != c.files[i].meta {
+			return false
+		}
+	}
+	return true
+}
+
 // readCheckDir parses the <name>.md check files of one directory of the checkout; the front matter's name, when given, replaces the file name.
 func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(sub)))
+	dirPath := filepath.Join(dir, filepath.FromSlash(sub))
+	dirMeta := fastStat(dirPath)
+	if !dirMeta.exists {
+		return nil, nil
+	}
+	if dirMeta.isDir {
+		checkDirCacheMu.RLock()
+		cached := checkDirCache[dirPath]
+		checkDirCacheMu.RUnlock()
+		if cached != nil && cached.valid(dirMeta) {
+			return cached.checks, cached.err
+		}
+	}
+
+	entries, err := os.ReadDir(dirPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -236,6 +269,7 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 	}
 	var out []protocol.ReviewCheck
 	var errs []error
+	stamps := make([]cachedCheckStamp, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
 			continue
@@ -245,20 +279,23 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 			errs = append(errs, fmt.Errorf("%s: more than %d check files, the rest are skipped", sub, protocol.ReviewChecksMax))
 			break
 		}
-		info, err := e.Info()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", source, err))
+		fullPath := filepath.Join(dirPath, e.Name())
+		meta := fastStat(fullPath)
+		if !meta.exists {
+			if _, serr := e.Info(); serr != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", source, serr))
+			}
 			continue
 		}
-		if !info.Mode().IsRegular() || info.Size() > maxCheckFileBytes {
+		stamps = append(stamps, cachedCheckStamp{path: fullPath, meta: meta})
+		if !meta.isRegular || meta.size > maxCheckFileBytes {
 			errs = append(errs, fmt.Errorf("%s: not a regular file of at most %d bytes", source, maxCheckFileBytes))
 			continue
 		}
-		fullPath := filepath.Join(dir, filepath.FromSlash(source))
 		checkFileCacheMu.RLock()
 		cached, ok := checkFileCache[fullPath]
 		checkFileCacheMu.RUnlock()
-		if ok && sameFileStamp(info, cached.info) {
+		if ok && cached.meta == meta {
 			if cached.err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", source, cached.err))
 				continue
@@ -276,7 +313,7 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 		if len(checkFileCache) >= maxReviewCacheEntries {
 			clear(checkFileCache)
 		}
-		checkFileCache[fullPath] = cachedCheckFile{info: info, check: c, err: err}
+		checkFileCache[fullPath] = cachedCheckFile{meta: meta, check: c, err: err}
 		checkFileCacheMu.Unlock()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", source, err))
@@ -284,7 +321,21 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error) {
 		}
 		out = append(out, c)
 	}
-	return out, errors.Join(errs...)
+	joinedErr := errors.Join(errs...)
+	if dirMeta.isDir {
+		checkDirCacheMu.Lock()
+		if len(checkDirCache) >= maxReviewCacheEntries {
+			clear(checkDirCache)
+		}
+		checkDirCache[dirPath] = &cachedCheckDir{
+			dirMeta: dirMeta,
+			files:   stamps,
+			checks:  out,
+			err:     joinedErr,
+		}
+		checkDirCacheMu.Unlock()
+	}
+	return out, joinedErr
 }
 
 // parseCheckFile reads a check Markdown file: optional YAML front matter with its name, description, severity, globs, provider and model, then the criteria.
@@ -353,12 +404,12 @@ func compileGlob(g string) compiledGlob {
 	}
 	if prefix, ok := strings.CutSuffix(g, "/**"); ok && prefix != "" && !hasGlobMeta(prefix) {
 		cg.kind = globDirPrefix
-		cg.prefix = prefix + "/"
+		cg.prefix = g[:len(prefix)+1]
 		return cg
 	}
 	if prefix, rest, ok := strings.Cut(g, "/**/*"); ok && prefix != "" && rest != "" && !hasGlobMeta(prefix) && !hasGlobMeta(rest) && strings.IndexByte(rest, '/') < 0 {
 		cg.kind = globDirSuffix
-		cg.prefix = prefix + "/"
+		cg.prefix = g[:len(prefix)+1]
 		cg.affix = rest
 		return cg
 	}
@@ -382,7 +433,8 @@ func (cg compiledGlob) match(file, base string) bool {
 	case globAny:
 		return true
 	case globBaseSuffix:
-		return strings.HasSuffix(base, cg.affix)
+		// cg.affix contains no '/', so HasSuffix(file, affix) == HasSuffix(base, affix).
+		return strings.HasSuffix(file, cg.affix)
 	case globBasePrefix:
 		return strings.HasPrefix(base, cg.affix)
 	case globExact:
@@ -393,7 +445,8 @@ func (cg compiledGlob) match(file, base string) bool {
 	case globDirPrefix:
 		return strings.HasPrefix(file, cg.prefix) || file == cg.prefix[:len(cg.prefix)-1]
 	case globDirSuffix:
-		return strings.HasPrefix(file, cg.prefix) && strings.HasSuffix(base, cg.affix)
+		// cg.affix contains no '/', so HasSuffix(file, affix) == HasSuffix(base, affix).
+		return strings.HasPrefix(file, cg.prefix) && strings.HasSuffix(file, cg.affix)
 	default:
 		if !cg.hasSlash {
 			ok, _ := doublestar.Match(cg.raw, base)
@@ -406,7 +459,7 @@ func (cg compiledGlob) match(file, base string) bool {
 
 // smallStringSet is a zero-allocation inline string set for small cardinalities (e.g. unique file extensions or top-level directories in a diff) that spills to a map only when exceeding its inline capacity.
 type smallStringSet struct {
-	inline [16]string
+	inline [24]string
 	n      int
 	more   map[string]struct{}
 }
@@ -426,7 +479,7 @@ func (s *smallStringSet) add(v string) {
 		s.n++
 		return
 	}
-	s.more = make(map[string]struct{}, 32)
+	s.more = make(map[string]struct{}, 48)
 	for i := 0; i < s.n; i++ {
 		s.more[s.inline[i]] = struct{}{}
 	}
@@ -446,12 +499,37 @@ func (s *smallStringSet) has(v string) bool {
 	return false
 }
 
+// hasDirPrefix reports whether any directory in s equals prefixDir (prefix without trailing '/')
+// or starts with prefix (which must end with '/').
+func (s *smallStringSet) hasDirPrefix(prefix string) bool {
+	prefixDir := prefix[:len(prefix)-1]
+	if s.more != nil {
+		if _, ok := s.more[prefixDir]; ok {
+			return true
+		}
+		for d := range s.more {
+			if strings.HasPrefix(d, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < s.n; i++ {
+		d := s.inline[i]
+		if d == prefixDir || strings.HasPrefix(d, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // selectFilesIndex summarizes a diff's file list in one O(F) pass so Select can decide or reject
-// most glob patterns (extensions, top-level dirs, basename prefixes) in O(1) without rescanning files.
+// most glob patterns (extensions, top-level dirs, unique parent dirs, basename prefixes) without rescanning files.
 type selectFilesIndex struct {
 	files         []string
 	exts          smallStringSet
 	topDirs       smallStringSet
+	parentDirs    smallStringSet
 	baseFirstMask [2]uint64
 	hasNonASCII   bool
 }
@@ -459,12 +537,19 @@ type selectFilesIndex struct {
 func buildSelectFilesIndex(files []string) selectFilesIndex {
 	idx := selectFilesIndex{files: files}
 	for _, f := range files {
-		if slash := strings.IndexByte(f, '/'); slash >= 0 {
+		slash := strings.IndexByte(f, '/')
+		var base string
+		if slash >= 0 {
 			idx.topDirs.add(f[:slash])
-		} else if f != "" {
-			idx.topDirs.add(f)
+			lastSlash := strings.LastIndexByte(f, '/')
+			idx.parentDirs.add(f[:lastSlash])
+			base = f[lastSlash+1:]
+		} else {
+			if f != "" {
+				idx.topDirs.add(f)
+			}
+			base = f
 		}
-		base := fastBase(f)
 		if len(base) > 0 {
 			c := base[0]
 			if c < 128 {
@@ -522,14 +607,26 @@ func (idx *selectFilesIndex) applies(c protocol.ReviewCheck) bool {
 			if dot := strings.LastIndexByte(cg.affix, '.'); dot >= 0 && !idx.exts.has(cg.affix[dot:]) {
 				continue
 			}
-			needBase = true
 		case globBasePrefix:
 			if len(cg.affix) > 0 && !idx.hasBaseFirst(cg.affix[0]) {
 				continue
 			}
 			needBase = true
 		case globDirPrefix:
-			if !idx.topDirs.has(firstPathSeg(cg.prefix)) {
+			prefixDir := cg.prefix[:len(cg.prefix)-1]
+			top := firstPathSeg(prefixDir)
+			if !idx.topDirs.has(top) {
+				continue
+			}
+			if len(top) == len(prefixDir) {
+				// Single-segment dir prefix ("api/**"): topDirs having "api" is necessary and sufficient.
+				return true
+			}
+			if idx.parentDirs.hasDirPrefix(cg.prefix) {
+				return true
+			}
+			// Could still match an exact file path equal to prefixDir whose parent dir is parentOf(prefixDir).
+			if ls := strings.LastIndexByte(prefixDir, '/'); ls >= 0 && !idx.parentDirs.has(prefixDir[:ls]) {
 				continue
 			}
 		case globDirSuffix:
@@ -539,10 +636,15 @@ func (idx *selectFilesIndex) applies(c protocol.ReviewCheck) bool {
 			if dot := strings.LastIndexByte(cg.affix, '.'); dot >= 0 && !idx.exts.has(cg.affix[dot:]) {
 				continue
 			}
-			needBase = true
+			if !idx.parentDirs.hasDirPrefix(cg.prefix) {
+				continue
+			}
 		case globExact:
 			if cg.hasSlash {
 				if !idx.topDirs.has(firstPathSeg(cg.affix)) {
+					continue
+				}
+				if ls := strings.LastIndexByte(cg.affix, '/'); ls >= 0 && !idx.parentDirs.has(cg.affix[:ls]) {
 					continue
 				}
 			} else {
@@ -601,7 +703,7 @@ func Applies(c protocol.ReviewCheck, files []string) bool {
 		if cg.kind == globAny {
 			return true
 		}
-		if !cg.hasSlash || cg.kind == globDirSuffix {
+		if cg.kind == globBasePrefix || (cg.kind == globExact && !cg.hasSlash) || (cg.kind == globDoublestar && !cg.hasSlash) {
 			needBase = true
 		}
 		globs = append(globs, cg)
@@ -633,7 +735,7 @@ func Select(all []protocol.ReviewCheck, names []string, files []string) ([]proto
 		if len(all) == 0 {
 			return nil, nil
 		}
-		var out []protocol.ReviewCheck
+		out := make([]protocol.ReviewCheck, 0, min(len(all), 8))
 		if len(all) > 1 && len(files) > 0 {
 			idx := buildSelectFilesIndex(files)
 			for _, c := range all {
@@ -641,12 +743,18 @@ func Select(all []protocol.ReviewCheck, names []string, files []string) ([]proto
 					out = append(out, c)
 				}
 			}
+			if len(out) == 0 {
+				return nil, nil
+			}
 			return out, nil
 		}
 		for _, c := range all {
 			if Applies(c, files) {
 				out = append(out, c)
 			}
+		}
+		if len(out) == 0 {
+			return nil, nil
 		}
 		return out, nil
 	}

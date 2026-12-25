@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"sync"
 
 	"github.com/nsgo-dev/nsgo/image/svg"
 )
@@ -84,90 +85,217 @@ const (
 	minVisible  = 8
 )
 
+var srgbLinearLUT = func() [256]float64 {
+	var lut [256]float64
+	for i := range 256 {
+		s := float64(i) / 255
+		if s <= 0.04045 {
+			lut[i] = s / 12.92
+		} else {
+			lut[i] = math.Pow((s+0.055)/1.055, 2.4)
+		}
+	}
+	return lut
+}()
+
+// cornersCutMask caches the static probe x probe rounded-corner cut mask so Check does not re-rasterize the icon outline on every call.
+var cornersCutMask = sync.OnceValues(func() ([]uint8, error) {
+	outline, err := svg.Rasterize(Concept{background: `<path d="` + corners + `"/>`}.Master(), probe, probe)
+	if err != nil {
+		return nil, err
+	}
+	mask := make([]uint8, probe*probe)
+	for y := range probe {
+		rowOff := y * outline.Stride
+		maskRow := y * probe
+		edgeY := y == 0 || y == probe-1
+		for x := range probe {
+			if edgeY || x == 0 || x == probe-1 || outline.Pix[rowOff+x*4+3] < 255-grazed {
+				mask[maskRow+x] = 1
+			}
+		}
+	}
+	return mask, nil
+})
+
 // Check draws the concept and adds what is wrong with its picture. It takes long enough to be kept off the main thread.
 func (c Concept) Check() Concept {
 	c.Issues = slices.Clone(c.Issues)
 	if !c.Drawn() {
 		return c
 	}
-	if _, err := svg.Rasterize(c.Master(), probe, probe); err != nil {
-		c.report(Broken, err.Error())
+	masterSrc := c.Master()
+	bgSrc := c.AndroidBackground()
+	fgSrc := c.document("", c.foreground)
+
+	var (
+		masterErr  error
+		background *image.RGBA
+		bgErr      error
+		foreground *image.RGBA
+		fgErr      error
+		wg         sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		background, bgErr = svg.Rasterize(bgSrc, probe, probe)
+	}()
+	go func() {
+		defer wg.Done()
+		foreground, fgErr = svg.Rasterize(fgSrc, probe, probe)
+	}()
+	_, masterErr = svg.Rasterize(masterSrc, probe, probe)
+	wg.Wait()
+
+	if masterErr != nil {
+		c.report(Broken, masterErr.Error())
 		return c
 	}
-	background, err := svg.Rasterize(c.AndroidBackground(), probe, probe)
-	if err != nil {
-		c.report(Broken, err.Error())
+	if bgErr != nil {
+		c.report(Broken, bgErr.Error())
 		return c
 	}
-	foreground, err := svg.Rasterize(c.document("", c.foreground), probe, probe)
-	if err != nil {
-		c.report(Broken, err.Error())
+	if fgErr != nil {
+		c.report(Broken, fgErr.Error())
 		return c
 	}
-	if empty(background) {
+
+	bgHasColor, bgOpaque := inspectBackground(background)
+	if !bgHasColor {
 		c.report(NoBackground, "")
 	}
-	if empty(foreground) {
+	cutMask, err := cornersCutMask()
+	if err != nil {
+		// Check foreground emptiness before returning outline error to preserve issue order.
+		if !hasColor(foreground) {
+			c.report(NoForeground, "")
+		}
+		if !c.Drawn() {
+			return c
+		}
+		if !bgOpaque {
+			c.report(SeeThrough, "")
+		}
+		c.report(Broken, err.Error())
+		return c
+	}
+
+	fgHasColor, isCut, isOutsideSafe := inspectForeground(foreground, cutMask)
+	if !fgHasColor {
 		c.report(NoForeground, "")
 	}
 	if !c.Drawn() {
 		return c
 	}
-	if !background.Opaque() {
+	if !bgOpaque {
 		c.report(SeeThrough, "")
 	}
-	outline, err := svg.Rasterize(Concept{background: `<path d="` + corners + `"/>`}.Master(), probe, probe)
-	if err != nil {
-		c.report(Broken, err.Error())
-		return c
-	}
-	if reaches(foreground, func(x, y int) bool {
-		return x == 0 || y == 0 || x == probe-1 || y == probe-1 || outline.RGBAAt(x, y).A < 255-grazed
-	}) {
+	if isCut {
 		c.report(Cut, "")
 	}
-	const safe = float64(androidSafe) / androidShown * probe / 2
-	if reaches(foreground, func(x, y int) bool {
-		return math.Hypot(float64(x)+0.5-probe/2, float64(y)+0.5-probe/2) > safe+1
-	}) {
+	if isOutsideSafe {
 		c.report(OutsideSafe, "")
 	}
-	if background.Opaque() {
-		if seen, err := c.visible(16); err == nil && seen < minVisible {
+	if bgOpaque {
+		if seen, err := visibleSources(masterSrc, bgSrc, 16); err == nil && seen < minVisible {
 			c.report(Faint, "")
 		}
 	}
 	return c
 }
 
-func empty(m *image.RGBA) bool { return !reaches(m, func(int, int) bool { return true }) }
+func inspectBackground(m *image.RGBA) (colored, opaque bool) {
+	pix := m.Pix
+	opaque = true
+	for i := 3; i < len(pix); i += 4 {
+		a := pix[i]
+		if a != 0xff {
+			opaque = false
+		}
+		if a > grazed {
+			colored = true
+		}
+		if colored && !opaque {
+			break
+		}
+	}
+	return colored, opaque
+}
 
-// reaches reports whether m has colour where in says.
-func reaches(m *image.RGBA, in func(x, y int) bool) bool {
-	b := m.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if m.Pix[m.PixOffset(x, y)+3] > grazed && in(x, y) {
-				return true
-			}
+func hasColor(m *image.RGBA) bool {
+	pix := m.Pix
+	for i := 3; i < len(pix); i += 4 {
+		if pix[i] > grazed {
+			return true
 		}
 	}
 	return false
 }
 
+func inspectForeground(m *image.RGBA, cutMask []uint8) (colored, cut, outsideSafe bool) {
+	const safe = float64(androidSafe) / androidShown * probe / 2
+	const safeLimitSq = (safe + 1) * (safe + 1)
+	const half = float64(probe) / 2
+	pix := m.Pix
+	stride := m.Stride
+	for y := range probe {
+		dy := float64(y) + 0.5 - half
+		dySq := dy * dy
+		rowOff := y * stride
+		maskRow := y * probe
+		for x := range probe {
+			if pix[rowOff+x*4+3] <= grazed {
+				continue
+			}
+			colored = true
+			if !cut && cutMask[maskRow+x] != 0 {
+				cut = true
+			}
+			if !outsideSafe {
+				dx := float64(x) + 0.5 - half
+				if dx*dx+dySq > safeLimitSq {
+					outsideSafe = true
+				}
+			}
+			if cut && outsideSafe {
+				return true, true, true
+			}
+		}
+	}
+	return colored, cut, outsideSafe
+}
+
 // visible counts the pixels of an icon of that side in which the mark stands out from the background it covers.
 func (c Concept) visible(side int) (int, error) {
-	whole, err := svg.Rasterize(c.Master(), side, side)
-	if err != nil {
-		return 0, err
+	return visibleSources(c.Master(), c.AndroidBackground(), side)
+}
+
+func visibleSources(masterSrc, bgSrc []byte, side int) (int, error) {
+	var (
+		whole     *image.RGBA
+		ground    *image.RGBA
+		wholeErr  error
+		groundErr error
+		wg        sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ground, groundErr = svg.Rasterize(bgSrc, side, side)
+	}()
+	whole, wholeErr = svg.Rasterize(masterSrc, side, side)
+	wg.Wait()
+	if wholeErr != nil {
+		return 0, wholeErr
 	}
-	ground, err := svg.Rasterize(c.AndroidBackground(), side, side)
-	if err != nil {
-		return 0, err
+	if groundErr != nil {
+		return 0, groundErr
 	}
 	count := 0
-	for i := 0; i < len(whole.Pix); i += 4 {
-		a, b := luminance(whole.Pix[i:]), luminance(ground.Pix[i:])
+	wp, gp := whole.Pix, ground.Pix
+	for i := 0; i < len(wp); i += 4 {
+		a, b := luminance(wp[i:]), luminance(gp[i:])
 		if (max(a, b)+0.05)/(min(a, b)+0.05) >= minContrast {
 			count++
 		}
@@ -177,12 +305,5 @@ func (c Concept) visible(side int) (int, error) {
 
 // luminance is WCAG's relative luminance of an opaque pixel.
 func luminance(p []uint8) float64 {
-	linear := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*linear(p[0]) + 0.7152*linear(p[1]) + 0.0722*linear(p[2])
+	return 0.2126*srgbLinearLUT[p[0]] + 0.7152*srgbLinearLUT[p[1]] + 0.0722*srgbLinearLUT[p[2]]
 }

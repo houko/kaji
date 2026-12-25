@@ -102,9 +102,12 @@ type member struct {
 	started time.Time
 }
 
+var proxyProtoHeader = []byte("PROXY TCP4 127.0.0.1 127.0.0.1 1 1\r\n")
+
 // Balancer holds the public address of a daemon and decides which member gets what: it passes connections of clients on to the active one, connects that one with the workers, and replaces members.
 type Balancer struct {
 	opts Options
+	pid  int
 	// change is held while a member starts or takes over.
 	change sync.Mutex
 
@@ -162,11 +165,11 @@ func New(opts Options) *Balancer {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	return &Balancer{opts: opts, changed: make(chan struct{}), lost: make(chan *member, 1), fatal: make(chan error, 1)}
+	return &Balancer{opts: opts, pid: os.Getpid(), changed: make(chan struct{}), lost: make(chan *member, 1), fatal: make(chan error, 1)}
 }
 
 func (b *Balancer) controlBase() string {
-	return filepath.Join(b.opts.Dir, strconv.Itoa(os.Getpid())+"-balancer")
+	return filepath.Join(b.opts.Dir, strconv.Itoa(b.pid)+"-balancer")
 }
 
 // Run starts binary as the first member and serves until ctx ends, the daemon is shut down or it cannot be kept running. No member runs any more when it returns.
@@ -309,15 +312,22 @@ func (b *Balancer) handler() http.Handler {
 
 // Status lists the members, oldest first.
 func (b *Balancer) Status() protocol.ClusterStatus {
+	type drainingRef struct {
+		index int
+		m     *member
+	}
 	b.mu.Lock()
-	st := protocol.ClusterStatus{BalancerPID: os.Getpid(), Members: []protocol.ClusterMember{}}
+	st := protocol.ClusterStatus{BalancerPID: b.pid, Members: make([]protocol.ClusterMember, len(b.members))}
 	if b.rollout != nil {
 		r := *b.rollout
 		st.Rollout = &r
 	}
-	members := append([]*member(nil), b.members...)
-	for _, m := range members {
-		st.Members = append(st.Members, protocol.ClusterMember{PID: m.proc.PID(), Version: m.version, State: m.state, StartedAt: m.started, Workers: m.workers.count()})
+	var draining []drainingRef
+	for i, m := range b.members {
+		st.Members[i] = protocol.ClusterMember{PID: m.proc.PID(), Version: m.version, State: m.state, StartedAt: m.started, Workers: m.workers.count()}
+		if m.state == StateDraining {
+			draining = append(draining, drainingRef{index: i, m: m})
+		}
 	}
 	active := b.active
 	b.mu.Unlock()
@@ -325,18 +335,25 @@ func (b *Balancer) Status() protocol.ClusterStatus {
 		st.Previous = b.opts.Previous(active.version)
 	}
 	// The active daemon counts its sessions, terminals and scripts (see server.Options.ClusterStatus).
-	var wg sync.WaitGroup
-	for i, m := range members {
-		if st.Members[i].State == StateDraining {
+	switch len(draining) {
+	case 0:
+	case 1:
+		var ms memberStatus
+		if draining[0].m.client.do(context.Background(), time.Second, http.MethodGet, pathStatus, nil, &ms) == nil {
+			st.Members[draining[0].index].Scripts = ms.Scripts
+		}
+	default:
+		var wg sync.WaitGroup
+		for _, d := range draining {
 			wg.Go(func() {
 				var ms memberStatus
-				if m.client.do(context.Background(), time.Second, http.MethodGet, pathStatus, nil, &ms) == nil {
-					st.Members[i].Scripts = ms.Scripts
+				if d.m.client.do(context.Background(), time.Second, http.MethodGet, pathStatus, nil, &ms) == nil {
+					st.Members[d.index].Scripts = ms.Scripts
 				}
 			})
 		}
+		wg.Wait()
 	}
-	wg.Wait()
 	return st
 }
 
@@ -350,28 +367,37 @@ func (b *Balancer) drainingScripts(ctx context.Context) ([]scripts.Snapshot, err
 		}
 	}
 	b.mu.Unlock()
+	if len(draining) == 0 {
+		return nil, nil
+	}
+	fetchOne := func(m *member) ([]scripts.Snapshot, error) {
+		var list []scripts.Snapshot
+		err := m.client.do(ctx, scriptsTimeout, http.MethodGet, pathScripts, nil, &list)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if err == nil {
+			m.scripts = list
+		}
+		select {
+		case <-m.exited:
+			if err != nil {
+				return nil, nil
+			}
+		default:
+			if m.scripts == nil {
+				return nil, err
+			}
+		}
+		return m.scripts, nil
+	}
+	if len(draining) == 1 {
+		return fetchOne(draining[0])
+	}
 	lists, errs := make([][]scripts.Snapshot, len(draining)), make([]error, len(draining))
 	var wg sync.WaitGroup
 	for i, m := range draining {
 		wg.Go(func() {
-			var list []scripts.Snapshot
-			err := m.client.do(ctx, scriptsTimeout, http.MethodGet, pathScripts, nil, &list)
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if err == nil {
-				m.scripts = list
-			}
-			select {
-			case <-m.exited:
-				if err != nil {
-					return
-				}
-			default:
-				if m.scripts == nil {
-					errs[i] = err
-				}
-			}
-			lists[i] = m.scripts
+			lists[i], errs[i] = fetchOne(m)
 		})
 	}
 	wg.Wait()
@@ -451,6 +477,12 @@ func (b *Balancer) finishRollout(state, reason string) {
 // dial connects a client to the active member, waiting for one while a member takes over or restarts.
 func (b *Balancer) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	var d net.Dialer
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		b.mu.Lock()
 		m, changed := b.active, b.changed
@@ -462,11 +494,16 @@ func (b *Balancer) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 				return c, nil
 			}
 		}
+		if timer == nil {
+			timer = time.NewTimer(100 * time.Millisecond)
+		} else {
+			timer.Reset(100 * time.Millisecond)
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-changed:
-		case <-time.After(100 * time.Millisecond):
+		case <-timer.C:
 		}
 	}
 }
@@ -479,7 +516,7 @@ func (b *Balancer) start(ctx context.Context, binary string) (*member, error) {
 		return nil, errors.New("the daemon is stopping")
 	}
 	b.next++
-	spec := Spec{Binary: binary, Base: filepath.Join(b.opts.Dir, fmt.Sprintf("%d-%d", os.Getpid(), b.next)), Balancer: ControlSocket(b.controlBase())}
+	spec := Spec{Binary: binary, Base: filepath.Join(b.opts.Dir, fmt.Sprintf("%d-%d", b.pid, b.next)), Balancer: ControlSocket(b.controlBase())}
 	workers, err := newWorkerRoutes(spec.Base)
 	if err != nil {
 		b.mu.Unlock()
@@ -497,6 +534,8 @@ func (b *Balancer) start(ctx context.Context, binary string) (*member, error) {
 	go b.wait(m)
 
 	deadline := time.Now().Add(standbyTimeout)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
 	for {
 		var st memberStatus
 		err := m.client.do(ctx, time.Second, http.MethodGet, pathStatus, nil, &st)
@@ -512,7 +551,7 @@ func (b *Balancer) start(ctx context.Context, binary string) (*member, error) {
 		case <-ctx.Done():
 			b.end(m)
 			return nil, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
+		case <-tick.C:
 		}
 		if time.Now().After(deadline) {
 			b.end(m)
@@ -565,10 +604,12 @@ func (b *Balancer) setActiveLocked(m *member) {
 // end stops a member that is not needed and waits until it is gone.
 func (b *Balancer) end(m *member) {
 	m.proc.Stop()
+	timer := time.NewTimer(stopTimeout)
+	defer timer.Stop()
 	select {
 	case <-m.exited:
 		return
-	case <-time.After(stopTimeout):
+	case <-timer.C:
 	}
 	b.opts.Log.Warn("a daemon did not stop and is killed", "pid", m.proc.PID())
 	m.proc.Kill()
@@ -602,7 +643,7 @@ func (b *Balancer) healthy(ctx context.Context, m *member) error {
 			if err != nil {
 				return nil, err
 			}
-			if _, err := c.Write([]byte("PROXY TCP4 127.0.0.1 127.0.0.1 1 1\r\n")); err != nil {
+			if _, err := c.Write(proxyProtoHeader); err != nil {
 				_ = c.Close()
 				return nil, err
 			}
