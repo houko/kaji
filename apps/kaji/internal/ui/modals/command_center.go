@@ -6,13 +6,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -638,9 +639,12 @@ func activeWorkspaceItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 // workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or agent title (Paseo use-archived-workspace-search), which their row brings back.
 func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	workspaces := app.Workspaces.Get()
+	return appendWorkspaceItems(cx, app, workspaces, nil, make([]base.CommandItem, 0, len(workspaces)))
+}
+
+func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, out []base.CommandItem) []base.CommandItem {
 	activeGroup := locales.NavWorkspaces(cx)
 	folderIcon := lucide.Folder()
-	out := make([]base.CommandItem, 0, len(workspaces))
 	archivedCount := 0
 	for _, w := range workspaces {
 		if w.Archived {
@@ -658,20 +662,49 @@ func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	if archivedCount == 0 {
 		return out
 	}
-	agents := app.Agents.Get()
+	if agents == nil {
+		agents = app.Agents.Get()
+	}
 	archivedGroup := locales.ShellGroupArchived(cx)
 	restoreIcon := lucide.ArchiveRestore()
-	agentsByWS := make(map[string][]string, archivedCount)
+	archIdx := make(map[string]int, archivedCount)
+	counts := make([]int, archivedCount)
+	idx := 0
 	for _, w := range workspaces {
 		if w.Archived {
-			agentsByWS[w.ID] = []string{w.Branch}
+			archIdx[w.ID] = idx
+			counts[idx] = 1
+			idx++
 		}
+	}
+	totalKW := archivedCount
+	for _, a := range agents {
+		if i, ok := archIdx[a.WorkspaceID]; ok {
+			counts[i]++
+			totalKW++
+		}
+	}
+	slab := make([]string, totalKW)
+	kwSlices := make([][]string, archivedCount)
+	pos := 0
+	idx = 0
+	for _, w := range workspaces {
+		if !w.Archived {
+			continue
+		}
+		c := counts[idx]
+		s := slab[pos : pos+1 : pos+c]
+		s[0] = w.Branch
+		kwSlices[idx] = s
+		pos += c
+		idx++
 	}
 	for _, a := range agents {
-		if kw, ok := agentsByWS[a.WorkspaceID]; ok {
-			agentsByWS[a.WorkspaceID] = append(kw, a.Title)
+		if i, ok := archIdx[a.WorkspaceID]; ok {
+			kwSlices[i] = append(kwSlices[i], a.Title)
 		}
 	}
+	idx = 0
 	for _, w := range workspaces {
 		if !w.Archived {
 			continue
@@ -680,18 +713,22 @@ func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 			ID:          "archived:" + w.ID,
 			Label:       w.Title,
 			Description: w.Branch,
-			Keywords:    agentsByWS[w.ID],
+			Keywords:    kwSlices[idx],
 			Group:       archivedGroup,
 			Icon:        restoreIcon,
 		})
+		idx++
 	}
 	return out
 }
 
 // buildBaseCommandItems lists the palette's non-entity action, navigation, pane, tab, agent-control and composer rows before shortcuts are attached.
 func buildBaseCommandItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	return appendBaseCommandItems(cx, app, make([]base.CommandItem, 0, 128))
+}
+
+func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.CommandItem) []base.CommandItem {
 	sh := app.Shell
-	var out []base.CommandItem
 	actions := locales.ShellGroupActions(cx)
 
 	// Quick Actions
@@ -824,22 +861,25 @@ func buildBaseCommandItems(cx *core.Scope, app *state.AppState) []base.CommandIt
 	}
 
 	// Agent controls for the focused agent (Paseo agent-control-contributions)
-	out = append(out, agentControlItems(cx, app)...)
+	out = appendAgentControlItems(cx, app, out)
 
 	// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")
-	out = append(out, composerItems(cx, app)...)
+	out = appendComposerItems(cx, app, out)
 	return out
 }
 
 // commandItems lists the palette's rows, with files among them. A row that performs a keyboard action shows the key bound to it now, and every action that works outside a focused list, slot or Review pane has a row.
 func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem) []base.CommandItem {
-	out := buildBaseCommandItems(cx, app)
+	workspaces := app.Workspaces.Get()
+	agents := app.Agents.Get()
+	out := make([]base.CommandItem, 0, 128+len(files)+len(workspaces)+len(agents)+len(state.ShortcutActions))
+	out = appendBaseCommandItems(cx, app, out)
 
 	// Workspace files
 	out = append(out, files...)
 
-	out = append(out, workspaceItems(cx, app)...)
-	out = append(out, agentItems(cx, app)...)
+	out = appendWorkspaceItems(cx, app, workspaces, agents, out)
+	out = appendAgentItems(cx, app, agents, out)
 
 	return withShortcuts(cx, app, out)
 }
@@ -854,7 +894,7 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	case scopeForge:
 		return forgeItems(cx, app)
 	case scopeSettings:
-		return settingItems(cx, app.LocalUpdate != nil)
+		return settingItems(cx, app.HasSetting)
 	case scopeWorkspaces:
 		if !q.Archived && len(q.Hosts) == 0 && len(q.Labels) == 0 {
 			return workspaceItems(cx, app)
@@ -864,23 +904,68 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	return commandItems(cx, app, files())
 }
 
+type agentDescKey struct {
+	provider string
+	status   protocol.AgentStatus
+}
+
+var (
+	agentDescMu    sync.Mutex
+	agentDescTable atomic.Pointer[map[agentDescKey]string]
+)
+
+func internAgentDescription(k agentDescKey) (string, *map[agentDescKey]string) {
+	agentDescMu.Lock()
+	defer agentDescMu.Unlock()
+	cur := agentDescTable.Load()
+	if cur != nil {
+		if s, ok := (*cur)[k]; ok {
+			return s, cur
+		}
+	}
+	s := k.provider + " · " + string(k.status)
+	size := 32
+	if cur != nil && len(*cur) < 512 {
+		size = len(*cur) + 1
+	}
+	next := make(map[agentDescKey]string, size)
+	if cur != nil && len(*cur) < 512 {
+		for ek, ev := range *cur {
+			next[ek] = ev
+		}
+	}
+	next[k] = s
+	agentDescTable.Store(&next)
+	return s, &next
+}
+
 // agentItems are the palette's agent rows, the live agents of the active host, which "@" searches alone.
 func agentItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	agents := app.Agents.Get()
 	if len(agents) == 0 {
 		return nil
 	}
+	return appendAgentItems(cx, app, agents, make([]base.CommandItem, 0, len(agents)))
+}
+
+func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.AgentSnapshot, out []base.CommandItem) []base.CommandItem {
+	if len(agents) == 0 {
+		return out
+	}
 	dark := cx.Dark()
 	group := locales.PaneChat(cx)
 	providers := app.Providers.Get()
-	extends := make(map[string]string, len(providers))
+	var extends map[string]string
 	for _, p := range providers {
 		if p.Extends != "" {
+			if extends == nil {
+				extends = make(map[string]string, len(providers))
+			}
 			extends[p.Provider] = p.Extends
 		}
 	}
 	icons := make(map[string]*core.SVG, len(providers)+2)
-	out := make([]base.CommandItem, 0, len(agents))
+	descMap := agentDescTable.Load()
 	for _, a := range agents {
 		if a.Archived {
 			continue
@@ -890,10 +975,20 @@ func agentItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 			icon = theme.ProviderIconSVG(a.Provider, extends[a.Provider], dark)
 			icons[a.Provider] = icon
 		}
+		dk := agentDescKey{provider: a.Provider, status: a.Status}
+		var desc string
+		if descMap != nil {
+			desc, ok = (*descMap)[dk]
+		} else {
+			ok = false
+		}
+		if !ok {
+			desc, descMap = internAgentDescription(dk)
+		}
 		out = append(out, base.CommandItem{
 			ID:          "agent:" + a.ID,
 			Label:       a.Title,
-			Description: a.Provider + " · " + string(a.Status),
+			Description: desc,
 			Group:       group,
 			Icon:        icon,
 		})
@@ -908,7 +1003,9 @@ func isEntityRow(id string) bool {
 
 // actionItems are the rows ">" searches: every row of commandItems that acts rather than opens a workspace, an agent or a file.
 func actionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
-	return withShortcuts(cx, app, buildBaseCommandItems(cx, app))
+	out := make([]base.CommandItem, 0, 128+len(state.ShortcutActions))
+	out = appendBaseCommandItems(cx, app, out)
+	return withShortcuts(cx, app, out)
 }
 
 // paletteNeeds are the workspaces of the empty query's Needs you rows: the first paletteDigitKeys of those that wait on the user to act on any host, as the Dock badge counts them (state.HomeState.Waiting).
@@ -1186,7 +1283,7 @@ func forgeItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 }
 
 // settingItems are the rows "," searches: Settings' sections, then every setting of state.SettingsIndex under the group and section that show it, each of which opens Settings on it.
-func settingItems(cx *core.Scope, local bool) []base.CommandItem {
+func settingItems(cx *core.Scope, has func(id string) bool) []base.CommandItem {
 	group := locales.NavSettings(cx)
 	type where struct {
 		path string
@@ -1209,7 +1306,7 @@ func settingItems(cx *core.Scope, local bool) []base.CommandItem {
 	}
 	msgs := locales.For(cx)
 	for _, e := range state.SettingsIndex {
-		if e.ID == "about.local-update" && !local || e.ID == "general.crash-reports" && !errtrack.Supported {
+		if !has(e.ID) {
 			continue
 		}
 		sec := sections[e.Section]
@@ -1223,44 +1320,102 @@ func hostWorkspaceID(hw state.HostWorkspace) string {
 	return "hostws:" + hw.HostID + "/" + hw.Workspace.ID
 }
 
+// matchesAllLabelIDs reports whether every filter in values matches at least one label name resolved from labelIDs via labels.
+func matchesAllLabelIDs(values, labelIDs []string, labels map[string]string) bool {
+	for _, v := range values {
+		found := false
+		for _, id := range labelIDs {
+			if n, ok := labels[id]; ok && containsFoldLower(n, v) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 // filteredWorkspaceItems are the workspaces q's filters keep: with is:archived the archived ones, which their row brings back, else the active ones; with label: those with a label of that name; with host: those of a host of that name, other saved hosts' among them, which their row switches to.
 func filteredWorkspaceItems(cx *core.Scope, app *state.AppState, q paletteQuery) []base.CommandItem {
 	host := app.ActiveHostName()
-	localHostMatches := matchesAll(q.Hosts, []string{host})
+	var localHostBuf [1]string
+	localHostBuf[0] = host
+	localHostMatches := matchesAll(q.Hosts, localHostBuf[:])
 	var out []base.CommandItem
 	if localHostMatches {
 		allLabels := app.Labels.Get()
 		labels := make(map[string]string, len(allLabels))
+		useMask := len(q.Labels) > 0 && len(q.Labels) <= 64
+		var labelMask map[string]uint64
+		var wantMask, unionMask uint64
+		if useMask {
+			labelMask = make(map[string]uint64, len(allLabels))
+			if len(q.Labels) == 64 {
+				wantMask = ^uint64(0)
+			} else {
+				wantMask = (uint64(1) << len(q.Labels)) - 1
+			}
+		}
 		for _, l := range allLabels {
 			labels[l.ID] = l.Name
-		}
-		wsGroup := locales.NavWorkspaces(cx)
-		wsIcon := lucide.Folder()
-		if q.Archived {
-			wsGroup = locales.ShellGroupArchived(cx)
-			wsIcon = lucide.ArchiveRestore()
-		}
-		for _, w := range app.Workspaces.Get() {
-			if w.Archived != q.Archived {
-				continue
-			}
-			var names []string
-			if len(w.LabelIDs) > 0 {
-				names = make([]string, 0, len(w.LabelIDs))
-				for _, id := range w.LabelIDs {
-					if n, ok := labels[id]; ok {
-						names = append(names, n)
+			if useMask {
+				var m uint64
+				for j, f := range q.Labels {
+					if containsFoldLower(l.Name, f) {
+						m |= uint64(1) << j
 					}
 				}
+				if m != 0 {
+					labelMask[l.ID] = m
+					unionMask |= m
+				}
 			}
-			if !matchesAll(q.Labels, names) {
-				continue
+		}
+		workspaces := app.Workspaces.Get()
+		if !useMask || unionMask == wantMask {
+			wsGroup := locales.NavWorkspaces(cx)
+			wsIcon := lucide.Folder()
+			if q.Archived {
+				wsGroup = locales.ShellGroupArchived(cx)
+				wsIcon = lucide.ArchiveRestore()
 			}
-			id := "ws:" + w.ID
-			if w.Archived {
-				id = "archived:" + w.ID
+			for _, w := range workspaces {
+				if w.Archived != q.Archived {
+					continue
+				}
+				if len(q.Labels) > 0 {
+					if len(w.LabelIDs) == 0 {
+						continue
+					}
+					if useMask {
+						var got uint64
+						for _, id := range w.LabelIDs {
+							got |= labelMask[id]
+						}
+						if got != wantMask {
+							continue
+						}
+					} else if !matchesAllLabelIDs(q.Labels, w.LabelIDs, labels) {
+						continue
+					}
+				}
+				var names []string
+				if len(w.LabelIDs) > 0 {
+					names = make([]string, 0, len(w.LabelIDs))
+					for _, id := range w.LabelIDs {
+						if n, ok := labels[id]; ok {
+							names = append(names, n)
+						}
+					}
+				}
+				id := "ws:" + w.ID
+				if w.Archived {
+					id = "archived:" + w.ID
+				}
+				out = append(out, base.CommandItem{ID: id, Label: w.Title, Description: w.Branch, Keywords: names, Group: wsGroup, Icon: wsIcon})
 			}
-			out = append(out, base.CommandItem{ID: id, Label: w.Title, Description: w.Branch, Keywords: names, Group: wsGroup, Icon: wsIcon})
 		}
 	}
 	// Other hosts list their active workspaces without the labels, which are each host's own.
@@ -1363,9 +1518,13 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 
 // agentControlItems switches the focused agent's profile, model, mode and thinking effort from the palette.
 func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	return appendAgentControlItems(cx, app, nil)
+}
+
+func appendAgentControlItems(cx *core.Scope, app *state.AppState, out []base.CommandItem) []base.CommandItem {
 	a := app.SelectedAgent()
 	if a == nil || app.ActiveNav.Get() != state.NavWorkspace {
-		return nil
+		return out
 	}
 	var prov *protocol.ProviderSnapshotEntry
 	for _, p := range app.Providers.Get() {
@@ -1375,7 +1534,6 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 		}
 	}
 	group := locales.ShellGroupAgent(cx)
-	var out []base.CommandItem
 	if !app.SelectedAgentMoved() {
 		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}

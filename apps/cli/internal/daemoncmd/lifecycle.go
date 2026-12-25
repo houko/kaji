@@ -29,7 +29,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// RunDaemonForeground runs the daemon until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC.
+// RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
 	leaveCallerSession()
 	intents := make(chan server.LifecycleIntent, 1)
@@ -244,6 +244,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 						endpointNote = " (configured; the daemon of this home does not run)"
 					}
 				}
+				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if st, ok := out["rpc"].(map[string]any); ok {
 					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
@@ -443,7 +444,7 @@ func newDaemonRestartCmd() *cobra.Command {
 				}
 				if st["startedAt"] != before["startedAt"] || st["pid"] != before["pid"] {
 					cmdutil.PrintOutput(map[string]any{"action": "restarted", "previousPid": ack.PID, "pid": st["pid"], "startedAt": st["startedAt"]}, func() {
-						fmt.Printf("Restarted daemon at %s (PID %v → %v).\n", cmdutil.ResolveWSURL(), ack.PID, st["pid"])
+						fmt.Printf("Restarted daemon at %s (PID %d → %.0f).\n", cmdutil.ResolveWSURL(), ack.PID, st["pid"])
 					})
 					return nil
 				}

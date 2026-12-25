@@ -1510,6 +1510,32 @@ visualOpenLinkTitle:
   message: "ブラウザーでリンクを開きますか？"
 visualOpenLink:
   message: "開く"
+workerTitle:
+  message: "ワーカー"
+workerNone:
+  message: "なし"
+workerRunning:
+  message: "作業中"
+workerBackground:
+  message: "バックグラウンド作業"
+workerIdle:
+  message: "待機中"
+workerDetail:
+  message: "このエージェントを実行するプロセスです。Kaji が自動で起動し、終了します。"
+workerNoneDetail:
+  message: "このエージェントのワーカーは動いていません。必要なら次のターンで起動します。"
+workerState:
+  message: "状態"
+workerTurn:
+  message: "現在のターン"
+workerVersion:
+  message: "バージョン"
+workerProcess:
+  message: "プロセス"
+workerDaemon:
+  message: "接続先のデーモン"
+workerOutdated:
+  message: "デーモンは別のビルドです。このワーカーの作業が終わると、次のターンで新しいワーカーが起動します。"
 contextWindowTitle:
   message: コンテキストウィンドウ詳細
 contextWindowUsage:
@@ -2885,6 +2911,38 @@ notifyActionNotDelivered:
   message: "デーモンに接続できません。エージェントを開いて対応してください。"
 notifyActionStale:
   message: "このリクエストはすでに処理されたか、変更されています。"
+widgetAgentsName:
+  message: "エージェント"
+widgetAgentsDescription:
+  message: "実行中または対応待ちのエージェントを表示します。"
+liveActivity:
+  message: "ライブアクティビティ"
+liveActivityDetail:
+  message: "実行中のエージェントのタイトルをロック画面に表示します"
+liveApprovals:
+  message: "ロック画面で承認"
+liveApprovalsDetail:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
+liveApprovalsDetailUnlocked:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+liveWaitingApproval:
+  message: "承認待ち"
+liveWaitingAnswer:
+  message: "回答待ち"
+liveFinished:
+  message: "完了"
+liveSending:
+  message: "送信中…"
+liveUnconfirmed:
+  message: "確認できませんでした。Kaji を開いて対応してください。"
+liveMore:
+  message: "ほか {count} 件が実行中"
+liveAsOf:
+  message: "{time} 時点"
+liveWhileRunning:
+  message: "Kaji 実行中のみ"
+liveNone:
+  message: "実行中のエージェントはありません"
 settingsAgentTools:
   message: エージェントツール
 settingsKajiTools:
@@ -3987,6 +4045,90 @@ daemonRunAsService:
   message: "ログインサービスとして実行"
 daemonRunAsServiceDetail:
   message: "launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です"
+clusterTitle:
+  message: "稼働中のデーモン"
+clusterBalancer:
+  message: "ロードバランサー"
+clusterBalancerDetail:
+  message: "クライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めます"
+clusterAlone:
+  message: "ロードバランサーなしで、すべての作業を行います"
+clusterActive:
+  message: "稼働中"
+clusterDraining:
+  message: "終了待ち"
+clusterUpdating:
+  message: "更新中"
+clusterWaiting:
+  message: "待機中"
+clusterFailed:
+  message: "失敗"
+clusterNewWork:
+  message: "ロードバランサーがすべての作業をここへ送ります"
+clusterDrainingDetail:
+  message: "ロードバランサーは作業を送りません。スクリプトが終わると停止します"
+clusterStandbyDetail:
+  message: "起動中。準備ができるとロードバランサーが作業を送ります"
+clusterUptime:
+  message: "稼働時間 {time}"
+clusterWorkers:
+  message: "ワーカー {count} 個"
+clusterTerminals:
+  message: "ターミナル {count} 個"
+clusterScripts:
+  message: "スクリプト {count} 個"
+clusterLastChange:
+  message: "直近の切り替え"
+clusterRolloutRunning:
+  message: "ロードバランサーが作業を v{from} から v{to} へ移しています"
+clusterRolloutWaiting:
+  message: "デーモンの手が空きしだい、ロードバランサーが作業を v{to} へ移します（{reason}）"
+clusterRolloutFailed:
+  message: "ロードバランサーは作業を v{to} へ移せませんでした: {reason}"
+clusterRolloutDone:
+  message: "ロードバランサーが作業を v{from} から v{to} へ移しました"
+clusterUpdates:
+  message: "デーモンの更新"
+clusterUnmanaged:
+  message: "このデーモンは、起動したアプリが更新します"
+clusterUpdateOwnBuild:
+  message: "公式リリースではないため、自動では更新されません"
+clusterUpdateChecking:
+  message: "新しいリリースを確認しています"
+clusterUpdateInstalling:
+  message: "v{version} をインストールしています"
+clusterUpdateCurrent:
+  message: "最新のリリースです"
+clusterUpdateWaiting:
+  message: "v{version} はデーモンの手が空くのを待っています"
+clusterUpdateSkipped:
+  message: "v{version} はスキップされます。「今すぐ更新」で再試行します"
+clusterUpdateError:
+  message: "リリースを確認できませんでした: {reason}"
+clusterUpdateOff:
+  message: "自動更新はオフです"
+clusterUpdatePinned:
+  message: "ローカルビルドが選択されているため、そのまま使います"
+clusterUpdateSoon:
+  message: "まもなく最初の確認を行います"
+clusterUpdateNow:
+  message: "今すぐ更新"
+clusterDrain:
+  message: "入れ替える"
+clusterRollBack:
+  message: "元に戻す"
+clusterStopScripts:
+  message: "スクリプトを停止"
+clusterDrainTitle:
+  message: "このデーモンを入れ替えますか？"
+clusterDrainActiveText:
+  message: "ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。エージェント、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。"
+clusterDrainScriptsText:
+  message: "まだ動いているスクリプト {count} 個を停止し、デーモンを終了します。"
+clusterRollBackTitle:
+  message: "v{version} に戻しますか？"
+clusterRollBackText:
+  message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。エージェント、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:
@@ -5728,6 +5870,46 @@ workspaceTools:
   message: "ツール"
 designNoFiles:
   message: "HTML デザインはありません"
+designLogo:
+  message: "ロゴ"
+designLogoBrief:
+  message: "製品名、用途、スタイル。参考画像はワークスペース内のパスで指定します。"
+designLogoPage:
+  message: "ページを表示"
+designLogoIcons:
+  message: "アイコンを表示"
+designLogoExport:
+  message: "アイコンを書き出す"
+designLogoNone:
+  message: "このページにはアイコンにできるロゴがありません。"
+logoDock:
+  message: "Dock"
+logoTaskbar:
+  message: "タスクバー"
+logoSkipped:
+  message: "書き出されません：{formats}"
+logoBadCanvas:
+  message: "描画領域は 0 0 1024 1024 である必要があります。"
+logoNoBackground:
+  message: "背景レイヤーがないか、空です。"
+logoNoForeground:
+  message: "マークのレイヤーがないか、空です。"
+logoLoose:
+  message: "{part} が背景とマークのレイヤーの外にあります。"
+logoUnsupported:
+  message: "{part} はアイコンファイルでは使えません。"
+logoExternal:
+  message: "{part} が図の外部を参照しています。"
+logoBroken:
+  message: "図を読み込めません：{reason}"
+logoSeeThrough:
+  message: "背景が正方形全体を覆っていません。"
+logoCut:
+  message: "マークが端か角丸にかかっています。"
+logoOutsideSafe:
+  message: "マークが、すべての Android 端末で表示される範囲からはみ出しています。"
+logoFaint:
+  message: "16 px ではマークが背景とほとんど見分けられません。"
 navigationBack:
   message: "戻る"
 navigationForward:
@@ -8063,6 +8245,52 @@ nodeTerminals:
   message: "ターミナル {count} 件"
 nodeLoadMinute:
   message: "1 分平均"
+homeAutomatic:
+  message: "自動"
+homeAutomaticComputer:
+  message: "コンピュータを自動で選ぶ"
+homeStartedOn:
+  message: "{host} で開始しました"
+placementNext:
+  message: "次のタスクはここで実行"
+placementReady:
+  message: "タスクの空きあり"
+placementOff:
+  message: "自動タスクなし：オフ"
+placementRestarting:
+  message: "自動タスクなし：再起動中"
+placementFull:
+  message: "自動タスクなし：すでに {max} 件のエージェントが実行中"
+placementCPU:
+  message: "自動タスクなし：CPU が {limit} 超"
+placementMemory:
+  message: "自動タスクなし：メモリが {limit} 超"
+placementDisk:
+  message: "自動タスクなし：ディスクの空きが {size} 未満"
+placementSilent:
+  message: "自動タスクなし：応答なし"
+placementUsed:
+  message: "上限の {percent}"
+placementAgents:
+  message: "エージェント {running} / {max}"
+placementQueued:
+  message: "{count} 件待機中"
+settingsPlacement:
+  message: "自動タスク"
+settingsPlacementAccept:
+  message: "自動タスクを受け入れる"
+settingsPlacementAcceptDetail:
+  message: "Kaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。"
+settingsPlacementAgents:
+  message: "同時に実行するエージェント"
+settingsPlacementCPU:
+  message: "CPU の上限"
+settingsPlacementMemory:
+  message: "メモリの上限"
+settingsPlacementDisk:
+  message: "残しておくディスクの空き"
+settingsPlacementDefault:
+  message: "既定"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:

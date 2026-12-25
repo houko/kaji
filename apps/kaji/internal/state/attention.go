@@ -206,12 +206,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		ready := s.ConnStatus.Get() == "connected"
 		var agent *protocol.AgentSnapshot
 		if agentID != "" {
-			for _, a := range s.Agents.Get() {
-				if a.ID == agentID {
-					cp := a
-					agent = &cp
-					break
-				}
+			list := s.Agents.Get()
+			if idx := s.agentIdx.findAgent(list, agentID); idx >= 0 {
+				agent = &list[idx]
 			}
 		}
 		if !visible {
@@ -333,11 +330,29 @@ func (s *AppState) clearAgentAttentionAsync(agentID string) {
 
 // WorkspaceStateBucket returns the workspace's most urgent agent state (protocol.Bucket*), tracked.
 func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
+	if s.wsAgentSummary != nil {
+		if st, ok := s.wsAgentSummary.Get().byWS[workspaceID]; ok {
+			return st.bucket
+		}
+		return protocol.BucketDone
+	}
 	return protocol.WorkspaceStateBucket(s.Agents.Get(), workspaceID)
 }
 
 // WorkspaceAttentionKind is the workspace's attention kind (WorkspaceAttention), tracked.
 func (s *AppState) WorkspaceAttentionKind(w protocol.Workspace) AttentionKind {
+	if s.wsAgentSummary != nil {
+		if w.Archived {
+			return AttentionIdle
+		}
+		if w.IsSnoozed(time.Now()) {
+			return AttentionSnoozed
+		}
+		if st, ok := s.wsAgentSummary.Get().byWS[w.ID]; ok {
+			return st.kind
+		}
+		return AttentionIdle
+	}
 	kind, _, _ := WorkspaceAttention(w, s.Agents.Get(), time.Now())
 	return kind
 }
@@ -486,14 +501,14 @@ func (s *AppState) OpenNotificationTarget(id string) bool {
 
 // OpenAgent selects the agent's workspace, the agent and the chat pane.
 func (s *AppState) OpenAgent(agentID string) bool {
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
-			s.SelectWorkspace(a.WorkspaceID)
-			s.SelectAgent(a.ID)
-			s.ActivePane.Set(PaneChat)
-			s.RecordUserActivity()
-			return true
-		}
+	list := s.Agents.GetUntracked()
+	if idx := s.agentIdx.findAgent(list, agentID); idx >= 0 {
+		a := list[idx]
+		s.SelectWorkspace(a.WorkspaceID)
+		s.SelectAgent(a.ID)
+		s.ActivePane.Set(PaneChat)
+		s.RecordUserActivity()
+		return true
 	}
 	return false
 }

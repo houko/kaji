@@ -612,3 +612,49 @@ func TestMessageQueuedDuringARewindKeepsItsSenderAndID(t *testing.T) {
 		t.Fatalf("the conversation does not show the message as the sender's: %+v", activeRows(t, mgr, ag.ID))
 	}
 }
+
+func TestForkAfterRewindPreservesSearchAndFilesParity(t *testing.T) {
+	prov := &recordingProvider{id: "plain"}
+	mgr, st := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "plain", "alpha task", "retired task")
+
+	target := userRow(t, activeRows(t, mgr, ag.ID), "retired task")
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: "conversation"}); err != nil {
+		t.Fatal(err)
+	}
+	// Append an active Edit tool call after the retired gap.
+	if _, err := st.AppendTimelineRow(ag.ID, 2, protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		ID:         "tc-after",
+		TurnID:     "turn-after",
+		ToolName:   "Edit",
+		ToolStatus: protocol.ToolCallCompleted,
+		Detail: &protocol.ToolCallDetail{
+			Type:     protocol.ToolDetailEdit,
+			FilePath: filepath.Join(ag.Cwd, "pkg/forked.go"),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	forked, err := mgr.Fork(protocol.ForkAgentRequest{AgentID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := activeRows(t, mgr, forked.ID)
+	if len(rows) != 3 || forked.LastSequence != 3 {
+		t.Fatalf("forked rows=%d lastSeq=%d, want 3, 3", len(rows), forked.LastSequence)
+	}
+	hits, _, err := st.SearchText(store.SearchTextQuery{AgentIDs: []string{forked.ID}, Terms: []string{"alpha"}})
+	if err != nil || len(hits) != 1 || hits[0].Seq != 1 {
+		t.Fatalf("SearchText alpha = %+v, err=%v", hits, err)
+	}
+	retiredHits, _, err := st.SearchText(store.SearchTextQuery{AgentIDs: []string{forked.ID}, Terms: []string{"retired"}})
+	if err != nil || len(retiredHits) != 0 {
+		t.Fatalf("SearchText retired = %+v, err=%v", retiredHits, err)
+	}
+	files, err := st.AgentFiles(store.AgentFilesQuery{AgentIDs: []string{forked.ID}, Patterns: []string{"**/*.go", "*.go"}})
+	if err != nil || len(files) != 1 || files[0].Path != "pkg/forked.go" || files[0].TurnSeq != 3 {
+		t.Fatalf("AgentFiles = %+v, err=%v", files, err)
+	}
+}

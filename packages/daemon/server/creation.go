@@ -491,6 +491,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	intent := asked
 	intent.IdempotencyKey = ""
 	intent.Subscribe = false
+	intent.Reservation = ""
 	prompt := strings.TrimSpace(req.InitialPrompt)
 	hasAgent := req.InitialAgent != nil || prompt != ""
 	in := creationInput{

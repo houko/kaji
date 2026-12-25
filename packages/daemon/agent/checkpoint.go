@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -77,11 +78,37 @@ func pinForkedCheckpoints(cwd, agentID string, rows []protocol.TimelineRow) {
 		if r.Item.TurnID == "" {
 			continue
 		}
-		for edge, sha := range map[string]string{"start": r.Item.CheckpointRef, "end": r.Item.EndCheckpointRef} {
-			if sha == "" {
-				continue
+		if r.Item.CheckpointRef != "" {
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, r.Item.TurnID, "start"), r.Item.CheckpointRef); err != nil {
+				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
 			}
-			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, r.Item.TurnID, edge), sha); err != nil {
+		}
+		if r.Item.EndCheckpointRef != "" {
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, r.Item.TurnID, "end"), r.Item.EndCheckpointRef); err != nil {
+				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
+			}
+		}
+	}
+}
+
+// pinForkedCheckpointRefs pins pre-extracted turn checkpoints under the fork's own refs without loading full timeline rows.
+func pinForkedCheckpointRefs(cwd, agentID string, checkpoints []store.TimelineCheckpoint) {
+	if strings.TrimSpace(cwd) == "" || len(checkpoints) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, cp := range checkpoints {
+		if cp.TurnID == "" {
+			continue
+		}
+		if cp.CheckpointRef != "" {
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, cp.TurnID, "start"), cp.CheckpointRef); err != nil {
+				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
+			}
+		}
+		if cp.EndCheckpointRef != "" {
+			if err := git.PinRef(ctx, cwd, checkpointRef(agentID, cp.TurnID, "end"), cp.EndCheckpointRef); err != nil {
 				log.Printf("agent %s: pin forked checkpoint: %v", agentID, err)
 			}
 		}

@@ -294,12 +294,12 @@ func (c *wsClient) waitOutboundBelow(limit int64) bool {
 	deadline := time.Now().Add(mirrorSendStall)
 	for {
 		c.mu.Lock()
-		closed, queued := c.closed, c.bufBytes
+		closed := c.closed
 		c.mu.Unlock()
 		if closed {
 			return false
 		}
-		if queued < limit {
+		if c.bufBytes.Load() < limit {
 			return true
 		}
 		if time.Now().After(deadline) {

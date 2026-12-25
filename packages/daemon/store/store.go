@@ -1669,15 +1669,73 @@ func (s *Store) SaveSchedule(sc protocol.Schedule) (protocol.Schedule, error) {
 	if err != nil {
 		return sc, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO schedules(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, sc.ID, string(b), now.UnixNano())
+	if s.stmts != nil && s.stmts.upsertSchedule != nil {
+		_, err = s.stmts.upsertSchedule.Exec(sc.ID, string(b), now.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO schedules(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, sc.ID, string(b), now.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setSchedule(sc)
+	}
 	return sc, err
 }
 
+// GetSchedule returns a single schedule by ID using the in-memory cache or indexed PK lookup.
+func (s *Store) GetSchedule(id string) (protocol.Schedule, bool, error) {
+	var gen uint64
+	if s.cache != nil {
+		if sc, ok, g := s.cache.getSchedule(id); ok {
+			return sc, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getSchedule != nil {
+		err = s.stmts.getSchedule.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM schedules WHERE id = ?`, id).Scan(&raw)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Schedule{}, false, nil
+	}
+	if err != nil {
+		return protocol.Schedule{}, false, err
+	}
+	var sc protocol.Schedule
+	if err := json.Unmarshal(raw, &sc); err != nil {
+		return protocol.Schedule{}, false, err
+	}
+	if s.cache != nil {
+		s.cache.cacheScheduleRead(gen, sc)
+	}
+	return sc, true, nil
+}
+
 func (s *Store) ListSchedules() ([]protocol.Schedule, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM schedules ORDER BY updated_at DESC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getScheduleList(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listSchedules != nil {
+		rows, err = s.stmts.listSchedules.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM schedules ORDER BY updated_at DESC`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1694,7 +1752,13 @@ func (s *Store) ListSchedules() ([]protocol.Schedule, error) {
 		}
 		out = append(out, sc)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setScheduleList(gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteSchedule(id string) error {
@@ -1710,7 +1774,13 @@ func (s *Store) DeleteSchedule(id string) error {
 	if _, err := tx.Exec(`DELETE FROM schedules WHERE id = ?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.deleteSchedule(id)
+	}
+	return nil
 }
 
 func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
@@ -1760,23 +1830,99 @@ func (s *Store) SavePlugin(p protocol.PluginManifest) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, p.ID, string(b), time.Now().UTC().UnixNano())
+	if s.stmts != nil && s.stmts.upsertPlugin != nil {
+		_, err = s.stmts.upsertPlugin.Exec(p.ID, string(b), time.Now().UTC().UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, p.ID, string(b), time.Now().UTC().UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setPlugin(p.ID, b)
+	}
 	return err
 }
 
+// GetPlugin returns a single plugin manifest by ID using the in-memory cache or indexed PK lookup.
+func (s *Store) GetPlugin(id string) (protocol.PluginManifest, bool, error) {
+	var gen uint64
+	if s.cache != nil {
+		if raw, ok, g := s.cache.getPlugin(id); ok {
+			var p protocol.PluginManifest
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return protocol.PluginManifest{}, false, err
+			}
+			return p, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getPlugin != nil {
+		err = s.stmts.getPlugin.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM plugins WHERE id = ?`, id).Scan(&raw)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.PluginManifest{}, false, nil
+	}
+	if err != nil {
+		return protocol.PluginManifest{}, false, err
+	}
+	var p protocol.PluginManifest
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return protocol.PluginManifest{}, false, err
+	}
+	if s.cache != nil {
+		s.cache.cachePluginRead(gen, id, raw)
+	}
+	return p, true, nil
+}
+
 func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM plugins ORDER BY id ASC`)
+	var gen uint64
+	if s.cache != nil {
+		if raws, ok, g := s.cache.getPluginList(); ok {
+			if len(raws) == 0 {
+				return nil, nil
+			}
+			out := make([]protocol.PluginManifest, len(raws))
+			for i, raw := range raws {
+				if err := json.Unmarshal(raw, &out[i]); err != nil {
+					return nil, err
+				}
+			}
+			return out, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listPlugins != nil {
+		rows, err = s.stmts.listPlugins.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, data FROM plugins ORDER BY id ASC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.PluginManifest
-	var raw sql.RawBytes
+	var (
+		out  []protocol.PluginManifest
+		ids  []string
+		raws [][]byte
+		id   string
+		raw  sql.RawBytes
+	)
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var p protocol.PluginManifest
@@ -1784,13 +1930,28 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 			return nil, err
 		}
 		out = append(out, p)
+		if s.cache != nil {
+			ids = append(ids, id)
+			cp := make([]byte, len(raw))
+			copy(cp, raw)
+			raws = append(raws, cp)
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setPluginList(gen, ids, raws)
+	}
+	return out, nil
 }
 
 func (s *Store) DeletePlugin(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.Exec(`DELETE FROM plugins WHERE id = ?`, id)
+	if err == nil && s.cache != nil {
+		s.cache.deletePlugin(id)
+	}
 	return deleted(res, err, "plugin", id)
 }

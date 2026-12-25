@@ -322,16 +322,7 @@ func (r *Runner) fillNextRunLocked(sc *protocol.Schedule) {
 }
 
 func (r *Runner) load(id string) (protocol.Schedule, bool, error) {
-	list, err := r.store.ListSchedules()
-	if err != nil {
-		return protocol.Schedule{}, false, err
-	}
-	for _, sc := range list {
-		if sc.ID == id {
-			return sc, true, nil
-		}
-	}
-	return protocol.Schedule{}, false, nil
+	return r.store.GetSchedule(id)
 }
 
 // validate normalizes user-editable fields and rejects invalid cadence, timezone, limits or targets. kept is the stored schedule, or the zero one for a new schedule: its target agent and directory are not re-checked, so a schedule whose agent was archived or whose directory is gone can still be paused, renamed or deleted.

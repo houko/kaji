@@ -44,6 +44,8 @@ type Node struct {
 	CPU, Memory, Load []float64
 	// NeedsUpdate marks a daemon that predates machine.status.
 	NeedsUpdate bool
+	// Placement is what the active daemon knows about placing work on this one, nil when it does not place work there.
+	Placement *protocol.PlacementHost
 	// Error says why the phase is NodeFailed, "" when the app does not know.
 	Error string
 }
@@ -134,11 +136,13 @@ func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 type NodesState struct {
 	app      *AppState
 	readings *core.Signal[map[string]nodeReading]
-	inFlight map[string]bool
+	// placement is the active daemon's view of the hosts it places work on, by server ID.
+	placement *core.Signal[map[string]protocol.PlacementHost]
+	inFlight  map[string]bool
 }
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
-	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), inFlight: map[string]bool{}}
+	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), inFlight: map[string]bool{}}
 }
 
 // remoteReachable reports whether the app has a way to ask remote host id now (tracked).
@@ -150,7 +154,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 // List is every daemon once, the saved hosts first and then those the active daemon links to (tracked).
 func (n *NodesState) List() []Node {
 	s := n.app
-	readings := n.readings.Get()
+	readings, placement := n.readings.Get(), n.placement.Get()
 	remote := s.RemoteAgents.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
@@ -169,6 +173,9 @@ func (n *NodesState) List() []Node {
 		}
 		if node.ServerID != "" {
 			seen[node.ServerID] = true
+			if p, ok := placement[node.ServerID]; ok && f.reachable {
+				node.Placement = &p
+			}
 		}
 		out = append(out, node)
 	}
@@ -224,6 +231,42 @@ func (n *NodesState) Refresh() {
 	next := maps.Clone(n.readings.GetUntracked())
 	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] })
 	n.readings.Set(next)
+	n.refreshPlacement()
+}
+
+// placementAsk marks the question for the placement in inFlight, beside the IDs of the daemons.
+const placementAsk = "\x00placement"
+
+// refreshPlacement asks the active daemon which hosts get new work.
+func (n *NodesState) refreshPlacement() {
+	s := n.app
+	cl := s.Client()
+	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
+		n.placement.Set(nil)
+		return
+	}
+	if n.inFlight[placementAsk] {
+		return
+	}
+	n.inFlight[placementAsk] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), nodesTimeout)
+		defer cancel()
+		st, err := cl.PlacementStatus(ctx)
+		s.Scope.Post(func() {
+			delete(n.inFlight, placementAsk)
+			if s.Client() != cl {
+				return
+			}
+			next := map[string]protocol.PlacementHost{}
+			if err == nil {
+				for _, h := range st.Hosts {
+					next[h.ServerID] = h
+				}
+			}
+			n.placement.Set(next)
+		})
+	}()
 }
 
 type nodeCall func(ctx context.Context, msgType string, out any) error

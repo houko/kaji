@@ -3,7 +3,7 @@
 package server
 
 import (
-	"slices"
+	"math/bits"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -92,6 +92,7 @@ var inboundPermissions = map[string]permissionRequirement{
 
 	// Background work and provider subagents
 	protocol.MsgBackgroundWorkListReq:       reqReadOrHub,
+	protocol.MsgAgentWorkerReq:              reqWorkspaceRead,
 	protocol.MsgBackgroundWorkStopReq:       reqWorkspaceWrite,
 	protocol.MsgProviderSubagentsListReq:    reqReadOrHub,
 	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
@@ -414,6 +415,11 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
 	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
+	protocol.MsgClusterStatusReq:                reqDaemonRead,
+	protocol.MsgHostLoadReq:                     reqDaemonRead,
+	protocol.MsgPlacementStatusReq:              reqDaemonRead,
+	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
+	protocol.MsgClusterActionReq:                reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
 	protocol.MsgUnsubscribeReq:                  reqNone,
@@ -520,6 +526,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPermissionResEvent:            reqWorkspaceRead,
 	protocol.MsgCheckoutStatusEvent:           reqWorkspaceRead,
 	protocol.MsgAgentPRRefsEvent:              reqWorkspaceRead,
+	protocol.MsgAgentWorkerEvent:              reqWorkspaceRead,
 	protocol.MsgTerminalUpdateEvent:           reqWorkspaceRead,
 	protocol.MsgScriptUpdateEvent:             reqWorkspaceRead,
 	protocol.MsgWorkspaceSetupProgressEvent:   reqWorkspaceRead,
@@ -560,24 +567,87 @@ var outboundPermissions = map[string]permissionRequirement{
 
 const hookActivityEvent = "hook_activity"
 
-// sessionPermissions is the immutable authority set of one socket session.
-type sessionPermissions map[protocol.DaemonPermission]struct{}
+const (
+	// permReqNone marks a known operation that requires no permission (reqNone).
+	permReqNone uint32 = 1 << 30
+)
+
+var (
+	permBitsByName    map[protocol.DaemonPermission]uint32
+	allPermsMask      uint32
+	inboundPermMasks  map[string]uint32
+	outboundPermMasks map[string]uint32
+)
+
+func init() {
+	permBitsByName = make(map[protocol.DaemonPermission]uint32, len(protocol.AllDaemonPermissions))
+	for i, p := range protocol.AllDaemonPermissions {
+		bit := uint32(1) << uint(i)
+		permBitsByName[p] = bit
+		allPermsMask |= bit
+	}
+	compileMasks := func(src map[string]permissionRequirement) map[string]uint32 {
+		out := make(map[string]uint32, len(src))
+		for k, req := range src {
+			if req == nil {
+				out[k] = permReqNone
+				continue
+			}
+			var mask uint32
+			for _, p := range req {
+				mask |= permBit(p)
+			}
+			out[k] = mask
+		}
+		return out
+	}
+	inboundPermMasks = compileMasks(inboundPermissions)
+	outboundPermMasks = compileMasks(outboundPermissions)
+}
+
+func permBit(p protocol.DaemonPermission) uint32 {
+	switch p {
+	case protocol.PermDaemonRead:
+		return 1 << 0
+	case protocol.PermDaemonManage:
+		return 1 << 1
+	case protocol.PermTunnelManage:
+		return 1 << 2
+	case protocol.PermAccessManage:
+		return 1 << 3
+	case protocol.PermWorkspaceRead:
+		return 1 << 4
+	case protocol.PermWorkspaceWrite:
+		return 1 << 5
+	case protocol.PermWorkspaceManage:
+		return 1 << 6
+	case protocol.PermAutomationManage:
+		return 1 << 7
+	case protocol.PermHubExecute:
+		return 1 << 8
+	default:
+		return permBitsByName[p]
+	}
+}
+
+// sessionPermissions is the immutable authority bitmask of one socket session.
+type sessionPermissions uint32
 
 func newSessionPermissions(perms []protocol.DaemonPermission) sessionPermissions {
-	out := make(sessionPermissions, len(perms))
+	var out uint32
 	for _, p := range perms {
-		out[p] = struct{}{}
+		out |= permBit(p)
 	}
-	return out
+	return sessionPermissions(out)
 }
 
 func (s sessionPermissions) has(p protocol.DaemonPermission) bool {
-	_, ok := s[p]
-	return ok
+	bit := permBit(p)
+	return bit != 0 && (uint32(s)&bit) != 0
 }
 
 func (s sessionPermissions) list() []protocol.DaemonPermission {
-	out := make([]protocol.DaemonPermission, 0, len(s))
+	out := make([]protocol.DaemonPermission, 0, bits.OnesCount32(uint32(s)&allPermsMask))
 	for _, p := range protocol.AllDaemonPermissions {
 		if s.has(p) {
 			out = append(out, p)
@@ -588,22 +658,30 @@ func (s sessionPermissions) list() []protocol.DaemonPermission {
 
 // isOwner reports whether the session holds every permission.
 func (s sessionPermissions) isOwner() bool {
-	for _, p := range protocol.AllDaemonPermissions {
-		if !s.has(p) {
-			return false
-		}
-	}
-	return true
+	return (uint32(s) & allPermsMask) == allPermsMask
 }
 
 // covers reports whether every permission in perms is held, enforcing that a principal can only delegate authority it already has.
 func (s sessionPermissions) covers(perms []protocol.DaemonPermission) bool {
+	var need uint32
 	for _, p := range perms {
-		if !s.has(p) {
+		bit := permBit(p)
+		if bit == 0 {
 			return false
 		}
+		need |= bit
 	}
-	return true
+	return (uint32(s) & need) == need
+}
+
+func (s sessionPermissions) allowsMask(mask uint32) bool {
+	if mask == permReqNone {
+		return true
+	}
+	if mask == 0 {
+		return s.isOwner()
+	}
+	return (uint32(s) & mask) != 0
 }
 
 func (s sessionPermissions) allows(req permissionRequirement, known bool) bool {
@@ -613,17 +691,24 @@ func (s sessionPermissions) allows(req permissionRequirement, known bool) bool {
 	if req == nil {
 		return true
 	}
-	return slices.ContainsFunc(req, s.has)
+	for _, p := range req {
+		if s.has(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s sessionPermissions) allowsInbound(msgType string) bool {
-	req, known := inboundPermissions[msgType]
-	return s.allows(req, known)
+	return s.allowsMask(inboundPermMasks[msgType])
 }
 
 func (s sessionPermissions) allowsOutbound(eventType string) bool {
-	req, known := outboundPermissions[eventType]
-	return s.allows(req, known)
+	return s.allowsMask(outboundPermMasks[eventType])
+}
+
+func outboundPermMask(eventType string) uint32 {
+	return outboundPermMasks[eventType]
 }
 
 // requiredForInbound describes the requirement for error messages.

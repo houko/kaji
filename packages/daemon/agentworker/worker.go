@@ -84,6 +84,8 @@ type worker struct {
 	background []providers.BackgroundWorkInput
 	subagents  map[string]bool // running
 	harness    []providers.HarnessProcess
+	// turnEnded is when the last turn ended.
+	turnEnded time.Time
 }
 
 type workerTurn struct {
@@ -103,6 +105,7 @@ func Run(opts Options) error {
 	if opts.IdleExit <= 0 {
 		opts.IdleExit = idleExit
 	}
+	lowerSession()
 	ln, err := net.Listen("unix", opts.SocketPath)
 	if err != nil {
 		return err
@@ -315,8 +318,12 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		}
 		w.appendLocked(entry{Kind: kindReplayed})
 		state := attachState{Wire: wireVersion, Build: w.opts.Build, PID: os.Getpid(), Background: w.background, Harness: w.harness}
+		state.IdleSince = w.turnEnded
 		for _, id := range w.order {
 			t := w.turns[id]
+			if !t.done {
+				state.IdleSince = time.Time{}
+			}
 			state.Turns = append(state.Turns, turnState{ID: id, ProfileID: t.profileID, Autonomous: t.autonomous})
 		}
 		for id := range w.subagents {
@@ -556,6 +563,7 @@ func (w *worker) finish(turn *workerTurn, res providers.TurnResult, err error) {
 		return
 	}
 	turn.done = true
+	w.turnEnded = time.Now().UTC()
 	// The provider returned, so what is left waits for nobody.
 	for range len(turn.steer) {
 		res.Undelivered = append(res.Undelivered, <-turn.steer)

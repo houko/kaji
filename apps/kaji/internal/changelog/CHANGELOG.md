@@ -72,6 +72,7 @@ What changed since the first release.
 - In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
 - A design appears as soon as the agent writes it and follows later edits, pages up to 16 MB can be previewed, and a turn that ends without its file says so and can be tried again.
 - Design files are named after what they show, and the open one can be saved to your device from the file menu.
+- The design pane can make a logo: it shows every concept at small sizes, in a Dock, a taskbar and on phones, and exports the icon files for macOS, iOS, Android, Windows and the web.
 
 ### Hosts
 
@@ -79,6 +80,10 @@ What changed since the first release.
 - The app reaches a computer at home through your own AnyTLS server, without a VPN or another app.
 - An older Kaji no longer replaces a newer daemon.
 - An SSH host you connect to for the first time is no longer reported as having changed its key.
+- A daemon that runs without the desktop app, on a Mac or Linux computer, installs new releases by itself while agents, terminals and scripts go on.
+- The full output of a running script stays readable after the daemon updated itself.
+- Settings shows the daemons of a computer with what each still runs, and updates, drains or rolls them back; `kaji cluster` does the same in a terminal.
+- An agent's ⋯ menu shows the worker process that runs it, with its version, what it does and its daemon; `kaji inspect` shows the same.
 - The host menu marks each computer that waits for you, and Settings names the computer a switch changes.
 - The desktop says why a computer does not answer and offers to try again.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
@@ -127,6 +132,8 @@ What changed since the first release.
 
 ### Everything else
 
+- The iPhone Lock Screen, an Android notification and a Home Screen widget show the agents that run, and can let you allow or deny a short command.
+- A request that auto mode flagged can be allowed only in Kaji itself, not from a notification.
 - Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
 - A workflow step whose agent you stop fails, so the workflow no longer goes on with half an answer.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
