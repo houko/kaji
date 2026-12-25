@@ -42,6 +42,7 @@ What changed since the first release.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- The desktop has a Repository view with staging by line, blame, conflicts, interactive rebase and bisect.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
