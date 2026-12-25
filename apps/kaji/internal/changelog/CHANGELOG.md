@@ -12,6 +12,7 @@ Agents you manage are now called sessions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
+- A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
