@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - 2026-12-25
+
+Agents you manage are now called sessions.
+
+- What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
+- This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
+- Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
+
 ## 0.1.1 - 2026-12-25
 
 What changed since the first release.
@@ -13,8 +21,6 @@ What changed since the first release.
 
 ### Agents
 
-- What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
-- This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
 - Claude Code's replies appear while they are written.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
