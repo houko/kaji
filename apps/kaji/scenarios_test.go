@@ -231,6 +231,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
+func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }

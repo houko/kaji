@@ -61,6 +61,7 @@ What changed since the first release.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
+- Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.
 
 ## 0.1.0 - 2026-12-02

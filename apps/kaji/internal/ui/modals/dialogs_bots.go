@@ -164,7 +164,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Style:     core.Style{Padding: core.Symmetric(4, 10), CornerRadius: 12, BorderWidth: 1},
 			StyleFunc: func() core.Style {
 				if active() {
-					return core.Style{Background: colors.Accent(), BorderColor: colors.Accent(), Color: core.RGB(0xffffff)}
+					return core.Style{Background: colors.Accent(), BorderColor: colors.Accent(), Color: colors.OnAccent()}
 				}
 				return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Muted()}
 			},

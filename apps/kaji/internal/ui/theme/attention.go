@@ -46,17 +46,17 @@ func AttentionGlyph(k state.AttentionKind) func() *core.SVG {
 	return nil
 }
 
-// AttentionColor is the glyph color of an attention kind, the status dot colors of StateBucketDot: amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and quiet (a faint color) when snoozed or idle.
+// AttentionColor is the glyph color of an attention kind, the hues of StateBucketDot as text: amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and quiet (a faint color) when snoozed or idle.
 func AttentionColor(k state.AttentionKind, dark bool, quiet core.Color) core.Color {
 	switch k {
 	case state.AttentionPermission, state.AttentionQuestion:
-		return DotWarning(dark)
+		return TextWarning(dark)
 	case state.AttentionFailed:
-		return DotDanger(dark)
+		return TextDanger(dark)
 	case state.AttentionUsageLimited, state.AttentionWorking:
-		return DotRunning(dark)
+		return TextRunning(dark)
 	case state.AttentionReady:
-		return DotSuccess(dark)
+		return TextSuccess(dark)
 	case state.AttentionSnoozed, state.AttentionIdle:
 		return quiet
 	}
