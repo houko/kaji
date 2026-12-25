@@ -110,6 +110,27 @@ func CheckProviderChoice(ctx context.Context, cl *client.Client, p protocol.Prov
 	return c.check(here)
 }
 
+// CheckProviderAndModel refuses a provider the daemon does not have and a model the provider does not offer, for a setting that is only kept, of which a later agent would be the first to show the mistake. Without a provider the model is for the daemon's default one. dir is as in ProviderChoice.
+func CheckProviderAndModel(ctx context.Context, cl *client.Client, provider, model, dir string) error {
+	if provider == "" && model == "" {
+		return nil
+	}
+	if provider == "" {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			return err
+		}
+		// The daemon falls back to demo as well.
+		provider = FirstNonEmpty(cfg.DefaultProvider, "demo")
+	}
+	p, err := FindProvider(ctx, cl, provider)
+	if err != nil {
+		return err
+	}
+	_, err = CheckProviderChoice(ctx, cl, p, ProviderChoice{Model: model, Dir: dir})
+	return err
+}
+
 // refreshContext bounds asking a provider for its models. It ends before ctx does, so that a command whose provider does not answer still has the time to go on.
 func refreshContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	limit := time.Now().Add(providerRefreshTimeout)

@@ -606,6 +606,10 @@ func TestCLIBoardProviderChangeDropsTheOldModel(t *testing.T) {
 	c.refused("has no mode", "board", "add", "two", "--board", b.ID, "--mode", "bogus")
 	c.refused("has no thinking option", "board", "set", "--board", b.ID, "--thinking", "bogus")
 	c.refused("unknown provider", "board", "add", "two", "--board", b.ID, "--provider", "nope", "--model", "none")
+	c.refused("unknown provider", "board", "add", "two", "--board", b.ID, "--provider", "nope")
+	c.refused("unknown provider", "board", "create", "Other", "--project", projects[0].ID, "--provider", "demo/kaji-fast")
+	c.refused("unknown provider", "board", "set", "--board", b.ID, "--provider", "nope")
+	c.refused("unknown provider", "board", "edit", cards[0].ID, "--board", b.ID, "--provider", "nope")
 	if n := len(cards); n != 1 || card().Title != "one" {
 		t.Fatalf("refused changes left %d cards", n)
 	}
@@ -618,7 +622,7 @@ func TestCLIBoardProviderChangeDropsTheOldModel(t *testing.T) {
 	if b.Model != "kaji-fast" || b.ThinkingOptionID != "low" || b.ModeID != "plan" {
 		t.Fatalf("naming the same provider changed the board: %+v", b)
 	}
-	c.run(&b, "board", "set", "--board", b.ID, "--provider", "tunable")
+	c.run(&b, "board", "set", "--board", b.ID, "--provider", "Tunable")
 	if b.Provider != "tunable" || b.Model != "" || b.ThinkingOptionID != "" || b.ModeID != "" {
 		t.Fatalf("the board kept the old provider's settings: %+v", b)
 	}

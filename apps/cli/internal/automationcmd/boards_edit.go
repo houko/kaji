@@ -61,6 +61,7 @@ func newBoardCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				b.Provider = strings.ToLower(strings.TrimSpace(b.Provider))
 				if err := checkBoardChoice(ctx, cl, projectID, cmdutil.ProviderChoice{Model: b.Model, Mode: b.ModeID, Thinking: b.ThinkingOptionID}, b.Provider); err != nil {
 					return err
 				}
@@ -79,12 +80,12 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
-// checkBoardChoice refuses a model, mode or thinking level that the first provider named does not have in the project; without a name it is the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
-func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, providers ...string) error {
-	if choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
+// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
+func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, provider string, fallbacks ...string) error {
+	if provider == "" && choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
 		return nil
 	}
-	id := cmdutil.FirstNonEmpty(providers...)
+	id := cmdutil.FirstNonEmpty(append([]string{provider}, fallbacks...)...)
 	if id == "" {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		if err != nil {
@@ -162,6 +163,7 @@ func newBoardSetCmd() *cobra.Command {
 					return err
 				}
 				before := b.Provider
+				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				for flag, apply := range map[string]func(){
 					"name":              func() { b.Name = want.Name },
 					"provider":          func() { b.Provider = want.Provider },
@@ -194,7 +196,7 @@ func newBoardSetCmd() *cobra.Command {
 					}
 				}
 				// The flags left out are empty in want.
-				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, want.Provider, b.Provider); err != nil {
 					return err
 				}
 				saved, err := cl.UpsertBoard(ctx, b)
@@ -353,6 +355,7 @@ func newBoardEditCmd() *cobra.Command {
 					return err
 				}
 				provider := ""
+				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				if changed("provider") {
 					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, res.Board.Provider); err != nil {
 						return err
@@ -376,7 +379,7 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
-				if err := checkBoardChoice(ctx, cl, res.Board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, c.Provider, res.Board.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, res.Board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, want.Provider, c.Provider, res.Board.Provider); err != nil {
 					return err
 				}
 				if clearAttachments {

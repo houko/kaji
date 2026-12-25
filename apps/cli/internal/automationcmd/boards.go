@@ -175,6 +175,7 @@ func newBoardAddCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				card.Provider = strings.ToLower(strings.TrimSpace(card.Provider))
 				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
 					return err
 				}
