@@ -3,6 +3,8 @@
 package settings
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,7 +56,23 @@ func DarkModeVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:terminal-active", 5*time.Second)
 	app.Type("id:terminal-active", "git status -s && echo KAJI_TERM_OK")
 	app.Key("enter")
-	time.Sleep(2500 * time.Millisecond)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if !fixture.Poll(10*time.Second, func() bool {
+		ws, err := cl.ListWorkspaces(ctx, false)
+		if err != nil || len(ws) == 0 {
+			return false
+		}
+		terms, err := cl.ListTerminals(ctx, ws[0].ID)
+		if err != nil || len(terms) == 0 {
+			return false
+		}
+		res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: terms[0].ID})
+		return err == nil && strings.Contains(res.Output, "KAJI_TERM_OK")
+	}) {
+		t.Fatal("terminal did not print KAJI_TERM_OK")
+	}
 	app.Settle()
 	app.Screenshot("17-desktop-dark-terminal")
 }

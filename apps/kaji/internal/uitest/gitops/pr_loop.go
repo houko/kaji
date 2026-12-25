@@ -78,12 +78,10 @@ func prLoopRequests(t *testing.T, stateDir string) string {
 
 func waitForPRLoopRequest(t *testing.T, stateDir, want string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(prLoopRequests(t, stateDir), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no forge request containing %q; got:\n%s", want, prLoopRequests(t, stateDir))
-		}
-		time.Sleep(50 * time.Millisecond)
+	if !fixture.Poll(10*time.Second, func() bool {
+		return strings.Contains(prLoopRequests(t, stateDir), want)
+	}) {
+		t.Fatalf("no forge request containing %q; got:\n%s", want, prLoopRequests(t, stateDir))
 	}
 }
 
