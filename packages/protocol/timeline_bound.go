@@ -38,12 +38,12 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 		return false
 	}
 	// Max structural nodeCost across all remaining scalar/string fields, TurnDiff, TurnUsage and Detail
-	// (without RawInput) is 801 bytes; leave 1024 bytes of headroom.
+	// (without RawInput) is 820 bytes; leave 1024 bytes of headroom.
 	strLen := len(item.Type) + len(item.ID) + len(item.TurnID) + len(item.ProviderMessageID) +
 		len(item.Text) + len(item.CallID) + len(item.ToolName) + len(item.ToolStatus) +
 		len(item.ErrorCode) + len(item.Severity) + len(item.FromProvider) + len(item.ToProvider) +
 		len(item.CheckpointRef) + len(item.EndCheckpointRef) + len(item.TurnModel) +
-		len(item.PluginID) + len(item.Title) + len(item.VisualID)
+		len(item.PluginID) + len(item.Title) + len(item.VisualID) + len(item.Interrupted)
 	if d := item.Detail; d != nil {
 		if len(d.RawInput) != 0 {
 			return false
@@ -354,6 +354,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 	}
 	m.addStr(8, item.VisualID, false)
 	m.addScalar(12, item.VisualHeight != 0)
+	m.addStr(11, item.Interrupted, false)
 	if g := item.Goal; g != nil {
 		m.hasComplex = true
 		m.nodeCost += 4 + boundNodeCost // "goal": {...}
