@@ -20,6 +20,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
 	draft := core.NewSignal(cx, "")
+	composerFocused := core.NewSignal(cx, false)
 
 	rows := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SideChatID.Get(); id != "" {
@@ -170,19 +171,33 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink},
 				Children: []core.Node{
+					core.Show{
+						When: composerFocused.Get,
+						Then: func(cx *core.Scope) core.Node {
+							cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, func() {
+								if strings.TrimSpace(draft.GetUntracked()) != "" {
+									send()
+								}
+							})
+							return nil
+						},
+					},
 					chat.Composer{
-						TestID:          "side-chat-composer",
-						State:           convState,
-						Draft:           draft.Get,
-						OnDraftChange:   draft.Set,
-						Label:           locales.SideChatPlaceholder(cx),
-						PlaceholderFunc: func() string { return locales.SideChatPlaceholder(cx) },
-						SendLabel:       locales.SessionSend(cx),
-						StopLabel:       locales.SessionStop(cx),
-						Running:         running,
-						OnSend:          send,
-						OnStop:          func() { app.StopSideChat(app.SideChatID.GetUntracked()) },
-						AutoFocus:       true,
+						TestID:             "side-chat-composer",
+						OnFocus:            func() { composerFocused.Set(true) },
+						OnBlur:             func() { composerFocused.Set(false) },
+						State:              convState,
+						Draft:              draft.Get,
+						OnDraftChange:      draft.Set,
+						SubmitBehaviorFunc: ReturnKey(cx, app),
+						Label:              locales.SideChatPlaceholder(cx),
+						PlaceholderFunc:    func() string { return locales.SideChatPlaceholder(cx) },
+						SendLabel:          locales.SessionSend(cx),
+						StopLabel:          locales.SessionStop(cx),
+						Running:            running,
+						OnSend:             send,
+						OnStop:             func() { app.StopSideChat(app.SideChatID.GetUntracked()) },
+						AutoFocus:          true,
 					},
 				},
 			},

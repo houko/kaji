@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"hash/fnv"
 	"maps"
 	"slices"
 	"strconv"
@@ -46,6 +45,9 @@ type storeCache struct {
 	wsListActiveValid      bool
 	wsListActive           []protocol.Workspace
 	wsListActiveUnreadable []UnreadableRow
+	wsActiveDirs           map[string]struct{}  // exact Cwd and OriginalWorkDir of active workspaces (valid iff wsListActiveValid)
+	wsActiveBaseByCwd      map[string]string    // exact Cwd -> trimmed BaseBranch of active workspaces (valid iff wsListActiveValid)
+	wsActiveBases          []workspaceBaseEntry // non-empty (Cwd, BaseBranch) pairs of active workspaces (valid iff wsListActiveValid)
 	wsListAllValid         bool
 	wsListAll              []protocol.Workspace
 	wsListAllUnreadable    []UnreadableRow
@@ -128,6 +130,11 @@ type storeCache struct {
 	pluginsByID     map[string][]byte
 	pluginListValid bool
 	pluginListRaw   [][]byte
+}
+
+type workspaceBaseEntry struct {
+	cwd        string
+	baseBranch string
 }
 
 type cachedWorkflow struct {
@@ -281,23 +288,33 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 	out := make([]protocol.TimelineRow, len(src))
 	copy(out, src)
 	nDetails := 0
+	nExitCodes := 0
 	for i := range out {
-		if out[i].Item.Detail != nil {
+		if d := out[i].Item.Detail; d != nil {
 			nDetails++
+			if d.ExitCode != nil {
+				nExitCodes++
+			}
 		}
 	}
 	var details []protocol.ToolCallDetail
 	if nDetails > 0 {
 		details = make([]protocol.ToolCallDetail, nDetails)
 	}
+	var exitCodes []int
+	if nExitCodes > 0 {
+		exitCodes = make([]int, nExitCodes)
+	}
 	di := 0
+	ei := 0
 	for i := range out {
 		it := &out[i].Item
 		if it.Detail != nil {
 			details[di] = *it.Detail
 			if details[di].ExitCode != nil {
-				v := *details[di].ExitCode
-				details[di].ExitCode = &v
+				exitCodes[ei] = *details[di].ExitCode
+				details[di].ExitCode = &exitCodes[ei]
+				ei++
 			}
 			if details[di].RawInput != nil {
 				details[di].RawInput = cloneAnyMap(details[di].RawInput)
@@ -460,37 +477,47 @@ func (c *storeCache) clearTimelineRowMeta() {
 	c.mu.Unlock()
 }
 
-func buildSessionFilesCacheKey(q SessionFilesQuery) (uint64, string) {
-	var b strings.Builder
-	b.Grow(64 + len(q.SessionIDs)*10 + len(q.Patterns)*24)
-	if !q.After.IsZero() {
-		b.WriteString(strconv.FormatInt(q.After.UnixNano(), 10))
+const (
+	fnv64Offset = uint64(14695981039346656037)
+	fnv64Prime  = uint64(1099511628211)
+)
+
+func fnv64aBytes(b []byte) uint64 {
+	h := fnv64Offset
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= fnv64Prime
 	}
-	b.WriteByte('|')
-	if !q.Before.IsZero() {
-		b.WriteString(strconv.FormatInt(q.Before.UnixNano(), 10))
-	}
-	b.WriteByte('|')
-	for _, id := range q.SessionIDs {
-		b.WriteString(id)
-		b.WriteByte(0)
-	}
-	b.WriteByte(1)
-	for _, p := range q.Patterns {
-		b.WriteString(p)
-		b.WriteByte(0)
-	}
-	keyStr := b.String()
-	h := fnv.New64a()
-	_, _ = h.Write(stringBytes(keyStr))
-	return h.Sum64(), keyStr
+	return h
 }
 
-func (c *storeCache) getSessionFilesResult(hash uint64, keyStr string) ([]protocol.SessionFileTouch, bool, uint64) {
+func appendSessionFilesCacheKey(dst []byte, q SessionFilesQuery) (uint64, []byte) {
+	b := dst[:0]
+	if !q.After.IsZero() {
+		b = strconv.AppendInt(b, q.After.UnixNano(), 10)
+	}
+	b = append(b, '|')
+	if !q.Before.IsZero() {
+		b = strconv.AppendInt(b, q.Before.UnixNano(), 10)
+	}
+	b = append(b, '|')
+	for _, id := range q.SessionIDs {
+		b = append(b, id...)
+		b = append(b, 0)
+	}
+	b = append(b, 1)
+	for _, p := range q.Patterns {
+		b = append(b, p...)
+		b = append(b, 0)
+	}
+	return fnv64aBytes(b), b
+}
+
+func (c *storeCache) getSessionFilesResult(hash uint64, keyBytes []byte) ([]protocol.SessionFileTouch, bool, uint64) {
 	c.mu.RLock()
 	gen := c.sessionFilesGen
 	entry, ok := c.sessionFilesCache[hash]
-	if ok && entry.queryKey == keyStr {
+	if ok && entry.queryKey == string(keyBytes) {
 		files := slices.Clone(entry.files)
 		c.mu.RUnlock()
 		return files, true, gen
@@ -499,8 +526,9 @@ func (c *storeCache) getSessionFilesResult(hash uint64, keyStr string) ([]protoc
 	return nil, false, gen
 }
 
-func (c *storeCache) setSessionFilesResult(hash uint64, keyStr string, gen uint64, files []protocol.SessionFileTouch) {
+func (c *storeCache) setSessionFilesResult(hash uint64, keyBytes []byte, gen uint64, files []protocol.SessionFileTouch) {
 	cloned := slices.Clone(files)
+	keyStr := string(keyBytes)
 	c.mu.Lock()
 	if c.sessionFilesGen == gen {
 		if len(c.sessionFilesCache) >= maxSessionFilesEntries {
@@ -521,51 +549,47 @@ func (c *storeCache) invalidateSessionFiles() {
 	c.mu.Unlock()
 }
 
-func buildSearchCacheKey(q SearchTextQuery, limit int) (uint64, string) {
-	var b strings.Builder
-	b.Grow(64 + len(q.SessionIDs)*10 + len(q.Terms)*12)
-	b.WriteString(strconv.Itoa(limit))
-	b.WriteByte('|')
-	b.WriteString(strconv.Itoa(max(q.Offset, 0)))
-	b.WriteByte('|')
+func appendSearchCacheKey(dst []byte, q SearchTextQuery, limit int) (uint64, []byte) {
+	b := dst[:0]
+	b = strconv.AppendInt(b, int64(limit), 10)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(max(q.Offset, 0)), 10)
+	b = append(b, '|')
 	if !q.After.IsZero() {
-		b.WriteString(strconv.FormatInt(q.After.UnixNano(), 10))
+		b = strconv.AppendInt(b, q.After.UnixNano(), 10)
 	}
-	b.WriteByte('|')
+	b = append(b, '|')
 	if !q.Before.IsZero() {
-		b.WriteString(strconv.FormatInt(q.Before.UnixNano(), 10))
+		b = strconv.AppendInt(b, q.Before.UnixNano(), 10)
 	}
-	b.WriteByte('|')
+	b = append(b, '|')
 	for _, id := range q.SessionIDs {
-		b.WriteString(id)
-		b.WriteByte(0)
+		b = append(b, id...)
+		b = append(b, 0)
 	}
-	b.WriteByte(1)
+	b = append(b, 1)
 	for _, t := range q.Terms {
-		b.WriteString(t)
-		b.WriteByte(0)
+		b = append(b, t...)
+		b = append(b, 0)
 	}
-	b.WriteByte(1)
+	b = append(b, 1)
 	for _, t := range q.Exclude {
-		b.WriteString(t)
-		b.WriteByte(0)
+		b = append(b, t...)
+		b = append(b, 0)
 	}
-	b.WriteByte(1)
+	b = append(b, 1)
 	for _, k := range q.Kinds {
-		b.WriteString(k)
-		b.WriteByte(0)
+		b = append(b, k...)
+		b = append(b, 0)
 	}
-	keyStr := b.String()
-	h := fnv.New64a()
-	_, _ = h.Write(stringBytes(keyStr))
-	return h.Sum64(), keyStr
+	return fnv64aBytes(b), b
 }
 
-func (c *storeCache) getSearchResult(hash uint64, keyStr string) ([]SearchHit, bool, bool, uint64) {
+func (c *storeCache) getSearchResult(hash uint64, keyBytes []byte) ([]SearchHit, bool, bool, uint64) {
 	c.mu.RLock()
 	gen := c.searchGen
 	entry, ok := c.searchCache[hash]
-	if ok && entry.queryKey == keyStr {
+	if ok && entry.queryKey == string(keyBytes) {
 		hits := slices.Clone(entry.hits)
 		hasMore := entry.hasMore
 		c.mu.RUnlock()
@@ -575,8 +599,9 @@ func (c *storeCache) getSearchResult(hash uint64, keyStr string) ([]SearchHit, b
 	return nil, false, false, gen
 }
 
-func (c *storeCache) setSearchResult(hash uint64, keyStr string, gen uint64, hits []SearchHit, hasMore bool) {
+func (c *storeCache) setSearchResult(hash uint64, keyBytes []byte, gen uint64, hits []SearchHit, hasMore bool) {
 	cloned := slices.Clone(hits)
+	keyStr := string(keyBytes)
 	c.mu.Lock()
 	if c.searchGen == gen {
 		if len(c.searchCache) >= maxSearchCacheEntries {
@@ -658,6 +683,9 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.AutoCompact != nil {
 		cp := *a.AutoCompact
 		a.AutoCompact = &cp
+	}
+	if a.PermissionRules != nil {
+		a.PermissionRules = slices.Clone(a.PermissionRules)
 	}
 	if a.MutedUntil != nil {
 		a.MutedUntil = cloneTimePtr(a.MutedUntil)
@@ -772,6 +800,9 @@ func (c *storeCache) clearAll() {
 	c.wsListActiveValid = false
 	c.wsListActive = nil
 	c.wsListActiveUnreadable = nil
+	c.wsActiveDirs = nil
+	c.wsActiveBaseByCwd = nil
+	c.wsActiveBases = nil
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -898,6 +929,28 @@ func (c *storeCache) getWorkspaceList(includeArchived bool) ([]protocol.Workspac
 func (c *storeCache) setWorkspaceList(includeArchived bool, gen uint64, list []protocol.Workspace, unreadable []UnreadableRow) {
 	clonedList := cloneWorkspaces(list)
 	clonedUnreadable := slices.Clone(unreadable)
+	var activeDirs map[string]struct{}
+	var activeBaseByCwd map[string]string
+	var activeBases []workspaceBaseEntry
+	if !includeArchived {
+		activeDirs = make(map[string]struct{}, len(clonedList)*2)
+		activeBaseByCwd = make(map[string]string, len(clonedList))
+		for i := range clonedList {
+			w := &clonedList[i]
+			if w.Cwd != "" {
+				activeDirs[w.Cwd] = struct{}{}
+			}
+			if w.OriginalWorkDir != "" {
+				activeDirs[w.OriginalWorkDir] = struct{}{}
+			}
+			if base := strings.TrimSpace(w.BaseBranch); base != "" && w.Cwd != "" {
+				if _, exists := activeBaseByCwd[w.Cwd]; !exists {
+					activeBaseByCwd[w.Cwd] = base
+				}
+				activeBases = append(activeBases, workspaceBaseEntry{cwd: w.Cwd, baseBranch: base})
+			}
+		}
+	}
 	c.mu.Lock()
 	if c.wsListGen == gen {
 		if includeArchived {
@@ -907,10 +960,50 @@ func (c *storeCache) setWorkspaceList(includeArchived bool, gen uint64, list []p
 		} else {
 			c.wsListActive = clonedList
 			c.wsListActiveUnreadable = clonedUnreadable
+			c.wsActiveDirs = activeDirs
+			c.wsActiveBaseByCwd = activeBaseByCwd
+			c.wsActiveBases = activeBases
 			c.wsListActiveValid = true
 		}
 	}
 	c.mu.Unlock()
+}
+
+func (c *storeCache) exactActiveWorkspaceBase(cwd string) (base string, found bool, cacheValid bool) {
+	c.mu.RLock()
+	if !c.wsListActiveValid {
+		c.mu.RUnlock()
+		return "", false, false
+	}
+	base, found = c.wsActiveBaseByCwd[cwd]
+	c.mu.RUnlock()
+	return base, found, true
+}
+
+func (c *storeCache) isActiveWorkspaceDir(dir string) (matched bool, cacheValid bool) {
+	c.mu.RLock()
+	if !c.wsListActiveValid {
+		c.mu.RUnlock()
+		return false, false
+	}
+	_, matched = c.wsActiveDirs[dir]
+	c.mu.RUnlock()
+	return matched, true
+}
+
+func (c *storeCache) visitActiveWorkspaceBases(fn func(cwd, baseBranch string) bool) (cacheValid bool) {
+	c.mu.RLock()
+	if !c.wsListActiveValid {
+		c.mu.RUnlock()
+		return false
+	}
+	for i := range c.wsActiveBases {
+		if !fn(c.wsActiveBases[i].cwd, c.wsActiveBases[i].baseBranch) {
+			break
+		}
+	}
+	c.mu.RUnlock()
+	return true
 }
 
 func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
@@ -924,6 +1017,9 @@ func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
 	c.wsListActiveValid = false
 	c.wsListActive = nil
 	c.wsListActiveUnreadable = nil
+	c.wsActiveDirs = nil
+	c.wsActiveBaseByCwd = nil
+	c.wsActiveBases = nil
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -957,6 +1053,9 @@ func (c *storeCache) deleteWorkspace(id string) {
 	c.wsListActiveValid = false
 	c.wsListActive = nil
 	c.wsListActiveUnreadable = nil
+	c.wsActiveDirs = nil
+	c.wsActiveBaseByCwd = nil
+	c.wsActiveBases = nil
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -1134,6 +1233,9 @@ func (c *storeCache) invalidateAgentsAndWorkspaces() {
 	c.wsListActiveValid = false
 	c.wsListActive = nil
 	c.wsListActiveUnreadable = nil
+	c.wsActiveDirs = nil
+	c.wsActiveBaseByCwd = nil
+	c.wsActiveBases = nil
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -2111,9 +2213,13 @@ func (c *storeCache) deletePlugin(id string) {
 // avoiding repeated SQLite SQL parsing and VDBE compilation in modernc.org/sqlite.
 type preparedStmts struct {
 	// Writer statements (on s.db, executed under s.mu)
+	beginTx                     *sql.Stmt
+	commitTx                    *sql.Stmt
+	rollbackTx                  *sql.Stmt
 	insertTimeline              *sql.Stmt
 	insertTimelineBatch64       *sql.Stmt
 	updateTimelineStreaming     *sql.Stmt
+	updateTimelineFull          *sql.Stmt
 	selectTimelineMeta          *sql.Stmt
 	selectTimelineMetaAndSearch *sql.Stmt
 	upsertAgent                 *sql.Stmt
@@ -2214,9 +2320,15 @@ func (s *Store) prepareHotStmts() error {
 	}
 
 	// Writer statements
+	if s.readDB != s.db {
+		prep(w, &ps.beginTx, `BEGIN`)
+		prep(w, &ps.commitTx, `COMMIT`)
+		prep(w, &ps.rollbackTx, `ROLLBACK`)
+	}
 	prep(w, &ps.insertTimeline, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
 	prep(w, &ps.insertTimelineBatch64, `INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, 0, ?, ?, ?, ?, ?),`, 64), `,`))
 	prep(w, &ps.updateTimelineStreaming, `UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`)
+	prep(w, &ps.updateTimelineFull, `UPDATE timeline_rows SET item_json = ?, item_type = ?, turn_id = ?, item_id = ? WHERE session_id = ? AND seq = ?`)
 	prep(w, &ps.selectTimelineMeta, `SELECT ts, retired, item_type, turn_id, item_id FROM timeline_rows WHERE session_id = ? AND seq = ?`)
 	prep(w, &ps.selectTimelineMetaAndSearch, `SELECT t.ts, t.retired, t.item_type, t.turn_id, t.item_id, s.kind, s.text FROM timeline_rows t LEFT JOIN session_search_text s ON s.session_id = t.session_id AND s.seq = t.seq AND s.kind != ? WHERE t.session_id = ? AND t.seq = ?`)
 	prep(w, &ps.upsertAgent, `INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at`)
@@ -2349,7 +2461,8 @@ func (ps *preparedStmts) closeWriteStmts() {
 		return
 	}
 	for _, st := range []*sql.Stmt{
-		ps.insertTimeline, ps.insertTimelineBatch64, ps.updateTimelineStreaming, ps.selectTimelineMeta, ps.selectTimelineMetaAndSearch,
+		ps.beginTx, ps.commitTx, ps.rollbackTx,
+		ps.insertTimeline, ps.insertTimelineBatch64, ps.updateTimelineStreaming, ps.updateTimelineFull, ps.selectTimelineMeta, ps.selectTimelineMetaAndSearch,
 		ps.upsertAgent, ps.upsertWorkspace, ps.upsertProject,
 		ps.upsertSchedule, ps.upsertWorkflow, ps.upsertBoard, ps.upsertBoardCard,
 		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin, ps.maxBotItemNum,

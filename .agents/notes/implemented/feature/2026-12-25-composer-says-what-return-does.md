@@ -8,7 +8,7 @@ While a session works, Return queues a message and another key steers the runnin
 
 ## Decision
 
-The placeholder of the composer changes while a turn runs (`runningPlaceholder` in `apps/kaji/internal/ui/workspace/composer_controls.go`). It names Return and the key of `composer.send.alternate` as the user has set it. A permission that waits goes first.
+The placeholder of the composer changes while a turn runs (`runningPlaceholder` in `apps/kaji/internal/ui/workspace/composer_controls.go`). It names Return and the key of `composer.send.alternate` as the user has set it. A permission that waits goes first. With "Press Enter to send" off, Return starts a line, so the text names only the other key.
 
 - **Wire**: `ProviderSnapshotEntry.Steers` says that a message can join a running turn. It is optional, and a daemon without it leaves it false, so the composer then speaks of the queue alone.
 - **Every way to a snapshot sets it**: `markSteering` runs in `decorate` and in the fast path of `Registry.Snapshots`. A new path must call it too.

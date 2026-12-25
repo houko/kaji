@@ -439,6 +439,8 @@ composerQueues:
   message: "{enter} queues a message for after this turn"
 composerQueuesOrSteers:
   message: "{enter} queues a message, {steer} steers the running turn"
+composerSteers:
+  message: "{steer} steers the running turn"
 composerProvider:
   message: Provider
 composerModel:
@@ -469,6 +471,23 @@ permissionAllowOnce:
   message: Allow once
 permissionAllowAlways:
   message: Allow always
+permissionAllowAlwaysCommand:
+  message: "Always allow {command}"
+  description: "command is what the command does, such as 'go test'; other arguments are covered too."
+permissionAllowAlwaysExact:
+  message: "Always allow this command"
+permissionAllowAlwaysAny:
+  message: "Always allow any {tool}"
+  description: "tool is the name of an agent tool, such as 'Bash'; whatever it runs is covered."
+permissionRuleAny:
+  message: "any {tool}"
+  description: "One entry of composerAllowed: every use of the tool."
+composerAllowed:
+  message: "Always allowed: {what}"
+  description: "What the session may do without asking; what is commands such as 'go test' and permissionRuleAny."
+composerAllowedRevoke:
+  message: "Ask again"
+  description: "Beside an entry of composerAllowed: pressing takes the permission back."
 permissionDeny:
   message: Deny
 attentionFocus:
@@ -879,6 +898,8 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+settingsEnterToSendOffDetail:
+  message: "Return starts a new line; {key} sends"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:

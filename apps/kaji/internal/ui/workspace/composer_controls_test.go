@@ -61,6 +61,14 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 	app.Post(func() { s.Shell.ResetShortcut("composer.send.alternate") })
 	agent("queues", protocol.SessionStatusRunning)
 	says(queues)
+	// With "Press Enter to send" off, Return starts a line, and the text names the key that sends.
+	app.Post(func() { _ = s.EnterToSend.Set(false) })
+	says("⌘↩ queues a message for after this turn")
+	agent("steers", protocol.SessionStatusRunning)
+	says("⌘↩ steers the running turn")
+	app.Post(func() { s.Shell.SetShortcut("composer.send.alternate", "") })
+	says(idle)
+	app.Post(func() { s.Shell.ResetShortcut("composer.send.alternate"); _ = s.EnterToSend.Set(true) })
 	agent("steers", protocol.SessionStatusRunning, protocol.SessionPermissionRequest{ID: "p", SessionID: "a", ToolName: "Bash"})
 	says("Type a reason and send to deny")
 

@@ -41,7 +41,7 @@ func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile,
 }
 
 func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
-	rows, err := s.db.Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) DeleteProfile(id string) error {
 
 func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return map[string]any{}, nil
 	}
@@ -257,9 +257,9 @@ func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.Workf
 		err  error
 	)
 	if workflowID != "" {
-		rows, err = s.db.Query(`SELECT data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
+		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs WHERE workflow_id = ? ORDER BY started_at DESC LIMIT ?`, workflowID, limit)
 	} else {
-		rows, err = s.db.Query(`SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
+		rows, err = s.roDB().Query(`SELECT data FROM workflow_runs ORDER BY started_at DESC LIMIT ?`, limit)
 	}
 	if err != nil {
 		return nil, err
@@ -300,7 +300,7 @@ func (s *Store) SaveConnectedHost(h protocol.ConnectedHost) (protocol.ConnectedH
 }
 
 func (s *Store) ListConnectedHosts() ([]protocol.ConnectedHost, error) {
-	rows, err := s.db.Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +346,7 @@ func (s *Store) SavePushDevice(d protocol.PushDevice) (protocol.PushDevice, erro
 }
 
 func (s *Store) ListPushDevices() ([]protocol.PushDevice, error) {
-	rows, err := s.db.Query(`SELECT data FROM push_devices ORDER BY registered_at DESC`)
+	rows, err := s.roDB().Query(`SELECT data FROM push_devices ORDER BY registered_at DESC`)
 	if err != nil {
 		return nil, err
 	}
