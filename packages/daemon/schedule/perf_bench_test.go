@@ -87,6 +87,36 @@ func BenchmarkRunnerList_200(b *testing.B) {
 	}
 }
 
+func BenchmarkScheduleRunnerLoad_200(b *testing.B) {
+	r := newBenchRunner(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		id := fmt.Sprintf("sched-%03d", i%200)
+		i++
+		sc, ok, err := r.load(id)
+		if err != nil || !ok || sc.ID != id {
+			b.Fatalf("load(%s): ok=%v err=%v", id, ok, err)
+		}
+	}
+}
+
+func BenchmarkScheduleRunnerGet_200(b *testing.B) {
+	r := newBenchRunner(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		id := fmt.Sprintf("sched-%03d", i%200)
+		i++
+		sc, err := r.Get(id)
+		if err != nil || sc.ID != id {
+			b.Fatalf("Get(%s): err=%v", id, err)
+		}
+	}
+}
+
 func BenchmarkRunnerRuntime_200(b *testing.B) {
 	r := newBenchRunner(b, 200)
 	b.ReportAllocs()
