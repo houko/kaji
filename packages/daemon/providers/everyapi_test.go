@@ -209,12 +209,12 @@ func TestEveryAPIClaudeTurn(t *testing.T) {
 		if !strings.Contains(args, "--permission-mode "+want) || !strings.Contains(args, "--model claude-opus-5-5") {
 			t.Errorf("mode %q: %s", mode, args)
 		}
-		interactive := strings.Join(claudeInteractiveArgs(nil, TurnRequest{Mode: mode, Launch: LaunchOverride{Command: []string{"everyapi", "use", "claude", "--"}}}), " ")
+		interactive := strings.Join(claudeInteractiveArgs(nil, TurnRequest{Mode: mode, Launch: LaunchOverride{Command: []string{"everyapi", "use", "claude", "--"}}}, false), " ")
 		if !strings.Contains(interactive, "--permission-mode "+want) {
 			t.Errorf("interactive mode %q: %s", mode, interactive)
 		}
 	}
-	if native := claudeInteractiveArgs(nil, TurnRequest{Mode: "default"}); slices.Contains(native, "--permission-mode") {
+	if native := claudeInteractiveArgs(nil, TurnRequest{Mode: "default"}, false); slices.Contains(native, "--permission-mode") {
 		t.Errorf("a direct launch keeps the user's own permission mode: %v", native)
 	}
 }
