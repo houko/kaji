@@ -45,19 +45,7 @@ func daemonClusterSection(cx *core.Scope, app *state.AppState) core.Node {
 			Control: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					motion.Badge{
-						TestID:   "cluster-state-" + pid,
-						TextFunc: func() string { return clusterStateName(cx, item().State) },
-						VariantFunc: func() ui.BadgeVariant {
-							switch item().State {
-							case protocol.ClusterActive:
-								return ui.BadgeSuccess
-							case protocol.ClusterStandby:
-								return ui.BadgeAccent
-							}
-							return ui.BadgeNeutral
-						},
-					},
+					clusterStateBadge(cx, "cluster-state-"+pid, func() string { return item().State }),
 					core.Show{
 						When: func() bool { return canAct() && item().State != protocol.ClusterStandby },
 						Then: func(cx *core.Scope) core.Node {
@@ -100,29 +88,7 @@ func daemonClusterSection(cx *core.Scope, app *state.AppState) core.Node {
 									TestID:     "cluster-rollout",
 									TitleFunc:  func() string { return locales.ClusterLastChange(cx) },
 									DetailFunc: func() string { return clusterRolloutText(cx, status().Rollout) },
-									Control: core.Show{
-										When: func() bool { r := status().Rollout; return r != nil && r.State != protocol.RolloutDone },
-										Then: func(cx *core.Scope) core.Node {
-											return motion.Badge{
-												TestID: "cluster-rollout-state",
-												TextFunc: func() string {
-													switch r := status().Rollout; {
-													case r != nil && r.State == protocol.RolloutFailed:
-														return locales.ClusterFailed(cx)
-													case r != nil && r.State == protocol.RolloutWaiting:
-														return locales.ClusterWaiting(cx)
-													}
-													return locales.ClusterUpdating(cx)
-												},
-												VariantFunc: func() ui.BadgeVariant {
-													if r := status().Rollout; r != nil && r.State == protocol.RolloutFailed {
-														return ui.BadgeDanger
-													}
-													return ui.BadgeAccent
-												},
-											}
-										},
-									},
+									Control:    clusterRolloutBadge(cx, "cluster-rollout-state", func() *protocol.ClusterRollout { return status().Rollout }),
 								}
 							},
 						},
@@ -175,7 +141,61 @@ func daemonClusterSection(cx *core.Scope, app *state.AppState) core.Node {
 						}),
 					},
 				},
-				clusterConfirmDialog(cx, app, status),
+				clusterConfirmDialog(cx, clusterConfirm{
+					TestID:  "cluster-confirm",
+					Request: c.Confirm.Get,
+					Status:  func(protocol.ClusterActionRequest) protocol.ClusterStatus { return status() },
+					Close:   func() { c.Confirm.Set(nil) },
+					Run: func() {
+						if req := c.Confirm.GetUntracked(); req != nil {
+							app.RunClusterAction(*req)
+						}
+					},
+				}),
+			}
+		},
+	}
+}
+
+// clusterStateBadge names a member's state.
+func clusterStateBadge(cx *core.Scope, id string, st func() string) core.Node {
+	return motion.Badge{
+		TestID:   id,
+		TextFunc: func() string { return clusterStateName(cx, st()) },
+		VariantFunc: func() ui.BadgeVariant {
+			switch st() {
+			case protocol.ClusterActive:
+				return ui.BadgeSuccess
+			case protocol.ClusterStandby:
+				return ui.BadgeAccent
+			}
+			return ui.BadgeNeutral
+		},
+	}
+}
+
+// clusterRolloutBadge marks a rollout that is not done.
+func clusterRolloutBadge(cx *core.Scope, id string, rollout func() *protocol.ClusterRollout) core.Node {
+	return core.Show{
+		When: func() bool { r := rollout(); return r != nil && r.State != protocol.RolloutDone },
+		Then: func(cx *core.Scope) core.Node {
+			return motion.Badge{
+				TestID: id,
+				TextFunc: func() string {
+					switch r := rollout(); {
+					case r != nil && r.State == protocol.RolloutFailed:
+						return locales.ClusterFailed(cx)
+					case r != nil && r.State == protocol.RolloutWaiting:
+						return locales.ClusterWaiting(cx)
+					}
+					return locales.ClusterUpdating(cx)
+				},
+				VariantFunc: func() ui.BadgeVariant {
+					if r := rollout(); r != nil && r.State == protocol.RolloutFailed {
+						return ui.BadgeDanger
+					}
+					return ui.BadgeAccent
+				},
 			}
 		},
 	}
@@ -259,74 +279,104 @@ func clusterUpdateText(cx *core.Scope, up *protocol.AutoUpdateStatus) string {
 	return locales.ClusterUpdateSoon(cx)
 }
 
-// clusterConfirmDialog asks before a drain or a rollback and says what it does to the work that runs.
-func clusterConfirmDialog(cx *core.Scope, app *state.AppState, status func() protocol.ClusterStatus) core.Node {
-	c := app.Lifecycle.Cluster
-	rollback := func() bool {
-		req := c.Confirm.Get()
-		return req != nil && req.Action == protocol.ClusterRollBack
+// clusterConfirm is a question before an action on a host's daemons.
+type clusterConfirm struct {
+	TestID string
+	// Request is the action to confirm, nil while there is none.
+	Request func() *protocol.ClusterActionRequest
+	Status  func(protocol.ClusterActionRequest) protocol.ClusterStatus
+	// Host names the host where the page shows several; nil otherwise.
+	Host func() string
+	// Harmless is for actions that stop nothing, whose button is not a warning.
+	Harmless   bool
+	Close, Run func()
+}
+
+// clusterConfirmDialog asks before an action and says what it does to the work that runs.
+func clusterConfirmDialog(cx *core.Scope, c clusterConfirm) core.Node {
+	// The words stay while the dialog closes.
+	var last protocol.ClusterActionRequest
+	request := func() protocol.ClusterActionRequest {
+		if req := c.Request(); req != nil {
+			last = *req
+		}
+		return last
 	}
-	// draining is the daemon whose scripts the drain would stop.
-	draining := func() (protocol.ClusterMember, bool) {
-		if req := c.Confirm.Get(); req != nil {
-			for _, m := range status().Members {
-				if m.PID == req.PID && m.State == protocol.ClusterDraining {
-					return m, true
-				}
+	rollback := func() bool { return request().Action == protocol.ClusterRollBack }
+	update := func() bool { return request().Action == protocol.ClusterUpdate }
+	target := func() (m protocol.ClusterMember) {
+		req := request()
+		for _, m := range c.Status(req).Members {
+			if m.PID == req.PID {
+				return m
 			}
 		}
-		return protocol.ClusterMember{}, false
+		return m
 	}
-	destructive := func() bool { _, ends := draining(); return ends || rollback() }
+	// A draining daemon only has scripts, which the drain stops.
+	stops := func() bool {
+		return request().Action == protocol.ClusterDrain && target().State == protocol.ClusterDraining
+	}
+	role, variant := core.AlertDestructive, ui.ButtonDanger
+	if c.Harmless {
+		role, variant = core.AlertDefault, ui.ButtonPrimary
+	}
 	return motion.AlertDialog{
-		TestID: "cluster-confirm",
-		Open:   func() bool { return c.Confirm.Get() != nil },
+		TestID: c.TestID,
+		Open:   func() bool { return c.Request() != nil },
 		TitleFunc: func() string {
-			if rollback() {
-				return locales.ClusterRollBackTitle(cx, status().Previous)
+			switch req := request(); {
+			case rollback() && c.Host != nil:
+				return locales.NodeRollBackTitle(cx, c.Host(), c.Status(req).Previous)
+			case rollback():
+				return locales.ClusterRollBackTitle(cx, c.Status(req).Previous)
+			case update() && c.Host != nil:
+				return locales.NodeUpdateTitle(cx, c.Host())
+			case c.Host != nil:
+				return locales.NodeDrainTitle(cx, strconv.Itoa(req.PID), c.Host())
 			}
 			return locales.ClusterDrainTitle(cx)
 		},
 		DescriptionFunc: func() string {
-			if rollback() {
+			switch {
+			case rollback():
 				return locales.ClusterRollBackText(cx)
-			}
-			if m, ends := draining(); ends {
-				return locales.ClusterDrainScriptsText(cx, m.Scripts)
+			case update():
+				return locales.NodeUpdateText(cx)
+			case stops():
+				return locales.ClusterDrainScriptsText(cx, target().Scripts)
 			}
 			return locales.ClusterDrainActiveText(cx)
 		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				c.Confirm.Set(nil)
+				c.Close()
 			}
 		},
 		Actions: []ui.AlertAction{
 			{
-				TestID:   "cluster-confirm-cancel",
+				TestID:   c.TestID + "-cancel",
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Role:     core.AlertCancel,
 				Variant:  ui.ButtonGhost,
-				OnPress:  func() { c.Confirm.Set(nil) },
+				OnPress:  c.Close,
 			},
 			{
-				TestID: "cluster-confirm-go",
+				TestID: c.TestID + "-go",
 				TextFunc: func() string {
 					switch {
 					case rollback():
 						return locales.ClusterRollBack(cx)
-					case destructive():
+					case update():
+						return locales.ClusterUpdateNow(cx)
+					case stops():
 						return locales.ClusterStopScripts(cx)
 					}
 					return locales.ClusterDrain(cx)
 				},
-				Role:    core.AlertDestructive,
-				Variant: ui.ButtonDanger,
-				OnPress: func() {
-					if req := c.Confirm.GetUntracked(); req != nil {
-						app.RunClusterAction(*req)
-					}
-				},
+				Role:    role,
+				Variant: variant,
+				OnPress: c.Run,
 			},
 		},
 	}

@@ -26,7 +26,7 @@ func BenchmarkWorkerCompactLog(b *testing.B) {
 			Text:   fmt.Sprintf("tok_%05d_abcdef ", i),
 		})
 	}
-	base = append(base, entry{Seq: n + 1, Kind: kindToolStart, TurnID: "turn-1", CallID: "c-1", Tool: "Bash"})
+	base = append(base, entry{Seq: n + 1, Kind: kindToolStart, TurnID: "turn-1", extra: &entryExtra{CallID: "c-1", Tool: "Bash"}})
 
 	w := &worker{
 		turns:     make(map[string]*workerTurn),

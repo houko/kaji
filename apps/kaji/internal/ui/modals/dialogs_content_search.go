@@ -4,7 +4,6 @@ import (
 	"maps"
 	"path"
 	"strconv"
-	"strings"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -262,27 +261,55 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // highlightedLine splits a match's text into spans, its matched ranges marked and its indentation left out (T3 Code HighlightedSearchLine).
 func highlightedLine(cx *core.Scope, m protocol.FileContentMatch) []core.Span {
-	colors := ui.ColorsOf(cx)
-	mark := func() core.Style {
-		return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
+	text := m.Text
+	at := 0
+	for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
+		at++
 	}
-	spans := make([]core.Span, 0, len(m.Ranges)*2+1)
-	at := len(m.Text) - len(strings.TrimLeft(m.Text, " \t"))
 	if len(m.Ranges) > 0 {
 		at = min(at, m.Ranges[0][0])
 	}
+	// Count exact output spans so we never over-allocate large core.Span values.
+	nSpans := 0
+	cur := at
+	hasMark := false
 	for _, r := range m.Ranges {
-		if r[0] < at || r[1] > len(m.Text) {
+		if r[0] < cur || r[1] > len(text) {
+			continue
+		}
+		if r[0] > cur {
+			nSpans++
+		}
+		nSpans++
+		hasMark = true
+		cur = r[1]
+	}
+	if cur < len(text) {
+		nSpans++
+	}
+	if nSpans == 0 {
+		return nil
+	}
+	var mark func() core.Style
+	if hasMark {
+		colors := ui.ColorsOf(cx)
+		mark = func() core.Style {
+			return core.Style{Background: ui.Alpha(colors.Accent(), 0.28), CornerRadius: 3, Color: colors.Text()}
+		}
+	}
+	spans := make([]core.Span, 0, nSpans)
+	for _, r := range m.Ranges {
+		if r[0] < at || r[1] > len(text) {
 			continue
 		}
 		if r[0] > at {
-			spans = append(spans, core.Span{Content: m.Text[at:r[0]]})
+			spans = append(spans, core.Span{Content: text[at:r[0]]})
 		}
-		spans = append(spans, core.Span{Content: m.Text[r[0]:r[1]], StyleFunc: mark})
+		spans = append(spans, core.Span{Content: text[r[0]:r[1]], StyleFunc: mark})
 		at = r[1]
 	}
-	if at < len(m.Text) {
-		spans = append(spans, core.Span{Content: m.Text[at:]})
+	if at < len(text) {
+		spans = append(spans, core.Span{Content: text[at:]})
 	}
 	return spans
 }

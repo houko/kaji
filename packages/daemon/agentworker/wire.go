@@ -35,49 +35,124 @@ const (
 	codeShuttingDown = -32001
 )
 
-type entryKind string
+type entryKind uint8
 
 const (
+	kindInvalid entryKind = iota
 	// Turn events; they stay in the log until the turn is settled.
-	kindBegin     entryKind = "begin" // the harness started a turn on its own; waits for an answer
-	kindReasoning entryKind = "reasoning"
-	kindAssistant entryKind = "assistant"
-	kindToolStart entryKind = "toolStart"
-	kindToolEnd   entryKind = "toolUpdate"
-	kindTodos     entryKind = "todos"
-	kindNotice    entryKind = "notice"
-	kindUsage     entryKind = "usage"
-	kindObserved  entryKind = "usageObserved"
-	kindInfo      entryKind = "sessionInfo"
-	kindCommands  entryKind = "commands"
-	kindDone      entryKind = "done"
+	kindBegin     // the harness started a turn on its own; waits for an answer
+	kindReasoning
+	kindAssistant
+	kindToolStart
+	kindToolEnd
+	kindTodos
+	kindNotice
+	kindUsage
+	kindObserved
+	kindInfo
+	kindCommands
+	kindDone
 	// Prompts; they stay in the log until they are answered. An ask without a turn belongs to work that outlived its turn.
-	kindPermission entryKind = "permission"
-	kindQuestion   entryKind = "question"
-	kindAskCancel  entryKind = "askCancel"
+	kindPermission
+	kindQuestion
+	kindAskCancel
 	// Agent-scoped events; they stay in the log until the daemon acknowledges them.
-	kindBackground entryKind = "background"
-	kindSubagent   entryKind = "subagent"
-	kindHarness    entryKind = "harness"
+	kindBackground
+	kindSubagent
+	kindHarness
 	// kindReplayed follows everything that happened before a daemon attached.
-	kindReplayed entryKind = "replayed"
+	kindReplayed
 )
 
-// entry is one event of a worker's log. Hot streaming text/tool fields live inline (96 bytes total)
-// while infrequent payload fields live behind extra *entryExtra.
+var entryKindNames = [...]string{
+	kindBegin:      "begin",
+	kindReasoning:  "reasoning",
+	kindAssistant:  "assistant",
+	kindToolStart:  "toolStart",
+	kindToolEnd:    "toolUpdate",
+	kindTodos:      "todos",
+	kindNotice:     "notice",
+	kindUsage:      "usage",
+	kindObserved:   "usageObserved",
+	kindInfo:       "sessionInfo",
+	kindCommands:   "commands",
+	kindDone:       "done",
+	kindPermission: "permission",
+	kindQuestion:   "question",
+	kindAskCancel:  "askCancel",
+	kindBackground: "background",
+	kindSubagent:   "subagent",
+	kindHarness:    "harness",
+	kindReplayed:   "replayed",
+}
+
+func (k entryKind) wireString() string {
+	if int(k) < len(entryKindNames) {
+		return entryKindNames[k]
+	}
+	return ""
+}
+
+func parseEntryKind(s string) entryKind {
+	switch s {
+	case "begin":
+		return kindBegin
+	case "reasoning":
+		return kindReasoning
+	case "assistant":
+		return kindAssistant
+	case "toolStart":
+		return kindToolStart
+	case "toolUpdate":
+		return kindToolEnd
+	case "todos":
+		return kindTodos
+	case "notice":
+		return kindNotice
+	case "usage":
+		return kindUsage
+	case "usageObserved":
+		return kindObserved
+	case "sessionInfo":
+		return kindInfo
+	case "commands":
+		return kindCommands
+	case "done":
+		return kindDone
+	case "permission":
+		return kindPermission
+	case "question":
+		return kindQuestion
+	case "askCancel":
+		return kindAskCancel
+	case "background":
+		return kindBackground
+	case "subagent":
+		return kindSubagent
+	case "harness":
+		return kindHarness
+	case "replayed":
+		return kindReplayed
+	default:
+		return kindInvalid
+	}
+}
+
+// entry is one event of a worker's log. Hot streaming text fields live inline (56 bytes total)
+// while tool and infrequent payload fields live behind extra *entryExtra.
 type entry struct {
 	Seq    uint64
-	Kind   entryKind
 	TurnID string
 	Text   string
-	CallID string
-	Tool   string
 	extra  *entryExtra
+	Kind   entryKind
 }
 
 type entryExtra struct {
 	AskID      string
 	Severity   string
+	CallID     string
+	Tool       string
 	Status     protocol.ToolCallStatus
 	Detail     *protocol.ToolCallDetail
 	Todos      []protocol.TodoItem
@@ -95,17 +170,15 @@ type entryExtra struct {
 }
 
 type entryHotWire struct {
-	Seq    uint64    `json:"seq"`
-	Kind   entryKind `json:"kind"`
-	TurnID string    `json:"turnId,omitempty"`
-	Text   string    `json:"text,omitempty"`
-	CallID string    `json:"callId,omitempty"`
-	Tool   string    `json:"tool,omitempty"`
+	Seq    uint64 `json:"seq"`
+	Kind   string `json:"kind"`
+	TurnID string `json:"turnId,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 type entryFullWire struct {
 	Seq        uint64                             `json:"seq"`
-	Kind       entryKind                          `json:"kind"`
+	Kind       string                             `json:"kind"`
 	TurnID     string                             `json:"turnId,omitempty"`
 	AskID      string                             `json:"askId,omitempty"`
 	Text       string                             `json:"text,omitempty"`
@@ -132,23 +205,21 @@ func (e entry) MarshalJSON() ([]byte, error) {
 	if e.extra == nil {
 		return json.Marshal(entryHotWire{
 			Seq:    e.Seq,
-			Kind:   e.Kind,
+			Kind:   e.Kind.wireString(),
 			TurnID: e.TurnID,
 			Text:   e.Text,
-			CallID: e.CallID,
-			Tool:   e.Tool,
 		})
 	}
 	x := e.extra
 	return json.Marshal(entryFullWire{
 		Seq:        e.Seq,
-		Kind:       e.Kind,
+		Kind:       e.Kind.wireString(),
 		TurnID:     e.TurnID,
 		AskID:      x.AskID,
 		Text:       e.Text,
 		Severity:   x.Severity,
-		CallID:     e.CallID,
-		Tool:       e.Tool,
+		CallID:     x.CallID,
+		Tool:       x.Tool,
 		Status:     x.Status,
 		Detail:     x.Detail,
 		Todos:      x.Todos,
@@ -172,18 +243,18 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	e.Seq = w.Seq
-	e.Kind = w.Kind
+	e.Kind = parseEntryKind(w.Kind)
 	e.TurnID = w.TurnID
 	e.Text = w.Text
-	e.CallID = w.CallID
-	e.Tool = w.Tool
-	if w.AskID != "" || w.Severity != "" || w.Status != "" || w.Detail != nil ||
+	if w.AskID != "" || w.Severity != "" || w.CallID != "" || w.Tool != "" || w.Status != "" || w.Detail != nil ||
 		len(w.Todos) > 0 || w.Usage != nil || w.Observed != nil || w.Info != nil ||
 		len(w.Commands) > 0 || w.Result != nil || w.Err != nil || w.Permission != nil ||
 		w.Question != nil || len(w.Background) > 0 || w.Subagent != nil || len(w.Harness) > 0 {
 		e.extra = &entryExtra{
 			AskID:      w.AskID,
 			Severity:   w.Severity,
+			CallID:     w.CallID,
+			Tool:       w.Tool,
 			Status:     w.Status,
 			Detail:     w.Detail,
 			Todos:      w.Todos,
@@ -203,6 +274,20 @@ func (e *entry) UnmarshalJSON(data []byte) error {
 		e.extra = nil
 	}
 	return nil
+}
+
+func (e *entry) callID() string {
+	if e.extra == nil {
+		return ""
+	}
+	return e.extra.CallID
+}
+
+func (e *entry) tool() string {
+	if e.extra == nil {
+		return ""
+	}
+	return e.extra.Tool
 }
 
 func (e *entry) askID() string {

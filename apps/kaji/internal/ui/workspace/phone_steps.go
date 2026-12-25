@@ -90,7 +90,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 				phone.IconButton{TestID: "thread-steps-search", Icon: lucide.Search, Label: func() string { return locales.PhThreadFindSteps(cx) }, OnPress: func() { searching.Set(true) }},
 			}}
 		}},
-		core.Each(shown.Get, func(s chatview.Step) string { return s.Key }, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
+		core.EachFunc(shown.Get, func(s chatview.Step) string { return s.Key }, equalStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
 			return stepRow(cx, app, step, true)
 		}),
 	}}

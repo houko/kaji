@@ -93,6 +93,18 @@ func Classify(a Action, roots []string) Verdict {
 
 // classifyWrite decides a write to an absolute path: credentials and system paths need the user, anything outside the roots, inside .git or in agent and editor configuration needs review.
 func classifyWrite(p string, roots []string, outsideReason string) Verdict {
+	if len(roots) == 1 && roots[0] != "" {
+		cleanP := cleanPathFast(p)
+		cleanRoot := cleanPathFast(roots[0])
+		if realP, realRoot, ok := resolvePathWithinRoot(cleanP, cleanRoot); ok {
+			var single [1]string
+			single[0] = realRoot
+			return classifyWriteResolved(cleanP, realP, single[:], outsideReason)
+		}
+		var single [1]string
+		single[0] = resolvePath(cleanRoot)
+		return classifyWriteResolved(cleanP, resolvePath(cleanP), single[:], outsideReason)
+	}
 	return classifyWriteResolved(p, resolvePath(p), resolveRoots(roots), outsideReason)
 }
 
@@ -117,7 +129,10 @@ func inGitDir(p string) bool {
 }
 
 func inGitDirResolved(real string) bool {
-	s := filepath.ToSlash(real)
+	s := real
+	if filepath.Separator != '/' {
+		s = filepath.ToSlash(real)
+	}
 	for len(s) > 0 {
 		var part string
 		if i := strings.IndexByte(s, '/'); i >= 0 {

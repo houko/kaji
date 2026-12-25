@@ -234,7 +234,7 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.sessionID, c.View.Get),
 									ruleBasis(cx, app, c.sessionID),
-									core.Each(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.sessionID() + "/" + e.Key },
+									core.EachFunc(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.sessionID() + "/" + e.Key }, equalChatEntry,
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)
 										}),
@@ -410,9 +410,9 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 							core.View{
 								Style: core.Style{Gap: 4},
 								Children: []core.Node{
-									core.Each(queued, func(q protocol.QueuedMessage) string {
+									core.EachFunc(queued, func(q protocol.QueuedMessage) string {
 										return app.ActiveHostID.Get() + ":" + sessionID() + ":" + q.ID
-									}, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
+									}, equalQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
 										return queueRow(cx, app, sessionID, queued, item, index)
 									}),
 								},

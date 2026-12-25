@@ -389,7 +389,7 @@ func (m *Manager) checkInstallID(id string) error {
 
 // PreviewUpdates checks managed plugins for updates without changing anything. ref (git) or version (npm) pins an explicit target for one plugin.
 func (m *Manager) PreviewUpdates(ctx context.Context, req protocol.PluginUpdatePreviewRequest) ([]protocol.PluginUpdatePreview, error) {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return nil, err
 	}

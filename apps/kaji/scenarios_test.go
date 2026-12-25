@@ -157,6 +157,8 @@ func TestKajiUpdateChannel(t *testing.T)                 { hosts.UpdateChannel(t
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)   { hosts.UpdateChannelNeedsAnAppcast(t) }
 func TestKajiNodesDesktop(t *testing.T)                  { hosts.NodesDesktop(t) }
 func TestKajiNodesPhone(t *testing.T)                    { hosts.NodesPhone(t) }
+func TestKajiNodesCluster(t *testing.T)                  { hosts.NodesCluster(t) }
+func TestKajiNodesClusterPhone(t *testing.T)             { hosts.NodesClusterPhone(t) }
 func TestKajiAutomaticPlacement(t *testing.T)            { hosts.AutomaticPlacement(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T) { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {

@@ -968,8 +968,29 @@ func firstEnv(keys ...string) string {
 }
 
 type jsonTokenCacheKey struct {
-	path string
-	keys string
+	path  string
+	k0    string
+	k1    string
+	k2    string
+	extra string
+	nkeys int
+}
+
+func makeJSONTokenCacheKey(path string, keys []string) jsonTokenCacheKey {
+	ck := jsonTokenCacheKey{path: path, nkeys: len(keys)}
+	switch len(keys) {
+	case 0:
+	case 1:
+		ck.k0 = keys[0]
+	case 2:
+		ck.k0, ck.k1 = keys[0], keys[1]
+	case 3:
+		ck.k0, ck.k1, ck.k2 = keys[0], keys[1], keys[2]
+	default:
+		ck.k0, ck.k1, ck.k2 = keys[0], keys[1], keys[2]
+		ck.extra = strings.Join(keys[3:], "\x00")
+	}
+	return ck
 }
 
 type jsonTokenCacheEntry struct {
@@ -984,16 +1005,15 @@ var (
 )
 
 func readJSONTokenField(path string, keys ...string) string {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	size, modNano, isDir, ok := statFileMeta(path)
+	if !ok || isDir {
 		return ""
 	}
-	size, modNano := info.Size(), info.ModTime().UnixNano()
-	ck := jsonTokenCacheKey{path: path, keys: strings.Join(keys, "\x00")}
+	ck := makeJSONTokenCacheKey(path, keys)
 	jsonTokenCacheMu.RLock()
-	cached, ok := jsonTokenCache[ck]
+	cached, found := jsonTokenCache[ck]
 	jsonTokenCacheMu.RUnlock()
-	if ok && cached.size == size && cached.modNano == modNano {
+	if found && cached.size == size && cached.modNano == modNano {
 		return cached.token
 	}
 	b, err := os.ReadFile(path)

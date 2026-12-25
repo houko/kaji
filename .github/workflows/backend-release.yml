@@ -186,7 +186,7 @@ jobs:
             echo "::warning::$current is newer, so $GITHUB_REF_NAME is not published as the latest release."
             latest=false
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME · $(date -u +%F)" --verify-tag "--latest=$latest" --generate-notes ${notes[@]+"${notes[@]}"} "${assets[@]}"
       - name: Remove the signing keychain and the notary key
         if: always() && steps.macos.outputs.keychain != ''
         env:

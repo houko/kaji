@@ -45,6 +45,35 @@ func TestWriteTableHeaders(t *testing.T) {
 	}
 }
 
+func TestWriteTableMatchesTabwriter(t *testing.T) {
+	cases := []struct {
+		name      string
+		noHeaders bool
+		headers   []string
+		rows      [][]string
+	}{
+		{"basic", false, []string{"ID", "STATUS", "TITLE"}, [][]string{{"ag-1", "idle", "Hello"}, {"ag-1000", "running", "Longer title"}}},
+		{"noHeaders", true, []string{"ID", "NAME"}, [][]string{{"a", "1"}, {"longer", "22"}}},
+		{"unicode", false, []string{"ID", "名前", "NOTE"}, [][]string{{"1", "日本語", "ok"}, {"22", "ab", "test"}}},
+		{"emptyRows", false, []string{"A", "B"}, nil},
+		{"singleCol", false, []string{"ONLY"}, [][]string{{"x"}, {"yyyy"}}},
+		{"raggedFallback", false, []string{"A", "B", "C"}, [][]string{{"1", "2"}, {"3", "4", "5"}}},
+		{"tabInCellFallback", false, []string{"A", "B"}, [][]string{{"x\ty", "z"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			FlagNoHeaders = tc.noHeaders
+			defer func() { FlagNoHeaders = false }()
+			var got, want bytes.Buffer
+			writeTable(&got, tc.headers, tc.rows)
+			writeTableTabwriter(&want, tc.headers, tc.rows)
+			if got.String() != want.String() {
+				t.Fatalf("mismatch:\ngot:\n%q\nwant:\n%q", got.String(), want.String())
+			}
+		})
+	}
+}
+
 func TestQuietIDs(t *testing.T) {
 	for _, tc := range []struct {
 		name string

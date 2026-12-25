@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/bits"
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -31,28 +33,129 @@ type modelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
+// containsFoldASCII reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle in a single pass.
+func containsFoldASCII(s, lowerNeedle string) bool {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lowerNeedle[0]
+	firstUpper := first
+	if first >= 'a' && first <= 'z' {
+		firstUpper = first - ('a' - 'A')
+	}
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return strings.Contains(strings.ToLower(s), lowerNeedle)
+		}
+		if c != first && c != firstUpper {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			b := s[i+j]
+			if b >= utf8.RuneSelf {
+				return strings.Contains(strings.ToLower(s), lowerNeedle)
+			}
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != lowerNeedle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	for i := limit + 1; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return strings.Contains(strings.ToLower(s), lowerNeedle)
+		}
+	}
+	return false
+}
+
 // modelBrowserEntries are the models of every provider that answer query (tracked).
 func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry {
 	q := strings.ToLower(strings.TrimSpace(query))
-	var out []modelBrowserEntry
-	for _, p := range app.Providers.Get() {
+	providers := app.Providers.Get()
+	if len(providers) == 0 {
+		return nil
+	}
+	qASCII := isASCII(q)
+	type idxPair struct{ pi, mi int }
+	var stackPairs [64]idxPair
+	pairs := stackPairs[:0]
+	keyBytes := 0
+	for pi := range providers {
+		p := &providers[pi]
+		if len(p.Models) == 0 {
+			continue
+		}
 		pName := p.Label
 		if pName == "" {
 			pName = p.Provider
 		}
-		pMatch := q == "" || containsFoldLower(pName, q)
-		for _, m := range p.Models {
-			if !pMatch && !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
-				continue
+		pMatch := q == ""
+		if !pMatch {
+			if qASCII {
+				pMatch = containsFoldASCII(pName, q)
+			} else {
+				pMatch = containsFoldLower(pName, q)
 			}
-			out = append(out, modelBrowserEntry{
-				Key:             p.Provider + ":" + m.ID,
-				ProviderID:      p.Provider,
-				ProviderName:    pName,
-				ProviderExtends: p.Extends,
-				Model:           m,
-			})
 		}
+		for mi := range p.Models {
+			m := &p.Models[mi]
+			if !pMatch {
+				if qASCII {
+					if !containsFoldASCII(m.Label, q) && !containsFoldASCII(m.ID, q) {
+						continue
+					}
+				} else if !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
+					continue
+				}
+			}
+			pairs = append(pairs, idxPair{pi, mi})
+			keyBytes += len(p.Provider) + 1 + len(m.ID)
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	var kb strings.Builder
+	kb.Grow(keyBytes)
+	for _, pair := range pairs {
+		p := &providers[pair.pi]
+		kb.WriteString(p.Provider)
+		kb.WriteByte(':')
+		kb.WriteString(p.Models[pair.mi].ID)
+	}
+	allKeys := kb.String()
+	out := make([]modelBrowserEntry, len(pairs))
+	off := 0
+	for i, pair := range pairs {
+		p := &providers[pair.pi]
+		m := &p.Models[pair.mi]
+		pName := p.Label
+		if pName == "" {
+			pName = p.Provider
+		}
+		end := off + len(p.Provider) + 1 + len(m.ID)
+		out[i] = modelBrowserEntry{
+			Key:             allKeys[off:end],
+			ProviderID:      p.Provider,
+			ProviderName:    pName,
+			ProviderExtends: p.Extends,
+			Model:           *m,
+		}
+		off = end
 	}
 	return out
 }
@@ -188,23 +291,63 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// importableSessions are the sessions of the host's providers that answer query (tracked).
-func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
-	sessions := app.ProviderSessions.Get()
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
+// filterSessions filters sessions by a pre-lowercased query q with a single output allocation.
+func filterSessions(sessions []protocol.ProviderSessionSummary, q string) []protocol.ProviderSessionSummary {
+	if q == "" || len(sessions) == 0 {
 		return sessions
 	}
-	var out []protocol.ProviderSessionSummary
-	for _, s := range sessions {
-		if !containsFoldLower(s.Title, q) &&
-			!containsFoldLower(s.Provider, q) &&
-			!containsFoldLower(s.Cwd, q) {
-			continue
+	qASCII := isASCII(q)
+	var stackMask [128]uint64
+	var mask []uint64
+	words := (len(sessions) + 63) >> 6
+	if words <= len(stackMask) {
+		mask = stackMask[:words]
+	} else {
+		mask = make([]uint64, words)
+	}
+	matched := 0
+	if qASCII {
+		for i := range sessions {
+			s := &sessions[i]
+			if containsFoldASCII(s.Title, q) || containsFoldASCII(s.Provider, q) || containsFoldASCII(s.Cwd, q) {
+				mask[i>>6] |= 1 << (uint(i) & 63)
+				matched++
+			}
 		}
-		out = append(out, s)
+	} else {
+		for i := range sessions {
+			s := &sessions[i]
+			if containsFoldLower(s.Title, q) || containsFoldLower(s.Provider, q) || containsFoldLower(s.Cwd, q) {
+				mask[i>>6] |= 1 << (uint(i) & 63)
+				matched++
+			}
+		}
+	}
+	if matched == 0 {
+		return nil
+	}
+	if matched == len(sessions) {
+		out := make([]protocol.ProviderSessionSummary, len(sessions))
+		copy(out, sessions)
+		return out
+	}
+	out := make([]protocol.ProviderSessionSummary, matched)
+	idx := 0
+	for wi, w := range mask {
+		base := wi << 6
+		for w != 0 {
+			bit := bits.TrailingZeros64(w)
+			out[idx] = sessions[base+bit]
+			idx++
+			w &= w - 1
+		}
 	}
 	return out
+}
+
+// importableSessions are the sessions of the host's providers that answer query (tracked).
+func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
+	return filterSessions(app.ProviderSessions.Get(), strings.ToLower(strings.TrimSpace(query)))
 }
 
 // importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.

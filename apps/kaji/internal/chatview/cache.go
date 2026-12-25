@@ -1,7 +1,9 @@
 package chatview
 
 import (
+	"math/bits"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -21,7 +23,27 @@ var (
 	phoneCacheMu   sync.RWMutex
 	phoneCache     [projCacheSlots]*phoneCacheEntry
 	phoneCacheNext int
+
+	entryTailPool = sync.Pool{
+		New: func() any {
+			s := make([]Entry, 0, 32)
+			return &s
+		},
+	}
+	phoneTailPool = sync.Pool{
+		New: func() any {
+			return &phoneTailScratch{
+				tail: make([]PhoneEntry, 0, 32),
+				rest: make([]PhoneEntry, 0, 16),
+			}
+		},
+	}
 )
+
+type phoneTailScratch struct {
+	tail []PhoneEntry
+	rest []PhoneEntry
+}
 
 type cachedTurnCheck struct {
 	hostSeq       int64
@@ -36,8 +58,18 @@ type cachedPinnedCheck struct {
 	val bool
 }
 
-// projCacheEntry is immutable once inserted into projCache so concurrent readers can safely
-// reuse settledEntries (and fullEntries[:n:n] on exact full hits) without data races.
+// projTailSnapshot is immutable once published via atomic.Pointer.
+type projTailSnapshot struct {
+	fullLen         int
+	fullOpen        bool
+	fullTailRawHash uint64
+	fullTailDetHash uint64
+	fullTailTurns   []cachedTurnCheck
+	fullTailPinned  []cachedPinnedCheck
+	fullEntries     []Entry
+}
+
+// projCacheEntry keeps settled prefix state immutable and updates tail snapshots lock-free.
 type projCacheEntry struct {
 	ptr            *protocol.TimelineRow
 	display        Display
@@ -50,14 +82,7 @@ type projCacheEntry struct {
 	pinned         []cachedPinnedCheck
 	settledEntries []Entry
 
-	// Optional full snapshot (settled + tail) for exact re-render hits.
-	fullLen         int
-	fullOpen        bool
-	fullTailRawHash uint64
-	fullTailDetHash uint64
-	fullTailTurns   []cachedTurnCheck
-	fullTailPinned  []cachedPinnedCheck
-	fullEntries     []Entry
+	tail atomic.Pointer[projTailSnapshot]
 }
 
 type phoneTurnCheck struct {
@@ -65,17 +90,8 @@ type phoneTurnCheck struct {
 	unfolded bool
 }
 
-// phoneCacheEntry is immutable once inserted into phoneCache.
-type phoneCacheEntry struct {
-	ptr            *protocol.TimelineRow
-	settledLen     int
-	settledRawHash uint64
-	settledDetHash uint64
-	lastTime       time.Time
-	turns          []phoneTurnCheck
-	settledEntries []PhoneEntry
-
-	// Optional full snapshot (settled + tail) for exact re-render hits.
+// phoneTailSnapshot is immutable once published via atomic.Pointer.
+type phoneTailSnapshot struct {
 	fullLen         int
 	fullOpen        bool
 	fullWorking     bool
@@ -85,52 +101,111 @@ type phoneCacheEntry struct {
 	fullEntries     []PhoneEntry
 }
 
+// phoneCacheEntry keeps settled prefix state immutable and updates tail snapshots lock-free.
+type phoneCacheEntry struct {
+	ptr            *protocol.TimelineRow
+	settledLen     int
+	settledRawHash uint64
+	settledDetHash uint64
+	lastTime       time.Time
+	turns          []phoneTurnCheck
+	settledEntries []PhoneEntry
+
+	tail atomic.Pointer[phoneTailSnapshot]
+}
+
 func strSig(s string) uint64 {
 	return uint64(uintptr(unsafe.Pointer(unsafe.StringData(s)))) ^ (uint64(len(s)) << 37)
 }
 
-// hashRowsSlice computes a fast 128-bit digest over all fields of rows (and dereferenced
-// Detail / TurnDiff fields) using two independent accumulator lanes to maximize ILP.
-func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
-	if len(rows) == 0 {
-		return 0, 0
-	}
-	var h1 uint64 = 0x517cc1b727220a95 ^ uint64(len(rows))
-	var h2 uint64 = 0x9e3779b97f4a7c15 ^ uint64(len(rows))<<32
-	for i := range rows {
-		r := &rows[i]
-		it := &r.Item
-		// Lane 1: row metadata + identity/type/text string headers.
-		x := uint64(r.Sequence) ^ uint64(r.Epoch)<<48 ^ uint64(r.Timestamp.UnixNano())
-		if r.Retired {
-			x ^= 0x100000001
-		}
-		x ^= strSig(string(it.Type))
-		x ^= (strSig(it.TurnID) << 7) | (strSig(it.TurnID) >> 57)
-		x ^= (strSig(it.Text) << 19) | (strSig(it.Text) >> 45)
-		h1 = (h1 ^ x) * 0xbf58476d1ce4e5b9
+func timeSig(t *time.Time) uint64 {
+	w := (*[2]uint64)(unsafe.Pointer(t))
+	return w[0] ^ (w[1] * 0x9e3779b97f4a7c15)
+}
 
-		// Lane 2: tool/reply fields + dereferenced Detail / TurnDiff.
-		y := uint64(it.TurnDurationMs) ^ uint64(len(it.Attachments))<<32 ^ uint64(len(it.Todos))<<48
+func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
+	it := &r.Item
+	x := uint64(r.Sequence) ^ uint64(r.Epoch)<<48 ^ timeSig(&r.Timestamp)
+	if r.Retired {
+		x ^= 0x100000001
+	}
+	x ^= strSig(string(it.Type))
+	x ^= bits.RotateLeft64(strSig(it.TurnID), 7)
+	x ^= bits.RotateLeft64(strSig(it.Text), 19)
+
+	var y uint64
+	switch it.Type {
+	case protocol.TimelineToolCall:
+		y = strSig(it.ToolName) ^ bits.RotateLeft64(strSig(string(it.ToolStatus)), 11)
+		if d := it.Detail; d != nil {
+			y ^= uint64(uintptr(unsafe.Pointer(d))) ^ bits.RotateLeft64(strSig(string(d.Type)), 13) ^ bits.RotateLeft64(strSig(d.FilePath), 29)
+		}
+		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
+			y ^= uint64(it.TurnDurationMs)
+			if td := it.TurnDiff; td != nil {
+				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
+			}
+		}
+	case protocol.TimelineReasoning:
+		if it.Streaming {
+			y = 1
+		}
+		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
+			y ^= uint64(it.TurnDurationMs)
+			if td := it.TurnDiff; td != nil {
+				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
+			}
+		}
+	default:
+		y = uint64(it.TurnDurationMs) ^ uint64(len(it.Attachments))<<32 ^ uint64(len(it.Todos))<<48
 		if it.Streaming {
 			y ^= 1
 		}
-		y ^= strSig(it.ToolName)
-		y ^= (strSig(string(it.ToolStatus)) << 11) | (strSig(string(it.ToolStatus)) >> 53)
-		y ^= (strSig(it.ProviderMessageID) << 23) | (strSig(it.ProviderMessageID) >> 41)
-		if d := it.Detail; d != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(d))) ^ ((strSig(string(d.Type)) << 13) | (strSig(string(d.Type)) >> 51)) ^ ((strSig(d.FilePath) << 29) | (strSig(d.FilePath) >> 35))
-		}
+		y ^= bits.RotateLeft64(strSig(it.ProviderMessageID), 23)
 		if td := it.TurnDiff; td != nil {
 			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ uint64(td.Files)<<16
 		}
-		if it.Title != "" || it.VisualID != "" || it.ErrorCode != "" || it.Goal != nil || it.Compaction != nil || it.Restack != nil {
+		rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) |
+			uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack)))
+		if rare != 0 {
 			y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17)
 			y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
 		}
-		h2 = (h2 ^ y) * 0x94d049bb133111eb
 	}
-	return h1, h2
+	return x, y
+}
+
+// hashRowsSlice computes a fast 128-bit digest over all fields of rows (and dereferenced
+// Detail / TurnDiff fields) using 2x unrolled independent lanes to hide cache latency.
+func hashRowsSlice(rows []protocol.TimelineRow) (uint64, uint64) {
+	n := len(rows)
+	if n == 0 {
+		return 0, 0
+	}
+	const (
+		c1 = 0xbf58476d1ce4e5b9
+		c2 = 0x94d049bb133111eb
+	)
+	h1a := uint64(0x517cc1b727220a95) ^ uint64(n)
+	h2a := uint64(0x9e3779b97f4a7c15) ^ (uint64(n) << 32)
+	h1b := uint64(0xa0761d6478bd642f) ^ uint64(n)
+	h2b := uint64(0xe7037ed1a0b428db) ^ (uint64(n) << 32)
+
+	i := 0
+	for ; i+1 < n; i += 2 {
+		xa, ya := hashRowLanes(&rows[i])
+		xb, yb := hashRowLanes(&rows[i+1])
+		h1a = (h1a ^ xa) * c1
+		h2a = (h2a ^ ya) * c2
+		h1b = (h1b ^ xb) * c1
+		h2b = (h2b ^ yb) * c2
+	}
+	if i < n {
+		xa, ya := hashRowLanes(&rows[i])
+		h1a = (h1a ^ xa) * c1
+		h2a = (h2a ^ ya) * c2
+	}
+	return h1a ^ bits.RotateLeft64(h1b, 17), h2a ^ bits.RotateLeft64(h2b, 31)
 }
 
 func findLastTurnStart(rows []protocol.TimelineRow) int {
@@ -219,23 +294,24 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	projCacheMu.RUnlock()
 
 	if hit != nil && hit.matchesSettledCallbacks(expanded, pinned, held) {
+		snap := hit.tail.Load()
 		// Check exact full hit first (same total len, same latestTurnOpen, same tail callbacks + tail digest).
-		if hit.fullEntries != nil && hit.fullLen == len(rows) && hit.fullOpen == latestTurnOpen &&
-			checksMatch(hit.fullTailTurns, hit.fullTailPinned, expanded, pinned, held) {
+		if snap != nil && snap.fullEntries != nil && snap.fullLen == len(rows) && snap.fullOpen == latestTurnOpen &&
+			checksMatch(snap.fullTailTurns, snap.fullTailPinned, expanded, pinned, held) {
 			h1, h2 := hashRowsSlice(rows[:hit.settledLen])
 			if h1 == hit.settledRawHash && h2 == hit.settledDetHash {
 				if hit.settledLen == len(rows) {
-					return hit.fullEntries[:len(hit.fullEntries):len(hit.fullEntries)], true
+					return snap.fullEntries[:len(snap.fullEntries):len(snap.fullEntries)], true
 				}
 				th1, th2 := hashRowsSlice(rows[hit.settledLen:])
-				if th1 == hit.fullTailRawHash && th2 == hit.fullTailDetHash {
-					return hit.fullEntries[:len(hit.fullEntries):len(hit.fullEntries)], true
+				if th1 == snap.fullTailRawHash && th2 == snap.fullTailDetHash {
+					return snap.fullEntries[:len(snap.fullEntries):len(snap.fullEntries)], true
 				}
 				// Settled prefix matched, only the tail changed (streaming token update!).
 				tailRows := rows[hit.settledLen:]
 				tailVisible := filterVisible(tailRows)
 				if len(tailVisible) == 0 || isTurnBoundary(&rows[hit.settledLen-1], &tailVisible[0]) {
-					return finishSettledHit(hit, rows, tailRows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
+					return finishSettledHit(hit, rows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
 				}
 			}
 		} else {
@@ -246,7 +322,7 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 				h1, h2 := hashRowsSlice(rows[:hit.settledLen])
 				if h1 == hit.settledRawHash && h2 == hit.settledDetHash {
 					th1, th2 := hashRowsSlice(tailRows)
-					return finishSettledHit(hit, rows, tailRows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
+					return finishSettledHit(hit, rows, tailVisible, th1, th2, display, latestTurnOpen, expanded, pinned, held), true
 				}
 			}
 		}
@@ -302,10 +378,12 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 			turns:          turnChecks,
 			pinned:         pinnedChecks,
 			settledEntries: cachedSettled,
-			fullLen:        len(rows),
-			fullOpen:       latestTurnOpen,
-			fullEntries:    cachedSettled,
 		}
+		entry.tail.Store(&projTailSnapshot{
+			fullLen:     len(rows),
+			fullOpen:    latestTurnOpen,
+			fullEntries: cachedSettled,
+		})
 		storeProjCache(entry)
 		return cachedSettled[:len(cachedSettled):len(cachedSettled)], true
 	}
@@ -313,23 +391,21 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	tailRows := rows[settledLen:]
 	tailVisible := filterVisible(tailRows)
 	th1, th2 := hashRowsSlice(tailRows)
-	tailEntries, tailTurns, tailPinned := projectTailRecording(tailVisible, display, latestTurnOpen, expanded, pinned, held)
-
-	out := make([]Entry, len(cachedSettled)+len(tailEntries))
-	copy(out, cachedSettled)
-	copy(out[len(cachedSettled):], tailEntries)
+	out, tailTurns, tailPinned := buildCombinedProj(cachedSettled, tailVisible, display, latestTurnOpen, expanded, pinned, held)
 
 	entry := &projCacheEntry{
-		ptr:             ptr,
-		display:         display,
-		settledLen:      settledLen,
-		settledRawHash:  h1,
-		settledDetHash:  h2,
-		hasPinned:       pinned != nil,
-		hasHeld:         held != nil,
-		turns:           turnChecks,
-		pinned:          pinnedChecks,
-		settledEntries:  cachedSettled,
+		ptr:            ptr,
+		display:        display,
+		settledLen:     settledLen,
+		settledRawHash: h1,
+		settledDetHash: h2,
+		hasPinned:      pinned != nil,
+		hasHeld:        held != nil,
+		turns:          turnChecks,
+		pinned:         pinnedChecks,
+		settledEntries: cachedSettled,
+	}
+	entry.tail.Store(&projTailSnapshot{
 		fullLen:         len(rows),
 		fullOpen:        latestTurnOpen,
 		fullTailRawHash: th1,
@@ -337,34 +413,33 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 		fullTailTurns:   tailTurns,
 		fullTailPinned:  tailPinned,
 		fullEntries:     out,
-	}
+	})
 	storeProjCache(entry)
 	return out[:len(out):len(out)], true
 }
 
-func finishSettledHit(hit *projCacheEntry, rows, tailRows, tailVisible []protocol.TimelineRow, th1, th2 uint64, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) []Entry {
-	var tailEntries []Entry
-	var tailTurns []cachedTurnCheck
-	var tailPinned []cachedPinnedCheck
-	if len(tailVisible) > 0 {
-		tailEntries, tailTurns, tailPinned = projectTailRecording(tailVisible, display, latestTurnOpen, expanded, pinned, held)
+func buildCombinedProj(settled []Entry, tailVisible []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
+	if len(tailVisible) == 0 {
+		out := make([]Entry, len(settled))
+		copy(out, settled)
+		return out, nil, nil
 	}
-	out := make([]Entry, len(hit.settledEntries)+len(tailEntries))
-	copy(out, hit.settledEntries)
-	copy(out[len(hit.settledEntries):], tailEntries)
+	bp := entryTailPool.Get().(*[]Entry)
+	tailEntries, tailTurns, tailPinned := projectTailRecordingInto((*bp)[:0], tailVisible, display, latestTurnOpen, expanded, pinned, held)
+	out := make([]Entry, len(settled)+len(tailEntries))
+	copy(out, settled)
+	copy(out[len(settled):], tailEntries)
+	clear(tailEntries)
+	if cap(tailEntries) <= 256 {
+		*bp = tailEntries[:0]
+		entryTailPool.Put(bp)
+	}
+	return out, tailTurns, tailPinned
+}
 
-	// Publish a new immutable entry sharing settledEntries with the updated tail snapshot.
-	next := &projCacheEntry{
-		ptr:             hit.ptr,
-		display:         hit.display,
-		settledLen:      hit.settledLen,
-		settledRawHash:  hit.settledRawHash,
-		settledDetHash:  hit.settledDetHash,
-		hasPinned:       hit.hasPinned,
-		hasHeld:         hit.hasHeld,
-		turns:           hit.turns,
-		pinned:          hit.pinned,
-		settledEntries:  hit.settledEntries,
+func finishSettledHit(hit *projCacheEntry, rows, tailVisible []protocol.TimelineRow, th1, th2 uint64, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) []Entry {
+	out, tailTurns, tailPinned := buildCombinedProj(hit.settledEntries, tailVisible, display, latestTurnOpen, expanded, pinned, held)
+	hit.tail.Store(&projTailSnapshot{
 		fullLen:         len(rows),
 		fullOpen:        latestTurnOpen,
 		fullTailRawHash: th1,
@@ -372,12 +447,11 @@ func finishSettledHit(hit *projCacheEntry, rows, tailRows, tailVisible []protoco
 		fullTailTurns:   tailTurns,
 		fullTailPinned:  tailPinned,
 		fullEntries:     out,
-	}
-	storeProjCache(next)
+	})
 	return out[:len(out):len(out)]
 }
 
-func projectTailRecording(tailVisible []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
+func projectTailRecordingInto(buf []Entry, tailVisible []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(int64, int64) bool) ([]Entry, []cachedTurnCheck, []cachedPinnedCheck) {
 	var tailPinned []cachedPinnedCheck
 	var recPinned func(string) bool
 	if pinned != nil {
@@ -389,11 +463,10 @@ func projectTailRecording(tailVisible []protocol.TimelineRow, display Display, l
 	}
 	var tailEntries []Entry
 	var tailTurns []cachedTurnCheck
-	var buf [32]Entry
 	if display == DisplayCollapseTurns {
-		tailEntries, tailTurns = projectCollapseTurnsRecordingInto(buf[:0], tailVisible, latestTurnOpen, expanded, recPinned, held)
+		tailEntries, tailTurns = projectCollapseTurnsRecordingInto(buf, tailVisible, latestTurnOpen, expanded, recPinned, held)
 	} else {
-		tailEntries = groupToolCallsInto(buf[:0], tailVisible, recPinned)
+		tailEntries = groupToolCallsInto(buf, tailVisible, recPinned)
 		if last := len(tailEntries) - 1; latestTurnOpen && last >= 0 && tailEntries[last].Kind == EntryToolGroup {
 			tailEntries[last].Live = true
 		}
@@ -567,16 +640,17 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	phoneCacheMu.RUnlock()
 
 	if hit != nil && phoneChecksMatch(hit.turns, unfolded) {
-		if hit.fullEntries != nil && hit.fullLen == len(rows) && hit.fullOpen == open && hit.fullWorking == working &&
-			phoneChecksMatch(hit.fullTailTurns, unfolded) {
+		snap := hit.tail.Load()
+		if snap != nil && snap.fullEntries != nil && snap.fullLen == len(rows) && snap.fullOpen == open && snap.fullWorking == working &&
+			phoneChecksMatch(snap.fullTailTurns, unfolded) {
 			h1, h2 := hashRowsSlice(rows[:hit.settledLen])
 			if h1 == hit.settledRawHash && h2 == hit.settledDetHash {
 				if hit.settledLen == len(rows) {
-					return hit.fullEntries[:len(hit.fullEntries):len(hit.fullEntries)], true
+					return snap.fullEntries[:len(snap.fullEntries):len(snap.fullEntries)], true
 				}
 				th1, th2 := hashRowsSlice(rows[hit.settledLen:])
-				if th1 == hit.fullTailRawHash && th2 == hit.fullTailDetHash {
-					return hit.fullEntries[:len(hit.fullEntries):len(hit.fullEntries)], true
+				if th1 == snap.fullTailRawHash && th2 == snap.fullTailDetHash {
+					return snap.fullEntries[:len(snap.fullEntries):len(snap.fullEntries)], true
 				}
 				tailRows := rows[hit.settledLen:]
 				tailVisible := filterVisible(tailRows)
@@ -652,11 +726,13 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 			lastTime:       last,
 			turns:          turnChecks,
 			settledEntries: cachedSettled,
-			fullLen:        len(rows),
-			fullOpen:       open,
-			fullWorking:    working,
-			fullEntries:    cachedSettled,
 		}
+		entry.tail.Store(&phoneTailSnapshot{
+			fullLen:     len(rows),
+			fullOpen:    open,
+			fullWorking: working,
+			fullEntries: cachedSettled,
+		})
 		storePhoneCache(entry)
 		return cachedSettled[:len(cachedSettled):len(cachedSettled)], true
 	}
@@ -664,26 +740,18 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	tailRows := rows[settledLen:]
 	tailVisible := filterVisible(tailRows)
 	th1, th2 := hashRowsSlice(tailRows)
-	var tailBuf [32]PhoneEntry
-	var tailTurns []phoneTurnCheck
-	recTailUnfolded := func(turn int64) bool {
-		v := unfolded != nil && unfolded(turn)
-		tailTurns = append(tailTurns, phoneTurnCheck{turn: turn, unfolded: v})
-		return v
-	}
-	tail := appendPhoneTurnsSlice(tailBuf[:0], restScratch[:0], tailVisible, last, open, working, recTailUnfolded)
-	out := make([]PhoneEntry, len(cachedSettled)+len(tail))
-	copy(out, cachedSettled)
-	copy(out[len(cachedSettled):], tail)
+	out, tailTurns := buildCombinedPhone(cachedSettled, last, tailVisible, open, working, unfolded)
 
 	entry := &phoneCacheEntry{
-		ptr:             ptr,
-		settledLen:      settledLen,
-		settledRawHash:  h1,
-		settledDetHash:  h2,
-		lastTime:        last,
-		turns:           turnChecks,
-		settledEntries:  cachedSettled,
+		ptr:            ptr,
+		settledLen:     settledLen,
+		settledRawHash: h1,
+		settledDetHash: h2,
+		lastTime:       last,
+		turns:          turnChecks,
+		settledEntries: cachedSettled,
+	}
+	entry.tail.Store(&phoneTailSnapshot{
 		fullLen:         len(rows),
 		fullOpen:        open,
 		fullWorking:     working,
@@ -691,36 +759,44 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 		fullTailDetHash: th2,
 		fullTailTurns:   tailTurns,
 		fullEntries:     out,
-	}
+	})
 	storePhoneCache(entry)
 	return out[:len(out):len(out)], true
 }
 
-func finishPhoneSettledHit(hit *phoneCacheEntry, rows, tailVisible []protocol.TimelineRow, th1, th2 uint64, open, working bool, unfolded func(int64) bool) []PhoneEntry {
-	var tailBuf [32]PhoneEntry
-	var restBuf [16]PhoneEntry
+func buildCombinedPhone(settled []PhoneEntry, last time.Time, tailVisible []protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []phoneTurnCheck) {
+	if len(tailVisible) == 0 {
+		out := make([]PhoneEntry, len(settled))
+		copy(out, settled)
+		return out, nil
+	}
+	sc := phoneTailPool.Get().(*phoneTailScratch)
 	var tailTurns []phoneTurnCheck
-	recTailUnfolded := func(turn int64) bool {
-		v := unfolded != nil && unfolded(turn)
-		tailTurns = append(tailTurns, phoneTurnCheck{turn: turn, unfolded: v})
-		return v
+	var recTailUnfolded func(int64) bool
+	if unfolded != nil {
+		recTailUnfolded = func(turn int64) bool {
+			v := unfolded(turn)
+			tailTurns = append(tailTurns, phoneTurnCheck{turn: turn, unfolded: v})
+			return v
+		}
 	}
-	var tail []PhoneEntry
-	if len(tailVisible) > 0 {
-		tail = appendPhoneTurnsSlice(tailBuf[:0], restBuf[:0], tailVisible, hit.lastTime, open, working, recTailUnfolded)
+	tail := appendPhoneTurnsSlice(sc.tail[:0], sc.rest[:0], tailVisible, last, open, working, recTailUnfolded)
+	out := make([]PhoneEntry, len(settled)+len(tail))
+	copy(out, settled)
+	copy(out[len(settled):], tail)
+	clear(tail)
+	clear(sc.rest[:cap(sc.rest)])
+	if cap(tail) <= 256 && cap(sc.rest) <= 128 {
+		sc.tail = tail[:0]
+		sc.rest = sc.rest[:0]
+		phoneTailPool.Put(sc)
 	}
-	out := make([]PhoneEntry, len(hit.settledEntries)+len(tail))
-	copy(out, hit.settledEntries)
-	copy(out[len(hit.settledEntries):], tail)
+	return out, tailTurns
+}
 
-	next := &phoneCacheEntry{
-		ptr:             hit.ptr,
-		settledLen:      hit.settledLen,
-		settledRawHash:  hit.settledRawHash,
-		settledDetHash:  hit.settledDetHash,
-		lastTime:        hit.lastTime,
-		turns:           hit.turns,
-		settledEntries:  hit.settledEntries,
+func finishPhoneSettledHit(hit *phoneCacheEntry, rows, tailVisible []protocol.TimelineRow, th1, th2 uint64, open, working bool, unfolded func(int64) bool) []PhoneEntry {
+	out, tailTurns := buildCombinedPhone(hit.settledEntries, hit.lastTime, tailVisible, open, working, unfolded)
+	hit.tail.Store(&phoneTailSnapshot{
 		fullLen:         len(rows),
 		fullOpen:        open,
 		fullWorking:     working,
@@ -728,8 +804,7 @@ func finishPhoneSettledHit(hit *phoneCacheEntry, rows, tailVisible []protocol.Ti
 		fullTailDetHash: th2,
 		fullTailTurns:   tailTurns,
 		fullEntries:     out,
-	}
-	storePhoneCache(next)
+	})
 	return out[:len(out):len(out)]
 }
 

@@ -84,6 +84,8 @@ func newToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+var pluginToolsSchemaCache = sdkmcp.NewSchemaCache()
+
 // attach replaces the session's attachment for pluginID and returns the MCP server config the session launches with.
 func (r *toolRegistry) attach(pluginID string, session toolSession, tools []ToolContribution) (protocol.McpServerConfig, error) {
 	r.mu.Lock()
@@ -97,7 +99,7 @@ func (r *toolRegistry) attach(pluginID string, session toolSession, tools []Tool
 	if err != nil {
 		return protocol.McpServerConfig{}, err
 	}
-	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "kaji-plugin-" + pluginID, Version: "1.0.0"}, nil)
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "kaji-plugin-" + pluginID, Version: "1.0.0"}, &sdkmcp.ServerOptions{SchemaCache: pluginToolsSchemaCache})
 	for _, def := range tools {
 		var schema any = map[string]any{"type": "object"}
 		if len(def.InputSchema) > 0 {

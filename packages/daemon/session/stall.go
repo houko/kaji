@@ -312,6 +312,7 @@ func (m *Manager) cancelStalledTools(sessionID, turnID string) {
 		if err := m.store.UpdateTimelineRow(r); err != nil {
 			continue
 		}
+		m.invalidateTimelineView(sessionID)
 		row := r
 		m.broadcastStream(protocol.SessionStreamEvent{
 			Type:      protocol.StreamTimeline,

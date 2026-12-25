@@ -672,7 +672,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{When: func() bool { return h.PendingWhileFrozen() > 0 }, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
-							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
+							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec, projectNames.Get, isSelected)
 							}),
 						},
@@ -878,7 +878,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 					}
 				},
 			},
-			core.Each(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
+			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
 				return homeRow(cx, app, row, projectNames, isSelected)
 			}),
 			core.Show{
@@ -1310,12 +1310,12 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 												motion.IconButton{TestID: "home-detail-close", Icon: lucide.X, Size: 32, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { h.Select(""); h.FocusList.Set(true) }},
 											},
 										},
-										core.Each(func() []state.SlotCard {
+										core.EachFunc(func() []state.SlotCard {
 											if r := row(); r.Answers() {
 												return []state.SlotCard{r.Card}
 											}
 											return nil
-										}, func(c state.SlotCard) string { return c.Key }, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
+										}, func(c state.SlotCard) string { return c.Key }, equalSlotCard, func(cx *core.Scope, card func() state.SlotCard, _ func() int) core.Node {
 											return core.View{
 												TestID:    "home-detail-card",
 												Style:     core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},

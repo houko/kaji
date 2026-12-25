@@ -367,7 +367,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 					return core.View{
 						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 4)},
 						Children: []core.Node{
-							core.Each(notes.Listed, func(c state.ReviewComment) string { return c.ID() },
+							core.EachFunc(notes.Listed, func(c state.ReviewComment) string { return c.ID() }, equalReviewComment,
 								func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 									return reviewCommentRow(cx, app, item, reveal, replyThread, replyText)
 								}),
@@ -423,7 +423,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						},
 						Children: []core.Node{
 							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-							core.Each(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID },
+							core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := core.Untracked(cx, item).ID
 									return motion.MenuItem{

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -59,13 +60,14 @@ func (h hookParticipant) id() string { return h.plugin.ID }
 
 // participants returns every active plugin answering hook, by its manifest priority for the hook (lower first, see PluginManifest.HookPriorities) and then plugin ID.
 func (m *Manager) participants(hook string) []hookParticipant {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return nil
 	}
+	global := m.GlobalEnabled()
 	var out []hookParticipant
 	for _, p := range list {
-		if !m.active(p) {
+		if !activeWithGlobal(p, global) {
 			continue
 		}
 		if proc := m.process(p.ID); proc != nil && proc.contributions().hasHook(hook) {
@@ -78,13 +80,15 @@ func (m *Manager) participants(hook string) []hookParticipant {
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		pi, pj := hookPriority(out[i].plugin, hook), hookPriority(out[j].plugin, hook)
-		if pi != pj {
-			return pi < pj
-		}
-		return out[i].id() < out[j].id()
-	})
+	if len(out) > 1 {
+		sort.SliceStable(out, func(i, j int) bool {
+			pi, pj := hookPriority(out[i].plugin, hook), hookPriority(out[j].plugin, hook)
+			if pi != pj {
+				return pi < pj
+			}
+			return out[i].id() < out[j].id()
+		})
+	}
 	return out
 }
 
@@ -384,12 +388,40 @@ func (m *Manager) CommandRunBefore(ctx context.Context, req CommandRunRequest) (
 	return req, nil
 }
 
+var (
+	bashPathMu   sync.RWMutex
+	bashPathEnv  string
+	bashPathVal  string
+	bashPathInit bool
+)
+
 // LifecycleShellArgv is how a worktree setup/teardown command line runs: bash -c on macOS and Linux (sh when bash is missing), cmd /C on Windows.
 func LifecycleShellArgv(command string) []string {
 	if runtime.GOOS == "windows" {
 		return []string{"cmd", "/C", command}
 	}
-	if p, err := exec.LookPath("bash"); err == nil {
+	pathEnv := os.Getenv("PATH")
+	bashPathMu.RLock()
+	if bashPathInit && bashPathEnv == pathEnv {
+		p := bashPathVal
+		bashPathMu.RUnlock()
+		if p != "" {
+			return []string{p, "-c", command}
+		}
+		return []string{"/bin/sh", "-c", command}
+	}
+	bashPathMu.RUnlock()
+
+	p, err := exec.LookPath("bash")
+	if err != nil {
+		p = ""
+	}
+	bashPathMu.Lock()
+	bashPathEnv = pathEnv
+	bashPathVal = p
+	bashPathInit = true
+	bashPathMu.Unlock()
+	if p != "" {
 		return []string{p, "-c", command}
 	}
 	return []string{"/bin/sh", "-c", command}
