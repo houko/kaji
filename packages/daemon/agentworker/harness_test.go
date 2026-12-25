@@ -300,7 +300,7 @@ func TestSteeringReachesTheWorker(t *testing.T) {
 			if restart {
 				f.restart()
 			}
-			if _, err := f.cl.SteerSession(f.ctx, id, "left"); err != nil {
+			if _, err := f.cl.SteerSession(f.ctx, protocol.SteerSessionRequest{SessionID: id, Text: "left"}); err != nil {
 				t.Fatal(err)
 			}
 			a := f.await(id, "the turn to end", idle)
