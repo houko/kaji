@@ -322,7 +322,15 @@ func findPattern(q string) *regexp.Regexp {
 }
 
 func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		v := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if v&0x8080808080808080 != 0 {
+			return false
+		}
+	}
+	for ; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			return false
 		}
@@ -373,6 +381,7 @@ func countCaseInsensitiveMatches(text, q string) int {
 		firstHi = firstLo - ('a' - 'A')
 	}
 	n := len(ql)
+	lastLo := ql[n-1]
 	count := 0
 	for i := 0; i <= len(text)-n; {
 		// Jump to the next candidate matching first byte (upper or lower) in O(N) total time:
@@ -400,8 +409,17 @@ func countCaseInsensitiveMatches(text, q string) int {
 			break
 		}
 		i += idx
+		if n == 1 {
+			count++
+			i++
+			continue
+		}
+		if asciiLowerByte(text[i+n-1]) != lastLo {
+			i++
+			continue
+		}
 		matched := true
-		for j := 1; j < n; j++ {
+		for j := 1; j < n-1; j++ {
 			if asciiLowerByte(text[i+j]) != ql[j] {
 				matched = false
 				break

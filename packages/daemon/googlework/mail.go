@@ -10,10 +10,18 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"google.golang.org/api/gmail/v1"
 	"google.golang.org/api/option"
 )
+
+var draftMimeBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 8192)
+		return &b
+	},
+}
 
 type Draft struct {
 	To, Subject, Body    string
@@ -116,7 +124,14 @@ func (d Draft) encode() (string, error) {
 	)
 	encLen := base64.StdEncoding.EncodedLen(len(d.Body))
 	lines := (encLen + 75) / 76
-	mimeBuf := make([]byte, 0, len(prefixTo)+len(addrStr)+len(prefixSubj)+len(subjStr)+len(mimeTail)+encLen+lines*2)
+	need := len(prefixTo) + len(addrStr) + len(prefixSubj) + len(subjStr) + len(mimeTail) + encLen + lines*2
+	bufPtr := draftMimeBufPool.Get().(*[]byte)
+	mimeBuf := *bufPtr
+	if cap(mimeBuf) < need {
+		mimeBuf = make([]byte, 0, need)
+	} else {
+		mimeBuf = mimeBuf[:0]
+	}
 	mimeBuf = append(mimeBuf, prefixTo...)
 	mimeBuf = append(mimeBuf, addrStr...)
 	mimeBuf = append(mimeBuf, prefixSubj...)
@@ -124,15 +139,23 @@ func (d Draft) encode() (string, error) {
 	mimeBuf = append(mimeBuf, mimeTail...)
 
 	// 57 raw bytes encode to exactly 76 base64 characters with no intermediate padding.
-	var rawChunk [57]byte
-	var encChunk [76]byte
-	for i := 0; i < len(d.Body); i += 57 {
-		n := copy(rawChunk[:], d.Body[i:])
-		base64.StdEncoding.Encode(encChunk[:], rawChunk[:n])
-		mimeBuf = append(mimeBuf, encChunk[:base64.StdEncoding.EncodedLen(n)]...)
-		mimeBuf = append(mimeBuf, '\r', '\n')
+	bodyBytes := unsafe.Slice(unsafe.StringData(d.Body), len(d.Body))
+	for i := 0; i < len(bodyBytes); i += 57 {
+		end := min(i+57, len(bodyBytes))
+		chunkLen := base64.StdEncoding.EncodedLen(end - i)
+		off := len(mimeBuf)
+		mimeBuf = mimeBuf[:off+chunkLen+2]
+		base64.StdEncoding.Encode(mimeBuf[off:off+chunkLen], bodyBytes[i:end])
+		mimeBuf[off+chunkLen] = '\r'
+		mimeBuf[off+chunkLen+1] = '\n'
 	}
-	return base64.RawURLEncoding.EncodeToString(mimeBuf), nil
+	out := make([]byte, base64.RawURLEncoding.EncodedLen(len(mimeBuf)))
+	base64.RawURLEncoding.Encode(out, mimeBuf)
+	if cap(mimeBuf) <= 256*1024 {
+		*bufPtr = mimeBuf[:0]
+		draftMimeBufPool.Put(bufPtr)
+	}
+	return unsafe.String(unsafe.SliceData(out), len(out)), nil
 }
 func (s Service) Draft(ctx context.Context, d Draft) (Draft, error) {
 	if !s.Access.Mail {

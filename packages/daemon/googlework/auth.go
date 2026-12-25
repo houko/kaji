@@ -45,6 +45,13 @@ func (a Access) Scopes() []string {
 
 type Client struct{ ID, Secret string }
 
+var importReadBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 4096)
+		return &b
+	},
+}
+
 func Import(r io.Reader) (Client, error) {
 	var doc struct {
 		Installed struct {
@@ -52,8 +59,28 @@ func Import(r io.Reader) (Client, error) {
 			Secret string `json:"client_secret"`
 		} `json:"installed"`
 	}
-	data, err := io.ReadAll(io.LimitReader(r, 65537))
-	if err != nil || len(data) > 65536 || json.Unmarshal(data, &doc) != nil {
+	bufPtr := importReadBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	n, err := io.ReadFull(r, buf)
+	var data []byte
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		data = buf[:n]
+	} else if err != nil {
+		importReadBufPool.Put(bufPtr)
+		return Client{}, ErrClient
+	} else {
+		rest, rerr := io.ReadAll(io.LimitReader(r, 65537-int64(n)))
+		if rerr != nil || n+len(rest) > 65536 {
+			importReadBufPool.Put(bufPtr)
+			return Client{}, ErrClient
+		}
+		data = make([]byte, n+len(rest))
+		copy(data, buf[:n])
+		copy(data[n:], rest)
+	}
+	uerr := json.Unmarshal(data, &doc)
+	importReadBufPool.Put(bufPtr)
+	if uerr != nil {
 		return Client{}, ErrClient
 	}
 	c := Client{doc.Installed.ID, doc.Installed.Secret}

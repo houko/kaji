@@ -11,16 +11,21 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/google/uuid"
 )
+
+const acpTerminalSlabSize = 32 * 1024
 
 // acpTerminal is one command an ACP agent runs through the client's terminal capability (terminal/create).
 type acpTerminal struct {
 	cmd       *exec.Cmd
 	mu        sync.Mutex
-	buf       []byte
-	head      int
+	buf       []byte   // limited mode: lazy slice up to limit, circular ring once truncated
+	head      int      // limited mode: ring read head once truncated
+	chunks    [][]byte // unlimited mode: non-copying slabs
+	totalLen  int      // unlimited mode: total buffered bytes across chunks
 	truncated bool
 	limit     int
 	exitCode  *int
@@ -30,7 +35,53 @@ type acpTerminal struct {
 }
 
 func (t *acpTerminal) outputString() string {
-	return string(t.buf[t.head:])
+	if t.limit > 0 {
+		if !t.truncated {
+			return string(t.buf)
+		}
+		p1 := t.buf[t.head:]
+		p2 := t.buf[:t.head]
+		skip := 0
+		n := len(t.buf)
+		for skip < n {
+			var c byte
+			if skip < len(p1) {
+				c = p1[skip]
+			} else {
+				c = p2[skip-len(p1)]
+			}
+			if utf8.RuneStart(c) {
+				break
+			}
+			skip++
+		}
+		if skip >= len(p1) {
+			p2 = p2[skip-len(p1):]
+			p1 = nil
+		} else {
+			p1 = p1[skip:]
+		}
+		total := len(p1) + len(p2)
+		if total == 0 {
+			return ""
+		}
+		out := make([]byte, total)
+		off := copy(out, p1)
+		copy(out[off:], p2)
+		return unsafe.String(unsafe.SliceData(out), total)
+	}
+	if t.totalLen == 0 {
+		return ""
+	}
+	if len(t.chunks) == 1 {
+		return string(t.chunks[0])
+	}
+	out := make([]byte, t.totalLen)
+	off := 0
+	for _, c := range t.chunks {
+		off += copy(out[off:], c)
+	}
+	return unsafe.String(unsafe.SliceData(out), t.totalLen)
 }
 
 func (t *acpTerminal) Write(p []byte) (int, error) {
@@ -41,66 +92,86 @@ func (t *acpTerminal) Write(p []byte) (int, error) {
 	defer t.mu.Unlock()
 	if t.limit > 0 {
 		if len(p) >= t.limit {
-			start := len(p) - t.limit
-			for start < len(p) && !utf8.RuneStart(p[start]) {
-				start++
-			}
-			keep := len(p) - start
-			if cap(t.buf) < keep {
-				t.buf = make([]byte, keep, min(t.limit*2, max(keep, t.limit)))
+			if cap(t.buf) < t.limit {
+				t.buf = make([]byte, t.limit)
 			} else {
-				t.buf = t.buf[:keep]
+				t.buf = t.buf[:t.limit]
 			}
-			copy(t.buf, p[start:])
+			copy(t.buf, p[len(p)-t.limit:])
 			t.head = 0
 			t.truncated = true
 			return len(p), nil
 		}
-		// Compact before append would force a reallocation past 2*limit.
-		if t.head > 0 && len(t.buf)+len(p) > cap(t.buf) {
-			remaining := len(t.buf) - t.head
-			copy(t.buf, t.buf[t.head:])
-			t.buf = t.buf[:remaining]
-			t.head = 0
-		}
-		if cap(t.buf) < len(t.buf)+len(p) {
+		if !t.truncated {
 			need := len(t.buf) + len(p)
-			newCap := cap(t.buf) * 2
-			if newCap < 4096 {
-				newCap = 4096
+			if need <= t.limit {
+				if cap(t.buf) < need {
+					nextCap := min(t.limit, max(need, 4096))
+					if cap(t.buf) > 0 {
+						nextCap = min(t.limit, max(cap(t.buf)*4, need))
+					}
+					nb := make([]byte, len(t.buf), nextCap)
+					copy(nb, t.buf)
+					t.buf = nb
+				}
+				t.buf = append(t.buf, p...)
+				return len(p), nil
 			}
-			maxCap := t.limit * 2
-			if newCap > maxCap {
-				newCap = max(maxCap, need)
+			// Transition once into an exact-size circular ring of length t.limit.
+			keepOld := t.limit - len(p)
+			if cap(t.buf) >= t.limit {
+				oldLen := len(t.buf)
+				t.buf = t.buf[:t.limit]
+				if keepOld > 0 {
+					copy(t.buf[:keepOld], t.buf[oldLen-keepOld:oldLen])
+				}
+			} else {
+				ring := make([]byte, t.limit)
+				if keepOld > 0 {
+					copy(ring[:keepOld], t.buf[len(t.buf)-keepOld:])
+				}
+				t.buf = ring
 			}
-			if newCap < need {
-				newCap = need
-			}
-			nb := make([]byte, len(t.buf), newCap)
-			copy(nb, t.buf)
-			t.buf = nb
-		}
-		t.buf = append(t.buf, p...)
-		if len(t.buf)-t.head > t.limit {
-			start := len(t.buf) - t.limit
-			for start < len(t.buf) && !utf8.RuneStart(t.buf[start]) {
-				start++
-			}
-			t.head = start
+			copy(t.buf[keepOld:], p)
+			t.head = 0
 			t.truncated = true
-			if t.head >= t.limit {
-				remaining := len(t.buf) - t.head
-				copy(t.buf, t.buf[t.head:])
-				t.buf = t.buf[:remaining]
-				t.head = 0
-			}
+			return len(p), nil
+		}
+		first := min(len(p), t.limit-t.head)
+		copy(t.buf[t.head:], p[:first])
+		if rem := len(p) - first; rem > 0 {
+			copy(t.buf, p[first:])
+		}
+		t.head += len(p)
+		if t.head >= t.limit {
+			t.head -= t.limit
 		}
 		return len(p), nil
 	}
-	if t.buf == nil && len(p) < 4096 {
-		t.buf = make([]byte, 0, 4096)
+
+	// Unlimited mode: append into fixed slabs without ever recopying previous output.
+	rem := p
+	for len(rem) > 0 {
+		if len(t.chunks) == 0 || len(t.chunks[len(t.chunks)-1]) == cap(t.chunks[len(t.chunks)-1]) {
+			slabCap := acpTerminalSlabSize
+			if len(t.chunks) == 0 {
+				slabCap = max(4096, min(len(rem), acpTerminalSlabSize))
+			} else if len(t.chunks) == 1 {
+				slabCap = max(16*1024, min(len(rem), acpTerminalSlabSize))
+			}
+			if len(rem) > slabCap {
+				slabCap = len(rem)
+			}
+			t.chunks = append(t.chunks, make([]byte, 0, slabCap))
+		}
+		lastIdx := len(t.chunks) - 1
+		cur := t.chunks[lastIdx]
+		avail := cap(cur) - len(cur)
+		take := min(len(rem), avail)
+		t.chunks[lastIdx] = append(cur, rem[:take]...)
+		rem = rem[take:]
 	}
-	t.buf = append(t.buf, p...)
+	t.totalLen += len(p)
 	return len(p), nil
 }
 

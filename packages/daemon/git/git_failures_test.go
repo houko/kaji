@@ -200,6 +200,10 @@ func TestPausedOperationConflicts(t *testing.T) {
 		if st.Operation != want || len(st.ConflictFiles) != 1 || st.ConflictFiles[0] != "app.txt" {
 			t.Fatalf("status operation %q conflicts %v, want %q [app.txt]", st.Operation, st.ConflictFiles, want)
 		}
+		// The conflict is the only change there is, and a cleanup must not take the worktree for a clean one.
+		if cleanup := r.svc.WorktreeCleanupState(r.ctx, r.dir, "main"); !st.Dirty || !cleanup.Status.Dirty {
+			t.Fatalf("during %s the checkout counts as clean: %+v", want, cleanup)
+		}
 		// Committing in the middle of it reports the conflict and the operation.
 		var ce *protocol.CheckoutError
 		if err := r.svc.Commit(r.ctx, r.dir, "wip"); !errors.As(err, &ce) || ce.Code != protocol.CheckoutErrMergeConflict || ce.Operation != want {
@@ -227,5 +231,20 @@ func TestPausedOperationConflicts(t *testing.T) {
 
 	if st := r.svc.Status(r.ctx, r.dir, "main"); st.Operation != "" || len(st.ConflictFiles) != 0 {
 		t.Fatalf("clean checkout reports %q %v", st.Operation, st.ConflictFiles)
+	}
+}
+
+// A cleanup deletes a worktree that has no changes, so one whose changes git cannot list must not look like it.
+func TestCleanupDoesNotTrustAFailedStatus(t *testing.T) {
+	r := newTestRepo(t)
+	if st := r.svc.WorktreeCleanupState(r.ctx, r.dir, "main"); !st.Known || st.Status.Dirty {
+		t.Fatalf("a clean checkout reads %+v", st)
+	}
+	r.write("app.txt", "not committed\n")
+	if err := os.WriteFile(filepath.Join(r.dir, ".git", "index"), []byte("damaged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.svc.WorktreeCleanupState(r.ctx, r.dir, "main"); st.Known {
+		t.Fatalf("git status fails, and the cleanup reads %+v", st)
 	}
 }

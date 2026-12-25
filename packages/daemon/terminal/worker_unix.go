@@ -519,6 +519,9 @@ func (m *Manager) RestoreDetached() int {
 		}
 		s := m.newSession(info, proc, meta.Token)
 		m.sessions[info.ID] = s
+		if m.slots[info.Slot] == nil {
+			m.slotCount++
+		}
 		m.slots[info.Slot] = s
 		m.mu.Unlock()
 

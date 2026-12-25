@@ -81,6 +81,12 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 
 // editsFiles reports whether tool, by the names the providers give theirs, changes the file it asks about.
 func editsFiles(tool string) bool {
+	switch tool {
+	case "Edit", "EditFile", "Write", "WriteFile", "ApplyPatch", "FileChange", "MultiEdit", "NotebookEdit":
+		return true
+	case "Bash", "Read", "ReadFile", "Search", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "Task", "Agent":
+		return false
+	}
 	return containsASCIIFold(tool, "edit") ||
 		containsASCIIFold(tool, "write") ||
 		containsASCIIFold(tool, "patch") ||
@@ -152,42 +158,73 @@ func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool
 // joiner forbids a line break and takes no room. Text styles have no option for where lines break: https://github.com/nsgo-dev/nsgo/issues/5479
 const joiner = "\u2060"
 
+// unbrokenCharClass classifies ASCII bytes for unbroken: 0 = punct/break-worthy, 1 = word, 2 = space.
+var unbrokenCharClass = [128]uint8{
+	' ': 2, '\t': 2, '\n': 2, '\r': 2,
+	'0': 1, '1': 1, '2': 1, '3': 1, '4': 1, '5': 1, '6': 1, '7': 1, '8': 1, '9': 1,
+	'A': 1, 'B': 1, 'C': 1, 'D': 1, 'E': 1, 'F': 1, 'G': 1, 'H': 1, 'I': 1, 'J': 1,
+	'K': 1, 'L': 1, 'M': 1, 'N': 1, 'O': 1, 'P': 1, 'Q': 1, 'R': 1, 'S': 1, 'T': 1,
+	'U': 1, 'V': 1, 'W': 1, 'X': 1, 'Y': 1, 'Z': 1, '_': 1,
+	'a': 1, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 1, 'g': 1, 'h': 1, 'i': 1, 'j': 1,
+	'k': 1, 'l': 1, 'm': 1, 'n': 1, 'o': 1, 'p': 1, 'q': 1, 'r': 1, 's': 1, 't': 1,
+	'u': 1, 'v': 1, 'w': 1, 'x': 1, 'y': 1, 'z': 1,
+}
+
 // unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.
 func unbroken(command string) string {
-	var b strings.Builder
-	lastCopied := 0
-	for i := 0; i < len(command); {
-		var r rune
-		var size int
-		if c := command[i]; c < utf8.RuneSelf {
-			r, size = rune(c), 1
+	n := len(command)
+	if n < 2 {
+		return command
+	}
+	// Count exact insertion points first so strings.Builder allocates once at the exact final size, and return immediately with 0 allocs if none exist.
+	inserts := 0
+	for i := 0; i < n; {
+		c := command[i]
+		var next int
+		var needCheck bool
+		if c < utf8.RuneSelf {
+			next = i + 1
+			needCheck = unbrokenCharClass[c] == 0
 		} else {
-			r, size = utf8.DecodeRuneInString(command[i:])
+			_, size := utf8.DecodeRuneInString(command[i:])
+			next = i + size
+			needCheck = true
 		}
-		next := i + size
-		if next < len(command) {
-			word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
-			if !word && !isSpace(r) {
-				var nr rune
-				if nc := command[next]; nc < utf8.RuneSelf {
-					nr = rune(nc)
-				} else {
-					nr, _ = utf8.DecodeRuneInString(command[next:])
-				}
-				if !isSpace(nr) {
-					if b.Len() == 0 {
-						b.Grow(len(command) + 16)
-					}
-					b.WriteString(command[lastCopied:next])
-					b.WriteString(joiner)
-					lastCopied = next
-				}
+		if needCheck && next < n {
+			nc := command[next]
+			if nc >= utf8.RuneSelf || unbrokenCharClass[nc] != 2 {
+				inserts++
 			}
 		}
 		i = next
 	}
-	if lastCopied == 0 {
+	if inserts == 0 {
 		return command
+	}
+	var b strings.Builder
+	b.Grow(n + inserts*len(joiner))
+	lastCopied := 0
+	for i := 0; i < n; {
+		c := command[i]
+		var next int
+		var needCheck bool
+		if c < utf8.RuneSelf {
+			next = i + 1
+			needCheck = unbrokenCharClass[c] == 0
+		} else {
+			_, size := utf8.DecodeRuneInString(command[i:])
+			next = i + size
+			needCheck = true
+		}
+		if needCheck && next < n {
+			nc := command[next]
+			if nc >= utf8.RuneSelf || unbrokenCharClass[nc] != 2 {
+				b.WriteString(command[lastCopied:next])
+				b.WriteString(joiner)
+				lastCopied = next
+			}
+		}
+		i = next
 	}
 	b.WriteString(command[lastCopied:])
 	return b.String()

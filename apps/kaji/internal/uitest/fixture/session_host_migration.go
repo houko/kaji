@@ -3,7 +3,6 @@
 package fixture
 
 import (
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -13,17 +12,12 @@ import (
 
 func MoveGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	if ok, err := tryFastGitInit(dir, args); err != nil {
+	if ok, err := tryFastGit(dir, args); err != nil {
 		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
 	} else if ok {
 		return
 	}
-	fullArgs := make([]string, 0, len(fastGitConfigArgs)+len(args))
-	fullArgs = append(fullArgs, fastGitConfigArgs...)
-	fullArgs = append(fullArgs, args...)
-	cmd := exec.Command("git", fullArgs...)
-	cmd.Dir = dir
-	cmd.Env = fastGitEnv(false)
+	cmd := FastGitCommand(dir, false, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 	}

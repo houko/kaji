@@ -76,14 +76,8 @@ func readDirentUnix(fd int, buf []byte) (int, error) {
 	}
 }
 
-func fstatatNoFollow(fd int, name string, st *unix.Stat_t) error {
-	for {
-		err := unix.Fstatat(fd, name, st, unix.AT_SYMLINK_NOFOLLOW)
-		if err != unix.EINTR {
-			return err
-		}
-	}
-}
+// fstatatNoFollow is defined in space_fstatat_linux_fast.go (zero-alloc on linux/amd64,arm64)
+// and space_fstatat_unix.go (darwin and other linux arches).
 
 func measureSpaceWalk(ctx context.Context, cancel context.CancelFunc, dir string, maxEntries int64) ([]*spaceTopCounter, bool, error) {
 	rootFD, err := openDirUnix(dir, false)
