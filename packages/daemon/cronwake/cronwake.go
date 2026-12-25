@@ -5,6 +5,7 @@ package cronwake
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -15,6 +16,37 @@ const Tick = 30 * time.Second
 
 // SuspendGap is how much later than Tick a reading may arrive before the host counts as having slept in between.
 const SuspendGap = 30 * time.Second
+
+const maxCronCacheEntries = 64
+
+type entriesFingerprint struct {
+	count int
+	idMax cron.EntryID
+	idXOR cron.EntryID
+	idMix uint64
+}
+
+func fingerprintEntries(entries map[string]cron.EntryID) entriesFingerprint {
+	fp := entriesFingerprint{count: len(entries)}
+	for _, id := range entries {
+		if id > fp.idMax {
+			fp.idMax = id
+		}
+		fp.idXOR ^= id
+		fp.idMix += uint64(id) * 0x9e3779b97f4a7c15
+	}
+	return fp
+}
+
+type cronWakeState struct {
+	fp           entriesFingerprint
+	earliestNext time.Time
+}
+
+var (
+	cronCacheMu sync.Mutex
+	cronCache   = make(map[*cron.Cron]cronWakeState, 4)
+)
 
 // wallNow strips the monotonic reading, so elapsed time includes any system sleep.
 func wallNow() time.Time { return time.Now().Round(0) }
@@ -44,20 +76,52 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 	if len(entries) == 0 {
 		return nil
 	}
+	var fp entriesFingerprint
+	if !slept {
+		fp = fingerprintEntries(entries)
+		cronCacheMu.Lock()
+		st, ok := cronCache[c]
+		cronCacheMu.Unlock()
+		if ok && st.fp == fp && !st.earliestNext.IsZero() && now.Sub(st.earliestNext) <= Tick {
+			return nil
+		}
+	}
 	// Snapshot all entries once (O(N)) instead of calling c.Entry(id) per key (O(N^2) + N channel round-trips).
 	all := c.Entries()
 	if !slept {
+		var earliest time.Time
+		hasZero := false
 		anyLate := false
 		for i := range all {
-			if !all[i].Next.IsZero() && now.Sub(all[i].Next) > Tick {
+			next := all[i].Next
+			if next.IsZero() {
+				hasZero = true
+				continue
+			}
+			if earliest.IsZero() || next.Before(earliest) {
+				earliest = next
+			}
+			if now.Sub(next) > Tick {
 				anyLate = true
 				break
 			}
 		}
 		if !anyLate {
+			if !hasZero && !earliest.IsZero() {
+				cronCacheMu.Lock()
+				if len(cronCache) >= maxCronCacheEntries {
+					clear(cronCache)
+				}
+				cronCache[c] = cronWakeState{fp: fp, earliestNext: earliest}
+				cronCacheMu.Unlock()
+			}
 			return nil
 		}
 	}
+	cronCacheMu.Lock()
+	delete(cronCache, c)
+	cronCacheMu.Unlock()
+
 	byID := make(map[cron.EntryID]cron.Entry, len(all))
 	for i := range all {
 		byID[all[i].ID] = all[i]

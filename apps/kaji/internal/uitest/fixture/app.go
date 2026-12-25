@@ -5,7 +5,6 @@ package fixture
 import (
 	"context"
 	"maps"
-	"os"
 	"os/exec"
 	"testing"
 	"time"
@@ -104,9 +103,17 @@ func AgentAttention(t *testing.T, cl *client.Client, agentID string) protocol.Ag
 
 func RunGitT(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	if ok, err := tryFastGitInit(dir, args); err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	} else if ok {
+		return
+	}
+	fullArgs := make([]string, 0, len(fastGitConfigArgs)+len(args))
+	fullArgs = append(fullArgs, fastGitConfigArgs...)
+	fullArgs = append(fullArgs, args...)
+	cmd := exec.Command("git", fullArgs...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@example.com", "GIT_COMMITTER_NAME=Kaji", "GIT_COMMITTER_EMAIL=kaji@example.com")
+	cmd.Env = fastGitEnv(true)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %s (%v)", args, out, err)
 	}

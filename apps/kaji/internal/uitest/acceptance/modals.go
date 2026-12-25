@@ -5,7 +5,6 @@ package acceptance
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -364,16 +363,10 @@ func dirtyFolderWorkspace(t *testing.T, cl *client.Client, ctx context.Context) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	git := func(args ...string) {
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com"}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
+	fixture.RunGitT(t, dir, "init", "-q", "-b", "main")
 	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Dirty\n"), 0o644)
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
+	fixture.RunGitT(t, dir, "add", ".")
+	fixture.RunGitT(t, dir, "commit", "-q", "-m", "init")
 	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Dirty\nedited\n"), 0o644)
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Dirty folder"})
 	if err != nil {

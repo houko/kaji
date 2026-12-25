@@ -532,3 +532,152 @@ func BenchmarkClientNetTunnelThroughput(b *testing.B) {
 func BenchmarkClientNetTunnelSmallFrames(b *testing.B) {
 	runClientNetTunnelBench(b, 1024*1024, 1024)
 }
+
+func TestParseIncomingSessionEnvelopeParity(t *testing.T) {
+	cases := []struct {
+		name      string
+		raw       string
+		wantOK    bool
+		wantSess  bool
+		wantRPCID uint64
+		wantHasID bool
+	}{
+		{
+			name:     "stream event",
+			raw:      `{"type":"session","payload":{"type":"agent_stream","data":{"agentId":"ag-1","delta":"hello \"world\" {}"}}}`,
+			wantOK:   true,
+			wantSess: true,
+		},
+		{
+			name:      "rpc response",
+			raw:       `{"type":"session","payload":{"type":"fetch_timeline_response","requestId":"rpc-1z","data":{"rows":[1,2,{"k":"v"}]}}}`,
+			wantOK:    true,
+			wantSess:  true,
+			wantRPCID: 71,
+			wantHasID: true,
+		},
+		{
+			name:      "reordered with whitespace and extra fields",
+			raw:       " { \"extra\" : [1, {\"a\":\"b\"}], \"payload\" : { \"subscribe\" : true , \"subscriptionId\" : \"sub-9\" , \"code\" : \"E_1\" , \"error\" : \"nope\" , \"data\" : null , \"requestId\" : \"rpc-a\" , \"type\" : \"rpc_error\" } , \"type\" : \"session\" } ",
+			wantOK:    true,
+			wantSess:  true,
+			wantRPCID: 10,
+			wantHasID: true,
+		},
+		{
+			name:     "non-session pong",
+			raw:      `{"type":"pong","timestamp":1735123456789}`,
+			wantOK:   true,
+			wantSess: false,
+		},
+		{
+			name:   "escaped error falls back",
+			raw:    `{"type":"session","payload":{"type":"rpc_error","error":"line1\nline2"}}`,
+			wantOK: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sm, rpcID, hasRPCID, isSess, ok := parseIncomingSessionEnvelope([]byte(tc.raw))
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
+			}
+			if !ok {
+				return
+			}
+			if isSess != tc.wantSess {
+				t.Fatalf("isSess = %v, want %v", isSess, tc.wantSess)
+			}
+			if hasRPCID != tc.wantHasID || rpcID != tc.wantRPCID {
+				t.Fatalf("rpcID = (%d, %v), want (%d, %v)", rpcID, hasRPCID, tc.wantRPCID, tc.wantHasID)
+			}
+			if !isSess {
+				return
+			}
+			var ref incomingSessionEnvelope
+			if err := json.Unmarshal([]byte(tc.raw), &ref); err != nil {
+				t.Fatal(err)
+			}
+			if sm.Type != ref.Payload.Type || sm.SubscriptionID != ref.Payload.SubscriptionID ||
+				sm.Subscribe != ref.Payload.Subscribe || sm.Error != ref.Payload.Error ||
+				sm.Code != ref.Payload.Code || string(sm.Data) != string(ref.Payload.Data) {
+				t.Fatalf("parity mismatch:\n got: %+v (data=%s)\nwant: %+v (data=%s)", sm, sm.Data, ref.Payload, ref.Payload.Data)
+			}
+		})
+	}
+}
+
+func TestEncodeSessionFrameIDParity(t *testing.T) {
+	for _, id := range []uint64{1, 35, 36, 123456789} {
+		got, err := encodeSessionFrameID(protocol.MsgFetchTimelineReq, id, protocol.FetchTimelineRequest{AgentID: "ag-1", Limit: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := encodeSessionFrame(protocol.MsgFetchTimelineReq, fmt.Sprintf("rpc-%s", fmt.Sprint(id)), nil)
+		_ = want
+		ref, err := encodeSessionFrame(protocol.MsgFetchTimelineReq, "rpc-"+func(v uint64) string {
+			const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+			var b [16]byte
+			i := len(b)
+			for v > 0 {
+				i--
+				b[i] = digits[v%36]
+				v /= 36
+			}
+			return string(b[i:])
+		}(id), protocol.FetchTimelineRequest{AgentID: "ag-1", Limit: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(ref) {
+			t.Fatalf("id=%d mismatch:\n got: %s\nwant: %s", id, got, ref)
+		}
+	}
+}
+
+func TestNetTunnelChunkRingWrapAndPartialRead(t *testing.T) {
+	clientT, serverT := newBenchTunnelTransportPair()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer clientT.Close(websocket.StatusNormalClosure, "")
+	defer serverT.Close(websocket.StatusNormalClosure, "")
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runMockTunnelEchoPeer(ctx, serverT)
+	}()
+	defer wg.Wait()
+
+	nt := newNetTunnel(clientT)
+	defer nt.Close()
+	conn, err := nt.Dial(ctx, "127.0.0.1", 8080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	// Send 50 small chunks (> initial 32-slot ring) and read back with odd-sized buffer to exercise ring growth, wrap-around, and partial reads.
+	const chunks = 50
+	var want []byte
+	for i := 0; i < chunks; i++ {
+		msg := fmt.Sprintf("chunk-%03d-", i)
+		want = append(want, msg...)
+		if _, err := conn.Write([]byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := make([]byte, 0, len(want))
+	buf := make([]byte, 7)
+	for len(got) < len(want) {
+		n, err := conn.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, buf[:n]...)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("mismatch: got %d bytes, want %d bytes", len(got), len(want))
+	}
+}

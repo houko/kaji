@@ -259,6 +259,7 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 	check.CheckedAt = result.CheckedAt
 	updateCacheMu.Lock()
 	updateCache[key] = cachedUpdateCheck{check: check, at: time.Now()}
+	updateCacheGen.Add(1)
 	updateCacheMu.Unlock()
 	return check, nil
 }
@@ -343,9 +344,11 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 
 	updateCacheMu.Lock()
 	delete(updateCache, updateCacheKey{kind: pp.kind, bin: bin})
+	updateCacheGen.Add(1)
 	updateCacheMu.Unlock()
 	verCacheMu.Lock()
 	delete(verCache, binaryStamp(bin))
+	verCacheGen.Add(1)
 	verCacheMu.Unlock()
 
 	res := protocol.ProviderUpdateResult{Provider: providerID, Output: out}

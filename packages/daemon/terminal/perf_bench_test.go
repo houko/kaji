@@ -180,3 +180,47 @@ func BenchmarkGetBySlot32Sessions(b *testing.B) {
 		}
 	}
 }
+
+func TestCaptureRawLinesParity(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	inputs := []string{
+		"",
+		"   \r\n\t\n\x1b[32m  \x1b[0m\n",
+		"hello world\r\nsecond line   \r\n\x1b[31mred\x1b[0m text\n\n\n",
+		"abc\bd\nline2\n\x1b]2;title\x07line3  \r\n\x1b[0m   ",
+		string(buildColorfulTerminalOutput(32 * 1024)),
+	}
+	bounds := [][2]*int{
+		{nil, nil},
+		{intPtr(0), intPtr(0)},
+		{intPtr(-5), nil},
+		{intPtr(-2), intPtr(-1)},
+		{intPtr(1), intPtr(3)},
+		{intPtr(50), intPtr(2)},
+		{intPtr(-9999), intPtr(9999)},
+	}
+	for ci, raw := range inputs {
+		for _, keepANSI := range []bool{false, true} {
+			refText := raw
+			if !keepANSI {
+				refText = stripANSI(refText)
+			}
+			refLines := splitTerminalLines(refText)
+			for _, bd := range bounds {
+				wantSelected := selectCaptureLines(refLines, bd[0], bd[1])
+				wantOutput := strings.Join(wantSelected, "\n")
+
+				gotOutput, gotSelected, gotTotal := captureRawLines([]byte(raw), keepANSI, bd[0], bd[1])
+				if gotTotal != len(refLines) || gotOutput != wantOutput || len(gotSelected) != len(wantSelected) {
+					t.Fatalf("case=%d ansi=%v bounds=%v: got (total=%d, lines=%d, out=%q), want (total=%d, lines=%d, out=%q)",
+						ci, keepANSI, bd, gotTotal, len(gotSelected), gotOutput, len(refLines), len(wantSelected), wantOutput)
+				}
+				for i := range wantSelected {
+					if gotSelected[i] != wantSelected[i] {
+						t.Fatalf("case=%d ansi=%v line[%d]=%q, want %q", ci, keepANSI, i, gotSelected[i], wantSelected[i])
+					}
+				}
+			}
+		}
+	}
+}
