@@ -137,7 +137,7 @@ func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
 }
 
 // A repository nothing has been committed to has no history and no changes on its branch; asking for them is no failure.
-func TestRepositoryWithoutCommits(t *testing.T) {
+func TestHistoryBeforeTheFirstCommit(t *testing.T) {
 	ctx, repo, svc := context.Background(), t.TempDir(), NewService()
 	if _, err := runGit(ctx, repo, "init", "-b", "main"); err != nil {
 		t.Fatal(err)
