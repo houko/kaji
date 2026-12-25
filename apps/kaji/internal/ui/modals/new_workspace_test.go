@@ -26,6 +26,8 @@ type slowWorkspaceRig struct {
 	st *state.AppState
 	// repo is where the worktree comes from, and gate the file its creation waits for.
 	repo, gate string
+	// launch is what the worktree's creation starts, "" for a chat.
+	launch string
 }
 
 func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
@@ -101,6 +103,10 @@ func (r *slowWorkspaceRig) submitWorktree() {
 	r.Type("id:new-ws-path", r.repo)
 	r.Type("id:new-ws-title", "Invoices")
 	r.Press("id:new-ws-worktree-switch")
+	if r.launch != "" {
+		r.Post(func() { r.st.Shell.NewWorkspaceLaunch.Set(r.launch) })
+		r.Settle()
+	}
 	r.Press("id:new-ws-submit")
 	r.WaitUntil(5*time.Second, func() bool { return r.st.WorkspaceCreation.GetUntracked() != nil })
 	r.setOpen(false)
@@ -128,6 +134,7 @@ func TestCreationLeavesTheNextWorkspaceAlone(t *testing.T) {
 	for name, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
 		t.Run(name, func(t *testing.T) {
 			r, next := startSlowWorkspace(t, idiom), t.TempDir()
+			r.launch = state.LaunchTerminalPrefix
 			r.submitWorktree()
 			r.setOpen(true)
 			r.Clear("id:new-ws-path")
@@ -147,6 +154,9 @@ func TestCreationLeavesTheNextWorkspaceAlone(t *testing.T) {
 			r.WaitFor("text:Created Invoices", 3*time.Second)
 			r.Press(`text:"Open"`)
 			r.WaitUntil(5*time.Second, func() bool { return r.selected() == "Invoices" })
+			if pane := r.st.ActivePane.GetUntracked(); pane != state.PaneTerminal {
+				t.Fatalf("the new workspace opens on %q instead of its terminal", pane)
+			}
 			r.WaitForGone("id:new-ws-submit", 3*time.Second)
 			r.setOpen(true)
 			if got := r.Find("id:new-ws-prompt").Text; got != "Index the notes" {

@@ -43,7 +43,7 @@ What changed since the first release.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
-- A workspace that is done being created leaves the next one you are already filling in alone, and a notice opens it.
+- When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.
