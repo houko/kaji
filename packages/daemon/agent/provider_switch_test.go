@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -147,12 +146,13 @@ func TestProviderSwitchDuringTurnWaitsForTheTurnToEnd(t *testing.T) {
 	if err != nil || !ok || parked.Persistence.SessionID != "session-1" {
 		t.Fatalf("expected the session alpha returned at the end of its turn to be parked, got %+v ok=%v err=%v", parked, ok, err)
 	}
-	// The row follows a moment after the turn is reported finished.
-	rows := activeRows(t, mgr, ag.ID)
-	for deadline := time.Now().Add(5 * time.Second); rows[len(rows)-1].Item.Type != protocol.TimelineProviderSwitch && time.Now().Before(deadline); rows = activeRows(t, mgr, ag.ID) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if last := rows[len(rows)-1]; last.Item.Type != protocol.TimelineProviderSwitch || parked.ParkedSeq != rows[len(rows)-2].Sequence {
+	// The agent is idle a moment before the switch is recorded.
+	var rows []protocol.TimelineRow
+	waitFor(t, "the switch row", func() bool {
+		rows = activeRows(t, mgr, ag.ID)
+		return rows[len(rows)-1].Item.Type == protocol.TimelineProviderSwitch
+	})
+	if last := rows[len(rows)-1]; parked.ParkedSeq != rows[len(rows)-2].Sequence {
 		t.Fatalf("expected the switch row after the turn and the parked session to have seen the whole turn, got last=%+v parkedSeq=%d", last.Item, parked.ParkedSeq)
 	}
 
