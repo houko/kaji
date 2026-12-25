@@ -4,6 +4,7 @@ package sessioncmd
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -306,11 +307,18 @@ type renderedDigest struct {
 }
 
 func digestBytes(b []byte) renderedDigest {
-	var h1 uint64 = 0xcbf29ce484222325
-	var h2 uint64 = 0x517cc1b727220a95 ^ uint64(len(b))
-	for _, c := range b {
-		h1 = (h1 ^ uint64(c)) * 0x100000001b3
-		h2 = (h2 ^ uint64(c)) * 0x9e3779b97f4a7c15
+	var h1 uint64 = 0xcbf29ce484222325 ^ uint64(len(b))
+	var h2 uint64 = 0x517cc1b727220a95 ^ (uint64(len(b)) << 32)
+	i := 0
+	for ; i+8 <= len(b); i += 8 {
+		w := binary.LittleEndian.Uint64(b[i:])
+		h1 = (h1 ^ w) * 0xbf58476d1ce4e5b9
+		h2 = (h2 ^ (w >> 32) ^ (w << 32)) * 0x94d049bb133111eb
+	}
+	for ; i < len(b); i++ {
+		c := uint64(b[i])
+		h1 = (h1 ^ c) * 0x100000001b3
+		h2 = (h2 ^ c) * 0x9e3779b97f4a7c15
 	}
 	return renderedDigest{h1: h1, h2: h2, n: len(b)}
 }

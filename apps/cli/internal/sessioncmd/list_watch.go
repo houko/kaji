@@ -97,8 +97,31 @@ func watchSessionList(ctx context.Context, load func(context.Context, *client.Cl
 // listContent is what the rows of the list say, without the running time.
 func listContent(sessions []protocol.SessionSnapshot) string {
 	var b strings.Builder
-	for _, a := range sessions {
-		fmt.Fprintf(&b, "%q\n", []string{a.ID, sessionState(a), string(a.Activity), a.Provider, a.Model, a.Title, waitingLabel(a.WaitingOn), failureReason(a), fmt.Sprint(a.Archived)})
+	b.Grow(len(sessions) * 96)
+	for i := range sessions {
+		a := &sessions[i]
+		b.WriteString(a.ID)
+		b.WriteByte(0)
+		b.WriteString(sessionState(*a))
+		b.WriteByte(0)
+		b.WriteString(string(a.Activity))
+		b.WriteByte(0)
+		b.WriteString(a.Provider)
+		b.WriteByte(0)
+		b.WriteString(a.Model)
+		b.WriteByte(0)
+		b.WriteString(a.Title)
+		b.WriteByte(0)
+		b.WriteString(waitingLabel(a.WaitingOn))
+		b.WriteByte(0)
+		b.WriteString(failureReason(*a))
+		b.WriteByte(0)
+		if a.Archived {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

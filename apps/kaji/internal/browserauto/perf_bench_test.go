@@ -155,3 +155,42 @@ func BenchmarkCropPNGWithin(b *testing.B) {
 		}
 	}
 }
+
+func TestStitchPNGNRGBAPath(t *testing.T) {
+	makeAlphaPNG := func(w, h int, r, g, b, a uint8) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := 0; i < len(img.Pix); i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r, g, b, a
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	segs := []Segment{
+		{PNG: makeAlphaPNG(32, 16, 200, 40, 20, 128), OffsetY: 0},
+		{PNG: makeAlphaPNG(32, 16, 20, 180, 220, 128), OffsetY: 16},
+	}
+	out, w, h, err := StitchPNG(segs, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w != 32 || h != 32 {
+		t.Fatalf("got %dx%d, want 32x32", w, h)
+	}
+	decoded, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	top, ok := decoded.(*image.NRGBA)
+	if !ok {
+		t.Fatalf("expected *image.NRGBA, got %T", decoded)
+	}
+	if got := top.NRGBAAt(0, 0); got.R != 200 || got.G != 40 || got.B != 20 || got.A != 128 {
+		t.Fatalf("top pixel mismatch: %+v", got)
+	}
+	if got := top.NRGBAAt(0, 20); got.R != 20 || got.G != 180 || got.B != 220 || got.A != 128 {
+		t.Fatalf("bottom pixel mismatch: %+v", got)
+	}
+}
