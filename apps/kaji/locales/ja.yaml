@@ -4650,7 +4650,7 @@ shellClone:
 shellCloneInto:
   message: "クローン先のフォルダ"
 shellCloneIntoPlaceholder:
-  message: "ホスト上の親フォルダ（任意）"
+  message: "ホストのホームフォルダ（~）にクローン"
 shellCloning:
   message: "{repo} をクローン中…"
 shellCloseLeft:
