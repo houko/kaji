@@ -22,6 +22,7 @@ What changed since the first release.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
 - The sidebar and the conversation show how long an agent's turn has run.
 - The workspace list, the phone and `kaji ls` show live whether an agent is writing code, running tests, compiling, waiting or idle, and `kaji ls --watch` keeps the list up to date.
+- Workspaces in the sidebar no longer change places each time an agent turns to something else.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - An agent that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
