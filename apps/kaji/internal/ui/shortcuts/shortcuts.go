@@ -119,6 +119,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.SessionArchive(cx)
 	case "dispatch.send.stay":
 		return locales.HomeDispatchStay(cx)
+	case state.ActionQuickTask:
+		return locales.QuickTask(cx)
 	case "pane.chat":
 		return locales.PaneChat(cx)
 	case "pane.terminal":
@@ -226,6 +228,8 @@ func ScopeLabel(cx *core.Scope, scope state.ShortcutScope) string {
 		return locales.ShortcutGroupComposer(cx)
 	case state.ScopeDispatch:
 		return locales.ShortcutScopeDispatch(cx)
+	case state.ScopeSystem:
+		return locales.ShortcutScopeSystem(cx)
 	}
 	return locales.ShortcutScopeGlobal(cx)
 }

@@ -13,6 +13,7 @@ Agents you manage are now called sessions.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
+- A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
 
 ## 0.1.1 - 2026-12-25
 

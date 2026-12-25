@@ -275,6 +275,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
+		screens.QuickTask(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

@@ -183,6 +183,9 @@ func (h *HomeState) Dispatches() []HomeDispatch {
 	return rows
 }
 
+// AllDispatches are the records of every host, where Dispatches has the active host's alone.
+func (h *HomeState) AllDispatches() []HomeDispatch { return h.dispatches.Get().Records }
+
 func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
 
 func (h *HomeState) CanDispatch(r HomeDispatch) bool {

@@ -1,0 +1,97 @@
+//go:build !js
+
+package navigation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// quickTaskSurface is the quick task panel's window.
+func quickTaskSurface(t *testing.T, app *nsgotest.App) *nsgotest.Surface {
+	t.Helper()
+	for _, s := range app.Surfaces() {
+		if c := s.Config(); c.Kind == nsgotest.SurfacePanel && c.Width == 720 && c.Height == 520 {
+			return s
+		}
+	}
+	t.Fatal("no quick task panel")
+	return nil
+}
+
+// panelShows reports whether the last request to the panel's window that shows or hides it showed it. A panel opens hidden.
+func panelShows(s *nsgotest.Surface) bool {
+	shown := false
+	for _, r := range s.Window() {
+		switch r.Action {
+		case nsgotest.WindowShow:
+			shown = true
+		case nsgotest.WindowHide:
+			shown = false
+		}
+	}
+	return shown
+}
+
+// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it starts the task, hides the panel and leaves the window on the page it was.
+func QuickTask(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("presses a key of the operating system")
+	}
+	app, cl, _ := startHomeTestApp(t, 1440, 900, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	app.WaitFor("id:home-dispatch-input", 5*time.Second)
+	app.Type("id:home-dispatch", "hello from")
+	panel := quickTaskSurface(t, app)
+	if panelShows(panel) {
+		t.Fatal("the panel shows before anyone asked for it")
+	}
+
+	app.Press("id:nav-settings")
+	app.Press("id:settings-nav-shortcuts")
+	app.WaitFor("id:shortcut-scope-system >> id:shortcut-key-task.quick", 3*time.Second)
+	app.Press("id:shortcut-record-task.quick")
+	app.Key("f5")
+	app.WaitFor("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
+	app.Key("mod+alt+space")
+	app.WaitForGone("id:shortcut-key-task.quick >> text:Press keys…", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Screenshot("quick-task/after-settings")
+
+	app.HotKey("mod+alt+space")
+	if !panelShows(panel) {
+		t.Fatal("the key did not show the panel")
+	}
+	app.HotKey("mod+alt+space")
+	if panelShows(panel) {
+		t.Fatal("the key did not hide the panel again")
+	}
+	app.HotKey("mod+alt+space")
+	panel.WaitFor("id:quick-task >> id:home-dispatch-input", 3*time.Second)
+	if got := panel.Find("id:home-dispatch-input").Text; got != "hello from" {
+		t.Fatalf("the panel's draft = %q, want Home's", got)
+	}
+	panel.Screenshot("quick-task/after-panel")
+	panel.Type("id:home-dispatch", " anywhere")
+	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
+	if panelShows(panel) {
+		t.Fatal("the panel still shows after sending")
+	}
+	var started []protocol.Workspace
+	if !fixture.Poll(20*time.Second, func() bool {
+		started, _ = cl.ListWorkspaces(ctx, false)
+		return len(started) == 1
+	}) {
+		t.Fatalf("workspaces after sending = %+v, want one", started)
+	}
+	app.WaitFor("id:settings-shortcuts", 3*time.Second)
+	if panelShows(panel) {
+		t.Fatal("the panel came back although the task started")
+	}
+}
