@@ -1026,7 +1026,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 
 	// Pick up a changed local listen address after an out-of-band CLI swap/restart.
-	if host.IsLocal && s.opts.DaemonURL == "" && attempt > 0 {
+	if host.IsLocal && host.URL != "" && s.opts.DaemonURL == "" && attempt > 0 {
 		if fresh := localdaemon.Running(s.opts.LocalHomeDir); fresh != "" && fresh != host.URL {
 			host.URL = fresh
 			s.Scope.Post(func() {
@@ -1040,6 +1040,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 
 	s.Scope.Post(func() {
+		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
+		if seq < s.shownDial {
+			return
+		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.ConnHelp.Set("")

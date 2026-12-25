@@ -49,12 +49,13 @@ func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, agai
 func (s *AppState) retryStopped(cx *core.Scope) {
 	away := false
 	cx.Effect(func() {
-		background := cx.Env().Lifecycle() == core.LifecycleBackground
+		// On a computer the app that loses the focus, as to a terminal, is inactive and not in the background.
+		leaves := cx.Env().Lifecycle() != core.LifecycleActive
 		cx.Untrack(func() {
-			if away && !background && s.connStopped {
+			if away && !leaves && s.connStopped {
 				s.redial(1)
 			}
-			away = background
+			away = leaves
 		})
 	})
 }

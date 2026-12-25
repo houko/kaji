@@ -125,10 +125,30 @@ func TestRefusedHostIsDialedAgainOnlyForTheUser(t *testing.T) {
 	if got := seq(); got != was {
 		t.Fatalf("a refused host was dialed %d more times", got-was)
 	}
-	app.SetEnvironment(core.Environment{Lifecycle: core.LifecycleBackground})
-	app.SetEnvironment(core.Environment{})
-	app.WaitUntil(10*time.Second, func() bool { return seq() == was+1 })
-	app.WaitUntil(10*time.Second, func() bool { return phone.connStopped && phone.ConnStatus.GetUntracked() == "error" })
+	// A phone goes to the background, a window on a computer only loses the focus.
+	for i, away := range []core.Lifecycle{core.LifecycleBackground, core.LifecycleInactive} {
+		app.SetEnvironment(core.Environment{Lifecycle: away})
+		app.SetEnvironment(core.Environment{})
+		app.WaitUntil(10*time.Second, func() bool { return seq() == was+uint64(i)+1 })
+		app.WaitUntil(10*time.Second, func() bool { return phone.connStopped && phone.ConnStatus.GetUntracked() == "error" })
+	}
+}
+
+// A dial that reaches the screen after the one that replaced it does not take it over.
+func TestReplacedDialShowsNothing(t *testing.T) {
+	s, app := startPairingPhone(t)
+	addr, _, _ := deafHost(t, "127.0.0.1:0")
+	app.Post(func() {
+		s.ActiveHostID.Set("new")
+		s.ConnStatus.Set("connected")
+		s.shownDial = 100
+	})
+	app.Settle()
+	s.ConnectHost(HostEntry{ID: "old", Name: "Old", URL: "ws://" + addr + "/ws"})
+	app.Settle()
+	if id, status := s.ActiveHostID.GetUntracked(), s.ConnStatus.GetUntracked(); id != "new" || status != "connected" {
+		t.Fatalf("the replaced dial shows host %q as %q", id, status)
+	}
 }
 
 func TestDialNeedsUser(t *testing.T) {
