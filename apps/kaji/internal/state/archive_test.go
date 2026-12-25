@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -249,6 +250,25 @@ func TestUndoOnAnotherHostAsksItForNothing(t *testing.T) {
 	}
 }
 
+// A worktree that was to go once the undo window closed stays when the app has moved to another computer by then, which has to be said.
+func TestArchiveSaysTheWorktreeStaysOnTheHostTheAppLeft(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	s.Shell.ArchiveWorkspacesNow(s.Workspaces.GetUntracked(), true, true)
+	app.WaitUntil(5*time.Second, func() bool { return s.Shell.undo != nil })
+	s.ActiveHostID.Set("other")
+	s.Workspaces.Set(nil)
+	app.Advance(undoWindow + time.Second)
+	title := "text:" + locales.WorktreeRemovalFailed(s.Scope, "a")
+	app.WaitFor(title, 5*time.Second)
+	app.Settle()
+	app.Press("text:" + locales.CleanupRetry(s.Scope))
+	app.WaitFor("text:"+locales.DaemonNotConnected(s.Scope), 5*time.Second)
+	time.Sleep(200 * time.Millisecond)
+	if got := d.removals(); len(got) != 0 {
+		t.Fatalf("asked the other computer to delete the worktrees of %v", got)
+	}
+}
+
 func TestArchiveNowSaysWhyItFailed(t *testing.T) {
 	app, s, d := startArchiveApp(t, "a", "b")
 	d.refuse = "disk full"
@@ -309,4 +329,59 @@ func TestArchivingTheOpenWorkspaceGoesOn(t *testing.T) {
 	if _, nav, _ := archive(t, []int{2, 0}, NavFleet, 0); nav != NavFleet {
 		t.Errorf("archiving from Fleet left it for %s", nav)
 	}
+}
+
+func TestWorktreeRemovalFailureIsToldOnce(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	w := *s.workspaceByID("a")
+	w.Archived = true
+	fail := func(at time.Time, partial bool) {
+		w.WorktreeRemovalError = &protocol.WorktreeRemovalError{Message: "teardown command failed: stop-db\none\ntwo\nthree\nfour\ndatabase still running", Partial: partial, Force: true, At: at}
+		s.upsertWorkspace(w)
+		app.Settle()
+	}
+	title := "text:" + locales.WorktreeRemovalFailed(s.Scope, "a")
+	first := time.Now().UTC()
+	fail(first, false)
+	app.WaitFor(title, 3*time.Second)
+	app.WaitFor("text:teardown command failed: stop-db\n…\nfour\ndatabase still running", 3*time.Second)
+
+	if got, want := removalReason("teardown command failed: "+strings.Repeat("stop-db ", 20)+"\ndatabase still running"), "database still running"; !strings.HasSuffix(got, "\n"+want) || len([]rune(got)) > 90 {
+		t.Errorf("the reason with a long command is %q", got)
+	}
+
+	// Trying again asks for the same as before.
+	app.Press("text:" + locales.CleanupRetry(s.Scope))
+	app.WaitUntil(5*time.Second, func() bool { return len(d.removals()) == 1 })
+	d.mu.Lock()
+	if got := d.archives[len(d.archives)-1]; got != (archiveReq{ID: "a", RemoveWorktree: true, Force: true}) {
+		t.Errorf("retry sent %+v", got)
+	}
+	d.mu.Unlock()
+	app.Advance(removalNoticeDuration + time.Second)
+
+	fail(first, false)
+	if app.Exists(title) {
+		t.Fatal("the same failure was told twice")
+	}
+	fail(first.Add(time.Minute), true)
+	app.WaitFor(title, 3*time.Second)
+
+	// Restoring takes the notice back, and says that files may be missing.
+	w.Archived, w.WorktreeRemovalError = false, nil
+	s.upsertWorkspace(w)
+	app.WaitForGone(title, 3*time.Second)
+	app.WaitFor("text:"+locales.WorkspaceRestoredPartial(s.Scope, "a"), 3*time.Second)
+}
+
+func TestArchiveSaysWhenTheWorktreeCannotBeDeleted(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	s.Shell.ArchiveWorkspacesNow(s.Workspaces.GetUntracked(), true, true)
+	app.WaitUntil(5*time.Second, func() bool { return s.Shell.undo != nil })
+	d.mu.Lock()
+	d.refuse = "disk detached"
+	d.mu.Unlock()
+	app.Advance(undoWindow + time.Second)
+	app.WaitFor("text:"+locales.WorktreeRemovalFailed(s.Scope, "a"), 5*time.Second)
+	app.WaitFor("text:disk detached", 3*time.Second)
 }
