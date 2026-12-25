@@ -71,6 +71,7 @@ What changed since the first release.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Buttons and status words are easier to read, in light and in every dark variant.
 - Crash reports can be sent to the developers. This is off until you turn it on.
+- A dialog that opens right after you add an item no longer stays invisible while it blocks the window.
 
 ## 0.1.0 - 2026-12-02
 
