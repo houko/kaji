@@ -452,6 +452,18 @@ permissionAllowOnce:
   message: 今回のみ許可
 permissionAllowAlways:
   message: 常に許可
+permissionAllowAlwaysCommand:
+  message: "{command} を常に許可"
+permissionAllowAlwaysExact:
+  message: "このコマンドを常に許可"
+permissionAllowAlwaysAny:
+  message: "{tool} をすべて常に許可"
+permissionRuleAny:
+  message: "{tool} すべて"
+composerAllowed:
+  message: "常に許可: {what}"
+composerAllowedRevoke:
+  message: "再び確認する"
 permissionDeny:
   message: 拒否
 attentionFocus:

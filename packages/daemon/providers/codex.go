@@ -887,11 +887,10 @@ func fastExtractCodexDelta(raw []byte) (string, bool) {
 	return "", true
 }
 
+// codexPermissionDecision is Codex's word for a decision. "Always" is sent as a single approval, since Kaji itself remembers it for the session and the user can take it back there.
 func codexPermissionDecision(decision protocol.PermissionDecision) string {
 	switch decision {
-	case protocol.PermissionAllowAlways:
-		return "acceptForSession"
-	case protocol.PermissionAllowOnce:
+	case protocol.PermissionAllowOnce, protocol.PermissionAllowAlways:
 		return "accept"
 	default:
 		return "decline"

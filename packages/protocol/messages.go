@@ -330,6 +330,8 @@ type PermissionResponseRequest struct {
 	SessionID    string             `json:"sessionId"`
 	PermissionID string             `json:"permissionId"`
 	Decision     PermissionDecision `json:"decision"`
+	// Scope is what PermissionAllowAlways covers: PermissionScopeTool, also when empty, or PermissionScopeCommand.
+	Scope string `json:"scope,omitempty"`
 	// Message is the denial reason relayed to the provider when Decision is deny.
 	Message string `json:"message,omitempty"`
 	// UpdatedInput replaces the tool input when Decision allows the call.

@@ -2389,7 +2389,7 @@ func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
 	}()
 }
 
-// ResolvePermission answers a session's permission request with dec.
+// ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.
 func (s *AppState) ResolvePermission(sessionID, permID string, dec protocol.PermissionDecision) {
 	s.resolvePermission(sessionID, permID, dec, "")
 }
@@ -2401,17 +2401,29 @@ func (s *AppState) DenyPermission(sessionID, permID, reason string) {
 
 func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.PermissionDecision, message string) {
 	req := protocol.PermissionResponseRequest{SessionID: sessionID, PermissionID: permID, Decision: dec, Message: message}
+	scoped := func(sessions []protocol.SessionSnapshot) {
+		for _, a := range sessions {
+			for _, p := range a.PendingPermissions {
+				if a.ID == sessionID && p.ID == permID {
+					req.Scope = alwaysScope(dec, p)
+				}
+			}
+		}
+	}
 	// A session of another host, which Home lists beside the active host's, hears the decision through that host.
 	if h, ok := s.remoteHostOf(sessionID); ok {
+		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
 		}, sessionID)
 		return
 	}
-	s.resolveLocalPermission(sessionID, permID, dec, message)
+	scoped(s.Sessions.GetUntracked())
+	s.resolveLocalPermission(req)
 }
-func (s *AppState) resolveLocalPermission(sessionID, permID string, dec protocol.PermissionDecision, message string) {
-	req := protocol.PermissionResponseRequest{SessionID: sessionID, PermissionID: permID, Decision: dec, Message: message}
+
+func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest) {
+	sessionID, permID, message := req.SessionID, req.PermissionID, req.Message
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -2469,6 +2481,26 @@ func (s *AppState) resolveLocalPermission(sessionID, permID string, dec protocol
 				}
 			})
 		}
+	}()
+}
+
+// RemovePermissionRule takes back what the user allowed for the rest of a session, so the agent asks about it again.
+func (s *AppState) RemovePermissionRule(sessionID, ruleID string) {
+	cl := s.Client()
+	if cl == nil || sessionID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ag, err := cl.RemovePermissionRule(ctx, protocol.PermissionRuleRemoveRequest{SessionID: sessionID, RuleID: ruleID})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertSession(ag)
+		})
 	}()
 }
 

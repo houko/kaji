@@ -535,11 +535,10 @@ func (sl *AttentionSlotState) Offers(id string) bool {
 func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	switch {
 	case c.Kind == SlotPermission:
-		dec := protocol.PermissionAllowOnce
 		if always {
-			dec = protocol.PermissionAllowAlways
+			return s.AlwaysAllowCard(c)
 		}
-		return s.DecidePermission(c, dec, "")
+		return s.DecidePermission(c, protocol.PermissionAllowOnce, "")
 	case c.Kind == SlotQuestion && !always:
 		return s.answerCard(c, true)
 	}
