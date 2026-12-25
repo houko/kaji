@@ -287,8 +287,8 @@ type pendingTerminalLaunch struct {
 	at  time.Time
 }
 
-// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat agent (Paseo's new-workspace LaunchTarget).
-func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string) {
+// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat agent (Paseo's new-workspace LaunchTarget). onCreated is that of CreateWorkspaceInPane.
+func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string, onCreated func()) {
 	req.InitialAgent = nil
 	req.InitialPrompt = ""
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
@@ -297,7 +297,7 @@ func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceReque
 	s.mu.Lock()
 	s.pendingTermLaunch = &pendingTerminalLaunch{profileID: profileID, key: req.IdempotencyKey}
 	s.mu.Unlock()
-	s.CreateWorkspace(req)
+	s.CreateWorkspaceInPane(req, "", onCreated)
 }
 
 // readyTerminalLaunch lets the terminal launch of the creation keyed by key start now that its workspace exists; it reports false when the creation has none.

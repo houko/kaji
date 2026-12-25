@@ -90,17 +90,12 @@ func WorktreeCreationFailed(t *testing.T) {
 
 	app.WaitFor("id:welcome-open-project", 3*time.Second)
 	app.Press("id:welcome-open-project")
-	create := func(turnOn bool) {
-		app.WaitFor("id:new-workspace-dialog", 3*time.Second)
-		app.Type("id:new-ws-path", repo)
-		if turnOn {
-			app.Press("id:new-ws-worktree-switch")
-		}
-		app.WaitFor("id:new-ws-branch", 3*time.Second)
-		app.Type("id:new-ws-branch", "feat/demo")
-		app.Press("id:new-ws-submit")
-	}
-	create(true)
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", repo)
+	app.Press("id:new-ws-worktree-switch")
+	app.WaitFor("id:new-ws-branch", 3*time.Second)
+	app.Type("id:new-ws-branch", "feat/demo")
+	app.Press("id:new-ws-submit")
 	app.WaitFor("text:/post-checkout hook failed: large files could not be downloaded/", 20*time.Second)
 	app.Screenshot("worktree-creation-01-hook-failed")
 	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
@@ -110,8 +105,11 @@ func WorktreeCreationFailed(t *testing.T) {
 	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
 		t.Fatal(err)
 	}
-	// The dialog remembers that this project gets worktrees.
-	create(false)
+	// The form still holds what was typed, so trying again takes one press.
+	if path, branch := app.Find("id:new-ws-path").Text, app.Find("id:new-ws-branch").Text; path != repo || branch != "feat/demo" {
+		t.Fatalf("after the failure the form holds %q and %q", path, branch)
+	}
+	app.Press("id:new-ws-submit")
 	app.WaitForGone("id:new-workspace-dialog", 20*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 }
