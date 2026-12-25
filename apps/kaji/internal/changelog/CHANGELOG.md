@@ -10,6 +10,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 
 ## 0.1.1 - 2026-12-25
 
@@ -38,7 +39,6 @@ What changed since the first release.
 - A turn names its agent once, news from other agents is one plain line, and pictures you sent show as thumbnails.
 - A turn that ends while you read back stays unfolded until you are at the end again.
 - A session that archives a workspace stops what runs in it and leaves a worktree with unsaved work to you, and the scripts it starts get the same port and variables as yours.
-- A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - The steps an agent works on stay open until its turn ends.
 - `/swarm` splits a task among parallel workers, each in its own worktree on the least loaded of your computers, and brings their results back into the conversation. The number of workers follows the work and how busy the computers are.
 - A swarm can paint a picture together: open Canvas in its workspace to watch every worker's pointer draw, live.
