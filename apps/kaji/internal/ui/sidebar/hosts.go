@@ -96,7 +96,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 			return core.Style{}
 		},
 		Children: []core.Node{
-			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind),
+			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind, colors.Faint),
 			core.View{
 				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: theme.IdentityFill(theme.DeriveIdentityName(key))},
 				Children: []core.Node{
