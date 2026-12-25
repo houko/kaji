@@ -44,8 +44,18 @@ What changed since the first release.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
 - Files sent to a remote computer show their progress, where they arrived, or why they failed.
 - Asking for screen recording or accessibility opens the right list in System Settings, and Kaji notices when you allow it.
+- `--home` reaches only the daemon of that Kaji home, and says so when none is running.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
+
+### Command line
+
+- `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
+- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
+- `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
+- `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
+- `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
+- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
 
 ### Everything else
 
