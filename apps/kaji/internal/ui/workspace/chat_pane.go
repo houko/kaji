@@ -85,6 +85,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			},
 			// Child sessions link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
+			sessionFolderCallout(cx, app),
 
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),

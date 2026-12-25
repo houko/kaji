@@ -3073,6 +3073,12 @@ subagentDetachTitle:
   message: "サブエージェントを切り離しますか？"
 subagentDetachMessage:
   message: "{title} はこの一覧から外れ、独立したセッションとして続行します。"
+sessionFolder:
+  message: "このセッションは {folder} で作業しています"
+sessionFolderGo:
+  message: "ワークスペースへ移動"
+sessionFolderOpen:
+  message: "ワークスペースとして開く"
 subagentParent:
   message: "親セッション"
 subagentStatusRunning:

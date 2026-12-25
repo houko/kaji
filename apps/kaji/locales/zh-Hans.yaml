@@ -3073,6 +3073,12 @@ subagentDetachTitle:
   message: "分离子智能体？"
 subagentDetachMessage:
   message: "{title} 将离开此列表，作为独立会话继续运行。"
+sessionFolder:
+  message: "此会话正在 {folder} 中工作"
+sessionFolderGo:
+  message: "前往工作区"
+sessionFolderOpen:
+  message: "作为工作区打开"
 subagentParent:
   message: "父会话"
 subagentStatusRunning:
