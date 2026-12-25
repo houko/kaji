@@ -88,7 +88,7 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	return nil
 }
 
-// canTakeOver reports whether b can run a turn of snap now, and the thinking option it runs with. A provider that does not know the session's permission mode is passed over: what it does instead could allow more than the user chose.
+// canTakeOver reports whether b can run a turn of snap now, and the thinking option it runs with. Another provider is passed over when it cannot keep the session's permission mode, since what it does instead could allow more than the user chose, and so is an NSGo Bot, whose work is on a computer of its own.
 func (m *Manager) canTakeOver(b protocol.BackupModel, snap protocol.SessionSnapshot) (thinking string, ok bool) {
 	prov, ok := m.getRegistry().Get(b.Provider)
 	if !ok {
@@ -100,8 +100,11 @@ func (m *Manager) canTakeOver(b protocol.BackupModel, snap protocol.SessionSnaps
 	if !entry.Enabled || entry.Status != protocol.ProviderStatusReady {
 		return "", false
 	}
-	if snap.Mode != "" && snap.Mode != "default" && b.Provider != snap.Provider && !slices.ContainsFunc(entry.Modes, func(mode protocol.SessionMode) bool { return mode.ID == snap.Mode }) {
-		return "", false
+	if b.Provider != snap.Provider {
+		own, known := m.getRegistry().Get(snap.Provider)
+		if entry.IsNSGoBot() || known && own.Snapshot(ctx).IsNSGoBot() || !keepsMode(entry.Modes, snap.Mode) {
+			return "", false
+		}
 	}
 	for _, md := range entry.Models {
 		if b.Model == "" && !md.IsDefault || b.Model != "" && md.ID != b.Model && !slices.Contains(md.Aliases, b.Model) {
@@ -113,6 +116,14 @@ func (m *Manager) canTakeOver(b protocol.BackupModel, snap protocol.SessionSnaps
 		return "", true
 	}
 	return "", b.Model == "" || !entry.ModelsComplete
+}
+
+// keepsMode reports whether a provider with these modes can run a session whose permission mode is mode. A session without one asks before it acts, which providers call by different names, such as OpenCode's "build". One that offers no such mode, only full access for example, would act without asking.
+func keepsMode(modes []protocol.SessionMode, mode string) bool {
+	if mode == "" || mode == protocol.SessionModeDefault {
+		return protocol.ResolveSessionMode(modes, protocol.SessionModeDefault) != ""
+	}
+	return slices.ContainsFunc(modes, func(m protocol.SessionMode) bool { return m.ID == mode })
 }
 
 // modelFailed reports whether another model may succeed where this one ended with err.

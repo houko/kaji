@@ -96,7 +96,7 @@ var (
 func TestBackupModelGoesOn(t *testing.T) {
 	list := []protocol.BackupModel{{Provider: "own", Model: "big"}, {Provider: "own", Model: "small"}, {Provider: "gone", Model: "x"}, {Provider: "other", Model: "big"}}
 	own := &backupProvider{id: "own", fail: map[string]error{"big": errRefused, "small": errUsedUp}}
-	other := &backupProvider{id: "other"}
+	other := &backupProvider{id: "other", modes: []string{"default"}}
 	mgr := newBackupManager(t, list, own, other)
 	ag := createBackupSession(t, mgr, "")
 
@@ -181,11 +181,45 @@ func TestNoBackupModelGoesOn(t *testing.T) {
 	}
 }
 
+// A session that asks before it acts must not go on with a provider that never asks.
+func TestBackupModelKeepsThePermissionMode(t *testing.T) {
+	bot := protocol.NSGoBotProviderID
+	for _, c := range []struct {
+		name, own, other, mode string
+		modes                  []string
+		goesOn                 bool
+	}{
+		{"asking, only full access", "own", "other", "default", []string{"full-access"}, false},
+		{"no mode set, only full access", "own", "other", "", []string{"full-access"}, false},
+		{"no mode set, only an agent's own full access", "own", "other", "", []string{"bypassPermissions", "yolo", "allowAll"}, false},
+		{"no mode set, no modes known", "own", "other", "", nil, false},
+		{"asking, OpenCode's names", "own", "other", "default", []string{"build", "plan"}, true},
+		{"asking, Muse's names", "own", "other", "", []string{"onRequest", "denyUnmatched", "allowAll"}, true},
+		{"full access on both", "own", "other", "full-access", []string{"default", "full-access"}, true},
+		{"full access to a bot on another computer", "own", bot, "full-access", []string{"full-access"}, false},
+		{"full access from a bot on another computer", bot, "other", "full-access", []string{"default", "full-access"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			own := &backupProvider{id: c.own, modes: []string{"default", "full-access"}, fail: map[string]error{"big": errRefused}}
+			other := &backupProvider{id: c.other, modes: c.modes}
+			mgr := newBackupManager(t, []protocol.BackupModel{{Provider: c.other, Model: "big"}}, own, other)
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: c.own, Model: "big", Mode: c.mode, Title: "Backup"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sendAndWait(t, mgr, ag.ID, "fix it")
+			if got := len(other.requests()) == 1; got != c.goesOn {
+				t.Fatalf("the backup ran the turn: %v, want %v", got, c.goesOn)
+			}
+		})
+	}
+}
+
 // When no backup can go on either, a session whose own model has a reset to wait for returns to it and waits.
 func TestSessionReturnsToItsOwnModelToWait(t *testing.T) {
 	reset := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
 	own := &backupProvider{id: "own", fail: map[string]error{"big": &providers.UsageLimitError{Message: "You've hit your limit", ResetAt: reset}}}
-	other := &backupProvider{id: "other", fail: map[string]error{"big": errRefused}}
+	other := &backupProvider{id: "other", modes: []string{"default"}, fail: map[string]error{"big": errRefused}}
 	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "other", Model: "big"}}, own, other)
 	ag := createBackupSession(t, mgr, "")
 	snap, _ := mgr.Get(ag.ID)

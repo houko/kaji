@@ -36,7 +36,10 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 						Disabled:        func() bool { return len(list()) >= protocol.MaxBackupModels },
 						OptionsFunc: func() []ui.Option[string] {
 							return slices.DeleteFunc(readyModelOptions(app), func(o ui.Option[string]) bool {
-								return slices.Contains(list(), backupModelOf(o.Value))
+								b := backupModelOf(o.Value)
+								// An NSGo Bot works on a computer of its own, so it cannot go on with work on this one.
+								p := app.ProviderByID(b.Provider)
+								return slices.Contains(list(), b) || p != nil && p.IsNSGoBot()
 							})
 						},
 						OnChange: func(v string) {
