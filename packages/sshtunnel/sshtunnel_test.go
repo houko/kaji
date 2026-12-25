@@ -10,7 +10,7 @@ func TestArgsMatchPaseoSSHTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "-T -o BatchMode=yes -o ConnectTimeout=10 -o ClearAllForwardings=yes -o ExitOnForwardFailure=yes -p 2222 -W 127.0.0.1:7000 dev@build-box"
+	want := "-T -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o ClearAllForwardings=yes -o ExitOnForwardFailure=yes -p 2222 -W 127.0.0.1:7000 dev@build-box"
 	if got := strings.Join(args, " "); got != want {
 		t.Fatalf("args %q\nwant %q", got, want)
 	}
