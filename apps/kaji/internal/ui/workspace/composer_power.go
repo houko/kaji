@@ -227,8 +227,10 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 	return core.Show{
 		When: func() bool { return strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0 },
 		Then: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
 			return core.View{
-				Style: core.Style{Position: core.Absolute, ZIndex: 10},
+				// The button's own fill lets the text under it through.
+				Style: core.Style{Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
 				StyleFunc: func() core.Style {
 					b := selection.Get().Bounds
 					// Above the selection, or below it when it starts at the top of the text.
@@ -236,7 +238,7 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 					if top < 0 {
 						top = b.Origin.Y + b.Size.Height + 4
 					}
-					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X)}
+					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X), Background: colors.Surface()}
 				},
 				Children: []core.Node{
 					motion.Action{
@@ -244,6 +246,7 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 						TextFunc: func() string { return locales.ComposerQuote(cx) },
 						Icon:     lucide.TextQuote,
 						Variant:  ui.ButtonSecondary,
+						Style:    core.Style{CornerRadius: ui.RadiusControl},
 						Size:     ui.SizeSmall,
 						OnPress: func() {
 							text := core.Untracked(cx, selected)
