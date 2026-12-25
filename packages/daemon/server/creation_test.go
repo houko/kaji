@@ -251,6 +251,64 @@ func TestClientReportsConnectionLostForResend(t *testing.T) {
 	}
 }
 
+// git may take half an hour for a worktree, so a daemon that stops meanwhile ends it and cleans up, and the next one runs the request the client sends again.
+func TestWorkspaceCreationSurvivesADaemonRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	repo := filepath.Join(t.TempDir(), "shop")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-b", "main")
+	gitIn(t, repo, "-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "--allow-empty", "-m", "init")
+	hooks := t.TempDir()
+	started := filepath.Join(hooks, "started")
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\ntouch '"+started+"'\nsleep 50\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "config", "core.hooksPath", hooks)
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	req := protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Demo", CreateWorktree: true, BranchName: "feat/demo", IdempotencyKey: "ws-restart"}
+	failed := make(chan error, 1)
+	go func() {
+		_, err := cl.CreateWorkspace(ctx, req)
+		failed <- err
+	}()
+	waitFor(t, "the hook to start", func() bool { _, err := os.Stat(started); return err == nil })
+	d.Close()
+	if err := <-failed; !errors.Is(err, client.ErrConnectionLost) {
+		t.Fatalf("error = %v, want the lost connection that makes the client send the request again", err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
+		t.Fatalf("the creation the daemon stopped left %v (%v)", entries, err)
+	}
+
+	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
+		t.Fatal(err)
+	}
+	next, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	resp, err := connectTestClient(t, ctx, next, client.EventHandlers{}).CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatalf("the request sent again failed: %v", err)
+	}
+	if resp.Workspace.Branch != "feat/demo" || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("workspace = %+v", resp.Workspace)
+	}
+}
+
 // A creation whose worktree git could not make leaves nothing behind, so the retry with the same key does the work instead of repeating the failure.
 func TestWorkspaceCreationRetriesAfterTheWorktreeFailed(t *testing.T) {
 	if runtime.GOOS == "windows" {

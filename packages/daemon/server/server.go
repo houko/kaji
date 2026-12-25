@@ -617,6 +617,8 @@ func (d *Daemon) Close() {
 	for _, c := range clients {
 		c.close()
 	}
+	// After the clients are gone, so that they resend the request instead of being told that it failed.
+	d.creationService().close()
 	if d.workflows != nil {
 		d.workflows.Close()
 	}
@@ -2276,7 +2278,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
 	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
-		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
+		wctx, release := d.creationService().untilStopped(ctx)
+		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
+		release()
 		var failed *git.WorktreeAddError
 		if errors.As(err, &failed) && !failed.Left {
 			// Nothing of the worktree is left, so the same request may run again.
