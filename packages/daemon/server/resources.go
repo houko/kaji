@@ -29,6 +29,7 @@ func (d *Daemon) startResources() {
 		Thresholds: d.opts.ResourceThresholds,
 		OnPressure: func(ev protocol.HostPressureEvent) {
 			d.broadcastSessionEvent(protocol.MsgHostPressureEvent, ev)
+			d.eventHooks.hostPressure(ev.Pressure)
 		},
 	})
 	d.resources.SetEnabled(d.cfgMgr.Config().HostPressureWarnings)

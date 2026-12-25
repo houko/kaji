@@ -237,6 +237,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerPromptTools(c)
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
+	s.registerAdvisorTools(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)

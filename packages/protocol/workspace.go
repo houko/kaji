@@ -550,6 +550,8 @@ type DaemonConfig struct {
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
+	// EventWebhook is where the daemon posts what its agents and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
+	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 }
 
 // ChildAgentModel is a provider with one of its models and thinking levels, each its own default when empty.
@@ -576,14 +578,14 @@ type ProviderUserConf struct {
 	// KajiTools limits the Kaji MCP tools injected into this provider's agents.
 	KajiTools *KajiToolsPolicy `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 
-	Disabled         bool                   `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	Extends          string                 `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
-	Label            string                 `json:"label,omitempty" yaml:"label,omitempty"`
-	Description      string                 `json:"description,omitempty" yaml:"description,omitempty"`
-	Command          []string               `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
-	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
+	Disabled    bool              `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	Extends     string            `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
+	Label       string            `json:"label,omitempty" yaml:"label,omitempty"`
+	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
+	Command     []string          `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
+	Env         map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
 	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
-	HasSecret bool `json:"hasSecret,omitempty" yaml:"-"`
+	HasSecret        bool                   `json:"hasSecret,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions
