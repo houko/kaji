@@ -91,6 +91,15 @@ func TestEqualOpenFileTabAndPhoneEntry(t *testing.T) {
 	}
 }
 
+func TestQuestionThatTurnsOptionsOnlyIsAnotherQuestion(t *testing.T) {
+	q := protocol.SessionQuestionItem{Question: "Which one?", Options: []protocol.SessionQuestionOption{{Label: "A"}, {Label: "B"}}}
+	only := q
+	only.OptionsOnly = true
+	if !equalQuestionItem(q, q) || equalQuestionItem(q, only) {
+		t.Fatal("expected OptionsOnly change to be detected")
+	}
+}
+
 func TestEachFuncChatEntryO1Invalidation(t *testing.T) {
 	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	entries := make([]chatview.Entry, 40)

@@ -50,6 +50,8 @@ type RemoteHost struct {
 	Sessions   []protocol.SessionSnapshot
 	// Fetched is when the last list arrived.
 	Fetched time.Time
+	// Lost is when a saved host stopped answering, zero when that is not known.
+	Lost time.Time
 }
 
 // remoteSessionsState is the bookkeeping of the polls, on the app's clock (Scope.Now); the UI goroutine owns it.
@@ -70,17 +72,23 @@ func remoteHostStatus(linkOnline, failed bool, fetched, now time.Time) RemoteHos
 	return RemoteOnline
 }
 
-// visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a host the active daemon links to and the app also reaches with a session of its own shows once, through the session, which streams; a host that is the active daemon itself does not show.
+// visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a host the active daemon links to and the app also reaches with a session of its own shows once, through the session, which streams, unless only the link is up; a host that is the active daemon itself does not show.
 func visibleRemoteHosts(hosts map[string]RemoteHost, self string) []RemoteHost {
+	linked := map[string]bool{}
+	for _, h := range hosts {
+		if h.Hub && h.Status != RemoteOffline {
+			linked[h.ServerID] = true
+		}
+	}
 	direct := map[string]bool{}
 	for _, h := range hosts {
-		if !h.Hub && h.ServerID != "" {
+		if !h.Hub && (h.Status != RemoteOffline || !linked[h.ServerID]) {
 			direct[h.ServerID] = true
 		}
 	}
 	out := make([]RemoteHost, 0, len(hosts))
 	for _, h := range hosts {
-		if h.ServerID != "" && (h.ServerID == self || (h.Hub && direct[h.ServerID])) {
+		if h.ServerID != "" && (h.ServerID == self || h.Hub && direct[h.ServerID] || !h.Hub && !direct[h.ServerID]) {
 			continue
 		}
 		out = append(out, h)
@@ -356,12 +364,7 @@ func (s *AppState) callRemoteHost(ctx context.Context, h RemoteHost, msgType str
 		}
 		return cl.RouteCall(ctx, h.ID, msgType, req, out)
 	}
-	s.hostExt.mu.Lock()
-	var cl *client.Client
-	if b := s.hostExt.bg[h.ID]; b != nil {
-		cl = b.cli
-	}
-	s.hostExt.mu.Unlock()
+	cl := s.backgroundClient(h.ID)
 	if cl == nil {
 		return errNotConnected
 	}

@@ -34,6 +34,9 @@ func readWSMessageTo(ctx context.Context, conn *websocket.Conn, buf []byte, init
 	if err != nil {
 		return 0, buf, err
 	}
+	if arrived, ok := ctx.Value(readProgressKey{}).(func()); ok {
+		r = progressReader{r, arrived}
+	}
 	if cap(buf) < initCap {
 		buf = make([]byte, 0, initCap)
 	} else {
@@ -65,6 +68,25 @@ type Transport interface {
 	Read(ctx context.Context) (websocket.MessageType, []byte, error)
 	Write(ctx context.Context, typ websocket.MessageType, data []byte) error
 	Close(code websocket.StatusCode, reason string) error
+}
+
+type readProgressKey struct{}
+
+// WithReadProgress returns a context under which a Transport's Read calls arrived for every piece of a frame that comes in. A large frame on a slow link takes long to arrive whole, and until then nothing else tells it from a connection that is gone.
+func WithReadProgress(ctx context.Context, arrived func()) context.Context {
+	return context.WithValue(ctx, readProgressKey{}, arrived)
+}
+
+// progressReader calls arrived after every read, and keeps the reads small because the WebSocket library fills the whole buffer first.
+type progressReader struct {
+	io.Reader
+	arrived func()
+}
+
+func (r progressReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p[:min(len(p), 16*1024)])
+	r.arrived()
+	return n, err
 }
 
 // RawTransport adapts a plain *websocket.Conn to Transport.

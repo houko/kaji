@@ -234,6 +234,7 @@ func equalQuestionItem(a, b protocol.SessionQuestionItem) bool {
 	return a.Header == b.Header &&
 		a.Question == b.Question &&
 		a.MultiSelect == b.MultiSelect &&
+		a.OptionsOnly == b.OptionsOnly &&
 		slices.Equal(a.Options, b.Options)
 }
 
