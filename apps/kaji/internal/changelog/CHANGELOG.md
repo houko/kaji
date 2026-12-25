@@ -6,6 +6,7 @@ What changed since the first release.
 
 - Running turns go on through a restart or an upgrade of the daemon.
 - Kaji has an agent of its own that needs no other program, only a model service.
+- The models of a service you just saved for that agent stay listed.
 - The phone app is rebuilt around conversations.
 - Remote desktops are shown as video, on iPhone and iPad too.
 - An optional desktop pet shows what your agents are doing.
