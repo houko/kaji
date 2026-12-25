@@ -109,7 +109,24 @@ func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit st
 	if ws, ok := deepestWorkspaceFor(list, wd); ok {
 		return ws, nil
 	}
-	return protocol.Workspace{}, errors.New("no workspace holds the current directory; pass --workspace")
+	return protocol.Workspace{}, fmt.Errorf("%w; pass --workspace", errNoCurrentWorkspace)
+}
+
+var errNoCurrentWorkspace = errors.New("no workspace holds the current directory")
+
+// CurrentProjectID is the project of the workspace this command runs in, for commands that take --project.
+func CurrentProjectID(ctx context.Context, cl *client.Client) (string, error) {
+	ws, err := ResolveCurrentWorkspace(ctx, cl, "")
+	if errors.Is(err, errNoCurrentWorkspace) {
+		return "", fmt.Errorf("%w; pass --project", errNoCurrentWorkspace)
+	}
+	if err != nil {
+		return "", err
+	}
+	if ws.ProjectID == "" {
+		return "", fmt.Errorf("workspace %s has no project; pass --project", ws.ID)
+	}
+	return ws.ProjectID, nil
 }
 
 // deepestWorkspaceFor picks the workspace whose directory is dir or its deepest ancestor.

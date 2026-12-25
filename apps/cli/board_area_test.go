@@ -139,6 +139,9 @@ func TestBoardEditCLI(t *testing.T) {
 	}
 	c.refused("unknown board column", "board", "move", ids["one"], "later")
 	c.refused("start it", "board", "move", ids["one"], "in_progress")
+	c.refused("not found", "board", "move", ids["one"], "done", "--board", "nosuch")
+	c.refused("--board", "board", "move", ids["one"], "done", "--board", "")
+	c.refused("--before", "board", "move", ids["one"], "todo", "--before", "")
 	c.refused("not in the board's done column", "board", "move", ids["one"], "done", "--board", b.ID, "--after", ids["two"])
 	c.run(&moved, "board", "move", ids["one"], "done")
 	if got := order(protocol.BoardDone); got != "one" {
@@ -166,6 +169,15 @@ func TestBoardEditCLI(t *testing.T) {
 		t.Fatalf("boards after delete = %+v, %v", list, err)
 	}
 	c.refused("not found", "board", "delete", b.ID)
+
+	var bot protocol.Bot
+	c.run(&bot, "bot", "create", "Ann", "--provider", "demo")
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"board", "create", "Elsewhere"}, {"board", "show", "nosuch"}, {"studio", "order", "Write it", "--bot", bot.ID}} {
+		if err := runCLIError(c.addr, args...); err == nil || !strings.Contains(err.Error(), "pass --project") || strings.Contains(err.Error(), "--workspace") {
+			t.Errorf("kaji %v outside a workspace: %v, want only the advice to pass --project", args, err)
+		}
+	}
 }
 
 func TestBoardStartInAgentCLI(t *testing.T) {
@@ -180,6 +192,7 @@ func TestBoardStartInAgentCLI(t *testing.T) {
 	var cards []protocol.BoardCard
 	c.run(&cards, "board", "add", "Follow up", "--project", projects[0].ID)
 	c.refused("agent not found", "board", "start", cards[0].ID, "--agent", "nosuch")
+	c.refused("--agent", "board", "start", cards[0].ID, "--agent", "")
 	c.run(&cards, "board", "start", cards[0].ID, "--agent", run.AgentID)
 	res, err := cl.ListBoardCards(t.Context(), cards[0].BoardID)
 	if err != nil || len(res.Cards) != 1 || res.Cards[0].AgentID != run.AgentID || !res.Cards[0].Started() {
@@ -241,6 +254,10 @@ func TestBotGroupFileCLI(t *testing.T) {
 	c.run(&f, "bot", "group", "file", "write", g.ID, "big.txt", "--from", src)
 	c.refused("too large to show", "bot", "group", "file", "show", g.ID, "big.txt")
 	c.refused("one of them", "bot", "group", "file", "write", g.ID, "plan")
+	if err := os.WriteFile(src, []byte("\xff\xfe\x00bin"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.refused("not UTF-8 text", "bot", "group", "file", "write", g.ID, "bin.dat", "--from", src)
 	c.refused("path separators", "bot", "group", "file", "write", g.ID, "../up", "x")
 	c.run(&f, "bot", "group", "file", "show", g.ID, "plan")
 	if f.Content != "Ship it" {
@@ -257,6 +274,23 @@ func TestBotGroupFileCLI(t *testing.T) {
 	c.run(&files, "bot", "group", "file", "ls", g.ID)
 	if len(files) != 1 || files[0].SizeBytes != 40<<10 {
 		t.Fatalf("listed files = %+v", files)
+	}
+
+	// Bots leave files without an extension too.
+	for _, name := range []string{"LOG", "TODO", "TODO.md", "a.b.md"} {
+		if err := os.WriteFile(filepath.Join(snap.Dir, name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.run(&f, "bot", "group", "file", "write", g.ID, "LOG", "new longer text")
+	if f.Name != "LOG" || f.Content != "new longer text" {
+		t.Fatalf("written file = %+v", f)
+	}
+	c.run(&done, "bot", "group", "file", "delete", g.ID, "TODO")
+	c.refused("no shared file", "bot", "group", "file", "delete", g.ID, "a.b")
+	c.run(&files, "bot", "group", "file", "ls", g.ID)
+	if len(files) != 4 || slices.ContainsFunc(files, func(f protocol.BotGroupFile) bool { return f.Name == "TODO" }) {
+		t.Fatalf("files after deleting TODO = %+v", files)
 	}
 }
 
@@ -305,12 +339,15 @@ settings:
 	if shown.Values["token"] != "hush" {
 		t.Fatalf("--show-secrets = %v", shown.Values)
 	}
+	// The tests' standard input is empty.
+	c.refused("no value was given for token", "plugin", "settings", "set", "helper", "--secret", "token")
 	c.refused("nothing to change", "plugin", "settings", "set", "helper")
 	c.refused("no setting", "plugin", "settings", "set", "helper", "colour=red")
 	c.refused("must be a number", "plugin", "settings", "set", "helper", "retries=few")
 	c.refused("true or false", "plugin", "settings", "set", "helper", "loud=very")
 	c.refused("one of calm, brisk", "plugin", "settings", "set", "helper", "tone=shrill")
 
+	c.refused("disabled", "plugin", "call", "helper", "greet")
 	c.refused("helper, which adds /explain, is disabled", "plugin", "run", "explain")
 	var on map[string]bool
 	c.run(&on, "plugin", "global", "on")
@@ -335,6 +372,8 @@ func TestArenaCLI(t *testing.T) {
 	repo := areaRepo(t)
 	c.refused("at least two", "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo")
 	c.refused("unknown setting", "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo", "--agent", "demo,speed=9")
+	c.refused("not a Git repository", "arena", "launch", "Write it", "--cwd", t.TempDir(), "--agent", "demo", "--agent", "demo")
+	c.refused("--workspace", "arena", "launch", "Write it", "--workspace", "", "--agent", "demo", "--agent", "demo")
 
 	var res protocol.ArenaLaunchResponse
 	c.run(&res, "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo,label=Left", "--agent", "demo,label=Right")

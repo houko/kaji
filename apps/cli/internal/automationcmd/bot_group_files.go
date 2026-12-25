@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -24,14 +25,17 @@ func newBotGroupFileCmd() *cobra.Command {
 	return cmd
 }
 
-// botGroupFile finds a shared file, also by a name without the .md the daemon adds to names without an extension.
+// botGroupFile finds a shared file the way the daemon does: by its exact name, else by the trimmed one, to which it adds .md when there is no extension.
 func botGroupFile(ctx context.Context, cl *client.Client, groupID, name string) (protocol.BotGroupFile, protocol.BotGroupMemorySnapshot, error) {
 	snap, err := cl.GetBotGroupMemory(ctx, groupID)
 	if err != nil {
 		return protocol.BotGroupFile{}, snap, err
 	}
-	name = strings.TrimSpace(name)
-	for _, want := range []string{name, name + ".md"} {
+	names := []string{name, strings.TrimSpace(name)}
+	if !strings.Contains(name, ".") {
+		names = append(names, names[1]+".md")
+	}
+	for _, want := range names {
 		for _, f := range snap.Files {
 			if f.Name == want {
 				return f, snap, nil
@@ -96,7 +100,7 @@ func newBotGroupFileWriteCmd() *cobra.Command {
 	var from string
 	cmd := &cobra.Command{
 		Use:   "write <group-id> <name> [text]",
-		Short: "Create or replace a shared file from text, or from a file with --from",
+		Short: "Create or replace a shared text file from text, or from a file with --from",
 		Args:  cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if (len(args) == 3) == (from != "") {
@@ -111,6 +115,10 @@ func newBotGroupFileWriteCmd() *cobra.Command {
 					return err
 				}
 				content = string(b)
+			}
+			// JSON would replace the bytes that are not UTF-8.
+			if !utf8.ValidString(content) {
+				return fmt.Errorf("the content of %s is not UTF-8 text, and a shared file holds only text", args[1])
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				if _, err := cl.WriteBotGroupFile(ctx, protocol.BotGroupFileWriteRequest{GroupID: args[0], Name: args[1], Content: content}); err != nil {

@@ -141,6 +141,25 @@ func TestOpenReportsFailure(t *testing.T) {
 	}
 }
 
+// The app that macOS would pick for "Kaji" may use another daemon than the chosen one.
+func TestOpenLeavesOtherAppsAlone(t *testing.T) {
+	c, cl := startAreaDaemon(t, "")
+	bin, dir := t.TempDir(), t.TempDir()
+	called := filepath.Join(bin, "called")
+	if err := os.WriteFile(filepath.Join(bin, "open"), []byte("#!/bin/sh\necho \"$@\" > '"+called+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var done map[string]string
+	c.run(&done, "open", dir)
+	if args, err := os.ReadFile(called); err == nil {
+		t.Fatalf("the directory was handed to an app: open %s", args)
+	}
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 1 || done["action"] != "registered" {
+		t.Fatalf("workspaces = %+v, %v, output %v", list, err, done)
+	}
+}
+
 func TestAttachJSON(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: filepath.Join(t.TempDir(), "home"), ListenAddr: "127.0.0.1:0"})
 	if err != nil {

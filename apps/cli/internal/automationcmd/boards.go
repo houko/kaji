@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -22,29 +23,41 @@ type boardTarget struct {
 }
 
 func (t *boardTarget) bind(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&t.projectID, "project", "", "Project ID (default: the project of the current workspace)")
-	cmd.Flags().StringVar(&t.boardID, "board", "", "Board ID (default: the project's first board)")
+	t.bindProject(cmd)
+	refVar(cmd.Flags(), &t.boardID, "board", "Board ID (default: the project's first board)")
+}
+
+func (t *boardTarget) bindProject(cmd *cobra.Command) {
+	refVar(cmd.Flags(), &t.projectID, "project", "Project ID (default: the project of the current workspace)")
+}
+
+// refFlag is a flag that names something. It refuses an empty value, as from an unset shell variable, because the command would then act on its default instead.
+type refFlag string
+
+func refVar(f *pflag.FlagSet, p *string, name, usage string) { f.Var((*refFlag)(p), name, usage) }
+
+func (v *refFlag) String() string { return string(*v) }
+func (v *refFlag) Type() string   { return "string" }
+func (v *refFlag) Set(s string) error {
+	if s = strings.TrimSpace(s); s == "" {
+		return errors.New("it must not be empty")
+	}
+	*v = refFlag(s)
+	return nil
 }
 
 // project is the explicit project, else the project of the workspace this command runs in.
 func (t boardTarget) project(ctx context.Context, cl *client.Client) (string, error) {
-	if id := strings.TrimSpace(t.projectID); id != "" {
-		return id, nil
+	if t.projectID != "" {
+		return t.projectID, nil
 	}
-	ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, "")
-	if err != nil {
-		return "", fmt.Errorf("%w (or pass --project)", err)
-	}
-	if ws.ProjectID == "" {
-		return "", errors.New("the current workspace has no project; pass --project")
-	}
-	return ws.ProjectID, nil
+	return cmdutil.CurrentProjectID(ctx, cl)
 }
 
 // board resolves the board a command acts on.
 func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Board, error) {
-	if id := strings.TrimSpace(t.boardID); id != "" {
-		res, err := cl.ListBoardCards(ctx, id)
+	if t.boardID != "" {
+		res, err := cl.ListBoardCards(ctx, t.boardID)
 		return res.Board, err
 	}
 	projectID, err := t.project(ctx, cl)
@@ -96,7 +109,7 @@ func newBoardLsCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&target.projectID, "project", "", "Project ID (default: the project of the current workspace)")
+	target.bindProject(cmd)
 	return cmd
 }
 
@@ -199,7 +212,7 @@ func newBoardStartCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&agentRef, "agent", "", "Run the card in this existing agent's chat instead of a new worktree and agent")
+	refVar(cmd.Flags(), &agentRef, "agent", "Run the card in this existing agent's chat instead of a new worktree and agent")
 	return cmd
 }
 

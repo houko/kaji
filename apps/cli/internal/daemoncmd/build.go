@@ -55,16 +55,25 @@ func HomeBuild(ctx context.Context, home string) (Build, bool) {
 	if err != nil || !ok || !inst.Healthy {
 		return Build{}, false
 	}
-	wsURL := "ws://" + inst.ListenAddr + "/ws"
-	cl := client.New(client.Options{URL: wsURL, ClientType: protocol.ClientCLI, AuthToken: config.ReadLocalCredentialForTarget(home, wsURL)}, client.EventHandlers{})
-	if err := cl.Connect(ctx); err == nil {
-		defer cl.Close()
-		if status, err := cl.DaemonStatus(ctx); err == nil {
-			return DaemonBuild(status), true
-		}
+	if b, ok := URLBuild(ctx, home, "ws://"+inst.ListenAddr+"/ws"); ok {
+		return b, true
 	}
 	// It is running but does not let this CLI in; its PID record still names the version.
 	return Build{Version: inst.Version}, true
+}
+
+// URLBuild asks the daemon at wsURL for its build, with the credential of home when that daemon serves it. It reports false when the daemon does not answer.
+func URLBuild(ctx context.Context, home, wsURL string) (Build, bool) {
+	cl := client.New(client.Options{URL: wsURL, ClientType: protocol.ClientCLI, AuthToken: config.ReadLocalCredentialForTarget(home, wsURL)}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		return Build{}, false
+	}
+	defer cl.Close()
+	status, err := cl.DaemonStatus(ctx)
+	if err != nil {
+		return Build{}, false
+	}
+	return DaemonBuild(status), true
 }
 
 // pinnedBinary returns the binary selected for home when the daemon inst runs it.

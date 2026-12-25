@@ -96,14 +96,7 @@ func studioProject(ctx context.Context, cl *client.Client, explicit string) (str
 		}
 		return matchProject(projects, explicit)
 	}
-	ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, "")
-	if err != nil {
-		return "", fmt.Errorf("%w, or pass --project", err)
-	}
-	if ws.ProjectID == "" {
-		return "", fmt.Errorf("workspace %s has no project; pass --project", ws.ID)
-	}
-	return ws.ProjectID, nil
+	return cmdutil.CurrentProjectID(ctx, cl)
 }
 
 // matchProject finds a project by ID, directory or name.

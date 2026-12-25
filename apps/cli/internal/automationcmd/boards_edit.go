@@ -71,7 +71,7 @@ func newBoardCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&target.projectID, "project", "", "Project ID (default: the project of the current workspace)")
+	target.bindProject(cmd)
 	bindBoardSettings(cmd.Flags(), &b)
 	return cmd
 }
@@ -149,7 +149,7 @@ func newBoardDeleteCmd() *cobra.Command {
 
 // card finds a card on --board, else on any board of the project.
 func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.BoardCard, []protocol.BoardCard, error) {
-	boardIDs := []string{strings.TrimSpace(t.boardID)}
+	boardIDs := []string{t.boardID}
 	if boardIDs[0] == "" {
 		projectID, err := t.project(ctx, cl)
 		if err != nil {
@@ -299,11 +299,14 @@ func newBoardMoveCmd() *cobra.Command {
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.BoardCardMoveRequest{CardID: args[0], Status: status}
-				if top || before != "" || after != "" {
-					_, cards, err := target.card(ctx, cl, args[0])
-					if err != nil {
+				position := top || before != "" || after != ""
+				var cards []protocol.BoardCard
+				if position || target != (boardTarget{}) {
+					if _, cards, err = target.card(ctx, cl, args[0]); err != nil {
 						return err
 					}
+				}
+				if position {
 					order, err := boardMoveOrder(cards, args[0], status, before, after)
 					if err != nil {
 						return err
@@ -322,8 +325,8 @@ func newBoardMoveCmd() *cobra.Command {
 	target.bind(cmd)
 	f := cmd.Flags()
 	f.BoolVar(&top, "top", false, "Put the card at the top of the column")
-	f.StringVar(&before, "before", "", "Put the card right above this card of the column")
-	f.StringVar(&after, "after", "", "Put the card right below this card of the column")
+	refVar(f, &before, "before", "Put the card right above this card of the column")
+	refVar(f, &after, "after", "Put the card right below this card of the column")
 	cmd.MarkFlagsMutuallyExclusive("top", "before", "after")
 	return cmd
 }

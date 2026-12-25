@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 func TestBundleBuild(t *testing.T) {
@@ -84,6 +85,44 @@ func TestWithDaemon(t *testing.T) {
 	} {
 		if got := wins[i].String(); wins[i].DaemonMismatch != want.mismatch || !strings.HasSuffix(got, " "+want.line) {
 			t.Errorf("window %d: mismatch %v, %q; want %v, %q", i, wins[i].DaemonMismatch, got, want.mismatch, want.line)
+		}
+	}
+}
+
+func TestEnvDaemon(t *testing.T) {
+	for _, tc := range []struct {
+		env       []string
+		home, url string
+	}{
+		{env: []string{"HOME=/Users/ann", "PATH=/bin"}},
+		{env: []string{"HOME=/Users/ann", "KAJI_HOME=/studio"}, home: "/studio"},
+		{env: []string{"HOME=/lab"}, home: "/lab/.kaji"},
+		{env: []string{"HOME=/lab", "KAJI_HOME=/lab", "KAJI_DAEMON_URL=ws://127.0.0.1:18946/ws"}, home: "/lab", url: "ws://127.0.0.1:18946/ws"},
+	} {
+		if home, url := envDaemon(tc.env, "/Users/ann"); home != tc.home || url != tc.url {
+			t.Errorf("%v: home %q, daemon %q", tc.env, home, url)
+		}
+	}
+}
+
+func TestAppStartedWithItsOwnDaemon(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	idle := t.TempDir()
+	if b := (App{Home: idle}).daemonBuild(); b != nil {
+		t.Fatalf("an idle home has the daemon %v", b)
+	}
+	app := App{Home: idle, Daemon: d.WSURL()}
+	if b := app.daemonBuild(); b == nil || b.Version != server.Version {
+		t.Fatalf("daemon = %v, want %s", b, server.Version)
+	}
+	for _, a := range []App{app, {Home: home}} {
+		if got := a.serverID(t.Context()); got != d.ServerID() {
+			t.Errorf("server ID of %+v = %q, want %q", a, got, d.ServerID())
 		}
 	}
 }

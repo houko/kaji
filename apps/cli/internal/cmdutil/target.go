@@ -139,6 +139,11 @@ func chosenHome() string {
 	return strings.TrimSpace(os.Getenv("KAJI_HOME"))
 }
 
+// DaemonChosen reports whether a flag or the environment names the daemon, rather than leaving it to the default home.
+func DaemonChosen() bool {
+	return globalFlagChanged("host") || chosenHome() != "" || strings.TrimSpace(os.Getenv("KAJI_HOST")) != ""
+}
+
 func dialTarget(ctx context.Context, opts client.Options, handlers client.EventHandlers) (*client.Client, error) {
 	cl := client.New(opts, handlers)
 	if err := cl.Connect(ctx); err != nil {
