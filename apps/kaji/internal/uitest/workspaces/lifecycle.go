@@ -577,9 +577,11 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	app.Press("id:ws-menu-archive-" + ws.ID)
 	app.WaitFor("id:archive-confirm-dialog", 10*time.Second)
 	app.Press("id:archive-confirm-delete")
-	app.WaitFor("text:Undo", 10*time.Second)
+	// The page of the next workspace can have an Undo of its own.
+	undo := "label:Archived checkout-flow >> text:Undo"
+	app.WaitFor(undo, 10*time.Second)
 	// The waits below may move the clock past the toast's five seconds; the pointer over it holds its timeout.
-	app.Hover("text:Undo")
+	app.Hover(undo)
 	app.WaitForGone(row, 5*time.Second)
 	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
 	app.Settle()
@@ -587,11 +589,11 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	if _, err := os.Stat(ws.Cwd); err != nil {
 		t.Fatalf("worktree removed while undo is still offered: %v", err)
 	}
-	app.Press("text:Undo")
+	app.Press(undo)
 	app.WaitFor(row, 5*time.Second)
 	// The undo window is the archive toast's lifetime, which runs on the app's clock.
 	fixture.ExpireToasts(app)
-	app.WaitForGone("text:Undo", 3*time.Second)
+	app.WaitForGone(undo, 3*time.Second)
 	if w := current(); w.Archived {
 		t.Fatal("Undo left the workspace archived")
 	}
