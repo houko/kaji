@@ -245,9 +245,7 @@ func (s *Service) refreshScope(ctx context.Context, workspaceID, cwd string) (*s
 	s.scopeFlight[workspaceID] = call
 	s.mu.Unlock()
 
-	openCtx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
-	fresh, err := openScope(openCtx, cwd)
-	cancel()
+	fresh, err := openScope(s.ctx, cwd)
 
 	call.sc, call.err = fresh, err
 	s.mu.Lock()

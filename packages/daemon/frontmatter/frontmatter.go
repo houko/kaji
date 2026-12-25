@@ -91,13 +91,23 @@ func Fields(content []byte) (map[string]string, []byte, error) {
 	return out, body, nil
 }
 
-// parseSimpleFields fast-paths flat top-level `key: plain-scalar` front matter
-// without invoking the full yaml.v3 AST parser. Any YAML syntax that could have
-// special meaning (indentation, quotes, block scalars, flow collections,
-// comments inside values, colons followed by space, null keywords, duplicates)
-// falls back to yaml.Unmarshal for exact YAML semantics.
+// parseSimpleFields fast-paths flat top-level front matter (including common
+// unquoted Claude Code command values that quoteInvalidValues single-quotes,
+// null/~ literals, and simple plain flow sequences like [Bash, Read, Edit])
+// without invoking the full yaml.v3 AST parser. Any indented block, multiline
+// construct, quoted string, flow mapping, inline comment, anchor/tag, or
+// ambiguous syntax falls back to yaml.Unmarshal for exact YAML semantics.
 func parseSimpleFields(front []byte) (map[string]string, bool) {
-	type span struct{ ks, ke, vs, ve int }
+	type spanKind uint8
+	const (
+		spanRaw spanKind = iota
+		spanEmpty
+		spanFlowSeq
+	)
+	type span struct {
+		ks, ke, vs, ve int
+		kind           spanKind
+	}
 	var spanBuf [16]span
 	spans := spanBuf[:0]
 	n := len(front)
@@ -116,7 +126,7 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 		if lineStart == lineEnd {
 			continue
 		}
-		// Any leading whitespace may be an indented nested key or multiline scalar.
+		// Any leading whitespace may be an indented nested key, block sequence, or block scalar.
 		first := front[lineStart]
 		if first == ' ' || first == '\t' {
 			return nil, false
@@ -141,7 +151,6 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 		valStart := colon + 1
 		valEnd := len(line)
 		if valStart < valEnd && line[valStart] != ' ' && line[valStart] != '\t' {
-			// Without whitespace after ':', YAML may treat this as a plain scalar key or URL.
 			return nil, false
 		}
 		for valStart < valEnd && (line[valStart] == ' ' || line[valStart] == '\t') {
@@ -151,44 +160,73 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 			valEnd--
 		}
 		if valStart == valEnd {
-			// Empty value could be a nested mapping/sequence on following lines.
+			// Empty value with no indented lines anywhere in front is !!null -> "".
+			spans = append(spans, span{ks: lineStart, ke: lineStart + colon, kind: spanEmpty})
+			continue
+		}
+		val := line[valStart:valEnd]
+		vlen := len(val)
+		if (vlen == 1 && val[0] == '~') || (vlen == 4 && bytes.EqualFold(val, []byte("null"))) {
+			spans = append(spans, span{ks: lineStart, ke: lineStart + colon, kind: spanEmpty})
+			continue
+		}
+
+		// Handle values starting with '[': either a simple valid flow sequence `[A, B]`
+		// or an invalid unquoted pattern like `[pr-number] [priority]` that quoteInvalidValues quotes.
+		if val[0] == '[' {
+			if canonical, ok := classifySimpleBracketValue(val); ok {
+				k := spanRaw
+				if !canonical {
+					k = spanFlowSeq
+				}
+				spans = append(spans, span{
+					ks: lineStart, ke: lineStart + colon,
+					vs: lineStart + valStart, ve: lineStart + valEnd,
+					kind: k,
+				})
+				continue
+			}
 			return nil, false
 		}
-		// Reject YAML indicator starts.
-		switch line[valStart] {
-		case '\'', '"', '|', '>', '[', '{', '&', '*', '!', '%', '@', '`', '?', '-', ':', '#', ',':
+
+		// Reject other YAML indicator starts.
+		switch val[0] {
+		case '\'', '"', '|', '>', '{', '&', '*', '!', '%', '@', '`', '?', '-', ':', '#', ',':
 			return nil, false
 		}
-		// Reject trailing colon, inline comments (" #" / "\t#"), or mapping separators (": " / ":\t").
-		if line[valEnd-1] == ':' {
+		// Reject inline comments (" #" / "\t#") and trailing colon.
+		if val[vlen-1] == ':' {
 			return nil, false
 		}
-		for i := valStart; i < valEnd; i++ {
-			c := line[i]
-			if c == '#' && i > valStart && (line[i-1] == ' ' || line[i-1] == '\t') {
+		hasMappingSep := false
+		for i := 0; i < vlen; i++ {
+			c := val[i]
+			if c == '#' && i > 0 && (val[i-1] == ' ' || val[i-1] == '\t') {
 				return nil, false
 			}
-			if c == ':' && i+1 < valEnd && (line[i+1] == ' ' || line[i+1] == '\t') {
-				return nil, false
+			if c == ':' && i+1 < vlen && (val[i+1] == ' ' || val[i+1] == '\t') {
+				hasMappingSep = true
 			}
 		}
-		vlen := valEnd - valStart
-		// Reject YAML null/tilde literals which nodeText maps to "".
-		if (vlen == 1 && line[valStart] == '~') ||
-			(vlen == 4 && bytes.EqualFold(line[valStart:valEnd], []byte("null"))) {
-			return nil, false
+		if hasMappingSep {
+			// Unquoted `: ` inside a plain scalar is invalid YAML, so quoteInvalidValues
+			// single-quotes the whole value; fall back if '#' appears anywhere to stay conservative.
+			if bytes.IndexByte(val, '#') >= 0 {
+				return nil, false
+			}
 		}
 		spans = append(spans, span{
-			ks: lineStart,
-			ke: lineStart + colon,
-			vs: lineStart + valStart,
-			ve: lineStart + valEnd,
+			ks:   lineStart,
+			ke:   lineStart + colon,
+			vs:   lineStart + valStart,
+			ve:   lineStart + valEnd,
+			kind: spanRaw,
 		})
 	}
 	if len(spans) == 0 {
 		return map[string]string{}, true
 	}
-	// Single string conversion for all keys and values.
+	// Single string conversion for all keys and raw values.
 	frontStr := string(front)
 	out := make(map[string]string, len(spans))
 	for _, sp := range spans {
@@ -196,9 +234,140 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 		if _, dup := out[key]; dup {
 			return nil, false
 		}
-		out[key] = frontStr[sp.vs:sp.ve]
+		switch sp.kind {
+		case spanEmpty:
+			out[key] = ""
+		case spanRaw:
+			out[key] = frontStr[sp.vs:sp.ve]
+		case spanFlowSeq:
+			out[key] = formatSimpleFlowSeq(front[sp.vs:sp.ve])
+		}
 	}
 	return out, true
+}
+
+// classifySimpleBracketValue classifies a value starting with '['.
+// Returns (rawMatchesOutput, ok):
+//   - (true, true): value is either a canonical simple flow sequence `[A, B]` or an unambiguously
+//     invalid unquoted pattern like `[pr-number] [priority]` that quoteInvalidValues quotes verbatim.
+//   - (false, true): valid simple flow sequence needing comma/space normalization to `[A, B]`.
+//   - (false, false): ambiguous/complex syntax; caller should fall back to yaml.Unmarshal.
+func classifySimpleBracketValue(val []byte) (rawMatches bool, ok bool) {
+	if bytes.IndexByte(val, '#') >= 0 || bytes.IndexByte(val, '"') >= 0 || bytes.IndexByte(val, '\'') >= 0 {
+		return false, false
+	}
+	closeIdx := bytes.IndexByte(val[1:], ']')
+	if closeIdx < 0 {
+		return false, false
+	}
+	closePos := 1 + closeIdx
+	// Reject nested '[' inside the first bracket pair.
+	if bytes.IndexByte(val[1:closePos], '[') >= 0 {
+		return false, false
+	}
+	if closePos < len(val)-1 {
+		// Trailing non-whitespace after closing ']' (e.g. `[pr-number] [priority]`) is
+		// invalid YAML on its own; quoteInvalidValues single-quotes the entire value verbatim.
+		return true, true
+	}
+	// Single `[...]` flow sequence: verify every comma-separated item is a plain identifier.
+	inner := val[1:closePos]
+	if len(inner) == 0 {
+		return true, true
+	}
+	canonical := true
+	pos := 0
+	for {
+		comma := bytes.IndexByte(inner[pos:], ',')
+		var seg []byte
+		if comma >= 0 {
+			seg = inner[pos : pos+comma]
+		} else {
+			seg = inner[pos:]
+		}
+		if pos == 0 {
+			if len(seg) > 0 && (seg[0] == ' ' || seg[0] == '\t') {
+				canonical = false
+			}
+		} else {
+			if len(seg) == 0 || seg[0] != ' ' || (len(seg) > 1 && (seg[1] == ' ' || seg[1] == '\t')) {
+				canonical = false
+			}
+		}
+		if len(seg) > 0 && (seg[len(seg)-1] == ' ' || seg[len(seg)-1] == '\t') {
+			canonical = false
+		}
+		trimmed := bytes.Trim(seg, " \t")
+		if !isSafePlainFlowItem(trimmed) {
+			return false, false
+		}
+		if comma < 0 {
+			break
+		}
+		pos += comma + 1
+	}
+	return canonical, true
+}
+
+func isSafePlainFlowItem(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	// Require starting ASCII letter so YAML numeric/symbol/null edge cases fall back cleanly.
+	c0 := b[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')) {
+		return false
+	}
+	for i := 1; i < len(b); i++ {
+		c := b[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '/') {
+			return false
+		}
+	}
+	// Reject YAML 1.1/1.2 boolean/null words that yaml.Marshal may quote or normalize.
+	switch len(b) {
+	case 1:
+		return c0 != 'y' && c0 != 'Y' && c0 != 'n' && c0 != 'N'
+	case 2:
+		return !bytes.EqualFold(b, []byte("no")) && !bytes.EqualFold(b, []byte("on"))
+	case 3:
+		return !bytes.EqualFold(b, []byte("yes")) && !bytes.EqualFold(b, []byte("off"))
+	case 4:
+		return !bytes.EqualFold(b, []byte("true")) && !bytes.EqualFold(b, []byte("null"))
+	case 5:
+		return !bytes.EqualFold(b, []byte("false"))
+	}
+	return true
+}
+
+func formatSimpleFlowSeq(val []byte) string {
+	inner := val[1 : len(val)-1]
+	var sb strings.Builder
+	sb.Grow(len(val) + 4)
+	sb.WriteByte('[')
+	pos := 0
+	first := true
+	for {
+		comma := bytes.IndexByte(inner[pos:], ',')
+		var seg []byte
+		if comma >= 0 {
+			seg = inner[pos : pos+comma]
+		} else {
+			seg = inner[pos:]
+		}
+		trimmed := bytes.Trim(seg, " \t")
+		if !first {
+			sb.WriteString(", ")
+		}
+		first = false
+		sb.Write(trimmed)
+		if comma < 0 {
+			break
+		}
+		pos += comma + 1
+	}
+	sb.WriteByte(']')
+	return sb.String()
 }
 
 // Lead returns the first non-empty, non-heading line of a Markdown body, clipped like Clip, as a fallback description.

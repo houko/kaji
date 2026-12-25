@@ -116,6 +116,21 @@ func personAt(people []personHit, x, y float32) int {
 	return best
 }
 
+// coveredByNearer reports whether any person nearer than people[i] (or equal depth with smaller index) contains (x, y).
+func coveredByNearer(people []personHit, i int, x, y float32) bool {
+	depth := people[i].depth
+	for j := range people {
+		if j == i {
+			continue
+		}
+		d := people[j].depth
+		if (d < depth || (d == depth && j < i)) && people[j].holds(x, y) {
+			return true
+		}
+	}
+	return false
+}
+
 // signAt is the topmost sign or name tag drawn at (x, y).
 func (w *world) signAt(x, y float32) (signHit, bool) {
 	for i := len(w.signs) - 1; i >= 0; i-- {
@@ -152,7 +167,7 @@ func (w *world) clickPoint(people []personHit, i int, width, height float32) (fl
 				if s.seat != p.seat || s.room != p.room {
 					continue
 				}
-			} else if personAt(people, x, y) != i {
+			} else if coveredByNearer(people, i, x, y) {
 				continue
 			}
 			if w.uncovered == nil || w.uncovered(x, y) {

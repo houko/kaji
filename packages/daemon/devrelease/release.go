@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -47,16 +48,25 @@ type Manifest struct {
 	Version string `json:"Version,omitempty"`
 }
 
-var digestBufPool = sync.Pool{
-	New: func() any {
-		buf := make([]byte, 128<<10)
-		return &buf
-	},
-}
+var (
+	digestBufPool = sync.Pool{
+		New: func() any {
+			buf := make([]byte, 128<<10)
+			return &buf
+		},
+	}
+	sha256Pool = sync.Pool{
+		New: func() any {
+			return sha256.New()
+		},
+	}
+)
 
 func Hash(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	var dst [sha256.Size * 2]byte
+	hex.Encode(dst[:], sum[:])
+	return string(dst[:])
 }
 
 type readerOnly struct{ io.Reader }
@@ -67,16 +77,22 @@ func Digest(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
+	h := sha256Pool.Get().(hash.Hash)
+	h.Reset()
 	bufPtr := digestBufPool.Get().(*[]byte)
 	// Hide os.File's io.WriterTo so io.CopyBuffer actually reuses the pooled 128 KiB buffer instead of allocating a 32 KiB buffer per call.
 	_, err = io.CopyBuffer(h, readerOnly{f}, *bufPtr)
 	digestBufPool.Put(bufPtr)
 	if err != nil {
+		sha256Pool.Put(h)
 		return "", err
 	}
 	var sum [sha256.Size]byte
-	return hex.EncodeToString(h.Sum(sum[:0])), nil
+	h.Sum(sum[:0])
+	sha256Pool.Put(h)
+	var dst [sha256.Size * 2]byte
+	hex.Encode(dst[:], sum[:])
+	return string(dst[:]), nil
 }
 
 func Binary(dir, name string) string {
@@ -185,18 +201,44 @@ func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 		checkBuf[1] = struct{ name, want string }{"kaji-cli", m.Server}
 		checks = checkBuf[:2]
 	}
-	for _, c := range checks {
-		file := Binary(dir, c.name)
+	verifyOne := func(name, want string) error {
+		file := Binary(dir, name)
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() {
-			return m, fmt.Errorf("invalid release file %s", c.name)
+			return fmt.Errorf("invalid release file %s", name)
 		}
 		actual, err := Digest(file)
 		if err != nil {
-			return m, err
+			return err
 		}
-		if actual != c.want {
-			return m, fmt.Errorf("checksum mismatch for %s", c.name)
+		if actual != want {
+			return fmt.Errorf("checksum mismatch for %s", name)
+		}
+		return nil
+	}
+	if len(checks) == 2 {
+		var (
+			wg   sync.WaitGroup
+			err1 error
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err1 = verifyOne(checks[1].name, checks[1].want)
+		}()
+		err0 := verifyOne(checks[0].name, checks[0].want)
+		wg.Wait()
+		if err0 != nil {
+			return m, err0
+		}
+		if err1 != nil {
+			return m, err1
+		}
+		return m, nil
+	}
+	for _, c := range checks {
+		if err := verifyOne(c.name, c.want); err != nil {
+			return m, err
 		}
 	}
 	return m, nil

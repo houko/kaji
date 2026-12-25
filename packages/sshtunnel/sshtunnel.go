@@ -139,23 +139,35 @@ func ParseURI(raw string) (Target, error) {
 func (t Target) URI() string {
 	host := t.Host
 	user := ""
-	if at := strings.LastIndex(host, "@"); at >= 0 {
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
 		user, host = host[:at], host[at+1:]
 	}
-	if strings.Contains(host, ":") {
-		host = "[" + strings.Trim(host, "[]") + "]"
+	bracket := strings.IndexByte(host, ':') >= 0
+	if bracket {
+		host = strings.Trim(host, "[]")
 	}
 	var b strings.Builder
+	b.Grow(len(t.Host) + 32)
 	b.WriteString("ssh://")
 	if user != "" {
-		b.WriteString(url.PathEscape(user) + "@")
+		b.WriteString(url.PathEscape(user))
+		b.WriteByte('@')
 	}
-	b.WriteString(host)
+	if bracket {
+		b.WriteByte('[')
+		b.WriteString(host)
+		b.WriteByte(']')
+	} else {
+		b.WriteString(host)
+	}
+	var numBuf [16]byte
 	if t.SSHPort != 0 {
-		b.WriteString(":" + strconv.Itoa(t.SSHPort))
+		b.WriteByte(':')
+		b.Write(strconv.AppendInt(numBuf[:0], int64(t.SSHPort), 10))
 	}
 	if t.DaemonPort != 0 && t.DaemonPort != DefaultDaemonPort {
-		b.WriteString("?daemonPort=" + strconv.Itoa(t.DaemonPort))
+		b.WriteString("?daemonPort=")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(t.DaemonPort), 10))
 	}
 	return b.String()
 }

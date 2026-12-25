@@ -102,3 +102,28 @@ func BenchmarkPluginTheme(b *testing.B) {
 		_ = PluginTheme("missing/none", plugins)
 	}
 }
+
+func TestPluginThemeCacheInvalidation(t *testing.T) {
+	plugins := []protocol.PluginManifest{
+		{ID: "cachetest", Name: "CacheTest", Enabled: true, Themes: []protocol.PluginTheme{
+			{ID: "t1", Name: "T1", Light: map[string]string{"accent": "#112233"}, Dark: map[string]string{"accent": "#445566"}},
+		}},
+	}
+	first := PluginTheme("cachetest/t1", plugins)
+	if first == nil {
+		t.Fatal("expected theme")
+	}
+	second := PluginTheme("cachetest/t1", plugins)
+	if second != first {
+		t.Fatal("expected cached theme pointer on identical tokens")
+	}
+	// Mutating the plugin tokens must invalidate the cached theme.
+	plugins[0].Themes[0].Light["accent"] = "#aabbcc"
+	third := PluginTheme("cachetest/t1", plugins)
+	if third == nil || third == first {
+		t.Fatal("expected cache miss after token change")
+	}
+	if third.Light.Accent == first.Light.Accent {
+		t.Fatalf("expected updated accent color, still got %v", third.Light.Accent)
+	}
+}

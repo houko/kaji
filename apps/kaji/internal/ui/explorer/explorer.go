@@ -938,7 +938,7 @@ func tabBtn(cx *core.Scope, app *state.AppState, id string, label func() string)
 }
 
 type treeRow struct {
-	Entry protocol.FileEntry
+	Entry *protocol.FileEntry
 	Depth int
 }
 
@@ -970,7 +970,7 @@ func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool) []
 	if len(open) == 0 {
 		out := make([]treeRow, len(root))
 		for i := range root {
-			out[i] = treeRow{Entry: root[i]}
+			out[i] = treeRow{Entry: &root[i]}
 		}
 		return out
 	}
@@ -996,7 +996,7 @@ func walkTreeRows(out []treeRow, all map[string][]protocol.FileEntry, open map[s
 	entries := all[dir]
 	for i := range entries {
 		e := &entries[i]
-		out = append(out, treeRow{Entry: *e, Depth: depth})
+		out = append(out, treeRow{Entry: e, Depth: depth})
 		if e.IsDir && rowOpenPtr(e, open) {
 			out = walkTreeRows(out, all, open, e.Path, depth+1)
 		}
@@ -1015,6 +1015,16 @@ func rowOpenPtr(e *protocol.FileEntry, expanded map[string]bool) bool {
 	}
 	idx := strings.IndexByte(e.Name, '/')
 	if idx < 0 {
+		return true
+	}
+	if off := len(e.Path) - len(e.Name); off >= 0 && e.Path[off:] == e.Name {
+		for i := idx; i < len(e.Name); i++ {
+			if e.Name[i] == '/' {
+				if !expanded[e.Path[:off+i]] {
+					return false
+				}
+			}
+		}
 		return true
 	}
 	cur := e.Path
@@ -1075,8 +1085,9 @@ type rowDeps struct {
 func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := d.app
-	e := d.row().Entry
-	depth := d.row().Depth
+	r0 := d.row()
+	e := *r0.Entry
+	depth := r0.Depth
 	// The mark changes while the row stays, so it is read from the row's current entry.
 	gitState := func() string { return d.row().Entry.GitState }
 	rowRef := &core.Ref{}

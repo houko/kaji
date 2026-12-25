@@ -233,12 +233,14 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 		return panels, nil
 	}
+	propsByRoom := indexRoomProps(scene)
 	for _, room := range layout.Rooms {
 		key := "room_" + room.ID
 		root := scene.Objects[key]
 		root.SetPosition(room.frame().origin)
-		equipRoom(scene, room, company)
-		vacateSeats(scene, room)
+		props := propsByRoom[room.ID]
+		equipRoomWith(scene, room, company, props)
+		vacateSeatsWith(scene, room, props)
 		panels, err := attachCached(root, key, room.ID, room.upper, room.furnished(), func() []stationPanel {
 			b.room(room)
 			b.origin, b.yaw = vec{}, 0
@@ -452,7 +454,9 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 	}
 	type skinnedJob struct {
 		nodeName   string
-		part       *scenemodel.Part
+		srcMesh    render3d.Mesh
+		srcSkin    *scenemodel.PartSkin
+		parts      []*scenemodel.Part
 		jointCount int
 		cacheKey   skinnedSubdivKey
 		outMesh    render3d.Mesh
@@ -462,6 +466,7 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 
 	furniture := map[uint32]render3d.Mesh{}
 	rigidJobsByID := map[uint32]*rigidJob{}
+	skinnedJobsByKey := map[skinnedSubdivKey]*skinnedJob{}
 	var rigidJobs []*rigidJob
 	var skinnedJobs []*skinnedJob
 
@@ -518,25 +523,37 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 			}
 			m := p.Mesh
 			var cacheKey skinnedSubdivKey
-			if useCache && len(m.Positions) > 0 {
+			if len(m.Positions) > 0 {
 				cacheKey = skinnedSubdivKey{
 					posPtr:     &m.Positions[0],
 					posLen:     len(m.Positions),
 					idxLen:     len(m.Indices),
 					jointCount: len(d.Skin.Joints),
 				}
-				if cached, hit := skinnedSubdivCache.Load(cacheKey); hit {
-					val := cached.(skinnedSubdivVal)
-					p.Mesh, p.Skin = val.mesh, val.skin
+				if job, ok := skinnedJobsByKey[cacheKey]; ok {
+					job.parts = append(job.parts, p)
 					continue
 				}
+				if useCache {
+					if cached, hit := skinnedSubdivCache.Load(cacheKey); hit {
+						val := cached.(skinnedSubdivVal)
+						p.Mesh, p.Skin = val.mesh, val.skin
+						continue
+					}
+				}
 			}
-			skinnedJobs = append(skinnedJobs, &skinnedJob{
+			job := &skinnedJob{
 				nodeName:   d.Node.Name,
-				part:       p,
+				srcMesh:    m,
+				srcSkin:    p.Skin,
+				parts:      []*scenemodel.Part{p},
 				jointCount: len(d.Skin.Joints),
 				cacheKey:   cacheKey,
-			})
+			}
+			if cacheKey.posPtr != nil {
+				skinnedJobsByKey[cacheKey] = job
+			}
+			skinnedJobs = append(skinnedJobs, job)
 		}
 	}
 
@@ -559,8 +576,8 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 			job.out = mesh
 		}
 		for _, job := range skinnedJobs {
-			m := job.part.Mesh
-			fine, err := render3d.SubdivideSkinned(render3d.SkinnedMesh{Positions: m.Positions, Normals: m.Normals, Indices: m.Indices, UVs: m.UVs, UV2s: m.UV2s, Tangents: m.Tangents, Joints: job.part.Skin.Joints, Weights: job.part.Skin.Weights, JointCount: job.jointCount}, 1)
+			m := job.srcMesh
+			fine, err := render3d.SubdivideSkinned(render3d.SkinnedMesh{Positions: m.Positions, Normals: m.Normals, Indices: m.Indices, UVs: m.UVs, UV2s: m.UV2s, Tangents: m.Tangents, Joints: job.srcSkin.Joints, Weights: job.srcSkin.Weights, JointCount: job.jointCount}, 1)
 			if err != nil {
 				return fmt.Errorf("smooth %s: %w", job.nodeName, err)
 			}
@@ -594,8 +611,8 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 						job.out = mesh
 					} else {
 						job := skinnedJobs[idx-len(rigidJobs)]
-						m := job.part.Mesh
-						fine, err := render3d.SubdivideSkinned(render3d.SkinnedMesh{Positions: m.Positions, Normals: m.Normals, Indices: m.Indices, UVs: m.UVs, UV2s: m.UV2s, Tangents: m.Tangents, Joints: job.part.Skin.Joints, Weights: job.part.Skin.Weights, JointCount: job.jointCount}, 1)
+						m := job.srcMesh
+						fine, err := render3d.SubdivideSkinned(render3d.SkinnedMesh{Positions: m.Positions, Normals: m.Normals, Indices: m.Indices, UVs: m.UVs, UV2s: m.UV2s, Tangents: m.Tangents, Joints: job.srcSkin.Joints, Weights: job.srcSkin.Weights, JointCount: job.jointCount}, 1)
 						if err != nil {
 							job.err = fmt.Errorf("smooth %s: %w", job.nodeName, err)
 							continue
@@ -627,8 +644,10 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 		if useCache && job.cacheKey.posPtr != nil {
 			skinnedSubdivCache.Store(job.cacheKey, skinnedSubdivVal{mesh: job.outMesh, skin: job.outSkin})
 		}
-		job.part.Mesh = job.outMesh
-		job.part.Skin = job.outSkin
+		for _, p := range job.parts {
+			p.Mesh = job.outMesh
+			p.Skin = job.outSkin
+		}
 	}
 	return nil
 }

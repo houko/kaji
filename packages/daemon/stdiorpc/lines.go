@@ -3,7 +3,6 @@ package stdiorpc
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"io"
 	"iter"
@@ -12,21 +11,34 @@ import (
 
 // LineReader reads the lines of a process's output. Unlike bufio.Scanner it has no limit on line length, so one large message (an image, a big tool output) is read whole instead of ending the stream, and Err tells a failed read from the end of the output.
 type LineReader struct {
-	r   *bufio.Reader
+	src io.Reader
 	err error
 }
 
 func NewLineReader(r io.Reader) *LineReader {
-	return &LineReader{r: bufio.NewReaderSize(r, 64*1024)}
+	return &LineReader{src: r}
 }
 
 // Lines yields every line without its line ending ("\n" or "\r\n", as bufio.ScanLines drops) until the output ends.
+// Callers must not retain the yielded slice across iterations.
 func (l *LineReader) Lines() iter.Seq[[]byte] {
 	return func(yield func([]byte) bool) {
+		br := bufioReaderPool.Get().(*bufio.Reader)
+		br.Reset(l.src)
+		var lineBuf []byte
+		defer func() {
+			br.Reset(nil)
+			bufioReaderPool.Put(br)
+		}()
 		for {
-			line, err := l.r.ReadBytes('\n')
+			line, err := readLine(br, &lineBuf)
 			if len(line) > 0 {
-				line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte{'\n'}), []byte{'\r'})
+				if line[len(line)-1] == '\n' {
+					line = line[:len(line)-1]
+				}
+				if len(line) > 0 && line[len(line)-1] == '\r' {
+					line = line[:len(line)-1]
+				}
 				if !yield(line) {
 					return
 				}

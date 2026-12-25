@@ -314,7 +314,8 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 }
 
 type stringArena struct {
-	cur []byte
+	cur     []byte
+	slabCap int
 }
 
 func (a *stringArena) intern(b []byte) string {
@@ -323,7 +324,11 @@ func (a *stringArena) intern(b []byte) string {
 		return ""
 	}
 	if cap(a.cur)-len(a.cur) < n {
-		a.cur = make([]byte, 0, max(32*1024, n))
+		slab := a.slabCap
+		if slab <= 0 {
+			slab = 32 * 1024
+		}
+		a.cur = make([]byte, 0, max(slab, n))
 	}
 	start := len(a.cur)
 	a.cur = append(a.cur, b...)
@@ -408,6 +413,27 @@ func foldPathCaseNFD(p string, fold cases.Caser, arena *stringArena, midCache ma
 		midFolded = arena.intern(foldedBytes)
 		if len(midCache) < 1024 {
 			midCache[midRaw] = midFolded
+		}
+	}
+
+	if midFolded == midRaw {
+		hasUpper := false
+		for i := 0; i < midStart; i++ {
+			if p[i] >= 'A' && p[i] <= 'Z' {
+				hasUpper = true
+				break
+			}
+		}
+		if !hasUpper {
+			for i := midEnd; i < len(p); i++ {
+				if p[i] >= 'A' && p[i] <= 'Z' {
+					hasUpper = true
+					break
+				}
+			}
+		}
+		if !hasUpper {
+			return p
 		}
 	}
 
@@ -543,32 +569,44 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	default:
 		place = func(p string) string { return p }
 	}
-	places := func(paths []string) map[string]bool {
+	type placedSet struct {
+		exact    map[string]bool
+		hasSlash bool
+	}
+	places := func(paths []string) placedSet {
 		if len(paths) == 0 {
-			return nil
+			return placedSet{}
 		}
 		out := make(map[string]bool, len(paths))
+		hasSlash := false
 		for _, p := range paths {
-			out[place(p)] = true
+			pl := place(p)
+			out[pl] = true
+			if strings.IndexByte(pl, '/') >= 0 {
+				hasSlash = true
+			}
 		}
-		return out
+		return placedSet{exact: out, hasSlash: hasSlash}
 	}
-	withinPlaced := func(set map[string]bool, placed string) bool {
-		if len(set) == 0 {
+	withinPlaced := func(set placedSet, placed string) bool {
+		if len(set.exact) == 0 {
 			return false
 		}
-		if set[placed] {
+		if set.exact[placed] {
 			return true
 		}
-		hit := false
-		forEachFolderAbove(placed, func(dir string) bool {
-			if set[dir] {
-				hit = true
-				return false
+		if !set.hasSlash {
+			if slash := strings.IndexByte(placed, '/'); slash > 0 {
+				return set.exact[placed[:slash]]
 			}
-			return true
-		})
-		return hit
+			return false
+		}
+		for i := strings.LastIndexByte(placed, '/'); i > 0; i = strings.LastIndexByte(placed[:i], '/') {
+			if set.exact[placed[:i]] {
+				return true
+			}
+		}
+		return false
 	}
 	sourceLeftOut, targetLeftOut := places(from.LeftOut), places(to.LeftOut)
 
@@ -580,42 +618,43 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		at := place(to.Files[i].RelPath)
 		toPlaced[i] = at
 		target[at] = i
-		forEachFolderAbove(at, func(dir string) bool {
+		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
+			dir := at[:idx]
 			if _, exists := folders[dir]; exists {
-				return false
+				break
 			}
 			folders[dir] = false
-			return true
-		})
+		}
 	}
 	for _, p := range to.LeftOut {
-		forEachFolderAbove(place(p), func(dir string) bool {
+		at := place(p)
+		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
+			dir := at[:idx]
 			if folders[dir] {
-				return false
+				break
 			}
 			folders[dir] = true
-			return true
-		})
+		}
 	}
 
 	// kept gives the target's spelling of the folders that a sync leaves there, because something in them stays.
 	var kept map[string]string
 	keepAbove := func(p string) {
-		forEachFolderAbove(p, func(dir string) bool {
+		for idx := strings.LastIndexByte(p, '/'); idx > 0; idx = strings.LastIndexByte(p[:idx], '/') {
+			dir := p[:idx]
 			k := place(dir)
 			if kept == nil {
 				kept = make(map[string]string, 8)
 			} else if _, exists := kept[k]; exists {
-				return false
+				break
 			}
 			kept[k] = dir
-			return true
-		})
+		}
 	}
 	for _, p := range to.LeftOut {
 		keepAbove(p)
 	}
-	if len(sourceLeftOut) > 0 {
+	if len(sourceLeftOut.exact) > 0 {
 		for i := range to.Files {
 			if withinPlaced(sourceLeftOut, toPlaced[i]) {
 				keepAbove(to.Files[i].RelPath)
@@ -627,15 +666,13 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		if len(kept) == 0 {
 			return p
 		}
-		out := p
-		forEachFolderAbove(p, func(dir string) bool {
+		for idx := strings.LastIndexByte(p, '/'); idx > 0; idx = strings.LastIndexByte(p[:idx], '/') {
+			dir := p[:idx]
 			if spelled, ok := kept[place(dir)]; ok {
-				out = spelled + p[len(dir):]
-				return false
+				return spelled + p[len(dir):]
 			}
-			return true
-		})
-		return out
+		}
+		return p
 	}
 
 	// Of source files that would share a place, the one the target has already gets it.
@@ -672,13 +709,12 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		f := &from.Files[i]
 		at := fromPlaced[i]
 		parentIsOwner := false
-		forEachFolderAbove(at, func(dir string) bool {
-			if _, ok := owner[dir]; ok {
+		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
+			if _, ok := owner[at[:idx]]; ok {
 				parentIsOwner = true
-				return false
+				break
 			}
-			return true
-		})
+		}
 		if ownerIdx, ok := owner[at]; !ok || from.Files[ownerIdx].RelPath != f.RelPath || withinPlaced(targetLeftOut, at) || parentIsOwner {
 			res.LeftOut = append(res.LeftOut, f.RelPath)
 			continue
@@ -689,16 +725,10 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source and a folder in the target, which only a sync that deletes extra files can replace", f.RelPath)
 		}
 		if !deleteExtra {
-			var conflictPath string
-			forEachFolderAbove(at, func(dir string) bool {
-				if tidx, isFile := target[dir]; isFile {
-					conflictPath = to.Files[tidx].RelPath
-					return false
+			for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
+				if tidx, isFile := target[at[:idx]]; isFile {
+					return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", to.Files[tidx].RelPath)
 				}
-				return true
-			})
-			if conflictPath != "" {
-				return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", conflictPath)
 			}
 		}
 		tidx, exists := target[at]
@@ -869,12 +899,11 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 			return nil
 		}
 		// Fast path on Unix: when WalkDir already knows this is a regular file from d_type,
-		// skip d.Info() (os.Lstat) and let the hashing worker capture size/mode/mtime via fstat(fd).
+		// skip d.Info() (os.Lstat) and defer store.OwnFile + fstat(fd) to the parallel hashing workers.
 		if runtime.GOOS != "windows" && d.Type().IsRegular() {
-			relSlash := filepath.ToSlash(rel)
-			if store.OwnFile(p) {
-				out.LeftOut = append(out.LeftOut, relSlash)
-				return nil
+			relSlash := rel
+			if filepath.Separator != '/' {
+				relSlash = filepath.ToSlash(rel)
 			}
 			pending = append(pending, pendingFile{
 				abs:      p,
@@ -895,7 +924,9 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 				info = target
 			}
 		}
-		rel = filepath.ToSlash(rel)
+		if filepath.Separator != '/' {
+			rel = filepath.ToSlash(rel)
+		}
 		if !info.Mode().IsRegular() || store.OwnFile(p) {
 			out.LeftOut = append(out.LeftOut, rel)
 			return nil
@@ -914,9 +945,13 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	if err != nil {
 		return out, err
 	}
-	processOne := func(pf *pendingFile, h hash.Hash, buf []byte) {
+	processOne := func(pf *pendingFile, h hash.Hash, buf []byte, arena *stringArena) {
 		if pf.needStat {
-			size, mode, modTime, sum, isReg, usedFast, herr := hashRegularFileFast(pf.abs, h, buf)
+			if store.OwnFile(pf.abs) {
+				pf.leftOut = true
+				return
+			}
+			size, mode, modTime, sum, isReg, usedFast, herr := hashRegularFileFast(pf.abs, h, buf, arena)
 			if usedFast {
 				if herr != nil {
 					pf.err = herr
@@ -940,6 +975,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	}
 	if len(pending) >= 4 {
 		workers := min(runtime.GOMAXPROCS(0), 8, len(pending))
+		perWorkerHashes := max((len(pending)+workers-1)/workers, 1) * (sha256.Size * 2)
 		var next atomic.Int64
 		var wg sync.WaitGroup
 		wg.Add(workers)
@@ -948,6 +984,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 				defer wg.Done()
 				h := sha256Pool.Get().(hash.Hash)
 				buf := copyBufPool.Get().(*[]byte)
+				arena := stringArena{slabCap: min(perWorkerHashes, 16*1024)}
 				defer sha256Pool.Put(h)
 				defer copyBufPool.Put(buf)
 				for {
@@ -955,7 +992,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 					if idx >= len(pending) {
 						return
 					}
-					processOne(&pending[idx], h, *buf)
+					processOne(&pending[idx], h, *buf, &arena)
 				}
 			}()
 		}
@@ -963,8 +1000,9 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	} else if len(pending) > 0 {
 		h := sha256Pool.Get().(hash.Hash)
 		buf := copyBufPool.Get().(*[]byte)
+		arena := stringArena{slabCap: len(pending) * (sha256.Size * 2)}
 		for i := range pending {
-			processOne(&pending[i], h, *buf)
+			processOne(&pending[i], h, *buf, &arena)
 		}
 		sha256Pool.Put(h)
 		copyBufPool.Put(buf)
@@ -987,8 +1025,22 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 // foldsForm tells that disks here take the composed and the decomposed spelling of an accented letter for the same name, as those of a Mac do whether or not they tell upper from lower case.
 const foldsForm = runtime.GOOS == "darwin"
 
+var foldsCaseByDev sync.Map // map[uint64]bool
+
 // foldsCase reports whether the disk that holds dir, or would, takes names that differ only in case for the same file. It asks the folder itself, whose parent may be on another disk, and goes up only while that is the same one.
 func foldsCase(dir string) bool {
+	if dev, ok := diskDeviceID(dir); ok {
+		if cached, hit := foldsCaseByDev.Load(dev); hit {
+			return cached.(bool)
+		}
+		res := probeFoldsCase(dir)
+		foldsCaseByDev.Store(dev, res)
+		return res
+	}
+	return probeFoldsCase(dir)
+}
+
+func probeFoldsCase(dir string) bool {
 	child := ""
 	for {
 		if folds, known := foldsNames(dir, child); known {
@@ -1327,13 +1379,23 @@ func confineSyncPath(root, rel string) (string, error) {
 
 // syncTargetPath returns where rel is below root. It refuses a path that goes through a link or special file, behind which a change would reach something outside root, and Kaji's own database.
 func syncTargetPath(root, rel string) (string, error) {
+	return syncTargetPathCached(root, rel, nil)
+}
+
+func syncTargetPathCached(root, rel string, safeDirs map[string]bool) (string, error) {
 	full, err := confineSyncPath(root, rel)
 	if err != nil {
 		return "", err
 	}
 	at := root
 	for part := range strings.SplitSeq(full[len(root):], string(filepath.Separator)) {
+		if part == "" {
+			continue
+		}
 		at = filepath.Join(at, part)
+		if safeDirs != nil && safeDirs[at] {
+			continue
+		}
 		info, err := os.Lstat(at)
 		if err != nil {
 			// What is not there cannot lead elsewhere; any other failure repeats when the path is used.
@@ -1341,6 +1403,9 @@ func syncTargetPath(root, rel string) (string, error) {
 		}
 		if at != root && !info.IsDir() && !info.Mode().IsRegular() {
 			return "", fmt.Errorf("sync path %q goes through a link or special file in the target", rel)
+		}
+		if safeDirs != nil && info.IsDir() {
+			safeDirs[at] = true
 		}
 	}
 	if store.OwnFile(full) {
@@ -1351,9 +1416,10 @@ func syncTargetPath(root, rel string) (string, error) {
 
 // checkSyncTargets checks that the paths below root can be written or deleted. It creates and removes a file in each folder that would change, or in the one a new folder goes into, as permissions alone do not tell on every system.
 func checkSyncTargets(root string, paths []string) error {
-	checked := map[string]bool{}
+	checked := make(map[string]bool, min(len(paths), 64))
+	safeDirs := make(map[string]bool, min(len(paths), 64))
 	for _, rel := range paths {
-		full, err := syncTargetPath(root, rel)
+		full, err := syncTargetPathCached(root, rel, safeDirs)
 		if err != nil {
 			return err
 		}
@@ -1591,6 +1657,37 @@ type pushMessage struct {
 	dismiss     bool
 }
 
+type expoDismissRequest struct {
+	To               string         `json:"to"`
+	Data             map[string]any `json:"data"`
+	Priority         string         `json:"priority"`
+	ContentAvailable bool           `json:"_contentAvailable"`
+}
+
+type expoAlertRequest struct {
+	To         string         `json:"to"`
+	Title      string         `json:"title"`
+	Body       string         `json:"body"`
+	Sound      string         `json:"sound"`
+	Priority   string         `json:"priority"`
+	Data       map[string]any `json:"data"`
+	CategoryID string         `json:"categoryId,omitempty"`
+}
+
+type webhookDismissRequest struct {
+	Token string         `json:"token"`
+	Type  string         `json:"type"`
+	Data  map[string]any `json:"data"`
+}
+
+type webhookAlertRequest struct {
+	Token      string         `json:"token"`
+	Title      string         `json:"title"`
+	Body       string         `json:"body"`
+	Data       map[string]any `json:"data"`
+	CategoryID string         `json:"categoryId,omitempty"`
+}
+
 // expoPayload is msg as an Expo push request for token. A dismissal carries no title, body or sound, so it reaches the app silently in the background.
 func expoPayload(token string, msg pushMessage) map[string]any {
 	if msg.dismiss {
@@ -1632,6 +1729,39 @@ func webhookPayload(token string, msg pushMessage) map[string]any {
 	return payload
 }
 
+func expoWirePayload(token string, msg pushMessage) any {
+	if msg.dismiss {
+		return expoDismissRequest{
+			To:               token,
+			Data:             msg.data,
+			Priority:         "normal",
+			ContentAvailable: true,
+		}
+	}
+	return expoAlertRequest{
+		To:         token,
+		Title:      msg.title,
+		Body:       msg.body,
+		Sound:      "default",
+		Priority:   "high",
+		Data:       msg.data,
+		CategoryID: msg.categoryID,
+	}
+}
+
+func webhookWirePayload(token string, msg pushMessage) any {
+	if msg.dismiss {
+		return webhookDismissRequest{Token: token, Type: "dismiss", Data: msg.data}
+	}
+	return webhookAlertRequest{
+		Token:      token,
+		Title:      msg.title,
+		Body:       msg.body,
+		Data:       msg.data,
+		CategoryID: msg.categoryID,
+	}
+}
+
 func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind) (int, error) {
 	devices, err := m.store.ListPushDevices()
 	if err != nil {
@@ -1650,12 +1780,12 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		case isExpoToken(dev.Token):
 			deliveries = append(deliveries, delivery{
 				url:     "https://exp.host/--/api/v2/push/send",
-				payload: expoPayload(dev.Token, msg),
+				payload: expoWirePayload(dev.Token, msg),
 			})
 		case dev.EndpointURL != "":
 			deliveries = append(deliveries, delivery{
 				url:     dev.EndpointURL,
-				payload: webhookPayload(dev.Token, msg),
+				payload: webhookWirePayload(dev.Token, msg),
 			})
 		}
 	}
