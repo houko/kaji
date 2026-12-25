@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -112,8 +114,12 @@ func TestPiCompactSendsCompactCommand(t *testing.T) {
 	bin := writeHelperWrapper(t, "pi")
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})
 	sink := newRecordingSink()
+	session := filepath.Join(t.TempDir(), "pi-42.jsonl")
+	if err := os.WriteFile(session, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	res, err := p.Compact(context.Background(), CompactRequest{
-		TurnRequest:  TurnRequest{Cwd: t.TempDir(), Resume: &protocol.SessionPersistenceHandle{Provider: "pi", ProviderSessionID: "/tmp/pi-42.jsonl"}},
+		TurnRequest:  TurnRequest{Cwd: t.TempDir(), Resume: &protocol.SessionPersistenceHandle{Provider: "pi", ProviderSessionID: session}},
 		Instructions: "keep the API decisions",
 	}, sink)
 	if err != nil {

@@ -1616,6 +1616,8 @@ compactionCanceled:
   message: 圧縮をキャンセルしました
 compactionHandoff:
   message: 会話履歴で新しいセッションを開始しました
+compactionSessionLost:
+  message: エージェント側にこの会話の記録が残っていませんでした。
 compactUnsupportedTitle:
   message: このプロバイダーはネイティブの圧縮に対応していません
 compactUnsupportedMessage:

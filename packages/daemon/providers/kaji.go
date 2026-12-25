@@ -289,8 +289,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			return TurnResult{}, fmt.Errorf("invalid session %q", cursor)
 		}
 		if _, err := os.Stat(filepath.Join(dir, cursor)); errors.Is(err, os.ErrNotExist) {
-			sink.OnNotice("warning", "Kaji: the earlier conversation is no longer on this host, so the session starts without it")
-			cursor = ""
+			return TurnResult{}, &SessionLostError{Message: "The earlier conversation is no longer on this host."}
 		}
 	}
 
