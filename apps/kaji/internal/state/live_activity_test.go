@@ -560,9 +560,11 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 		return ok && h.Status == RemoteOffline
 	})
 	// The active computer goes on vouching for its own lists, and only for those.
+	// The reply may arrive while the clock still advances, so any time after the drop counts.
+	dropped := liveTime(l.state)
 	l.app.Advance(liveRefresh)
 	l.app.WaitUntil(5*time.Second, func() bool {
-		return !l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID].confirmed.Before(liveTime(l.state))
+		return l.state.Live.hosts[l.state.ServerInfo.GetUntracked().ServerID].confirmed.After(dropped)
 	})
 	if r, c := l.last(); r.End != nil || c.Body != before.Body || len(liveButtons(c)) != 2 {
 		t.Fatalf("after the computer dropped the activity says %q (ended: %v), before %q", c.Body, r.End != nil, before.Body)
