@@ -37,6 +37,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *agentConversation) cor
 			}},
 			newDocumentMenu(cx, app),
 			core.View{Style: core.Style{FlexGrow: 1}},
+			canvasButton(cx, app),
 			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedAgent() != nil }, Then: func(cx *core.Scope) core.Node {
 				rewind := func() {
 					if row, ok := lastPromptRow(c.Timeline.GetUntracked()); ok {
@@ -154,6 +155,10 @@ func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
 		var out []protocol.AgentSnapshot
 		for _, a := range app.Agents.Get() {
 			if folded[a.ID] {
+				continue
+			}
+			// Painters are many. The canvas and their lead list them.
+			if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && a.ID != selected {
 				continue
 			}
 			// Side chats open beside their parent and are listed under it, not as tabs.

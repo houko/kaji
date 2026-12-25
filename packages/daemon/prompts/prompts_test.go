@@ -110,11 +110,17 @@ func TestBuiltinsParse(t *testing.T) {
 		if p.Scope != protocol.PromptScopeBuiltin || p.Title == "" || p.Description == "" {
 			t.Errorf("builtin %s: %+v", p.Name, p)
 		}
-		if _, err := Render(p, nil, map[string]string{protocol.PromptVarBranch: "b", protocol.PromptVarBase: "main"}); err != nil {
+		values := map[string]string{}
+		for _, f := range p.Fields {
+			if f.Required {
+				values[f.Name] = "x"
+			}
+		}
+		if _, err := Render(p, values, map[string]string{protocol.PromptVarBranch: "b", protocol.PromptVarBase: "main"}); err != nil {
 			t.Errorf("builtin %s does not render: %v", p.Name, err)
 		}
 	}
-	if want := []string{"restack", "review", "ship-branch", "ship-trunk"}; !slices.Equal(names, want) {
+	if want := []string{"restack", "review", "ship-branch", "ship-trunk", "swarm"}; !slices.Equal(names, want) {
 		t.Fatalf("builtins = %v, want %v", names, want)
 	}
 	var review protocol.SavedPrompt
