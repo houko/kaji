@@ -152,15 +152,23 @@ func (d *Daemon) agentWorktreeEnv(workspaceID string) map[string]string {
 
 // workspaceProcessEnv is the environment for processes the daemon starts in a workspace (terminals, scripts, lifecycle commands): the worktree runtime env, overridden by the user's .env and workspace variables, and the workspace's secrets over all of them. The runtime env and secret values stay out of the workspace env editor.
 func (d *Daemon) workspaceProcessEnv(workspaceID, cwd string) map[string]string {
-	env := make(map[string]string)
+	var ws *protocol.Workspace
+	var runtimeEnv map[string]string
 	if workspaceID != "" {
-		if ws, ok, _ := d.store.GetWorkspace(workspaceID); ok {
-			for k, v := range d.worktreeRuntimeEnv(ws) {
-				env[k] = v
-			}
+		if found, ok, _ := d.store.GetWorkspace(workspaceID); ok {
+			ws = &found
+			runtimeEnv = d.worktreeRuntimeEnv(found)
 		}
 	}
-	for k, v := range d.mergedWorkspaceEnv(workspaceID, cwd) {
+	merged, _, _, _ := mergeWorkspaceEnvWith(ws, cwd)
+	if len(runtimeEnv) == 0 {
+		return d.withWorkspaceSecrets(workspaceID, merged)
+	}
+	env := make(map[string]string, len(runtimeEnv)+len(merged))
+	for k, v := range runtimeEnv {
+		env[k] = v
+	}
+	for k, v := range merged {
 		env[k] = v
 	}
 	return d.withWorkspaceSecrets(workspaceID, env)

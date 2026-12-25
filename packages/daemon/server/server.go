@@ -151,8 +151,19 @@ type Daemon struct {
 	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
-	secrets       *secrets.Service
-	preferencesMu sync.Mutex
+	secrets           *secrets.Service
+	preferencesMu     sync.Mutex
+	preferencesCached protocol.AgentPreferences
+	preferencesLoaded bool
+	preferencesStored bool
+
+	metadataSvcOnce sync.Once
+	metadataSvc     *metadata.Service
+
+	acpPathMu      sync.Mutex
+	acpPathEnv     string
+	acpPathExpires time.Time
+	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
@@ -253,6 +264,7 @@ type wsClient struct {
 	permBits      atomic.Uint32
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
+	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
 	termDetach    map[string]func()
@@ -964,8 +976,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			d.handleBinaryFrame(client, data)
 			continue
 		}
-		var env protocol.Envelope
-		if err := json.Unmarshal(data, &env); err != nil {
+		env, sm, hasSession, err := decodeInboundEnvelope(data)
+		if err != nil {
 			continue
 		}
 		switch env.Type {
@@ -1011,9 +1023,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				_ = transport.Close(websocket.StatusPolicyViolation, "unauthorized")
 				return
 			}
-			var sm protocol.SessionMessage
-			if err := json.Unmarshal(env.Payload, &sm); err != nil {
-				continue
+			if !hasSession {
+				if err := json.Unmarshal(env.Payload, &sm); err != nil {
+					continue
+				}
 			}
 			if d.rejectInbound(client, sm) {
 				continue
@@ -1056,6 +1069,7 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 	}
 	if c.bufBytes.Load()+n > protocol.MaxOutboundBufferBytes {
 		c.closed = true
+		c.closedFlag.Store(true)
 		close(c.sendCh)
 		c.mu.Unlock()
 		go func() {
@@ -1068,6 +1082,7 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
 	default:
 		c.closed = true
+		c.closedFlag.Store(true)
 		close(c.sendCh)
 		c.mu.Unlock()
 		go func() {
@@ -1082,6 +1097,7 @@ func (c *wsClient) close() {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
+		c.closedFlag.Store(true)
 		close(c.sendCh)
 	}
 	detaches := make([]func(), 0, len(c.termDetach))
@@ -1670,6 +1686,41 @@ func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileB
 	send(protocol.FileOpEnd, nil)
 }
 
+var builtinSlashCommands = []protocol.SlashCommand{
+	{Name: "clear", Description: "Start a fresh turn context", Source: "builtin"},
+	{Name: "rewind", Description: "Rewind conversation to an earlier message", Source: "builtin"},
+	{Name: "fork", Description: "Fork conversation into a new agent", Source: "builtin"},
+	{Name: "handoff", Description: "Hand off current context to another provider", Source: "builtin", ArgsHint: "<provider>"},
+	{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
+	{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
+	{Name: "goal", Description: "Keep the agent working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+	{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
+	{Name: "btw", Description: "Ask a quick question in a side chat while the agent keeps working", Source: "builtin", ArgsHint: "<question>"},
+	{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
+}
+
+type daemonStatusResponse struct {
+	ServerID       string                   `json:"serverId"`
+	Version        string                   `json:"version"`
+	Channel        string                   `json:"channel"`
+	Commit         string                   `json:"commit"`
+	ListenAddr     string                   `json:"listenAddr"`
+	HomeDir        string                   `json:"homeDir"`
+	UptimeSec      int                      `json:"uptimeSec"`
+	Agents         int                      `json:"agents"`
+	RunningAgents  int                      `json:"runningAgents"`
+	Terminals      int                      `json:"terminals"`
+	PID            int                      `json:"pid"`
+	StartedAt      time.Time                `json:"startedAt"`
+	DesktopManaged bool                     `json:"desktopManaged"`
+	ServiceManaged bool                     `json:"serviceManaged"`
+	LogPath        string                   `json:"logPath"`
+	KeepAwake      protocol.KeepAwakeStatus `json:"keepAwake"`
+	Draining       bool                     `json:"draining"`
+	Workers        *int                     `json:"workers,omitempty"`
+	Cluster        *protocol.ClusterStatus  `json:"cluster,omitempty"`
+}
+
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
 	if err := d.checkReadPaths(ctx, client, sm); err != nil {
 		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
@@ -1679,22 +1730,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, err)
 		return
 	}
-	if d.handleAccessSessionRPC(client, sm) {
-		return
-	}
-	if d.handleTimelineSyncRPC(ctx, client, sm) {
-		return
-	}
-	if d.handleAttentionSessionRPC(client, sm) {
-		return
-	}
-	if d.handleWorkspaceStatusRPC(client, sm) {
-		return
-	}
-	if d.handleMuteLabelsRPC(client, sm) {
-		return
-	}
-	if d.handleScheduleWebhookRPC(client, sm) {
+	if route, ok := sessionSubRoutes[sm.Type]; ok {
+		if route(d, ctx, client, sm) {
+			return
+		}
+		d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		return
 	}
 	switch sm.Type {
@@ -1763,7 +1803,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.store.DeleteProject(req.ProjectID)
-		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
 		var req struct {
@@ -1894,7 +1934,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.store.DeleteLabel(req.LabelID)
-		d.sendSessionReply(client, protocol.MsgLabelDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgLabelDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	// --- Agents ---
 	case protocol.MsgFetchAgentsReq:
@@ -1958,7 +1998,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.agents.Abort(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgAbortAgentResp, sm.RequestID, map[string]bool{"aborted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgAbortAgentResp, sm.RequestID, rawJSONAbortedTrue, err)
 
 	case protocol.MsgUpdateAgentReq:
 		var req protocol.UpdateAgentRequest
@@ -1984,7 +2024,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.agents.Delete(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgDeleteAgentResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgDeleteAgentResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	case protocol.MsgRewindAgentReq:
 		var req protocol.RewindAgentRequest
@@ -2020,7 +2060,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.PermissionResponseRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.agents.ResolvePermission(req)
-		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, rawJSONResolvedTrue, err)
 
 	case protocol.MsgFetchSessionsReq:
 		var req struct {
@@ -2035,21 +2075,17 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
-		cmds := []protocol.SlashCommand{
-			{Name: "clear", Description: "Start a fresh turn context", Source: "builtin"},
-			{Name: "rewind", Description: "Rewind conversation to an earlier message", Source: "builtin"},
-			{Name: "fork", Description: "Fork conversation into a new agent", Source: "builtin"},
-			{Name: "handoff", Description: "Hand off current context to another provider", Source: "builtin", ArgsHint: "<provider>"},
-			{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
-			{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
-			{Name: "goal", Description: "Keep the agent working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
-			{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
-			{Name: "btw", Description: "Ask a quick question in a side chat while the agent keeps working", Source: "builtin", ArgsHint: "<question>"},
-			{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
+		pluginCmds := d.plugins.SlashCommands()
+		provCmds := d.providerSlashCommands(ctx, sm.Data)
+		if len(pluginCmds) == 0 && len(provCmds) == 0 {
+			d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, builtinSlashCommands, nil)
+		} else {
+			cmds := make([]protocol.SlashCommand, 0, len(builtinSlashCommands)+len(pluginCmds)+len(provCmds))
+			cmds = append(cmds, builtinSlashCommands...)
+			cmds = append(cmds, pluginCmds...)
+			cmds = append(cmds, provCmds...)
+			d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, cmds, nil)
 		}
-		cmds = append(cmds, d.plugins.SlashCommands()...)
-		cmds = append(cmds, d.providerSlashCommands(ctx, sm.Data)...)
-		d.sendSessionReply(client, protocol.MsgListCommandsResp, sm.RequestID, cmds, nil)
 
 	// --- Git / Checkout ---
 	case protocol.MsgCheckoutStatusReq:
@@ -2094,7 +2130,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.SwitchBranch(ctx, req.Cwd, req.Branch, req.Create)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutSwitchResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStageReq:
 		var req struct {
@@ -2104,7 +2140,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Stage(ctx, req.Cwd, req.Paths)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutStageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutUnstageReq:
 		var req struct {
@@ -2114,7 +2150,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Unstage(ctx, req.Cwd, req.Paths)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutUnstageResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutDiscardReq:
 		var req struct {
@@ -2124,7 +2160,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.Discard(ctx, req.Cwd, req.Paths)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiscardResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutCommitReq:
 		var req struct {
@@ -2135,19 +2171,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if strings.TrimSpace(req.Message) == "" {
 			// Only staged changes are committed; without any there is nothing to describe, so skip the model call and let git report it.
 			if !d.git.HasStagedChanges(ctx, req.Cwd) {
-				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, errors.New("nothing staged to commit"))
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, rawJSONOKFalse, errors.New("nothing staged to commit"))
 				return
 			}
 			msg, genErr := d.metadataService().CommitMessageOrFallback(ctx, req.Cwd, d.metadataSelectionForCwd(req.Cwd))
 			if genErr != nil {
-				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": false}, genErr)
+				d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, rawJSONOKFalse, genErr)
 				return
 			}
 			req.Message = msg
 		}
 		err := d.git.Commit(ctx, req.Cwd, req.Message)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutCommitResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutPushReq:
 		var req struct {
@@ -2162,7 +2198,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		} else {
 			err = d.git.Push(ctx, req.Cwd)
 		}
-		d.sendSessionReply(client, protocol.MsgCheckoutPushResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutPushResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutPullReq:
 		var req struct {
@@ -2178,7 +2214,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			err = d.git.Pull(ctx, req.Cwd)
 		}
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutPullResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgCheckoutStashReq:
 		var req struct {
@@ -2189,7 +2225,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		out, err := d.git.Stash(ctx, req.Cwd, req.Action, req.Message)
 		d.files.InvalidateGitStatus(req.Cwd)
-		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, map[string]string{"output": out}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutStashResp, sm.RequestID, struct {
+			Output string `json:"output"`
+		}{Output: out}, err)
 
 	case protocol.MsgCheckoutPRCreateReq:
 		var req struct {
@@ -2225,7 +2263,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.git.MergeChangeRequest(ctx, req.Cwd, req.Number, req.Method, req.ExpectedHeadSHA)
-		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, map[string]bool{"merged": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutPRMergeResp, sm.RequestID, rawJSONMergedTrue, err)
 
 	// --- Files ---
 	case protocol.MsgFileListReq:
@@ -2254,7 +2292,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.files.Write(req.Cwd, req.Path, req.Content)
-		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, map[string]bool{"saved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, rawJSONSavedTrue, err)
 
 	case protocol.MsgFileDeleteReq:
 		var req struct {
@@ -2263,7 +2301,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.files.Delete(req.Cwd, req.Path)
-		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	case protocol.MsgFileRenameReq:
 		var req struct {
@@ -2273,7 +2311,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.files.Rename(req.Cwd, req.OldPath, req.NewPath)
-		d.sendSessionReply(client, protocol.MsgFileRenameResp, sm.RequestID, map[string]bool{"renamed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgFileRenameResp, sm.RequestID, rawJSONRenamedTrue, err)
 
 	// --- Terminals ---
 	case protocol.MsgTerminalListReq:
@@ -2355,7 +2393,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.terminals.Kill(req.TerminalID)
-		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, map[string]bool{"killed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgTerminalKillResp, sm.RequestID, rawJSONKilledTrue, err)
 
 	case protocol.MsgTerminalCaptureReq:
 		var req protocol.TerminalCaptureRequest
@@ -2421,7 +2459,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		} else {
 			err = d.scripts.Stop(req.WorkspaceID, req.Cwd, req.ScriptID)
 		}
-		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 
 	// --- Schedules ---
 	case protocol.MsgScheduleListReq:
@@ -2446,7 +2484,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.schedules.Delete(req.ScheduleID)
-		d.sendSessionReply(client, protocol.MsgScheduleDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgScheduleDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 
 	case protocol.MsgScheduleRunOnceReq:
 		var req struct {
@@ -2499,34 +2537,43 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.plugins.Remove(req.PluginID)
-		d.sendSessionReply(client, protocol.MsgPluginRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPluginRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		status := map[string]any{
-			"serverId":       d.cfgMgr.ServerID(),
-			"version":        Version,
-			"channel":        BuildChannel(),
-			"commit":         BuildCommit(),
-			"listenAddr":     d.listenAddr,
-			"homeDir":        d.cfgMgr.HomeDir(),
-			"uptimeSec":      int(time.Since(d.startedAt).Seconds()),
-			"agents":         len(d.agents.List("", false)),
-			"runningAgents":  d.runningAgentCount(),
-			"terminals":      len(d.terminals.List("")),
-			"pid":            os.Getpid(),
-			"startedAt":      d.startedAt,
-			"desktopManaged": d.opts.DesktopManaged,
-			"serviceManaged": d.opts.ServiceManaged,
-			"logPath":        d.cfgMgr.LogPath(),
-			"keepAwake":      d.awake.Status(),
-			"draining":       d.restartHeld(),
+		activeAgents := d.agents.List("", false)
+		runningAgents := 0
+		for i := range activeAgents {
+			if activeAgents[i].Status == protocol.AgentStatusRunning || activeAgents[i].Status == protocol.AgentStatusInitializing {
+				runningAgents++
+			}
+		}
+		status := daemonStatusResponse{
+			ServerID:       d.cfgMgr.ServerID(),
+			Version:        Version,
+			Channel:        BuildChannel(),
+			Commit:         BuildCommit(),
+			ListenAddr:     d.listenAddr,
+			HomeDir:        d.cfgMgr.HomeDir(),
+			UptimeSec:      int(time.Since(d.startedAt).Seconds()),
+			Agents:         len(activeAgents),
+			RunningAgents:  runningAgents,
+			Terminals:      len(d.terminals.List("")),
+			PID:            os.Getpid(),
+			StartedAt:      d.startedAt,
+			DesktopManaged: d.opts.DesktopManaged,
+			ServiceManaged: d.opts.ServiceManaged,
+			LogPath:        d.cfgMgr.LogPath(),
+			KeepAwake:      d.awake.Status(),
+			Draining:       d.restartHeld(),
 		}
 		if d.agentWorkers != nil {
-			status["workers"] = d.agentWorkers.Count()
+			wc := d.agentWorkers.Count()
+			status.Workers = &wc
 		}
 		if d.opts.ClusterStatus != nil {
-			status["cluster"] = d.clusterStatus()
+			cs := d.clusterStatus()
+			status.Cluster = &cs
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
@@ -2596,6 +2643,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
 
 	default:
+		if d.handleAccessSessionRPC(client, sm) || d.handleTimelineSyncRPC(ctx, client, sm) || d.handleAttentionSessionRPC(client, sm) || d.handleWorkspaceStatusRPC(client, sm) || d.handleMuteLabelsRPC(client, sm) || d.handleScheduleWebhookRPC(client, sm) {
+			return
+		}
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}

@@ -163,34 +163,31 @@ func (d *Daemon) webhookEndpoints() ([]protocol.WebhookEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	schedules, err := d.store.ListSchedules()
-	if err != nil {
-		return nil, err
+	if len(stored) == 0 {
+		return []protocol.WebhookEndpoint{}, nil
 	}
-	byID := make(map[string]protocol.Schedule, len(schedules))
-	for _, sc := range schedules {
-		byID[sc.ID] = sc
+	hasSchedules := false
+	for i := range stored {
+		if stored[i].TargetKind == protocol.WebhookTargetSchedule {
+			hasSchedules = true
+			break
+		}
+	}
+	var byID map[string]protocol.Schedule
+	if hasSchedules {
+		schedules, err := d.store.ListSchedules()
+		if err != nil {
+			return nil, err
+		}
+		byID = make(map[string]protocol.Schedule, len(schedules))
+		for _, sc := range schedules {
+			byID[sc.ID] = sc
+		}
 	}
 	local, public := d.webhookBaseURLs()
 	out := make([]protocol.WebhookEndpoint, 0, len(stored))
 	for _, e := range stored {
-		info := protocol.WebhookEndpoint{
-			ID:             e.ID,
-			TargetKind:     e.TargetKind,
-			TargetID:       e.TargetID,
-			Preset:         e.Preset,
-			Path:           protocol.WebhookPathPrefix + e.ID,
-			SecretRevealed: e.Revealed,
-			CreatedAt:      e.CreatedAt,
-		}
-		info.LocalURL = local + info.Path
-		if public != "" {
-			info.PublicURL = public + info.Path
-		}
-		if !e.LastDeliveryAt.IsZero() {
-			last := e.LastDeliveryAt
-			info.LastDeliveryAt = &last
-		}
+		info := buildWebhookEndpointInfo(e, local, public)
 		switch e.TargetKind {
 		case protocol.WebhookTargetSchedule:
 			if sc, ok := byID[e.TargetID]; ok {
@@ -210,18 +207,42 @@ func (d *Daemon) webhookEndpoints() ([]protocol.WebhookEndpoint, error) {
 	return out, nil
 }
 
+func buildWebhookEndpointInfo(e store.WebhookEndpoint, local, public string) protocol.WebhookEndpoint {
+	info := protocol.WebhookEndpoint{
+		ID:             e.ID,
+		TargetKind:     e.TargetKind,
+		TargetID:       e.TargetID,
+		Preset:         e.Preset,
+		Path:           protocol.WebhookPathPrefix + e.ID,
+		SecretRevealed: e.Revealed,
+		CreatedAt:      e.CreatedAt,
+	}
+	info.LocalURL = local + info.Path
+	if public != "" {
+		info.PublicURL = public + info.Path
+	}
+	if !e.LastDeliveryAt.IsZero() {
+		last := e.LastDeliveryAt
+		info.LastDeliveryAt = &last
+	}
+	return info
+}
+
 // scheduleWebhookEndpoint returns the endpoint of one schedule, for inspect_schedule.
 func (d *Daemon) scheduleWebhookEndpoint(scheduleID string) (protocol.WebhookEndpoint, bool, error) {
-	list, err := d.webhookEndpoints()
-	if err != nil {
+	e, ok, err := d.store.WebhookEndpointFor(protocol.WebhookTargetSchedule, scheduleID)
+	if err != nil || !ok {
 		return protocol.WebhookEndpoint{}, false, err
 	}
-	for _, e := range list {
-		if e.TargetKind == protocol.WebhookTargetSchedule && e.TargetID == scheduleID {
-			return e, true, nil
+	local, public := d.webhookBaseURLs()
+	info := buildWebhookEndpointInfo(e, local, public)
+	if sc, ok, err := d.store.GetSchedule(scheduleID); err == nil && ok {
+		info.TargetName = sc.Name
+		if sc.Webhook != nil {
+			info.Events = sc.Webhook.Events
 		}
 	}
-	return protocol.WebhookEndpoint{}, false, nil
+	return info, true, nil
 }
 
 // handleScheduleWebhookRPC serves the webhook endpoint list and the reveal-once secret.

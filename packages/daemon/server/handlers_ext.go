@@ -63,7 +63,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if err == nil {
 			err = d.agents.ResolveQuestion(req)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
 	// --- Profiles & Skills ---
@@ -88,7 +88,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.profiles.DeleteProfile(req.ID)
-		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
 
 	case protocol.MsgSkillListReq:
@@ -223,7 +223,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.removeWorktreeWithPlugins(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
-		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	// --- Usage Dashboard ---
@@ -261,7 +261,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 				d.tunnels.SetBinaryPath("cloudflared", bp)
 			}
 		}
-		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, map[string]bool{"saved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, rawJSONSavedTrue, err)
 		return true
 
 	case protocol.MsgPluginInvokeReq:
@@ -297,7 +297,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.Delete(req.ID)
-		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
 
 	case protocol.MsgWorkflowRunReq:
@@ -332,14 +332,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.Cancel(req.RunID)
-		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, rawJSONCanceledTrue, err)
 		return true
 
 	case protocol.MsgWorkflowGateResolveReq:
 		var req protocol.WorkflowGateResolveRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
-		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, rawJSONResolvedTrue, err)
 		return true
 
 	// --- Tunnels ---
@@ -366,7 +366,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.tunnels.Stop(req.Provider)
-		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 		return true
 
 	// --- Hub Hosts & Directory Sync ---
@@ -397,7 +397,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if err == nil {
 			d.conn.links.Sync()
 		}
-		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	case protocol.MsgHubProbeReq:
@@ -459,7 +459,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.hub.UnregisterPushDevice(req.Token)
-		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	case protocol.MsgPushListReq:
@@ -512,7 +512,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var res protocol.BrowserCommandResult
 		_ = json.Unmarshal(sm.Data, &res)
 		d.resolveBrowserCommand(res)
-		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, map[string]bool{"ok": true}, nil)
+		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, rawJSONOKTrue, nil)
 		return true
 
 	// --- Plugin Executable Slash Command ---

@@ -16,53 +16,50 @@ func (d *Daemon) handleSecretsRPC(client *wsClient, sm protocol.SessionMessage) 
 	switch sm.Type {
 	case protocol.MsgSecretListReq:
 		var req protocol.SecretListRequest
-		resp, err := func() (protocol.SecretListResponse, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.SecretListResponse{}, err
-			}
-			if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, false); err != nil {
-				return protocol.SecretListResponse{}, err
-			}
-			list, err := d.secrets.List(req.Scope, req.ScopeID)
-			return protocol.SecretListResponse{Secrets: list}, err
-		}()
-		d.sendSessionReply(client, protocol.MsgSecretListResp, sm.RequestID, resp, err)
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretListResp, sm.RequestID, nil, err)
+			return true
+		}
+		if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, false); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretListResp, sm.RequestID, nil, err)
+			return true
+		}
+		list, err := d.secrets.List(req.Scope, req.ScopeID)
+		d.sendSessionReply(client, protocol.MsgSecretListResp, sm.RequestID, protocol.SecretListResponse{Secrets: list}, err)
 		return true
 
 	case protocol.MsgSecretSetReq:
 		var req protocol.SecretSetRequest
-		resp, err := func() (protocol.SecretSetResponse, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.SecretSetResponse{}, err
-			}
-			if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, true); err != nil {
-				return protocol.SecretSetResponse{}, err
-			}
-			info, err := d.secrets.Set(req)
-			if err == nil {
-				d.logger().Info("secret saved", "scope", info.Scope, "scopeId", info.ScopeID, "name", info.Name)
-			}
-			return protocol.SecretSetResponse{Secret: info}, err
-		}()
-		d.sendSessionReply(client, protocol.MsgSecretSetResp, sm.RequestID, resp, err)
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, true); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		info, err := d.secrets.Set(req)
+		if err == nil {
+			d.logger().Info("secret saved", "scope", info.Scope, "scopeId", info.ScopeID, "name", info.Name)
+		}
+		d.sendSessionReply(client, protocol.MsgSecretSetResp, sm.RequestID, protocol.SecretSetResponse{Secret: info}, err)
 		return true
 
 	case protocol.MsgSecretDeleteReq:
 		var req protocol.SecretDeleteRequest
-		resp, err := func() (protocol.SecretDeleteResponse, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.SecretDeleteResponse{}, err
-			}
-			if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, true); err != nil {
-				return protocol.SecretDeleteResponse{}, err
-			}
-			ok, err := d.secrets.Delete(req.Scope, req.ScopeID, req.Name)
-			if ok {
-				d.logger().Info("secret deleted", "scope", req.Scope, "scopeId", req.ScopeID, "name", req.Name)
-			}
-			return protocol.SecretDeleteResponse{Deleted: ok}, err
-		}()
-		d.sendSessionReply(client, protocol.MsgSecretDeleteResp, sm.RequestID, resp, err)
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretDeleteResp, sm.RequestID, nil, err)
+			return true
+		}
+		if err := d.authorizeSecretScope(client, req.Scope, req.ScopeID, true); err != nil {
+			d.sendSessionReply(client, protocol.MsgSecretDeleteResp, sm.RequestID, nil, err)
+			return true
+		}
+		ok, err := d.secrets.Delete(req.Scope, req.ScopeID, req.Name)
+		if ok {
+			d.logger().Info("secret deleted", "scope", req.Scope, "scopeId", req.ScopeID, "name", req.Name)
+		}
+		d.sendSessionReply(client, protocol.MsgSecretDeleteResp, sm.RequestID, protocol.SecretDeleteResponse{Deleted: ok}, err)
 		return true
 	}
 	return false
@@ -173,10 +170,8 @@ func (d *Daemon) redactNotification(workspaceID string, n protocol.AttentionNoti
 
 // terminalWorkspaceID is the workspace a terminal belongs to, empty when it has none or is gone.
 func (d *Daemon) terminalWorkspaceID(terminalID string) string {
-	for _, t := range d.terminals.List("") {
-		if t.ID == terminalID {
-			return t.WorkspaceID
-		}
+	if info, ok := d.terminals.Get(terminalID); ok {
+		return info.WorkspaceID
 	}
 	return ""
 }

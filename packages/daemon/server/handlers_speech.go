@@ -73,14 +73,14 @@ func (d *Daemon) handleSpeechStreamRPC(ctx context.Context, client *wsClient, sm
 		var req protocol.LocalSpeechModelRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.speech.DownloadLocalModel(req.ModelID)
-		d.sendSessionReply(client, protocol.MsgSpeechLocalModelsDownloadResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgSpeechLocalModelsDownloadResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
 	case protocol.MsgSpeechLocalModelsDeleteReq:
 		var req protocol.LocalSpeechModelRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.speech.DeleteLocalModel(req.ModelID)
-		d.sendSessionReply(client, protocol.MsgSpeechLocalModelsDeleteResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgSpeechLocalModelsDeleteResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
 	case protocol.MsgVoiceAgentEnsureReq:

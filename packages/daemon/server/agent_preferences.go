@@ -19,20 +19,36 @@ func (d *Daemon) agentPreferences(change *protocol.AgentPreferenceChange) (proto
 	d.preferencesMu.Lock()
 	defer d.preferencesMu.Unlock()
 	var prefs protocol.AgentPreferences
-	data, found, err := d.secrets.GetInternal(agentPreferencesKey)
-	if err != nil {
-		return prefs, err
-	}
-	if found {
-		if err := json.Unmarshal([]byte(data), &prefs); err != nil {
-			return protocol.AgentPreferences{}, err
+	if d.preferencesLoaded {
+		if d.preferencesStored {
+			prefs = d.preferencesCached
+		} else {
+			cfg := d.cfgMgr.Config()
+			prefs.Provider = cfg.DefaultProvider
+			if cfg.DefaultProvider != "" && cfg.DefaultModel != "" {
+				prefs.ProviderPreferences = map[string]protocol.ProviderPreference{cfg.DefaultProvider: {Model: cfg.DefaultModel}}
+			}
 		}
 	} else {
-		cfg := d.cfgMgr.Config()
-		prefs.Provider = cfg.DefaultProvider
-		if cfg.DefaultProvider != "" && cfg.DefaultModel != "" {
-			prefs.ProviderPreferences = map[string]protocol.ProviderPreference{cfg.DefaultProvider: {Model: cfg.DefaultModel}}
+		data, found, err := d.secrets.GetInternal(agentPreferencesKey)
+		if err != nil {
+			return prefs, err
 		}
+		if found {
+			if err := json.Unmarshal([]byte(data), &prefs); err != nil {
+				return protocol.AgentPreferences{}, err
+			}
+			d.preferencesCached = prefs
+			d.preferencesStored = true
+		} else {
+			cfg := d.cfgMgr.Config()
+			prefs.Provider = cfg.DefaultProvider
+			if cfg.DefaultProvider != "" && cfg.DefaultModel != "" {
+				prefs.ProviderPreferences = map[string]protocol.ProviderPreference{cfg.DefaultProvider: {Model: cfg.DefaultModel}}
+			}
+			d.preferencesStored = false
+		}
+		d.preferencesLoaded = true
 	}
 	if change == nil {
 		return prefs, nil
@@ -63,6 +79,9 @@ func (d *Daemon) agentPreferences(change *protocol.AgentPreferenceChange) (proto
 	if err = d.secrets.SetInternal(agentPreferencesKey, string(encoded)); err != nil {
 		return prefs, err
 	}
+	d.preferencesCached = next
+	d.preferencesLoaded = true
+	d.preferencesStored = true
 	d.broadcastSessionEvent(protocol.MsgAgentPreferencesEvent, next)
 	return next, nil
 }

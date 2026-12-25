@@ -88,7 +88,7 @@ func (d *Daemon) handleAgentMoveRPC(ctx context.Context, client *wsClient, sm pr
 		} else {
 			_, err = d.agents.DismissMoveProposal(req.AgentID)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentMoveCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgAgentMoveCancelResp, sm.RequestID, rawJSONCanceledTrue, err)
 	case protocol.MsgAgentMoveListReq:
 		list, err := d.listAgentMoves()
 		d.sendSessionReply(client, protocol.MsgAgentMoveListResp, sm.RequestID, list, err)
@@ -570,18 +570,64 @@ func (d *Daemon) findMoveProject(ctx context.Context, remoteURL string) (*protoc
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range projects {
+	// Pass 1: match stored RemoteURLs in memory without spawning git subprocesses.
+	var missing []int
+	for i := range projects {
+		p := &projects[i]
 		if !p.IsGitRepo {
 			continue
 		}
-		remote := p.RemoteURL
-		if remote == "" {
-			remote = d.git.RemoteURL(ctx, p.Path)
+		if p.RemoteURL != "" {
+			if gitremote.Same(p.RemoteURL, remoteURL) {
+				if _, err := os.Stat(p.Path); err == nil {
+					cp := *p
+					return &cp, nil
+				}
+			}
+			continue
 		}
-		if gitremote.Same(remote, remoteURL) {
+		missing = append(missing, i)
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	// Pass 2: resolve missing RemoteURLs in parallel with bounded concurrency, preserving project order.
+	matched := make([]bool, len(missing))
+	workers := min(len(missing), 8)
+	if workers == 1 {
+		p := projects[missing[0]]
+		if remote := d.git.RemoteURL(ctx, p.Path); gitremote.Same(remote, remoteURL) {
 			if _, err := os.Stat(p.Path); err == nil {
 				return &p, nil
 			}
+		}
+		return nil, nil
+	}
+	ch := make(chan int, len(missing))
+	for i := range missing {
+		ch <- i
+	}
+	close(ch)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for idx := range ch {
+				p := projects[missing[idx]]
+				if remote := d.git.RemoteURL(ctx, p.Path); gitremote.Same(remote, remoteURL) {
+					if _, err := os.Stat(p.Path); err == nil {
+						matched[idx] = true
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for idx, ok := range matched {
+		if ok {
+			cp := projects[missing[idx]]
+			return &cp, nil
 		}
 	}
 	return nil, nil

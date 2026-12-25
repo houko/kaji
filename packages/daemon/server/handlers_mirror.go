@@ -84,7 +84,7 @@ func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm proto
 			return true
 		}
 		d.unsubscribeWorkspaceMirror(client, req.WorkspaceID)
-		d.sendSessionReply(client, protocol.MsgWorkspaceMirrorUnsubscribeResp, sm.RequestID, map[string]bool{"unsubscribed": true}, nil)
+		d.sendSessionReply(client, protocol.MsgWorkspaceMirrorUnsubscribeResp, sm.RequestID, rawJSONUnsubscribedTrue, nil)
 	case protocol.MsgMirrorStartReq:
 		var req protocol.MirrorStartRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -108,7 +108,7 @@ func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm proto
 			return true
 		}
 		err := d.stopMirror(ctx, req)
-		d.sendSessionReply(client, protocol.MsgMirrorStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgMirrorStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 	case protocol.MsgMirrorListReq:
 		d.sendSessionReply(client, protocol.MsgMirrorListResp, sm.RequestID, d.listMirrors(), nil)
 	default:
@@ -229,6 +229,13 @@ func (d *Daemon) sweepMirrorPackages() {
 	}
 }
 
+var mirrorChunkBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, protocol.FileTransferChunkSize)
+		return &b
+	},
+}
+
 // sendMirrorPart streams one part of a package to the session that asked for it, waiting for its socket to drain between chunks so a large part never overflows the outbound buffer.
 func (d *Daemon) sendMirrorPart(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	sendErr := func(msg string) {
@@ -259,7 +266,9 @@ func (d *Daemon) sendMirrorPart(client *wsClient, streamID uint32, meta protocol
 	}
 	begin, _ := json.Marshal(protocol.FileBeginMeta{Path: meta.Path, Size: info.Size(), Direction: "download", MirrorPackage: meta.MirrorPackage})
 	client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, streamID, begin))
-	buf := make([]byte, protocol.FileTransferChunkSize)
+	bufPtr := mirrorChunkBufPool.Get().(*[]byte)
+	defer mirrorChunkBufPool.Put(bufPtr)
+	buf := *bufPtr
 	for {
 		n, err := io.ReadFull(f, buf)
 		if n > 0 {
@@ -291,12 +300,15 @@ func (d *Daemon) sendMirrorPart(client *wsClient, streamID uint32, meta protocol
 
 // waitOutboundBelow waits until the socket's queued outbound bytes drop below limit; it is false once the socket closed or stopped draining for mirrorSendStall.
 func (c *wsClient) waitOutboundBelow(limit int64) bool {
+	if c.closedFlag.Load() {
+		return false
+	}
+	if c.bufBytes.Load() < limit {
+		return true
+	}
 	deadline := time.Now().Add(mirrorSendStall)
 	for {
-		c.mu.Lock()
-		closed := c.closed
-		c.mu.Unlock()
-		if closed {
+		if c.closedFlag.Load() {
 			return false
 		}
 		if c.bufBytes.Load() < limit {
@@ -371,10 +383,7 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	}
 	sub.timer = nil
 	for c := range sub.clients {
-		c.mu.Lock()
-		closed := c.closed
-		c.mu.Unlock()
-		if closed {
+		if c.closedFlag.Load() {
 			delete(sub.clients, c)
 		}
 	}
