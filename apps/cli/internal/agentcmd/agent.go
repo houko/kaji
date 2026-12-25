@@ -315,7 +315,7 @@ func NewRunCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.profile, "profile", "", "Agent profile to start from, by name or ID (see kaji profile ls); other flags override it")
-	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/claude-sonnet-4-6, codex, demo); inside an agent the default is that agent's own")
+	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); inside an agent the default is that agent's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")

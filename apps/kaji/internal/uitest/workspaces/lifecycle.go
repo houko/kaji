@@ -69,6 +69,51 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	app.WaitFor("text:Analysis for", 20*time.Second)
 }
 
+// WorktreeCreationFailed creates a worktree in a repository whose post-checkout hook fails: the error says so, and once the hook is gone the same branch and folder can be created right away.
+func WorktreeCreationFailed(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1200, 800)
+
+	repo := filepath.Join(t.TempDir(), "demo")
+	hooks := filepath.Join(repo, ".git", "demo-hooks")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	fixture.RunGitT(t, repo, "commit", "--allow-empty", "-m", "init")
+	fixture.RunGitT(t, repo, "config", "core.hooksPath", hooks)
+	if err := os.Mkdir(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\necho 'large files could not be downloaded' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	app.WaitFor("id:welcome-open-project", 3*time.Second)
+	app.Press("id:welcome-open-project")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", repo)
+	app.Press("id:new-ws-worktree-switch")
+	app.WaitFor("id:new-ws-branch", 3*time.Second)
+	app.Type("id:new-ws-branch", "feat/demo")
+	app.Press("id:new-ws-submit")
+	app.WaitFor("text:/post-checkout hook failed: large files could not be downloaded/", 20*time.Second)
+	app.Screenshot("worktree-creation-01-hook-failed")
+	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
+		t.Fatalf("the failed creation left %v (%v)", entries, err)
+	}
+
+	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
+		t.Fatal(err)
+	}
+	// The form still holds what was typed, so trying again takes one press.
+	if path, branch := app.Find("id:new-ws-path").Text, app.Find("id:new-ws-branch").Text; path != repo || branch != "feat/demo" {
+		t.Fatalf("after the failure the form holds %q and %q", path, branch)
+	}
+	app.Press("id:new-ws-submit")
+	app.WaitForGone("id:new-workspace-dialog", 20*time.Second)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+}
+
 func FileObservationVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 
@@ -528,5 +573,77 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 		}
 		app.Settle()
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// ConfirmedArchiveUndo archives an open worktree with uncommitted work through its confirmation: it goes on to the workspace that needs the user, and Undo brings the workspace back with its checkout.
+func ConfirmedArchiveUndo(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	repo := seedLifecycleRepo(t)
+	cl := dialTestClient(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Run shell verification with permission"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:sidebar-section-inbox:needs", 10*time.Second)
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "checkout-flow", CreateWorktree: true, BranchName: "feat/checkout-flow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := created.Workspace
+	if err := os.WriteFile(filepath.Join(ws.Cwd, "README.md"), []byte("# Acme Shop\n\nOne page checkout.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	current := func() protocol.Workspace {
+		t.Helper()
+		list, err := cl.ListWorkspaces(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range list {
+			if w.ID == ws.ID {
+				return w
+			}
+		}
+		t.Fatal("the workspace is gone")
+		return protocol.Workspace{}
+	}
+	row := "id:ws-row-" + ws.ID
+	app.WaitFor(row, 5*time.Second)
+	app.Press(row)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitUntil(10*time.Second, func() bool { st := current().CheckoutStatus; return st != nil && st.Dirty })
+	// The app asks by what it knows, which the row shows.
+	app.WaitFor(row+" >> text:/^\\+[1-9]/", 10*time.Second)
+	app.Screenshot("confirmed-archive-00-changes")
+
+	app.RightClick(row)
+	app.Press("id:ws-menu-archive-" + ws.ID)
+	app.WaitFor("id:archive-confirm-dialog", 10*time.Second)
+	app.Press("id:archive-confirm-delete")
+	// The page of the next workspace can have an Undo of its own.
+	undo := "label:Archived checkout-flow >> text:Undo"
+	app.WaitFor(undo, 10*time.Second)
+	// The waits below may move the clock past the toast's five seconds; the pointer over it holds its timeout.
+	app.Hover(undo)
+	app.WaitForGone(row, 5*time.Second)
+	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
+	app.Settle()
+	app.Screenshot("confirmed-archive-01-undo")
+	if _, err := os.Stat(ws.Cwd); err != nil {
+		t.Fatalf("worktree removed while undo is still offered: %v", err)
+	}
+	app.Press(undo)
+	app.WaitFor(row, 5*time.Second)
+	// The undo window is the archive toast's lifetime, which runs on the app's clock.
+	fixture.ExpireToasts(app)
+	app.WaitForGone(undo, 3*time.Second)
+	if w := current(); w.Archived {
+		t.Fatal("Undo left the workspace archived")
+	}
+	if b, err := os.ReadFile(filepath.Join(ws.Cwd, "README.md")); err != nil || !strings.Contains(string(b), "One page checkout.") {
+		t.Fatalf("Undo lost the uncommitted work: %v", err)
 	}
 }

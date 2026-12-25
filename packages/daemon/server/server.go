@@ -269,7 +269,7 @@ func Start(opts Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := store.Open(cfgMgr.HomeDir())
+	st, err := store.OpenVersion(cfgMgr.HomeDir(), Version)
 	if err != nil {
 		lock.Release()
 		return nil, err
@@ -617,6 +617,8 @@ func (d *Daemon) Close() {
 	for _, c := range clients {
 		c.close()
 	}
+	// After the clients are gone, so that they resend the request instead of being told that it failed.
+	d.creationService().close()
 	if d.workflows != nil {
 		d.workflows.Close()
 	}
@@ -653,6 +655,7 @@ func (d *Daemon) Close() {
 	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
 	if d.agents != nil {
+		d.agents.SaveText()
 		d.agents.CloseCheckpoints()
 	}
 	if d.store != nil {
@@ -2185,7 +2188,9 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 	if err != nil || !info.IsDir() {
 		return protocol.Project{}, fmt.Errorf("directory %q does not exist", abs)
 	}
-	if existing, ok, _ := d.store.FindProjectByPath(abs); ok {
+	if existing, ok, err := d.store.FindProjectByPath(abs); err != nil {
+		return protocol.Project{}, fmt.Errorf("the record of the project at %s cannot be read: %w", abs, err)
+	} else if ok {
 		return existing, nil
 	}
 	name := strings.TrimSpace(req.Name)
@@ -2246,7 +2251,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	var proj *protocol.Project
 	if req.ProjectID != "" {
-		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
+		p, ok, err := d.store.GetProject(req.ProjectID)
+		if err != nil {
+			return protocol.Workspace{}, creationRejectedError{fmt.Errorf("the record of project %s cannot be read: %w", req.ProjectID, err)}
+		}
+		if ok {
 			proj = &p
 		}
 	}
@@ -2262,8 +2271,12 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	if proj == nil {
-		if p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd}); err == nil {
+		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
+		if err == nil {
 			proj = &p
+		} else if req.CreateWorktree {
+			// Without its project the workspace would open in the main checkout instead of a worktree.
+			return protocol.Workspace{}, creationRejectedError{err}
 		}
 	}
 	if req.ParentWorkspaceID != "" {
@@ -2288,7 +2301,14 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	var untrusted *protocol.UntrustedWorkspaceSource
 	// The project may have become a repository after it was added.
 	if req.CreateWorktree && proj != nil && (proj.IsGitRepo || d.git.IsGitRepo(ctx, proj.Path)) {
-		wt, err := d.createWorkspaceWorktree(ctx, proj.Path, req, baseBranch)
+		wctx, release := d.creationService().untilStopped(ctx)
+		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
+		release()
+		var failed *git.WorktreeAddError
+		if errors.As(err, &failed) && !failed.Left {
+			// Nothing of the worktree is left, so the same request may run again.
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 		if err != nil {
 			return protocol.Workspace{}, err
 		}

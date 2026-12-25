@@ -53,8 +53,9 @@ type AgentOptionControl struct {
 	Icon         string              `json:"icon,omitempty"`
 	DefaultValue any                 `json:"defaultValue,omitempty"`
 	Choices      []AgentOptionChoice `json:"choices,omitempty"`
-	// Models limits the control to these model ids; empty means every model of the provider.
-	Models []string `json:"models,omitempty"`
+	// Models and ModelPrefixes limit the control to the models with one of these ids or id prefixes; both empty means every model of the provider.
+	Models        []string `json:"models,omitempty"`
+	ModelPrefixes []string `json:"modelPrefixes,omitempty"`
 }
 
 // ProviderDiagnostic is a label/value report about one provider's installation and catalog.
@@ -169,6 +170,13 @@ const NSGoBotProviderID = "nsgo-bot"
 func (p ProviderSnapshotEntry) IsNSGoBot() bool {
 	return p.Provider == NSGoBotProviderID || p.Extends == NSGoBotProviderID
 }
+
+// The built-in profiles that run an agent through EveryAPI (`everyapi use <tool>`).
+const (
+	EveryAPIClaudeProviderID      = "everyapi-claude"
+	EveryAPICodexProviderID       = "everyapi-codex"
+	EveryAPIAntigravityProviderID = "everyapi-antigravity"
+)
 
 // NeedsNoProgram reports whether the provider is set up with a service to reach instead of a program to install.
 func (p ProviderSnapshotEntry) NeedsNoProgram() bool { return p.IsKajiAgent() || p.IsNSGoBot() }

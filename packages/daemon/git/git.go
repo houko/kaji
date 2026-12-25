@@ -40,10 +40,13 @@ type Service struct {
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
 
+// gitTimeout bounds a git command whose caller set no deadline.
+var gitTimeout = 20 * time.Second
+
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 	}
 	for attempt := 1; ; attempt++ {
@@ -650,16 +653,17 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	// Check if branch already exists.
 	_, existsErr := runGit(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	if existsErr == nil {
-		if _, err := runGit(ctx, repoRoot, "worktree", "add", targetDir, branch); err != nil {
+		if err := s.addWorktree(ctx, repoRoot, targetDir, branch, false, targetDir, branch); err != nil {
 			return "", err
 		}
 		return targetDir, nil
 	}
-	args := []string{"worktree", "add", "-b", branch, targetDir}
+	newBranch := branchMissing(ctx, repoRoot, branch)
+	args := []string{"-b", branch, targetDir}
 	if start != "" {
 		args = append(args, start)
 	}
-	if _, err := runGit(ctx, repoRoot, args...); err != nil {
+	if err := s.addWorktree(ctx, repoRoot, targetDir, branch, newBranch, args...); err != nil {
 		return "", err
 	}
 	return targetDir, nil

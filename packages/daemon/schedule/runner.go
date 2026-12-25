@@ -242,7 +242,7 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	}
 	complete := r.shouldComplete(sc)
 	if sc.TargetsAgent() {
-		if snap, ok := r.agents.Get(sc.TargetAgentID); !ok || snap.Archived {
+		if snap, ok := r.agents.Get(sc.TargetAgentID); ok && snap.Archived || r.agents.Gone(sc.TargetAgentID) {
 			complete = true
 		}
 	}
@@ -1037,6 +1037,9 @@ func runLabels(sc protocol.Schedule, runID string) map[string]string {
 func (r *Runner) promptTargetAgent(sc protocol.Schedule, run protocol.ScheduleRun) (string, error) {
 	runID := run.ID
 	snap, ok := r.agents.Get(sc.TargetAgentID)
+	if !ok && !r.agents.Gone(sc.TargetAgentID) {
+		return "", fmt.Errorf("the record of agent %s cannot be read", sc.TargetAgentID)
+	}
 	if !ok {
 		return "", errTargetGone{fmt.Sprintf("agent %s no longer exists", sc.TargetAgentID)}
 	}

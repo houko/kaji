@@ -534,7 +534,8 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 
 // startWorktreeRemoval runs teardown then removes the worktree directory in the background, unless another active workspace still uses the directory. waitWorktreeRemoval reports how it went.
 func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
-	proj, ok, _ := d.store.GetProject(ws.ProjectID)
+	proj, ok, err := d.store.GetProject(ws.ProjectID)
+	ok = ok && err == nil
 	shared := d.worktreeUsedByOtherWorkspace(ws)
 	l := &d.lifecycle
 	l.mu.Lock()
@@ -600,11 +601,16 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 
 // worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk.
 func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) bool {
-	active, err := d.store.ListWorkspaces(false)
+	active, unreadable, err := d.store.ScanWorkspaces(false)
 	if err != nil {
 		return false
 	}
 	for _, other := range active {
+		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+			return true
+		}
+	}
+	for _, other := range unreadable {
 		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
 			return true
 		}

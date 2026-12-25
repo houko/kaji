@@ -18,6 +18,8 @@ type LaunchOverride struct {
 	// ProfileID and ProfileLabel identify the provider entry the run belongs to (e.g. "my-codex"), used to name provider-side config such as Codex's custom model provider.
 	ProfileID    string
 	ProfileLabel string
+	// ShimDir is searched before PATH by the launched program; see everyAPIShims.
+	ShimDir string
 }
 
 // IsZero reports whether the override changes nothing.
@@ -37,17 +39,28 @@ func (l LaunchOverride) resolve(confBinary, defaultBinary string) (bin string, p
 
 // apply adds the profile environment on top of the command's environment (or the daemon's when unset).
 func (l LaunchOverride) apply(cmd *exec.Cmd) {
-	if len(l.Env) == 0 {
+	if len(l.Env) > 0 {
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		for k, v := range l.Env {
+			env = append(env, k+"="+expandHome(v))
+		}
+		cmd.Env = env
+	}
+	l.applyShim(cmd)
+}
+
+// applyShim puts ShimDir first on the command's PATH, once.
+func (l LaunchOverride) applyShim(cmd *exec.Cmd) {
+	if l.ShimDir == "" {
 		return
 	}
-	env := cmd.Env
-	if env == nil {
-		env = os.Environ()
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
 	}
-	for k, v := range l.Env {
-		env = append(env, k+"="+expandHome(v))
-	}
-	cmd.Env = env
+	cmd.Env = prependPath(cmd.Env, l.ShimDir)
 }
 
 // environ returns the daemon environment with the profile environment applied, for probes that build their own command.
@@ -58,6 +71,9 @@ func (l LaunchOverride) environ(extra map[string]string) []string {
 	}
 	for k, v := range extra {
 		env = append(env, k+"="+v)
+	}
+	if l.ShimDir != "" {
+		env = prependPath(env, l.ShimDir)
 	}
 	return env
 }
@@ -184,6 +200,8 @@ func applyLaunch(cmd *exec.Cmd, req TurnRequest) {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 	}
+	// The turn and plugin environments may have replaced PATH since the launch override was applied.
+	req.Launch.applyShim(cmd)
 	if len(req.Wrap) == 0 {
 		return
 	}

@@ -240,7 +240,7 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest, finish func() bo
 	active[req.IdempotencyKey] = true
 	s.Home.running.Set(active)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), creationTimeout*time.Duration(len(req.Slots)))
 		defer cancel()
 		resp, err := cl.LaunchArena(ctx, req)
 		s.Scope.Post(func() {

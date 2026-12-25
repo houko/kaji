@@ -71,6 +71,9 @@ func TestCodexSupportsSteering(t *testing.T) {
 	if !ok || !sp.SupportsSteering() {
 		t.Fatal("codex should report steering support")
 	}
+	if sp, ok := Provider(NewMuseProvider(protocol.ProviderUserConf{})).(SteeringProvider); !ok || !sp.SupportsSteering() {
+		t.Fatal("muse should report steering support")
+	}
 	if _, ok := Provider(NewMockProvider()).(SteeringProvider); ok {
 		t.Fatal("the demo provider cannot steer")
 	}

@@ -5,6 +5,7 @@ package files
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -252,7 +253,7 @@ func (s *Service) Delete(root, rel string) error {
 	return os.RemoveAll(full)
 }
 
-// Rename moves an entry within root. It never replaces another entry, which os.Rename would do silently; a change of case alone is allowed where the file system ignores case.
+// Rename moves oldRel to newRel. It never replaces an existing entry, not even another link to the same file; a change of case alone is allowed, though a case-insensitive disk already finds the new name.
 func (s *Service) Rename(root, oldRel, newRel string) error {
 	defer s.InvalidateGitStatus(root)
 	oldFull, err := resolveSafe(root, oldRel)
@@ -266,12 +267,20 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	if absRoot, _ := filepath.Abs(root); oldFull == absRoot || newFull == absRoot {
 		return errors.New("cannot rename the workspace root")
 	}
-	old, err := os.Lstat(oldFull)
-	if err != nil {
-		return err
-	}
-	if cur, err := os.Lstat(newFull); err == nil && !os.SameFile(old, cur) {
-		return fmt.Errorf("%q already exists", filepath.ToSlash(newRel))
+	if oldFull != newFull {
+		// Lstat, so that a link counts as taken even when it leads nowhere.
+		target, err := os.Lstat(newFull)
+		if err == nil {
+			source, err := os.Lstat(oldFull)
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(source, target) || !strings.EqualFold(oldFull, newFull) {
+				return fmt.Errorf("%q already exists", filepath.Base(newFull))
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return os.Rename(oldFull, newFull)
 }

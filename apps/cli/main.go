@@ -20,10 +20,15 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 func main() {
+	// Set here rather than in newRootCmd: a test binary does not serve the shim command.
+	if exe, err := os.Executable(); err == nil {
+		providers.SetEveryAPIShimLauncher(exe)
+	}
 	if err := newRootCmd().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
