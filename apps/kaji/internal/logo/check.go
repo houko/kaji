@@ -129,6 +129,7 @@ func (c Concept) Check() Concept {
 	fgSrc := c.document("", c.foreground)
 
 	var (
+		master     *image.RGBA
 		masterErr  error
 		background *image.RGBA
 		bgErr      error
@@ -145,7 +146,7 @@ func (c Concept) Check() Concept {
 		defer wg.Done()
 		foreground, fgErr = svg.Rasterize(fgSrc, probe, probe)
 	}()
-	_, masterErr = svg.Rasterize(masterSrc, probe, probe)
+	master, masterErr = svg.Rasterize(masterSrc, probe, probe)
 	wg.Wait()
 
 	if masterErr != nil {
@@ -198,11 +199,48 @@ func (c Concept) Check() Concept {
 		c.report(OutsideSafe, "")
 	}
 	if bgOpaque {
-		if seen, err := visibleSources(masterSrc, bgSrc, 16); err == nil && seen < minVisible {
+		if visibleDownsampled(master, background, 16) < minVisible {
 			c.report(Faint, "")
 		}
 	}
 	return c
+}
+
+// visibleDownsampled counts pixels at side x side where master contrasts with background,
+// averaging probe x probe blocks directly to avoid re-rasterizing both SVGs.
+func visibleDownsampled(master, background *image.RGBA, side int) int {
+	block := probe / side
+	area := uint32(block * block)
+	half := area / 2
+	mp, bp := master.Pix, background.Pix
+	mStride, bStride := master.Stride, background.Stride
+	count := 0
+	for by := range side {
+		y0 := by * block
+		for bx := range side {
+			x0 := bx * block
+			var mr, mg, mb, br, bg, bb uint32
+			for dy := range block {
+				mRow := (y0+dy)*mStride + x0*4
+				bRow := (y0+dy)*bStride + x0*4
+				for dx := range block {
+					off := dx * 4
+					mr += uint32(mp[mRow+off])
+					mg += uint32(mp[mRow+off+1])
+					mb += uint32(mp[mRow+off+2])
+					br += uint32(bp[bRow+off])
+					bg += uint32(bp[bRow+off+1])
+					bb += uint32(bp[bRow+off+2])
+				}
+			}
+			a := 0.2126*srgbLinearLUT[(mr+half)/area] + 0.7152*srgbLinearLUT[(mg+half)/area] + 0.0722*srgbLinearLUT[(mb+half)/area]
+			b := 0.2126*srgbLinearLUT[(br+half)/area] + 0.7152*srgbLinearLUT[(bg+half)/area] + 0.0722*srgbLinearLUT[(bb+half)/area]
+			if (max(a, b)+0.05)/(min(a, b)+0.05) >= minContrast {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 func inspectBackground(m *image.RGBA) (colored, opaque bool) {
