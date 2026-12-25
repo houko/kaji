@@ -59,6 +59,8 @@ What changed since the first release.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
 - Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
 - In a design preview, links to a section of the page work instead of loading Kaji in its place, and a long file name no longer covers the toolbar.
+- A design appears as soon as the agent writes it and follows later edits, pages up to 16 MB can be previewed, and a turn that ends without its file says so and can be tried again.
+- Design files are named after what they show, and the open one can be saved to your device from the file menu.
 
 ### Hosts
 

@@ -239,8 +239,50 @@ func (s *AppState) openOfflineCopy(host, cwd, path string, cause error) {
 	}()
 }
 
-// applyFileUpdate routes a pushed file.update to the tab that subscribed.
+// WatchFile calls changed on the graph goroutine with the version of cwd/path now on disk, which may be missing, and with every later one until stop. A watch ends with cl's connection.
+func (s *AppState) WatchFile(cl *client.Client, cwd, path string, changed func(protocol.FileVersion)) (stop func()) {
+	id, stopped := "", false
+	unsubscribe := func(id string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = cl.UnsubscribeFile(ctx, id)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sub, err := cl.SubscribeFile(ctx, cwd, path)
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if stopped {
+				go unsubscribe(sub.SubscriptionID)
+				return
+			}
+			id = sub.SubscriptionID
+			if s.fileWatches == nil {
+				s.fileWatches = make(map[string]func(protocol.FileVersion))
+			}
+			s.fileWatches[id] = changed
+			changed(sub.Initial)
+		})
+	}()
+	return func() {
+		stopped = true
+		if id != "" {
+			delete(s.fileWatches, id)
+			go unsubscribe(id)
+			id = ""
+		}
+	}
+}
+
+// applyFileUpdate routes a pushed file.update to the watch or the tab that subscribed.
 func (s *AppState) applyFileUpdate(ev protocol.FileUpdatePayload) {
+	if changed := s.fileWatches[ev.SubscriptionID]; changed != nil {
+		changed(ev.Version)
+		return
+	}
 	for _, t := range s.OpenFiles.GetUntracked() {
 		if t.SubscriptionID != "" && t.SubscriptionID == ev.SubscriptionID {
 			s.applyFileVersion(t.Path, ev.Version)
