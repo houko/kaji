@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -114,7 +115,7 @@ func (d *Daemon) authorizeMcpScope(client *wsClient, scope protocol.SecretScope,
 	return d.authorizeSecretScope(client, scope, scopeID, manage)
 }
 
-// withoutMcpValues keeps the names of a server's variables and headers, whose values may be credentials.
+// withoutMcpValues keeps what tells servers apart, the command, the host of the URL and the names of variables and headers, and leaves out wherever somebody may have written a credential.
 func withoutMcpValues(c protocol.McpServerConfig) protocol.McpServerConfig {
 	blank := func(m map[string]string) map[string]string {
 		if m == nil {
@@ -126,7 +127,12 @@ func withoutMcpValues(c protocol.McpServerConfig) protocol.McpServerConfig {
 		}
 		return out
 	}
-	c.Env, c.Headers = blank(c.Env), blank(c.Headers)
+	c.Env, c.Headers, c.Args = blank(c.Env), blank(c.Headers), nil
+	if u, err := url.Parse(c.URL); err == nil && c.URL != "" {
+		c.URL = u.Scheme + "://" + u.Host
+	} else {
+		c.URL = ""
+	}
 	return c
 }
 

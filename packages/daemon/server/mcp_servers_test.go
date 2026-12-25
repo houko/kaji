@@ -113,6 +113,10 @@ func TestSharedMcpServers(t *testing.T) {
 	if v, ok := list[0].Config.Headers["Authorization"]; !ok || v != "" {
 		t.Errorf("a viewer sees the header %q (there: %v)", v, ok)
 	}
+	bare := withoutMcpValues(protocol.McpServerConfig{Command: "docs", Args: []string{"--key", "k-1"}, URL: "https://user:pw@docs.example/mcp/k-1?key=k-1", Env: map[string]string{"KEY": "k-1"}})
+	if bare.Command != "docs" || len(bare.Args) != 0 || bare.URL != "https://docs.example" || bare.Env["KEY"] != "" {
+		t.Errorf("a viewer sees %+v", bare)
+	}
 	if _, err := viewer.SaveMcpServer(ctx, docs); err == nil {
 		t.Error("a viewer saved a server")
 	}
