@@ -339,7 +339,7 @@ func (s *AppState) UninstallCLI() {
 
 // --- Session deep links (kaji://h/<serverId>/session/<sessionId>, paseo://...) ---
 
-// SessionDeepLink targets a session on a daemon, as Paseo's session-deep-link does.
+// SessionDeepLink targets a session on a daemon, as Paseo's agent-deep-link does.
 type SessionDeepLink struct {
 	ServerID  string
 	SessionID string

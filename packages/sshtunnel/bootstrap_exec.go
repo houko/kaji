@@ -51,7 +51,7 @@ func lastLine(s string) string {
 	return s
 }
 
-// Probe reports a host's platform, installed kaji and daemon in one non-mutating ssh round trip (Cindy installer.ts probeRemoteSession).
+// Probe reports a host's platform, installed kaji and daemon in one non-mutating ssh round trip (Cindy installer.ts probeRemoteAgent).
 func Probe(ctx context.Context, t Target) (ProbeResult, error) {
 	args, err := t.sshArgs("sh -s")
 	if err != nil {
@@ -80,7 +80,7 @@ func LocalCLI(path, version string) (*LocalBinary, error) {
 	return &LocalBinary{Path: path, Platform: Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}, Version: version, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}, nil
 }
 
-// Bootstrap probes a host and installs, updates and starts its kaji daemon as needed, reporting every step to onEvent (Cindy installRemoteSession, Orca ssh-host-server-on-connect.ts). It returns the probe taken before any change.
+// Bootstrap probes a host and installs, updates and starts its kaji daemon as needed, reporting every step to onEvent (Cindy installRemoteAgent, Orca ssh-host-server-on-connect.ts). It returns the probe taken before any change.
 func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(BootstrapEvent)) (ProbeResult, error) {
 	t, err := opts.Target.Normalize()
 	if err != nil {

@@ -510,7 +510,7 @@ func (s *AppState) ArchiveSession(sessionID string) {
 	}()
 }
 
-// ReplaceSessionWithDraft archives a session and opens a fresh new-session draft with its provider, model, mode and thinking level (Paseo /clear and buildDraftSessionSetup).
+// ReplaceSessionWithDraft archives a session and opens a fresh new-session draft with its provider, model, mode and thinking level (Paseo /clear and buildDraftAgentSetup).
 func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 	var ag *protocol.SessionSnapshot
 	for _, a := range s.Sessions.GetUntracked() {

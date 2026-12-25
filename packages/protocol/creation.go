@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Idempotent creation lifecycle (Paseo creation.subscribe / workspace.create.update / session.create.update).
+// Idempotent creation lifecycle (Paseo creation.subscribe / workspace.create.update / agent.create.update).
 const (
 	MsgCreationSubscribeReq  = "creation.subscribe.request"
 	MsgCreationSubscribeResp = "creation.subscribe.response"

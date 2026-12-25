@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
+// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
 func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen

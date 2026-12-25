@@ -47,7 +47,7 @@ type arenaSlotDraft struct {
 	Label    string
 }
 
-// arenaLauncherDialog implements Orca's Parallel Multi-Session Git Worktree Arena modal:
+// arenaLauncherDialog implements Orca's Parallel Multi-Agent Git Worktree Arena modal:
 // pick a base workspace, enter one prompt, configure 2-4 competing session lanes, and launch simultaneously.
 func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)

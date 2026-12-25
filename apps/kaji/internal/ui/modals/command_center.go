@@ -768,7 +768,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		}
 	}
 
-	// Session controls for the focused session (Paseo session-control-contributions)
+	// Session controls for the focused session (Paseo agent-control-contributions)
 	out = append(out, sessionControlItems(cx, app)...)
 
 	// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")

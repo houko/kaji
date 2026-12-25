@@ -62,7 +62,7 @@ type notificationPlan struct {
 	shouldPush     bool
 }
 
-// computeNotificationPlan ports Paseo's session-attention-policy: a present client (active within presenceThreshold) that has the app visible and is focused on the target suppresses the notification entirely; otherwise the most recently active present client gets it in-app, and a push goes out only when no client is present.
+// computeNotificationPlan ports Paseo's agent-attention-policy: a present client (active within presenceThreshold) that has the app visible and is focused on the target suppresses the notification entirely; otherwise the most recently active present client gets it in-app, and a push goes out only when no client is present.
 func computeNotificationPlan(states []clientPresence, target *attentionTarget, pushEligible bool, now time.Time) notificationPlan {
 	recent := -1
 	var recentAt time.Time
@@ -155,7 +155,7 @@ type terminalActivity struct {
 	reason string // "" | protocol.TerminalAttentionNeedsInput | protocol.TerminalAttentionFinished
 }
 
-// hookEventStates maps provider hook events to activity, as Paseo's session-hooks providers do.
+// hookEventStates maps provider hook events to activity, as Paseo's agent-hooks providers do.
 var hookEventStates = map[string]map[string]string{
 	"claude": {
 		"UserPromptSubmit": "running",

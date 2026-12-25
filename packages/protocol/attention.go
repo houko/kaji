@@ -65,7 +65,7 @@ type ClientHeartbeat struct {
 	AppVisibilityChangedAt *time.Time `json:"appVisibilityChangedAt,omitempty"`
 }
 
-// SessionIDList decodes either a single session ID string or an array of IDs, as Paseo's clear_session_attention accepts both.
+// SessionIDList decodes either a single session ID string or an array of IDs, as Paseo's clear_agent_attention accepts both.
 type SessionIDList []string
 
 func (l *SessionIDList) UnmarshalJSON(b []byte) error {
@@ -509,7 +509,7 @@ func TerminalAttentionTitle(reason string) string {
 	return "Terminal finished"
 }
 
-// --- Session state buckets (Paseo's session-state-bucket) ---
+// --- Session state buckets (Paseo's agent-state-bucket) ---
 
 // Session state buckets, most urgent first in WorkspaceStateBucket's ranking.
 const (

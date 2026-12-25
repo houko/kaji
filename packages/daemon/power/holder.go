@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package power keeps the daemon's host awake while sessions work (Orca's session-awake-service and T3 Code's KeepAwake) and tells background pollers when the host runs on battery or in a low-power mode (T3 Code's BackgroundPolicy).
+// Package power keeps the daemon's host awake while sessions work (Orca's agent-awake-service and T3 Code's KeepAwake) and tells background pollers when the host runs on battery or in a low-power mode (T3 Code's BackgroundPolicy).
 package power
 
 import (

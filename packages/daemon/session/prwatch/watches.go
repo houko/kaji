@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package prwatch lets sessions watch pull and merge requests (GitHub, GitLab and the Gitea family) for check failures, passing checks, new comments, reviews, approvals, merge conflicts, a branch falling behind its base, and closure, ported from Paseo's session/change-request-watches. Watches are grouped per PR URL with a persisted status snapshot and seen-activity set; changes observed within a 30 second digest window are batched into one message per watching session, which the session receives after its current turn.
+// Package prwatch lets sessions watch pull and merge requests (GitHub, GitLab and the Gitea family) for check failures, passing checks, new comments, reviews, approvals, merge conflicts, a branch falling behind its base, and closure, ported from Paseo's agent/change-request-watches. Watches are grouped per PR URL with a persisted status snapshot and seen-activity set; changes observed within a 30 second digest window are batched into one message per watching session, which the session receives after its current turn.
 package prwatch
 
 import (

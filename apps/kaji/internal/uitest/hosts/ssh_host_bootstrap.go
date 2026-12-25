@@ -75,7 +75,7 @@ Host far-box
 Host *.corp
   User ops
 Match host *.corp
-  ForwardSession yes
+  ForwardAgent yes
 Host *
   User admin
 `)
