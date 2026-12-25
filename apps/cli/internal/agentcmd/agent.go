@@ -283,23 +283,12 @@ func NewRunCmd() *cobra.Command {
 					if err != nil {
 						return "", err
 					}
-					switch out.Status {
-					case "timeout":
-						return "", errors.New("timed out waiting for structured output")
-					case "permission":
-						return "", errors.New("agent is waiting for permission before producing structured output")
-					case "question":
-						return "", errors.New("agent asked a question before producing structured output, see kaji question ls" + cmdutil.OnArg())
-					case "error":
-						return "", fmt.Errorf("agent failed before producing structured output: %s", cmdutil.OrDash(out.Agent.LastError))
-					case "canceled":
-						return "", errors.New("agent was stopped before producing structured output")
-					case "queued":
-						return "", describeWait(out, agentSnap.ID, waitTimeout).failure()
+					if out.Status != "completed" {
+						return "", fmt.Errorf("no structured output from agent %s: %s", agentSnap.ID, describeWait(out, agentSnap.ID, waitTimeout).Message)
 					}
 					msg := strings.TrimSpace(out.LastMessage)
 					if msg == "" {
-						return "", errors.New("agent finished without a structured output message")
+						return "", fmt.Errorf("agent %s finished without a structured output message", agentSnap.ID)
 					}
 					return msg, nil
 				}
@@ -598,6 +587,8 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 		if out.Agent.Status == protocol.AgentStatusError && out.Agent.LastError != "" {
 			r.Message = fmt.Sprintf("The agent's turn before the message failed (%s), and the message is still in its queue. Run it with `kaji agent queue send-now %s %s`.", cmdutil.OneLine(out.Agent.LastError, 200), agentID, out.QueuedID)
 		}
+	case "withdrawn":
+		r.Message = "The message was withdrawn from the agent's queue, so the agent did not run it."
 	}
 	return r
 }
@@ -657,7 +648,7 @@ func NewSendCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <agent-id> [message]",
 		Short: "Send a follow-up prompt to an agent and wait for it to finish",
-		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout. The message may be left out when --image or --file gives the agent something to look at.",
+		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the agent's queue. The message may be left out when --image or --file gives the agent something to look at.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := attach.Read()
@@ -756,12 +747,13 @@ func queuedMessageID(a protocol.AgentSnapshot, clientMessageID, text string) str
 	return ""
 }
 
-// waitForSentMessage waits for the turn that answers a just-sent message. When the agent could not take it at once the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended. The timeout covers the whole wait (0 means no limit), and onEvent, when set, receives the agent's stream events meanwhile.
+// waitForSentMessage waits for the turn that answers a just-sent message. When the agent could not take it at once the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended, or until the daemon says that the message was withdrawn. The timeout covers the whole wait (0 means no limit), and onEvent, when set, receives the agent's stream events meanwhile.
 func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, agentID, queuedID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	dispatched := queuedID == ""
 	for {
 		remaining := timeout
 		if !deadline.IsZero() {
@@ -774,8 +766,8 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 				return waitOutcome{Status: "timeout", Agent: snap}, nil
 			}
 		}
-		out, err := waitForAgent(ctx, cl, w, agentID, remaining, onEvent)
-		if err != nil || out.Status != "completed" && out.Status != "canceled" && out.Status != "error" || queuedID == "" {
+		out, err := waitForAgent(ctx, cl, w, agentID, queuedID, remaining, onEvent)
+		if err != nil || out.Status != "completed" && out.Status != "canceled" && out.Status != "error" || dispatched {
 			return out, err
 		}
 		snap, err := cl.GetAgent(ctx, agentID)
@@ -783,8 +775,8 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 			return waitOutcome{}, err
 		}
 		if !hasQueuedMessage(snap, queuedID) {
-			// The message left the queue when the earlier turn finished: wait once more for its own turn (this returns at once if that turn already ended).
-			queuedID = ""
+			// The message left the queue: wait once more for its own turn. This returns at once if that turn already ended or the message was withdrawn.
+			dispatched = true
 			continue
 		}
 		if snap.Status != protocol.AgentStatusRunning {
@@ -832,7 +824,7 @@ func NewWaitCmd() *cobra.Command {
 			if status := blockedOn(ag); status != "" {
 				return finishWait(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
 			}
-			out, err := waitForAgent(ctx, cl, watch, ag.ID, timeout, nil)
+			out, err := waitForAgent(ctx, cl, watch, ag.ID, "", timeout, nil)
 			if err != nil {
 				return err
 			}
