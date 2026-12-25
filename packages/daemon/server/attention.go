@@ -248,8 +248,10 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
 		hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
 		client.mu.Lock()
+		prev := client.presence
 		client.presence = &hb
 		client.mu.Unlock()
+		d.writeRecaps(prev, &hb)
 		if hb.AppVisible && hb.FocusedTerminalID != "" && d.attn.clearTerminalAttention(hb.FocusedTerminalID) {
 			d.retireTerminalPush(hb.FocusedTerminalID)
 		}

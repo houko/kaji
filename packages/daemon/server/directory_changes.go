@@ -239,7 +239,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 50
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 51
 )
 
 func (sh *structHasher) hashProject(p *protocol.Project) valueFingerprint {
@@ -451,6 +451,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	}
 	sh.writeString(a.LastUserText)
 	sh.writeString(a.LastAssistantText)
+	if a.Recap == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.hashValue(reflect.ValueOf(a.Recap).Elem(), false)
+	}
 	sh.writeString(a.SideChatOf)
 	if a.MoveProposal == nil {
 		sh.writeByte(0)

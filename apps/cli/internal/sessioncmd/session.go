@@ -1083,6 +1083,7 @@ type sessionInspect struct {
 	ParentSessionID    string                              `json:"parentSessionId,omitempty"`
 	Labels             map[string]string                   `json:"labels,omitempty"`
 	LastError          string                              `json:"lastError,omitempty"`
+	Recap              string                              `json:"recap,omitempty"`
 	Usage              *protocol.SessionUsage              `json:"usage,omitempty"`
 	Capabilities       *protocol.AgentCapabilityFlags      `json:"capabilities,omitempty"`
 	AvailableModes     []protocol.SessionMode              `json:"availableModes,omitempty"`
@@ -1204,6 +1205,9 @@ func NewInspectCmd() *cobra.Command {
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
+			if r := a.CurrentRecap(); r != nil {
+				info.Recap = r.Text
+			}
 			if info.Thinking == "" {
 				info.Thinking = "auto"
 			}
@@ -1228,7 +1232,7 @@ func NewInspectCmd() *cobra.Command {
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{
-					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf},
+					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf}, {"Recap", info.Recap},
 					{"Options", cmdutil.OptionsLabel(info.ProviderOptions)}, {"Goal", goalLabel(info.Goal)}, {"UsageLimit", usageLimitLabel(info.UsageLimit)},
 				} {
 					if row[1] != "" {

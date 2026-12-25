@@ -405,6 +405,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalSessionLimitsPtr(a.Limits, b.Limits) &&
 		a.LastUserText == b.LastUserText &&
 		a.LastAssistantText == b.LastAssistantText &&
+		equalPtr(a.Recap, b.Recap) &&
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		equalPtr(a.AutoCompact, b.AutoCompact) &&
