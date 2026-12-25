@@ -927,6 +927,8 @@ settingsProviderCustom:
   message: Add custom ACP provider
 settingsProviderCustomInvalid:
   message: "Invalid command: {error}"
+settingsProviderPathSaved:
+  message: "Saved the binary path of {name}"
 settingsPluginInstall:
   message: Install plugin
 settingsPluginEmpty:
@@ -2941,6 +2943,8 @@ notifyTitleTerminalNeedsInput:
   message: Terminal needs input
 notifyTerminalNeedsInputDetail:
   message: When an agent in a terminal is waiting for input
+notifyTargetNotFound:
+  message: "Not found on {host}"
 notifyTitleTerminalFinished:
   message: Terminal finished
 notifyTerminalFinishedDetail:
@@ -3755,6 +3759,16 @@ explorerFilterFiles:
   message: Filter files...
 explorerNoMatches:
   message: No matching files
+explorerGitAdded:
+  message: Added
+explorerGitModified:
+  message: Modified
+explorerGitDeleted:
+  message: Deleted
+explorerGitRenamed:
+  message: Renamed
+explorerGitUntracked:
+  message: Untracked
 terminalAttentionFinished:
   message: Terminal finished
 terminalAttentionNeedsInput:
@@ -4555,6 +4569,10 @@ shareFilesUnsupported:
   message: files cannot be shared into this version of Kaji
 composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
+composerAttachmentUploading:
+  message: An attachment is still uploading. Send again once it is there.
+composerAttachmentFailed:
+  message: "{name} was not attached: {error}"
 composerStash:
   message: Stash prompt
 composerStashFull:
@@ -5625,6 +5643,10 @@ rewindGitCheckpoint:
   message: "Git checkpoint: {ref}"
 browserWebViewUnavailable:
   message: Built-in WebView is unavailable on this target
+browserForwardDenied:
+  message: "This device may not open pages that run on {host}. To allow it, pair it again there with {role} access."
+browserForwardFailed:
+  message: "Port {port} of {host} did not open: {error}"
 voiceSTTEndpoint:
   message: STT Endpoint
 voiceTTSEndpoint:

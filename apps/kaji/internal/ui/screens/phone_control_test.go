@@ -318,6 +318,18 @@ func TestControlWhileTheHostIsAway(t *testing.T) {
 	r.wantOpened("what the phone has can still be read", "b")
 }
 
+// A message for a computer the phone does not show waits as visibly as one for the computer it shows.
+func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10)})
+	r.set(func() {
+		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"mini": {ID: "mini", Name: "Mini", Status: state.RemoteOffline, Workspaces: []protocol.Workspace{{ID: "m", Title: "Talk m"}}, Sessions: []protocol.SessionSnapshot{controlTalk("m", 20)}}})
+		r.s.Outbox.Enqueue("mini", state.OutboxEntry{ID: "m1", SessionID: "session-m", Text: "Look at the size of the build"})
+	})
+	r.Press("id:control-chips-queued")
+	r.Settle()
+	r.wantOrder("under To send", "mini:m")
+}
+
 func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {

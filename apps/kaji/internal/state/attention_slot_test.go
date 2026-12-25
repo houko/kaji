@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -44,6 +45,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	app := &AppState{
 		Scope:             cx,
+		Toasts:            ui.NewToaster(cx),
 		SelectedSessionID: core.NewSignal(cx, "a"),
 		ComposerDraft:     core.NewSignal(cx, ""),
 		QuestionAnswers:   core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),

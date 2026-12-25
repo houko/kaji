@@ -18,12 +18,19 @@ type promptDaemon struct {
 	toClient chan []byte
 	requests chan protocol.SessionMessage
 	done     chan struct{}
+	// uploads are the file uploads the client has finished sending, and frames the daemon's answers to them.
+	uploads chan uint32
+	frames  chan []byte
+	// features are what the daemon says it can do.
+	features protocol.ServerFeatures
 }
 
 func (d *promptDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
 	select {
 	case b := <-d.toClient:
 		return websocket.MessageText, b, nil
+	case b := <-d.frames:
+		return websocket.MessageBinary, b, nil
 	case <-d.done:
 		return 0, nil, errors.New("closed")
 	case <-ctx.Done():
@@ -31,14 +38,20 @@ func (d *promptDaemon) Read(ctx context.Context) (websocket.MessageType, []byte,
 	}
 }
 
-func (d *promptDaemon) Write(_ context.Context, _ websocket.MessageType, data []byte) error {
+func (d *promptDaemon) Write(_ context.Context, kind websocket.MessageType, data []byte) error {
+	if kind == websocket.MessageBinary {
+		if f, err := protocol.DecodeFileTransferFrame(data); err == nil && f.Opcode == protocol.FileOpEnd {
+			d.uploads <- f.StreamID
+		}
+		return nil
+	}
 	var env protocol.Envelope
 	if json.Unmarshal(data, &env) != nil {
 		return nil
 	}
 	switch env.Type {
 	case protocol.EnvelopeHello:
-		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake", Features: d.features})
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage
@@ -78,14 +91,37 @@ func (d *promptDaemon) next(t *testing.T, out any) protocol.SessionMessage {
 	}
 }
 
+// upload waits for a file upload and takes it, or refuses it when refusal is not empty.
+func (d *promptDaemon) upload(t *testing.T, refusal string) {
+	t.Helper()
+	select {
+	case id := <-d.uploads:
+		op := protocol.FileOpEnd
+		if refusal != "" {
+			op = protocol.FileOpError
+		}
+		d.frames <- protocol.EncodeFileTransferFrame(op, id, []byte(refusal))
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing was uploaded")
+	}
+}
+
 // answer replies to req with ag, or refuses it when refusal is not empty.
 func (d *promptDaemon) answer(req protocol.SessionMessage, ag protocol.SessionSnapshot, refusal string) {
-	sm := protocol.SessionMessage{Type: req.Type, RequestID: req.RequestID}
-	if refusal != "" {
-		sm.Type, sm.Error = protocol.MsgRPCError, refusal
-	} else {
-		sm.Data, _ = json.Marshal(ag)
+	if refusal == "" {
+		d.answerWith(req, ag)
+		return
 	}
+	d.reply(protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: req.RequestID, Error: refusal})
+}
+
+// answerWith replies to req with data.
+func (d *promptDaemon) answerWith(req protocol.SessionMessage, data any) {
+	b, _ := json.Marshal(data)
+	d.reply(protocol.SessionMessage{Type: req.Type, RequestID: req.RequestID, Data: b})
+}
+
+func (d *promptDaemon) reply(sm protocol.SessionMessage) {
 	payload, _ := json.Marshal(sm)
 	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 }
@@ -93,12 +129,24 @@ func (d *promptDaemon) answer(req protocol.SessionMessage, ag protocol.SessionSn
 // newPromptTestState is the composer's state connected to a promptDaemon, with the session se-1 on screen.
 func newPromptTestState(t *testing.T) (*AppState, *promptDaemon, *postQueue) {
 	t.Helper()
-	d := &promptDaemon{toClient: make(chan []byte, 16), requests: make(chan protocol.SessionMessage, 16), done: make(chan struct{})}
+	return newPromptTestStateOn(t, protocol.ServerFeatures{})
+}
+
+// newPromptTestStateOn is newPromptTestState on a daemon with features.
+func newPromptTestStateOn(t *testing.T, features protocol.ServerFeatures) (*AppState, *promptDaemon, *postQueue) {
+	t.Helper()
 	q := &postQueue{}
 	s := newComposerTestStateOn(mapBackend{}, q.post)
 	s.Outbox = newOutboxState(s.Scope, s)
 	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1"}, {ID: "se-2", WorkspaceID: "ws-1"}})
 	s.SelectedSessionID.Set("se-1")
+	return s, connectPromptDaemon(t, s, features), q
+}
+
+// connectPromptDaemon connects s to a new promptDaemon with features, as after a reconnect.
+func connectPromptDaemon(t *testing.T, s *AppState, features protocol.ServerFeatures) *promptDaemon {
+	t.Helper()
+	d := &promptDaemon{toClient: make(chan []byte, 16), requests: make(chan protocol.SessionMessage, 16), done: make(chan struct{}), uploads: make(chan uint32, 16), frames: make(chan []byte, 16), features: features}
 	cl := client.New(client.Options{Dialer: func(context.Context) (relay.Transport, error) { return d, nil }}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -106,8 +154,10 @@ func newPromptTestState(t *testing.T) (*AppState, *promptDaemon, *postQueue) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
+	s.mu.Lock()
 	s.client, s.clientHostID = cl, "local"
-	return s, d, q
+	s.mu.Unlock()
+	return d
 }
 
 func (q *postQueue) drainUntil(t *testing.T, what string, ok func() bool) {
