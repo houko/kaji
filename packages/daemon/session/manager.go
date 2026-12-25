@@ -62,6 +62,8 @@ type liveSession struct {
 	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
 	stalledTurnID string
 	stallErr      error
+	// retrying is set while the running turn waits to be tried again (see turn_retry.go).
+	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
@@ -148,6 +150,8 @@ type Manager struct {
 	unreadable map[string]string
 	// activityLinger is how long a turn still shows what its last tool call did (see live_activity.go).
 	activityLinger time.Duration
+	// retryWait is the pause before the attempt-th try of a failed turn; tests shorten turnRetryWait.
+	retryWait func(attempt int) time.Duration
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -164,6 +168,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		unreadable:  make(map[string]string),
 
 		activityLinger: activityLinger,
+		retryWait:      turnRetryWait,
 	}
 	existing, unreadable, err := st.ScanSessions("", true)
 	if err != nil {
@@ -898,7 +903,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	applyOpenLaunch(&turnReq, launch)
 
 	startedAt := time.Now()
-	res, err := prov.RunTurn(ctx, turnReq, sink)
+	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
 }
 
@@ -1981,6 +1986,8 @@ type managerSink struct {
 	// outputMarked and toolUseMarked avoid re-locking la.mu on every streamed delta/tool call.
 	outputMarked  atomic.Bool
 	toolUseMarked atomic.Bool
+	// tryOutput and tryProgress record that the current try of the turn produced anything, and that it finished a tool call (see turn_retry.go).
+	tryOutput, tryProgress atomic.Bool
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -2071,6 +2078,9 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	}
 	row.Item.ToolStatus = status
 	detail = s.red.RedactDetail(detail)
+	if status == protocol.ToolCallCompleted || status == protocol.ToolCallFailed {
+		s.tryProgress.Store(true)
+	}
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
 			row.Item.Detail.Output = detail.Output
@@ -2114,15 +2124,16 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 }
 
 func (s *managerSink) OnNotice(severity, text string) {
+	s.notice(protocol.TimelineItem{Severity: severity, Text: s.red.Redact(text)})
+}
+
+// notice adds a notification row with the severity, text and details of item.
+func (s *managerSink) notice(item protocol.TimelineItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
-	row, err := s.addRowLocked(protocol.TimelineItem{
-		Type:     protocol.TimelineNotification,
-		TurnID:   s.turnID,
-		Severity: severity,
-		Text:     s.red.Redact(text),
-	})
+	item.Type, item.TurnID = protocol.TimelineNotification, s.turnID
+	row, err := s.addRowLocked(item)
 	if err != nil {
 		return
 	}

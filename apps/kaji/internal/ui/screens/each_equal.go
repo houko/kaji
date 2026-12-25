@@ -787,6 +787,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
 		equalPtr(a.Limit, b.Limit) &&
+		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&

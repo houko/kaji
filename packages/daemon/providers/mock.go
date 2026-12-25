@@ -121,6 +121,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if m.demoOverflow(req.SessionID, req.Prompt) {
 		return TurnResult{}, errors.New(demoContextOverflowed)
 	}
+	if err := m.runDemoOutage(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	}
 
 	if text, err := m.runDemoCanvas(ctx, req, sink); err != nil {
 		return TurnResult{}, err

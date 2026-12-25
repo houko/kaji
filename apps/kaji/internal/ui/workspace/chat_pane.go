@@ -350,6 +350,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Limit != nil {
 		return turnLimitRow(cx, itemFn)
 	}
+	if r := row.Item.Retry; r != nil {
+		return turnRetryNotice(cx, *r)
+	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
 		ref := &core.Ref{}

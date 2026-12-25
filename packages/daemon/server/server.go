@@ -2585,9 +2585,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update or placement sends the config without it, which must not change it.
+		// A client that predates auto_update, placement or turn_retries sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRetries: current.TurnRetries}
 		if err := json.Unmarshal(sm.Data, &next); err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return

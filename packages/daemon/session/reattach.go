@@ -160,7 +160,7 @@ func (m *Manager) adoptTurn(la *liveSession, snap protocol.SessionSnapshot, turn
 		m.markSharedCheckout(la, cp, snap.ID, snap.Cwd)
 	}
 	sink := m.newSink(la, snap, turnID)
-	sink.resume(rows)
+	sink.resume(rowsOfLastTry(rows))
 	return ctx, sink, rows, startedAt
 }
 

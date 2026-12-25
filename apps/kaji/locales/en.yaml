@@ -393,6 +393,12 @@ sessionTurnStalled:
 sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+turnRetrySeconds:
+  message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
+  description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
+turnRetryMinutes:
+  message: "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
+  description: The same notice as turnRetrySeconds for a wait of a minute or more.
 turnLimitTimeNotice:
   message: "Turn time limit: {left} of {limit} minutes left"
   description: Timeline warning when a turn used most of its wall-time limit.
