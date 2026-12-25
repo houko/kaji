@@ -56,8 +56,12 @@ func newAgentMarkReadCmd() *cobra.Command {
 					}
 					for _, a := range agents {
 						status := "read"
-						if protocol.AgentNeedsInput(a) {
+						switch {
+						case protocol.AgentNeedsInput(a):
 							status = "needs input"
+						case a.AttentionRequired:
+							// The daemon leaves archived agents as they are.
+							status = "archived, still unread"
 						}
 						results = append(results, markResult{a.ID, status})
 					}

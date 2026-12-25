@@ -1527,7 +1527,7 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 	return res, err
 }
 
-// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out, or when that turn was stopped, which the response does not tell.
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered.
 func (m *Manager) waitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.agents[agentID]
@@ -1535,48 +1535,74 @@ func (m *Manager) waitForFinish(ctx context.Context, agentID string) (protocol.W
 	if !ok {
 		return protocol.WaitForFinishResponse{}, "", fmt.Errorf("agent %q not found", agentID)
 	}
-	// The turn is read before its reply, so the reply is never older than the turn.
-	endedTurnLocked := func() string {
-		if la.lastTurnCanceled {
-			return ""
+	for {
+		la.mu.Lock()
+		// ended is closed by the end of the running turn, or once a message taken from the queue started its own.
+		var ended chan struct{}
+		running := la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing
+		if running {
+			ended = make(chan struct{})
+			la.finishChans = append(la.finishChans, ended)
+		} else {
+			ended = la.handover
 		}
-		return la.lastTurnID
-	}
-
-	la.mu.Lock()
-	for la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
-		if handover := la.handover; handover != nil {
-			la.mu.Unlock()
+		la.mu.Unlock()
+		if ended != nil {
 			select {
 			case <-ctx.Done():
 				snap, _ := m.Get(agentID)
 				return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, "", nil
-			case <-handover:
+			case <-ended:
 			}
-			la.mu.Lock()
+			if !running {
+				continue
+			}
+		}
+		la.mu.Lock()
+		if running && la.compact.resending(la.snap.ActiveTurnID) {
+			la.mu.Unlock()
 			continue
 		}
-		snap, turnID := la.snap, endedTurnLocked()
+		// The turn is read before its reply, so the reply is never older than the turn.
+		snap, turnID, canceled := la.snap, la.lastTurnID, la.lastTurnCanceled
 		la.mu.Unlock()
-		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, turnID, nil
-	}
-	ch := make(chan struct{})
-	la.finishChans = append(la.finishChans, ch)
-	la.mu.Unlock()
-
-	select {
-	case <-ctx.Done():
-		snap, _ := m.Get(agentID)
-		return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, "", nil
-	case <-ch:
-		la.mu.Lock()
-		turnID := endedTurnLocked()
-		la.mu.Unlock()
-		snap, _ := m.Get(agentID)
-		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, turnID, nil
+		res := protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastTurnReply(agentID, turnID), Canceled: canceled}
+		if canceled {
+			turnID = ""
+		}
+		return res, turnID, nil
 	}
 }
 
+// lastTurnReply is the reply of the agent's turn turnID, or of its latest turn when turnID is "" or no longer in the conversation: the newest assistant text since the last prompt someone sent, and "" when that prompt got none. Turns the daemon starts by itself, such as a goal turn or a notice, still belong to that prompt.
+func (m *Manager) lastTurnReply(agentID, turnID string) string {
+	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
+	if err != nil {
+		return ""
+	}
+	end := len(rows)
+	for i := len(rows) - 1; turnID != "" && i >= 0; i-- {
+		if rows[i].Item.TurnID == turnID {
+			end = i + 1
+			break
+		}
+	}
+	for i := end - 1; i >= 0; i-- {
+		item := rows[i].Item
+		if item.Type == protocol.TimelineAssistantMessage {
+			return item.Text
+		}
+		if !opensTurn(item) {
+			continue
+		}
+		if item.Type == protocol.TimelineUserMessage || item.ToolName == "agent_message" || item.ToolName == "agent_question" || item.ToolName == "agent_reply" {
+			return ""
+		}
+	}
+	return ""
+}
+
+// lastAssistantText is the agent's newest assistant text, whichever turn it belongs to.
 func (m *Manager) lastAssistantText(agentID string) string {
 	rows, _, err := m.store.FetchTimelineTail(agentID, 500, false)
 	if err != nil {

@@ -4,6 +4,8 @@ package schedule
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -397,5 +399,45 @@ func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
 	paused.TargetAgentID = other.ID
 	if _, err := f.runner.Update(paused); err == nil || !strings.Contains(err.Error(), "archived") {
 		t.Fatalf("expected archived retarget to fail, got %v", err)
+	}
+}
+
+func TestScheduleNeedsAnExistingDirectory(t *testing.T) {
+	f := newFixture(t)
+	gone := filepath.Join(t.TempDir(), "work")
+	base := protocol.Schedule{Name: "hourly", EveryMs: time.Hour.Milliseconds(), Prompt: "hello", Provider: "demo", Cwd: gone}
+	if _, err := f.runner.Create(base); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("a schedule for a missing directory: %v", err)
+	}
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := f.runner.Create(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	sc.Name = "renamed"
+	if sc, err = f.runner.Update(sc); err != nil {
+		t.Fatalf("a schedule whose directory is gone must stay editable: %v", err)
+	}
+	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status != protocol.ScheduleRunFailed || !strings.Contains(run.Error, "no longer exists") {
+		t.Fatalf("a run in a missing directory = %+v, %v", run, err)
+	}
+	sc = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Completed })
+
+	sc.Prompt = "hello again"
+	if sc, err = f.runner.Update(sc); err != nil || !sc.Completed {
+		t.Fatalf("an unrelated change revived the schedule: %+v, %v", sc, err)
+	}
+	sc.Cwd = filepath.Join(gone, "typo")
+	if _, err := f.runner.Update(sc); err == nil {
+		t.Fatal("a missing directory was accepted by an update")
+	}
+	sc.Cwd = t.TempDir()
+	if sc, err = f.runner.Update(sc); err != nil || sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the corrected directory did not revive the schedule: %+v, %v", sc, err)
 	}
 }

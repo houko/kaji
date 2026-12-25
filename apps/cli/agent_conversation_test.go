@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -66,6 +68,28 @@ func (f *conversationFixture) fails(want string, args ...string) {
 	if err := runCLIError(f.d.Addr(), args...); err == nil || !strings.Contains(err.Error(), want) {
 		f.t.Fatalf("kaji %v: error = %v, want %q", args, err, want)
 	}
+}
+
+// failsWith runs a command that must fail with an error containing want, but still print its JSON result.
+func (f *conversationFixture) failsWith(out any, want string, args ...string) {
+	f.t.Helper()
+	cmdutil.FlagHome, cmdutil.FlagToken, cmdutil.FlagJSONOut, cmdutil.FlagQuiet, cmdutil.FlagNoHeaders = "", "", false, false, false
+	text, err := runCLI(f.t, append([]string{"--host", f.d.Addr(), "-o", "json"}, args...)...)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		f.t.Fatalf("kaji %v: error = %v, want %q", args, err, want)
+	}
+	if err := json.Unmarshal([]byte(text), out); err != nil {
+		f.t.Fatalf("kaji %v printed %q: %v", args, text, err)
+	}
+}
+
+func (f *conversationFixture) workspaces() int {
+	f.t.Helper()
+	list, err := f.cl.ListWorkspaces(f.ctx, true)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return len(list)
 }
 
 func (f *conversationFixture) agent(id string) protocol.AgentSnapshot {
@@ -295,6 +319,15 @@ func TestCLIAgentMarkReadAndUnread(t *testing.T) {
 	if f.agent(id).AttentionRequired {
 		t.Fatal("mark-read --workspace left the agent unread")
 	}
+	f.ok(nil, "agent", "mark-unread", "--workspace", ws)
+	f.ok(nil, "agent", "archive", id)
+	var marked []struct {
+		Status string `json:"status"`
+	}
+	f.ok(&marked, "agent", "mark-read", id)
+	if !f.agent(id).AttentionRequired || len(marked) != 1 || !strings.Contains(marked[0].Status, "still unread") {
+		t.Fatalf("mark-read of an archived agent = %+v", marked)
+	}
 	f.fails("either agent IDs or --workspace", "agent", "mark-read")
 	f.fails("either agent IDs or --workspace", "agent", "mark-read", id, "--workspace", ws)
 }
@@ -370,6 +403,7 @@ func TestCLIAgentPreferences(t *testing.T) {
 		}
 	}
 	f.fails("has no mode", "agent", "preferences", "--provider", "demo", "--mode", "nosuch")
+	f.fails("has no thinking option", "agent", "subagents", "model", "demo", "--thinking", "nosuch")
 	f.fails("need --provider", "agent", "preferences", "--model", "kaji-fast")
 	f.fails("go together", "agent", "preferences", "--worktree", "on")
 	var shown protocol.AgentPreferences
@@ -404,7 +438,7 @@ func TestCLIAgentWaitingForChild(t *testing.T) {
 		Status  string `json:"status"`
 		Message string `json:"message"`
 	}
-	f.ok(&early, "wait", parent, "--timeout", "1s")
+	f.failsWith(&early, "still waits for 1 agent", "wait", parent, "--timeout", "1s")
 	if early.Status != "timeout" || !strings.Contains(early.Message, "still waits for 1 agent") {
 		t.Fatalf("wait --timeout 1s = %+v", early)
 	}
@@ -536,5 +570,161 @@ func TestCLIAgentMoves(t *testing.T) {
 	var there []map[string]any
 	if err := json.Unmarshal([]byte(runCLICapture(t, other.Addr(), "ls", "-a")), &there); err != nil || len(there) != 0 {
 		t.Fatalf("a canceled copy arrived: %+v, %v", there, err)
+	}
+
+	// The command that started a copy must not end as if it had arrived.
+	if err := f.cl.RemoveHubHost(f.ctx, host.ID); err != nil {
+		t.Fatal(err)
+	}
+	proxy, release = slowProxy(t, other.Addr())
+	var released sync.Once
+	reopen := func() { released.Do(func() { close(release) }) }
+	defer reopen()
+	if _, err = f.cl.AddHubHost(f.ctx, protocol.ConnectedHost{Name: "Second Server", URL: strings.Replace(other.WSURL(), other.Addr(), proxy, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	copied := make(chan error, 1)
+	go func() { copied <- runCLIError(f.d.Addr(), "agent", "copy", id, "--to", "Second Server") }()
+	f.until("the second copy to send", func() bool {
+		list, err := f.cl.ListAgentMoves(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(list, func(m protocol.AgentMoveSnapshot) bool { return m.ID != mv.ID && m.Phase == protocol.AgentMoveSending })
+		return i >= 0 && f.cl.CancelAgentMove(f.ctx, list[i].ID) == nil
+	})
+	reopen()
+	if err := <-copied; err == nil || !strings.Contains(err.Error(), "was canceled") {
+		t.Fatalf("a canceled copy ended with %v", err)
+	}
+}
+
+// A script must be able to tell an answer from a turn that failed, was stopped or is still going on.
+func TestCLIFailedTurnsExitWithAnError(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := t.TempDir()
+	var run agentcmd.RunResult
+	f.failsWith(&run, "turn failed", "run", "--provider", "demo", "--cwd", dir, "usage limit")
+	if run.Status != "error" || run.Error == "" || run.AgentID == "" {
+		t.Fatalf("run = %+v", run)
+	}
+	id := f.run("--cwd", dir, "beta")
+	var res agentcmd.WaitResult
+	f.failsWith(&res, "turn failed", "send", id, "usage limit")
+	if res.Status != "error" || res.Message == "" {
+		t.Fatalf("send = %+v", res)
+	}
+	f.failsWith(&res, "turn failed", "wait", id)
+	f.failsWith(&res, "turn failed", "agent", "side-chat", id, "usage limit")
+
+	id = f.run("--cwd", dir, "beta")
+	f.ok(nil, "send", id, "--no-wait", "please hang forever")
+	f.failsWith(&res, "did not finish within", "wait", id, "--timeout", "1s")
+	if res.Status != "timeout" {
+		t.Fatalf("wait = %+v", res)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		time.Sleep(time.Second)
+		_ = f.cl.AbortAgent(f.ctx, id)
+	}()
+	f.failsWith(&res, "was stopped", "wait", id, "--timeout", "60s")
+	<-stopped
+	if res.Status != "canceled" || strings.Contains(res.Message, "beta") {
+		t.Fatalf("wait for a stopped turn = %+v", res)
+	}
+	f.ok(&res, "send", id, "overflow context")
+	if res.Status != "idle" || !strings.Contains(res.Message, "overflow context") {
+		t.Fatalf("the reply to a prompt that overflowed = %+v", res)
+	}
+}
+
+func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
+	f := newConversationFixture(t)
+	repo := filepath.Join(t.TempDir(), "app")
+	testGit(t, t.TempDir(), "init", "-q", "-b", "main", repo)
+	testGit(t, repo, "commit", "-q", "--allow-empty", "-m", "Start")
+	before := f.workspaces()
+	for want, args := range map[string][]string{
+		"unknown provider":       {"--provider", "nope", "--worktree", "feat/leak"},
+		"has no model":           {"--provider", "demo/none"},
+		"has no mode":            {"--provider", "demo", "--mode", "bogus"},
+		"has no thinking option": {"--provider", "demo", "--thinking", "bogus"},
+		"unknown agent profile":  {"--profile", "nope"},
+		"nosuch":                 {"--provider", "demo", "--new-workspace", "worktree", "--worktree-mode", "checkout-branch", "--branch", "nosuch"},
+	} {
+		f.fails(want, append([]string{"run", "--cwd", repo, "hello"}, args...)...)
+	}
+	if n := f.workspaces(); n != before {
+		t.Fatalf("refused runs left %d workspaces", n-before)
+	}
+	if branches := testGit(t, repo, "branch", "--format", "%(refname:short)"); branches != "main" {
+		t.Fatalf("refused runs left the branches %q", branches)
+	}
+	id := f.run("--cwd", repo, "--worktree", "feat/leak", "hello")
+	if a := f.agent(id); a.Cwd == repo {
+		t.Fatalf("the corrected run works in %s", a.Cwd)
+	}
+}
+
+func TestCLIRunDirectoryAndKey(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	want, err := filepath.Abs("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := f.run("--cwd", ".", "hello")
+	if child := f.agent(f.runFrom(lead, "--cwd", "sub", "hello")); child.Cwd != want {
+		t.Fatalf("the subagent works in %q, want %q", child.Cwd, want)
+	}
+	ws := f.agent(lead).WorkspaceID
+	if a := f.agent(f.run("--workspace", ws, "--cwd", "sub", "hello")); a.WorkspaceID != ws || a.Cwd != want {
+		t.Fatalf("run --workspace --cwd works in %q, want %q", a.Cwd, want)
+	}
+	if a := f.agent(f.run("--workspace", ws, "hello")); a.Cwd != f.agent(lead).Cwd {
+		t.Fatalf("run --workspace works in %q", a.Cwd)
+	}
+
+	first := f.run("--cwd", "sub", "--idempotency-key", "k1", "idem")
+	if again := f.run("--cwd", "sub", "--idempotency-key", "k1", "idem"); again != first || len(f.prompts(first)) != 1 {
+		t.Fatalf("the same key ran %s and %s, with %d prompts", first, again, len(f.prompts(first)))
+	}
+}
+
+func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := filepath.Join(t.TempDir(), "work")
+	create := func(args ...string) []string {
+		return append([]string{"schedule", "create", "hello", "--every", "1h", "--cwd", dir}, args...)
+	}
+	f.fails("does not exist", create("--provider", "demo")...)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.fails("unknown provider", create("--provider", "nope")...)
+	f.fails("has no model", create("--provider", "demo/none")...)
+	f.fails("has no mode", create("--provider", "demo", "--mode", "bogus")...)
+	f.fails("has no thinking option", create("--provider", "demo", "--thinking", "bogus")...)
+	var sc protocol.Schedule
+	f.ok(&sc, create("--provider", "demo")...)
+	f.fails("has no model", "schedule", "update", sc.ID, "--model", "none")
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	f.fails("no longer exists", "schedule", "run-once", sc.ID)
+	f.until("the schedule to end", func() bool {
+		var list []protocol.Schedule
+		f.ok(&list, "schedule", "ls")
+		return len(list) == 1 && list[0].Completed
+	})
+	f.ok(&sc, "schedule", "update", sc.ID, "--cwd", t.TempDir())
+	if sc.Completed || sc.NextRunAt == nil {
+		t.Fatalf("the corrected schedule = %+v", sc)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -32,6 +33,28 @@ func withStdin(t *testing.T, text string, fn func()) {
 		_ = in.Close()
 	}()
 	fn()
+}
+
+// stderrOf returns what fn writes to standard error.
+func stderrOf(t *testing.T, fn func()) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stderr")
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = out
+	defer func() {
+		os.Stderr = old
+		_ = out.Close()
+	}()
+	fn()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestCLIProviderConfigureAndVerify(t *testing.T) {
@@ -97,4 +120,14 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 		t.Fatalf("unconfigured: %+v, options %v", out, options())
 	}
 	f.fails("is not usable", "provider", "verify", "kaji")
+	f.fails("built-in demo agent", "provider", "verify", "demo")
+
+	const removed = "saved API key was removed"
+	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); strings.Contains(text, removed) {
+		t.Fatalf("there was no key to remove: %q", text)
+	}
+	withStdin(t, "test-key\n", func() { f.ok(nil, "provider", "configure", "kaji", "--url", url, "--key") })
+	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); !strings.Contains(text, removed) {
+		t.Fatalf("the removed key was not mentioned: %q", text)
+	}
 }

@@ -111,7 +111,7 @@ func formatToolCall(item protocol.TimelineItem) string {
 	return line
 }
 
-// timelineWriter streams live agent events as a transcript (or NDJSON) without duplicating streamed text. Assistant and reasoning deltas are written as they arrive; the final update of an already streamed row is skipped, and tool calls print once per status change.
+// timelineWriter streams live agent events as a transcript (or NDJSON) without duplicating streamed text. Assistant and reasoning deltas are written as they arrive; the final update of an already streamed row is skipped, tool calls print once per status change, and another row that arrives again, as a prompt does with its checkpoint when its turn ends, prints only when its text changed.
 type timelineWriter struct {
 	w             io.Writer
 	filter        string
@@ -121,6 +121,7 @@ type timelineWriter struct {
 	openSeq    int64 // sequence of the text row currently streaming, 0 when none
 	streamed   map[int64]bool
 	toolStatus map[int64]protocol.ToolCallStatus
+	printed    map[int64]string
 }
 
 func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool) *timelineWriter {
@@ -131,6 +132,7 @@ func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool
 		includeEvents: includeEvents,
 		streamed:      make(map[int64]bool),
 		toolStatus:    make(map[int64]protocol.ToolCallStatus),
+		printed:       make(map[int64]string),
 	}
 }
 
@@ -142,6 +144,16 @@ func (t *timelineWriter) closeChain() {
 		}
 		t.openSeq = 0
 	}
+}
+
+// rendering is what a row looks like in this writer, without the checkpoints its prompt gets when the turn ends.
+func (t *timelineWriter) rendering(item protocol.TimelineItem) string {
+	if !t.jsonLines {
+		return formatTimelineItem(item)
+	}
+	item.CheckpointRef, item.EndCheckpointRef, item.TurnDiff = "", "", nil
+	b, _ := json.Marshal(item)
+	return string(b)
 }
 
 func (t *timelineWriter) emitItem(item protocol.TimelineItem) {
@@ -164,6 +176,7 @@ func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 		if r.Item.Type == protocol.TimelineToolCall {
 			t.toolStatus[r.Sequence] = r.Item.ToolStatus
 		}
+		t.printed[r.Sequence] = t.rendering(r.Item)
 		if matchesTimelineFilter(r.Item, t.filter) {
 			t.emitItem(r.Item)
 		}
@@ -242,6 +255,12 @@ func (t *timelineWriter) handleRow(row protocol.TimelineRow, delta string) {
 			return
 		}
 		t.toolStatus[row.Sequence] = item.ToolStatus
+	} else {
+		text := t.rendering(item)
+		if prev, seen := t.printed[row.Sequence]; seen && prev == text {
+			return
+		}
+		t.printed[row.Sequence] = text
 	}
 	if isText {
 		t.streamed[row.Sequence] = true

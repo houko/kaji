@@ -435,3 +435,19 @@ func TestCompactInstructionsRoundTrip(t *testing.T) {
 		t.Fatal("compactInstructions")
 	}
 }
+
+// Whoever waits for a prompt that overflowed gets the answer to that prompt, not the reply before it.
+func TestWaitForFinishLastsUntilTheOverflowedPromptIsAnswered(t *testing.T) {
+	mgr := newCompactionManager(t)
+	ag := createAgent(t, mgr, "demo", "hello")
+	waitAgent(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "overflow context with the logs"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.WaitForFinish(ctx, ag.ID)
+	if err != nil || res.TimedOut || res.Canceled || !strings.Contains(res.LastMessage, "overflow context with the logs") {
+		t.Fatalf("wait ended with %q (canceled %v, timed out %v), %v", res.LastMessage, res.Canceled, res.TimedOut, err)
+	}
+}

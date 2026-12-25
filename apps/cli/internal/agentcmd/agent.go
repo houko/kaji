@@ -29,6 +29,8 @@ type RunResult struct {
 	Provider string `json:"provider"`
 	Cwd      string `json:"cwd"`
 	Title    string `json:"title"`
+	// Error says why the run did not finish.
+	Error string `json:"error,omitempty"`
 }
 
 func toRunResult(a protocol.AgentSnapshot, status string) RunResult {
@@ -65,6 +67,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run <prompt>",
 		Short: "Create an agent with a task and wait for it to finish",
+		Long:  "Create an agent with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. An agent that asks for permission or an answer ends the wait with exit code 0 and the status permission or question.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
@@ -105,9 +108,11 @@ func NewRunCmd() *cobra.Command {
 			if o.workspace != "" && isolation != "" {
 				return errors.New("--workspace cannot be combined with --new-workspace or --worktree")
 			}
-			cwd := o.cwd
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd := ""
+			if o.cwd != "" || o.workspace == "" {
+				if cwd, err = cmdutil.WorkingDir(o.cwd); err != nil {
+					return err
+				}
 			}
 			wsReq, err := cmdutil.WorkspaceRequest(cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
 			if err != nil {
@@ -115,10 +120,9 @@ func NewRunCmd() *cobra.Command {
 			}
 			wsReq.IdempotencyKey = o.idempotencyKey
 			wsReq.Subscribe = o.idempotencyKey != ""
-			provider, model := o.provider, o.model
-			if strings.Contains(provider, "/") && model == "" {
-				parts := strings.SplitN(provider, "/", 2)
-				provider, model = parts[0], parts[1]
+			provider, model := cmdutil.SplitProviderModel(o.provider)
+			if o.model != "" {
+				model = o.model
 			}
 			mode := o.mode
 			if o.profile != "" {
@@ -169,9 +173,30 @@ func NewRunCmd() *cobra.Command {
 			if o.workspace == "" && isolation == "" {
 				target, targeted = resolveRunTarget(rctx, cl)
 			}
+			if target.callerAgentID != "" && !cmd.Flags().Changed("provider") {
+				// The daemon gives a subagent its caller's provider and model.
+				provider = ""
+			}
+			cfg := protocol.AgentConfig{
+				ProfileID:      o.profile,
+				Provider:       provider,
+				Model:          model,
+				Mode:           mode,
+				ThinkingOption: strings.TrimSpace(o.thinking),
+				Title:          o.title,
+				Labels:         labels,
+				Env:            env,
+			}
+			// Checked before the workspace is created, so that a refused run leaves none behind.
+			if err := checkRunConfig(rctx, cl, cfg, target.callerAgentID, cmd.Flags().Changed("mode")); err != nil {
+				return err
+			}
 			if workspaceID := o.workspace; workspaceID != "" {
 				if ws, err = cmdutil.FindWorkspace(rctx, cl, workspaceID); err != nil {
 					return err
+				}
+				if cwd != "" {
+					ws.Cwd = cwd
 				}
 				fmt.Fprintf(os.Stderr, "Using workspace %s\n", ws.ID)
 			} else if targeted {
@@ -193,20 +218,6 @@ func NewRunCmd() *cobra.Command {
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
 			}
 
-			if target.callerAgentID != "" && !cmd.Flags().Changed("provider") {
-				// The daemon gives a subagent its caller's provider and model.
-				provider = ""
-			}
-			cfg := protocol.AgentConfig{
-				ProfileID:      o.profile,
-				Provider:       provider,
-				Model:          model,
-				Mode:           mode,
-				ThinkingOption: strings.TrimSpace(o.thinking),
-				Title:          o.title,
-				Labels:         labels,
-				Env:            env,
-			}
 			createAgent := func(p string) (protocol.AgentSnapshot, error) {
 				return cl.CreateAgent(rctx, protocol.CreateAgentRequest{
 					WorkspaceID:    ws.ID,
@@ -216,6 +227,7 @@ func NewRunCmd() *cobra.Command {
 					Attachments:    images,
 					CallerAgentID:  target.callerAgentID,
 					NotifyOnFinish: target.callerAgentID != "" && !wait,
+					IdempotencyKey: o.idempotencyKey,
 				})
 			}
 
@@ -244,14 +256,10 @@ func NewRunCmd() *cobra.Command {
 						return "", errors.New("agent asked a question before producing structured output, see kaji question ls")
 					case "error":
 						return "", fmt.Errorf("agent failed before producing structured output: %s", cmdutil.OrDash(out.Agent.LastError))
+					case "canceled":
+						return "", errors.New("agent was stopped before producing structured output")
 					}
 					msg := strings.TrimSpace(out.LastMessage)
-					if msg == "" {
-						rows, err := fetchAllTimeline(cctx, cl, agentSnap.ID)
-						if err == nil {
-							msg = lastAssistantMessage(rows)
-						}
-					}
 					if msg == "" {
 						return "", errors.New("agent finished without a structured output message")
 					}
@@ -296,8 +304,13 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printRunResult(toRunResult(out.Agent, out.Status))
-			return nil
+			result := toRunResult(out.Agent, out.Status)
+			failure := describeWait(out, ag.ID, waitTimeout).failure()
+			if failure != nil {
+				result.Error = failure.Error()
+			}
+			printRunResult(result)
+			return failure
 		},
 	}
 	f := cmd.Flags()
@@ -307,7 +320,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
 	f.StringVar(&o.title, "title", "", "Agent title")
-	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current)")
+	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current, or that of the workspace or agent the run belongs to)")
 	f.BoolVar(&o.noWait, "no-wait", false, "Return immediately without waiting for completion")
 	f.BoolVar(&o.legacyWait, "wait", true, "Wait for completion (default)")
 	_ = f.MarkHidden("wait")
@@ -494,6 +507,17 @@ type WaitResult struct {
 	Message string `json:"message"`
 }
 
+// failure is the error a command ends with when the wait did not end with the agent's answer; an agent that asks for something has not failed.
+func (r WaitResult) failure() error {
+	switch r.Status {
+	case "idle", "permission", "question":
+		return nil
+	case "error":
+		return fmt.Errorf("the agent's turn failed: %s", r.Message)
+	}
+	return errors.New(r.Message)
+}
+
 func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitResult {
 	r := WaitResult{AgentID: agentID, Status: out.Status}
 	switch out.Status {
@@ -521,13 +545,20 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 		}
 	case "error":
 		r.Message = cmdutil.OrDash(out.Agent.LastError)
+	case "canceled":
+		r.Message = "The agent was stopped before it finished."
 	case "queued":
 		r.Message = fmt.Sprintf("The agent stopped before running the queued message. Send it again with `kaji send %s`.", agentID)
 	}
 	return r
 }
 
-func printWaitResult(r WaitResult) {
+// finishWait prints how a wait ended and returns the error the command ends with. A failure is printed for scripts only, since a person reads it from the error.
+func finishWait(r WaitResult) error {
+	failure := r.failure()
+	if failure != nil && !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+		return failure
+	}
 	cmdutil.PrintOutput(r, func() {
 		if r.Status == "idle" {
 			fmt.Println(r.Message)
@@ -535,6 +566,7 @@ func printWaitResult(r WaitResult) {
 		}
 		fmt.Printf("[%s] %s\n", r.Status, r.Message)
 	})
+	return failure
 }
 
 func readPromptInput(args []string, promptFlag, promptFile string) (string, error) {
@@ -572,6 +604,7 @@ func NewSendCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <agent-id> [message]",
 		Short: "Send a follow-up prompt to an agent and wait for it to finish",
+		Long:  "Send a follow-up prompt to an agent, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text, err := readPromptInput(args[1:], promptFlag, promptFile)
@@ -633,8 +666,7 @@ func NewSendCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printWaitResult(describeWait(out, ag.ID, timeout))
-			return nil
+			return finishWait(describeWait(out, ag.ID, timeout))
 		},
 	}
 	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
@@ -667,7 +699,7 @@ func waitForSentMessage(ctx context.Context, cl *client.Client, w *agentWatch, a
 			}
 		}
 		out, err := waitForAgent(ctx, cl, w, agentID, remaining, nil)
-		if err != nil || out.Status != "completed" || queuedID == "" {
+		if err != nil || out.Status != "completed" && out.Status != "canceled" || queuedID == "" {
 			return out, err
 		}
 		snap, err := cl.GetAgent(ctx, agentID)
@@ -700,6 +732,7 @@ func NewWaitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wait <agent-id>",
 		Short: "Wait for an agent to become idle",
+		Long:  "Wait for an agent to become idle and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
@@ -721,15 +754,13 @@ func NewWaitCmd() *cobra.Command {
 				return err
 			}
 			if status := blockedOn(ag); status != "" {
-				printWaitResult(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
-				return nil
+				return finishWait(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
 			}
 			out, err := waitForAgent(ctx, cl, watch, ag.ID, timeout, nil)
 			if err != nil {
 				return err
 			}
-			printWaitResult(describeWait(out, ag.ID, timeout))
-			return nil
+			return finishWait(describeWait(out, ag.ID, timeout))
 		},
 	}
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "", "Maximum wait time (e.g. 30s, 5m, or seconds). Default: no limit")
@@ -819,6 +850,7 @@ func NewLogsCmd() *cobra.Command {
 				if r.Item.Type == protocol.TimelineToolCall {
 					tw.toolStatus[r.Sequence] = r.Item.ToolStatus
 				}
+				tw.printed[r.Sequence] = tw.rendering(r.Item)
 			}
 			notice := os.Stdout
 			if jsonMode {

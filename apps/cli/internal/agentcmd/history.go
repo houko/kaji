@@ -155,7 +155,7 @@ func newAgentSideChatCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "side-chat <agent-id> <question>",
 		Short: "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent",
-		Long:  "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent. The answer is printed. The side chat is an agent of its own that kaji send continues, and it is archived or deleted with its agent.",
+		Long:  "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent. The answer is printed. The side chat is an agent of its own that kaji send continues, and it is archived or deleted with its agent. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			question := strings.TrimSpace(strings.Join(args[1:], " "))
@@ -196,8 +196,7 @@ func newAgentSideChatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printWaitResult(describeWait(out, side.ID, timeout))
-			return nil
+			return finishWait(describeWait(out, side.ID, timeout))
 		},
 	}
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")

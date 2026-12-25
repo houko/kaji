@@ -580,6 +580,8 @@ type ProviderUserConf struct {
 	Description      string                 `json:"description,omitempty" yaml:"description,omitempty"`
 	Command          []string               `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
 	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
+	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
+	HasSecret bool `json:"hasSecret,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions
