@@ -197,6 +197,58 @@ func TestArchiveNowRemovesTheWorktreeOnlyOnceUndoIsGone(t *testing.T) {
 	}
 }
 
+// Undo on the toast of an earlier archive must keep that worktree, although a later archive is the last step now.
+func TestUndoOnAnEarlierArchiveKeepsItsWorktree(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a", "b")
+	for _, id := range []string{"a", "b"} {
+		seq := s.Shell.undoSeq
+		s.Shell.ArchiveWorkspacesNow([]protocol.Workspace{*s.workspaceByID(id)}, true, true)
+		app.WaitUntil(5*time.Second, func() bool { return s.Shell.undoSeq > seq })
+		app.Settle()
+	}
+	app.Press("id:toast-1-action")
+	app.WaitUntil(5*time.Second, func() bool { return !s.workspaceByID("a").Archived })
+	app.Advance(undoWindow + time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return len(d.removals()) > 0 })
+	if got := d.removals(); !slices.Equal(got, []string{"b"}) {
+		t.Fatalf("asked to delete the worktrees of %v, want only the one that was not undone", got)
+	}
+}
+
+// The toast of an archive that mod+z took back stays, and its end must not cut short the Undo of the next archive of the same workspace.
+func TestArchivingAgainAfterUndoOffersUndoInFull(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	archive := func() {
+		seq := s.Shell.undoSeq
+		s.Shell.ArchiveWorkspacesNow([]protocol.Workspace{*s.workspaceByID("a")}, true, true)
+		app.WaitUntil(5*time.Second, func() bool { return s.Shell.undoSeq > seq })
+	}
+	archive()
+	app.Advance(undoWindow * 3 / 5)
+	s.Shell.UndoLast()
+	app.WaitUntil(5*time.Second, func() bool { return !s.workspaceByID("a").Archived })
+	archive()
+	app.Advance(undoWindow * 3 / 5)
+	time.Sleep(200 * time.Millisecond)
+	if got := d.removals(); s.Shell.undo == nil || len(got) != 0 {
+		t.Fatalf("the worktrees of %v went while Undo was offered", got)
+	}
+}
+
+// The undo window outlives a move to another computer, which must not be asked about workspaces it does not have.
+func TestUndoOnAnotherHostAsksItForNothing(t *testing.T) {
+	app, s, d := startArchiveApp(t, "a")
+	s.Shell.ArchiveWorkspacesNow(s.Workspaces.GetUntracked(), true, true)
+	app.WaitUntil(5*time.Second, func() bool { return s.Shell.undo != nil })
+	s.ActiveHostID.Set("other")
+	s.Workspaces.Set(nil)
+	s.Shell.UndoLast()
+	app.WaitFor("text:"+locales.DaemonNotConnected(s.Scope), 5*time.Second)
+	if got := d.restored(); len(got) != 0 {
+		t.Fatalf("asked the other computer to restore %v", got)
+	}
+}
+
 func TestArchiveNowSaysWhyItFailed(t *testing.T) {
 	app, s, d := startArchiveApp(t, "a", "b")
 	d.refuse = "disk full"

@@ -209,11 +209,9 @@ type ShellUIState struct {
 	sessions       map[string]*workspaceSession
 	pendingRestore map[string]bool
 	// paneBefore is the pane TogglePane leaves when it shows another.
-	paneBefore   PaneKind
-	switching    bool
-	preferAgent  map[string]string
-	lastArchived []string
-	archiveBatch int
+	paneBefore  PaneKind
+	switching   bool
+	preferAgent map[string]string
 	// undo takes back the last Done, Snooze or Archive while the toast that offers Undo shows (UndoLast); undoSeq numbers the steps, so a toast that closes ends only its own step's window.
 	undo    func()
 	undoSeq int
@@ -591,6 +589,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 		app.NotifyError(locales.DaemonNotConnected(app.Scope))
 		return
 	}
+	host := app.ActiveHostID.GetUntracked()
 	sh.ClearSelection()
 	// The archived workspaces leave this list, and with them what comes after the open one.
 	needs := slices.Clone(sh.untrackedNeedsOrder())
@@ -608,6 +607,13 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			archived = append(archived, ws)
 		}
 		app.Scope.Post(func() {
+			if len(failures) > 0 {
+				app.NotifyError(strings.Join(failures, "\n"))
+			}
+			if len(archived) == 0 || app.ActiveHostID.GetUntracked() != host {
+				// The workspaces of another computer have no place in the list of the one the app moved to meanwhile.
+				return
+			}
 			ids := make([]string, 0, len(archived))
 			var worktrees []string
 			for _, ws := range archived {
@@ -618,15 +624,6 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 					worktrees = append(worktrees, ws.ID)
 				}
 			}
-			if len(failures) > 0 {
-				app.NotifyError(strings.Join(failures, "\n"))
-			}
-			if len(ids) == 0 {
-				return
-			}
-			sh.archiveBatch++
-			batch := sh.archiveBatch
-			sh.lastArchived = ids
 			for _, id := range worktrees {
 				sh.pendingWorktreeRemoval[id] = true
 			}
@@ -636,10 +633,23 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 				title = locales.ShellArchivedOne(app.Scope, archived[0].Title)
 			}
 			// The undo window closes with the toast that offers Undo, not on a separate timer: the toast's timeout pauses while the pointer is over it or the app is in the background, and a fixed timer would remove the worktree while Undo is still on screen.
-			seq := sh.offerUndo(sh.UndoLastArchive)
-			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: func() { sh.runUndo(seq) }, Duration: undoWindow, OnClose: func() {
+			undone := false
+			undo := func() {
+				if !undone {
+					undone = true
+					sh.undoArchive(host, ids)
+				}
+			}
+			seq := sh.offerUndo(undo)
+			// The button takes back its own archive even when it is no longer the last step: closing the toast without that would delete the worktrees the user just asked to keep.
+			app.Toasts.Show(ui.ToastContent{Title: title, Action: locales.ShellUndo(app.Scope), OnAction: func() {
 				sh.closeUndo(seq)
-				sh.finishArchive(batch, worktrees, force)
+				undo()
+			}, Duration: undoWindow, OnClose: func() {
+				sh.closeUndo(seq)
+				if !undone {
+					sh.finishArchive(worktrees, force)
+				}
 			}})
 		})
 	}()
@@ -668,12 +678,9 @@ func (sh *ShellUIState) leaveArchived(ids, needs []string) {
 	app.SelectWorkspace(next)
 }
 
-// finishArchive closes the undo window of archive batch and removes the worktrees of it that are still archived.
-func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool) {
+// finishArchive removes the worktrees of an archive whose undo window closed that are still archived.
+func (sh *ShellUIState) finishArchive(worktrees []string, force bool) {
 	app := sh.app
-	if sh.archiveBatch == batch {
-		sh.lastArchived = nil
-	}
 	archived := map[string]bool{}
 	for _, w := range app.Workspaces.GetUntracked() {
 		archived[w.ID] = w.Archived
@@ -701,12 +708,16 @@ func (sh *ShellUIState) finishArchive(batch int, worktrees []string, force bool)
 	}()
 }
 
-// UndoLastArchive restores the workspaces the last archive took away while its undo window is open (Paseo workspace.archive.undo).
-func (sh *ShellUIState) UndoLastArchive() {
-	ids := sh.lastArchived
-	sh.lastArchived = nil
+// undoArchive restores the workspaces ids an archive on host took away while its undo window is open (Paseo workspace.archive.undo).
+func (sh *ShellUIState) undoArchive(host string, ids []string) {
 	for _, id := range ids {
 		delete(sh.pendingWorktreeRemoval, id)
+	}
+	if sh.app.ActiveHostID.GetUntracked() != host {
+		sh.app.NotifyError(locales.DaemonNotConnected(sh.app.Scope))
+		return
+	}
+	for _, id := range ids {
 		sh.app.UnarchiveWorkspace(id)
 	}
 }
