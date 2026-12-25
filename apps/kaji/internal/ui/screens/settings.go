@@ -893,7 +893,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title:  h.Name,
-							Detail: h.URL,
+							Detail: h.Address(),
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
