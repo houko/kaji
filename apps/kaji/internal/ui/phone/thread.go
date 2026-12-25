@@ -37,7 +37,7 @@ type ThreadRow struct {
 	TestID    string
 	LabelFunc func() string
 	Avatar    core.Node
-	// Name is a person's name, with what they work on in Work, or an agent's task without Work, with its project in Project.
+	// Name is a person's name, with what they work on in Work, or a session's task without Work, with its project in Project.
 	Name, Work, Project func() string
 	Time                func() string
 	Tone                func() Tone
@@ -169,7 +169,7 @@ func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, OnPress: func(core.PressEvent) { r.OnPress() }, OnLongPress: func(core.PressEvent) { hold() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 9, Left: Inset}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: focusRingNeg2}
 		},
 		Children: []core.Node{
 			r.Avatar,

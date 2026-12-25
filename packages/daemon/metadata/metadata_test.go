@@ -209,7 +209,7 @@ func (p *scriptedProvider) Snapshot(context.Context) protocol.ProviderSnapshotEn
 func (p *scriptedProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (p *scriptedProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p *scriptedProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 func (p *scriptedProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
@@ -262,7 +262,7 @@ func TestVerifyProvider(t *testing.T) {
 	} {
 		p.reqs = nil
 		p.reply = func(r providers.TurnRequest) (string, error) {
-			decision, err := r.AskPermission(context.Background(), protocol.AgentPermissionRequest{})
+			decision, err := r.AskPermission(context.Background(), protocol.SessionPermissionRequest{})
 			if err != nil || decision != protocol.PermissionDeny || r.Mode != "plan" || r.Model != req.Model || r.Resume != nil {
 				t.Fatal("incorrect check configuration")
 			}
@@ -302,7 +302,7 @@ func TestGenerateWithFallback(t *testing.T) {
 	if req.Mode != "plan" || req.Model != "good-model" || req.ThinkingOption != "low" || req.Cwd != "/repo" || req.AskPermission == nil {
 		t.Fatalf("unexpected turn request: %+v", req)
 	}
-	if d, _ := req.AskPermission(context.Background(), protocol.AgentPermissionRequest{}); d != protocol.PermissionDeny {
+	if d, _ := req.AskPermission(context.Background(), protocol.SessionPermissionRequest{}); d != protocol.PermissionDeny {
 		t.Fatalf("permission must be denied, got %q", d)
 	}
 

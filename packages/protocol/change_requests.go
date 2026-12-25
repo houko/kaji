@@ -2,7 +2,7 @@ package protocol
 
 import "time"
 
-// Change request (pull request / merge request) messages: worktree checkout from a PR, the untrusted-automation gate, PR activity timelines, and agent PR watches.
+// Change request (pull request / merge request) messages: worktree checkout from a PR, the untrusted-automation gate, PR activity timelines, and session PR watches.
 const (
 	MsgWorkspaceTrustReq          = "workspace.trust.request"
 	MsgWorkspaceTrustResp         = "workspace.trust.response"
@@ -20,7 +20,7 @@ const (
 	MsgWorktreeArchiveResp       = "worktree.archive.response"
 )
 
-// AttachmentPRContext is the AgentAttachment type of a pull request comment, review thread or check added to chat; its Data is the text the agent reads.
+// AttachmentPRContext is the SessionAttachment type of a pull request comment, review thread or check added to chat; its Data is the text the session reads.
 const AttachmentPRContext = "pr_context"
 
 // Worktree creation actions, mirroring Paseo's branch-off / checkout intents.
@@ -32,7 +32,7 @@ const (
 // ChangeRequestCheckoutSource names a change request whose head a new worktree starts from.
 type ChangeRequestCheckoutSource struct {
 	Kind   string `json:"kind"`            // "change_request"
-	Forge  string `json:"forge,omitempty"` // "github" (default)
+	Forge  string `json:"forge,omitempty"` // "github"; empty also checks out what gh cannot look up, such as a merge request, as untrusted
 	Number int    `json:"number"`
 }
 
@@ -228,10 +228,10 @@ type ChangeRequestSnapshot struct {
 	Activity []ChangeRequestActivity `json:"activity"`
 }
 
-// ChangeRequestWatchRequest subscribes or unsubscribes an agent from a change request URL.
+// ChangeRequestWatchRequest subscribes or unsubscribes a session from a change request URL.
 type ChangeRequestWatchRequest struct {
-	AgentID string `json:"agentId"`
-	URL     string `json:"url"`
+	SessionID string `json:"sessionId"`
+	URL       string `json:"url"`
 }
 
 // ChangeRequestSubscription is the result of subscribing: the current status plus whether the watch was registered (closed or merged change requests are not watched).
@@ -248,11 +248,11 @@ type ChangeRequestUnsubscription struct {
 	Removed bool   `json:"removed"`
 }
 
-// ChangeRequestWatch lists one agent watching one change request.
+// ChangeRequestWatch lists one session watching one change request.
 type ChangeRequestWatch struct {
 	URL         string    `json:"url"`
 	Description string    `json:"description"`
-	AgentID     string    `json:"agentId"`
+	SessionID   string    `json:"sessionId"`
 	StartedAt   time.Time `json:"startedAt"`
 	State       string    `json:"state"`
 	ChecksState string    `json:"checksState"`

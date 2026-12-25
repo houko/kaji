@@ -40,7 +40,8 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	switch kind {
 	case state.PaneDiff:
 		return newPhoneChanges(cx, app).render(cx)
-	case state.PaneGit:
+	// A window that narrows with the repository view open shows the commits instead.
+	case state.PaneGit, state.PaneRepository:
 		return phoneGitPage(cx, app)
 	case state.PaneTerminal:
 		return phoneTerminalPage(cx, app)
@@ -50,8 +51,10 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 		return phoneBrowserPage(cx, app)
 	case state.PaneScripts:
 		return phoneScriptsPage(cx, app)
+	case state.PaneCanvas:
+		return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), canvasPane(cx, app)}}
 	}
-	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), design.Pane(cx, app)}}
+	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), core.View{Style: phone.Fill.Merge(core.Style{Padding: core.Edges{Bottom: 8}}), Children: []core.Node{design.Pane(cx, app)}}}}
 }
 
 // toolTitle names the tool kind, as the contact's page does.
@@ -102,7 +105,7 @@ func imagePage(cx *core.Scope, app *state.AppState, file string) core.Node {
 		phone.PushHeader{Title: func() string { return name }, Back: phone.Back(cx, app)},
 		core.Scroll{Behavior: phone.Typing, TestID: "thread-image-zoom", Style: phone.Fill, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) }, MinZoomScale: 1, MaxZoomScale: 5, Children: []core.Node{
 			core.View{StyleFunc: func() core.Style { return core.Style{Height: core.Pt(height.Get())} }, Children: []core.Node{
-				HostImage(cx, app, protocol.AgentAttachment{Type: "image", Name: name, Path: file}, core.Style{Width: core.Pct(100), Height: core.Pct(100)}, core.Contain),
+				HostImage(cx, app, protocol.SessionAttachment{Type: "image", Name: name, Path: file}, core.Style{Width: core.Pct(100), Height: core.Pct(100)}, core.Contain),
 			}},
 		}},
 	}}

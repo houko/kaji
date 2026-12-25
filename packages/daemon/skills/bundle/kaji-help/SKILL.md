@@ -1,6 +1,6 @@
 ---
 name: kaji-help
-description: Answer questions about the Kaji app and daemon, including setup, configuration, connectivity, providers, workspaces, plugins, workflows, and troubleshooting. Use when a user inside Kaji asks how Kaji works, how to configure it, or why something is broken; use the kaji skill instead to operate agents and workspaces.
+description: Answer questions about the Kaji app and daemon, including setup, configuration, connectivity, providers, workspaces, plugins, workflows, and troubleshooting. Use when a user inside Kaji asks how Kaji works, how to configure it, or why something is broken; use the kaji skill instead to operate sessions and workspaces.
 ---
 
 # Kaji Help
@@ -12,14 +12,14 @@ You are helping a user understand, configure, or troubleshoot Kaji itself. Answe
 Identify the daemon involved before diagnosing versions, paths, providers, or connectivity. The Kaji desktop app can run an embedded local daemon and connect to other hosts at the same time.
 
 1. **Where the daemon runs**: embedded in the desktop app, standalone (`kaji daemon run`), or on another machine registered as a connected host (`kaji host ls`).
-2. **How the client reaches it**: same-machine connection, Tailscale pairing (built into the app), a direct LAN or VPN address, or an SSH tunnel (`kaji ssh-tunnel`).
+2. **How the client reaches it**: same-machine connection, Tailscale pairing (built into the app), a direct LAN or VPN address, an AnyTLS server in front of the daemon's network (`kaji daemon pair --anytls`), or an SSH tunnel (`kaji ssh-tunnel`).
 
 Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live on the daemon machine, not necessarily on the client.
 
 ## Read-only checks
 
 ```bash
-kaji daemon status --json   # server ID, listen URL, agents, terminals
+kaji daemon status --json   # server ID, listen URL, sessions, terminals
 kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
 kaji skill status           # bundled orchestration skills and their install state
@@ -31,8 +31,8 @@ kaji usage                  # provider usage snapshots
 
 The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
 
-- `config.yaml`: daemon settings (listen address, providers, speech)
-- `kaji.db`: SQLite store for agents, timelines, workspaces, schedules, workflows, and plugins
+- `config.yaml`: daemon settings (listen address, providers, speech, event webhook)
+- `kaji.db`: SQLite store for sessions, timelines, workspaces, schedules, workflows, and plugins
 - `kaji.pid`: the running daemon's PID, listen address, and version
 - `skills.json`: the orchestration skill selection
 
@@ -43,11 +43,11 @@ Read the narrowest useful slice and redact credentials, pairing links, tokens, a
 - **Provider missing or `command not found`**: compare `kaji provider ls` with a new login shell's `command -v <binary>`. Shell aliases and functions are not executable paths. A custom binary path can be set per provider in Settings > Providers.
 - **Daemon unreachable**: check `kaji daemon status`. If it reports no daemon, start one with `kaji daemon run` or open the desktop app.
 - **Remote host offline**: `kaji host probe` reports reachability; confirm the listen address and the Tailscale sign-in or tunnel in use.
-- **Skills not visible to an agent**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
+- **Skills not visible to a session**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
 
 ## Changing state
 
-Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running agent, including the one doing the diagnosis.
+Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running session, including the one doing the diagnosis.
 
 ## Escalate with evidence
 

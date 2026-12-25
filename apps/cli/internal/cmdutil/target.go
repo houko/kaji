@@ -3,11 +3,13 @@
 package cmdutil
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/skip2/go-qrcode"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -15,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // ErrNoPairingAddress reports a pairing link that names no address the CLI can dial, as links made for the former relay do.
@@ -44,6 +47,11 @@ func effectiveHost(homeFlagSet, hostFlagSet bool) (string, error) {
 	return envHost, nil
 }
 
+// RemoteHost returns the daemon that --host names, or else $KAJI_HOST, and "" when a command acts on the home of this computer. A command that reads or changes that home itself has to ask this rather than FlagHost.
+func RemoteHost() (string, error) {
+	return effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
+}
+
 // isPairingLink reports whether a --host value is a pairing offer (link or raw JSON offer) rather than an address.
 func isPairingLink(host string) bool {
 	h := strings.TrimSpace(host)
@@ -53,9 +61,9 @@ func isPairingLink(host string) bool {
 	return strings.HasPrefix(h, "https://") && (strings.Contains(h, "offer=") || strings.Contains(h, "#offer"))
 }
 
-// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL.
+// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL. An anytls:// URI stays as it is for client.DialTransport.
 func hostToWSURL(host string) string {
-	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") {
+	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") || anytls.IsURI(host) {
 		return host
 	}
 	return "ws://" + host + "/ws"
@@ -85,21 +93,34 @@ func targetFromHost(host, token string) (client.Options, error) {
 	return base, nil
 }
 
-// localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port.
-func localWSURL() string {
-	if cfgMgr, err := config.Open(FlagHome); err == nil {
-		if rec, err := cfgMgr.ReadPID(); err == nil && rec.ListenAddr != "" {
-			return "ws://" + rec.ListenAddr + "/ws"
-		}
-		if addr := cfgMgr.Config().ListenAddr; addr != "" {
-			return "ws://" + addr + "/ws"
-		}
+// localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port. A config that cannot be read is an error, because the daemon of another home may answer on the default port.
+func localWSURL() (string, error) {
+	records, err := config.OpenRecords(FlagHome)
+	if err != nil {
+		return "", err
 	}
-	return "ws://127.0.0.1:6767/ws"
+	if rec, err := records.ReadPID(); err == nil && rec.ListenAddr != "" {
+		if rec.BalancerPID != 0 {
+			// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
+			_, _, _ = control.Find(FlagHome)
+		}
+		return "ws://" + rec.ListenAddr + "/ws", nil
+	}
+	mgr, err := config.Open(FlagHome)
+	if err != nil {
+		return "", err
+	}
+	if addr := mgr.Config().ListenAddr; addr != "" {
+		return "ws://" + addr + "/ws", nil
+	}
+	return "ws://127.0.0.1:6767/ws", nil
 }
 
+// slowDaemonTimeout is how long a daemon that is there may take to say that it is the one of the chosen home.
+const slowDaemonTimeout = 10 * time.Second
+
 func resolveDaemonTarget() (client.Options, error) {
-	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
+	host, err := RemoteHost()
 	if err != nil {
 		return client.Options{}, err
 	}
@@ -112,12 +133,44 @@ func resolveDaemonTarget() (client.Options, error) {
 		if err != nil {
 			return client.Options{}, err
 		}
-		if !ok || !inst.Healthy {
+		if !ok || !inst.Healthy && !inst.Answers(slowDaemonTimeout) {
 			return client.Options{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
 		}
 		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
-	return client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+	if home := chosenHome(); home != "" {
+		// The configured port says nothing about whose daemon answers there: a new home is configured with the default port, which the user's main daemon has.
+		inst, ok, err := control.Find(FlagHome)
+		if err != nil {
+			return client.Options{}, err
+		}
+		if !ok {
+			return client.Options{}, fmt.Errorf("no daemon is running for the Kaji home %s; start one with kaji daemon start, or choose a daemon with --host", home)
+		}
+		if !inst.Healthy && !inst.Answers(slowDaemonTimeout) {
+			// The record outlives a crash, after which the process may be any other one and the port another daemon's.
+			return client.Options{}, fmt.Errorf("the daemon recorded for the Kaji home %s (PID %d, %s) does not answer; start it with kaji daemon start, or choose a daemon with --host", home, inst.PID, inst.ListenAddr)
+		}
+		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+	}
+	url, err := localWSURL()
+	if err != nil {
+		return client.Options{}, err
+	}
+	return client.Options{URL: url, ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+}
+
+// chosenHome returns the Kaji home named by --home, $KAJI_HOME or $PASEO_HOME, as config.ResolveHomeDir reads them, or "" when the CLI uses the default one.
+func chosenHome() string {
+	if globalFlagChanged("home") {
+		return FlagHome
+	}
+	return cmp.Or(strings.TrimSpace(os.Getenv("KAJI_HOME")), strings.TrimSpace(os.Getenv("PASEO_HOME")))
+}
+
+// DaemonChosen reports whether a flag or the environment names the daemon, rather than leaving it to the default home.
+func DaemonChosen() bool {
+	return globalFlagChanged("host") || chosenHome() != "" || strings.TrimSpace(os.Getenv("KAJI_HOST")) != ""
 }
 
 func dialTarget(ctx context.Context, opts client.Options, handlers client.EventHandlers) (*client.Client, error) {

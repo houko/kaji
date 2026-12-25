@@ -67,10 +67,10 @@ func TestDaemonWebSocketE2E(t *testing.T) {
 
 	// 3. Create workspace with initial demo agent prompt.
 	reqData, _ := protocol.MarshalSessionPayload(protocol.CreateWorkspaceRequest{
-		Cwd:           workDir,
-		Title:         "E2E Workspace",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            workDir,
+		Title:          "E2E Workspace",
+		InitialSession: &protocol.SessionConfig{Provider: "demo"},
+		InitialPrompt:  "Summarize this workspace",
 	})
 	smBytes, _ := json.Marshal(protocol.SessionMessage{
 		Type:      protocol.MsgCreateWorkspaceReq,
@@ -110,7 +110,7 @@ func TestDaemonWebSocketE2E(t *testing.T) {
 			break
 		}
 	}
-	if created.Workspace.ID == "" || created.Agent == nil {
-		t.Fatalf("expected created workspace and agent: %+v", created)
+	if created.Workspace.ID == "" || created.Session == nil {
+		t.Fatalf("expected created workspace and session: %+v", created)
 	}
 }

@@ -51,12 +51,12 @@ var legacyVisibleActions = []struct {
 	{"btn-context-window-details", locales.ContextWindowTitle},
 	{"btn-export-chat", locales.ChatExportMarkdown},
 	{"btn-side-chat", locales.SideChatAsk},
-	{"btn-fork-agent", locales.AgentFork},
-	{"btn-regenerate-agent-title", locales.TitleRegenerate},
-	{"btn-move-agent", locales.AgentMoveAction},
-	{"btn-copy-agent-link", locales.ComposerCopyAgentLink},
-	{"btn-archive-agent", locales.AgentArchive},
-	{"btn-new-agent", locales.AgentNew},
+	{"btn-fork-session", locales.SessionFork},
+	{"btn-regenerate-session-title", locales.TitleRegenerate},
+	{"btn-move-session", locales.SessionMoveAction},
+	{"btn-copy-session-link", locales.ComposerCopySessionLink},
+	{"btn-archive-session", locales.SessionArchive},
+	{"btn-new-session", locales.SessionNew},
 	{"btn-voice-overlay", locales.VoiceOverlayTitle},
 	{"editor-find-toggle", locales.ShellFindInPane},
 	{"composer-stash", locales.ComposerStash},
@@ -72,12 +72,12 @@ var legacyVisibleActions = []struct {
 	{"git-issues-btn", locales.GitIssuesTitle},
 	{"git-linear-btn", func(*core.Scope) string { return "Linear" }},
 	{"git-jira-btn", func(*core.Scope) string { return "Jira" }},
-	{"btn-pr-queue-agent", func(cx *core.Scope) string { return shortcuts.Label(cx, "review.sendNotes") }},
+	{"btn-pr-queue-session", func(cx *core.Scope) string { return shortcuts.Label(cx, "review.sendNotes") }},
 	{"btn-review-notes", locales.PaneDiff},
 	{"btn-post-pr-review", locales.DiffPostPRReview},
 	{"btn-voice-dictate", locales.ComposerVoice},
-	{"btn-rewind-agent", locales.AgentRewind},
-	{"bots-new-chat", locales.AgentNew},
+	{"btn-rewind-session", locales.SessionRewind},
+	{"bots-new-chat", locales.SessionNew},
 }
 
 // legacyScopedActions are the buttons the app showed before the redesign whose action a prefixed search of the command center reaches: prefix and the row's label are what the user types.
@@ -90,7 +90,7 @@ var legacyScopedActions = []struct {
 	{"git-issues-btn", "#", locales.GitIssuesTitle},
 }
 
-// paletteRows renders the command center's rows for a workspace with an agent on screen and a composer draft, where every context-dependent row shows, and returns them with the scope they were built in. The app connects to a port nothing listens on, so no host replaces the workspace.
+// paletteRows renders the command center's rows for a workspace with a session on screen and a composer draft, where every context-dependent row shows, and returns them with the scope they were built in. The app connects to a port nothing listens on, so no host replaces the workspace.
 func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.CommandItem, *core.Scope)) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -110,11 +110,16 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 		})
 	}, nsgotest.Idiom(core.IdiomDesktop))
 	ui.Post(func() {
+		app.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
+			info.Features.GitHost = true
+			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
+			return info
+		})
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.Agents.Set([]protocol.AgentSnapshot{{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"}})
-		app.SelectedAgentID.Set("agent-1")
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login"}})
+		app.SelectedSessionID.Set("session-1")
 		app.ComposerDraft.Set("draft")
 		app.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix login", State: "open"}})
 		app.ForgeComposer.Items.Set([]protocol.ForgeItem{{Kind: protocol.ForgeItemIssue, Forge: "github", Number: 12, Title: "Login redirect loops"}})
@@ -149,14 +154,14 @@ func TestEveryShortcutActionHasAPaletteRow(t *testing.T) {
 
 func TestAttentionSlotPaletteRows(t *testing.T) {
 	ui, app, rows := paletteRows(t)
-	question := protocol.AgentQuestionRequest{ID: "q-1", AgentID: "agent-1", Kind: "question", Questions: []protocol.AgentQuestionItem{
-		{Header: "Database", Options: []protocol.AgentQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
+	question := protocol.SessionQuestionRequest{ID: "q-1", SessionID: "session-1", Kind: "question", Questions: []protocol.SessionQuestionItem{
+		{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
 	}}
 	ui.Post(func() {
-		app.Agents.Set([]protocol.AgentSnapshot{{
-			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login",
-			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
-			PendingQuestions:   []protocol.AgentQuestionRequest{question},
+		app.Sessions.Set([]protocol.SessionSnapshot{{
+			ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login",
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-1", ToolName: "Bash"}},
+			PendingQuestions:   []protocol.SessionQuestionRequest{question},
 		}})
 	})
 	ui.Settle()
@@ -213,9 +218,9 @@ func TestHomeListPaletteRows(t *testing.T) {
 		t.Fatalf("list rows show outside Home: %v", got)
 	}
 	ui.Post(func() {
-		app.Agents.Set([]protocol.AgentSnapshot{{
-			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login", Status: protocol.AgentStatusRunning,
-			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
+		app.Sessions.Set([]protocol.SessionSnapshot{{
+			ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login", Status: protocol.SessionStatusRunning,
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-1", ToolName: "Bash"}},
 		}})
 		app.Home.Show(false)
 	})
@@ -291,7 +296,7 @@ func TestComposerCommandRows(t *testing.T) {
 		}
 		ids[it.ID] = true
 	}
-	for _, id := range []string{"composer:stash", "composer:copy-prompt-link", "shortcut:agent.config", "shortcut:composer.send.alternate", "shortcut:composer.paste.text"} {
+	for _, id := range []string{"composer:stash", "composer:copy-prompt-link", "shortcut:session.config", "shortcut:composer.send.alternate", "shortcut:composer.paste.text"} {
 		if !ids[id] {
 			t.Errorf("Send's More… lacks %s: %v", id, ids)
 		}

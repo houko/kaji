@@ -5,8 +5,6 @@ package toolcmd
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +17,8 @@ import (
 
 func NewTerminalCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "terminal", Short: "PTY terminal commands"}
-	cmd.AddCommand(&cobra.Command{
+	var lsWorkspace string
+	lsCmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List active terminals",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -30,25 +29,33 @@ func NewTerminalCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			list, err := cl.ListTerminals(ctx, "")
+			if lsWorkspace != "" {
+				if _, err := cmdutil.FindWorkspace(ctx, cl, lsWorkspace); err != nil {
+					return err
+				}
+			}
+			list, err := cl.ListTerminals(ctx, lsWorkspace)
 			if err != nil {
 				return err
 			}
 			cmdutil.PrintOutput(list, func() {
 				for _, t := range list {
-					fmt.Printf("%-12s %-16s %s\n", t.ID, t.Title, t.Cwd)
+					fmt.Printf("%-12s %-16s %-14s %-9s %s\n", t.ID, t.Title, terminalState(t), fmt.Sprintf("%dx%d", t.Cols, t.Rows), t.Cwd)
 				}
 			})
 			return nil
 		},
-	})
+	}
+	cmdutil.NamedVar(lsCmd.Flags(), &lsWorkspace, "workspace", "Only this workspace's terminals")
+	cmd.AddCommand(lsCmd)
 	addTerminalSubcommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
 // addTerminalSubcommands adds Paseo's terminal create, kill, capture and send-keys, and rename.
 func addTerminalSubcommands(cmd *cobra.Command) {
-	cmd.AddCommand(newTerminalCreateCmd(), newTerminalKillCmd(), newTerminalCaptureCmd(), newTerminalSendKeysCmd(), newTerminalRenameCmd())
+	cmd.AddCommand(newTerminalCreateCmd(), newTerminalKillCmd(), newTerminalCaptureCmd(), newTerminalSendKeysCmd(), newTerminalRenameCmd(), newTerminalResizeCmd())
 }
 
 // withTerminalClient dials the daemon for one terminal command.
@@ -90,7 +97,7 @@ func resolveTerminalID(ctx context.Context, cl *client.Client, arg string) (stri
 			return "", fmt.Errorf("%q matches %d terminals: %s", arg, len(matches), strings.Join(matches, ", "))
 		}
 	}
-	return "", fmt.Errorf("no terminal found matching %q (see `kaji terminal ls`)", arg)
+	return "", fmt.Errorf("no terminal found matching %q (see `kaji terminal ls%s`)", arg, cmdutil.OnArg())
 }
 
 func newTerminalCreateCmd() *cobra.Command {
@@ -100,21 +107,19 @@ func newTerminalCreateCmd() *cobra.Command {
 		Short: "Create a terminal",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if workspaceID == "" && cwd == "" {
-				wd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				cwd = wd
-			}
-			if cwd != "" {
-				abs, err := filepath.Abs(cwd)
+			if cwd != "" || workspaceID == "" {
+				abs, err := cmdutil.WorkingDir(cwd)
 				if err != nil {
 					return err
 				}
 				cwd = abs
 			}
 			return withTerminalClient(func(ctx context.Context, cl *client.Client) error {
+				if workspaceID != "" {
+					if _, err := cmdutil.FindWorkspace(ctx, cl, workspaceID); err != nil {
+						return err
+					}
+				}
 				info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{
 					WorkspaceID: workspaceID,
 					Cwd:         cwd,
@@ -129,7 +134,7 @@ func newTerminalCreateCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(cmd.Flags(), &workspaceID, "workspace", "Workspace ID")
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: the current directory when no workspace is given)")
 	cmd.Flags().StringVar(&name, "name", "", "Terminal name")
 	cmd.Flags().StringVar(&profileID, "profile", "", "Terminal profile ID")

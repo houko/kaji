@@ -35,11 +35,19 @@ type worktreeLifecycle struct {
 	stopping  bool
 }
 
+// errUncommittedWorktree refuses an archive that would have to delete uncommitted work.
+var errUncommittedWorktree = errors.New("uncommitted changes")
+
+// errWorkspaceRestored ends an archive whose workspace came back during the teardown.
+var errWorkspaceRestored = errors.New("was restored while its worktree was being removed, so it is not archived")
+
 type lifecycleOp struct {
 	cancel context.CancelFunc
 	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
 	abort context.CancelFunc
 	done  chan struct{}
+	// undone tells, once done is closed, that an undo ended the removal of a worktree.
+	undone bool
 }
 
 const (
@@ -130,8 +138,8 @@ func (d *Daemon) worktreeRuntimeEnv(ws protocol.Workspace) map[string]string {
 	return worktree.RuntimeEnv(d.worktreeSourceCheckout(ws), ws.Cwd, ws.Branch, ws.WorktreePort)
 }
 
-// agentWorktreeEnv is the part of worktreeRuntimeEnv that agents get in their turns. The .env is not in it, as an API key there would move an agent's CLI from a subscription to paid use. Neither is the branch, which changes: a provider that keeps a process per agent replaces it when the environment does, and ends its background work with it.
-func (d *Daemon) agentWorktreeEnv(workspaceID string) map[string]string {
+// sessionWorktreeEnv is the part of worktreeRuntimeEnv that sessions get in their turns. The .env is not in it, as an API key there would move a session's CLI from a subscription to paid use. Neither is the branch, which changes: a provider that keeps a process per session replaces it when the environment does, and ends its background work with it.
+func (d *Daemon) sessionWorktreeEnv(workspaceID string) map[string]string {
 	ws, ok, _ := d.store.GetWorkspace(workspaceID)
 	if !ok {
 		return nil
@@ -430,13 +438,11 @@ func (d *Daemon) reblockChangedSetup(ws *protocol.Workspace) (bool, error) {
 	if projectAllowsSetup(proj, cfg.Hash()) {
 		return false, nil
 	}
-	ws.SetupBlocked = true
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = true })
 	if err != nil {
 		return false, err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.publishSetupSnapshot(saved.ID, d.blockedSetupSnapshot(saved))
 	return true, nil
 }
@@ -461,13 +467,11 @@ func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
 	}
-	ws.SetupBlocked = false
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = false })
 	if err != nil {
 		return err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return nil
 }
 
@@ -495,11 +499,15 @@ func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSet
 	return resp, nil
 }
 
-// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks is refused up front with a *protocol.AtRiskLocalFilesError and changes nothing.
+// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its sessions, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks (a *protocol.AtRiskLocalFilesError) or uncommitted changes (errUncommittedWorktree) is refused up front and changes nothing.
 func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	if removeWorktree && !force {
 		if files := d.workspaceLocalFilesAtRisk(context.Background(), ws); files.Risky() {
 			return ws, &protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files}
+		}
+		// The worktree of a workspace that is archived already goes on to the removal, where git refuses and the workspace keeps the reason.
+		if !ws.Archived && d.workspaceUncommitted(context.Background(), ws) {
+			return ws, fmt.Errorf("worktree %s has %w; commit them, or archive with force to delete them", filepath.Base(ws.Cwd), errUncommittedWorktree)
 		}
 	}
 	return d.archiveWorkspaceContents(ws, removeWorktree, force)
@@ -508,11 +516,11 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 // archiveWorkspaceContents is archiveWorkspace without the local files check, for workspace cleanup under a keep_when level that lets gitignored files go with the worktree. force still decides whether git removes a worktree with changes.
 func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	d.stopWorkspaceSetup(ws.ID)
-	var archivedAgents []string
-	for _, ag := range d.agents.List(ws.ID, false) {
-		_ = d.agents.Abort(ag.ID)
-		if _, err := d.agents.Archive(ag.ID, true); err == nil {
-			archivedAgents = append(archivedAgents, ag.ID)
+	var archivedSessions []string
+	for _, ag := range d.sessions.List(ws.ID, false) {
+		_ = d.sessions.Abort(ag.ID)
+		if _, err := d.sessions.Archive(ag.ID, true); err == nil {
+			archivedSessions = append(archivedSessions, ag.ID)
 		}
 	}
 	for _, t := range d.terminals.List(ws.ID) {
@@ -527,9 +535,9 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 			cur.ArchivedAt = &now
 		}
 		cur.Archived = true
-		for _, id := range archivedAgents {
-			if !slices.Contains(cur.ArchivedAgentIDs, id) {
-				cur.ArchivedAgentIDs = append(cur.ArchivedAgentIDs, id)
+		for _, id := range archivedSessions {
+			if !slices.Contains(cur.ArchivedSessionIDs, id) {
+				cur.ArchivedSessionIDs = append(cur.ArchivedSessionIDs, id)
 			}
 		}
 		cur.SnoozedUntil = nil
@@ -590,12 +598,13 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		// Before this removal was registered, an undo may have brought the workspace back, or the removal before it may have ended and left its reason.
 		if cur, ok, _ := d.store.GetWorkspace(ws.ID); ok {
 			if !cur.Archived {
+				op.undone = true
 				return
 			}
 			ws = cur
 		}
 		// The teardown of a worktree already half deleted has run, and would miss files now.
-		partial := ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+		partial := partlyRemoved(ws)
 		if !partial {
 			err := d.runWorktreeTeardown(ctx, ws, &proj)
 			if ctx.Err() != nil {
@@ -603,6 +612,7 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				stopping := l.stopping
 				l.mu.Unlock()
 				if !stopping {
+					op.undone = true
 					return
 				}
 				err = errors.New("the daemon stopped before it deleted the worktree")
@@ -712,9 +722,9 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 		return unavailable("workspace_not_archived", "This workspace is not archived."), &ws
 	}
 	recoverable := func(action protocol.WorkspaceRecoveryAction) protocol.WorkspaceRecoveryState {
-		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch}
+		return protocol.WorkspaceRecoveryState{Kind: protocol.RecoveryKindRecoverable, WorkspaceID: ws.ID, WorkspaceName: ws.Title, Action: action, Branch: ws.Branch, WorktreeRemovalError: ws.WorktreeRemovalError}
 	}
-	if dirExists {
+	if dirExists && !partlyRemoved(ws) {
 		return recoverable(protocol.RecoveryUnarchive), &ws
 	}
 	if ws.Kind != protocol.WorkspaceKindWorktree {
@@ -734,7 +744,7 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 	return recoverable(protocol.RecoveryRestore), &ws
 }
 
-// restoreWorkspaceRecovery recreates a missing worktree on its branch when needed, then unarchives the workspace and the agents archive took down.
+// restoreWorkspaceRecovery recreates a missing or partly deleted worktree on its branch when needed, then unarchives the workspace and the sessions archive took down.
 func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
 	resp := protocol.WorkspaceRecoveryRestoreResponse{WorkspaceID: workspaceID}
 	d.cancelWorktreeRemoval(workspaceID)
@@ -756,7 +766,7 @@ func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID strin
 	return resp, nil
 }
 
-// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed, and unarchives the workspace and its agents.
+// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed or partly deleted, and unarchives the workspace and its sessions.
 func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
 	d.cancelWorktreeRemoval(workspaceID)
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
@@ -766,7 +776,7 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	if !ws.Archived {
 		return ws, nil
 	}
-	if ws.Kind == protocol.WorkspaceKindWorktree && !isDir(ws.Cwd) {
+	if ws.Kind == protocol.WorkspaceKindWorktree && (!isDir(ws.Cwd) || partlyRemoved(ws)) {
 		if err := d.recreateWorktree(ctx, ws); err != nil {
 			return ws, err
 		}
@@ -774,18 +784,28 @@ func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (
 	return d.unarchiveWorkspaceRecord(ws)
 }
 
-// recreateWorktree prunes the stale registration and adds the worktree back at its original path, on its branch when it still exists or as a new branch from the base otherwise.
+// partlyRemoved reports whether files of the archived worktree workspace ws may be gone because a deletion of its worktree broke off. What is left is not whole, and usually no worktree to git any more.
+func partlyRemoved(ws protocol.Workspace) bool {
+	return ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial
+}
+
+// recreateWorktree prunes the stale registration and adds the worktree back at its original path, on its branch when it still exists or as a new branch from the base otherwise. What a deletion that broke off left there is kept and completed.
 func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) error {
 	source := d.worktreeSourceCheckout(ws)
 	if source == "" {
 		return errors.New("the source repository needed to restore this worktree no longer exists")
 	}
-	_ = d.git.PruneWorktrees(ctx, source)
 	branch := ws.Branch
 	if branch == "" {
 		branch = "restored/" + ws.ID
 	}
-	_, err := d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	var err error
+	if isDir(ws.Cwd) {
+		err = d.git.RestorePartialWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	} else {
+		_ = d.git.PruneWorktrees(ctx, source)
+		_, err = d.git.CreateWorktree(ctx, source, branch, ws.BaseBranch, ws.Cwd)
+	}
 	if err != nil {
 		return fmt.Errorf("restore worktree: %w", err)
 	}
@@ -796,20 +816,16 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 }
 
 func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Workspace, error) {
-	for _, agentID := range ws.ArchivedAgentIDs {
-		_, _ = d.agents.Archive(agentID, false)
+	for _, sessionID := range ws.ArchivedSessionIDs {
+		_, _ = d.sessions.Archive(sessionID, false)
 	}
-	ws.Archived = false
-	ws.ArchivedAt = nil
-	ws.ArchivedAgentIDs = nil
-	ws.SnoozedUntil = nil
-	ws.WorktreeRemovalError = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
+		ws.Archived = false
+		ws.ArchivedAt = nil
+		ws.ArchivedSessionIDs = nil
+		ws.SnoozedUntil = nil
+		ws.WorktreeRemovalError = nil
+	})
 }
 
 func isDir(path string) bool {

@@ -30,7 +30,7 @@ func TestACPTerminalKillStopsShellPipeline(t *testing.T) {
 	// Wait until the pipeline is running so the kill does not race the shell's fork.
 	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
 		term.mu.Lock()
-		out := term.output
+		out := term.outputString()
 		term.mu.Unlock()
 		if strings.Contains(out, "ready") {
 			break

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Diff review notes (Orca's diff comments): line-anchored notes on a workspace's diff that the daemon keeps, so they survive restarts, reach every client and stay pinned after they were sent to an agent until resolved.
+// Diff review notes (Orca's diff comments): line-anchored notes on a workspace's diff that the daemon keeps, so they survive restarts, reach every client and stay pinned after they were sent to a session until resolved.
 const (
 	MsgReviewNoteListReq      = "review_note.list.request"
 	MsgReviewNoteListResp     = "review_note.list.response"
@@ -40,19 +40,19 @@ type ReviewNote struct {
 	Side        ReviewNoteSide `json:"side,omitempty"`
 	Body        string         `json:"body"`
 	Resolved    bool           `json:"resolved,omitempty"`
-	// SentAt is when the note last went to an agent, zero while it never did.
+	// SentAt is when the note last went to a session, zero while it never did.
 	SentAt     time.Time `json:"sentAt,omitzero"`
 	AnchorText string    `json:"anchorText,omitempty"`
 	// Outdated is computed on fetch: AnchorText is no longer in the file.
 	Outdated  bool      `json:"outdated,omitempty"`
 	CreatedAt time.Time `json:"createdAt,omitzero"`
 	UpdatedAt time.Time `json:"updatedAt,omitzero"`
-	// Review agent findings: ReviewID is the review run that wrote the note, AuthorAgentID its reviewer agent and AgentID the agent whose changes it reviewed; Severity and Check grade the finding. Notes people write leave them empty.
-	ReviewID      string         `json:"reviewId,omitempty"`
-	AuthorAgentID string         `json:"authorAgentId,omitempty"`
-	AgentID       string         `json:"agentId,omitempty"`
-	Severity      ReviewSeverity `json:"severity,omitempty"`
-	Check         string         `json:"check,omitempty"`
+	// Review session findings: ReviewID is the review run that wrote the note, AuthorSessionID its reviewer session and SessionID the session whose changes it reviewed; Severity and Check grade the finding. Notes people write leave them empty.
+	ReviewID        string         `json:"reviewId,omitempty"`
+	AuthorSessionID string         `json:"authorSessionId,omitempty"`
+	SessionID       string         `json:"sessionId,omitempty"`
+	Severity        ReviewSeverity `json:"severity,omitempty"`
+	Check           string         `json:"check,omitempty"`
 }
 
 // OnOldSide reports whether the note is on the diff's old side; notes without a side are on the new one.
@@ -88,7 +88,7 @@ type ReviewNoteResolveRequest struct {
 	Resolved    bool     `json:"resolved"`
 }
 
-// ReviewNoteMarkSentRequest records that notes went to an agent now; they stay until resolved, so the next send includes them again.
+// ReviewNoteMarkSentRequest records that notes went to a session now; they stay until resolved, so the next send includes them again.
 type ReviewNoteMarkSentRequest struct {
 	WorkspaceID string   `json:"workspaceId"`
 	IDs         []string `json:"ids"`
@@ -147,7 +147,7 @@ func absInt(v int) int {
 	return v
 }
 
-// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send notes to" menu, the PR panel's "Queue for agent" and review agent findings: heading, then one bullet per note at path:line (path:start-end for a range), marked with its severity and check when a reviewer wrote it, with the new-side lines around it when contents has the file.
+// ReviewCommentsPrompt is the review prompt builder shared by the diff pane's "Send notes to" menu, the PR panel's "Queue for session" and review session findings: heading, then one bullet per note at path:line (path:start-end for a range), marked with its severity and check when a reviewer wrote it, with the new-side lines around it when contents has the file.
 func ReviewCommentsPrompt(heading string, notes []ReviewNote, contents map[string]string) string {
 	const maxQuoted = 20
 	var b strings.Builder

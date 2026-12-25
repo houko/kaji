@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestStreamingDictationModelsAndVoiceAgent(t *testing.T) {
+func TestStreamingDictationModelsAndVoiceSession(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	var calls int
 	var callsMu sync.Mutex
@@ -123,20 +123,20 @@ func TestStreamingDictationModelsAndVoiceAgent(t *testing.T) {
 		t.Fatal("expected unknown model error")
 	}
 
-	// Voice agent is created once per cwd and reused.
+	// Voice session is created once per cwd and reused.
 	cwd := t.TempDir()
-	ag, err := cl.EnsureVoiceAgent(ctx, protocol.VoiceAgentEnsureRequest{Cwd: cwd})
+	ag, err := cl.EnsureVoiceSession(ctx, protocol.VoiceSessionEnsureRequest{Cwd: cwd})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ag.Provider != "demo" || ag.Labels[protocol.VoiceAgentLabel] != "orchestrator" {
-		t.Fatalf("voice agent = %+v", ag)
+	if ag.Provider != "demo" || ag.Labels[protocol.VoiceSessionLabel] != "orchestrator" {
+		t.Fatalf("voice session = %+v", ag)
 	}
-	again, err := cl.EnsureVoiceAgent(ctx, protocol.VoiceAgentEnsureRequest{Cwd: cwd})
+	again, err := cl.EnsureVoiceSession(ctx, protocol.VoiceSessionEnsureRequest{Cwd: cwd})
 	if err != nil || again.ID != ag.ID {
 		t.Fatalf("second ensure = %+v, %v", again, err)
 	}
-	if _, err := cl.EnsureVoiceAgent(ctx, protocol.VoiceAgentEnsureRequest{}); err == nil {
+	if _, err := cl.EnsureVoiceSession(ctx, protocol.VoiceSessionEnsureRequest{}); err == nil {
 		t.Fatal("expected error without cwd")
 	}
 }

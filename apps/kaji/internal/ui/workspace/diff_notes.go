@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -28,6 +29,50 @@ type diffNoteHooks struct {
 	start       func(path string, lines basediff.LineRange)
 	selectLines func(path string, lines *basediff.LineRange)
 	reveal      *core.Signal[string]
+	anchored    func() anchoredNotesIndex
+}
+
+// anchoredNotesIndex holds a workspace's review notes anchored once against the current diff files, indexed by file path and note ID for O(1) lookup across stacked file views.
+type anchoredNotesIndex struct {
+	byFile map[string][]protocol.ReviewNote
+	byID   map[string]protocol.ReviewNote
+}
+
+func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchoredNotesIndex] {
+	return core.NewMemoFunc(cx, func() anchoredNotesIndex {
+		anchored := app.ReviewNotes.Anchored()
+		if len(anchored) == 0 {
+			return anchoredNotesIndex{}
+		}
+		idx := anchoredNotesIndex{
+			byFile: make(map[string][]protocol.ReviewNote, len(anchored)),
+			byID:   make(map[string]protocol.ReviewNote, len(anchored)),
+		}
+		for _, n := range anchored {
+			idx.byFile[n.File] = append(idx.byFile[n.File], n)
+			idx.byID[n.ID] = n
+		}
+		return idx
+	}, anchoredNotesIndexEqual)
+}
+
+func anchoredNotesIndexEqual(a, b anchoredNotesIndex) bool {
+	if len(a.byID) != len(b.byID) || len(a.byFile) != len(b.byFile) {
+		return false
+	}
+	for id, na := range a.byID {
+		nb, ok := b.byID[id]
+		if !ok || na != nb {
+			return false
+		}
+	}
+	for f, la := range a.byFile {
+		lb, ok := b.byFile[f]
+		if !ok || !slices.Equal(la, lb) {
+			return false
+		}
+	}
+	return true
 }
 
 // newReviewNote is a note on the draft's lines, anchored to their text in the files the pane shows, which carry the contents of generated files loaded on request.
@@ -65,38 +110,52 @@ func noteLines(start, end int) string {
 
 // fileReviewNotes are the selected workspace's notes on path, placed in the diff shown (tracked).
 func fileReviewNotes(app *state.AppState, path string) []protocol.ReviewNote {
-	var mine []protocol.ReviewNote
-	for _, n := range app.ReviewNotes.Selected() {
-		if n.File == path {
-			mine = append(mine, n)
-		}
-	}
-	if len(mine) == 0 {
+	return app.ReviewNotes.AnchoredForFile(path)
+}
+
+func notesToAnnotations(notes []protocol.ReviewNote) []basediff.Annotation {
+	if len(notes) == 0 {
 		return nil
 	}
-	return state.AnchorReviewNotes(mine, app.DiffFiles.Get())
+	out := make([]basediff.Annotation, 0, len(notes))
+	for _, n := range notes {
+		side := basediff.New
+		if n.OnOldSide() {
+			side = basediff.Old
+		}
+		out = append(out, basediff.Annotation{ID: n.ID, Side: side, Line: n.EndLine})
+	}
+	return out
 }
 
 // reviewNoteAnnotations are a file's notes as the diff view's annotations, each under the last of its lines.
 func reviewNoteAnnotations(app *state.AppState, path func() string) func() []basediff.Annotation {
 	return func() []basediff.Annotation {
-		notes := fileReviewNotes(app, path())
-		out := make([]basediff.Annotation, 0, len(notes))
-		for _, n := range notes {
-			side := basediff.New
-			if n.OnOldSide() {
-				side = basediff.Old
-			}
-			out = append(out, basediff.Annotation{ID: n.ID, Side: side, Line: n.EndLine})
-		}
-		return out
+		return notesToAnnotations(fileReviewNotes(app, path()))
 	}
+}
+
+// reviewNoteAnnotationsWith reads a file's annotations from the shared anchored index and deduplicates with slices.Equal so unchanged files skip diff view relayouts.
+func reviewNoteAnnotationsWith(cx *core.Scope, idx func() anchoredNotesIndex, path func() string) func() []basediff.Annotation {
+	return core.NewMemoFunc(cx, func() []basediff.Annotation {
+		return notesToAnnotations(idx().byFile[path()])
+	}, slices.Equal).Get
 }
 
 // reviewNoteCard is a note under its lines (Orca's DiffCommentCard): its lines and state over its body with Resolve and Delete; a resolved note collapses to one muted line with Reopen.
 func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id string) core.Node {
+	return reviewNoteCardWith(cx, app, nil, path, id)
+}
+
+func reviewNoteCardWith(cx *core.Scope, app *state.AppState, idx func() anchoredNotesIndex, path func() string, id string) core.Node {
 	colors := ui.ColorsOf(cx)
 	note := core.NewMemo(cx, func() protocol.ReviewNote {
+		if idx != nil {
+			if n, ok := idx().byID[id]; ok {
+				return n
+			}
+			return protocol.ReviewNote{ID: id}
+		}
 		for _, n := range fileReviewNotes(app, path()) {
 			if n.ID == id {
 				return n
@@ -177,7 +236,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 	}
 }
 
-// reviewNoteBadges mark a note outdated, when its lines are gone, and sent, once it went to an agent.
+// reviewNoteBadges mark a note outdated, when its lines are gone, and sent, once it went to a session.
 func reviewNoteBadges(cx *core.Scope, note func() protocol.ReviewNote) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -204,7 +263,7 @@ const (
 	reviewCommentColumnMinPane = 880
 )
 
-// reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the agent. The footer sends the open comments to the agent on screen, or through "Send to…" to another agent, a new one, or the pull request as a review.
+// reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the session. The footer sends the open comments to the session on screen, or through "Send to…" to another session, a new one, or the pull request as a review.
 func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
@@ -226,7 +285,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 		}
 	}
 	targetName := func() string {
-		if a := app.SelectedAgent(); a != nil {
+		if a := app.SelectedSession(); a != nil {
 			if a.Title != "" {
 				return a.Title
 			}
@@ -308,7 +367,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 					return core.View{
 						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 4)},
 						Children: []core.Node{
-							core.Each(notes.Listed, func(c state.ReviewComment) string { return c.ID() },
+							core.EachFunc(notes.Listed, func(c state.ReviewComment) string { return c.ID() }, equalReviewComment,
 								func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 									return reviewCommentRow(cx, app, item, reveal, replyThread, replyText)
 								}),
@@ -329,14 +388,14 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				sendKey, sendToKey := app.Shell.ShortcutCombo("review.sendNotes"), app.Shell.ShortcutCombo("review.sendNotesTo")
 				return core.Group{
-					// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
+					// The session's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
 					motion.Action{
 						TestID:    "btn-send-review",
 						Flex:      1,
 						Style:     core.Style{MinWidth: core.Pt(0)},
 						TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						TextFunc: func() string {
-							label := locales.DiffSendToNewAgent(cx)
+							label := locales.DiffSendToNewSession(cx)
 							if name := targetName(); name != "" {
 								label = locales.DiffSendTo(cx, name)
 							}
@@ -347,7 +406,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						Disabled: func() bool { return len(notes.Sendable()) == 0 },
-						OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
+						OnPress:  func() { notes.SendTo(app.SelectedSessionID.GetUntracked()) },
 					},
 					motion.Menu{
 						TestID:       "btn-send-review-to",
@@ -364,11 +423,11 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						},
 						Children: []core.Node{
 							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-							core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
-								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+							core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := core.Untracked(cx, item).ID
 									return motion.MenuItem{
-										TestID: "review-send-agent-" + id,
+										TestID: "review-send-session-" + id,
 										TextFunc: func() string {
 											if a := item(); a.Title != "" {
 												return a.Title
@@ -376,15 +435,15 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 											return item().Provider
 										},
 										Icon:     theme.ProviderIcon(cx, item().Provider, app.ProviderExtends(item().Provider)),
-										Checked:  func() bool { return app.SelectedAgentID.Get() == id },
+										Checked:  func() bool { return app.SelectedSessionID.Get() == id },
 										Disabled: func() bool { return len(notes.Sendable()) == 0 },
 										OnSelect: func() { notes.SendTo(id) },
 									}
 								}),
 							ui.MenuSeparator{},
 							motion.MenuItem{
-								TestID:   "review-send-new-agent",
-								TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
+								TestID:   "review-send-new-session",
+								TextFunc: func() string { return locales.DiffSendNotesNewSession(cx) },
 								Icon:     lucide.Plus,
 								Disabled: func() bool { return len(notes.Sendable()) == 0 },
 								OnSelect: func() { notes.SendTo("") },
@@ -611,7 +670,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 						return action("btn-pr-thread-resolve-"+id, func() string { return locales.GitPRThreadResolve(cx) }, lucide.CircleCheck, func() { notes.SetThreadResolved(id, true) })
 					},
 				},
-				action("btn-pr-thread-agent-"+id, func() string { return locales.DiffThreadToAgent(cx) }, lucide.Bot, func() { notes.SendThread(id) }),
+				action("btn-pr-thread-session-"+id, func() string { return locales.DiffThreadToSession(cx) }, lucide.Bot, func() { notes.SendThread(id) }),
 				toComposer,
 			},
 		}
@@ -672,7 +731,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	children := []core.Node{head}
 	if !isThread {
 		children = append(children, core.Show{
-			When: func() bool { n := item().Note; return n != nil && n.AuthorAgentID != "" },
+			When: func() bool { n := item().Note; return n != nil && n.AuthorSessionID != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return reviewNoteAuthor(cx, app, func() protocol.ReviewNote {
 					if n := item().Note; n != nil {

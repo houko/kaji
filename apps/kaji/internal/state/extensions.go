@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // TrackWorkspaceTab ensures workspaceID appears in the open workspace tab bar.
@@ -62,7 +63,7 @@ func (s *AppState) SearchChats(query string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		res, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: q, Limit: 40})
+		res, err := cl.SearchChats(ctx, protocol.SearchSessionsRequest{Query: q, Limit: 40})
 		s.Scope.Post(func() {
 			if s.ChatSearchQuery.GetUntracked() != query {
 				return
@@ -76,7 +77,7 @@ func (s *AppState) SearchChats(query string) {
 }
 
 // queueMove moves the source to the target's slot without modifying the live snapshot.
-func queueMove(agentID string, rows []protocol.QueuedMessage, source, target string) (protocol.QueueReorderRequest, bool) {
+func queueMove(sessionID string, rows []protocol.QueuedMessage, source, target string) (protocol.QueueReorderRequest, bool) {
 	ids := make([]string, len(rows))
 	for i, q := range rows {
 		ids[i] = q.ID
@@ -87,26 +88,26 @@ func queueMove(agentID string, rows []protocol.QueuedMessage, source, target str
 	}
 	next := slices.Delete(slices.Clone(ids), from, from+1)
 	next = slices.Insert(next, to, source)
-	return protocol.QueueReorderRequest{AgentID: agentID, ExpectedIDs: ids, MessageIDs: next}, true
+	return protocol.QueueReorderRequest{SessionID: sessionID, ExpectedIDs: ids, MessageIDs: next}, true
 }
 
-func (s *AppState) QueueMoving(agentID string) bool {
-	return s.Chat.queueMoving.Get()[s.Chat.AgentDraftKey(agentID)]
+func (s *AppState) QueueMoving(sessionID string) bool {
+	return s.Chat.queueMoving.Get()[s.Chat.SessionDraftKey(sessionID)]
 }
 
-func (s *AppState) MoveQueuedMessage(agentID, source, target string) {
-	cl, ag := s.Client(), s.Agent(agentID)
-	if cl == nil || ag == nil || s.QueueMoving(agentID) {
+func (s *AppState) MoveQueuedMessage(sessionID, source, target string) {
+	cl, ag := s.Client(), s.Session(sessionID)
+	if cl == nil || ag == nil || s.QueueMoving(sessionID) {
 		return
 	}
-	if _, _, _, moved := protocol.AgentMovedTo(*ag); moved {
+	if _, _, _, moved := protocol.SessionMovedTo(*ag); moved {
 		return
 	}
-	req, ok := queueMove(agentID, ag.QueuedMessages, source, target)
+	req, ok := queueMove(sessionID, ag.QueuedMessages, source, target)
 	if !ok {
 		return
 	}
-	key := s.Chat.AgentDraftKey(agentID)
+	key := s.Chat.SessionDraftKey(sessionID)
 	moving := s.Chat.queueMoving
 	pending := maps.Clone(moving.GetUntracked())
 	pending[key] = true
@@ -119,7 +120,7 @@ func (s *AppState) MoveQueuedMessage(agentID, source, target string) {
 			next := maps.Clone(moving.GetUntracked())
 			delete(next, key)
 			moving.Set(next)
-			// Agent updates are broadcast before the reply. A late reply must not replace a newer turn.
+			// Session updates are broadcast before the reply. A late reply must not replace a newer turn.
 			if s.Client() != cl || err == nil {
 				return
 			}
@@ -133,21 +134,21 @@ func (s *AppState) MoveQueuedMessage(agentID, source, target string) {
 }
 
 // EditQueuedMessage returns the prompt to its composer only after the daemon withdraws it.
-func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage) {
-	s.withdrawQueuedMessage(agentID, msg, true)
+func (s *AppState) EditQueuedMessage(sessionID string, msg protocol.QueuedMessage) {
+	s.withdrawQueuedMessage(sessionID, msg, true)
 }
 
 // RemoveQueuedMessage offers to recover the withdrawn prompt as a draft.
-func (s *AppState) RemoveQueuedMessage(agentID string, msg protocol.QueuedMessage) {
-	s.withdrawQueuedMessage(agentID, msg, false)
+func (s *AppState) RemoveQueuedMessage(sessionID string, msg protocol.QueuedMessage) {
+	s.withdrawQueuedMessage(sessionID, msg, false)
 }
 
-func (s *AppState) withdrawQueuedMessage(agentID string, msg protocol.QueuedMessage, edit bool) {
+func (s *AppState) withdrawQueuedMessage(sessionID string, msg protocol.QueuedMessage, edit bool) {
 	cl := s.Client()
 	if cl == nil {
 		return
 	}
-	key := s.Chat.AgentDraftKey(agentID)
+	key := s.Chat.SessionDraftKey(sessionID)
 	restored := false
 	restore := func() {
 		if !restored {
@@ -158,9 +159,9 @@ func (s *AppState) withdrawQueuedMessage(agentID string, msg protocol.QueuedMess
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		// The agent update already carries the new queue. Reapplying the reply
+		// The session update already carries the new queue. Reapplying the reply
 		// could overwrite changes that arrived while this callback was pending.
-		_, err := cl.RemoveQueuedMessage(ctx, agentID, msg.ID)
+		_, err := cl.RemoveQueuedMessage(ctx, sessionID, msg.ID)
 		s.Scope.Post(func() {
 			if err == nil && edit {
 				restore()
@@ -197,7 +198,7 @@ func (s *AppState) withdrawQueuedMessage(agentID string, msg protocol.QueuedMess
 }
 
 // SendQueuedMessageNow aborts any active turn and immediately dispatches a queued message.
-func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
+func (s *AppState) SendQueuedMessageNow(sessionID, messageID string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -205,7 +206,7 @@ func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		_, err := cl.SendQueuedMessageNow(ctx, agentID, messageID)
+		_, err := cl.SendQueuedMessageNow(ctx, sessionID, messageID)
 		s.Scope.Post(func() {
 			if s.Client() != cl {
 				return
@@ -217,9 +218,9 @@ func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
 	}()
 }
 
-// ComposerProfile is the name of the profile the composer shows: the one the selected agent was created from, else the one the next new agent starts from; "" for none.
+// ComposerProfile is the name of the profile the composer shows: the one the selected session was created from, else the one the next new session starts from; "" for none.
 func (s *AppState) ComposerProfile() string {
-	if ag := s.SelectedAgent(); ag != nil {
+	if ag := s.SelectedSession(); ag != nil {
 		return ag.ProfileName
 	}
 	id := s.SelectedProfileID.Get()
@@ -232,16 +233,16 @@ func (s *AppState) ComposerProfile() string {
 }
 
 // UsesProfile reports whether p is the composer's profile (see ComposerProfile).
-func (s *AppState) UsesProfile(p protocol.AgentProfile) bool {
-	if ag := s.SelectedAgent(); ag != nil {
+func (s *AppState) UsesProfile(p protocol.SessionProfile) bool {
+	if ag := s.SelectedSession(); ag != nil {
 		return ag.ProfileID == p.ID
 	}
 	return s.SelectedProfileID.Get() == p.ID
 }
 
-// ApplyProfile starts the composer's new agent from a saved AgentProfile. An agent that already exists only takes its provider, model, mode, thinking level and options.
-func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
-	ag := s.SelectedAgent()
+// ApplyProfile starts the composer's new session from a saved SessionProfile. A session that already exists only takes its provider, model, mode, thinking level and options.
+func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
+	ag := s.SelectedSession()
 	if ag == nil {
 		s.SelectedProfileID.Set(p.ID)
 		if p.Provider != "" && p.Provider != s.ComposerProvider.GetUntracked() {
@@ -266,8 +267,8 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 		s.ComposerOptions.Set(p.ProviderOptions)
 	}
 	if ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{
-			AgentID:         ag.ID,
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{
+			SessionID:       ag.ID,
 			Provider:        p.Provider,
 			Model:           p.Model,
 			Mode:            p.Mode,
@@ -275,7 +276,7 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 			ProviderOptions: p.ProviderOptions,
 		})
 		if p.SystemPrompt != "" || len(p.McpServers) > 0 {
-			s.NotifyInfo(locales.ProfileAppliedToAgent(s.Scope, p.Name))
+			s.NotifyInfo(locales.ProfileAppliedToSession(s.Scope, p.Name))
 			return
 		}
 	}
@@ -323,9 +324,13 @@ func (s *AppState) RefreshWorkflows() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		wfs, _ := cl.ListWorkflows(ctx)
-		runs, _ := cl.ListWorkflowRuns(ctx, "", 30)
+		wfs, wfsErr := cl.ListWorkflows(ctx)
+		runs, runsErr := cl.ListWorkflowRuns(ctx, "", 30)
 		s.Scope.Post(func() {
+			// An answer of a host the app has left is about another computer's workflows.
+			if s.Client() != cl {
+				return
+			}
 			s.mu.Lock()
 			latest := seq == s.workflowsSeq
 			newer := map[string]bool{}
@@ -333,7 +338,7 @@ func (s *AppState) RefreshWorkflows() {
 				switch {
 				case at > runMark:
 					newer[id] = true
-				case latest:
+				case latest && runsErr == nil:
 					// The loaded list already carries this state.
 					delete(s.workflowRunAt, id)
 				}
@@ -342,8 +347,12 @@ func (s *AppState) RefreshWorkflows() {
 			if !latest {
 				return
 			}
-			s.Workflows.Set(wfs)
-			s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
+			if wfsErr == nil {
+				s.Workflows.Set(wfs)
+			}
+			if runsErr == nil {
+				s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
+			}
 		})
 	}()
 }
@@ -378,22 +387,38 @@ func (s *AppState) refreshTunnelsAndHub() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		tuns, _ := cl.TunnelStatus(ctx)
-		hosts, _ := cl.ListHubHosts(ctx)
-		devs, _ := cl.ListPushDevices(ctx)
-		sp, _ := cl.SpeechStatus(ctx)
+		tuns, tunsErr := cl.TunnelStatus(ctx)
+		hosts, hostsErr := cl.ListHubHosts(ctx)
+		devs, devsErr := cl.ListPushDevices(ctx)
+		sp, spErr := cl.SpeechStatus(ctx)
 		profs, profsErr := cl.ListProfiles(ctx)
-		skills, _ := cl.ListSkills(ctx, skillsCwd)
+		skills, skillsErr := cl.ListSkills(ctx, skillsCwd)
 		s.Scope.Post(func() {
-			s.Tunnels.Set(tuns)
-			s.HubHosts.Set(hosts)
-			s.PushDevices.Set(devs)
-			s.SpeechStatus.Set(sp)
-			s.Profiles.Set(profs)
-			if profsErr == nil && !slices.ContainsFunc(profs, func(p protocol.AgentProfile) bool { return p.ID == s.SelectedProfileID.GetUntracked() }) {
-				s.SelectedProfileID.Set("")
+			// An answer of a host the app has left is about another computer.
+			if s.Client() != cl {
+				return
 			}
-			s.Skills.Set(skills)
+			if tunsErr == nil {
+				s.Tunnels.Set(tuns)
+			}
+			if hostsErr == nil {
+				s.HubHosts.Set(hosts)
+			}
+			if devsErr == nil {
+				s.PushDevices.Set(devs)
+			}
+			if spErr == nil {
+				s.SpeechStatus.Set(sp)
+			}
+			if profsErr == nil {
+				s.Profiles.Set(profs)
+				if !slices.ContainsFunc(profs, func(p protocol.SessionProfile) bool { return p.ID == s.SelectedProfileID.GetUntracked() }) {
+					s.SelectedProfileID.Set("")
+				}
+			}
+			if skillsErr == nil {
+				s.Skills.Set(skills)
+			}
 		})
 	}()
 }
@@ -649,13 +674,13 @@ func (s *AppState) DeleteLabel(labelID string) {
 	}()
 }
 
-// AnswerQuestion sends a structured question or plan approval response back to a paused agent; an agent of another host, which Home lists beside the active host's, hears it through that host.
+// AnswerQuestion sends a structured question or plan approval response back to a paused session; a session of another host, which Home lists beside the active host's, hears it through that host.
 func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
-	if h, ok := s.remoteHostOf(req.AgentID); ok {
+	if h, ok := s.remoteHostOf(req.SessionID); ok {
 		s.clearQuestionDraft(req.QuestionID)
-		s.routeToRemote(h, protocol.MsgAgentQuestionAnswerReq, req, func(a *protocol.AgentSnapshot) {
-			a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.AgentQuestionRequest) bool { return q.ID == req.QuestionID })
-		}, req.AgentID)
+		s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {
+			a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == req.QuestionID })
+		}, req.SessionID)
 		return
 	}
 	cl := s.Client()
@@ -673,8 +698,8 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 	}()
 }
 
-// RewindAgentWithMode rewinds conversation, files (via git checkpoint), or both back to toSeq.
-func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string) {
+// RewindSessionWithMode rewinds conversation, files (via git checkpoint), or both back to toSeq.
+func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -685,11 +710,11 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
 	}
 	go func() {
-		// A native provider rewind starts the provider's own tooling, so it gets longer than a plain request.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		// A native provider rewind starts the provider's own tooling and git may have many files to write, so it gets longer than a plain request.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
-			AgentID:     agentID,
+		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{
+			SessionID:   sessionID,
 			ToSequence:  toSeq,
 			RewindFiles: mode == "files" || mode == "both",
 			Mode:        mode,
@@ -697,13 +722,13 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		s.LoadTimeline(agentID)
+		s.LoadTimeline(sessionID)
 		s.Scope.Post(func() {
 			if ws := s.SelectedWorkspace(); ws != nil {
 				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 			}
 			s.RewindTargetRow.Set(nil)
-			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
+			if restoreDraft != "" && s.SelectedSessionID.GetUntracked() == sessionID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)
 			}
 			s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
@@ -723,14 +748,14 @@ func rewindDoneMessage(cx *core.Scope, mode string) string {
 	}
 }
 
-// SubagentsOf returns all child subagents spawned by parentAgentID.
-func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
-	if parentAgentID == "" {
+// SubagentsOf returns all child subagents spawned by parentSessionID.
+func (s *AppState) SubagentsOf(parentSessionID string) []protocol.SessionSnapshot {
+	if parentSessionID == "" {
 		return nil
 	}
-	var out []protocol.AgentSnapshot
-	for _, a := range s.Agents.Get() {
-		if a.ParentAgentID == parentAgentID {
+	var out []protocol.SessionSnapshot
+	for _, a := range s.Sessions.Get() {
+		if a.ParentSessionID == parentSessionID {
 			out = append(out, a)
 		}
 	}
@@ -743,15 +768,18 @@ func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	s.NotifyInfo(locales.HostSwitched(s.Scope, h.Name))
 }
 
-// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, empty when it was only saved with a relay address.
+// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket, ssh:// or anytls:// URL, empty when it was only saved with a relay address.
 func hubHostEntry(h protocol.ConnectedHost) HostEntry {
 	wsURL := strings.TrimSpace(h.URL)
+	if t, err := anytls.ParseURI(wsURL); err == nil {
+		return HostEntry{ID: h.ID, Name: h.Name, URL: anytls.Redact(wsURL), Token: h.AuthToken, Transport: HostTransportAnyTLS, TunnelPassword: t.Password}
+	}
 	if strings.HasPrefix(wsURL, "http://") {
 		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
 	} else if strings.HasPrefix(wsURL, "https://") {
 		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
 	}
-	if wsURL != "" && !strings.HasSuffix(wsURL, "/ws") {
+	if wsURL != "" && !strings.HasPrefix(wsURL, "ssh://") && !strings.HasSuffix(wsURL, "/ws") {
 		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
 	}
 	return HostEntry{

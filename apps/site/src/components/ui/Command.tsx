@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useSite } from "../layout/SiteContext";
 import { CheckIcon, CopyIcon } from "./icons";
 
@@ -7,7 +7,7 @@ interface CommandProps {
   className?: string;
 }
 
-export function Command({ command, className = "" }: CommandProps) {
+export const Command = memo(function Command({ command, className = "" }: CommandProps) {
   const { t } = useSite();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number>(undefined);
@@ -48,4 +48,4 @@ export function Command({ command, className = "" }: CommandProps) {
       </span>
     </div>
   );
-}
+});

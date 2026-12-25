@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Observation is account usage a running agent reported in its own stream (Claude rate_limit_event, Codex account/rateLimits/updated). It carries data only and never triggers a fetch, so an agent's work never spends the vendor's usage endpoint rate limit.
+// Observation is account usage a running session reported in its own stream (Claude rate_limit_event, Codex account/rateLimits/updated). It carries data only and never triggers a fetch, so a session's work never spends the vendor's usage endpoint rate limit.
 type Observation struct {
 	// Provider is the usage snapshot id the observation belongs to ("claude", "codex").
 	Provider string
@@ -25,20 +25,39 @@ type Observation struct {
 func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.cached {
-		snap := s.cached[i]
-		if snap.Provider != obs.Provider || !hasQuota(snap) {
-			continue
-		}
-		next, ok := mergeObservation(snap, obs)
-		if !ok {
-			return protocol.UsageSnapshot{}, false
-		}
-		next.FetchedAt = time.Now().UTC()
-		s.cached[i] = next
-		return next, true
+	idx := s.findCachedIndexLocked(obs.Provider)
+	if idx < 0 {
+		return protocol.UsageSnapshot{}, false
 	}
-	return protocol.UsageSnapshot{}, false
+	snap := s.cached[idx]
+	if !hasQuota(snap) {
+		return protocol.UsageSnapshot{}, false
+	}
+	next, ok := mergeObservation(snap, obs)
+	if !ok {
+		return protocol.UsageSnapshot{}, false
+	}
+	next.FetchedAt = time.Now().UTC()
+	s.cached[idx] = next
+	return next, true
+}
+
+func (s *Service) findCachedIndexLocked(provider string) int {
+	if s.cachedIdx != nil {
+		if idx, ok := s.cachedIdx[provider]; ok && idx < len(s.cached) && s.cached[idx].Provider == provider {
+			return idx
+		}
+	}
+	for i := range s.cached {
+		if s.cached[i].Provider == provider {
+			if s.cachedIdx == nil {
+				s.cachedIdx = make(map[string]int, len(s.cached))
+			}
+			s.cachedIdx[provider] = i
+			return i
+		}
+	}
+	return -1
 }
 
 // hasQuota reports whether a snapshot says what the account has used: a successful reading, or windows kept from one after a later reading failed.
@@ -57,36 +76,49 @@ func (s *Service) Windows(provider string) []protocol.UsageMetric {
 
 func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.UsageSnapshot, bool) {
 	matched := false
-	metrics := append([]protocol.UsageMetric(nil), snap.Metrics...)
-	for i, m := range metrics {
-		if m.ID == "" {
-			continue
+	var metrics []protocol.UsageMetric
+	ensureCloned := func() {
+		if metrics == nil {
+			metrics = make([]protocol.UsageMetric, len(snap.Metrics), len(snap.Metrics)+len(obs.Balances))
+			copy(metrics, snap.Metrics)
 		}
-		for _, w := range obs.Windows {
-			if w.ID != m.ID {
+	}
+	if len(obs.Windows) > 0 {
+		for i := range snap.Metrics {
+			id := snap.Metrics[i].ID
+			if id == "" {
 				continue
 			}
-			matched = true
-			m.UsedPercent = w.UsedPercent
-			if w.ResetAt != "" {
-				m.ResetAt = w.ResetAt
+			for j := range obs.Windows {
+				w := &obs.Windows[j]
+				if w.ID != id {
+					continue
+				}
+				ensureCloned()
+				matched = true
+				m := metrics[i]
+				m.UsedPercent = w.UsedPercent
+				if w.ResetAt != "" {
+					m.ResetAt = w.ResetAt
+				}
+				if m.DurationSeconds == 0 && w.DurationSeconds > 0 {
+					m.DurationSeconds = w.DurationSeconds
+				}
+				metrics[i] = m
+				// The snapshot headline mirrors its first window.
+				if i == 0 {
+					snap.UsedPercent = m.UsedPercent
+					snap.ResetAt = m.ResetAt
+				}
+				break
 			}
-			if m.DurationSeconds == 0 && w.DurationSeconds > 0 {
-				m.DurationSeconds = w.DurationSeconds
-			}
-			metrics[i] = m
-			// The snapshot headline mirrors its first window.
-			if i == 0 {
-				snap.UsedPercent = m.UsedPercent
-				snap.ResetAt = m.ResetAt
-			}
-			break
 		}
 	}
 	for _, b := range obs.Balances {
+		ensureCloned()
 		replaced := false
-		for i, m := range metrics {
-			if m.ID != "" && m.ID == b.ID {
+		for i := range metrics {
+			if metrics[i].ID != "" && metrics[i].ID == b.ID {
 				metrics[i] = b
 				replaced = true
 				break
@@ -104,6 +136,8 @@ func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.Us
 	if obs.Plan != "" {
 		snap.Plan = obs.Plan
 	}
-	snap.Metrics = metrics
+	if metrics != nil {
+		snap.Metrics = metrics
+	}
 	return snap, true
 }

@@ -23,8 +23,8 @@ import (
 const (
 	presetCustomCron = "custom"
 	presetInterval   = "interval"
-	targetNewAgent   = "new-agent"
-	targetAgent      = "agent"
+	targetNewSession = "new-session"
+	targetSession    = "session"
 )
 
 var cadencePresets = []struct {
@@ -50,7 +50,7 @@ type scheduleForm struct {
 	interval  *core.Signal[string]
 	timezone  *core.Signal[string]
 	target    *core.Signal[string]
-	agentID   *core.Signal[string]
+	sessionID *core.Signal[string]
 	provider  *core.Signal[string]
 	model     *core.Signal[string]
 	mode      *core.Signal[string]
@@ -76,8 +76,8 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		cron:      core.NewSignal(cx, "0 9 * * 1-5"),
 		interval:  core.NewSignal(cx, "30m"),
 		timezone:  core.NewSignal(cx, ""),
-		target:    core.NewSignal(cx, targetNewAgent),
-		agentID:   core.NewSignal(cx, ""),
+		target:    core.NewSignal(cx, targetNewSession),
+		sessionID: core.NewSignal(cx, ""),
 		provider:  core.NewSignal(cx, ""),
 		model:     core.NewSignal(cx, ""),
 		mode:      core.NewSignal(cx, ""),
@@ -102,8 +102,8 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.cron.Set("0 9 * * 1-5")
 	f.interval.Set("30m")
 	f.timezone.Set("")
-	f.target.Set(targetNewAgent)
-	f.agentID.Set("")
+	f.target.Set(targetNewSession)
+	f.sessionID.Set("")
 	f.provider.Set(defaultProvider)
 	f.model.Set("")
 	f.mode.Set("")
@@ -151,12 +151,12 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 			}
 		}
 	}
-	if sc.TargetsAgent() {
-		f.target.Set(targetAgent)
-		f.agentID.Set(sc.TargetAgentID)
+	if sc.TargetsSession() {
+		f.target.Set(targetSession)
+		f.sessionID.Set(sc.TargetSessionID)
 	} else {
-		f.target.Set(targetNewAgent)
-		f.agentID.Set("")
+		f.target.Set(targetNewSession)
+		f.sessionID.Set("")
 	}
 	f.provider.Set(sc.Provider)
 	f.model.Set(sc.Model)
@@ -183,7 +183,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, agentRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, sessionRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
 	sc := base
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
 	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
@@ -208,16 +208,16 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeout
 		}
 		sc.Timezone = strings.TrimSpace(f.timezone.GetUntracked())
 	}
-	if f.target.GetUntracked() == targetAgent {
-		// An empty target would silently save a new-agent schedule instead of a heartbeat.
-		if strings.TrimSpace(f.agentID.GetUntracked()) == "" {
-			return sc, errors.New(agentRequired)
+	if f.target.GetUntracked() == targetSession {
+		// An empty target would silently save a new-session schedule instead of a heartbeat.
+		if strings.TrimSpace(f.sessionID.GetUntracked()) == "" {
+			return sc, errors.New(sessionRequired)
 		}
-		sc.TargetAgentID = f.agentID.GetUntracked()
+		sc.TargetSessionID = f.sessionID.GetUntracked()
 		sc.Isolation = protocol.ScheduleIsolationNone
 		sc.ArchiveOnFinish = false
 	} else {
-		sc.TargetAgentID = ""
+		sc.TargetSessionID = ""
 		sc.IsHeartbeat = false
 		sc.Provider = f.provider.GetUntracked()
 		sc.Model = f.model.GetUntracked()
@@ -278,7 +278,7 @@ func formControl(child core.Node) core.Node {
 	return motion.Under{Width: 280, Node: child}
 }
 
-// schedulesTab is Automations' Schedules tab, its actions and its body: scheduled agents and heartbeats with cron or interval cadence, new-agent or existing-agent targets, run limits and run history.
+// schedulesTab is Automations' Schedules tab, its actions and its body: scheduled sessions and heartbeats with cron or interval cadence, new-session or existing-session targets, run limits and run history.
 func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node) {
 	showForm := core.NewSignal(cx, false)
 	form := newScheduleForm(cx)
@@ -331,7 +331,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesAgentRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesSessionRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
@@ -381,7 +381,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		return protocol.AgentModelDefinition{}
 	}
-	isNewAgent := func() bool { return form.target.Get() == targetNewAgent }
+	isNewSession := func() bool { return form.target.Get() == targetNewSession }
 
 	formView := func(cx *core.Scope) core.Node {
 		rowNodes := map[string]func(cx *core.Scope) core.Node{
@@ -397,8 +397,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					Control: formControl(motion.Select[string]{
 						TestID: "sched-target",
 						Options: []ui.Option[string]{
-							{Value: targetNewAgent, LabelFunc: func() string { return locales.SchedulesTargetNewAgent(cx) }},
-							{Value: targetAgent, LabelFunc: func() string { return locales.SchedulesTargetExistingAgent(cx) }},
+							{Value: targetNewSession, LabelFunc: func() string { return locales.SchedulesTargetNewSession(cx) }},
+							{Value: targetSession, LabelFunc: func() string { return locales.SchedulesTargetExistingSession(cx) }},
 						},
 						Value:     form.target.Get,
 						OnChange:  form.target.Set,
@@ -407,24 +407,24 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					}),
 				}
 			},
-			"agent": func(cx *core.Scope) core.Node {
+			"session": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
-					TitleFunc: func() string { return locales.SchedulesAgent(cx) },
+					TitleFunc: func() string { return locales.SchedulesSession(cx) },
 					Control: formControl(motion.Select[string]{
-						TestID: "sched-agent",
+						TestID: "sched-session",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
-							for _, a := range app.Agents.Get() {
+							for _, a := range app.Sessions.Get() {
 								if !a.Archived {
 									out = append(out, ui.Option[string]{Value: a.ID, Label: a.Title})
 								}
 							}
 							return out
 						},
-						Value:      form.agentID.Get,
-						OnChange:   form.agentID.Set,
+						Value:      form.sessionID.Get,
+						OnChange:   form.sessionID.Set,
 						Searchable: true,
-						LabelFunc:  func() string { return locales.SchedulesAgent(cx) },
+						LabelFunc:  func() string { return locales.SchedulesSession(cx) },
 						Style:      core.Style{Width: core.Pct(100)},
 					}),
 				}
@@ -633,8 +633,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		visibleRows := func() []string {
 			keys := []string{"name", "target"}
-			if !isNewAgent() {
-				keys = append(keys, "agent")
+			if !isNewSession() {
+				keys = append(keys, "session")
 			}
 			keys = append(keys, "cadence")
 			switch form.preset.Get() {
@@ -647,7 +647,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				keys = append(keys, "timezone")
 			}
 			keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "")...)
-			if isNewAgent() {
+			if isNewSession() {
 				keys = append(keys, "provider")
 				if len(selectedProvider().Models) > 0 {
 					keys = append(keys, "model")
@@ -666,7 +666,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 			return append(keys, "silent", "prompt")
 		}
-		rowOrder := []string{"name", "target", "agent", "cadence", "cron", "interval", "timezone",
+		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "prURL", "prChange",
 			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
@@ -822,14 +822,14 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 	meta := func() string {
 		sc := item()
 		var parts []string
-		if sc.TargetsAgent() {
-			title := sc.TargetAgentID
-			for _, a := range app.Agents.Get() {
-				if a.ID == sc.TargetAgentID {
+		if sc.TargetsSession() {
+			title := sc.TargetSessionID
+			for _, a := range app.Sessions.Get() {
+				if a.ID == sc.TargetSessionID {
 					title = a.Title
 				}
 			}
-			parts = append(parts, locales.SchedulesAgent(cx)+": "+title)
+			parts = append(parts, locales.SchedulesSession(cx)+": "+title)
 		} else if sc.Provider != "" {
 			p := sc.Provider
 			if sc.Model != "" {
@@ -1044,7 +1044,7 @@ func scheduleDeferralLabel(cx *core.Scope, d protocol.ScheduleDeferral) string {
 	case protocol.ScheduleDeferDaemonRestart:
 		return locales.SchedulesDeferredDaemonRestart(cx, at)
 	}
-	return locales.SchedulesDeferredAgentRunning(cx, at)
+	return locales.SchedulesDeferredSessionRunning(cx, at)
 }
 
 // scheduleRuntimeLine summarizes the host's schedule runs: slots in use out of the cap, then runs waiting for a slot and deferred schedules when there are any.

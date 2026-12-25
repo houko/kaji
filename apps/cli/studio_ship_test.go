@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// checkedProvider is a scripted agent whose work the daemon checks like that of a real one. The practice provider changes no files, so its deliveries can never be handed off, packaged or opened as a pull request. It answers as Antigravity, the only provider that may run its own swarm.
+// checkedProvider is a scripted session whose work the daemon checks like that of a real one. The practice provider changes no files, so its deliveries can never be handed off, packaged or opened as a pull request. It answers as Antigravity, the only provider that may run its own swarm.
 type checkedProvider struct{}
 
 func (checkedProvider) ID() string { return "antigravity" }
@@ -32,11 +33,11 @@ func (checkedProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 func (checkedProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (checkedProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (checkedProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 func (checkedProvider) RunTurn(_ context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	if strings.HasPrefix(r.AgentID, "metadata-") {
+	if strings.HasPrefix(r.SessionID, "metadata-") {
 		return providers.TurnResult{}, errors.New("metadata turns are not scripted")
 	}
 	file, text := "", "Done."
@@ -122,6 +123,8 @@ type shipCLI struct {
 
 func (c shipCLI) run(v any, args ...string) {
 	c.t.Helper()
+	// Fields left out of the answer must not keep what an earlier one set.
+	reflect.ValueOf(v).Elem().SetZero()
 	if err := json.Unmarshal([]byte(runCLICapture(c.t, c.addr, args...)), v); err != nil {
 		c.t.Fatalf("kaji %v: %v", args, err)
 	}

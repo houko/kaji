@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/commitgraph"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -171,7 +172,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 										defer cancel()
 										if err := cl.SwitchBranch(ctx, ws.Cwd, branch, false); err != nil {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -218,7 +219,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										ctx, cancel := context.WithTimeout(context.Background(), state.GitChangeTimeout)
 										defer cancel()
 										if _, err := cl.Stash(ctx, ws.Cwd, "push", ""); err != nil {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -238,6 +239,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Busy:     func() bool { r := app.Ship.Current(); return r.Phase == state.ShipRunning && r.Kind == state.ShipPull },
 								OnPress:  func() { app.Ship.Run(state.ShipPull, shipTimeout, shipPullOp(false)) },
 							},
+							core.Show{When: app.RepositoryPaneAvailable, Then: func(cx *core.Scope) core.Node {
+								icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
+								return motion.Action{TestID: "git-open-repository", TextFunc: label, Icon: icon, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { app.OpenPane(state.PaneRepository) }}
+							}},
 							motion.Action{
 								TestID:   "git-open-prs-btn",
 								TextFunc: openCRsLabel,
@@ -272,7 +277,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						newBranchName.Set("")
 						showNewBranch.Set(false)
 						go func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 							defer cancel()
 							if err := cl.SwitchBranch(ctx, ws.Cwd, name, true); err != nil {
 								app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -411,7 +416,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Then: func(cx *core.Scope) core.Node {
 																	return motion.Action{
 																		TestID:   "btn-git-send-failed-checks",
-																		TextFunc: func() string { return locales.GitChecksSendAgent(cx) },
+																		TextFunc: func() string { return locales.GitChecksSendSession(cx) },
 																		Icon:     lucide.Bot,
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,
@@ -845,19 +850,43 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Selection:  selection,
 						OnLoadMore: app.GitHistory.LoadMore,
 						Label:      locales.GitCommits(cx),
-						Empty: core.View{
-							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-							Children: []core.Node{
-								motion.Dial(cx, "pane-git"),
-								theme.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
-							},
-						},
-						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						Empty:      commitsEmptyState(cx, app),
+						Style:      core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					},
 					ops.commitDiffPanel(cx, selection),
 				},
 			},
 			ops.checkDetailsDialog(cx),
+		},
+	}
+}
+
+// commitsEmptyState stands for the commit graph while it has no commit: they are being read, could not be, or there are none.
+func commitsEmptyState(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	centered := core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)}
+	return core.Show{
+		When: app.GitHistory.Loading.Get,
+		Then: func(cx *core.Scope) core.Node {
+			return paneLoading("git-commits-loading", colors.Muted, func() string { return locales.GitCommitsLoading(cx) })
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.Show{
+				When: func() bool { return app.GitHistory.Error.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "git-commits-failed", Style: centered, Children: []core.Node{
+						theme.IconOf(lucide.TriangleAlert, 24, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+						theme.Textf(app.GitHistory.Error.Get, 14, ui.Medium, colors.Text),
+						motion.Action{TestID: "git-commits-retry", TextFunc: func() string { return locales.GitReadRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.GitHistory.Retry},
+					}}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{Style: centered, Children: []core.Node{
+						motion.Dial(cx, "pane-git"),
+						theme.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
+					}}
+				},
+			}
 		},
 	}
 }

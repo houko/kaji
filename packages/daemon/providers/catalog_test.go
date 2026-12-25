@@ -91,14 +91,16 @@ func runFakeRichACPServer() {
 			}
 			send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"protocolVersion": 1}})
 		case "session/new":
+			modes := []map[string]any{{"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"}, {"id": "yolo", "name": "YOLO", "description": "No approvals"}}
+			models := []map[string]any{{"modelId": "m1", "name": "Model One"}, {"modelId": "m2", "name": "Model Two", "_meta": map[string]any{"supportsReasoningEffort": false}}}
+			if _, err := os.Stat("rich-project"); err == nil {
+				modes = append(modes, map[string]any{"id": "ship", "name": "Ship"})
+				models = append(models, map[string]any{"modelId": "m3", "name": "Model Three"})
+			}
 			send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{
 				"sessionId": "rich-1",
-				"modes": map[string]any{"currentModeId": "default", "availableModes": []map[string]any{
-					{"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"}, {"id": "yolo", "name": "YOLO", "description": "No approvals"},
-				}},
-				"models": map[string]any{"currentModelId": "m1", "availableModels": []map[string]any{
-					{"modelId": "m1", "name": "Model One"}, {"modelId": "m2", "name": "Model Two", "_meta": map[string]any{"supportsReasoningEffort": false}},
-				}},
+				"modes":     map[string]any{"currentModeId": "default", "availableModes": modes},
+				"models":    map[string]any{"currentModelId": "m1", "availableModels": models},
 				"configOptions": []map[string]any{{
 					"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": "medium",
 					"options": []map[string]any{{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}},
@@ -166,11 +168,14 @@ func TestACPFetchCatalogReadsSessionState(t *testing.T) {
 		t.Fatalf("FetchCatalog: %v", err)
 	}
 	// Kaji's auto mode follows the agent's default mode.
-	if len(cat.Modes) != 4 || cat.Modes[1].ID != protocol.AgentModeAuto || cat.Modes[3].ID != "yolo" {
+	if len(cat.Modes) != 4 || cat.Modes[1].ID != protocol.SessionModeAuto || cat.Modes[3].ID != "yolo" {
 		t.Fatalf("modes = %+v", cat.Modes)
 	}
 	if len(cat.Models) != 2 || !cat.Models[0].IsDefault || len(cat.Models[0].ThinkingOptions) != 3 || cat.Models[0].DefaultThinkingOptionID != "medium" {
 		t.Fatalf("model one = %+v", cat.Models)
+	}
+	if !cat.ModelsComplete {
+		t.Fatal("a session ignores models the agent does not list, so the list is complete")
 	}
 	if len(cat.Models[1].ThinkingOptions) != 0 {
 		t.Fatalf("model two should not reason: %+v", cat.Models[1])
@@ -598,5 +603,51 @@ func TestDiagnosticRunsACPProbe(t *testing.T) {
 	}
 	if strings.Contains(diag.Text, "secret-value") || !strings.Contains(diag.Text, "Environment: RICH_TOKEN") {
 		t.Fatalf("diagnostic must list env names only: %s", diag.Text)
+	}
+}
+
+func TestSnapshotSaysWhatItsModelListIsWorth(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	command := []string{writeHelperWrapper(t, "acp-rich"), "--acp"}
+	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
+		"rich":    {Extends: "acp", Label: "Rich", Command: command},
+		"curated": {Extends: "acp", Label: "Curated", Command: command, Models: []protocol.ProviderProfileModel{{ID: "m2"}}},
+	}})
+	defer r.Close()
+	snapshot := func(id string) protocol.ProviderSnapshotEntry {
+		t.Helper()
+		p, ok := r.Get(id)
+		if !ok {
+			t.Fatalf("no provider %s", id)
+		}
+		return p.Snapshot(t.Context())
+	}
+	if s := snapshot("rich"); !s.CatalogPending || s.ModelsComplete {
+		t.Fatalf("before discovery: pending %v, complete %v", s.CatalogPending, s.ModelsComplete)
+	}
+	for id, complete := range map[string]bool{"rich": true, "curated": false} {
+		s, err := r.Refresh(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.CatalogPending || s.ModelsComplete != complete || !s.ProjectCatalog {
+			t.Fatalf("%s after discovery: pending %v, complete %v, project catalog %v", id, s.CatalogPending, s.ModelsComplete, s.ProjectCatalog)
+		}
+	}
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "rich-project"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := r.RefreshIn(t.Context(), "rich", project); err != nil || !s.ModelsComplete || s.ProjectCatalog || len(s.Models) != 3 || !hasMode(s.Modes, "ship") {
+		t.Fatalf("in the project: %+v, %v", s, err)
+	}
+	if s := snapshot("rich"); !s.ProjectCatalog || len(s.Models) != 2 || hasMode(s.Modes, "ship") {
+		t.Fatalf("one project changed what others see: %+v", s)
+	}
+	if s := snapshot("demo"); s.CatalogPending || !s.ModelsComplete || s.ProjectCatalog {
+		t.Fatalf("demo: pending %v, complete %v, project catalog %v", s.CatalogPending, s.ModelsComplete, s.ProjectCatalog)
+	}
+	if s := snapshot("claude"); s.ModelsComplete {
+		t.Fatal("Claude Code runs models by their full name, listed or not")
 	}
 }

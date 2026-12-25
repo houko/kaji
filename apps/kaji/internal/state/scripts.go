@@ -3,14 +3,13 @@ package state
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// configureScriptsPrompt asks an agent to write the workspace's run commands. It spells the format out, as the agent may not have the kaji skill.
+// configureScriptsPrompt asks a session to write the workspace's run commands. It spells the format out, as the session may not have the kaji skill.
 const configureScriptsPrompt = `Set up this workspace's run commands: the scripts list in kaji.yaml at the root of the workspace.
 
 - Find out from the repository how the project is installed, run, built and tested. Keep everything else that is already in kaji.yaml.
@@ -20,7 +19,7 @@ const configureScriptsPrompt = `Set up this workspace's run commands: the script
 
 When you are done, check the file with the list_workspace_scripts tool or kaji script ls, and fix the error if it reports one.`
 
-// ConfigureScripts asks the agent on screen, or a new one, to write the selected workspace's run commands, and shows the conversation.
+// ConfigureScripts asks the session on screen, or a new one, to write the selected workspace's run commands, and shows the conversation.
 func (s *AppState) ConfigureScripts() {
 	s.ActivePane.Set(PaneChat)
 	s.dispatchPrompt(configureScriptsPrompt, nil, false, sendForeground)
@@ -33,31 +32,9 @@ func (s *AppState) ReloadScripts() {
 	}
 }
 
-// mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
-var mainScriptNames = []string{"run", "dev", "start"}
-
-// mainScript is the one of list that runs the project: its first service, else the script run last, else one named as such. It is false when list has none.
+// mainScript is protocol.MainScript, which `kaji script start` shares.
 func mainScript(list []protocol.ScriptStatus) (protocol.ScriptStatus, bool) {
-	if i := slices.IndexFunc(list, func(st protocol.ScriptStatus) bool { return st.Service }); i >= 0 {
-		return list[i], true
-	}
-	last := -1
-	for i, st := range list {
-		if st.StartedAt != nil && (last < 0 || st.StartedAt.After(*list[last].StartedAt)) {
-			last = i
-		}
-	}
-	if last >= 0 {
-		return list[last], true
-	}
-	for _, name := range mainScriptNames {
-		if i := slices.IndexFunc(list, func(st protocol.ScriptStatus) bool {
-			return strings.EqualFold(st.ScriptID, name) || strings.EqualFold(st.Name, name)
-		}); i >= 0 {
-			return list[i], true
-		}
-	}
-	return protocol.ScriptStatus{}, false
+	return protocol.MainScript(list)
 }
 
 // MainScript is the selected workspace's script that runs the project, false when it has none (tracked).

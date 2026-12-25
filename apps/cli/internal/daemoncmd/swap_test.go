@@ -24,6 +24,9 @@ import (
 const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(clusterHelperEnv) == "1" && len(os.Args) > 2 {
+		os.Exit(runClusterHelper(os.Args[1:]))
+	}
 	if os.Getenv(swapHelperEnv) == "1" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		os.Exit(runSwapHelperDaemon(os.Args[3:]))
 	}
@@ -222,7 +225,7 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	}
 	defer cl.Close()
 	// The demo provider's turn runs in the daemon and waits at its permission prompt.
-	a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
+	a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +252,7 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	if b, err := cl.DaemonBusy(ctx); err != nil || b.PreparingRestart {
 		t.Fatalf("the daemon still holds new work: %+v, %v", b, err)
 	}
-	if err := cl.DeleteAgent(ctx, a.ID); err != nil {
+	if err := cl.DeleteSession(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := stop(); err != nil {
@@ -257,5 +260,70 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	}
 	if _, ok, err := control.Find(home); ok || err != nil {
 		t.Fatalf("still running: %v, %v", ok, err)
+	}
+}
+
+// $KAJI_HOST names the daemon a command acts on, so stop must not wait for this computer's instead, nor send the request of one to the other.
+func TestStopReachesTheDaemonItMeans(t *testing.T) {
+	v1, _, _ := makeSwapTestBinaries(t)
+	home := t.TempDir()
+	prevHome, prevChanged := cmdutil.FlagHome, cmdutil.RootFlagChanged
+	cmdutil.FlagHome = home
+	t.Cleanup(func() {
+		cmdutil.FlagHome, cmdutil.RootFlagChanged = prevHome, prevChanged
+		_, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true})
+	})
+	local, err := control.Start(control.StartOptions{Home: home, Binary: v1, Args: []string{"--listen", "127.0.0.1:0"}, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan server.LifecycleIntent, 1)
+	remote, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", OnLifecycle: func(in server.LifecycleIntent) { asked <- in }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(remote.Close)
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("KAJI_HOST", remote.Addr())
+	stop := func(args ...string) error {
+		cmd := newDaemonStopCmd()
+		cmd.SetArgs(args)
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		return cmd.ExecuteContext(t.Context())
+	}
+
+	// The connection the local path makes is to the daemon it found, whatever the environment says.
+	cl, err := dialInstance(t.Context(), local.Instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := cl.ServerInfo().ServerID; id != local.Instance.ServerID {
+		t.Fatalf("connected to %s instead of the local daemon %s", id, local.Instance.ServerID)
+	}
+	cl.Close()
+
+	for _, flag := range []string{"--force", "--when-idle"} {
+		if err := stop(flag); err == nil || !strings.Contains(err.Error(), "local daemon") {
+			t.Fatalf("stop %s with $KAJI_HOST: %v", flag, err)
+		}
+	}
+	if err := stop(); err != nil {
+		t.Fatalf("stop with $KAJI_HOST: %v", err)
+	}
+	select {
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the daemon of $KAJI_HOST was not asked to stop")
+	}
+	if inst, ok, err := control.Find(home); err != nil || !ok || inst.PID != local.Instance.PID {
+		t.Fatalf("the local daemon was stopped: %+v %v %v", inst, ok, err)
+	}
+
+	cmdutil.RootFlagChanged = func(name string) bool { return name == "home" }
+	if err := stop("--when-idle"); err != nil {
+		t.Fatalf("stop --home with $KAJI_HOST: %v", err)
+	}
+	if _, ok, err := control.Find(home); ok || err != nil {
+		t.Fatalf("the daemon of --home still runs: %v, %v", ok, err)
 	}
 }

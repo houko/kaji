@@ -9,7 +9,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
-- `packages/relay`: Embedded Tailscale node, end-to-end encryption and pairing offers.
+- `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
 
@@ -19,6 +19,13 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - Prefer a dependency that is already in the workspace module's `go.mod`, then a maintained, permissively licensed, pure Go module. Use NSGo's own API when the framework already provides the capability.
 - Brand logos for AI providers and agents come from `github.com/yldm-ai/ai-logo/nsgo`.
 - List every new module in the pull request with its version and what it is used for.
+
+## Decision Notes
+
+- Before you change a design, search `.agents/notes` for the module or mechanism (`rg --hidden <keyword> .agents/notes`), so that a rejected path is not taken again.
+- A non-trivial change (behavior, architecture, a contract between modules, tooling, test strategy, or a wire, disk or configuration format) carries a note in the same pull request, written as `.agents/skills/write-notes-like-deepseek/SKILL.md` describes. When a note already owns the decision, update that note instead.
+- Formatting, renames, dependency patches and fixes that the diff explains by itself need none.
+- Run `make verify-notes` after you write or change a note.
 
 ## Release Notes
 

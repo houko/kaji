@@ -208,7 +208,7 @@ func phoneChangeRequest(cx *core.Scope, app *state.AppState, id string, press fu
 		}}
 }
 
-// delivery is where the work goes once the agent is done: the change request and the one next step. It gives way to the turn and to what the agent asks.
+// delivery is where the work goes once the session is done: the change request and the one next step. It gives way to the turn and to what the session asks.
 func (t *phoneThread) delivery(cx *core.Scope) core.Node {
 	app, colors, ship := t.app, t.colors, newPhoneShip(cx, t.app)
 	busy := func() bool { return app.Ship.Running() || ship.failed() }
@@ -273,7 +273,7 @@ type turnFiles struct {
 	files *core.Signal[[]protocol.CheckoutDiffFile]
 }
 
-func newTurnFiles(cx *core.Scope, app *state.AppState, c *agentConversation) *turnFiles {
+func newTurnFiles(cx *core.Scope, app *state.AppState, c *sessionConversation) *turnFiles {
 	f := &turnFiles{turn: core.NewSignal(cx, ""), files: core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil)}
 	latest := core.NewMemo(cx, func() state.TurnDiff {
 		for _, t := range app.DiffReview.Turns.Get() {

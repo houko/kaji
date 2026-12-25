@@ -105,27 +105,66 @@ func PinTree(ctx context.Context, cwd, ref, tree string) (string, error) {
 	return sha, nil
 }
 
-// PinRef points ref at an existing commit, such as a forked agent's copy of another agent's checkpoint, so git gc keeps the commit while ref exists.
+// RestoreSnapshot writes the files below cwd that the snapshot ref holds, untracked ones included. It leaves the index and files the snapshot lacks alone.
+func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	// A snapshot of an empty directory, as in a new project, has nothing to restore, and git restore fails on it.
+	if out, err := runGit(ctx, cwd, "ls-tree", ref); err == nil && strings.TrimSpace(out) == "" {
+		return nil
+	}
+	// Overlay mode keeps files the snapshot lacks; restoring only the worktree keeps its untracked files untracked instead of staging them.
+	_, err := runGit(ctx, cwd, "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
+	return err
+}
+
+// PinRef points ref at an existing commit, such as a forked session's copy of another session's checkpoint, so git gc keeps the commit while ref exists.
 func PinRef(ctx context.Context, cwd, ref, sha string) error {
 	_, err := runGit(ctx, cwd, "update-ref", ref, sha)
 	return err
 }
 
-// DeleteRefs removes every ref under prefix, such as an agent's pinned checkpoints.
+// DeleteRefs removes every ref under prefix, such as a session's pinned checkpoints.
 func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 	out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)", prefix)
 	if err != nil {
 		return err
 	}
-	var errs []error
+	var refs []string
 	for _, ref := range strings.Split(strings.TrimSpace(out), "\n") {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if _, err := runGit(ctx, cwd, "update-ref", "-d", ref); err != nil {
-				errs = append(errs, err)
-			}
+			refs = append(refs, ref)
 		}
 	}
-	return errors.Join(errs...)
+	if len(refs) == 0 {
+		return nil
+	}
+	if len(refs) == 1 {
+		_, err := runGit(ctx, cwd, "update-ref", "-d", refs[0])
+		return err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
+		defer cancel()
+	}
+	var stdin strings.Builder
+	for _, ref := range refs {
+		stdin.WriteString("delete ")
+		stdin.WriteString(ref)
+		stdin.WriteByte('\x00')
+		stdin.WriteByte('\x00')
+	}
+	cmd := exec.CommandContext(ctx, "git", "update-ref", "-z", "--stdin")
+	cmd.Dir = cwd
+	cmd.Env = gitEnv()
+	cmd.Stdin = strings.NewReader(stdin.String())
+	cmd.WaitDelay = gitGrace
+	stopWithChildren(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return fmt.Errorf("git update-ref -z --stdin: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // objectExists reports whether the repository still holds the commit or tree id names.

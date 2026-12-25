@@ -255,11 +255,10 @@ func (s *AppState) onTerminalAttention(ev protocol.TerminalAttentionEvent) {
 }
 
 func (s *AppState) workspaceByID(id string) *protocol.Workspace {
-	for _, w := range s.Workspaces.GetUntracked() {
-		if w.ID == id {
-			cp := w
-			return &cp
-		}
+	list := s.Workspaces.GetUntracked()
+	if idx := s.wsIdx.findWorkspace(list, id); idx >= 0 {
+		cp := list[idx]
+		return &cp
 	}
 	return nil
 }
@@ -287,9 +286,9 @@ type pendingTerminalLaunch struct {
 	at  time.Time
 }
 
-// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat agent (Paseo's new-workspace LaunchTarget). onCreated is that of CreateWorkspaceInPane.
+// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat session (Paseo's new-workspace LaunchTarget). onCreated is that of CreateWorkspaceInPane.
 func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string, onCreated func() bool) {
-	req.InitialAgent = nil
+	req.InitialSession = nil
 	req.InitialPrompt = ""
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)

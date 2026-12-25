@@ -6,24 +6,31 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// migrateTitleSources backfills TitleSource on agents and workspaces saved before it was recorded. A title Kaji would have given itself (the agent's first prompt cut by DeriveAgentTitle, the workspace's branch or directory name) is auto; any other title was chosen by someone and is user. Rows that already carry a source are skipped, so the backfill runs once.
+// migrateTitleSources backfills TitleSource on sessions and workspaces saved before it was recorded. A title Kaji would have given itself (the session's first prompt cut by DeriveSessionTitle, the workspace's branch or directory name) is auto; any other title was chosen by someone and is user. Rows that already carry a source are skipped, so the backfill runs once.
 func (s *Store) migrateTitleSources() error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := backfillAgentTitleSources(tx); err != nil {
+	if err := backfillSessionTitleSources(tx); err != nil {
 		return err
 	}
 	if err := backfillWorkspaceTitleSources(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
+		s.cache.invalidateAgentsAndWorkspaces()
+	}
+	return nil
 }
 
 type untitledRow struct{ id, data string }
@@ -46,13 +53,13 @@ func rowsWithoutTitleSource(tx *sql.Tx, table string) ([]untitledRow, error) {
 	return out, rows.Err()
 }
 
-func backfillAgentTitleSources(tx *sql.Tx) error {
-	pending, err := rowsWithoutTitleSource(tx, "agents")
+func backfillSessionTitleSources(tx *sql.Tx) error {
+	pending, err := rowsWithoutTitleSource(tx, "sessions")
 	if err != nil {
 		return err
 	}
 	for _, r := range pending {
-		var a protocol.AgentSnapshot
+		var a protocol.SessionSnapshot
 		if json.Unmarshal([]byte(r.data), &a) != nil {
 			continue
 		}
@@ -60,8 +67,8 @@ func backfillAgentTitleSources(tx *sql.Tx) error {
 		if err != nil {
 			return err
 		}
-		a.TitleSource = BackfilledAgentTitleSource(a, first.Text)
-		if err := rewriteData(tx, "agents", a.ID, a); err != nil {
+		a.TitleSource = BackfilledSessionTitleSource(a, first.Text)
+		if err := rewriteData(tx, "sessions", a.ID, a); err != nil {
 			return err
 		}
 	}
@@ -86,9 +93,9 @@ func backfillWorkspaceTitleSources(tx *sql.Tx) error {
 	return nil
 }
 
-// BackfilledAgentTitleSource is the source an agent saved before TitleSource existed reads as, given the text of its first prompt. Side chats are always named after their question.
-func BackfilledAgentTitleSource(a protocol.AgentSnapshot, firstPrompt string) protocol.TitleSource {
-	if a.SideChatOf != "" || a.Title == protocol.DeriveAgentTitle(firstPrompt) {
+// BackfilledSessionTitleSource is the source a session saved before TitleSource existed reads as, given the text of its first prompt. Side chats are always named after their question.
+func BackfilledSessionTitleSource(a protocol.SessionSnapshot, firstPrompt string) protocol.TitleSource {
+	if a.SideChatOf != "" || a.Title == protocol.DeriveSessionTitle(firstPrompt) || strings.TrimSpace(firstPrompt) == "" && protocol.IsDefaultSessionTitle(a.Title) {
 		return protocol.TitleSourceAuto
 	}
 	return protocol.TitleSourceUser
@@ -117,44 +124,61 @@ type rowQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// firstUserItem reads an agent's first prompt row, retired rows included; ok is false when the agent was never prompted or the row is unreadable.
-func firstUserItem(q rowQuerier, agentID string) (item protocol.TimelineItem, ok bool, err error) {
-	var raw string
-	err = q.QueryRow(`SELECT item_json FROM timeline_rows WHERE agent_id = ? AND json_extract(item_json, '$.type') = ? ORDER BY seq ASC LIMIT 1`, agentID, string(protocol.TimelineUserMessage)).Scan(&raw)
+// firstUserItem reads a session's first prompt row, retired rows included; ok is false when the session was never prompted or the row is unreadable.
+func firstUserItem(q rowQuerier, sessionID string) (item protocol.TimelineItem, ok bool, err error) {
+	var raw []byte
+	err = q.QueryRow(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`, sessionID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
 	if err != nil {
 		return item, false, err
 	}
-	if json.Unmarshal([]byte(raw), &item) != nil {
+	if json.Unmarshal(raw, &item) != nil {
 		return protocol.TimelineItem{}, false, nil
 	}
 	return item, true, nil
 }
 
-// FirstExchange returns the text of an agent's first prompt and of the assistant reply in the same turn (its streamed chunks joined), retired rows included; both are empty when the agent was never prompted.
-func (s *Store) FirstExchange(agentID string) (prompt, reply string, err error) {
-	first, ok, err := firstUserItem(s.db, agentID)
-	if err != nil || !ok {
+// FirstExchange returns the text of a session's first prompt and of the assistant reply in the same turn (its streamed chunks joined), retired rows included; both are empty when the session was never prompted.
+func (s *Store) FirstExchange(sessionID string) (prompt, reply string, err error) {
+	var firstRaw []byte
+	if s.stmts != nil && s.stmts.firstUserItem != nil {
+		err = s.stmts.firstUserItem.QueryRow(sessionID).Scan(&firstRaw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`, sessionID).Scan(&firstRaw)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
 		return "", "", err
+	}
+	var first protocol.TimelineItem
+	if json.Unmarshal(firstRaw, &first) != nil {
+		return "", "", nil
 	}
 	if first.TurnID == "" {
 		return first.Text, "", nil
 	}
-	rows, err := s.db.Query(`SELECT item_json FROM timeline_rows WHERE agent_id = ? AND json_extract(item_json, '$.turnId') = ? AND json_extract(item_json, '$.type') = ? ORDER BY seq ASC`, agentID, first.TurnID, string(protocol.TimelineAssistantMessage))
+	var rows *sql.Rows
+	if s.stmts != nil && s.stmts.firstExchangeReplies != nil {
+		rows, err = s.stmts.firstExchangeReplies.Query(sessionID, first.TurnID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`, sessionID, first.TurnID)
+	}
 	if err != nil {
 		return "", "", err
 	}
 	defer rows.Close()
 	var b []byte
+	var itemRaw sql.RawBytes
 	for rows.Next() {
-		var itemRaw string
 		if err := rows.Scan(&itemRaw); err != nil {
 			return "", "", err
 		}
 		var item protocol.TimelineItem
-		if json.Unmarshal([]byte(itemRaw), &item) == nil {
+		if json.Unmarshal(itemRaw, &item) == nil {
 			b = append(b, item.Text...)
 		}
 	}

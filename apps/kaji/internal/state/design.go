@@ -1,20 +1,24 @@
 package state
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DesignDraft survives pane changes, but never carries the selected file or brief into a different workspace.
 type DesignDraft struct {
 	briefs                                      map[string]designInputs
-	LastBrief                                   string
+	Last                                        design.Brief // what Pending was asked for
 	Text, Kind, Style, Source, Element, Pending *core.Signal[string]
 }
 
 type designInputs struct {
 	text, style, element string
-	pending, lastBrief   string
+	pending              string
+	last                 design.Brief
 }
 
 type designKey struct{ host, workspace string }
@@ -42,6 +46,20 @@ func (s *AppState) SendDesignPrompt(prompt string) {
 	s.dispatchPrompt(prompt, nil, false, sendForeground)
 }
 
+// DesignStopped reports whether the turn that was to write target is over (tracked). A turn is found by its prompt, which names the file at its start, so it does not matter which session is selected or whether the pane was open.
+func (s *AppState) DesignStopped(target string) bool {
+	if target == "" {
+		return false
+	}
+	for _, a := range s.Sessions.Get() {
+		if strings.Contains(a.LastUserText, target) {
+			return (a.Status == protocol.SessionStatusIdle || a.Status == protocol.SessionStatusError || a.Status == protocol.SessionStatusClosed) &&
+				a.WaitingOn == nil && len(a.QueuedMessages) == 0 && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0
+		}
+	}
+	return false
+}
+
 // ChangeSource keeps unfinished requests attached to the file they describe.
 func (d *DesignDraft) ChangeSource(path string) {
 	from := d.Source.GetUntracked()
@@ -53,11 +71,11 @@ func (d *DesignDraft) ChangeSource(path string) {
 	}
 	current := designInputs{
 		text: d.Text.GetUntracked(), style: d.Style.GetUntracked(), element: d.Element.GetUntracked(),
-		pending: d.Pending.GetUntracked(), lastBrief: d.LastBrief,
+		pending: d.Pending.GetUntracked(), last: d.Last,
 	}
 	// Following a completed generation consumes the pending request. Returning to its source must not reopen the output.
 	if current.pending == path {
-		current.pending, current.lastBrief = "", ""
+		current.pending, current.last = "", design.Brief{}
 	}
 	if current != (designInputs{}) {
 		d.briefs[from] = current
@@ -69,7 +87,7 @@ func (d *DesignDraft) ChangeSource(path string) {
 	d.Text.Set(next.text)
 	d.Style.Set(next.style)
 	d.Element.Set(next.element)
-	d.LastBrief = next.lastBrief
+	d.Last = next.last
 	d.Pending.Set(next.pending)
 	d.Source.Set(path)
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,7 +120,7 @@ func TestOrcaADEBackendSuite(t *testing.T) {
 		t.Errorf("expected ListListeningPorts to include live port %d (got %d ports)", testPort, len(portsList))
 	}
 
-	// 4. Parallel Multi-Agent Git Worktree Arena Launch + Winner Adoption & Merge
+	// 4. Parallel Multi-Session Git Worktree Arena Launch + Winner Adoption & Merge
 	req := protocol.ArenaLaunchRequest{
 		IdempotencyKey:  "test-arena-replay",
 		BaseWorkspaceID: baseResp.Workspace.ID,
@@ -147,7 +148,7 @@ func TestOrcaADEBackendSuite(t *testing.T) {
 		t.Fatalf("expected 2 arena lanes, got group=%q lanes=%d", arenaResp.GroupID, len(arenaResp.Lanes))
 	}
 	again, err := cl.LaunchArena(ctx, req)
-	if err != nil || len(again.Lanes) != 2 || again.GroupID != partial.GroupID || again.Lanes[1].Workspace.ID != partial.Lanes[0].Workspace.ID || again.Lanes[1].Agent.ID != partial.Lanes[0].Agent.ID || again.Lanes[0].Agent.ID != arenaResp.Lanes[0].Agent.ID {
+	if err != nil || len(again.Lanes) != 2 || again.GroupID != partial.GroupID || again.Lanes[1].Workspace.ID != partial.Lanes[0].Workspace.ID || again.Lanes[1].Session.ID != partial.Lanes[0].Session.ID || again.Lanes[0].Session.ID != arenaResp.Lanes[0].Session.ID {
 		t.Fatalf("replay changed lane identity: %v", err)
 	}
 	lane1 := arenaResp.Lanes[0].Workspace
@@ -162,6 +163,12 @@ func TestOrcaADEBackendSuite(t *testing.T) {
 	// Commit a real winning change inside lane1 worktree, then adopt lane1 as winner!
 	if err := os.WriteFile(filepath.Join(lane1.Cwd, "winner.txt"), []byte("adopted from arena lane 1\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := cl.AdoptArenaWinner(ctx, lane1.ID, true); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("adopting uncommitted work = %v, want it refused", err)
+	}
+	if list, err := cl.ListWorkspaces(ctx, false); err != nil || !slices.ContainsFunc(list, func(w protocol.Workspace) bool { return w.ID == lane2.ID }) {
+		t.Fatalf("a refused adoption archived the other lane: %v", err)
 	}
 	runGitCmd(lane1.Cwd, "add", "winner.txt")
 	runGitCmd(lane1.Cwd, "commit", "-m", "feat: winner implementation")

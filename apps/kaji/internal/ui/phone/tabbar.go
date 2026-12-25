@@ -78,7 +78,7 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 		}, OnPress: func(core.PressEvent) { cx.PlayHaptic(core.HapticSelection); t.OnPress() },
 			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
 			StyleFunc: func() core.Style {
-				s := core.Style{FocusVisible: ui.FocusRing(-2), Active: &core.Style{Opacity: core.Alpha(.7)}}
+				s := core.Style{FocusVisible: focusRingNeg2, Active: activeOpacity70}
 				if t.Selected() {
 					s.Background = colors.TabFill()
 				}
@@ -99,7 +99,7 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 		base.Button{TestID: compose.TestID, LabelFunc: compose.Label, Disabled: compose.Disabled, OnPress: func(core.PressEvent) { compose.OnPress() },
 			Style: core.Style{Width: core.Pt(tabBarHeight), Height: core.Pt(tabBarHeight), CornerRadius: tabBarHeight / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink, Shadows: shadow},
 			StyleFunc: func() core.Style {
-				s := core.Style{Background: colors.AccentFill(), FocusVisible: ui.FocusRing(2), Active: &core.Style{Background: colors.Now().AccentPressed}}
+				s := core.Style{Background: colors.AccentFill(), FocusVisible: focusRing2, Active: &core.Style{Background: colors.Now().AccentPressed}}
 				if off() {
 					s.Background, s.Active = colors.Raised(), nil
 				}

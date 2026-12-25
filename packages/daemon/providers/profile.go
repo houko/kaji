@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,28 +34,35 @@ type profileProvider struct {
 	// launchErr is why the launch cannot work here at all.
 	launchErr error
 	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
-	routed bool
+	routed          bool
+	everyAPIToolStr string
+	everyAPIExtends string
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
-	ctx         context.Context
-	mu          sync.Mutex
-	catalog     *ProviderCatalog
-	catalogAt   time.Time
-	catalogErr  string
-	refreshing  bool
-	refreshDone chan struct{}
+	ctx            context.Context
+	mu             sync.Mutex
+	catalog        *ProviderCatalog
+	catalogAt      time.Time
+	catalogErr     string
+	refreshing     bool
+	refreshDone    chan struct{}
+	remapSrcPtr    uintptr
+	remapSrcLen    int
+	remappedModels []protocol.AgentModelDefinition
 }
 
 func newProfileProvider(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
 	label := conf.Label
+	cmd := append([]string(nil), conf.Command...)
 	return &profileProvider{
-		id:    id,
-		kind:  kind,
-		base:  base,
-		turns: base,
-		conf:  conf,
+		id:              id,
+		kind:            kind,
+		base:            base,
+		turns:           base,
+		conf:            conf,
+		everyAPIToolStr: everyAPITool(cmd),
 		launch: LaunchOverride{
-			Command:         append([]string(nil), conf.Command...),
+			Command:         cmd,
 			Env:             conf.Env,
 			DisallowedTools: conf.DisallowedTools,
 			ProfileID:       id,
@@ -87,6 +95,11 @@ func (p *profileProvider) Capabilities() protocol.AgentCapabilityFlags {
 func (p *profileProvider) isCustom() bool { return p.conf.Extends != "" && p.id != p.kind }
 
 func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	return p.snapshot(ctx, nil)
+}
+
+// snapshot describes the provider with inProject, its catalog in one project, or with the catalog it keeps when that is nil.
+func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatalog) protocol.ProviderSnapshotEntry {
 	snap := p.base.Snapshot(ctx)
 	snap.Provider = p.id
 	if p.conf.Label != "" {
@@ -102,12 +115,13 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
 	}
-	if p.routed {
-		p.describeEveryAPI(&snap)
-	}
 	snap.Enabled = !p.conf.Disabled
+	launchResolved := false
+	launchOK := false
 	if len(p.launch.Command) > 0 {
-		bin, _, ok := p.launch.resolve("", "")
+		bin, ok := p.launch.resolveBinary("", "")
+		launchResolved = true
+		launchOK = ok
 		snap.BinaryPath = bin
 		snap.Version = ""
 		if ok {
@@ -121,11 +135,20 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 			snap.Error = err.Error()
 		}
 	}
+	if p.routed {
+		p.describeEveryAPI(&snap, launchResolved, launchOK)
+	}
 
-	if cat, errText := p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled); cat != nil {
+	cat, errText := inProject, ""
+	if cat == nil {
+		cat, errText = p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled)
+		_, snap.ProjectCatalog = p.base.(ProjectCatalogProvider)
+	}
+	if cat != nil {
 		if len(cat.Models) > 0 {
 			snap.Models = cat.Models
 		}
+		snap.ModelsComplete = cat.ModelsComplete
 		if len(cat.Modes) > 0 {
 			snap.Modes = cat.Modes
 			if !hasMode(cat.Modes, snap.DefaultModeID) {
@@ -137,33 +160,75 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		}
 		snap.CatalogError = errText
 	} else {
+		_, snap.CatalogPending = p.base.(CatalogProvider)
 		snap.CatalogError = errText
 	}
 
-	describe := func(string) (protocol.AgentModelDefinition, bool) { return protocol.AgentModelDefinition{}, false }
-	if d, ok := p.base.(ModelDescriber); ok {
-		describe = d.DescribeModel
-	}
-	snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels, describe)
-	if id := p.conf.DefaultModel; id != "" && len(p.conf.Models) == 0 && findModel(snap.Models, id) == nil {
-		if md, ok := describe(id); ok {
-			snap.Models = append(snap.Models, md)
+	hasOverrides := len(p.conf.Models) > 0 || len(p.conf.AdditionalModels) > 0
+	if hasOverrides || p.conf.DefaultModel != "" {
+		describe := func(string) (protocol.AgentModelDefinition, bool) { return protocol.AgentModelDefinition{}, false }
+		if d, ok := p.base.(ModelDescriber); ok {
+			describe = d.DescribeModel
+		}
+		if hasOverrides {
+			snap.Models = applyProfileModels(snap.Models, p.conf.Models, p.conf.AdditionalModels, describe)
+		} else if len(snap.Models) > 0 {
+			snap.Models = append([]protocol.AgentModelDefinition(nil), snap.Models...)
+		}
+		if id := p.conf.DefaultModel; id != "" && len(p.conf.Models) == 0 && findModel(snap.Models, id) == nil {
+			if md, ok := describe(id); ok {
+				snap.Models = append(snap.Models, md)
+			}
+		}
+		if len(p.conf.Models) > 0 {
+			// The user's own list may leave out models that the provider runs.
+			snap.ModelsComplete = false
+		}
+		for i := range snap.Models {
+			snap.Models[i].Provider = p.id
+			if p.conf.DefaultModel != "" {
+				snap.Models[i].IsDefault = snap.Models[i].ID == p.conf.DefaultModel
+			}
+		}
+	} else {
+		needCopy := false
+		for i := range snap.Models {
+			if snap.Models[i].Provider != p.id {
+				needCopy = true
+				break
+			}
+		}
+		if needCopy {
+			srcPtr := uintptr(unsafe.Pointer(unsafe.SliceData(snap.Models)))
+			srcLen := len(snap.Models)
+			p.mu.Lock()
+			if p.remapSrcPtr == srcPtr && p.remapSrcLen == srcLen && p.remappedModels != nil {
+				snap.Models = p.remappedModels
+				p.mu.Unlock()
+			} else {
+				models := make([]protocol.AgentModelDefinition, srcLen)
+				copy(models, snap.Models)
+				for i := range models {
+					models[i].Provider = p.id
+				}
+				p.remapSrcPtr = srcPtr
+				p.remapSrcLen = srcLen
+				p.remappedModels = models
+				p.mu.Unlock()
+				snap.Models = models
+			}
 		}
 	}
-	for i := range snap.Models {
-		snap.Models[i].Provider = p.id
-		if p.conf.DefaultModel != "" {
-			snap.Models[i].IsDefault = snap.Models[i].ID == p.conf.DefaultModel
-		}
+	if len(p.conf.ShownModels) > 0 {
+		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
-	snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	if p.conf.DefaultModeID != "" && hasMode(snap.Modes, p.conf.DefaultModeID) {
 		snap.DefaultModeID = p.conf.DefaultModeID
 	}
 	return snap
 }
 
-func hasMode(modes []protocol.AgentMode, id string) bool {
+func hasMode(modes []protocol.SessionMode, id string) bool {
 	for _, m := range modes {
 		if m.ID == id {
 			return true
@@ -185,12 +250,13 @@ func applyProfileModels(base []protocol.AgentModelDefinition, models, additional
 	}
 	var out []protocol.AgentModelDefinition
 	if len(models) > 0 {
-		out = make([]protocol.AgentModelDefinition, 0, len(models))
+		out = make([]protocol.AgentModelDefinition, 0, len(models)+len(additional))
 		for _, m := range models {
 			out = append(out, profileModelDefinition(m, known(m.ID)))
 		}
-	} else {
-		out = append(out, base...)
+	} else if len(base) > 0 {
+		out = make([]protocol.AgentModelDefinition, len(base), len(base)+len(additional))
+		copy(out, base)
 	}
 	for _, m := range additional {
 		replaced := false
@@ -206,26 +272,38 @@ func applyProfileModels(base []protocol.AgentModelDefinition, models, additional
 		}
 	}
 	hasDefault := false
-	for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
+	for _, m := range models {
 		if m.IsDefault {
 			hasDefault = true
 			break
+		}
+	}
+	if !hasDefault {
+		for _, m := range additional {
+			if m.IsDefault {
+				hasDefault = true
+				break
+			}
 		}
 	}
 	if hasDefault {
 		for i := range out {
 			out[i].IsDefault = false
 		}
-		for _, m := range append(append([]protocol.ProviderProfileModel(nil), models...), additional...) {
-			if !m.IsDefault {
-				continue
-			}
-			for i := range out {
-				if out[i].ID == m.ID {
-					out[i].IsDefault = true
+		markDefaults := func(src []protocol.ProviderProfileModel) {
+			for _, m := range src {
+				if !m.IsDefault {
+					continue
+				}
+				for i := range out {
+					if out[i].ID == m.ID {
+						out[i].IsDefault = true
+					}
 				}
 			}
 		}
+		markDefaults(models)
+		markDefaults(additional)
 	}
 	return out
 }
@@ -310,6 +388,7 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		defer p.mu.Unlock()
 		p.refreshing = false
 		p.catalogAt = time.Now()
+		catalogCacheGen.Add(1)
 		if err != nil {
 			p.catalogErr = err.Error()
 			return
@@ -367,12 +446,12 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	return res, err
 }
 
-func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *profileProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
 	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
-	list, err := p.base.ListSessions(ctx, cwd)
+	list, err := p.base.ListProviderSessions(ctx, cwd)
 	for i := range list {
 		list[i].Provider = p.id
 	}
@@ -388,30 +467,30 @@ func (p *profileProvider) CheckConnection(ctx context.Context) (ok bool, err err
 	return true, c.CheckConnection(ctx)
 }
 
-// SupportsSteering forwards the base provider's mid-turn steering support; the agent manager checks it on the registered (wrapped) provider.
+// SupportsSteering forwards the base provider's mid-turn steering support; the session manager checks it on the registered (wrapped) provider.
 func (p *profileProvider) SupportsSteering() bool {
 	sp, ok := p.base.(SteeringProvider)
 	return ok && sp.SupportsSteering()
 }
 
-// StopBackgroundWork forwards a background work stop to the base provider; the agent manager checks for it on the registered (wrapped) provider.
-func (p *profileProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
+// StopBackgroundWork forwards a background work stop to the base provider; the session manager checks for it on the registered (wrapped) provider.
+func (p *profileProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
 	st, ok := p.turns.(BackgroundWorkStopper)
 	if !ok {
 		return fmt.Errorf("provider %q cannot stop background work", p.id)
 	}
-	return st.StopBackgroundWork(ctx, agentID, itemID)
+	return st.StopBackgroundWork(ctx, sessionID, itemID)
 }
 
 // CloseSession releases the base provider's long-lived per-agent session, if it keeps one.
-func (p *profileProvider) CloseSession(agentID string) {
+func (p *profileProvider) CloseSession(sessionID string) {
 	if c, ok := p.turns.(SessionCloser); ok {
-		c.CloseSession(agentID)
+		c.CloseSession(sessionID)
 	}
 }
 
 // RewindConversation forwards a native rewind to the base provider with this profile's launch override.
-func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
+func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error) {
 	rw, ok := p.base.(ConversationRewinder)
 	if !ok {
 		return nil, ErrRewindUnsupported
@@ -424,12 +503,12 @@ func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequ
 	return handle, err
 }
 
-func (p *profileProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
+func (p *profileProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
 	hr, ok := p.base.(HistoryReader)
 	if !ok {
 		return nil, fmt.Errorf("provider %q cannot read session history", p.id)
 	}
-	return hr.ReadSessionHistory(ctx, sessionID, cwd)
+	return hr.ReadSessionHistory(ctx, providerSessionID, cwd)
 }
 
 // ListCommands returns the provider's native commands, falling back to those seen during the last catalog probe.

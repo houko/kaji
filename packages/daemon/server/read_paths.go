@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -51,34 +53,34 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgForgePRListReq, protocol.MsgForgePRChecksReq, protocol.MsgForgePRTimelineReq, protocol.MsgForgeIssueListReq, protocol.MsgForgeInfoReq, protocol.MsgForgeSearchReq, protocol.MsgForgeItemReq,
 		protocol.MsgFileSearchReq,
 		// Without a cwd these two answer for the whole host: every folder in it, and every provider session.
-		protocol.MsgDirSuggestReq, protocol.MsgFetchSessionsReq,
+		protocol.MsgDirSuggestReq, protocol.MsgFetchProviderSessionsReq,
 	},
 	readCwdOrNone: {
-		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgListCommandsReq,
+		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgScriptOutputReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgListCommandsReq,
 	},
 	readCwdFile:      {protocol.MsgFileListReq, protocol.MsgFileReadReq, protocol.MsgFileVersionReq, protocol.MsgFileSubscribeReq},
 	readDir:          {protocol.MsgDirSyncManifestReq},
 	readDirFiles:     {protocol.MsgDirSyncReadReq},
 	readKilnModel:    {protocol.MsgKilnReadModelReq},
-	readRecordedPath: {protocol.MsgAgentFindByFileReq},
+	readRecordedPath: {protocol.MsgSessionFindByFileReq},
 	readNoPath: {
-		// Agents and their history
-		protocol.MsgAgentSearchReq, protocol.MsgFetchAgentsReq, protocol.MsgFetchAgentReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
-		protocol.MsgAgentReadReq, protocol.MsgAgentActivityReq, protocol.MsgAgentBriefReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgAgentLockListReq,
-		protocol.MsgAgentMoveEstimateReq, protocol.MsgAgentMoveListReq, protocol.MsgAgentImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
+		// Sessions and their history
+		protocol.MsgSessionSearchReq, protocol.MsgFetchSessionsReq, protocol.MsgFetchSessionReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
+		protocol.MsgCanvasWatchReq, protocol.MsgCanvasUnwatchReq, protocol.MsgSessionReadReq, protocol.MsgSessionActivityReq, protocol.MsgSessionBriefReq, protocol.MsgAgentWorkerReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgSessionLockListReq,
+		protocol.MsgSessionMoveEstimateReq, protocol.MsgSessionMoveListReq, protocol.MsgSessionImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
 		// Projects, workspaces, reviews and boards
 		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,
 		protocol.MsgWorkspaceSetupStatusReq, protocol.MsgWorkspaceRecoveryInspectReq, protocol.MsgWorkspaceArchiveInspectReq, protocol.MsgWorkspaceCleanupPreviewReq, protocol.MsgWorkspaceCleanupReportReq, protocol.MsgWorkspaceSpaceScanReq,
 		protocol.MsgReviewNoteListReq, protocol.MsgReviewListReq, protocol.MsgReviewChecksReq, protocol.MsgPromptListReq, protocol.MsgPromptRenderReq, protocol.MsgBoardListReq, protocol.MsgBoardCardListReq,
 		protocol.MsgCheckoutDiffUnsubscribeReq, protocol.MsgFileUnsubscribeReq, protocol.MsgScriptRunningReq, protocol.MsgTerminalListReq, protocol.MsgTerminalAttachReq, protocol.MsgTerminalCaptureReq, protocol.MsgTerminalFocusReq,
 		// Forges and issue trackers by account
-		protocol.MsgForgeRepoSearchReq, protocol.MsgForgeAccountsReq, protocol.MsgAgentPRRefListReq, protocol.MsgChangeRequestWatchListReq, protocol.MsgLinearIssueListReq, protocol.MsgJiraIssueListReq,
+		protocol.MsgForgeRepoSearchReq, protocol.MsgForgeAccountsReq, protocol.MsgSessionPRRefListReq, protocol.MsgChangeRequestWatchListReq, protocol.MsgLinearIssueListReq, protocol.MsgJiraIssueListReq,
 		// Bots. Scanning a folder to import walks another app's directory and follows its links, so a read-only session can only have a pasted reply scanned.
 		protocol.MsgBotImportScanReq, protocol.MsgBotListReq, protocol.MsgBotGetReq, protocol.MsgBotTemplatesReq, protocol.MsgBotMemoryGetReq, protocol.MsgBotItemListReq, protocol.MsgBotLookAroundReq, protocol.MsgBotSuggestionListReq,
 		protocol.MsgBotGroupListReq, protocol.MsgBotGroupMessagesReq, protocol.MsgBotGroupMemoryGetReq, protocol.MsgBotConnectorListReq, protocol.MsgStudioOperationsReq, protocol.MsgStudioReportsReq, protocol.MsgStudioStaffReq,
 		// Host, providers and connections
-		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
-		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgAgentPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq,
+		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgClusterStatusReq, protocol.MsgHostLoadReq, protocol.MsgPlacementStatusReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
+		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgSessionPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq,
 		protocol.MsgTunnelStatusReq, protocol.MsgTunnelProvidersReq, protocol.MsgTunnelExposuresReq, protocol.MsgHubHostsReq, protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgKilnStatusReq, protocol.MsgGoogleWorkStatusReq, protocol.MsgGoogleWorkRecentReq, protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgUnsubscribeReq, protocol.MsgSessionEventsSetSubscriptionReq, protocol.MsgClientHeartbeat,
@@ -109,7 +111,211 @@ func (p requestPaths) named() bool {
 	return p.Cwd != "" || p.Path != "" || p.Dir != "" || p.SourceDir != "" || p.RepoRoot != "" || len(p.Paths) > 0
 }
 
-// checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run agents and terminals on the host, so nothing changes for them.
+const (
+	rootRealCacheTTL     = 5 * time.Second
+	rootRealCacheMaxSize = 2048
+)
+
+type cachedRealPath struct {
+	real      string
+	ok        bool
+	expiresAt time.Time
+}
+
+func (d *Daemon) resolveRootRealPath(dir string) (string, bool) {
+	now := time.Now()
+	d.rootRealMu.RLock()
+	if entry, found := d.rootRealCache[dir]; found && now.Before(entry.expiresAt) {
+		d.rootRealMu.RUnlock()
+		return entry.real, entry.ok
+	}
+	d.rootRealMu.RUnlock()
+
+	real, err := realReadPath(dir)
+	ok := err == nil
+
+	d.rootRealMu.Lock()
+	if d.rootRealCache == nil || len(d.rootRealCache) >= rootRealCacheMaxSize {
+		d.rootRealCache = make(map[string]cachedRealPath, 64)
+	}
+	d.rootRealCache[dir] = cachedRealPath{real: real, ok: ok, expiresAt: now.Add(rootRealCacheTTL)}
+	d.rootRealMu.Unlock()
+	return real, ok
+}
+
+func (d *Daemon) lookupRootRealPath(dir string) (string, bool, bool) {
+	now := time.Now()
+	d.rootRealMu.RLock()
+	entry, found := d.rootRealCache[dir]
+	d.rootRealMu.RUnlock()
+	if found && now.Before(entry.expiresAt) {
+		return entry.real, entry.ok, true
+	}
+	return "", false, false
+}
+
+// decodeRequestPaths fast-parses flat JSON objects with plain string values for requestPaths fields,
+// matching encoding/json's case-insensitive key matching. Returns ok=false to fall back to json.Unmarshal
+// whenever escapes, nested structures, or "paths" arrays are present.
+func decodeRequestPaths(data []byte) (requestPaths, bool) {
+	var req requestPaths
+	i := 0
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+		i++
+	}
+	if i >= len(data) || data[i] != '{' {
+		return req, false
+	}
+	i++
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+		i++
+	}
+	if i < len(data) && data[i] == '}' {
+		i++
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		return req, i == len(data)
+	}
+	for {
+		if i >= len(data) || data[i] != '"' {
+			return req, false
+		}
+		i++
+		kStart := i
+		for i < len(data) && data[i] != '"' {
+			if data[i] == '\\' || data[i] < 0x20 {
+				return req, false
+			}
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+		key := data[kStart:i]
+		i++ // skip '"'
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) || data[i] != ':' {
+			return req, false
+		}
+		i++
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+
+		// Identify target field (case-insensitive to match encoding/json).
+		// Bail out on "paths" so json.Unmarshal handles slice decoding identically.
+		var target *string
+		switch len(key) {
+		case 3:
+			if strings.EqualFold(string(key), "cwd") {
+				target = &req.Cwd
+			} else if strings.EqualFold(string(key), "dir") {
+				target = &req.Dir
+			}
+		case 4:
+			if strings.EqualFold(string(key), "path") {
+				target = &req.Path
+			}
+		case 5:
+			if strings.EqualFold(string(key), "paths") {
+				return req, false
+			}
+		case 8:
+			if strings.EqualFold(string(key), "repoRoot") {
+				target = &req.RepoRoot
+			}
+		case 9:
+			if strings.EqualFold(string(key), "sourceDir") {
+				target = &req.SourceDir
+			}
+		}
+
+		if data[i] == '"' {
+			i++
+			vStart := i
+			for i < len(data) && data[i] != '"' {
+				if data[i] == '\\' || data[i] < 0x20 {
+					return req, false
+				}
+				i++
+			}
+			if i >= len(data) {
+				return req, false
+			}
+			if target != nil {
+				*target = string(data[vStart:i])
+			}
+			i++ // skip '"'
+		} else if target != nil {
+			// Non-string value (e.g. null or type error) on a path field: let json.Unmarshal handle it.
+			return req, false
+		} else {
+			// Skip simple scalar (number, bool, null) for unrelated fields; bail out on nested objects/arrays.
+			switch data[i] {
+			case '{', '[':
+				return req, false
+			case 't':
+				if i+4 > len(data) || string(data[i:i+4]) != "true" {
+					return req, false
+				}
+				i += 4
+			case 'f':
+				if i+5 > len(data) || string(data[i:i+5]) != "false" {
+					return req, false
+				}
+				i += 5
+			case 'n':
+				if i+4 > len(data) || string(data[i:i+4]) != "null" {
+					return req, false
+				}
+				i += 4
+			default:
+				start := i
+				for i < len(data) {
+					c := data[i]
+					if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+						i++
+						continue
+					}
+					break
+				}
+				if i == start {
+					return req, false
+				}
+			}
+		}
+
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+		if data[i] == ',' {
+			i++
+			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+				i++
+			}
+			continue
+		}
+		if data[i] == '}' {
+			i++
+			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+				i++
+			}
+			return req, i == len(data)
+		}
+		return req, false
+	}
+}
+
+// checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run sessions and terminals on the host, so nothing changes for them.
 func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protocol.SessionMessage) error {
 	if client.permissions().has(protocol.PermWorkspaceWrite) {
 		return nil
@@ -122,9 +328,14 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 		// Whatever else the session may send has its own permission, such as creating a workspace.
 		return nil
 	}
+	if scope == readRecordedPath {
+		return nil
+	}
 	var req requestPaths
 	if len(sm.Data) > 0 {
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if parsed, fastOK := decodeRequestPaths(sm.Data); fastOK {
+			req = parsed
+		} else if err := json.Unmarshal(sm.Data, &req); err != nil {
 			return err
 		}
 	}
@@ -147,8 +358,6 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 			return nil
 		}
 		return d.checkReadable(ctx, req.Path)
-	case readRecordedPath:
-		return nil
 	default:
 		if req.named() {
 			return errReadOutside
@@ -157,62 +366,212 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 	}
 }
 
+// checkAbsoluteDir refuses a git or worktree request for a relative directory, which git would look for below the directory the daemon was started in and may find another repository there.
+func checkAbsoluteDir(sm protocol.SessionMessage) error {
+	if !strings.Contains(sm.Type, "checkout") && !strings.HasPrefix(sm.Type, "worktree.") && sm.Type != protocol.MsgPullRequestTimelineReq {
+		return nil
+	}
+	var req requestPaths
+	// What does not decode is left to the request's own handler.
+	_ = json.Unmarshal(sm.Data, &req)
+	for _, dir := range []string{req.Cwd, req.RepoRoot} {
+		if dir != "" && !filepath.IsAbs(dir) {
+			return fmt.Errorf("%q is not an absolute path on the daemon's computer", dir)
+		}
+	}
+	return nil
+}
+
+type readRootsScratch struct {
+	seenRaw  map[string]struct{}
+	seenReal map[string]struct{}
+	roots    []string
+}
+
+var readRootsScratchPool = sync.Pool{
+	New: func() any {
+		return &readRootsScratch{
+			seenRaw:  make(map[string]struct{}, 64),
+			seenReal: make(map[string]struct{}, 64),
+			roots:    make([]string, 0, 64),
+		}
+	},
+}
+
+// checkReadableInWorkspaces is the zero-SQLite fast path when dir matches an active registered workspace root
+// and every rel is either empty or a plain single-component non-symlink entry inside it.
+func (d *Daemon) checkReadableInWorkspaces(dir string, rels []string, workspaces []protocol.Workspace) bool {
+	exactRoot := false
+	for i := range workspaces {
+		if workspaces[i].Cwd == dir || workspaces[i].OriginalWorkDir == dir {
+			exactRoot = true
+			break
+		}
+	}
+	if !exactRoot {
+		return false
+	}
+	realDir, ok := d.resolveRootRealPath(dir)
+	if !ok {
+		return false
+	}
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		if strings.ContainsAny(rel, `/\`) || rel == "." || rel == ".." {
+			return false
+		}
+		candidate := realDir + string(filepath.Separator) + rel
+		info, lerr := os.Lstat(candidate)
+		if lerr != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // checkReadable requires dir, and each of rels inside it, to lie in a registered workspace or project, or in another checkout of the same repository, once symbolic links are resolved.
 func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) error {
 	if !plainAbsPath(dir) {
 		return errReadOutside
 	}
-	roots, err := d.readRoots()
+	workspaces, err := d.store.ListWorkspaces(false)
 	if err != nil {
 		return err
 	}
-	paths := []string{dir}
-	for _, rel := range rels {
-		paths = append(paths, filepath.Join(dir, filepath.FromSlash(rel)))
+	if d.checkReadableInWorkspaces(dir, rels, workspaces) {
+		return nil
 	}
-	for _, p := range paths {
-		real, err := realReadPath(p)
+	sc := readRootsScratchPool.Get().(*readRootsScratch)
+	defer func() {
+		clear(sc.seenRaw)
+		clear(sc.seenReal)
+		clear(sc.roots)
+		sc.roots = sc.roots[:0]
+		if cap(sc.roots) <= 2048 {
+			readRootsScratchPool.Put(sc)
+		}
+	}()
+	roots, err := d.fillReadRoots(sc, workspaces)
+	if err != nil {
+		return err
+	}
+	var realDir string
+	if cachedReal, cachedOK, hit := d.lookupRootRealPath(dir); hit {
+		if !cachedOK {
+			return errReadOutside
+		}
+		realDir = cachedReal
+	} else {
+		realDir, err = realReadPath(dir)
 		if err != nil {
 			return errReadOutside
 		}
-		if withinAny(roots, real) {
-			continue
-		}
-		checkouts := d.registeredRepoCheckouts(ctx, roots, real)
-		if !withinAny(checkouts, real) {
+	}
+	if !withinAny(roots, realDir) {
+		checkouts := d.registeredRepoCheckouts(ctx, roots, realDir)
+		if !withinAny(checkouts, realDir) {
 			return errReadOutside
 		}
 		roots = append(roots, checkouts...)
 	}
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		// Fast path for a single plain path component (no separators, not "." or ".."):
+		// one Lstat on realDir/rel avoids re-walking all parent symlinks above dir.
+		if !strings.ContainsAny(rel, `/\`) && rel != "." && rel != ".." {
+			candidate := realDir + string(filepath.Separator) + rel
+			if info, lerr := os.Lstat(candidate); lerr == nil && info.Mode()&os.ModeSymlink == 0 {
+				if withinAny(roots, candidate) {
+					continue
+				}
+				checkouts := d.registeredRepoCheckouts(ctx, roots, candidate)
+				if !withinAny(checkouts, candidate) {
+					return errReadOutside
+				}
+				roots = append(roots, checkouts...)
+				continue
+			}
+		}
+		var stack [2]string
+		n := 1
+		stack[0] = filepath.Join(dir, filepath.FromSlash(rel))
+		// The file requests take an absolute path for itself, and resolve its .. before any link as well.
+		if filepath.IsAbs(rel) {
+			stack[1] = filepath.Clean(rel)
+			n = 2
+		}
+		for _, p := range stack[:n] {
+			real, err := realReadPath(p)
+			if err != nil {
+				return errReadOutside
+			}
+			if withinAny(roots, real) {
+				continue
+			}
+			checkouts := d.registeredRepoCheckouts(ctx, roots, real)
+			if !withinAny(checkouts, real) {
+				return errReadOutside
+			}
+			roots = append(roots, checkouts...)
+		}
+	}
 	return nil
 }
 
-// readRoots lists the registered directories with links resolved: every project, and every workspace that is not archived with the checkout its worktree came from.
-func (d *Daemon) readRoots() ([]string, error) {
+// fillReadRoots populates sc.roots with registered directories (projects + non-archived workspaces) with links resolved.
+func (d *Daemon) fillReadRoots(sc *readRootsScratch, workspaces []protocol.Workspace) ([]string, error) {
 	projects, err := d.store.ListProjects()
 	if err != nil {
 		return nil, err
 	}
-	workspaces, err := d.store.ListWorkspaces(false)
-	if err != nil {
-		return nil, err
-	}
-	var dirs []string
-	for _, p := range projects {
-		dirs = append(dirs, p.Path)
-	}
-	for _, ws := range workspaces {
-		dirs = append(dirs, ws.Cwd, ws.OriginalWorkDir)
-	}
-	var roots []string
-	for _, dir := range dirs {
+	now := time.Now()
+	seenRaw := sc.seenRaw
+	seenReal := sc.seenReal
+	roots := sc.roots[:0]
+	var misses []string
+
+	d.rootRealMu.RLock()
+	collectCached := func(dir string) {
 		if !filepath.IsAbs(dir) {
-			continue
+			return
 		}
-		if real, err := realReadPath(dir); err == nil && !slices.Contains(roots, real) {
-			roots = append(roots, real)
+		if _, dup := seenRaw[dir]; dup {
+			return
+		}
+		seenRaw[dir] = struct{}{}
+		if entry, found := d.rootRealCache[dir]; found && now.Before(entry.expiresAt) {
+			if entry.ok {
+				if _, dup := seenReal[entry.real]; !dup {
+					seenReal[entry.real] = struct{}{}
+					roots = append(roots, entry.real)
+				}
+			}
+			return
+		}
+		misses = append(misses, dir)
+	}
+	for i := range projects {
+		collectCached(projects[i].Path)
+	}
+	for i := range workspaces {
+		collectCached(workspaces[i].Cwd)
+		collectCached(workspaces[i].OriginalWorkDir)
+	}
+	d.rootRealMu.RUnlock()
+
+	for _, dir := range misses {
+		if real, ok := d.resolveRootRealPath(dir); ok {
+			if _, dup := seenReal[real]; !dup {
+				seenReal[real] = struct{}{}
+				roots = append(roots, real)
+			}
 		}
 	}
+	sc.roots = roots
 	return roots, nil
 }
 
@@ -264,7 +623,20 @@ func (d *Daemon) isKilnOutput(path string) bool {
 
 // plainAbsPath reports whether p means the same to every reader: absolute, without ".." (which the system resolves after links and filepath.Clean before them) or outer spaces (which some handlers trim).
 func plainAbsPath(p string) bool {
-	return filepath.IsAbs(p) && p == strings.TrimSpace(p) && !slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..")
+	if !filepath.IsAbs(p) || p != strings.TrimSpace(p) {
+		return false
+	}
+	for i := 0; i < len(p); {
+		j := i
+		for j < len(p) && p[j] != '/' && p[j] != '\\' {
+			j++
+		}
+		if j-i == 2 && p[i] == '.' && p[i+1] == '.' {
+			return false
+		}
+		i = j + 1
+	}
+	return true
 }
 
 // realReadPath resolves the links of p. The part of p that does not exist is kept as written, so the request itself reports a missing file; a link to nothing is an error, since its target may appear later.
@@ -273,6 +645,9 @@ func realReadPath(p string) (string, error) {
 	for {
 		real, err := filepath.EvalSymlinks(p)
 		if err == nil {
+			if rest == "" {
+				return real, nil
+			}
 			return filepath.Join(real, rest), nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -291,11 +666,24 @@ func realReadPath(p string) (string, error) {
 }
 
 func withinAny(roots []string, path string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool { return pathWithin(root, path) })
+	for _, root := range roots {
+		if pathWithin(root, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // pathWithin reports whether path is root or below it; both must have their links resolved.
 func pathWithin(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err == nil && filepath.IsLocal(rel)
+	if path == root {
+		return true
+	}
+	if len(root) == 0 || len(path) < len(root) {
+		return false
+	}
+	if root[len(root)-1] == filepath.Separator {
+		return strings.HasPrefix(path, root)
+	}
+	return len(path) > len(root) && path[len(root)] == filepath.Separator && strings.HasPrefix(path, root)
 }

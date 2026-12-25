@@ -4,6 +4,7 @@ package bots
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -115,8 +116,25 @@ Audit existing workspaces and git worktrees:
 `,
 }
 
+var (
+	builtinTemplatesList []protocol.BotTemplate
+	builtinTemplatesByID map[string]protocol.BotTemplate
+)
+
+func init() {
+	builtinTemplatesList = buildBuiltinTemplates()
+	builtinTemplatesByID = make(map[string]protocol.BotTemplate, len(builtinTemplatesList))
+	for _, t := range builtinTemplatesList {
+		builtinTemplatesByID[t.ID] = t
+	}
+}
+
 // BuiltinTemplates returns all 24 Orca-inspired bot templates across 5 categories.
 func BuiltinTemplates() []protocol.BotTemplate {
+	return slices.Clone(builtinTemplatesList)
+}
+
+func buildBuiltinTemplates() []protocol.BotTemplate {
 	return []protocol.BotTemplate{
 		// --- Coding (7) ---
 		{
@@ -248,23 +266,23 @@ func BuiltinTemplates() []protocol.BotTemplate {
 			Example: []string{"README.md:56 still references ./cmd/kaji after the monorepo move to ./apps/cli."},
 		},
 		{
-			ID:        "unreviewed-agent-work",
+			ID:        "unreviewed-session-work",
 			Category:  "coding",
-			Name:      "Unreviewed agent work",
-			Line:      "Lists finished agent workspaces that have no review or pull request yet.",
-			FirstChat: "Audits finished local and remote agent worktrees so completed work never sits forgotten without a review or PR.",
+			Name:      "Unreviewed session work",
+			Line:      "Lists finished session workspaces that have no review or pull request yet.",
+			FirstChat: "Audits finished local and remote session worktrees so completed work never sits forgotten without a review or PR.",
 			Mascot:    "G1",
 			Color:     "amber",
-			Watches:   "Finished Kaji workspaces and agents",
-			Does:      "Lists finished agent work with uncommitted changes or no PR yet.",
+			Watches:   "Finished Kaji workspaces and sessions",
+			Does:      "Lists finished session work with uncommitted changes or no PR yet.",
 			Reports:   "Weekdays at 9:00 AM",
 			Schedules: []protocol.BotTemplateSchedule{
 				{
 					ID:     "unreviewed-daily",
 					When:   "Weekdays at 9:00 AM",
-					What:   "Unreviewed agent work",
+					What:   "Unreviewed session work",
 					Cron:   "0 9 * * 1-5",
-					Prompt: "Check all active workspaces for finished agent turns that have diffs without an open pull request or review, and list them concisely.",
+					Prompt: "Check all active workspaces for finished session turns that have diffs without an open pull request or review, and list them concisely.",
 				},
 			},
 			Skills:  []string{"workspace-hygiene"},
@@ -494,7 +512,7 @@ func BuiltinTemplates() []protocol.BotTemplate {
 			ID:         "daily-standup",
 			Category:   "planning",
 			Name:       "Daily standup notes",
-			Line:       "Summarizes what you and your agents shipped yesterday and what's next.",
+			Line:       "Summarizes what you and your sessions shipped yesterday and what's next.",
 			FirstChat:  "Reviews your workspaces, pull requests, and issues every weekday morning to draft crisp standup notes.",
 			Mascot:     "O1",
 			Color:      "emerald",
@@ -702,9 +720,13 @@ func BuiltinTemplates() []protocol.BotTemplate {
 
 // FindTemplate returns a built-in template by ID.
 func FindTemplate(id string) (protocol.BotTemplate, bool) {
-	needle := strings.TrimSpace(strings.ToLower(id))
-	for _, t := range BuiltinTemplates() {
-		if t.ID == needle {
+	needle := strings.TrimSpace(id)
+	if t, ok := builtinTemplatesByID[needle]; ok {
+		return t, true
+	}
+	lower := strings.ToLower(needle)
+	if lower != needle {
+		if t, ok := builtinTemplatesByID[lower]; ok {
 			return t, true
 		}
 	}

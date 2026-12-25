@@ -84,18 +84,18 @@ func (e *acceptFleetEnv) shot(name string) {
 	e.app.Screenshot("accept-fleet-home/" + name)
 }
 
-// AcceptFleetHome walks the Agent Fleet (lanes, KPI counters, the board's cards, settings and auto-run, workspace cards), Projects (edit, save, archived, remove), the Usage dialog and Home's triage actions (filter, collapse, snooze, wake, done, dispatch chips) against a real daemon with the demo agent.
+// AcceptFleetHome walks the Session Fleet (lanes, KPI counters, the board's cards, settings and auto-run, workspace cards), Projects (edit, save, archived, remove), the Usage dialog and Home's triage actions (filter, collapse, snooze, wake, done, dispatch chips) against a real daemon with the demo agent.
 func AcceptFleetHome(t *testing.T) {
 	e := startAcceptFleetEnv(t, 1440, 900)
 	app, cl, ctx := e.app, e.cl, e.ctx
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
 
-	// A finished workspace (In review by its agent) and one with no agent yet (To do).
-	checkout, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: e.proj.ID, Cwd: e.repo, Title: "Checkout flow", InitialAgent: demo, InitialPrompt: "Tidy the checkout handler"})
-	if err != nil || checkout.Agent == nil {
+	// A finished workspace (In review by its session) and one with no session yet (To do).
+	checkout, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: e.proj.ID, Cwd: e.repo, Title: "Checkout flow", InitialSession: demo, InitialPrompt: "Tidy the checkout handler"})
+	if err != nil || checkout.Session == nil {
 		t.Fatalf("create checkout: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, checkout.Agent.ID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, checkout.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	search, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: e.proj.ID, Cwd: e.repo, Title: "Search index"})
@@ -115,17 +115,19 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitFor("id:fleet-lane-"+searchID+" >> text:Todo", 3*time.Second)
 	e.shot("01-fleet-lanes")
 
-	// A lane shown while its agent works leaves In Progress once the agent stops.
-	long, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: e.proj.ID, Cwd: e.repo, Title: "Long task", InitialAgent: demo, InitialPrompt: "hello, hang forever"})
-	if err != nil || long.Agent == nil {
+	// A lane shown while its session works leaves In Progress once the session stops.
+	long, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: e.proj.ID, Cwd: e.repo, Title: "Long task", InitialSession: demo, InitialPrompt: "hello, hang forever"})
+	if err != nil || long.Session == nil {
 		t.Fatalf("create long task: %v", err)
 	}
 	longLane := "id:fleet-lane-" + long.Workspace.ID
 	app.WaitFor(longLane+" >> text:In Progress", 8*time.Second)
-	if err := cl.AbortAgent(ctx, long.Agent.ID); err != nil {
+	if err := cl.AbortSession(ctx, long.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(8*time.Second, func() bool { return fixture.AgentAttention(t, cl, long.Agent.ID).Status != protocol.AgentStatusRunning })
+	app.WaitUntil(8*time.Second, func() bool {
+		return fixture.SessionAttention(t, cl, long.Session.ID).Status != protocol.SessionStatusRunning
+	})
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists(longLane) && !app.Exists(longLane+" >> text:In Progress") })
 	if _, err := cl.ArchiveWorkspace(ctx, long.Workspace.ID, false, false); err != nil {
 		t.Fatal(err)
@@ -222,7 +224,7 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitForGone("id:board-card-"+card.ID, 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { _, ok := cardNamed("Rate limit the public API"); return !ok })
 
-	// Board settings rename the board and pick its agent; auto-run switches on.
+	// Board settings rename the board and pick its session; auto-run switches on.
 	app.Press("id:board-settings")
 	app.WaitFor("id:board-settings-panel", 3*time.Second)
 	app.Clear("id:board-name")
@@ -374,7 +376,7 @@ func AcceptFleetHome(t *testing.T) {
 	app.HoverOut()
 	app.WaitForGone(row, 3*time.Second)
 
-	// The dispatch bar's chips: agent count and worktree.
+	// The dispatch bar's chips: session count and worktree.
 	app.Press("id:home-count")
 	app.Press("id:home-count-3")
 	app.WaitFor("id:home-count-face >> text:×3", 3*time.Second)
@@ -404,8 +406,8 @@ func AcceptFleetHome(t *testing.T) {
 		return len(lanes) == 2
 	})
 	for _, l := range lanes {
-		agents, _ := cl.ListAgents(ctx, l.ID, false)
-		for _, a := range agents {
+		sessions, _ := cl.ListSessions(ctx, l.ID, false)
+		for _, a := range sessions {
 			if _, err := cl.WaitForFinish(ctx, a.ID, 20000); err != nil {
 				t.Fatal(err)
 			}
@@ -418,7 +420,7 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitFor("id:arena-lane-"+lanes[1].ID, 3*time.Second)
 	app.WaitFor("id:arena-group-"+lanes[0].ArenaGroupID+" >> text:2 lanes", 3*time.Second)
 	app.WaitFor("id:arena-diff-"+lanes[0].ID+" >> text:Clean", 3*time.Second)
-	// The lanes' badges follow their agents finishing instead of keeping the In Progress they rendered with.
+	// The lanes' badges follow their sessions finishing instead of keeping the In Progress they rendered with.
 	for _, l := range lanes {
 		app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:fleet-lane-" + l.ID + " >> text:In Progress") })
 	}
@@ -428,6 +430,8 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:arena-adopt-"+lanes[0].ID, 3*time.Second)
+	// The demo agent changes no file, and a lane without a commit has nothing to adopt.
+	fixture.RunGitT(t, lanes[0].Cwd, "commit", "--allow-empty", "-m", "Describe the payments API")
 	app.Press("id:arena-adopt-" + lanes[0].ID)
 	app.WaitUntil(15*time.Second, func() bool { return e.workspace(lanes[1].ID).Archived })
 	app.WaitForGone("id:arena-lane-"+lanes[1].ID, 5*time.Second)

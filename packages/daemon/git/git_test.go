@@ -135,3 +135,233 @@ func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
 		t.Fatalf("status counts +%d, its changes +%d, want +4", st.Additions, added)
 	}
 }
+
+// A repository nothing has been committed to has no history and no changes on its branch; asking for them is no failure.
+func TestHistoryBeforeTheFirstCommit(t *testing.T) {
+	ctx, repo, svc := context.Background(), t.TempDir(), NewService()
+	if _, err := runGit(ctx, repo, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "notes.txt"), []byte("todo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []bool{false, true} {
+		if commits, err := svc.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: repo, AllBranches: all}); err != nil || len(commits) != 0 {
+			t.Errorf("commits (all branches %v): %v, %v", all, commits, err)
+		}
+	}
+	if branches, err := svc.Branches(ctx, repo); err != nil || len(branches) != 0 {
+		t.Errorf("branches: %v, %v", branches, err)
+	}
+	for mode, want := range map[protocol.CheckoutDiffMode]int{protocol.DiffModeAll: 1, protocol.DiffModeWorkingTree: 1, protocol.DiffModeStaged: 0, protocol.DiffModeBranchBase: 0} {
+		if files, err := svc.Diff(ctx, repo, mode, "main"); err != nil || len(files) != want {
+			t.Errorf("%s: %d files, %v; want %d", mode, len(files), err, want)
+		}
+	}
+}
+
+// TestSwitchDiscardAndUnstageEdgeCases covers mistyped names, which must fail without touching files, and a repository without a commit.
+func TestSwitchDiscardAndUnstageEdgeCases(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := runGit(ctx, repo, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.email", "test@kaji.dev")
+	git("config", "user.name", "Kaji Test")
+	write("notes", "one\n")
+	write("other", "one\n")
+	svc := NewService()
+
+	git("add", "-A")
+	if err := svc.Unstage(ctx, repo, []string{"notes"}); err != nil {
+		t.Fatalf("unstage a file before the first commit: %v", err)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "other" {
+		t.Fatalf("staged %q, want other", got)
+	}
+	if err := svc.Unstage(ctx, repo, nil); err != nil {
+		t.Fatalf("unstage all before the first commit: %v", err)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("still staged: %q", got)
+	}
+	git("add", "-A")
+	git("commit", "-m", "initial")
+
+	write("notes", "two\n")
+	for _, name := range []string{"notes", "-f"} {
+		if err := svc.SwitchBranch(ctx, repo, name, false); err == nil {
+			t.Fatalf("switching to %q, which is no branch, succeeded", name)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(repo, "notes")); string(got) != "two\n" {
+		t.Fatalf("a mistyped branch name threw the changes of the file away: %q", got)
+	}
+	git("branch", "feat/x")
+	if err := svc.SwitchBranch(ctx, repo, "feat/x", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.CurrentBranch(ctx, repo); got != "feat/x" {
+		t.Fatalf("on %q, want feat/x", got)
+	}
+
+	if err := svc.Discard(ctx, repo, []string{"nosuch"}); err == nil {
+		t.Fatal("discarding a file that does not exist succeeded")
+	}
+	write("new", "x\n")
+	if err := svc.Discard(ctx, repo, []string{"notes", "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("status", "--porcelain"); got != "" {
+		t.Fatalf("not discarded: %q", got)
+	}
+}
+
+// TestSwitchStaysOnABranch refuses what git checkout would take without a branch checked out.
+func TestSwitchStaysOnABranch(t *testing.T) {
+	r := newRemoteRepo(t)
+	r.pushFromOther("feature", "feature.txt")
+	r.git("fetch", "-q", "origin")
+	r.git("tag", "v1")
+	for name, want := range map[string]string{"origin/feature": "switch to feature", "v1": "not a branch", r.git("rev-parse", "HEAD"): "not a branch"} {
+		if err := r.svc.SwitchBranch(r.ctx, r.dir, name, false); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("switch to %s = %v, want %q", name, err, want)
+		}
+		if got := r.svc.CurrentBranch(r.ctx, r.dir); got != "main" {
+			t.Fatalf("switch to %s left the checkout on %q", name, got)
+		}
+	}
+	// A tag of the same name does not get in the way of a branch.
+	r.git("branch", "v1")
+	for _, c := range [][2]string{{"feature", "feature"}, {"v1", "v1"}, {"-", "feature"}} {
+		if err := r.svc.SwitchBranch(r.ctx, r.dir, c[0], false); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.svc.CurrentBranch(r.ctx, r.dir); got != c[1] {
+			t.Fatalf("switch to %s went to %q", c[0], got)
+		}
+	}
+	if got := r.git("rev-parse", "--abbrev-ref", "feature@{upstream}"); got != "origin/feature" {
+		t.Fatalf("feature follows %q", got)
+	}
+
+	// Nor in the way of one that only the remote has.
+	r = newRemoteRepo(t)
+	r.pushFromOther("feature", "feature.txt")
+	r.git("fetch", "-q", "origin")
+	r.git("tag", "feature")
+	if err := r.svc.SwitchBranch(r.ctx, r.dir, "feature", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.svc.CurrentBranch(r.ctx, r.dir); got != "feature" {
+		t.Fatalf("the switch went to %q", got)
+	}
+	if got := r.git("config", "branch.feature.remote") + " " + r.git("config", "branch.feature.merge"); got != "origin refs/heads/feature" {
+		t.Fatalf("feature follows %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "feature.txt")); err != nil {
+		t.Fatalf("the remote's commit is not checked out: %v", err)
+	}
+}
+
+func TestUnstageAllKeepsTheOperation(t *testing.T) {
+	for op, marker := range map[string]string{"merge": "MERGE_HEAD", "cherry-pick": "CHERRY_PICK_HEAD"} {
+		r := divergedRepo(t, "feat", true)
+		if _, err := runGit(r.ctx, r.dir, op, "main"); err == nil {
+			t.Fatal("expected a conflict")
+		}
+		if err := r.svc.Unstage(r.ctx, r.dir, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.git("diff", "--cached", "--name-only"); got != "" {
+			t.Fatalf("still staged: %q", got)
+		}
+		if _, err := runGit(r.ctx, r.dir, "rev-parse", "--verify", "--quiet", marker); err != nil {
+			t.Fatalf("unstaging ended the %s", op)
+		}
+		r.write("app.txt", "both sides\n")
+		if err := r.svc.Stage(r.ctx, r.dir, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.svc.Commit(r.ctx, r.dir, "resolved"); err != nil {
+			t.Fatal(err)
+		}
+		if merged := r.svc.IsAncestor(r.ctx, r.dir, "main", "HEAD"); merged != (op == "merge") {
+			t.Fatalf("after the %s main is merged: %v", op, merged)
+		}
+	}
+}
+
+// TestStashPopTakesTheStashOfItsBranch shares the stashes of two worktrees.
+func TestStashPopTakesTheStashOfItsBranch(t *testing.T) {
+	r := newTestRepo(t)
+	wt := filepath.Join(r.root, "wt")
+	r.git("worktree", "add", "-q", "-b", "feat/a", wt)
+	stash := func(dir, message string) {
+		t.Helper()
+		r.writeIn(dir, "mine.txt", message+"\n")
+		if _, err := r.svc.Stash(r.ctx, dir, "push", message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pop := func(dir, want string) {
+		t.Helper()
+		if _, err := r.svc.Stash(r.ctx, dir, "pop", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(dir, "mine.txt")); string(got) != want+"\n" {
+			t.Fatalf("popped %q, want %q", got, want)
+		}
+		if err := os.Remove(filepath.Join(dir, "mine.txt")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stash(r.dir, "of main")
+	stash(wt, "of a: first")
+	stash(wt, "of a: second")
+	pop(r.dir, "of main")
+	_, err := r.svc.Stash(r.ctx, r.dir, "pop", "")
+	if err == nil || !strings.Contains(err.Error(), "On feat/a: of a: second") || !strings.Contains(err.Error(), "git stash pop stash@{0}") {
+		t.Fatalf("pop on main = %v, want it refused", err)
+	}
+	if got := r.git("status", "--porcelain") + r.gitIn(wt, "status", "--porcelain"); got != "" {
+		t.Fatalf("the refused pop left %q", got)
+	}
+	pop(wt, "of a: second")
+	r.gitIn(wt, "checkout", "-q", "--detach")
+	r.writeIn(wt, "mine.txt", "detached\n")
+	if _, err := r.svc.Stash(r.ctx, wt, "push", ""); err != nil {
+		t.Fatal(err)
+	}
+	stash(r.dir, "of main")
+	pop(wt, "detached")
+	r.gitIn(wt, "checkout", "-q", "feat/a")
+	pop(wt, "of a: first")
+	pop(r.dir, "of main")
+	if _, err := r.svc.Stash(r.ctx, r.dir, "pop", ""); err == nil || !strings.Contains(err.Error(), "No stash entries") {
+		t.Fatalf("pop without a stash = %v", err)
+	}
+	// git before 2.36 names only the last part of the branch.
+	r.writeIn(wt, "app.txt", "old git\n")
+	r.gitIn(wt, "stash", "store", "-m", "WIP on a: 1234567 text", r.gitIn(wt, "stash", "create"))
+	if _, err := r.svc.Stash(r.ctx, r.dir, "pop", ""); err == nil {
+		t.Fatal("popped the stash of an old git on another branch")
+	}
+	r.gitIn(wt, "checkout", "-q", "--", "app.txt")
+	if _, err := r.svc.Stash(r.ctx, wt, "pop", ""); err != nil || r.gitIn(wt, "status", "--porcelain") != "M app.txt" {
+		t.Fatalf("pop of a stash of an old git = %v", err)
+	}
+}

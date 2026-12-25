@@ -23,9 +23,9 @@ func deleted(res sql.Result, err error, what, id string) error {
 	return fmt.Errorf("%s %q not found", what, id)
 }
 
-// --- Agent Profiles ---
+// --- Session Profiles ---
 
-func (s *Store) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, error) {
+func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.UpdatedAt = time.Now().UTC()
@@ -34,25 +34,25 @@ func (s *Store) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, err
 		return p, err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO agent_profiles(id, data, updated_at) VALUES (?, ?, ?)
+		INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
 	`, p.ID, string(b), p.UpdatedAt.UnixNano())
 	return p, err
 }
 
-func (s *Store) ListProfiles() ([]protocol.AgentProfile, error) {
-	rows, err := s.db.Query(`SELECT data FROM agent_profiles ORDER BY updated_at DESC`)
+func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
+	rows, err := s.db.Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.AgentProfile
+	var out []protocol.SessionProfile
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		var p protocol.AgentProfile
+		var p protocol.SessionProfile
 		if json.Unmarshal([]byte(raw), &p) == nil {
 			out = append(out, p)
 		}
@@ -63,7 +63,7 @@ func (s *Store) ListProfiles() ([]protocol.AgentProfile, error) {
 func (s *Store) DeleteProfile(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM agent_profiles WHERE id = ?`, id)
+	_, err := s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
 	return err
 }
 
@@ -112,16 +112,42 @@ func (s *Store) SaveWorkflow(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, e
 	if err != nil {
 		return wf, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO workflows(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, wf.ID, string(b), wf.UpdatedAt.UnixNano())
+	if s.stmts != nil && s.stmts.upsertWorkflow != nil {
+		_, err = s.stmts.upsertWorkflow.Exec(wf.ID, string(b), wf.UpdatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO workflows(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, wf.ID, string(b), wf.UpdatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setWorkflow(wf, b)
+	}
 	return wf, err
 }
 
 func (s *Store) GetWorkflow(id string) (protocol.WorkflowSpec, bool, error) {
-	var raw string
-	err := s.db.QueryRow(`SELECT data FROM workflows WHERE id = ?`, id).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if entry, ok, g := s.cache.getWorkflow(id); ok {
+			if entry.hasRaw {
+				var wf protocol.WorkflowSpec
+				return wf, true, json.Unmarshal(entry.raw, &wf)
+			}
+			return entry.wf, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getWorkflow != nil {
+		err = s.stmts.getWorkflow.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM workflows WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.WorkflowSpec{}, false, nil
 	}
@@ -129,33 +155,82 @@ func (s *Store) GetWorkflow(id string) (protocol.WorkflowSpec, bool, error) {
 		return protocol.WorkflowSpec{}, false, err
 	}
 	var wf protocol.WorkflowSpec
-	return wf, true, json.Unmarshal([]byte(raw), &wf)
+	if err := json.Unmarshal(raw, &wf); err != nil {
+		return wf, true, err
+	}
+	if s.cache != nil {
+		s.cache.cacheWorkflowRead(gen, wf, raw)
+	}
+	return wf, true, nil
 }
 
 func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
-	rows, err := s.db.Query(`SELECT data FROM workflows ORDER BY updated_at DESC`)
+	var gen uint64
+	if s.cache != nil {
+		if out, rawByIdx, ok, g := s.cache.getWorkflowList(); ok {
+			if rawByIdx != nil {
+				for i, raw := range rawByIdx {
+					if raw != nil {
+						if err := json.Unmarshal(raw, &out[i]); err != nil {
+							return nil, err
+						}
+					}
+				}
+			}
+			return out, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listWorkflows != nil {
+		rows, err = s.stmts.listWorkflows.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, data FROM workflows ORDER BY updated_at DESC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.WorkflowSpec
+	var (
+		out     []protocol.WorkflowSpec
+		ids     []string
+		entries []cachedWorkflow
+		id      string
+		raw     sql.RawBytes
+	)
 	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var wf protocol.WorkflowSpec
-		if json.Unmarshal([]byte(raw), &wf) == nil {
+		if json.Unmarshal(raw, &wf) == nil {
 			out = append(out, wf)
+			if s.cache != nil {
+				ids = append(ids, id)
+				entries = append(entries, makeCachedWorkflow(wf, raw))
+			}
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setWorkflowList(gen, ids, entries)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteWorkflow(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.Exec(`DELETE FROM workflows WHERE id = ?`, id)
+	if err == nil && s.cache != nil {
+		s.cache.deleteWorkflow(id)
+	}
 	return deleted(res, err, "workflow", id)
 }
 

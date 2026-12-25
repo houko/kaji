@@ -396,7 +396,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 	}
 	reason := func(cx *core.Scope) core.Node {
 		return core.Show{
-			When: func() bool { return !app.Ship.Running() && view.Get().primary.Disabled() },
+			When: func() bool { return !app.Ship.Running() && view.Get().primary.ReasonText(locales.For(cx)) != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return text("ship-reason", func() string { return view.Get().primary.ReasonText(locales.For(cx)) }, colors.Muted)
 			},
@@ -424,7 +424,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 				return s
 			}
 		}
-		return state.ShipStep{Kind: kind, DisabledReason: state.ShipBlockNotRepo}
+		return state.ShipStep{Kind: kind, DisabledReason: state.ShipBlockUnread}
 	}
 	item := func(kind state.ShipStepKind, testID string) core.Node {
 		return motion.MenuItem{
@@ -693,7 +693,7 @@ func runShipStep(cx *core.Scope, app *state.AppState, step state.ShipStep, metho
 	case state.ShipApprove, state.ShipAnswer:
 		app.ActivePane.Set(state.PaneChat)
 	case state.ShipStop:
-		app.StopActiveAgent()
+		app.StopActiveSession()
 	case state.ShipResolve:
 		// The recovery card's conflict when it has one, else the merge, rebase or cherry-pick the checkout is stopped in without conflicted files left.
 		f := core.Untracked(cx, app.GitRecovery.Active)

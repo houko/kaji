@@ -43,7 +43,7 @@ func newWorkspaceMuteCmd() *cobra.Command {
 
 // newWorkspaceLabelCmd adds and removes a workspace's labels by name, creating the labels a new name needs (Amp thread labels).
 func newWorkspaceLabelCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "label", Short: "Add or remove a workspace's labels by name"}
+	cmd := &cobra.Command{Use: "label", Short: "Add or remove a workspace's labels by name, and manage the labels themselves"}
 	edit := func(use, short string, adding bool) *cobra.Command {
 		return &cobra.Command{
 			Use:   use + " <workspace-id> <name...>",
@@ -75,6 +75,9 @@ func newWorkspaceLabelCmd() *cobra.Command {
 	cmd.AddCommand(
 		edit("add", "Add labels; names are trimmed and lowercased, and a new name creates a label", true),
 		edit("rm", "Remove labels", false),
+		newLabelListCmd(),
+		newLabelUpdateCmd(),
+		newLabelDeleteCmd(),
 	)
 	return cmd
 }

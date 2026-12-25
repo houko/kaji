@@ -72,6 +72,7 @@ func (s Service) Recent(ctx context.Context, p Product) ([]Item, error) {
 		if err != nil {
 			return nil, err
 		}
+		list = make([]Item, 0, min(len(events.Items), 12))
 		for _, event := range events.Items {
 			link := event.HtmlLink
 			if p == Meet {
@@ -100,13 +101,19 @@ func (s Service) Recent(ctx context.Context, p Product) ([]Item, error) {
 			return nil, err
 		}
 		query := "trashed = false"
-		if typ := map[Product]string{Docs: "document", Sheets: "spreadsheet", Slides: "presentation"}[p]; typ != "" {
-			query += " and mimeType = 'application/vnd.google-apps." + typ + "'"
+		switch p {
+		case Docs:
+			query = "trashed = false and mimeType = 'application/vnd.google-apps.document'"
+		case Sheets:
+			query = "trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'"
+		case Slides:
+			query = "trashed = false and mimeType = 'application/vnd.google-apps.presentation'"
 		}
 		files, err := api.Files.List().Q(query).Fields("files(name,webViewLink,modifiedTime)").PageSize(12).OrderBy("modifiedTime desc").Context(ctx).Do()
 		if err != nil {
 			return nil, err
 		}
+		list = make([]Item, 0, len(files.Files))
 		for _, f := range files.Files {
 			tm, _ := time.Parse(time.RFC3339, f.ModifiedTime)
 			list = append(list, Item{f.Name, tm.Local().Format("01-02 15:04"), f.WebViewLink})

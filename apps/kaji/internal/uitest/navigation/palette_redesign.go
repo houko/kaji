@@ -18,12 +18,12 @@ func startPaletteWaits(t *testing.T, app *nsgotest.App, cl *client.Client, repo 
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
 	create := func(title, prompt string) protocol.CreateWorkspaceResponse {
 		t.Helper()
 		req := protocol.CreateWorkspaceRequest{Cwd: repo, Title: title}
 		if prompt != "" {
-			req.InitialAgent, req.InitialPrompt = demo, prompt
+			req.InitialSession, req.InitialPrompt = demo, prompt
 		}
 		ws, err := cl.CreateWorkspace(ctx, req)
 		if err != nil {
@@ -31,13 +31,13 @@ func startPaletteWaits(t *testing.T, app *nsgotest.App, cl *client.Client, repo 
 		}
 		return ws
 	}
-	agentOf := func(wsID string) protocol.AgentSnapshot {
+	sessionOf := func(wsID string) protocol.SessionSnapshot {
 		t.Helper()
-		agents, err := cl.ListAgents(ctx, wsID, false)
-		if err != nil || len(agents) != 1 {
-			t.Fatalf("agents of %s: %v %+v", wsID, err, agents)
+		sessions, err := cl.ListSessions(ctx, wsID, false)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("sessions of %s: %v %+v", wsID, err, sessions)
 		}
-		return agents[0]
+		return sessions[0]
 	}
 	deploy := create("Deploy", "Run shell verification with permission")
 	storage := create("Storage", "Ask a question about storage")
@@ -45,13 +45,13 @@ func startPaletteWaits(t *testing.T, app *nsgotest.App, cl *client.Client, repo 
 	if _, err := cl.ArchiveWorkspace(ctx, spike.Workspace.ID, false, true); err != nil {
 		t.Fatal(err)
 	}
-	deployAgent, storageAgent := agentOf(deploy.Workspace.ID), agentOf(storage.Workspace.ID)
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, deployAgent.ID).PendingPermissions) == 1 })
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, storageAgent.ID).PendingQuestions) == 1 })
+	deploySession, storageSession := sessionOf(deploy.Workspace.ID), sessionOf(storage.Workspace.ID)
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, deploySession.ID).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, storageSession.ID).PendingQuestions) == 1 })
 	app.WaitFor("id:home-section-needs >> id:home-row-"+storage.Workspace.ID, 5*time.Second)
 }
 
-// PaletteRedesign: with two workspaces waiting, mod+k opens on Needs you, numbered, then the actions; 1 lands on the permission's agent with the attention slot focused, while a digit is text once the query holds any; there the palette's Approve and Deny show their keys, and d denies from the palette; ",auto" finds the auto review setting, which Enter opens in Settings, highlighted; ">ship" finds only actions; is:archived lists only the archived workspace.
+// PaletteRedesign: with two workspaces waiting, mod+k opens on Needs you, numbered, then the actions; 1 lands on the permission's session with the attention slot focused, while a digit is text once the query holds any; there the palette's Approve and Deny show their keys, and d denies from the palette; ",auto" finds the auto review setting, which Enter opens in Settings, highlighted; ">ship" finds only actions; is:archived lists only the archived workspace.
 func PaletteRedesign(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
@@ -87,14 +87,14 @@ func PaletteRedesign(t *testing.T) {
 	app.Key("escape")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:command-center-palette >> role:textbox").Text == "" })
 
-	// 2. 1 lands on the agent that waits for the permission, the attention slot taking the keyboard.
+	// 2. 1 lands on the session that waits for the permission, the attention slot taking the keyboard.
 	app.WaitFor("id:cc-needs-1", 3*time.Second)
 	app.Key("1")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("id:attention-slot >> id:permission-card", 5*time.Second)
 	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
-	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
 
 	// With the permission on show, the empty query's Approve and Deny show their slot keys, which work from the palette: d denies it and closes the palette.
 	fixture.OpenPalette(app, "")
@@ -111,7 +111,7 @@ func PaletteRedesign(t *testing.T) {
 	// 3. ",auto" lists the settings, auto review's reviewer model among them under its group and section; Enter on it opens Settings with the row highlighted.
 	fixture.OpenPalette(app, ",auto")
 	app.WaitFor("id:command-center-palette >> role:option >> text:Reviewer model", 3*time.Second)
-	app.WaitFor("id:command-center-palette >> text:Agents › Models & permissions >> nth=0", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Sessions › Models & permissions >> nth=0", 3*time.Second)
 	app.Settle()
 	app.Screenshot("palette/after-settings-search")
 	app.Type("id:command-center-palette >> role:textbox", " review model")
@@ -119,7 +119,7 @@ func PaletteRedesign(t *testing.T) {
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.WaitFor("id:settings-page-models >> id:settings-item-auto-review.model", 3*time.Second)
-	if app.Find("id:settings-item-auto-review.model").Style.Background == 0 {
+	if !app.Exists("id:settings-item-auto-review.model >> id:settings-highlight") {
 		t.Fatal("the setting the palette opened is not highlighted")
 	}
 

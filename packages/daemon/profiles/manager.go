@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Manager handles reusable Agent Profiles (stored in SQLite + built-in presets)
+// Manager handles reusable Session Profiles (stored in SQLite + built-in presets)
 // and Agent Skills discovery from workspace/user SKILL.md directories.
 type Manager struct {
 	store *store.Store
@@ -26,8 +26,13 @@ func NewManager(st *store.Store) *Manager {
 	return &Manager{store: st}
 }
 
-func builtinProfiles() []protocol.AgentProfile {
-	return []protocol.AgentProfile{
+// AdvisorID is the ID of the built-in profile that advises a session which names no other (session.Manager.AskAdvisor). The user's edited copy keeps the ID.
+const AdvisorID = "builtin-advisor"
+
+const advisorPrompt = "You advise another agent that does the work. Read the code its question depends on before you answer, and say what you did not check. Give one recommendation with its reasons and the main risk. When you review a plan, name what is wrong or missing in it, or say that it holds. When the session is stuck, question the assumption behind its attempts and give the next step that tells the possible causes apart. Do not do the work yourself and do not start or message other sessions."
+
+func builtinProfiles() []protocol.SessionProfile {
+	return []protocol.SessionProfile{
 		{
 			ID:             "builtin-architect",
 			Name:           "Architect",
@@ -59,6 +64,36 @@ func builtinProfiles() []protocol.AgentProfile {
 			Builtin:        true,
 		},
 		{
+			ID:             AdvisorID,
+			Name:           "Advisor",
+			Description:    "Claude's strongest model, asked by other sessions for advice, plan reviews and help when stuck",
+			Provider:       "claude",
+			Model:          "fable",
+			Mode:           "plan",
+			ThinkingOption: "high",
+			SystemPrompt:   advisorPrompt,
+			Builtin:        true,
+		},
+		{
+			ID:             "builtin-advisor-gpt",
+			Name:           "GPT Advisor",
+			Description:    "Second opinion from OpenAI's GPT, asked by other sessions alone or beside the other advisors",
+			Provider:       "codex",
+			Mode:           "plan",
+			ThinkingOption: "high",
+			SystemPrompt:   advisorPrompt,
+			Builtin:        true,
+		},
+		{
+			ID:           "builtin-advisor-gemini",
+			Name:         "Gemini Advisor",
+			Description:  "Second opinion from Google's Gemini, asked by other sessions alone or beside the other advisors",
+			Provider:     "gemini",
+			Mode:         "plan",
+			SystemPrompt: advisorPrompt,
+			Builtin:      true,
+		},
+		{
 			ID:             "builtin-demo",
 			Name:           "Demo Explorer",
 			Description:    "Offline deterministic assistant for local exploration",
@@ -70,7 +105,7 @@ func builtinProfiles() []protocol.AgentProfile {
 	}
 }
 
-func (m *Manager) ListProfiles() ([]protocol.AgentProfile, error) {
+func (m *Manager) ListProfiles() ([]protocol.SessionProfile, error) {
 	custom, err := m.store.ListProfiles()
 	if err != nil {
 		return nil, err
@@ -80,7 +115,7 @@ func (m *Manager) ListProfiles() ([]protocol.AgentProfile, error) {
 	for _, p := range custom {
 		edited[p.ID] = true
 	}
-	var out []protocol.AgentProfile
+	var out []protocol.SessionProfile
 	for _, p := range builtinProfiles() {
 		if !edited[p.ID] {
 			out = append(out, p)
@@ -90,16 +125,16 @@ func (m *Manager) ListProfiles() ([]protocol.AgentProfile, error) {
 }
 
 // Find returns the profile ref names: the one with that ID, else the one with that name, ignoring case. The user's own profile wins over a built-in one with the same name.
-func (m *Manager) Find(ref string) (protocol.AgentProfile, error) {
+func (m *Manager) Find(ref string) (protocol.SessionProfile, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return protocol.AgentProfile{}, errors.New("an agent profile name or ID is required")
+		return protocol.SessionProfile{}, errors.New("a session profile name or ID is required")
 	}
 	list, err := m.ListProfiles()
 	if err != nil {
-		return protocol.AgentProfile{}, err
+		return protocol.SessionProfile{}, err
 	}
-	var custom, builtin []protocol.AgentProfile
+	var custom, builtin []protocol.SessionProfile
 	names := make([]string, 0, len(list))
 	for _, p := range list {
 		if p.ID == ref {
@@ -121,7 +156,7 @@ func (m *Manager) Find(ref string) (protocol.AgentProfile, error) {
 	}
 	switch len(named) {
 	case 0:
-		return protocol.AgentProfile{}, fmt.Errorf("unknown agent profile %q (available: %s)", ref, strings.Join(names, ", "))
+		return protocol.SessionProfile{}, fmt.Errorf("unknown session profile %q (available: %s)", ref, strings.Join(names, ", "))
 	case 1:
 		return named[0], nil
 	}
@@ -129,10 +164,10 @@ func (m *Manager) Find(ref string) (protocol.AgentProfile, error) {
 	for _, p := range named {
 		ids = append(ids, p.ID)
 	}
-	return protocol.AgentProfile{}, fmt.Errorf("several agent profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
+	return protocol.SessionProfile{}, fmt.Errorf("several session profiles are named %q; name one by its ID (%s)", ref, strings.Join(ids, ", "))
 }
 
-func (m *Manager) SaveProfile(p protocol.AgentProfile) (protocol.AgentProfile, error) {
+func (m *Manager) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile, error) {
 	if strings.TrimSpace(p.ID) == "" {
 		p.ID = "prof-" + uuid.NewString()[:8]
 	}
@@ -197,11 +232,11 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	// Built-in Paseo/Kaji orchestration skills
 	builtins := []protocol.AgentSkill{
 		{
-			ID:          "builtin:orchestrate-agents",
-			Name:        "orchestrate-agents",
+			ID:          "builtin:orchestrate-sessions",
+			Name:        "orchestrate-sessions",
 			Description: "Delegate parallel subtasks to subagents via Kaji MCP tools and synthesize results",
 			Source:      "builtin",
-			Content:     "Use list_workspaces, create_agent, wait_for_agent, and git_status MCP tools to coordinate parallel worktree agents cleanly.",
+			Content:     "Use list_workspaces, create_session, wait_for_session, and git_status MCP tools to coordinate parallel worktree sessions cleanly.",
 		},
 		{
 			ID:          "builtin:diff-review",

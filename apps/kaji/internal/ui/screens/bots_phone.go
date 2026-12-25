@@ -100,11 +100,11 @@ func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
 	})
 }
 
-// botAbout is a bot's agent and model, and how it stands in the company when that is out of the ordinary.
+// botAbout is a bot's session and model, and how it stands in the company when that is out of the ordinary.
 func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
-	agent := b.Provider
+	session := b.Provider
 	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-		agent = p.Label
+		session = p.Label
 	}
 	var parts []string
 	if b.Paused {
@@ -113,7 +113,7 @@ func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
 	if b.IsPrimary {
 		parts = append(parts, locales.BotsPrimaryBadge(cx))
 	}
-	for _, s := range []string{agent, b.Model} {
+	for _, s := range []string{session, b.Model} {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -148,7 +148,7 @@ func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 			core.Show{
 				When: func() bool {
 					b := app.Bots.SelectedBot()
-					return b != nil && b.HomeAgentID != ""
+					return b != nil && b.HomeSessionID != ""
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{TestID: "bot-chat-new-btn", Icon: lucide.MessageCirclePlus, TextFunc: func() string { return locales.BotsNewChat(cx) }, OnSelect: closeThen(func() {
@@ -222,13 +222,13 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 			core.Show{
 				When: func() bool {
 					g := app.Bots.SelectedGroup()
-					return g != nil && len(app.Bots.GroupActiveAgents(g.ID)) > 0
+					return g != nil && len(app.Bots.GroupActiveSessions(g.ID)) > 0
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{
 						TestID:   "bot-group-stop-btn",
 						Icon:     lucide.Square,
-						TextFunc: func() string { return locales.AgentStop(cx) },
+						TextFunc: func() string { return locales.SessionStop(cx) },
 						OnSelect: closeThen(func() {
 							if g := app.Bots.SelectedGroup(); g != nil {
 								app.Bots.StopGroup(g.ID)
@@ -244,24 +244,24 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 	})
 }
 
-// botBadge is a bot's status in the list: what waits for the owner first, then what its agent is doing.
+// botBadge is a bot's status in the list: what waits for the owner first, then what its session is doing.
 func botBadge(app *state.AppState, b protocol.Bot) phone.Badge {
-	ag := app.Bots.BotHomeAgent(b)
+	ag := app.Bots.BotHomeSession(b)
 	switch {
 	case ag != nil && len(ag.PendingPermissions) > 0:
 		return phone.Approve
 	case b.NeedsYouCount > 0:
 		return phone.Question
-	case ag != nil && ag.Status == protocol.AgentStatusError:
+	case ag != nil && ag.Status == protocol.SessionStatusError:
 		return phone.Failed
-	case botAgentBusy(ag) || b.ActiveWorkers > 0:
+	case botSessionBusy(ag) || b.ActiveWorkers > 0:
 		return phone.Working
 	}
 	return phone.NoBadge
 }
 
-func botAgentBusy(ag *protocol.AgentSnapshot) bool {
-	return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+func botSessionBusy(ag *protocol.SessionSnapshot) bool {
+	return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 }
 
 // botAvatar is the bot as every list draws it.

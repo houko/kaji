@@ -12,7 +12,17 @@ import (
 	"sync"
 )
 
-const stderrLimit = 8192
+const (
+	stderrLimit    = 8192
+	proxyCopyBytes = 128 * 1024
+)
+
+var proxyCopyBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, proxyCopyBytes)
+		return &b
+	},
+}
 
 // Proxy is a loopback WebSocket endpoint whose every accepted connection runs its own `ssh -W` process to the remote daemon.
 type Proxy struct {
@@ -94,10 +104,24 @@ type limitedBuffer struct {
 
 func (b *limitedBuffer) Write(d []byte) (int, error) {
 	b.mu.Lock()
-	b.buf = append(b.buf, d...)
-	if len(b.buf) > stderrLimit {
-		b.buf = b.buf[len(b.buf)-stderrLimit:]
+	if len(d) >= stderrLimit {
+		if cap(b.buf) < stderrLimit {
+			b.buf = make([]byte, stderrLimit, 2*stderrLimit)
+		} else {
+			b.buf = b.buf[:stderrLimit]
+		}
+		copy(b.buf, d[len(d)-stderrLimit:])
+		b.mu.Unlock()
+		return len(d), nil
 	}
+	if len(b.buf)+len(d) > 2*stderrLimit {
+		keep := stderrLimit - len(d)
+		copy(b.buf[:keep], b.buf[len(b.buf)-keep:])
+		b.buf = b.buf[:keep]
+	} else if cap(b.buf) == 0 {
+		b.buf = make([]byte, 0, min(max(len(d)*2, 1024), 2*stderrLimit))
+	}
+	b.buf = append(b.buf, d...)
 	b.mu.Unlock()
 	return len(d), nil
 }
@@ -105,7 +129,18 @@ func (b *limitedBuffer) Write(d []byte) (int, error) {
 func (b *limitedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return strings.TrimSpace(string(b.buf))
+	tail := b.buf
+	if len(tail) > stderrLimit {
+		tail = tail[len(tail)-stderrLimit:]
+	}
+	return strings.TrimSpace(string(tail))
+}
+
+func copyProxyStream(dst io.Writer, src io.Reader) (int64, error) {
+	bp := proxyCopyBufPool.Get().(*[]byte)
+	n, err := io.CopyBuffer(dst, src, *bp)
+	proxyCopyBufPool.Put(bp)
+	return n, err
 }
 
 func (p *Proxy) serve(conn net.Conn) {
@@ -138,10 +173,10 @@ func (p *Proxy) serve(conn net.Conn) {
 	p.mu.Unlock()
 
 	go func() {
-		_, _ = io.Copy(stdin, conn)
+		_, _ = copyProxyStream(stdin, conn)
 		_ = stdin.Close()
 	}()
-	_, _ = io.Copy(conn, stdout)
+	_, _ = copyProxyStream(conn, stdout)
 	werr := cmd.Wait()
 	p.mu.Lock()
 	delete(p.procs, cmd)

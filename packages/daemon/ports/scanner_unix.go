@@ -8,12 +8,78 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// resolveSymlinkWithCache resolves symlinks in an already-cleaned path using a per-batch prefix cache and stack-allocated syscall.Lstat to avoid repeated ancestor stats and os.FileInfo allocations.
+func resolveSymlinkWithCache(clean string, cache map[string]string) string {
+	if clean == "" || clean == "/" || clean[0] != '/' {
+		if r, err := filepath.EvalSymlinks(clean); err == nil {
+			return r
+		}
+		return clean
+	}
+	// Find the deepest ancestor already cached.
+	prefixLen := 0
+	resolved := ""
+	for i := strings.LastIndexByte(clean, '/'); i > 0; i = strings.LastIndexByte(clean[:i], '/') {
+		if r, ok := cache[clean[:i]]; ok {
+			prefixLen = i
+			resolved = r
+			break
+		}
+	}
+
+	// Walk remaining components forward, caching every verified prefix.
+	pos := prefixLen
+	for pos < len(clean) {
+		nextSlash := strings.IndexByte(clean[pos+1:], '/')
+		var end int
+		if nextSlash < 0 {
+			end = len(clean)
+		} else {
+			end = pos + 1 + nextSlash
+		}
+		comp := clean[pos+1 : end]
+		rawPrefix := clean[:end]
+
+		var candidate string
+		if resolved == "" {
+			candidate = rawPrefix
+		} else if resolved == clean[:pos] {
+			candidate = rawPrefix
+		} else if resolved == "/" {
+			candidate = "/" + comp
+		} else {
+			candidate = resolved + "/" + comp
+		}
+
+		var st syscall.Stat_t
+		if err := syscall.Lstat(candidate, &st); err != nil {
+			// Path component does not exist or cannot be statted: preserve EvalSymlinks error fallback.
+			return clean
+		}
+		if st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
+			r, err := filepath.EvalSymlinks(candidate)
+			if err != nil {
+				return clean
+			}
+			resolved = r
+		} else {
+			resolved = candidate
+		}
+		cache[rawPrefix] = resolved
+		pos = end
+	}
+	return resolved
+}
 
 func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.ListeningPort {
 	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -36,12 +102,7 @@ func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.Listeni
 			}
 		}
 		cwds := resolvePIDCwds(tctx, pidSet)
-		for i := range ports {
-			if cwd, ok := cwds[ports[i].PID]; ok {
-				ports[i].Cwd = cwd
-				ports[i].WorkspaceID = MatchWorkspace(cwd, hints)
-			}
-		}
+		assignWorkspaces(ports, cwds, hints)
 	}
 	return SortAndDedupe(ports)
 }
@@ -163,11 +224,17 @@ func resolvePIDCwds(ctx context.Context, pidSet map[int]struct{}) map[int]string
 		return cwds
 	}
 	// Fast path on Linux: /proc/<pid>/cwd
-	var remaining []string
-	for pid := range pidSet {
-		if target, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil && target != "" {
-			cwds[pid] = target
-		} else {
+	remaining := make([]string, 0, len(pidSet))
+	if runtime.GOOS == "linux" {
+		for pid := range pidSet {
+			if target, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && target != "" {
+				cwds[pid] = target
+			} else {
+				remaining = append(remaining, strconv.Itoa(pid))
+			}
+		}
+	} else {
+		for pid := range pidSet {
 			remaining = append(remaining, strconv.Itoa(pid))
 		}
 	}

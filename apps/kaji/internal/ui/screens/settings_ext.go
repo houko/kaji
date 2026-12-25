@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
@@ -103,7 +104,7 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsProfilesAndSkills renders the Agent Profiles list with a create/edit form over every profile field, and the discovered SKILL.md browser.
+// settingsProfilesAndSkills renders the Session Profiles list with a create/edit form over every profile field, and the discovered SKILL.md browser.
 func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	editingID := core.NewSignal(cx, "")
@@ -114,7 +115,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	modeIn := core.NewSignal(cx, "default")
 	thinkIn := core.NewSignal(cx, "")
 	sysPromptIn := core.NewSignal(cx, "")
-	// Agents do not get a profile's skills yet, so the form does not offer them and keeps those a profile already names.
+	// Sessions do not get a profile's skills yet, so the form does not offer them and keeps those a profile already names.
 	skillsIn := core.NewSignalFunc(cx, []string(nil), nil)
 	mcpIn := core.NewSignal(cx, "")
 	optionsIn := core.NewSignalFunc(cx, map[string]any(nil), nil)
@@ -134,7 +135,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		optionsIn.Set(nil)
 		formErr.Set("")
 	}
-	editProfile := func(p protocol.AgentProfile) {
+	editProfile := func(p protocol.SessionProfile) {
 		editingID.Set(p.ID)
 		nameIn.Set(p.Name)
 		descIn.Set(p.Description)
@@ -181,7 +182,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 		}
-		p := protocol.AgentProfile{
+		p := protocol.SessionProfile{
 			ID:              editingID.GetUntracked(),
 			Name:            n,
 			Description:     strings.TrimSpace(descIn.GetUntracked()),
@@ -194,7 +195,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			McpServers:      mcp,
 			ProviderOptions: optionsIn.GetUntracked(),
 		}
-		app.SaveAgentProfile(p, func(err error) {
+		app.SaveSessionProfile(p, func(err error) {
 			if err != nil {
 				formErr.Set(err.Error())
 				return
@@ -218,8 +219,8 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: func() string { return locales.ProfilesTitle(cx) },
 			Children: []core.Node{
-				core.Each(func() []protocol.AgentProfile { return app.Profiles.Get() }, func(p protocol.AgentProfile) string { return p.ID },
-					func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
+				core.Each(func() []protocol.SessionProfile { return app.Profiles.Get() }, func(p protocol.SessionProfile) string { return p.ID },
+					func(cx *core.Scope, item func() protocol.SessionProfile, _ func() int) core.Node {
 						return motion.FormRow{
 							TitleFunc: func() string { return item().Name },
 							DetailFunc: func() string {
@@ -612,9 +613,9 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "voice.assistant", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantToggle(cx) },
 					Control: motion.Switch{
-						TestID:   "settings-voice-agent-switch",
-						Checked:  app.Speech.UseAgent.Get,
-						OnChange: app.Speech.UseAgent.Set,
+						TestID:   "settings-voice-session-switch",
+						Checked:  app.Speech.UseSession.Get,
+						OnChange: app.Speech.UseSession.Set,
 					},
 				}),
 				motion.FormRow{
@@ -691,7 +692,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
+						Children:  []core.Node{motion.Input{TestID: "settings-voice-session-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
 					},
 				}),
 				core.View{
@@ -1016,9 +1017,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											DetailFunc: func() string {
 												h := item()
 												if h.LatencyMs > 0 {
-													return fmt.Sprintf("%s · %dms", h.URL, h.LatencyMs)
+													return fmt.Sprintf("%s · %dms", anytls.Redact(h.URL), h.LatencyMs)
 												}
-												return h.URL
+												return anytls.Redact(h.URL)
 											},
 											Control: core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

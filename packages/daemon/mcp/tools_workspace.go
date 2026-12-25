@@ -23,13 +23,13 @@ type listWorkspacesInput struct {
 }
 
 type createWorkspaceInput struct {
-	Cwd            string `json:"cwd,omitempty" jsonschema:"Repository or directory path; defaults to your own directory when called from an agent"`
+	Cwd            string `json:"cwd,omitempty" jsonschema:"Repository or directory path; defaults to your own directory when called from a session"`
 	ProjectID      string `json:"projectId,omitempty" jsonschema:"Optional project ID"`
 	Title          string `json:"title,omitempty" jsonschema:"Optional workspace title"`
 	CreateWorktree bool   `json:"createWorktree,omitempty" jsonschema:"Isolate the workspace in a new git worktree"`
 	BranchName     string `json:"branchName,omitempty" jsonschema:"Branch for the worktree (new or existing)"`
 	BaseBranch     string `json:"baseBranch,omitempty" jsonschema:"Base branch for a new worktree branch"`
-	// ParentWorkspaceID and TopLevel place the workspace in the sidebar tree; by default a workspace an agent creates in its own project nests under the agent's workspace.
+	// ParentWorkspaceID and TopLevel place the workspace in the sidebar tree; by default a workspace a session creates in its own project nests under the session's workspace.
 	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty" jsonschema:"Workspace to nest the new one under (same project); defaults to your own workspace when it is in the same project"`
 	TopLevel          bool   `json:"topLevel,omitempty" jsonschema:"Create the workspace at the top level instead of under your own workspace"`
 }
@@ -53,7 +53,7 @@ type workspaceChild struct {
 	BoardStatus protocol.WorkspaceBoardStatus `json:"boardStatus,omitempty"`
 }
 
-// currentWorkspaceResult is the workspace an agent works in with its parent and nested workspaces, so it can read the status comment before replacing it.
+// currentWorkspaceResult is the workspace a session works in with its parent and nested workspaces, so it can read the status comment before replacing it.
 type currentWorkspaceResult struct {
 	Workspace  protocol.Workspace           `json:"workspace"`
 	Provenance protocol.WorkspaceProvenance `json:"provenance"`
@@ -120,14 +120,14 @@ type sendKeysInput struct {
 	Literal    bool   `json:"literal,omitempty" jsonschema:"Send keys unchanged instead of reading a key token"`
 }
 
-func (s *Server) callerSnapshot(c *catalog) (protocol.AgentSnapshot, bool) {
+func (s *Server) callerSnapshot(c *catalog) (protocol.SessionSnapshot, bool) {
 	if c.caller == "" {
-		return protocol.AgentSnapshot{}, false
+		return protocol.SessionSnapshot{}, false
 	}
-	return s.agents.Get(c.caller)
+	return s.sessions.Get(c.caller)
 }
 
-// workspaceOrCaller resolves an explicit workspace ID, falling back to the calling agent's workspace.
+// workspaceOrCaller resolves an explicit workspace ID, falling back to the calling session's workspace.
 func (s *Server) workspaceOrCaller(c *catalog, id string) (protocol.Workspace, error) {
 	if id == "" {
 		if snap, ok := s.callerSnapshot(c); ok {
@@ -147,7 +147,7 @@ func (s *Server) workspaceOrCaller(c *catalog, id string) (protocol.Workspace, e
 	return ws, nil
 }
 
-// callerWorkspace is the calling Kaji agent's workspace, if any.
+// callerWorkspace is the calling Kaji session's workspace, if any.
 func (s *Server) callerWorkspace(c *catalog) (protocol.Workspace, bool) {
 	snap, ok := s.callerSnapshot(c)
 	if !ok || snap.WorkspaceID == "" {
@@ -202,7 +202,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		res := currentWorkspaceResult{Workspace: ws, Provenance: ws.Provenance(s.agents.List(ws.ID, true))}
+		res := currentWorkspaceResult{Workspace: ws, Provenance: ws.Provenance(s.sessions.List(ws.ID, true))}
 		for _, w := range all {
 			summary := workspaceChild{ID: w.ID, Title: w.Title, Branch: w.Branch, Comment: w.Comment, BoardStatus: w.BoardStatus}
 			switch {
@@ -269,8 +269,8 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 			BranchName:        in.BranchName,
 			BaseBranch:        in.BaseBranch,
 			ParentWorkspaceID: parentID,
-			CallerAgentID:     c.caller,
-			CreatedBy:         protocol.ProvenanceMCPAgent,
+			CallerSessionID:   c.caller,
+			CreatedBy:         protocol.ProvenanceMCPSession,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -298,13 +298,13 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "archive_workspace",
-		Description: "Archive a workspace, which stops its agents, terminals and scripts, optionally removing its git worktree. The branch stays, and the user can undo it",
+		Description: "Archive a workspace, which stops its sessions, terminals and scripts, optionally removing its git worktree. The branch stays, and the user can undo it",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in archiveWorkspaceInput) (*sdkmcp.CallToolResult, any, error) {
 		if in.WorkspaceID == "" {
 			return nil, nil, errors.New("workspaceId is required")
 		}
 		if snap, ok := s.callerSnapshot(c); ok && snap.WorkspaceID == in.WorkspaceID {
-			return nil, nil, errors.New("an agent cannot archive its own workspace")
+			return nil, nil, errors.New("a session cannot archive its own workspace")
 		}
 		saved, err := ops.ArchiveWorkspace(ctx, in.WorkspaceID, in.RemoveWorktree)
 		if err != nil {
@@ -400,7 +400,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := ops.StopScript(ws.ID, id); err != nil {
+		if err := ops.StopScript(ws.ID, ws.Cwd, id); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"stopped": true, "scriptId": id}), nil, nil

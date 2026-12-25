@@ -81,14 +81,10 @@ func LiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 // waitForFile waits until path holds body.
 func waitForFile(t *testing.T, path, body string) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if b, err := os.ReadFile(path); err == nil && string(b) == body {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s never held %q", path, body)
-		}
-		time.Sleep(50 * time.Millisecond)
+	if !fixture.Poll(15*time.Second, func() bool {
+		b, err := os.ReadFile(path)
+		return err == nil && string(b) == body
+	}) {
+		t.Fatalf("%s never held %q", path, body)
 	}
 }

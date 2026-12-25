@@ -20,7 +20,7 @@ type Service struct {
 	st      *store.Store
 	keyPath string
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	sealer *sealer
 	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
@@ -37,6 +37,13 @@ func NewService(st *store.Store, homeDir string) *Service {
 }
 
 func (s *Service) getSealer() (sealer, error) {
+	s.mu.RLock()
+	if s.sealer != nil {
+		sl := *s.sealer
+		s.mu.RUnlock()
+		return sl, nil
+	}
+	s.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sealer != nil {
@@ -72,7 +79,8 @@ func ValidateSet(req protocol.SecretSetRequest) error {
 		return err
 	}
 	if !protocol.ValidSecretName(req.Name) {
-		return fmt.Errorf("secret name %q must be upper-case letters, digits and underscores, not starting with a digit", req.Name)
+		// The name is left out: this goes to the log, and a mistyped name can hold the value.
+		return errors.New("a secret's name must be upper-case letters, digits and underscores, not starting with a digit")
 	}
 	if len(req.Value) < protocol.MinSecretValueLen {
 		return fmt.Errorf("secret value must be at least %d characters", protocol.MinSecretValueLen)
@@ -233,10 +241,10 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			key = ws.ProjectID + "/" + workspaceID
 		}
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if ok {
 		return r
 	}

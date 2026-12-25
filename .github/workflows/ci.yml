@@ -1,22 +1,15 @@
 name: CI
+# The tests run only when somebody starts them: `gh workflow run ci.yml --ref <branch>`. A merge to main is released without them (release-on-main.yml).
 
 on:
-  pull_request:
-  push:
-    branches: [main]
-  merge_group:
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      NSGO_VOICE_READ_TOKEN:
-        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: kaji-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: kaji-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   workflows:
@@ -27,13 +20,22 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          # The check of the decision notes compares with the commit where the branch left main.
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.work
           cache: false
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: .github/scripts/next-version_test.sh
+      - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: make verify-notes
 
   backend:
     name: Backend and CLI
@@ -61,50 +63,16 @@ jobs:
           go test -timeout 15m "${modules[@]}"
       - run: make cli
       - name: Archive the Linux CLI
-        if: github.event_name == 'workflow_dispatch'
         run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: kaji-linux-amd64
           path: kaji-linux-amd64.tar.gz
           if-no-files-found: error
           retention-days: 7
 
-  changes:
-    name: Find changed parts
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      stage: ${{ steps.diff.outputs.stage }}
-      image: ${{ steps.diff.outputs.image }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          # The merge commit and its parents: the first parent is the base branch.
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        run: |
-          set -euo pipefail
-          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          # The workspace picks one version of each dependency, so any module can change what the stage module is built with.
-          if grep -qE '^(apps/kaji/tools/kaji-stage/.*|\.github/workflows/ci\.yml|go\.work(\.sum)?|(.*/)?go\.(mod|sum))$' <<< "$files"; then
-            echo "stage=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "stage=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^(docker/.*|\.github/workflows/ci\.yml|(.*/)?go\.(mod|sum))$' <<< "$files"; then
-            echo "image=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "image=false" >> "$GITHUB_OUTPUT"
-          fi
-
   image:
     name: Docker image
-    needs: changes
-    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -120,11 +88,8 @@ jobs:
       - if: failure()
         run: docker logs kaji
 
-  # GitHub is often short of macOS runners and cancels a job that gets none, so a pull request asks for one only when it can change the result. Every other event always runs this.
   stage:
     name: Stage companion
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.stage != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -143,7 +108,7 @@ jobs:
 
   desktop:
     name: Desktop with local voice
-    if: github.repository == 'yldm-ai/kaji' && (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag'))
+    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -152,26 +117,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: git merge-base --is-ancestor HEAD origin/main
-      - name: Check desktop access
-        id: access
-        env:
-          VOICE_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
-        run: |
-          if [[ -z "$VOICE_TOKEN" && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
-            echo "::warning::Desktop checks are disabled until NSGO_VOICE_READ_TOKEN is configured."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        if: steps.access.outputs.skip != 'true'
         with:
           go-version-file: go.work
           cache: false
       - uses: ./.github/actions/voice
-        if: steps.access.outputs.skip != 'true'
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
       - name: Verify the full desktop app
-        if: steps.access.outputs.skip != 'true'
         run: |
           go vet ./apps/kaji/...
           for target in android/arm64 js/wasm; do

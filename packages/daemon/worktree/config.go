@@ -49,7 +49,7 @@ type Config struct {
 	ServicePorts    *ServicePortAllocation
 	// SharedDirectories names gitignored directories of the main checkout (node_modules, .venv) that new worktrees link to instead of reinstalling. They are not commands, so they stay out of Hash.
 	SharedDirectories []string
-	// IssuePrompt is the template of the first agent prompt of a workspace started from an issue, with {{provider}} {{ref}} {{title}} {{body}} {{url}} placeholders (see RenderIssuePrompt). It is text for the agent, not a command, so it stays out of Hash.
+	// IssuePrompt is the template of the first session prompt of a workspace started from an issue, with {{provider}} {{ref}} {{title}} {{body}} {{url}} placeholders (see RenderIssuePrompt). It is text for the session, not a command, so it stays out of Hash.
 	IssuePrompt string
 }
 

@@ -26,12 +26,10 @@ func (d *Daemon) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) (protoc
 	if err != nil {
 		return ws, err
 	}
-	ws.SnoozedUntil = wake
-	saved, err := d.store.SaveWorkspace(ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SnoozedUntil = wake })
 	if err != nil {
 		return ws, err
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.scheduleSnoozeWake()
 	return saved, nil
 }
@@ -41,13 +39,14 @@ func (d *Daemon) wakeWorkspace(workspaceID string) bool {
 	if workspaceID == "" {
 		return false
 	}
-	ws, ok, err := d.store.GetWorkspace(workspaceID)
-	if err != nil || !ok || ws.SnoozedUntil == nil {
-		return false
-	}
-	ws.SnoozedUntil = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
+	saved, ok, err := d.store.UpdateWorkspace(workspaceID, func(ws *protocol.Workspace) bool {
+		if ws.SnoozedUntil == nil {
+			return false
+		}
+		ws.SnoozedUntil = nil
+		return true
+	})
+	if err != nil || !ok {
 		return false
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
@@ -114,13 +113,13 @@ func (d *Daemon) stopSnoozeWake() {
 	}
 }
 
-// wakesSnooze reports whether an agent attention reason ends its workspace's snooze: the agent now waits on the user (question, permission) or failed. A plain finish does not: the user asked to see the workspace later, and it comes back at its wake time showing the unread finish (Cindy task inbox; T3 Code wakes on approvals, questions and errors).
+// wakesSnooze reports whether a session attention reason ends its workspace's snooze: the session now waits on the user (question, permission) or failed. A plain finish does not: the user asked to see the workspace later, and it comes back at its wake time showing the unread finish (Cindy task inbox; T3 Code wakes on approvals, questions and errors).
 func wakesSnooze(reason string) bool {
 	return reason != protocol.AttentionFinished
 }
 
-// wakeOnUserInput ends the snooze of the workspace a client just sent a prompt into (a message, a steer, or a new agent's first prompt), and tells the schedule runner the agent is in a conversation so its heartbeats wait. It hooks the client requests rather than the agent's timeline, so the prompts a schedule round or a PR watch sends an agent do not wake the workspace: a quiet automated round stays snoozed, and only an error, a question or a permission prompt from it wakes the workspace (Cindy task inbox).
-func (d *Daemon) wakeOnUserInput(ag protocol.AgentSnapshot, err error, prompt string) {
+// wakeOnUserInput ends the snooze of the workspace a client just sent a prompt into (a message, a steer, or a new session's first prompt), and tells the schedule runner the session is in a conversation so its heartbeats wait. It hooks the client requests rather than the session's timeline, so the prompts a schedule round or a PR watch sends a session do not wake the workspace: a quiet automated round stays snoozed, and only an error, a question or a permission prompt from it wakes the workspace (Cindy task inbox).
+func (d *Daemon) wakeOnUserInput(ag protocol.SessionSnapshot, err error, prompt string) {
 	if err != nil || strings.TrimSpace(prompt) == "" {
 		return
 	}

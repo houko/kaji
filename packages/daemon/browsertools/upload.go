@@ -10,16 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ErrOutsideWorkspace rejects browser_upload paths that leave the agent's workspace.
-var ErrOutsideWorkspace = errors.New("browser_upload only accepts files inside the agent workspace.")
+// ErrOutsideWorkspace rejects browser_upload paths that leave the session's workspace.
+var ErrOutsideWorkspace = errors.New("browser_upload only accepts files inside the session workspace.")
 
-// ResolveUploadFiles resolves filePaths against the agent's workspace root, rejects anything outside it (symlinks included), and reads the files so a browser host on another machine can attach them.
+// ResolveUploadFiles resolves filePaths against the session's workspace root, rejects anything outside it (symlinks included), and reads the files so a browser host on another machine can attach them.
 func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploadFile, error) {
 	if strings.TrimSpace(cwd) == "" {
-		return nil, errors.New("browser_upload requires the calling agent's workspace")
+		return nil, errors.New("browser_upload requires the calling session's workspace")
 	}
 	root, err := filepath.Abs(cwd)
 	if err != nil {
@@ -54,7 +55,7 @@ func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploa
 		if total > protocol.BrowserUploadMaxBytes {
 			return nil, fmt.Errorf("browser_upload files exceed the %d MB limit", protocol.BrowserUploadMaxBytes>>20)
 		}
-		data, err := os.ReadFile(real)
+		data, err := store.ReadFile(real)
 		if err != nil {
 			return nil, fmt.Errorf("browser_upload cannot read %s: %w", p, err)
 		}

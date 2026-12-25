@@ -1,5 +1,10 @@
 package protocol
 
+import (
+	"slices"
+	"strings"
+)
+
 // Provider catalog, profile, diagnostic, update, and ACP preset RPCs.
 const (
 	MsgProviderVerifyReq       = "provider.verify.request"
@@ -44,7 +49,7 @@ type AgentOptionChoice struct {
 }
 
 // AgentOptionControl describes a provider-owned toggle or select (Claude Fast, Codex Speed/Plan, ...).
-// Its value lives in AgentConfig.ProviderOptions[Key].
+// Its value lives in SessionConfig.ProviderOptions[Key].
 type AgentOptionControl struct {
 	Type         string              `json:"type"` // "toggle" | "select"
 	Key          string              `json:"key"`
@@ -58,11 +63,19 @@ type AgentOptionControl struct {
 	ModelPrefixes []string `json:"modelPrefixes,omitempty"`
 }
 
+// AppliesTo reports whether the control is offered for model.
+func (c AgentOptionControl) AppliesTo(model string) bool {
+	if len(c.Models) == 0 && len(c.ModelPrefixes) == 0 {
+		return true
+	}
+	return slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) })
+}
+
 // ProviderDiagnostic is a label/value report about one provider's installation and catalog.
 type ProviderDiagnostic struct {
-	Provider string        `json:"provider"`
-	Entries  []AgentMetric `json:"entries"`
-	Text     string        `json:"text"`
+	Provider string          `json:"provider"`
+	Entries  []SessionMetric `json:"entries"`
+	Text     string          `json:"text"`
 }
 
 // ProviderUpdateCheck reports whether a newer provider CLI release exists.
@@ -89,7 +102,7 @@ type ProviderCommandsRequest struct {
 	Cwd      string `json:"cwd,omitempty"`
 }
 
-// ProviderVerifyRequest runs one fixed connectivity check on the named agent, without a workspace.
+// ProviderVerifyRequest runs one fixed connectivity check on the named session, without a workspace.
 type ProviderVerifyRequest struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
@@ -109,10 +122,11 @@ const (
 	VerifyUnexpected  = "unexpected"
 )
 
-// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks).
+// ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks). Cwd makes a refresh answer with the models and modes of a session in that directory.
 type ProviderTargetRequest struct {
 	Provider string `json:"provider"`
 	Force    bool   `json:"force,omitempty"`
+	Cwd      string `json:"cwd,omitempty"`
 }
 
 // ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).
@@ -171,7 +185,7 @@ func (p ProviderSnapshotEntry) IsNSGoBot() bool {
 	return p.Provider == NSGoBotProviderID || p.Extends == NSGoBotProviderID
 }
 
-// The built-in profiles that run an agent through EveryAPI (`everyapi use <tool>`).
+// The built-in profiles that run a session through EveryAPI (`everyapi use <tool>`).
 const (
 	EveryAPIClaudeProviderID      = "everyapi-claude"
 	EveryAPICodexProviderID       = "everyapi-codex"

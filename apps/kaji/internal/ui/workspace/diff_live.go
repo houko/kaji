@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,7 +25,7 @@ type liveDiffKey struct {
 	ignoreWhitespace bool
 	// fromRef and toRef are a turn diff's checkpoints; a running turn's end checkpoint arriving resubscribes.
 	fromRef, toRef string
-	// noTurn is a turn scope while the agent has no turn with a checkpoint: there is nothing to subscribe to.
+	// noTurn is a turn scope while the session has no turn with a checkpoint: there is nothing to subscribe to.
 	noTurn bool
 	// connected and connGen re-key the subscription on reconnect: daemon subscriptions die with the old connection.
 	connected bool
@@ -54,68 +55,80 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if k.cwd == "" || !k.connected || cl == nil {
 			return
 		}
+		req := protocol.CheckoutDiffRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}
 		if k.noTurn {
-			app.DiffFiles.Set(nil)
-			app.DiffReview.Error.Set(nil)
+			app.DiffReview.Show(req, protocol.CheckoutDiffResponse{})
 			return
 		}
-		var mu sync.Mutex
-		subID := ""
-		cancelled := false
-		// updated is set once a pushed update arrived, which is newer than the subscription's initial diff.
-		updated := false
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			resp, err := cl.SubscribeCheckoutDiff(ctx, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
-				mu.Lock()
-				updated = true
-				mu.Unlock()
-				app.Scope.Post(func() {
-					if liveDiffCurrent(app, k) {
-						app.DiffFiles.Set(d.Files)
-						app.DiffReview.Error.Set(d.Error)
-					}
-				})
-			})
-			if err != nil {
-				return
+		followCheckoutDiff(cx, app, cl, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
+			if liveDiffCurrent(app, k) {
+				app.DiffReview.Show(req, d)
 			}
-			mu.Lock()
-			stale := cancelled
-			if !stale {
-				subID = resp.SubscriptionID
+		}, func(err error) {
+			// The refresh of the workspace may have read the same diff meanwhile, which then only gets no live updates.
+			if app.Client() == cl && !app.DiffReview.Shows(req) {
+				app.DiffReview.ReadFailed(req, err)
 			}
-			superseded := updated
-			mu.Unlock()
-			if stale {
-				_ = cl.UnsubscribeCheckoutDiff(ctx, resp.SubscriptionID)
-				return
-			}
-			// The daemon pushes only changes, so the initial diff fills the pane: a scope chosen without a refresh, such as a chat turn chip, shows at once.
-			if !superseded {
-				app.Scope.Post(func() {
-					if liveDiffCurrent(app, k) {
-						app.DiffFiles.Set(resp.Diff.Files)
-						app.DiffReview.Error.Set(resp.Diff.Error)
-					}
-				})
-			}
-		}()
-		cx.Cleanup(func() {
-			mu.Lock()
-			cancelled = true
-			id := subID
-			mu.Unlock()
-			if id == "" {
-				return
-			}
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				_ = cl.UnsubscribeCheckoutDiff(ctx, id)
-			}()
 		})
+	})
+}
+
+// followCheckoutDiff subscribes to a diff until cx ends and calls show, on the app's scope, with the first one and every change. It calls failed there when the subscription is refused before cx ends.
+func followCheckoutDiff(cx *core.Scope, app *state.AppState, cl *client.Client, req protocol.CheckoutDiffSubscribeRequest, show func(protocol.CheckoutDiffResponse), failed func(error)) {
+	var mu sync.Mutex
+	subID := ""
+	cancelled := false
+	// updated is set once a pushed update arrived, which is newer than the subscription's initial diff.
+	updated := false
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		resp, err := cl.SubscribeCheckoutDiff(ctx, req, func(d protocol.CheckoutDiffResponse) {
+			mu.Lock()
+			updated = true
+			mu.Unlock()
+			app.Scope.Post(func() { show(d) })
+		})
+		if err != nil {
+			app.Scope.Post(func() {
+				mu.Lock()
+				stale := cancelled
+				mu.Unlock()
+				if !stale {
+					failed(err)
+				}
+			})
+			return
+		}
+		mu.Lock()
+		stale := cancelled
+		if !stale {
+			subID = resp.SubscriptionID
+		}
+		superseded := updated
+		mu.Unlock()
+		if stale {
+			_ = cl.UnsubscribeCheckoutDiff(ctx, resp.SubscriptionID)
+			return
+		}
+		// The daemon pushes only changes, so the initial diff fills the pane: a scope chosen without a refresh, such as a chat turn chip, shows at once.
+		if !superseded {
+			app.Scope.Post(func() { show(resp.Diff) })
+		}
+	}()
+	cx.Cleanup(func() {
+		mu.Lock()
+		cancelled = true
+		id := subID
+		mu.Unlock()
+		if id == "" {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = cl.UnsubscribeCheckoutDiff(ctx, id)
+		}()
 	})
 }
 

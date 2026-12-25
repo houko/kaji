@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// settingsAutoReview picks the model that reviews tool requests of agents in auto permission mode. Inheriting clears the auto_review provider list, so the daemon follows the metadata generation selection.
+// settingsAutoReview picks the model that reviews tool requests of sessions in auto permission mode. Inheriting clears the auto_review provider list, so the daemon follows the metadata generation selection.
 func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 	save := func(providers []protocol.MetadataGenerationProvider) {
 		if app.Client() == nil {

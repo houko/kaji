@@ -17,21 +17,89 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
+type leaderRoomNode struct {
+	id   string
+	node *scene3d.Node
+}
+
+type roomLamp struct {
+	room string
+	node *scene3d.Node
+}
+
+type displayPanel struct {
+	mat      *scenemodel.Material
+	kind     string
+	isDevice bool
+	isBuild  bool
+}
+
+type roomDisplayGroup struct {
+	room   string
+	panels []displayPanel
+}
+
+type rigidCullEntry struct {
+	box     math3d.AABB
+	center  vec
+	lod     *furnitureDistance
+	dynamic bool
+}
+
+type rigidCullGroup struct {
+	box        math3d.AABB
+	start, end int
+}
+
+type pickablePart struct {
+	mesh       render3d.Mesh
+	meshBounds math3d.AABB
+	texName    string
+	hasTex     bool
+}
+
+type pickableEntry struct {
+	drawable *scenemodel.Drawable
+	room     string
+	station  bool
+	dynamic  bool
+	bounds   math3d.AABB
+	invWorld math3d.Mat4
+	invOK    bool
+	parts    []pickablePart
+}
+
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
 	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
-	crewScratch [13]Crew
-	feeds    map[string]*roomFeed
-	displays map[string][]*scenemodel.Material
+	crewScratch    [13]Crew
+	feeds          map[string]*roomFeed
+	reportKeyValid bool
+	lastReportKey  reportSyncKey
+	displays       map[string][]*scenemodel.Material
+	displayList    []roomDisplayGroup
 	// office are the floor, room sets and office lights, shown only in office mode.
-	office []*scene3d.Node
-	rigid  []*scene3d.Node
+	office       []*scene3d.Node
+	rigid        []*scene3d.Node
+	rigidCull    []rigidCullEntry
+	rigidGroups  []rigidCullGroup
+	rigidDynamic []int
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
+	// Cached direct node pointers for per-frame pose() and sceneMode().
+	star, spirit, wingL, wingR *scene3d.Node
+	hall, garden, bay          *scene3d.Node
+	officeCeiling              *scene3d.Node
+	horizon, sunlight, bounce  *scene3d.Node
+	petals                     [24]*scene3d.Node
+	shades                     [5]*scene3d.Node
+	castNodes                  [len(staffModels)]*scene3d.Node
+	leaderRooms                []leaderRoomNode
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
 	staff [len(staffModels)][]staffActor
 	// lamps are the room lamps by room id.
-	lamps map[string]*scene3d.Node
+	lamps    map[string]*scene3d.Node
+	lampList []roomLamp
 	// paint is every material of each room's model with its lit colour, so an empty room can be darkened and lit again; dark is which rooms are darkened now.
 	paint map[string][]roomPaint
 	dark  map[string]bool
@@ -47,6 +115,9 @@ type officeScene struct {
 	doorAt        float32
 	booth         [2]*scene3d.Node
 	reserve       []reserveChair
+	// pickables caches filtered office drawables for pickObject.
+	pickables      []pickableEntry
+	pickablesReady bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -85,7 +156,12 @@ const (
 	statsEvery       = 2 * time.Second
 )
 
-type staffActor struct{ body, shade *scene3d.Node }
+type staffActor struct {
+	body, shade *scene3d.Node
+	rig         *rig
+	posedGen    int64
+	lastSlot    staffSlot
+}
 
 // staffModels indexes stored looks and the scene's staff_<model>_<n> instances.
 var staffModels = [...]string{"mira", "ken", "luna", "scout", "pilot", "maker"}
@@ -156,10 +232,13 @@ func (w *world) officeNodes() *officeScene {
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	s.displays = map[string][]*scenemodel.Material{}
+	var rigidRooms []string
 	for _, d := range w.built.Drawables {
 		// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
 		if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
 			s.rigid = append(s.rigid, d.Node)
+			rm, _ := officeRoom(d.Object)
+			rigidRooms = append(rigidRooms, rm)
 		}
 		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
@@ -222,7 +301,9 @@ func (w *world) officeNodes() *officeScene {
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
-		s.lamps[r.ID] = nodes["lamp_"+r.ID]
+		lamp := nodes["lamp_"+r.ID]
+		s.lamps[r.ID] = lamp
+		s.lampList = append(s.lampList, roomLamp{room: r.ID, node: lamp})
 	}
 
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
@@ -234,7 +315,7 @@ func (w *world) officeNodes() *officeScene {
 		for node := d.Node; node != nil; node = node.Parent() {
 			if wall := wallNodes[node]; wall != nil {
 				m := &d.Parts[i].Material
-				wall.surfaces = append(wall.surfaces, wallSurface{m, d.Node, m.BaseColor.W, m.AlphaMode})
+				wall.surfaces = append(wall.surfaces, wallSurface{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()})
 				break
 			}
 		}
@@ -254,8 +335,78 @@ func (w *world) officeNodes() *officeScene {
 	for _, d := range w.built.Drawables {
 		if strings.HasPrefix(d.Node.Name, "detail_eave") {
 			m := &d.Parts[0].Material
-			s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m, d.Node, m.BaseColor.W, m.AlphaMode}}})
+			s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m: m, node: d.Node, alpha: m.BaseColor.W, mode: m.AlphaMode, bounds: d.Node.WorldBounds()}}})
 		}
+	}
+	s.displayList = make([]roomDisplayGroup, 0, len(s.displays))
+	for room, panels := range s.displays {
+		group := roomDisplayGroup{room: room, panels: make([]displayPanel, len(panels))}
+		for i, mat := range panels {
+			texName := mat.BaseColorTexture.Name
+			group.panels[i] = displayPanel{
+				mat:      mat,
+				kind:     strings.TrimPrefix(texName, "studio-"),
+				isDevice: texName == "studio-device",
+				isBuild:  texName == "studio-build",
+			}
+		}
+		s.displayList = append(s.displayList, group)
+	}
+	for i := range s.walls {
+		w := &s.walls[i]
+		for j, sf := range w.surfaces {
+			if j == 0 {
+				w.bounds = sf.bounds
+			} else {
+				w.bounds = w.bounds.Union(sf.bounds)
+			}
+		}
+	}
+	margin := vec{X: 2, Y: 2, Z: 2}
+	// Group static rigid drawables by room so cullOffice can accept or reject whole rooms in one frustum test.
+	type groupedRigid struct {
+		node  *scene3d.Node
+		entry rigidCullEntry
+	}
+	byRoom := make(map[string][]groupedRigid, 16)
+	var roomOrder []string
+	var dynItems []groupedRigid
+	for i, n := range s.rigid {
+		dyn := n == s.booth[0] || n == s.booth[1]
+		box := n.LocalBounds.Transform(n.WorldMatrix())
+		box.Min = box.Min.Sub(margin)
+		box.Max = box.Max.Add(margin)
+		lod, _ := n.UserData.(*furnitureDistance)
+		item := groupedRigid{node: n, entry: rigidCullEntry{box: box, center: box.Center(), lod: lod, dynamic: dyn}}
+		if dyn {
+			dynItems = append(dynItems, item)
+			continue
+		}
+		rm := rigidRooms[i]
+		if _, seen := byRoom[rm]; !seen {
+			roomOrder = append(roomOrder, rm)
+		}
+		byRoom[rm] = append(byRoom[rm], item)
+	}
+	s.rigid = s.rigid[:0]
+	s.rigidCull = make([]rigidCullEntry, 0, len(rigidRooms))
+	s.rigidGroups = make([]rigidCullGroup, 0, len(roomOrder))
+	for _, rm := range roomOrder {
+		items := byRoom[rm]
+		start := len(s.rigid)
+		box := items[0].entry.box
+		for _, it := range items {
+			s.rigid = append(s.rigid, it.node)
+			s.rigidCull = append(s.rigidCull, it.entry)
+			box = box.Union(it.entry.box)
+		}
+		s.rigidGroups = append(s.rigidGroups, rigidCullGroup{box: box, start: start, end: len(s.rigid)})
+	}
+	for _, it := range dynItems {
+		idx := len(s.rigid)
+		s.rigid = append(s.rigid, it.node)
+		s.rigidCull = append(s.rigidCull, it.entry)
+		s.rigidDynamic = append(s.rigidDynamic, idx)
 	}
 	s.strips = map[string]*[4][]roomPaint{}
 	for id, seats := range statusStrips(w.built, w.storey()) {
@@ -266,14 +417,38 @@ func (w *world) officeNodes() *officeScene {
 			}
 		}
 	}
+	s.star = nodes["star"]
+	s.spirit = nodes["spirit"]
+	if s.spirit != nil {
+		s.wingL = s.spirit.FindByName("wingL")
+		s.wingR = s.spirit.FindByName("wingR")
+	}
+	s.hall = nodes["hall"]
+	s.garden = nodes["garden"]
+	s.bay = nodes["bay"]
+	s.officeCeiling = nodes["office_ceiling"]
+	s.horizon = nodes["horizon"]
+	s.sunlight = nodes["sunlight"]
+	s.bounce = nodes["bounce"]
+	for i := range s.shades {
+		s.shades[i] = nodes[fmt.Sprint("shade", i)]
+	}
+	for k, m := range staffModels {
+		s.castNodes[k] = nodes[castModels[m]]
+	}
 	for _, id := range []string{"horizon", "bay", "garden", "hall", "sunlight", "bounce"} {
 		s.campus = append(s.campus, nodes[id])
 	}
+	s.leaderRooms = make([]leaderRoomNode, 0, len(leaders))
 	for room := range leaders {
-		s.campus = append(s.campus, nodes[room])
+		n := nodes[room]
+		s.campus = append(s.campus, n)
+		s.leaderRooms = append(s.leaderRooms, leaderRoomNode{id: room, node: n})
 	}
 	for i := range 24 {
-		s.campus = append(s.campus, nodes[fmt.Sprint("petal", i)])
+		n := nodes[fmt.Sprint("petal", i)]
+		s.petals[i] = n
+		s.campus = append(s.campus, n)
 	}
 	for k, m := range staffModels {
 		for n := range staffLimit {
@@ -281,7 +456,7 @@ func (w *world) officeNodes() *officeScene {
 			if body == nil {
 				break
 			}
-			s.staff[k] = append(s.staff[k], staffActor{body, nodes[staffShadeID(k, n)]})
+			s.staff[k] = append(s.staff[k], staffActor{body: body, shade: nodes[staffShadeID(k, n)], rig: newRig(body)})
 		}
 	}
 	w.scn = s
@@ -356,6 +531,10 @@ func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", mod
 
 // Only the interior slab cuts away. The structural roof edge and lift cap belong to the facade.
 func (w *world) showCeiling(eyeY float32) {
+	if s := w.scn; s != nil && s.officeCeiling != nil {
+		s.officeCeiling.SetVisible(w.office && !w.controlRoom && (w.roofView || eyeY < ceilingY))
+		return
+	}
 	w.built.Objects["office_ceiling"].SetVisible(w.office && !w.controlRoom && (w.roofView || eyeY < ceilingY))
 }
 
@@ -363,7 +542,7 @@ func (w *world) showCeiling(eyeY float32) {
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
 	if w.office && !f.FirstPerson {
-		w.showCeiling(w.officeCamera(1.5).Pos.Y)
+		w.showCeiling(w.officeEyeY(1.5))
 	} else {
 		w.showCeiling(0)
 	}
@@ -372,13 +551,13 @@ func (w *world) sceneMode(f Floor) {
 	}
 	if !w.office {
 		// Campus districts keep exactly the state pose leaves them in; only the always-on backdrop and lights are restored.
-		for _, id := range []string{"horizon", "sunlight", "bounce"} {
-			w.built.Objects[id].SetVisible(true)
-		}
+		s.horizon.SetVisible(true)
+		s.sunlight.SetVisible(true)
+		s.bounce.SetVisible(true)
 		for _, pool := range s.staff {
-			for _, actor := range pool {
-				actor.body.SetVisible(false)
-				actor.shade.SetVisible(false)
+			for i := range pool {
+				pool[i].body.SetVisible(false)
+				pool[i].shade.SetVisible(false)
 			}
 		}
 		w.built.Environment.Ambient.Intensity = s.ambient
@@ -387,10 +566,10 @@ func (w *world) sceneMode(f Floor) {
 	for _, n := range s.campus {
 		n.SetVisible(false)
 	}
-	for id, lamp := range s.lamps {
-		lit := id == f.Room || lampLit(id, f.Crews)
-		lamp.SetVisible(lit)
-		s.shadeRoom(id, !lit)
+	for _, l := range s.lampList {
+		lit := l.room == f.Room || lampLit(l.room, f.Crews)
+		l.node.SetVisible(lit)
+		s.shadeRoom(l.room, !lit)
 	}
 	w.built.Environment.Ambient.Intensity = officeAmbient
 	if f.Evening {
@@ -441,25 +620,39 @@ func (w *world) sceneMode(f Floor) {
 			accepted++
 		}
 	}
-	for room, panels := range s.displays {
-		crew, _ := f.crewFor(room)
-		if room == f.Room {
-			crew.Names = f.Names
-		}
-		for i, mat := range panels {
-			source := crew
-			if mat.BaseColorTexture.Name == "studio-build" {
-				source, _ = f.crewFor("ops")
-			}
-			row := displayRow(mat.BaseColorTexture.Name, source, accepted)
-			elapsed := w.elapsed
-			if mat.BaseColorTexture.Name == "studio-device" {
-				elapsed += float32(i) * .8
-			}
-			setDisplayFrame(mat, row, elapsed)
+	crews := officeCrews(f, &s.crewScratch)
+	var opsCrew Crew
+	for i := range crews {
+		if crews[i].Room == "ops" {
+			opsCrew = crews[i]
+			break
 		}
 	}
-	s.pulseStrips(officeCrews(f, &s.crewScratch), w.elapsed)
+	for _, group := range s.displayList {
+		var crew Crew
+		for i := range crews {
+			if crews[i].Room == group.room {
+				crew = crews[i]
+				break
+			}
+		}
+		if group.room == f.Room {
+			crew.Names = f.Names
+		}
+		for i, dp := range group.panels {
+			source := crew
+			if dp.isBuild {
+				source = opsCrew
+			}
+			row := displayRowKind(dp.kind, source, accepted)
+			elapsed := w.elapsed
+			if dp.isDevice {
+				elapsed += float32(i) * .8
+			}
+			setDisplayFrameKind(dp.mat, dp.kind, row, elapsed)
+		}
+	}
+	s.pulseStrips(crews, w.elapsed)
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
 		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)
@@ -474,12 +667,27 @@ func (w *world) sceneMode(f Floor) {
 			s.liftOpen[i] = min(1, s.liftOpen[i]+delta)
 		}
 		travel := .56 * smooth(s.liftOpen[i])
-		leaves[0].SetPosition(vec{X: -travel})
-		leaves[1].SetPosition(vec{X: travel})
+		if posL := (vec{X: -travel}); leaves[0].Local.Pos != posL {
+			leaves[0].SetPosition(posL)
+		}
+		if posR := (vec{X: travel}); leaves[1].Local.Pos != posR {
+			leaves[1].SetPosition(posR)
+		}
 	}
-	for _, chair := range s.reserve {
-		r, _ := w.storey().room(chair.room)
-		chair.node.SetVisible(chair.slot < r.seatsFor(f.ActiveHires()) && f.occupied(chair.room, chair.slot))
+	if len(s.reserve) > 0 {
+		floorPlan := w.storey()
+		hires := f.ActiveHires()
+		for _, chair := range s.reserve {
+			r, _ := floorPlan.room(chair.room)
+			occupied := false
+			for i := range crews {
+				if crews[i].Room == chair.room {
+					occupied = crews[i].Names[chair.slot] != ""
+					break
+				}
+			}
+			chair.node.SetVisible(chair.slot < r.seatsFor(hires) && occupied)
+		}
 	}
 	if s.booth[0] != nil {
 		r, _ := w.storey().room("meeting")
@@ -489,7 +697,9 @@ func (w *world) sceneMode(f Floor) {
 			open = 0
 		}
 		for i, n := range s.booth {
-			n.SetPosition(vec{X: float32(2-i) * .54 * open})
+			if pos := (vec{X: float32(2-i) * .54 * open}); n.Local.Pos != pos {
+				n.SetPosition(pos)
+			}
 		}
 	}
 	s.slideTerraceDoor(w.player)
@@ -498,10 +708,11 @@ func (w *world) sceneMode(f Floor) {
 
 // Preserve each material's original opacity, including tinted glazing.
 type wallSurface struct {
-	m     *scenemodel.Material
-	node  *scene3d.Node
-	alpha float32
-	mode  render3d.AlphaMode
+	m      *scenemodel.Material
+	node   *scene3d.Node
+	alpha  float32
+	mode   render3d.AlphaMode
+	bounds math3d.AABB
 }
 
 type cutWall struct {
@@ -510,6 +721,8 @@ type cutWall struct {
 	height   float32
 	decor    bool
 	facade   bool
+	bounds   math3d.AABB
+	anyFaded bool
 	surfaces []wallSurface
 }
 
@@ -542,7 +755,7 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 }
 
 func (surface wallSurface) blocksPlayer(ray math3d.Ray) bool {
-	bounds := surface.node.WorldBounds()
+	bounds := surface.bounds
 	entry, exit, hit := ray.IntersectAABB(bounds)
 	if !hit || entry >= 1 {
 		return false
@@ -557,36 +770,78 @@ func (surface wallSurface) blocksPlayer(ray math3d.Ray) bool {
 	return atEdge(ray.At(max(0, entry))) || atEdge(ray.At(min(1, exit)))
 }
 
+func aabbOverlap(a, b math3d.AABB) bool {
+	return a.Min.X <= b.Max.X && a.Max.X >= b.Min.X &&
+		a.Min.Y <= b.Max.Y && a.Max.Y >= b.Min.Y &&
+		a.Min.Z <= b.Max.Z && a.Max.Z >= b.Min.Z
+}
+
 // Fade only meshes crossing the camera-to-player segment. Never transform the wall or its artwork.
 func (s *officeScene) wallSightline(eye, player vec, follow bool) {
-	ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
-	for _, wall := range s.walls {
+	target := player.Add(vec{Y: .85})
+	ray := math3d.Ray{Origin: eye, Dir: target.Sub(eye)}
+	segBox := math3d.AABB{
+		Min: vec{X: min(eye.X, target.X), Y: min(eye.Y, target.Y), Z: min(eye.Z, target.Z)},
+		Max: vec{X: max(eye.X, target.X), Y: max(eye.Y, target.Y), Z: max(eye.Z, target.Z)},
+	}
+	for i := range s.walls {
+		wall := &s.walls[i]
+		if !follow || !aabbOverlap(segBox, wall.bounds) {
+			if !wall.anyFaded {
+				continue
+			}
+			for _, surface := range wall.surfaces {
+				surface.m.BaseColor.W, surface.m.AlphaMode = surface.alpha, surface.mode
+			}
+			wall.anyFaded = false
+			continue
+		}
+		faded := false
 		for _, surface := range wall.surfaces {
 			alpha, mode := surface.alpha, surface.mode
-			if follow {
-				if surface.blocksPlayer(ray) {
-					alpha, mode = alpha*.22, render3d.AlphaBlend
-				}
+			if aabbOverlap(segBox, surface.bounds) && surface.blocksPlayer(ray) {
+				alpha, mode = alpha*.22, render3d.AlphaBlend
+				faded = true
 			}
 			surface.m.BaseColor.W, surface.m.AlphaMode = alpha, mode
 		}
+		wall.anyFaded = faded
 	}
 }
 
 // controlRoomWalls fades camera-facing perimeter facades and tall sightline walls so all 12 rooms remain readable in the tactical overview.
 func (s *officeScene) controlRoomWalls(eye, focus vec) {
-	ray := math3d.Ray{Origin: eye, Dir: focus.Add(vec{Y: .6}).Sub(eye)}
+	target := focus.Add(vec{Y: .6})
+	ray := math3d.Ray{Origin: eye, Dir: target.Sub(eye)}
+	segBox := math3d.AABB{
+		Min: vec{X: min(eye.X, target.X), Y: min(eye.Y, target.Y), Z: min(eye.Z, target.Z)},
+		Max: vec{X: max(eye.X, target.X), Y: max(eye.Y, target.Y), Z: max(eye.Z, target.Z)},
+	}
 	viewDir := vec{X: eye.X - focus.X, Z: eye.Z - focus.Z}
-	for _, wall := range s.walls {
+	for i := range s.walls {
+		wall := &s.walls[i]
 		facing := wall.normal[0]*viewDir.X + wall.normal[1]*viewDir.Z
 		fadeWall := wall.facade || (wall.height >= 2.2 && facing > 0)
+		if !fadeWall && !aabbOverlap(segBox, wall.bounds) {
+			if !wall.anyFaded {
+				continue
+			}
+			for _, surface := range wall.surfaces {
+				surface.m.BaseColor.W, surface.m.AlphaMode = surface.alpha, surface.mode
+			}
+			wall.anyFaded = false
+			continue
+		}
+		faded := false
 		for _, surface := range wall.surfaces {
 			alpha, mode := surface.alpha, surface.mode
-			if fadeWall || surface.blocksPlayer(ray) {
+			if fadeWall || (aabbOverlap(segBox, surface.bounds) && surface.blocksPlayer(ray)) {
 				alpha, mode = alpha*.24, render3d.AlphaBlend
+				faded = true
 			}
 			surface.m.BaseColor.W, surface.m.AlphaMode = alpha, mode
 		}
+		wall.anyFaded = faded
 	}
 }
 
@@ -611,7 +866,9 @@ func (s *officeScene) slideTerraceDoor(player vec) {
 	distance := max(absf(player.X-center.X)-half, absf(player.Z-center.Z))
 	travel := half * smooth(max(0, min(1, (1.85-distance)/1.30)))
 	for i, node := range s.terraceLeaves {
-		node.SetPosition(vec{X: float32(2*i-1) * travel})
+		if pos := (vec{X: float32(2*i-1) * travel}); node.Local.Pos != pos {
+			node.SetPosition(pos)
+		}
 	}
 }
 

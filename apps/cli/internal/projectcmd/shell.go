@@ -4,6 +4,7 @@ package projectcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ func addProjectShellCommands(project *cobra.Command) {
 	var limit int
 	suggest := &cobra.Command{
 		Use:   "suggest",
-		Short: "List folders you already ran agents in that are not projects yet",
+		Short: "List folders you already ran sessions in that are not projects yet",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -54,6 +55,10 @@ func addProjectShellCommands(project *cobra.Command) {
 		Short: "Create a new folder on the host and add it as a project",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			parent, err := newFolderParent(args[0])
+			if err != nil {
+				return err
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -61,7 +66,7 @@ func addProjectShellCommands(project *cobra.Command) {
 				return err
 			}
 			defer cl.Close()
-			resp, err := cl.CreateProjectDirectory(ctx, args[0], args[1])
+			resp, err := cl.CreateProjectDirectory(ctx, parent, args[1])
 			if err != nil {
 				if resp.ErrorCode != "" {
 					return fmt.Errorf("%s (%s)", err, resp.ErrorCode)
@@ -75,4 +80,12 @@ func addProjectShellCommands(project *cobra.Command) {
 		},
 	}
 	project.AddCommand(suggest, mkdir)
+}
+
+// newFolderParent is the parent directory to send to the daemon.
+func newFolderParent(dir string) (string, error) {
+	if strings.TrimSpace(dir) == "" {
+		return "", errors.New("the parent directory is empty")
+	}
+	return cmdutil.HomeOrWorkingDir(dir)
 }

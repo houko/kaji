@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// MachineSummary writes a host's machine status on one line: load (or CPU where there is no load average), free memory, free disk, battery, idle time and running agents. Unknown fields are left out.
+// MachineSummary writes a host's machine status on one line: load (or CPU where there is no load average), free memory, free disk, battery, idle time and running sessions. Unknown fields are left out.
 func MachineSummary(cx *core.Scope, st protocol.MachineStatus) string {
 	var parts []string
 	switch {
@@ -37,13 +37,13 @@ func MachineSummary(cx *core.Scope, st protocol.MachineStatus) string {
 	if st.IdleSeconds != nil && *st.IdleSeconds >= 60 {
 		parts = append(parts, locales.MachineIdle(cx, formatDuration(cx, time.Duration(*st.IdleSeconds)*time.Second)))
 	}
-	if st.RunningAgents > 0 {
-		parts = append(parts, locales.MachineAgentsRunning(cx, st.RunningAgents))
+	if st.RunningSessions > 0 {
+		parts = append(parts, locales.MachineSessionsRunning(cx, st.RunningSessions))
 	}
 	return strings.Join(parts, " · ")
 }
 
-// Resources is the Usage screen's Resources tab: the memory and CPU of every agent, terminal and script process tree grouped by project and workspace, with a sort and an End that asks first (Orca resource manager).
+// Resources is the Usage screen's Resources tab: the memory and CPU of every session, terminal and script process tree grouped by project and workspace, with a sort and an End that asks first (Orca resource manager).
 func Resources(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	res := app.Resources
@@ -52,13 +52,13 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.ServerInfo.Get()
 		cx.Untrack(res.RefreshSnapshot)
 	})
-	groups := func() []state.ResourceGroup {
+	groups := core.NewMemoFunc(cx, func() []state.ResourceGroup {
 		snap := res.Snapshot.Get()
 		if snap == nil {
 			return nil
 		}
 		return state.GroupResourceUsage(snap.Usage, app.Workspaces.Get(), app.Projects.Get(), res.Sort.Get())
-	}
+	}, nil).Get
 	return core.View{
 		TestID: "usage-resources",
 		Style:  core.Style{Gap: 14},
@@ -186,7 +186,7 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 		case protocol.ResourceKindScript:
 			return locales.ResourcesKindScript(cx)
 		}
-		return locales.ResourcesKindAgent(cx)
+		return locales.ResourcesKindSession(cx)
 	}
 	return core.View{
 		TestID: "usage-resource-row-" + item().ID,

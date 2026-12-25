@@ -1,6 +1,7 @@
 package design
 
 import (
+	"html"
 	"strings"
 	"testing"
 )
@@ -48,5 +49,75 @@ func TestPreviewIsolatesArtifact(t *testing.T) {
 	}
 	if ElementHint(strings.Repeat("x", 501)) != "" || ElementHint("header\n  Login") != "header Login" {
 		t.Fatal("invalid element hint handling")
+	}
+}
+
+func TestRevisionKeepsFormat(t *testing.T) {
+	deck := Brief{Kind: Slides, Text: "Quarterly update"}.Generate()
+	for source, want := range map[string]string{deck.Path: Slides, "designs/app-one.html": App, "landing.html": Web, "slideshow.html": Web} {
+		if next := (Brief{Kind: Web, Source: source, Text: "Shorter"}).Generate(); KindOf(next.Path) != want {
+			t.Errorf("a revision of %s became %s, want %s", source, next.Path, want)
+		}
+	}
+}
+
+// The policy forbids any base, so the frame's own has to come first; without it "#section" links load the page around the frame.
+func TestPreviewLinksStayInDesign(t *testing.T) {
+	for _, run := range []bool{false, true} {
+		page := html.UnescapeString(Preview("<a href='#walks'>Walks</a>", run))
+		if !strings.Contains(page, "background:#fff") {
+			t.Errorf("interactive=%t: a page without a background would show the app's", run)
+		}
+		base, policy := strings.Index(page, `<base href="about:srcdoc">`), strings.Index(page, "Content-Security-Policy")
+		if base < 0 || base > policy {
+			t.Errorf("interactive=%t: base at %d, policy at %d", run, base, policy)
+		}
+	}
+}
+
+func TestNameSaysWhatItIs(t *testing.T) {
+	for text, want := range map[string]string{
+		"A weekend field guide for the coastal trail, on phones": "designs/web-weekend-field-guide-coastal-",
+		"周末海岸徒步指南":                                               "designs/web-",
+		"../../etc/passwd":                                       "designs/web-etc-passwd-",
+	} {
+		got := Brief{Kind: Web, Text: text}.Generate()
+		if !strings.HasPrefix(got.Path, want) || len(got.Path) != len(want)+len("abcdef.html") || !ValidPath(got.Path) {
+			t.Errorf("%q became %s", text, got.Path)
+		}
+		if !strings.Contains(got.Prompt[:min(120, len(got.Prompt))], got.Path) {
+			t.Error("the prompt does not start with its file")
+		}
+		next := Brief{Kind: Web, Source: got.Path, Text: "Make the title smaller"}.Generate()
+		if next.Path == got.Path || !strings.HasPrefix(next.Path, want) || len(next.Path) != len(got.Path) {
+			t.Errorf("a revision of %s became %s", got.Path, next.Path)
+		}
+	}
+}
+
+func TestLogoAsksForReadableMarkup(t *testing.T) {
+	first := Brief{Kind: Logo, Text: "Harbour, a sailing log"}.Generate()
+	if KindOf(first.Path) != Logo || !strings.HasPrefix(first.Path, "designs/logo-harbour-sailing-log-") {
+		t.Fatalf("path %q", first.Path)
+	}
+	for _, part := range []string{"four concepts", `data-logo="its name"`, `viewBox="0 0 1024 1024"`, `data-layer="background"`, `data-layer="foreground"`, "16 px", "Harbour, a sailing log"} {
+		if !strings.Contains(first.Prompt, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	if strings.Contains(first.Prompt, "inline CSS, JavaScript") {
+		t.Error("asks for scripts, which an icon cannot hold")
+	}
+	for element, want := range map[string]string{ConceptHint("Sail"): "Work on the selected concept only", "": "Keep every concept"} {
+		next := Brief{Kind: Web, Source: first.Path, Element: element, Text: "Rounder"}.Generate()
+		if KindOf(next.Path) != Logo || !strings.Contains(next.Prompt, want) || !strings.Contains(next.Prompt, "data-layer") || strings.Contains(next.Prompt, "four concepts") {
+			t.Errorf("revision with %q: %s\n%s", element, next.Path, next.Prompt)
+		}
+	}
+	if name, ok := ConceptOf(ConceptHint("Sail")); name != "Sail" || !ok {
+		t.Error("a concept's hint does not name it")
+	}
+	if _, ok := ConceptOf("svg > g"); ok {
+		t.Error("a picked element counts as a concept")
 	}
 }

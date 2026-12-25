@@ -39,6 +39,11 @@ type Manager struct {
 	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
 	starting map[string]bool
 	stopGen  map[string]int
+
+	// pluginsLoaded caches store.ListPlugins() in memory; invalidated on every Manager mutation.
+	pluginsLoaded bool
+	pluginsCache  []protocol.PluginManifest
+	pluginsByID   map[string]protocol.PluginManifest
 }
 
 func NewManager(st *store.Store) *Manager {
@@ -100,6 +105,40 @@ func (m *Manager) SetGlobalEnabled(enabled bool) {
 	m.contributionsChanged()
 }
 
+func (m *Manager) invalidatePluginCache() {
+	m.mu.Lock()
+	m.pluginsLoaded = false
+	m.pluginsCache = nil
+	m.pluginsByID = nil
+	m.mu.Unlock()
+}
+
+// listPlugins returns a read-only snapshot of installed plugin manifests from the in-memory cache, loading from store on first access or after any mutation.
+func (m *Manager) listPlugins() ([]protocol.PluginManifest, error) {
+	m.mu.Lock()
+	if m.pluginsLoaded {
+		cached := m.pluginsCache
+		m.mu.Unlock()
+		return cached, nil
+	}
+	m.mu.Unlock()
+
+	list, err := m.store.ListPlugins()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]protocol.PluginManifest, len(list))
+	for _, p := range list {
+		byID[p.ID] = p
+	}
+	m.mu.Lock()
+	m.pluginsCache = list
+	m.pluginsByID = byID
+	m.pluginsLoaded = true
+	m.mu.Unlock()
+	return list, nil
+}
+
 // active reports whether a plugin's contributions should run: built-ins follow their own toggle, installed plugins also need the global switch.
 func (m *Manager) active(p protocol.PluginManifest) bool {
 	if !p.Enabled {
@@ -111,43 +150,63 @@ func (m *Manager) active(p protocol.PluginManifest) bool {
 	return m.GlobalEnabled()
 }
 
+func activeWithGlobal(p protocol.PluginManifest, global bool) bool {
+	if !p.Enabled {
+		return false
+	}
+	if p.Source == "builtin" {
+		return true
+	}
+	return global
+}
+
 func (m *Manager) List() ([]protocol.PluginManifest, error) {
-	list, err := m.store.ListPlugins()
+	cached, err := m.listPlugins()
 	if err != nil {
 		return nil, err
 	}
+	global := m.GlobalEnabled()
+	list := make([]protocol.PluginManifest, len(cached))
+	copy(list, cached)
 	for i := range list {
-		list[i].Status, list[i].StatusError = m.status(list[i])
-		list[i].ActiveHooks = m.activeHooks(list[i])
+		list[i].Status, list[i].StatusError = m.statusWithGlobal(list[i], global)
+		list[i].ActiveHooks = m.activeHooksWithGlobal(list[i], global)
 	}
 	return list, nil
 }
 
 func (m *Manager) get(id string) (protocol.PluginManifest, bool) {
-	list, err := m.store.ListPlugins()
+	m.mu.Lock()
+	if m.pluginsLoaded {
+		p, ok := m.pluginsByID[id]
+		m.mu.Unlock()
+		return p, ok
+	}
+	m.mu.Unlock()
+	p, ok, err := m.store.GetPlugin(id)
 	if err != nil {
 		return protocol.PluginManifest{}, false
 	}
-	for _, p := range list {
-		if p.ID == id {
-			return p, true
-		}
-	}
-	return protocol.PluginManifest{}, false
+	return p, ok
 }
 
 // Get returns one installed plugin with its runtime status.
 func (m *Manager) Get(id string) (protocol.PluginManifest, bool) {
 	p, ok := m.get(id)
 	if ok {
-		p.Status, p.StatusError = m.status(p)
-		p.ActiveHooks = m.activeHooks(p)
+		global := m.GlobalEnabled()
+		p.Status, p.StatusError = m.statusWithGlobal(p, global)
+		p.ActiveHooks = m.activeHooksWithGlobal(p, global)
 	}
 	return p, ok
 }
 
 func (m *Manager) status(p protocol.PluginManifest) (string, string) {
-	if !m.active(p) {
+	return m.statusWithGlobal(p, m.GlobalEnabled())
+}
+
+func (m *Manager) statusWithGlobal(p protocol.PluginManifest, global bool) (string, string) {
+	if !activeWithGlobal(p, global) {
 		return protocol.PluginStatusDisabled, ""
 	}
 	if p.Server == nil || len(p.Server.Command) == 0 {
@@ -258,6 +317,7 @@ func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.Plugin
 	if err := m.store.SavePlugin(manifest); err != nil {
 		return protocol.PluginManifest{}, err
 	}
+	m.invalidatePluginCache()
 	m.logRing(manifest.ID).add("kaji", "installed ("+manifest.Source+")")
 	if m.active(manifest) {
 		_ = m.startPlugin(manifest)
@@ -280,13 +340,18 @@ func validPluginID(id string) bool {
 	return true
 }
 
-func isBuiltinID(id string) bool {
-	for _, b := range BuiltinCatalog() {
-		if b.ID == id {
-			return true
-		}
+var builtinIDSet = func() map[string]struct{} {
+	cat := BuiltinCatalog()
+	set := make(map[string]struct{}, len(cat))
+	for _, b := range cat {
+		set[b.ID] = struct{}{}
 	}
-	return false
+	return set
+}()
+
+func isBuiltinID(id string) bool {
+	_, ok := builtinIDSet[id]
+	return ok
 }
 
 func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, error) {
@@ -299,6 +364,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, 
 	if err := m.store.SavePlugin(p); err != nil {
 		return p, err
 	}
+	m.invalidatePluginCache()
 	if m.active(p) {
 		_ = m.startPlugin(p)
 	} else {
@@ -316,6 +382,7 @@ func (m *Manager) Remove(id string) error {
 	if err := m.store.DeletePlugin(id); err != nil {
 		return err
 	}
+	m.invalidatePluginCache()
 	m.mu.Lock()
 	delete(m.logs, id)
 	m.mu.Unlock()
@@ -328,13 +395,14 @@ func (m *Manager) Remove(id string) error {
 
 // SlashCommands aggregates all slash commands contributed by enabled plugins.
 func (m *Manager) SlashCommands() []protocol.SlashCommand {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return nil
 	}
+	global := m.GlobalEnabled()
 	var out []protocol.SlashCommand
 	for _, p := range list {
-		if !m.active(p) {
+		if !activeWithGlobal(p, global) {
 			continue
 		}
 		for _, cmd := range p.Commands {
@@ -358,13 +426,14 @@ type HookResult struct {
 // RunHook executes all enabled directory plugins that register hookName (via manifest.Hooks
 // or a convention script under <pluginDir>/hooks/<hookName>.{sh,js,mjs,py}).
 func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map[string]any) []HookResult {
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return nil
 	}
+	global := m.GlobalEnabled()
 	var results []HookResult
 	for _, p := range list {
-		if !m.active(p) || strings.TrimSpace(p.Path) == "" {
+		if !activeWithGlobal(p, global) || strings.TrimSpace(p.Path) == "" {
 			continue
 		}
 		scriptRel := scriptHookPath(p, hookName)
@@ -387,6 +456,77 @@ func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map
 	return results
 }
 
+type cachedHookDir struct {
+	modTimeNano int64
+	scripts     map[string]string
+}
+
+var (
+	hookDirCacheMu sync.RWMutex
+	hookDirCache   = make(map[string]cachedHookDir)
+	hookExts       = []string{".sh", ".js", ".mjs", ".py"}
+)
+
+// hookDirScripts returns the convention hook scripts (<pluginDir>/hooks/<hookName>.{sh,js,mjs,py})
+// cached by the hooks/ directory's modification time.
+func hookDirScripts(pluginPath string) map[string]string {
+	if strings.TrimSpace(pluginPath) == "" {
+		return nil
+	}
+	hooksDir := filepath.Join(pluginPath, "hooks")
+	info, err := os.Stat(hooksDir)
+	if err != nil || !info.IsDir() {
+		hookDirCacheMu.RLock()
+		_, existed := hookDirCache[hooksDir]
+		hookDirCacheMu.RUnlock()
+		if existed {
+			hookDirCacheMu.Lock()
+			delete(hookDirCache, hooksDir)
+			hookDirCacheMu.Unlock()
+		}
+		return nil
+	}
+	mt := info.ModTime().UnixNano()
+	hookDirCacheMu.RLock()
+	cached, ok := hookDirCache[hooksDir]
+	hookDirCacheMu.RUnlock()
+	if ok && cached.modTimeNano == mt {
+		return cached.scripts
+	}
+
+	entries, err := os.ReadDir(hooksDir)
+	if err != nil {
+		return nil
+	}
+	present := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if e.Type()&os.ModeSymlink != 0 {
+			if fi, serr := os.Stat(filepath.Join(hooksDir, e.Name())); serr != nil || fi.IsDir() {
+				continue
+			}
+		}
+		present[e.Name()] = true
+	}
+	scripts := make(map[string]string)
+	for _, ext := range hookExts {
+		for name := range present {
+			if strings.HasSuffix(name, ext) {
+				hookName := strings.TrimSuffix(name, ext)
+				if _, already := scripts[hookName]; !already {
+					scripts[hookName] = filepath.Join("hooks", name)
+				}
+			}
+		}
+	}
+	hookDirCacheMu.Lock()
+	hookDirCache[hooksDir] = cachedHookDir{modTimeNano: mt, scripts: scripts}
+	hookDirCacheMu.Unlock()
+	return scripts
+}
+
 // scriptHookPath finds a plugin's script for hookName via manifest.Hooks or the <pluginDir>/hooks/<hookName>.{sh,js,mjs,py} convention.
 func scriptHookPath(p protocol.PluginManifest, hookName string) string {
 	if p.Hooks != nil {
@@ -394,14 +534,8 @@ func scriptHookPath(p protocol.PluginManifest, hookName string) string {
 			return rel
 		}
 	}
-	if strings.TrimSpace(p.Path) == "" {
-		return ""
-	}
-	for _, ext := range []string{".sh", ".js", ".mjs", ".py"} {
-		cand := filepath.Join("hooks", hookName+ext)
-		if fi, err := os.Stat(filepath.Join(p.Path, cand)); err == nil && !fi.IsDir() {
-			return cand
-		}
+	if scripts := hookDirScripts(p.Path); scripts != nil {
+		return scripts[hookName]
 	}
 	return ""
 }
@@ -413,12 +547,13 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 	if want == "" {
 		return protocol.PluginCommandResult{}, errors.New("command name is required")
 	}
-	list, err := m.store.ListPlugins()
+	list, err := m.listPlugins()
 	if err != nil {
 		return protocol.PluginCommandResult{}, err
 	}
+	global := m.GlobalEnabled()
 	for _, p := range list {
-		if !m.active(p) {
+		if !activeWithGlobal(p, global) {
 			continue
 		}
 		for _, cmd := range p.Commands {
@@ -444,6 +579,10 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 				if res.Prompt == "" && strings.TrimSpace(stdout) != "" {
 					res.Prompt = strings.TrimSpace(stdout)
 				}
+				if said := strings.TrimSpace(stderr + "\n" + stdout); execErr != nil && said != "" {
+					// Callers get either a result or an error, so the error has to carry what the script said.
+					execErr = fmt.Errorf("%w: %s", execErr, said)
+				}
 				return res, execErr
 			}
 			return res, nil
@@ -451,6 +590,9 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 	}
 	return protocol.PluginCommandResult{}, fmt.Errorf("plugin slash command %q not found", commandName)
 }
+
+// ScriptTimeout stops a hook or command script whose caller sets no deadline of its own.
+const ScriptTimeout = 15 * time.Second
 
 func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, cwd, args, hookName string, payload any) (string, string, int, error) {
 	root, err := filepath.Abs(p.Path)
@@ -473,9 +615,11 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 	runCtx := ctx
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		runCtx, cancel = context.WithTimeout(ctx, ScriptTimeout)
 		defer cancel()
 	}
+	deadline, _ := runCtx.Deadline()
+	limit := time.Until(deadline)
 
 	var cmd *exec.Cmd
 	ext := strings.ToLower(filepath.Ext(full))
@@ -518,6 +662,9 @@ func runPluginScript(ctx context.Context, p protocol.PluginManifest, relScript, 
 			exitCode = ee.ExitCode()
 		} else {
 			exitCode = 1
+		}
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("the script was stopped at its time limit of %s", limit.Round(100*time.Millisecond))
 		}
 	}
 	return strings.TrimSpace(outBuf.String()), strings.TrimSpace(errBuf.String()), exitCode, err

@@ -9,10 +9,10 @@ export interface CliCommand {
   example: string;
 }
 
-// Examples use only flags that exist in apps/cli. `ag-9f2a41c8` stands for a full agent ID: not every command accepts a shortened one.
+// Examples use only flags that exist in apps/cli. `se-9f2a41c8` stands for a full session ID: not every command accepts a shortened one.
 export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
   {
-    id: "agents",
+    id: "sessions",
     commands: [
       {
         id: "run",
@@ -20,22 +20,29 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
         example: 'kaji run --provider claude --worktree fix/login "Fix the login redirect loop"',
       },
       { id: "ls", command: "kaji ls", example: "kaji ls --status running" },
-      { id: "send", command: "kaji send", example: 'kaji send ag-9f2a41c8 --behavior interrupt "Fix lint first"' },
-      { id: "logs", command: "kaji logs", example: "kaji logs ag-9f2a41c8 --follow" },
-      { id: "wait", command: "kaji wait", example: "kaji wait ag-9f2a41c8 --timeout 10m" },
-      { id: "stop", command: "kaji stop", example: "kaji stop ag-9f2a41c8" },
-      { id: "permit", command: "kaji permit", example: "kaji permit allow ag-9f2a41c8" },
+      { id: "send", command: "kaji send", example: 'kaji send se-9f2a41c8 --behavior interrupt "Fix lint first"' },
+      { id: "logs", command: "kaji logs", example: "kaji logs se-9f2a41c8 --follow" },
+      { id: "wait", command: "kaji wait", example: "kaji wait se-9f2a41c8 --timeout 10m" },
+      { id: "stop", command: "kaji stop", example: "kaji stop se-9f2a41c8" },
+      { id: "permit", command: "kaji permit", example: "kaji permit allow se-9f2a41c8" },
       {
         id: "question",
         command: "kaji question",
-        example: 'kaji question approve ag-9f2a41c8 --note "Keep the public API unchanged"',
+        example: 'kaji question approve se-9f2a41c8 --note "Keep the public API unchanged"',
       },
       {
         id: "goal",
-        command: "kaji agent goal",
-        example: 'kaji agent goal set ag-9f2a41c8 "All tests in ./api pass" --max-turns 10',
+        command: "kaji session goal",
+        example: 'kaji session goal set se-9f2a41c8 "All tests in ./api pass" --max-turns 10',
       },
-      { id: "import", command: "kaji import", example: "kaji import <session-id> --provider claude" },
+      { id: "queue", command: "kaji session queue", example: "kaji session queue ls se-9f2a41c8" },
+      { id: "rewind", command: "kaji session rewind", example: "kaji session rewind se-9f2a41c8 --to 12 --mode both" },
+      {
+        id: "profile",
+        command: "kaji profile",
+        example: "kaji profile create reviewer --provider claude --system-prompt-file review.md",
+      },
+      { id: "import", command: "kaji import", example: "kaji import <provider-session-id> --provider claude" },
       { id: "search", command: "kaji search", example: "kaji search --file src/server/auth.ts" },
       { id: "usage", command: "kaji usage", example: "kaji usage --refresh" },
       { id: "provider", command: "kaji provider", example: "kaji provider models claude" },
@@ -44,7 +51,12 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
   {
     id: "review",
     commands: [
-      { id: "review", command: "kaji review", example: "kaji review --agent ag-9f2a41c8 --scope working_tree --wait" },
+      { id: "checkout", command: "kaji checkout", example: 'kaji checkout commit --all -m "Add rate limiting"' },
+      {
+        id: "review",
+        command: "kaji review",
+        example: "kaji review --session se-9f2a41c8 --scope working_tree --wait",
+      },
       { id: "pr", command: "kaji pr", example: 'kaji pr checkout 128 --provider claude --prompt "Review this change"' },
       { id: "forge", command: "kaji forge", example: "kaji forge checks 128" },
       {
@@ -70,6 +82,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
         example:
           'kaji board add "Add rate limiting" --prompt "Limit each user to 60 requests a minute" --provider codex',
       },
+      { id: "file", command: "kaji file", example: "kaji file upload ./logo.png assets/" },
       { id: "terminal", command: "kaji terminal", example: "kaji terminal create --cwd ~/code/api --name tests" },
       { id: "script", command: "kaji script", example: "kaji script ls" },
       { id: "secret", command: "kaji secret", example: "kaji secret set NPM_TOKEN --project <project-id>" },
@@ -86,7 +99,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       {
         id: "heartbeat",
         command: "kaji heartbeat",
-        example: 'kaji heartbeat create --agent ag-9f2a41c8 --every 30m "Check the pull request for new comments"',
+        example: 'kaji heartbeat create --session se-9f2a41c8 --every 30m "Check the pull request for new comments"',
       },
       { id: "workflow", command: "kaji workflow", example: "kaji workflow apply release.yaml" },
       { id: "bot", command: "kaji bot", example: "kaji bot create reviewer --template pr-review --permission ask" },
@@ -96,6 +109,11 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
         example:
           'kaji studio assign --room engineering --project <project-id> --check "go test ./..." "Fix the login redirect"',
       },
+      {
+        id: "arena",
+        command: "kaji arena",
+        example: 'kaji arena launch "Fix the flaky login test" --agent claude --agent codex',
+      },
       { id: "skill", command: "kaji skill", example: "kaji skill install" },
     ],
   },
@@ -103,9 +121,10 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
     id: "hosts",
     commands: [
       { id: "host", command: "kaji host", example: "kaji host add --ssh build-box --bootstrap --service" },
+      { id: "machine", command: "kaji machine", example: "kaji machine status" },
       { id: "tailscale", command: "kaji tailscale", example: "kaji tailscale login" },
       { id: "forward", command: "kaji forward", example: 'kaji forward 3000 127.0.0.1:3000 --host "<pairing-link>"' },
-      { id: "mirror", command: "kaji mirror", example: "kaji mirror ag-9f2a41c8 ~/code/api" },
+      { id: "mirror", command: "kaji mirror", example: "kaji mirror se-9f2a41c8 ~/code/api" },
       { id: "tunnel", command: "kaji tunnel", example: "kaji tunnel expose 3000 --provider cloudflared" },
     ],
   },

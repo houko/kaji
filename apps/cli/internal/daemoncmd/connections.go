@@ -18,13 +18,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // --- kaji daemon disconnect (kaji daemon clients lives in access.go) ---
 
 func NewDaemonDisconnectCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "disconnect <session-id>",
+		Use:   "disconnect <connection-id>",
 		Short: "Disconnect a connected app or device",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,12 +84,13 @@ func newHostUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			saved.AuthToken, saved.URL = "", anytls.Redact(saved.URL)
 			cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated host %s (%s): %s\n", saved.ID, saved.Name, saved.Status) })
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&name, "label", "", "Display label")
-	cmd.Flags().StringVar(&url, "url", "", "Direct WebSocket URL")
+	cmd.Flags().StringVar(&url, "url", "", "Address of the host: host:port, or a ws://, wss://, anytls:// or ssh:// URL")
 	cmd.Flags().StringVar(&token, "auth-token", "", "Auth token")
 	cmd.Flags().BoolVar(&disable, "disable", false, "Stop the persistent link to this host")
 	cmd.Flags().BoolVar(&enable, "enable", false, "Resume the persistent link to this host")
@@ -183,7 +185,7 @@ func addTunnelExposureCmds(cmd *cobra.Command) {
 		},
 	}
 	expose.Flags().StringVar(&provider, "provider", "cloudflared", "Tunnel provider (cloudflared, tailscale)")
-	expose.Flags().StringVar(&host, "host", "127.0.0.1", "Local host to expose")
+	expose.Flags().StringVar(&host, "local-host", "127.0.0.1", "Local host to expose")
 	expose.Flags().StringVar(&label, "label", "", "Optional label")
 	expose.Flags().StringVar(&id, "id", "", "Optional exposure id (default provider:host:port)")
 

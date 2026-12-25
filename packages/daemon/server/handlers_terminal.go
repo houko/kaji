@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -50,7 +51,7 @@ func resolveKajiHookCLI() string {
 	return ""
 }
 
-// applyTerminalAgentHooks installs Kaji's hooks into the agents' configs when enabled and removes them when disabled. Installing edits the user's real agent configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
+// applyTerminalAgentHooks installs Kaji's hooks into the sessions' configs when enabled and removes them when disabled. Installing edits the user's real session configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
 func applyTerminalAgentHooks(enabled bool) {
 	var err error
 	if enabled {
@@ -63,7 +64,7 @@ func applyTerminalAgentHooks(enabled bool) {
 	}
 }
 
-// onTerminalActivity raises terminal attention when a terminal's agent finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
+// onTerminalActivity raises terminal attention when a terminal's session finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
 func (d *Daemon) onTerminalActivity(info protocol.TerminalInfo, previous *protocol.TerminalActivity) {
 	if info.Activity == nil || info.Activity.AttentionReason == "" {
 		if previous != nil && previous.AttentionReason != "" {
@@ -140,4 +141,20 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 		return true
 	}
 	return false
+}
+
+// setTerminalCwd starts a terminal without a directory of its own in its workspace's.
+func (d *Daemon) setTerminalCwd(req *protocol.CreateTerminalRequest) error {
+	if req.Cwd != "" || req.WorkspaceID == "" {
+		return nil
+	}
+	ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("workspace not found: %s", req.WorkspaceID)
+	}
+	req.Cwd = ws.Cwd
+	return nil
 }

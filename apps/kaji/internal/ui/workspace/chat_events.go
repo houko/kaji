@@ -19,25 +19,25 @@ import (
 // eventText says in words what e, the event of row, is about, or nothing for one this version does not know. Phones say the same.
 func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e chatview.Event) string {
 	name := e.Source
-	// A source without a title is named by its ID, which its agent may have a title for by now.
+	// A source without a title is named by its ID, which its session may have a title for by now.
 	if a := app.EventSource(row); a != nil && a.Title != "" && (name == "" || name == a.ID) {
 		name = a.Title
 	}
 	switch e.Name {
-	case "agent_finished":
-		return locales.EventAgentFinished(cx, name)
-	case "agent_errored":
-		return locales.EventAgentErrored(cx, name)
-	case "agent_needs_permission":
-		return locales.EventAgentNeedsPermission(cx, name)
-	case "agent_closed":
-		return locales.EventAgentClosed(cx, name)
-	case "agent_question":
-		return locales.EventAgentQuestion(cx, name)
-	case "agent_reply":
-		return locales.EventAgentReply(cx, name)
-	case "agent_message":
-		return locales.EventAgentMessage(cx, name)
+	case "session_finished":
+		return locales.EventSessionFinished(cx, name)
+	case "session_errored":
+		return locales.EventSessionErrored(cx, name)
+	case "session_needs_permission":
+		return locales.EventSessionNeedsPermission(cx, name)
+	case "session_closed":
+		return locales.EventSessionClosed(cx, name)
+	case "session_question":
+		return locales.EventSessionQuestion(cx, name)
+	case "session_reply":
+		return locales.EventSessionReply(cx, name)
+	case "session_message":
+		return locales.EventSessionMessage(cx, name)
 	case "plugin_continue":
 		return locales.EventPluginContinue(cx, name)
 	case "lock_granted":
@@ -50,15 +50,15 @@ func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e 
 
 func eventIcon(name string) func() *core.SVG {
 	switch name {
-	case "agent_finished":
+	case "session_finished":
 		return lucide.CircleCheck
-	case "agent_errored":
+	case "session_errored":
 		return lucide.CircleAlert
-	case "agent_needs_permission":
+	case "session_needs_permission":
 		return lucide.ShieldQuestionMark
-	case "agent_closed":
+	case "session_closed":
 		return lucide.CircleX
-	case "agent_question":
+	case "session_question":
 		return lucide.CircleQuestionMark
 	case "plugin_continue":
 		return lucide.Puzzle
@@ -70,25 +70,25 @@ func eventIcon(name string) func() *core.SVG {
 	return lucide.MessageSquareText
 }
 
-// eventRow is one line for something the daemon told the agent about. Pressing it opens the agent it came from, and the arrow the whole message.
-func eventRow(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState) core.Node {
+// eventRow is one line for something the daemon told the session about. Pressing it opens the session it came from, and the arrow the whole message.
+func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
 	event := func() chatview.Event { e, _ := chatview.EventOf(itemFn()); return e }
 	id := core.Untracked(cx, itemFn).Item.ID
 	key := func() string {
-		return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
+		return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + fmt.Sprint(itemFn().Sequence)
 	}
 	expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && event().Text != "" }
 	toggle := func() {
 		next := !core.Untracked(cx, expanded)
 		setDisclosure(app, core.Untracked(cx, key), next)
 		if next {
-			pinTurn(app, agentID(), itemFn().Sequence)
+			pinTurn(app, sessionID(), itemFn().Sequence)
 			conv.StopFollowing()
 		}
 	}
 	tint := func() core.Color {
-		if event().Name == "agent_errored" {
+		if event().Name == "session_errored" {
 			return theme.StatusDanger(cx.Dark())
 		}
 		return colors.Muted()
@@ -110,7 +110,7 @@ func eventRow(cx *core.Scope, app *state.AppState, agentID func() string, itemFn
 						},
 						OnPress: func(core.PressEvent) {
 							if app.EventSource(itemFn()) != nil {
-								app.OpenEventSource(agentID(), itemFn())
+								app.OpenEventSource(sessionID(), itemFn())
 							} else if event().Text != "" {
 								toggle()
 							}
@@ -120,7 +120,7 @@ func eventRow(cx *core.Scope, app *state.AppState, agentID func() string, itemFn
 						Children: []core.Node{
 							theme.IconOf(func() *core.SVG { return eventIcon(event().Name)() }, 14, tint),
 							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
-								if event().Name == "agent_errored" {
+								if event().Name == "session_errored" {
 									return theme.StatusDanger(cx.Dark())
 								}
 								return colors.Text()

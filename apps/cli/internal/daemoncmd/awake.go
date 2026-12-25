@@ -14,28 +14,32 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// newDaemonAwakeCmd shows or sets whether the daemon keeps its host awake (Orca's computer-awake mode): off, on, or agent while agents and runs work.
+// newDaemonAwakeCmd shows or sets whether the daemon keeps its host awake (Orca's computer-awake mode): off, on, or session while sessions and runs work.
 func newDaemonAwakeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:       "awake [off|on|agent]",
-		Short:     "Show or set whether the daemon keeps its computer awake (agent: only while agents work)",
+		Use:       "awake [off|on|session]",
+		Short:     "Show or set whether the daemon keeps its computer awake (session: only while sessions work)",
 		Args:      cobra.MaximumNArgs(1),
-		ValidArgs: []string{string(protocol.KeepAwakeOff), string(protocol.KeepAwakeOn), string(protocol.KeepAwakeAgent)},
+		ValidArgs: []string{string(protocol.KeepAwakeOff), string(protocol.KeepAwakeOn), string(protocol.KeepAwakeSession)},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var mode protocol.KeepAwakeMode
 			if len(args) == 1 {
 				m, ok := protocol.ParseKeepAwakeMode(args[0])
 				if !ok {
-					return fmt.Errorf("unknown mode %q (want off, on or agent)", args[0])
+					return fmt.Errorf("unknown mode %q (want off, on or session)", args[0])
 				}
 				mode = m
+			}
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
 				// With no daemon running, a local mode change is saved for the next start.
-				if mode == "" || cmdutil.FlagHost != "" {
+				if mode == "" || host != "" {
 					return fmt.Errorf("daemon unreachable (%w)", err)
 				}
 				mgr, oerr := config.Open(cmdutil.FlagHome)
@@ -45,7 +49,16 @@ func newDaemonAwakeCmd() *cobra.Command {
 				if _, serr := mgr.SetConfigValue("keep_awake", string(mode)); serr != nil {
 					return serr
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "saved", "applied": false, "mode": mode}, func() {
+				// The daemon may run and only have been too busy to answer above.
+				applied, _, aerr := ApplyConfig(mgr.HomeDir())
+				if aerr != nil {
+					return aerr
+				}
+				cmdutil.PrintOutput(map[string]any{"action": "saved", "applied": applied, "mode": mode}, func() {
+					if applied {
+						fmt.Printf("Keep awake: %s\n", mode)
+						return
+					}
 					fmt.Printf("Keep awake: %s (saved; applies when the daemon starts)\n", mode)
 				})
 				return nil

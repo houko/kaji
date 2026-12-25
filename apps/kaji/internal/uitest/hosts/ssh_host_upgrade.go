@@ -26,7 +26,7 @@ const upgradeFakeKaji = `#!/bin/sh
 version=%s
 case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
-  "daemon status --json") echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningAgents\":1}}" ;;
+  "daemon status --json") echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningSessions\":1}}" ;;
   "daemon busy --json") echo '{"busy":false,"detachedTurns":1}' ;;
   "daemon start"*)
     while [ ! -f "$HOME/go" ]; do sleep 0.1; done

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -80,8 +81,47 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 
 // editsFiles reports whether tool, by the names the providers give theirs, changes the file it asks about.
 func editsFiles(tool string) bool {
-	tool = strings.ToLower(tool)
-	return slices.ContainsFunc([]string{"edit", "write", "patch", "filechange"}, func(s string) bool { return strings.Contains(tool, s) })
+	return containsASCIIFold(tool, "edit") ||
+		containsASCIIFold(tool, "write") ||
+		containsASCIIFold(tool, "patch") ||
+		containsASCIIFold(tool, "filechange")
+}
+
+// containsASCIIFold reports whether s contains the lowercase ASCII substring needle, ignoring ASCII case.
+func containsASCIIFold(s, needle string) bool {
+	n := len(needle)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := needle[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != needle[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
 }
 
 func requestIcon(kind state.ControlRequestKind) Icon {
@@ -97,7 +137,7 @@ func requestIcon(kind state.ControlRequestKind) Icon {
 }
 
 // permissionText is what a permission would do, in full: its command, else the file or the description it names.
-func permissionText(p protocol.AgentPermissionRequest) (text string, mono bool) {
+func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool) {
 	for _, c := range []struct {
 		text string
 		mono bool
@@ -115,14 +155,41 @@ const joiner = "\u2060"
 // unbroken is command so that a line breaks at its spaces only: a break after the hyphen of "-count" reads as another flag. One word longer than a line still breaks, as it has to.
 func unbroken(command string) string {
 	var b strings.Builder
-	runes := []rune(command)
-	for i, r := range runes {
-		b.WriteRune(r)
-		word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
-		if i+1 < len(runes) && !word && !isSpace(r) && !isSpace(runes[i+1]) {
-			b.WriteString(joiner)
+	lastCopied := 0
+	for i := 0; i < len(command); {
+		var r rune
+		var size int
+		if c := command[i]; c < utf8.RuneSelf {
+			r, size = rune(c), 1
+		} else {
+			r, size = utf8.DecodeRuneInString(command[i:])
 		}
+		next := i + size
+		if next < len(command) {
+			word := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_'
+			if !word && !isSpace(r) {
+				var nr rune
+				if nc := command[next]; nc < utf8.RuneSelf {
+					nr = rune(nc)
+				} else {
+					nr, _ = utf8.DecodeRuneInString(command[next:])
+				}
+				if !isSpace(nr) {
+					if b.Len() == 0 {
+						b.Grow(len(command) + 16)
+					}
+					b.WriteString(command[lastCopied:next])
+					b.WriteString(joiner)
+					lastCopied = next
+				}
+			}
+		}
+		i = next
 	}
+	if lastCopied == 0 {
+		return command
+	}
+	b.WriteString(command[lastCopied:])
 	return b.String()
 }
 
@@ -410,14 +477,14 @@ func (c *requestCard) accept() []core.Node {
 }
 
 // single is the question's options when one tap answers it: a single question with one choice.
-func (c *requestCard) single() []protocol.AgentQuestionOption {
+func (c *requestCard) single() []protocol.SessionQuestionOption {
 	if qs := c.Request.Card.Question.Questions; len(qs) == 1 && !qs[0].MultiSelect {
 		return qs[0].Options
 	}
 	return nil
 }
 
-func (c *requestCard) pick(q protocol.AgentQuestionRequest, label string) {
+func (c *requestCard) pick(q protocol.SessionQuestionRequest, label string) {
 	c.answer(label, false, func() bool {
 		c.App.PickQuestionOption(q, 0, label)
 		return c.App.ApproveCard(c.Request.Card, false)
@@ -428,7 +495,7 @@ func (c *requestCard) pick(q protocol.AgentQuestionRequest, label string) {
 func (c *requestCard) question() []core.Node {
 	cx, colors := c.cx, c.colors
 	q := c.Request.Card.DraftQuestion()
-	title := func(item protocol.AgentQuestionItem, lines int) core.Node {
+	title := func(item protocol.SessionQuestionItem, lines int) core.Node {
 		text := item.Question
 		if text == "" {
 			text = item.Header
@@ -445,14 +512,14 @@ func (c *requestCard) question() []core.Node {
 			out = append(out, Label(func() string { return q.Title }, TypeTask, colors.Text, shortLines))
 		}
 		// An option with a description, or one of many, is chosen where all of it can be read.
-		if n := len(options); n == 0 || n > deckChoices || slices.ContainsFunc(options, func(o protocol.AgentQuestionOption) bool { return o.Description != "" }) {
+		if n := len(options); n == 0 || n > deckChoices || slices.ContainsFunc(options, func(o protocol.SessionQuestionOption) bool { return o.Description != "" }) {
 			return append(out, c.answers(c.open(locales.PhoneAnswer)))
 		}
 		var kids []core.Node
 		for i, o := range options {
 			kids = append(kids, Button{TestID: fmt.Sprintf("%s-option-%d", c.TestID, i), Text: func() string { return o.Label }, Disabled: c.off, OnPress: c.guarded(func() { c.pick(q, o.Label) })})
 		}
-		if len(kids) == 2 && !slices.ContainsFunc(options, func(o protocol.AgentQuestionOption) bool { return len([]rune(o.Label)) > shortChoice }) {
+		if len(kids) == 2 && !slices.ContainsFunc(options, func(o protocol.SessionQuestionOption) bool { return len([]rune(o.Label)) > shortChoice }) {
 			return append(out, c.answers(buttonRow(Equal(cx, kids[0]), Equal(cx, kids[1]))))
 		}
 		return append(out, c.answers(core.View{Style: core.Style{Gap: 8}, Children: kids}))
@@ -514,7 +581,7 @@ func (c *requestCard) question() []core.Node {
 }
 
 // choice is an option with its description.
-func (c *requestCard) choice(id string, o protocol.AgentQuestionOption, on func() bool, press func()) core.Node {
+func (c *requestCard) choice(id string, o protocol.SessionQuestionOption, on func() bool, press func()) core.Node {
 	colors := c.colors
 	text := []core.Node{Label(func() string { return o.Label }, TypeLabel, colors.Text, 0)}
 	if o.Description != "" {

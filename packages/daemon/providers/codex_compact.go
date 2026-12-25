@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -35,8 +34,8 @@ func (c *CodexProvider) Compact(ctx context.Context, req CompactRequest, sink Ev
 	if !ok {
 		return TurnResult{}, errors.New("codex CLI not found on PATH; install Codex or choose another provider")
 	}
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no Codex thread to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no Codex thread to compact yet")
 	}
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) == "exec" {
 		return TurnResult{}, ErrCompactionUnsupported
@@ -64,9 +63,6 @@ func codexCompactThread(ctx context.Context, callRPC func(context.Context, strin
 	}
 	select {
 	case err := <-turnDone:
-		if errors.Is(err, io.EOF) {
-			return snapshot(), false, errors.New("codex app-server exited before the compaction finished")
-		}
 		return snapshot(), false, err
 	case <-ctx.Done():
 		return snapshot(), false, ctx.Err()

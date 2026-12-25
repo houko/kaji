@@ -3,6 +3,8 @@ package webui
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,16 +12,61 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // SameOriginMeta is the connection hint the daemon adds to index.html: the app it serves connects back to the daemon at the page's own origin.
 const SameOriginMeta = `<meta name="kaji-daemon" content="same-origin">`
 
-// hashedAsset matches the content-hashed file names of an NSGo web build (app.60b8d1deb2.wasm), which never change and can be cached forever.
-var hashedAsset = regexp.MustCompile(`\.[0-9a-f]{10}\.`)
+// Pre-allocated single-element header value slices (len=cap=1) avoid per-request slice and canonicalization allocations on hot paths.
+var (
+	hdrNoSniff       = []string{"nosniff"}
+	hdrHTML          = []string{"text/html; charset=utf-8"}
+	hdrNoCache       = []string{"no-cache"}
+	hdrImmutable     = []string{"public, max-age=31536000, immutable"}
+	hdrVaryAcceptEnc = []string{"Accept-Encoding"}
+	hdrEncBr         = []string{"br"}
+	hdrEncGzip       = []string{"gzip"}
+	hdrAllowGetHead  = []string{"GET, HEAD"}
+	hdrAcceptRanges  = []string{"bytes"}
+)
+
+var (
+	unixEpochTime = time.Unix(0, 0)
+	copyBufPool   = sync.Pool{
+		New: func() any {
+			b := make([]byte, 32*1024)
+			return &b
+		},
+	}
+)
+
+const maxInlineAssetBytes = 256 * 1024
+
+// isHashedAsset matches the content-hashed file names of an NSGo web build (app.60b8d1deb2.wasm), which never change and can be cached forever.
+func isHashedAsset(base string) bool {
+	for i := 0; i+11 < len(base); i++ {
+		if base[i] != '.' || base[i+11] != '.' {
+			continue
+		}
+		hexOK := true
+		for j := i + 1; j <= i+10; j++ {
+			c := base[j]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				hexOK = false
+				break
+			}
+		}
+		if hexOK {
+			return true
+		}
+	}
+	return false
+}
 
 // Validate reports whether assets hold a web build: an index.html at the root.
 func Validate(assets fs.FS) error {
@@ -38,89 +85,383 @@ func Dir(dir string) (fs.FS, error) {
 	return assets, nil
 }
 
+type cachedIndex struct {
+	body          []byte
+	etag          string
+	etagVal       []string
+	contentLenVal []string
+	modTime       time.Time
+	size          int64
+}
+
+type cachedVariant struct {
+	target     string
+	etag       string
+	etagVal    []string
+	lenVal     []string
+	lastModVal []string
+	modTime    time.Time
+	size       int64
+	body       []byte
+}
+
+type cachedAssetMeta struct {
+	exists          bool
+	isDir           bool
+	contentTypeVal  []string
+	cacheControlVal []string
+	hasBr           bool
+	hasGz           bool
+	raw             cachedVariant
+	br              cachedVariant
+	gz              cachedVariant
+}
+
+type assetServer struct {
+	assets fs.FS
+
+	index atomic.Pointer[cachedIndex]
+
+	mu       sync.RWMutex
+	metaByID map[string]cachedAssetMeta
+}
+
 // Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
 func Handler(assets fs.FS) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
+	srv := &assetServer{
+		assets:   assets,
+		metaByID: make(map[string]cachedAssetMeta),
+	}
+	return srv
+}
+
+// cleanAssetPath normalizes r.URL.Path into a relative fs.FS name with zero allocations for clean paths.
+func cleanAssetPath(raw string) string {
+	if raw == "" || raw == "/" {
+		return "index.html"
+	}
+	if raw[0] == '/' && raw[len(raw)-1] != '/' {
+		clean := true
+		for i := 1; i < len(raw); i++ {
+			if raw[i] == '/' {
+				if raw[i-1] == '/' {
+					clean = false
+					break
+				}
+			} else if raw[i] == '.' && raw[i-1] == '/' {
+				if i+1 == len(raw) || raw[i+1] == '/' || (raw[i+1] == '.' && (i+2 == len(raw) || raw[i+2] == '/')) {
+					clean = false
+					break
+				}
+			}
 		}
-		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if name == "" {
-			name = "index.html"
+		if clean {
+			return raw[1:]
 		}
-		if !fs.ValidPath(name) || strings.HasSuffix(name, ".br") || strings.HasSuffix(name, ".gz") {
+	}
+	name := strings.TrimPrefix(path.Clean("/"+raw), "/")
+	if name == "" {
+		return "index.html"
+	}
+	return name
+}
+
+func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header()["Allow"] = hdrAllowGetHead
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := cleanAssetPath(r.URL.Path)
+	if !fs.ValidPath(name) || strings.HasSuffix(name, ".br") || strings.HasSuffix(name, ".gz") {
+		http.NotFound(w, r)
+		return
+	}
+	if name == "index.html" {
+		w.Header()["X-Content-Type-Options"] = hdrNoSniff
+		s.serveIndex(w, r)
+		return
+	}
+	meta := s.lookupMeta(name)
+	if !meta.exists || meta.isDir {
+		if path.Ext(name) != "" {
 			http.NotFound(w, r)
 			return
 		}
-		info, err := fs.Stat(assets, name)
-		if err != nil || info.IsDir() {
-			if path.Ext(name) != "" {
-				http.NotFound(w, r)
-				return
-			}
-			name = "index.html"
-		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if name == "index.html" {
-			serveIndex(w, r, assets)
-			return
-		}
-		serveAsset(w, r, assets, name)
-	})
+		w.Header()["X-Content-Type-Options"] = hdrNoSniff
+		s.serveIndex(w, r)
+		return
+	}
+	w.Header()["X-Content-Type-Options"] = hdrNoSniff
+	s.serveAsset(w, r, name, &meta)
 }
 
-func serveIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) {
-	b, err := fs.ReadFile(assets, "index.html")
+func (s *assetServer) loadIndex() (*cachedIndex, error) {
+	if cached := s.index.Load(); cached != nil {
+		if cached.modTime.IsZero() {
+			return cached, nil
+		}
+		if info, err := fs.Stat(s.assets, "index.html"); err == nil && info.Size() == cached.size && info.ModTime().Equal(cached.modTime) {
+			return cached, nil
+		}
+	}
+	info, _ := fs.Stat(s.assets, "index.html")
+	b, err := fs.ReadFile(s.assets, "index.html")
+	if err != nil {
+		return nil, err
+	}
+	var body []byte
+	if i := bytes.Index(b, []byte("</head>")); i >= 0 {
+		body = make([]byte, 0, len(b)+len(SameOriginMeta))
+		body = append(body, b[:i]...)
+		body = append(body, SameOriginMeta...)
+		body = append(body, b[i:]...)
+	} else {
+		body = make([]byte, 0, len(b)+len(SameOriginMeta))
+		body = append(body, SameOriginMeta...)
+		body = append(body, b...)
+	}
+	sum := sha256.Sum256(body)
+	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
+	ci := &cachedIndex{
+		body:          body,
+		etag:          etag,
+		etagVal:       []string{etag},
+		contentLenVal: []string{strconv.Itoa(len(body))},
+	}
+	if info != nil {
+		ci.modTime = info.ModTime()
+		ci.size = info.Size()
+	}
+	s.index.Store(ci)
+	return ci, nil
+}
+
+func (s *assetServer) serveIndex(w http.ResponseWriter, r *http.Request) {
+	ci, err := s.loadIndex()
 	if err != nil {
 		http.Error(w, "web UI unavailable", http.StatusInternalServerError)
 		return
 	}
-	if i := bytes.Index(b, []byte("</head>")); i >= 0 {
-		b = append(append(append([]byte(nil), b[:i]...), []byte(SameOriginMeta)...), b[i:]...)
-	} else {
-		b = append([]byte(SameOriginMeta), b...)
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(b))
-}
-
-func serveAsset(w http.ResponseWriter, r *http.Request, assets fs.FS, name string) {
-	w.Header().Set("Content-Type", contentType(name))
-	if hashedAsset.MatchString(path.Base(name)) {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
-	}
-	w.Header().Add("Vary", "Accept-Encoding")
-	accept := r.Header.Get("Accept-Encoding")
-	for _, enc := range []struct{ token, ext string }{{"br", ".br"}, {"gzip", ".gz"}} {
-		if !acceptsEncoding(accept, enc.token) {
-			continue
-		}
-		f, err := assets.Open(name + enc.ext)
-		if err != nil {
-			continue
-		}
-		defer f.Close()
-		w.Header().Set("Content-Encoding", enc.token)
-		serveFile(w, r, name, f)
+	h := w.Header()
+	h["Content-Type"] = hdrHTML
+	h["Cache-Control"] = hdrNoCache
+	h["Etag"] = ci.etagVal
+	if inm := headerFirst(r.Header, "If-None-Match"); inm != "" && etagMatch(inm, ci.etag) {
+		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	f, err := assets.Open(name)
+	h["Content-Length"] = ci.contentLenVal
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(ci.body)
+}
+
+func headerFirst(h http.Header, key string) string {
+	if v := h[key]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+func assetETag(info fs.FileInfo, suffix string) string {
+	if info == nil {
+		return ""
+	}
+	var b [64]byte
+	p := append(b[:0], '"')
+	p = strconv.AppendInt(p, info.Size(), 16)
+	p = append(p, '-')
+	p = strconv.AppendInt(p, info.ModTime().UnixNano(), 16)
+	if suffix != "" {
+		p = append(p, '-')
+		p = append(p, suffix...)
+	}
+	p = append(p, '"')
+	return string(p)
+}
+
+func (s *assetServer) buildVariant(target string, info fs.FileInfo, suffix string, immutable bool) cachedVariant {
+	etag := assetETag(info, suffix)
+	v := cachedVariant{
+		target:  target,
+		etag:    etag,
+		modTime: info.ModTime(),
+		size:    info.Size(),
+		lenVal:  []string{strconv.FormatInt(info.Size(), 10)},
+	}
+	if etag != "" {
+		v.etagVal = []string{etag}
+	}
+	if !v.modTime.IsZero() && !v.modTime.Equal(unixEpochTime) {
+		v.lastModVal = []string{v.modTime.UTC().Format(http.TimeFormat)}
+	}
+	// Cache small immutable or embedded-FS asset bodies so hot static requests avoid per-request fs.Open allocations.
+	if (immutable || v.modTime.IsZero()) && v.size >= 0 && v.size <= maxInlineAssetBytes {
+		if data, err := fs.ReadFile(s.assets, target); err == nil {
+			v.body = data
+		}
+	}
+	return v
+}
+
+func (s *assetServer) lookupMeta(name string) cachedAssetMeta {
+	s.mu.RLock()
+	meta, ok := s.metaByID[name]
+	s.mu.RUnlock()
+	if ok {
+		return meta
+	}
+	info, err := fs.Stat(s.assets, name)
+	if err != nil || info.IsDir() {
+		meta = cachedAssetMeta{exists: err == nil, isDir: err == nil && info.IsDir()}
+	} else {
+		hashed := isHashedAsset(path.Base(name))
+		ccVal := hdrNoCache
+		if hashed {
+			ccVal = hdrImmutable
+		}
+		meta = cachedAssetMeta{
+			exists:          true,
+			contentTypeVal:  []string{contentType(name)},
+			cacheControlVal: ccVal,
+			raw:             s.buildVariant(name, info, "", hashed),
+		}
+		if brInfo, err := fs.Stat(s.assets, name+".br"); err == nil && !brInfo.IsDir() {
+			meta.hasBr = true
+			meta.br = s.buildVariant(name+".br", brInfo, "br", hashed)
+		}
+		if gzInfo, err := fs.Stat(s.assets, name+".gz"); err == nil && !gzInfo.IsDir() {
+			meta.hasGz = true
+			meta.gz = s.buildVariant(name+".gz", gzInfo, "gz", hashed)
+		}
+	}
+	s.mu.Lock()
+	// Bound negative cache entries for arbitrary 404 paths.
+	if meta.exists || len(s.metaByID) < 512 {
+		s.metaByID[name] = meta
+	}
+	s.mu.Unlock()
+	return meta
+}
+
+func (s *assetServer) serveAsset(w http.ResponseWriter, r *http.Request, name string, meta *cachedAssetMeta) {
+	h := w.Header()
+	h["Content-Type"] = meta.contentTypeVal
+	h["Cache-Control"] = meta.cacheControlVal
+	if len(h["Vary"]) == 0 {
+		h["Vary"] = hdrVaryAcceptEnc
+	} else {
+		h.Add("Vary", "Accept-Encoding")
+	}
+
+	v := &meta.raw
+	if accept := headerFirst(r.Header, "Accept-Encoding"); accept != "" && (meta.hasBr || meta.hasGz) {
+		switch preferredEncoding(accept, meta.hasBr, meta.hasGz) {
+		case 1:
+			h["Content-Encoding"] = hdrEncBr
+			v = &meta.br
+		case 2:
+			h["Content-Encoding"] = hdrEncGzip
+			v = &meta.gz
+		}
+	}
+	if v.etag != "" {
+		h["Etag"] = v.etagVal
+		if inm := headerFirst(r.Header, "If-None-Match"); inm != "" && etagMatch(inm, v.etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	// Fast path for ordinary GET/HEAD without Range or additional conditional headers.
+	if headerFirst(r.Header, "Range") == "" &&
+		headerFirst(r.Header, "If-Modified-Since") == "" &&
+		headerFirst(r.Header, "If-Unmodified-Since") == "" &&
+		headerFirst(r.Header, "If-Match") == "" {
+		if v.lastModVal != nil {
+			h["Last-Modified"] = v.lastModVal
+		}
+		h["Accept-Ranges"] = hdrAcceptRanges
+		if v.body != nil {
+			h["Content-Length"] = v.lenVal
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(v.body)
+			}
+			return
+		}
+		f, err := s.assets.Open(v.target)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		h["Content-Length"] = v.lenVal
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			bufPtr := copyBufPool.Get().(*[]byte)
+			_, _ = io.CopyBuffer(w, f, *bufPtr)
+			copyBufPool.Put(bufPtr)
+		}
+		return
+	}
+	if v.body != nil {
+		http.ServeContent(w, r, name, v.modTime, bytes.NewReader(v.body))
+		return
+	}
+	f, err := s.assets.Open(v.target)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
-	serveFile(w, r, name, f)
+	serveFile(w, r, name, v.modTime, f)
 }
 
-func serveFile(w http.ResponseWriter, r *http.Request, name string, f fs.File) {
+// preferredEncoding returns 1 for br, 2 for gzip, or 0 for identity in a single scan of Accept-Encoding.
+func preferredEncoding(header string, hasBr, hasGz bool) int {
+	wantGz := false
+	for rest := header; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, ",")
+		enc, params, hasParams := strings.Cut(part, ";")
+		enc = strings.TrimSpace(enc)
+		isBr := hasBr && strings.EqualFold(enc, "br")
+		isGz := !isBr && hasGz && !wantGz && strings.EqualFold(enc, "gzip")
+		if !isBr && !isGz {
+			continue
+		}
+		if hasParams && encodingRefused(params) {
+			continue
+		}
+		if isBr {
+			return 1
+		}
+		wantGz = true
+	}
+	if wantGz {
+		return 2
+	}
+	return 0
+}
+
+func encodingRefused(params string) bool {
+	for pRest := params; pRest != ""; {
+		var p string
+		p, pRest, _ = strings.Cut(pRest, ";")
+		if q := strings.TrimSpace(p); q == "q=0" || q == "q=0.0" || q == "q=0.00" || q == "q=0.000" {
+			return true
+		}
+	}
+	return false
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, f fs.File) {
 	if rs, ok := f.(io.ReadSeeker); ok {
-		http.ServeContent(w, r, name, time.Time{}, rs)
+		http.ServeContent(w, r, name, modTime, rs)
 		return
 	}
 	b, err := io.ReadAll(f)
@@ -128,7 +469,25 @@ func serveFile(w http.ResponseWriter, r *http.Request, name string, f fs.File) {
 		http.Error(w, "read failed", http.StatusInternalServerError)
 		return
 	}
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
+	http.ServeContent(w, r, name, modTime, bytes.NewReader(b))
+}
+
+func etagMatch(ifNoneMatch, etag string) bool {
+	if ifNoneMatch == "" || etag == "" {
+		return false
+	}
+	if ifNoneMatch == etag || ifNoneMatch == "*" {
+		return true
+	}
+	for rest := ifNoneMatch; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, ",")
+		part = strings.TrimSpace(part)
+		if part == etag || strings.TrimPrefix(part, "W/") == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func contentType(name string) string {
@@ -144,21 +503,4 @@ func contentType(name string) string {
 		return t
 	}
 	return "application/octet-stream"
-}
-
-// acceptsEncoding reports whether an Accept-Encoding header allows token (a q=0 entry refuses it).
-func acceptsEncoding(header, token string) bool {
-	for _, part := range strings.Split(header, ",") {
-		fields := strings.Split(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(fields[0]), token) {
-			continue
-		}
-		for _, p := range fields[1:] {
-			if q := strings.TrimSpace(p); q == "q=0" || q == "q=0.0" || q == "q=0.00" || q == "q=0.000" {
-				return false
-			}
-		}
-		return true
-	}
-	return false
 }

@@ -243,7 +243,15 @@ func (g *phoneGit) attach(cx *core.Scope, name, key, text string) {
 func (g *phoneGit) commits(cx *core.Scope) core.Node {
 	app, colors := g.app, g.colors
 	return core.Show{When: func() bool { return len(app.GitCommits.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-		return phone.EmptyList(cx, lucide.GitCommitHorizontal, saying(cx, locales.GitNoCommits))
+		return core.Show{When: app.GitHistory.Loading.Get, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "git-commits-loading", Style: core.Style{Padding: core.Edges{Top: 120}, AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{Size: 20, LineWidth: 2, Tint: colors.Muted, LabelFunc: saying(cx, locales.GitCommitsLoading)}}}
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return app.GitHistory.Error.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.EmptyList(cx, lucide.TriangleAlert, app.GitHistory.Error.Get, phone.Button{TestID: "git-commits-retry", Text: saying(cx, locales.GitReadRetry), OnPress: app.GitHistory.Retry})
+			}, Else: func(cx *core.Scope) core.Node {
+				return phone.EmptyList(cx, lucide.GitCommitHorizontal, saying(cx, locales.GitNoCommits))
+			}}
+		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "git-commit-graph", Children: []core.Node{
 			phone.SectionHeader(cx, saying(cx, locales.GitCommits), nil),
@@ -437,7 +445,7 @@ func (g *phoneGit) sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// shipping asks before the agent delivers, with where to and by whom.
+// shipping asks before the session delivers, with where to and by whom.
 func (g *phoneGit) shipping(cx *core.Scope) core.Node {
 	s := g.ops.ship
 	return ui.AlertDialog{TestID: "git-ship-dialog", Open: func() bool { return s.preview.Get() != nil }, OnOpenChange: func(open bool, _ base.Reason) {
@@ -449,9 +457,9 @@ func (g *phoneGit) shipping(cx *core.Scope) core.Node {
 		if p == nil {
 			return ""
 		}
-		who := locales.GitShipNewAgent(cx)
-		if p.Agent != nil {
-			who = locales.GitShipAgent(cx, p.Agent.Title)
+		who := locales.GitShipNewSession(cx)
+		if p.Session != nil {
+			who = locales.GitShipSession(cx, p.Session.Title)
 		}
 		return shipTargetText(cx, p.Target) + "\n" + who
 	}, Actions: []ui.AlertAction{

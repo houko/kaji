@@ -5,6 +5,7 @@ package server
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -60,21 +61,74 @@ func (d *Daemon) forwardsToDaemon(localAddr string) bool {
 
 // hostAllowed applies the configured Host allowlist plus running tunnel hostnames.
 func (d *Daemon) hostAllowed(hostHeader string) bool {
+	hostname := parseHostnameFromHostHeader(hostHeader)
+	if hostname != "" && isDefaultAllowedHostname(hostname) {
+		return true
+	}
 	allowAny, patterns := d.cfgMgr.HostnamePolicy()
 	if allowAny {
 		return hostHeader != ""
 	}
-	return isHostnameAllowed(hostHeader, append(patterns, d.tunnelHostnames()...))
+	if hostname == "" {
+		return false
+	}
+	for _, p := range patterns {
+		if matchesHostnamePattern(hostname, p) {
+			return true
+		}
+	}
+	for _, p := range d.tunnelHostnames() {
+		if matchesHostnamePattern(hostname, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // originAllowed reports whether a browser page at origin may reach the daemon via requestHost.
 func (d *Daemon) originAllowed(origin, requestHost string) bool {
-	allowed := append(d.cfgMgr.CORSAllowedOrigins(), d.fixedAllowedOrigins()...)
-	return isDaemonOriginAllowed(origin, requestHost, allowed)
+	if origin == "kaji://app" || origin == "paseo://app" || isWebSocketSameOrigin(origin, requestHost) {
+		return true
+	}
+	if _, port, err := net.SplitHostPort(d.listenAddr); err == nil && port != "" {
+		if hasOriginPrefixPort(origin, "http://localhost:", port) ||
+			hasOriginPrefixPort(origin, "http://127.0.0.1:", port) ||
+			hasOriginPrefixPort(origin, "http://[::1]:", port) {
+			return true
+		}
+	}
+	cors := d.cfgMgr.CORSAllowedOrigins()
+	return slices.Contains(cors, "*") || slices.Contains(cors, origin)
 }
+
+func hasOriginPrefixPort(origin, prefix, port string) bool {
+	return len(origin) == len(prefix)+len(port) && strings.HasPrefix(origin, prefix) && origin[len(prefix):] == port
+}
+
+var (
+	// Read-only 3-index header slices (cap == len) prevent accidental mutation if callers append.
+	corsMethodsHeaderVal     = []string{"GET, POST, DELETE, OPTIONS"}[:1:1]
+	corsHeadersHeaderVal     = []string{"Content-Type, Authorization, X-Kaji-Token"}[:1:1]
+	corsCredentialsHeaderVal = []string{"true"}[:1:1]
+	corsVaryOriginHeaderVal  = []string{"Origin"}[:1:1]
+	originKajiAppHeaderVal   = []string{"kaji://app"}[:1:1]
+	originPaseoAppHeaderVal  = []string{"paseo://app"}[:1:1]
+)
 
 // securityMiddleware rejects requests whose Host header is not allowlisted (DNS rebinding) and requests from browser origins that are not allowed (cross-site WebSocket hijacking and CSRF). Allowed origins receive CORS headers.
 func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
+	cachedAddr := d.listenAddr
+	var localhostOrigin, ipv4Origin, ipv6Origin string
+	var localhostHeader, ipv4Header, ipv6Header []string
+	if _, port, err := net.SplitHostPort(cachedAddr); err == nil && port != "" {
+		localhostOrigin = "http://localhost:" + port
+		ipv4Origin = "http://127.0.0.1:" + port
+		ipv6Origin = "http://[::1]:" + port
+		localhostHeader = []string{localhostOrigin}[:1:1]
+		ipv4Header = []string{ipv4Origin}[:1:1]
+		ipv6Header = []string{ipv6Origin}[:1:1]
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isWebhookPath(r.URL.Path) {
 			// Webhook senders reach the daemon under whatever Host a tunnel or proxy gives it and are no browser page; each delivery is authenticated by its signature instead (handleScheduleWebhook).
@@ -85,15 +139,48 @@ func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 			http.Error(w, "invalid Host header", http.StatusForbidden)
 			return
 		}
-		origin := r.Header.Get("Origin")
+		var origin string
+		if vals := r.Header["Origin"]; len(vals) > 0 {
+			origin = vals[0]
+		}
 		if origin != "" {
-			if d.originAllowed(origin, r.Host) {
+			var originSlice []string
+			allowed := false
+			switch origin {
+			case "kaji://app":
+				allowed, originSlice = true, originKajiAppHeaderVal
+			case "paseo://app":
+				allowed, originSlice = true, originPaseoAppHeaderVal
+			default:
+				if d.listenAddr == cachedAddr && localhostOrigin != "" {
+					switch origin {
+					case localhostOrigin:
+						allowed, originSlice = true, localhostHeader
+					case ipv4Origin:
+						allowed, originSlice = true, ipv4Header
+					case ipv6Origin:
+						allowed, originSlice = true, ipv6Header
+					}
+				}
+				if !allowed && d.originAllowed(origin, r.Host) {
+					allowed = true
+				}
+			}
+			if allowed {
 				h := w.Header()
-				h.Set("Access-Control-Allow-Origin", origin)
-				h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Kaji-Token")
-				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Add("Vary", "Origin")
+				if originSlice != nil {
+					h["Access-Control-Allow-Origin"] = originSlice
+				} else {
+					h["Access-Control-Allow-Origin"] = []string{origin}
+				}
+				h["Access-Control-Allow-Methods"] = corsMethodsHeaderVal
+				h["Access-Control-Allow-Headers"] = corsHeadersHeaderVal
+				h["Access-Control-Allow-Credentials"] = corsCredentialsHeaderVal
+				if existing := h["Vary"]; len(existing) == 0 {
+					h["Vary"] = corsVaryOriginHeaderVal
+				} else {
+					h["Vary"] = append(existing, "Origin")
+				}
 			} else if requiresTrustedOrigin(r) {
 				http.Error(w, "origin not allowed", http.StatusForbidden)
 				return
@@ -115,7 +202,15 @@ func requiresTrustedOrigin(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
-func normalizeHostname(h string) string { return strings.ToLower(strings.TrimSpace(h)) }
+func normalizeHostname(h string) string {
+	h = strings.TrimSpace(h)
+	for i := 0; i < len(h); i++ {
+		if h[i] >= 'A' && h[i] <= 'Z' {
+			return strings.ToLower(h)
+		}
+	}
+	return h
+}
 
 // parseHostnameFromHostHeader extracts the hostname from a raw Host header ("[::1]:6767", "localhost:6767", "example.com").
 func parseHostnameFromHostHeader(hostHeader string) string {
@@ -156,7 +251,8 @@ func isDefaultAllowedHostname(hostname string) bool {
 	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
 		return true
 	}
-	return net.ParseIP(hostname) != nil
+	_, err := netip.ParseAddr(hostname)
+	return err == nil
 }
 
 // isHostnameAllowed checks a Host header against the defaults plus extra patterns (".example.com" matches the domain and subdomains).
@@ -186,8 +282,37 @@ func isWebSocketSameOrigin(origin, requestHost string) bool {
 	if origin == "" || requestHost == "" {
 		return false
 	}
-	if origin == "http://"+requestHost || origin == "https://"+requestHost {
-		return true
+	var scheme, rest string
+	if strings.HasPrefix(origin, "http://") {
+		scheme, rest = "http", origin[len("http://"):]
+	} else if strings.HasPrefix(origin, "https://") {
+		scheme, rest = "https", origin[len("https://"):]
+	}
+	if scheme != "" {
+		if rest == requestHost {
+			return true
+		}
+		// Fast path for standard origins without path/query/userinfo.
+		if !strings.ContainsAny(rest, "/?#@") {
+			originHost, originPort, ok := parseHostAuthority(rest)
+			if !ok {
+				return false
+			}
+			if originPort == "" {
+				originPort = defaultPortForScheme(scheme)
+			}
+			reqHost, reqPort, ok := parseHostAuthority(requestHost)
+			if !ok {
+				return false
+			}
+			if reqPort == "" {
+				reqPort = defaultPortForScheme(scheme)
+			}
+			if originPort != reqPort {
+				return false
+			}
+			return isLoopbackAlias(originHost) && isLoopbackAlias(reqHost)
+		}
 	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
@@ -223,7 +348,7 @@ func parseHostAuthority(host string) (hostname, port string, ok bool) {
 		if end == -1 {
 			return "", "", false
 		}
-		hostname = strings.ToLower(t[1:end])
+		hostname = normalizeHostname(t[1:end])
 		rest := t[end+1:]
 		if rest == "" {
 			return hostname, "", true
@@ -235,13 +360,13 @@ func parseHostAuthority(host string) (hostname, port string, ok bool) {
 	}
 	first := strings.Index(t, ":")
 	if first == -1 {
-		return strings.ToLower(t), "", true
+		return normalizeHostname(t), "", true
 	}
 	if strings.Contains(t[first+1:], ":") {
 		// Bare IPv6 literal without brackets: no port.
-		return strings.ToLower(t), "", true
+		return normalizeHostname(t), "", true
 	}
-	hostname, port = strings.ToLower(t[:first]), t[first+1:]
+	hostname, port = normalizeHostname(t[:first]), t[first+1:]
 	return hostname, port, hostname != "" && port != ""
 }
 
@@ -256,10 +381,13 @@ func defaultPortForScheme(scheme string) string {
 }
 
 func isLoopbackAlias(hostname string) bool {
-	h := strings.ToLower(strings.Trim(hostname, "[]"))
+	h := normalizeHostname(strings.Trim(hostname, "[]"))
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return true
 	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	if h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	addr, err := netip.ParseAddr(h)
+	return err == nil && addr.IsLoopback()
 }

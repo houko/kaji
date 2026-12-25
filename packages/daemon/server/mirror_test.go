@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -299,7 +301,7 @@ func TestWorkspaceMirrorResumesAfterDaemonRestart(t *testing.T) {
 		return m.State == protocol.MirrorLive && m.AppliedAt != nil
 	})
 
-	// The agent keeps working while the laptop daemon is down; the restarted daemon loads the mirror, relinks the host and catches up.
+	// The session keeps working while the laptop daemon is down; the restarted daemon loads the mirror, relinks the host and catches up.
 	f.laptop.Close()
 	writeT(t, f.source, "retry.go", "package billing\n\nfunc Retry() { jitter() }\n")
 	f.laptop = startTestDaemon(t, f.laptopHome)
@@ -313,4 +315,89 @@ func TestWorkspaceMirrorResumesAfterDaemonRestart(t *testing.T) {
 	waitFor(t, 30*time.Second, "edit after restart mirrored", func() bool {
 		return readT(t, f.checkout, "NOTES.md") == "retry with jitter\n"
 	})
+}
+
+func TestWorkspaceMirrorKeepsCommitsOnItsBranch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	f := newMirrorFixture(t, ctx)
+	start := func() (protocol.MirrorSnapshot, error) {
+		return f.cli.StartMirror(ctx, protocol.MirrorStartRequest{WorkspaceID: f.wsID, TargetDir: f.checkout})
+	}
+	live := func(id string) {
+		t.Helper()
+		waitFor(t, 30*time.Second, "live mirror", func() bool {
+			m := f.mirror(t, ctx, id)
+			return m.State == protocol.MirrorLive && m.AppliedAt != nil
+		})
+	}
+	gitT(t, f.source, "add", "-A")
+	gitT(t, f.source, "commit", "--quiet", "-m", "cap retries")
+	snap, err := start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live(snap.ID)
+
+	// The source rewrites a commit it never pushed: the mirror follows, because that commit was its own.
+	gitT(t, f.source, "commit", "--quiet", "--amend", "-m", "cap retries at three")
+	head := gitT(t, f.source, "rev-parse", "HEAD")
+	waitFor(t, 30*time.Second, "amended commit mirrored", func() bool { return f.mirror(t, ctx, snap.ID).HeadSHA == head })
+	live(snap.ID)
+
+	gitT(t, f.checkout, "config", "user.email", "test@kaji.dev")
+	gitT(t, f.checkout, "config", "user.name", "Kaji Test")
+	writeT(t, f.checkout, "mine.go", "package billing\n")
+	gitT(t, f.checkout, "add", ".")
+	gitT(t, f.checkout, "commit", "--quiet", "-m", "mine")
+	mine := gitT(t, f.checkout, "rev-parse", "HEAD")
+	if _, err := f.cli.PauseMirror(ctx, snap.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.cli.PauseMirror(ctx, snap.ID, false); err == nil || !strings.Contains(err.Error(), "new commits") || strings.Contains(err.Error(), "discard") {
+		t.Fatalf("resume over a commit: %v", err)
+	}
+	if err := f.cli.StopMirror(ctx, snap.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start(); err == nil || !strings.Contains(err.Error(), "git branch <name> kaji-mirror/feature/retry-invoices") {
+		t.Fatalf("a new mirror over a commit: %v", err)
+	}
+	if got := gitT(t, f.checkout, "rev-parse", "kaji-mirror/feature/retry-invoices"); got != mine {
+		t.Fatalf("the branch moved to %s, away from the commit %s", got, mine)
+	}
+
+	// With the commit on another branch nothing is lost.
+	gitT(t, f.checkout, "branch", "mine", "kaji-mirror/feature/retry-invoices")
+	if snap, err = start(); err != nil {
+		t.Fatal(err)
+	}
+	live(snap.ID)
+	if got := gitT(t, f.checkout, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("mirror at %s, want %s", got, head)
+	}
+}
+
+// The restore resets, cleans and switches the checkout, which must not stop in between when the client goes away.
+func TestRestoringAMirrorGoesOnWithoutItsClient(t *testing.T) {
+	repo := initRepo(t)
+	d := &Daemon{git: git.NewService()}
+	rec := store.MirrorRecord{Mirror: protocol.MirrorSnapshot{TargetDir: repo, OriginalBranch: "main"}}
+	runGitCmd(t, repo, "switch", "-q", "-c", "kaji-mirror/feat")
+	if err := os.WriteFile(filepath.Join(repo, "mirrored.txt"), []byte("applied\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if rec.StatusHash, err = d.git.WorkingStateHash(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := d.restoreMirrorCheckout(gone, rec); err != nil {
+		t.Fatal(err)
+	}
+	head, branch, clean, err := d.git.MirrorTargetState(t.Context(), repo)
+	if err != nil || head == "" || branch != "main" || !clean {
+		t.Fatalf("restored to %q on %q, clean %v, %v", head, branch, clean, err)
+	}
 }

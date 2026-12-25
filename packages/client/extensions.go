@@ -9,60 +9,60 @@ import (
 // --- Workspace Labels ---
 
 func (c *Client) DeleteLabel(ctx context.Context, labelID string) error {
-	return c.Call(ctx, protocol.MsgLabelDeleteReq, map[string]string{"id": labelID}, nil)
+	return c.Call(ctx, protocol.MsgLabelDeleteReq, map[string]string{"labelId": labelID}, nil)
 }
 
-// --- Agent Search & Queue ---
+// --- Session Search & Queue ---
 
-func (c *Client) SearchChats(ctx context.Context, req protocol.SearchAgentsRequest) (protocol.SearchAgentsResponse, error) {
-	var out protocol.SearchAgentsResponse
-	err := c.Call(ctx, protocol.MsgAgentSearchReq, req, &out)
+func (c *Client) SearchChats(ctx context.Context, req protocol.SearchSessionsRequest) (protocol.SearchSessionsResponse, error) {
+	var out protocol.SearchSessionsResponse
+	err := c.Call(ctx, protocol.MsgSessionSearchReq, req, &out)
 	return out, err
 }
 
-// FindAgents lists the agents that touched files matching req.Path, newest first.
-func (c *Client) FindAgents(ctx context.Context, req protocol.FindAgentsRequest) (protocol.FindAgentsResponse, error) {
-	var out protocol.FindAgentsResponse
-	err := c.Call(ctx, protocol.MsgAgentFindByFileReq, req, &out)
+// FindSessions lists the sessions that touched files matching req.Path, newest first.
+func (c *Client) FindSessions(ctx context.Context, req protocol.FindSessionsRequest) (protocol.FindSessionsResponse, error) {
+	var out protocol.FindSessionsResponse
+	err := c.Call(ctx, protocol.MsgSessionFindByFileReq, req, &out)
 	return out, err
 }
 
-func (c *Client) RemoveQueuedMessage(ctx context.Context, agentID, messageID string) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentQueueRemoveReq, protocol.QueueRemoveRequest{AgentID: agentID, MessageID: messageID}, &out)
+func (c *Client) RemoveQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionQueueRemoveReq, protocol.QueueRemoveRequest{SessionID: sessionID, MessageID: messageID}, &out)
 	return out, err
 }
 
-func (c *Client) ReorderQueuedMessages(ctx context.Context, agentID string, messageIDs []string) (protocol.AgentSnapshot, error) {
-	return c.ReorderQueue(ctx, protocol.QueueReorderRequest{AgentID: agentID, MessageIDs: messageIDs})
+func (c *Client) ReorderQueuedMessages(ctx context.Context, sessionID string, messageIDs []string) (protocol.SessionSnapshot, error) {
+	return c.ReorderQueue(ctx, protocol.QueueReorderRequest{SessionID: sessionID, MessageIDs: messageIDs})
 }
 
-func (c *Client) ReorderQueue(ctx context.Context, req protocol.QueueReorderRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentQueueReorderReq, req, &out)
+func (c *Client) ReorderQueue(ctx context.Context, req protocol.QueueReorderRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionQueueReorderReq, req, &out)
 	return out, err
 }
 
-func (c *Client) SendQueuedMessageNow(ctx context.Context, agentID, messageID string) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentQueueSendNowReq, protocol.QueueSendNowRequest{AgentID: agentID, MessageID: messageID}, &out)
+func (c *Client) SendQueuedMessageNow(ctx context.Context, sessionID, messageID string) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionQueueSendNowReq, protocol.QueueSendNowRequest{SessionID: sessionID, MessageID: messageID}, &out)
 	return out, err
 }
 
 func (c *Client) AnswerQuestion(ctx context.Context, req protocol.QuestionAnswerRequest) error {
-	return c.Call(ctx, protocol.MsgAgentQuestionAnswerReq, req, nil)
+	return c.Call(ctx, protocol.MsgSessionQuestionAnswerReq, req, nil)
 }
 
 // --- Profiles & Skills ---
 
-func (c *Client) ListProfiles(ctx context.Context) ([]protocol.AgentProfile, error) {
-	var out []protocol.AgentProfile
+func (c *Client) ListProfiles(ctx context.Context) ([]protocol.SessionProfile, error) {
+	var out []protocol.SessionProfile
 	err := c.Call(ctx, protocol.MsgProfileListReq, nil, &out)
 	return out, err
 }
 
-func (c *Client) SaveProfile(ctx context.Context, p protocol.AgentProfile) (protocol.AgentProfile, error) {
-	var out protocol.AgentProfile
+func (c *Client) SaveProfile(ctx context.Context, p protocol.SessionProfile) (protocol.SessionProfile, error) {
+	var out protocol.SessionProfile
 	err := c.Call(ctx, protocol.MsgProfileSaveReq, p, &out)
 	return out, err
 }
@@ -353,11 +353,11 @@ func (c *Client) ExecutePluginCommand(ctx context.Context, req protocol.PluginEx
 	return out, err
 }
 
-func (c *Client) SteerAgent(ctx context.Context, agentID, text string) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentSteerReq, protocol.SteerAgentRequest{
-		AgentID: agentID,
-		Text:    text,
+func (c *Client) SteerSession(ctx context.Context, sessionID, text string) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgSessionSteerReq, protocol.SteerSessionRequest{
+		SessionID: sessionID,
+		Text:      text,
 	}, &out)
 	return out, err
 }

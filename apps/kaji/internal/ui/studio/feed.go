@@ -204,40 +204,78 @@ func (f Floor) reportFor(room string) (ScreenReport, string) {
 	return report, phase
 }
 
+type reportSyncKey struct {
+	crews       *[12]Crew
+	room        string
+	firstPerson bool
+	kind        string
+	level       int
+	hires       int
+	floors      int
+	company     bool
+	accepted    [4]bool
+	stages      [len(protocol.StudioCycle)]bool
+}
+
+func (f Floor) reportSyncKey() reportSyncKey {
+	return reportSyncKey{
+		crews:       f.Crews,
+		room:        f.Room,
+		firstPerson: f.FirstPerson,
+		kind:        f.Kind,
+		level:       f.Level,
+		hires:       f.Hires,
+		floors:      f.Floors,
+		company:     f.Company,
+		accepted:    f.Accepted,
+		stages:      f.Stages,
+	}
+}
+
 func (w *world) syncReports(f Floor) error {
-	for room, feed := range w.officeNodes().feeds {
-		report, phase := f.reportFor(room)
-		if room == "@production" {
-			report, phase = f.productionTotals()
-		} else if strings.HasPrefix(room, "@") {
-			id := room[1:]
-			c, _ := f.crewFor(id)
-			area := strings.ToUpper(id)
-			if name := protocol.StudioDiscipline(f.Kind, id, f.Level); name != "" {
-				area = strings.ToUpper(name)
+	s := w.officeNodes()
+	key := f.reportSyncKey()
+	unchanged := s.reportKeyValid && s.lastReportKey == key
+	for room, feed := range s.feeds {
+		isSpecial := strings.HasPrefix(room, "@")
+		if !unchanged || feed.live == nil {
+			report, phase := f.reportFor(room)
+			if room == "@production" {
+				report, phase = f.productionTotals()
+			} else if isSpecial {
+				id := room[1:]
+				c, _ := f.crewFor(id)
+				area := strings.ToUpper(id)
+				if name := protocol.StudioDiscipline(f.Kind, id, f.Level); name != "" {
+					area = strings.ToUpper(name)
+				}
+				phase = area + "  /  " + displayPhases[displayRow("", c, 0)]
+				report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}
 			}
-			phase = area + "  /  " + displayPhases[displayRow("", c, 0)]
-			report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}
-		}
-		if feed.live == nil || feed.last != report || feed.phase != phase {
-			next := feed.render(report, phase)
-			h, err := w.renderer.Add(next)
-			if err != nil {
-				return fmt.Errorf("screen %s: %w", room, err)
+			if feed.live == nil || feed.last != report || feed.phase != phase {
+				next := feed.render(report, phase)
+				h, err := w.renderer.Add(next)
+				if err != nil {
+					return fmt.Errorf("screen %s: %w", room, err)
+				}
+				w.renderer.Remove(feed.handle)
+				feed.live, feed.handle, feed.last, feed.phase = next, h, report, phase
 			}
-			w.renderer.Remove(feed.handle)
-			feed.live, feed.handle, feed.last, feed.phase = next, h, report, phase
 		}
-		for i, d := range feed.live.Drawables {
-			m := &d.Parts[0].Material
-			if !strings.HasPrefix(room, "@") && report == (ScreenReport{}) {
-				m.UVTransform = feed.templates[i].Parts[0].Material.UVTransform
-			} else {
+		if !isSpecial && feed.last == (ScreenReport{}) {
+			for i, d := range feed.live.Drawables {
+				d.Parts[0].Material.UVTransform = feed.templates[i].Parts[0].Material.UVTransform
+			}
+		} else {
+			for _, d := range feed.live.Drawables {
+				m := &d.Parts[0].Material
 				m.UVTransform.Scale = [2]float32{1, 1}
 				m.UVTransform.Offset = [2]float32{}
 			}
 		}
 	}
+	s.lastReportKey = key
+	s.reportKeyValid = true
 	return nil
 }
 

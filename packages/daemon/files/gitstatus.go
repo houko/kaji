@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,12 +71,13 @@ func (s *Service) InvalidateGitStatus(dir string) {
 		return
 	}
 	s.gitMu.Lock()
-	defer s.gitMu.Unlock()
 	for root := range s.gitRuns {
 		if within(root, abs) || within(abs, root) {
 			delete(s.gitRuns, root)
 		}
 	}
+	s.gitMu.Unlock()
+	s.walkCache.invalidate(abs)
 }
 
 // within reports whether p is dir or inside it.
@@ -86,6 +88,16 @@ func within(p, dir string) bool {
 // readGitStates reads the change marks of the workspace at absRoot, none outside a Git work tree.
 func readGitStates(absRoot string) gitStates {
 	out := gitStates{paths: make(map[string]string), dirs: make(map[string]string)}
+	hasEnvOverride := os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_CEILING_DIRECTORIES") != ""
+	atRepoRoot := false
+	if !hasEnvOverride {
+		if _, err := os.Lstat(filepath.Join(absRoot, ".git")); err == nil {
+			atRepoRoot = true
+		} else if !hasAncestorDotGit(absRoot) {
+			return out
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
 	git := func(args ...string) (string, bool) {
@@ -97,17 +109,34 @@ func readGitStates(absRoot string) gitStates {
 		err := cmd.Run()
 		return stdout.String(), err == nil
 	}
-	// Git names paths from the repository's root, which is above the workspace when that is a folder of the repository.
-	prefix, ok := git("rev-parse", "--show-prefix")
-	if !ok {
+
+	var (
+		prefix   string
+		prefixOK = true
+		status   string
+		statusOK bool
+	)
+	if atRepoRoot {
+		// .git sits directly at absRoot, so the repository prefix is "".
+		status, statusOK = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+	} else {
+		// Git names paths from the repository's root, which is above the workspace when that is a folder of the repository.
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			prefix, prefixOK = git("rev-parse", "--show-prefix")
+		}()
+		go func() {
+			defer wg.Done()
+			status, statusOK = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+		}()
+		wg.Wait()
+	}
+	if !prefixOK || !statusOK {
 		return out
 	}
 	prefix = strings.TrimSuffix(prefix, "\n")
-	// Every untracked file is listed by itself, so the files of a new folder are marked too. With -z git neither quotes nor escapes names.
-	status, ok := git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
-	if !ok {
-		return out
-	}
 	records := strings.Split(status, "\x00")
 	for i := 0; i < len(records); i++ {
 		if len(records[i]) < 4 {

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// detachRef names the child agent a detach confirmation is about.
+// detachRef names the child session a detach confirmation is about.
 type detachRef struct {
 	ID    string
 	Title string
@@ -30,7 +31,7 @@ const (
 	trackSideChats  = "side_chats"
 )
 
-// latestTodos returns the most recent todo list the agent reported.
+// latestTodos returns the most recent todo list the session reported.
 func latestTodos(rows []protocol.TimelineRow) []protocol.TodoItem {
 	for i := len(rows) - 1; i >= 0; i-- {
 		if rows[i].Item.Type == protocol.TimelineTodo && len(rows[i].Item.Todos) > 0 {
@@ -40,18 +41,18 @@ func latestTodos(rows []protocol.TimelineRow) []protocol.TodoItem {
 	return nil
 }
 
-// childAgents lists the agents parentID delegated to; its side chats have their own track.
-func childAgents(app *state.AppState, parentID string) []protocol.AgentSnapshot {
-	var out []protocol.AgentSnapshot
-	for _, a := range app.Agents.Get() {
-		if a.ParentAgentID == parentID && !a.Archived && a.SideChatOf == "" {
+// childSessions lists the sessions parentID delegated to; its side chats have their own track.
+func childSessions(app *state.AppState, parentID string) []protocol.SessionSnapshot {
+	var out []protocol.SessionSnapshot
+	for _, a := range app.Sessions.Get() {
+		if a.ParentSessionID == parentID && !a.Archived && a.SideChatOf == "" {
 			out = append(out, a)
 		}
 	}
 	return out
 }
 
-func visibleProviderSubagents(ag *protocol.AgentSnapshot) []protocol.ProviderSubagent {
+func visibleProviderSubagents(ag *protocol.SessionSnapshot) []protocol.ProviderSubagent {
 	if ag == nil {
 		return nil
 	}
@@ -64,8 +65,8 @@ func visibleProviderSubagents(ag *protocol.AgentSnapshot) []protocol.ProviderSub
 	return out
 }
 
-func childIsRunning(a protocol.AgentSnapshot) bool {
-	if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.WaitingOn != nil {
+func childIsRunning(a protocol.SessionSnapshot) bool {
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || a.WaitingOn != nil {
 		return true
 	}
 	for _, it := range a.BackgroundWork {
@@ -77,9 +78,9 @@ func childIsRunning(a protocol.AgentSnapshot) bool {
 }
 
 // childIsFinished mirrors the daemon's archive-finished rule: settled, nothing queued, waiting for nothing, no background work keeping it busy.
-func childIsFinished(a protocol.AgentSnapshot) bool {
+func childIsFinished(a protocol.SessionSnapshot) bool {
 	switch a.Status {
-	case protocol.AgentStatusIdle, protocol.AgentStatusError, protocol.AgentStatusClosed:
+	case protocol.SessionStatusIdle, protocol.SessionStatusError, protocol.SessionStatusClosed:
 	default:
 		return false
 	}
@@ -138,30 +139,30 @@ func subagentStatusVariant(status protocol.ProviderSubagentStatus) ui.BadgeVaria
 	}
 }
 
-func childStatusLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
+func childStatusLabel(cx *core.Scope, a protocol.SessionSnapshot) string {
 	switch {
-	case protocol.AgentNeedsInput(a):
+	case protocol.SessionNeedsInput(a):
 		return locales.SubagentStatusAwaitingApproval(cx)
 	case childIsRunning(a):
-		return locales.SubagentStatusRunning(cx)
-	case protocol.AgentStateBucket(a) == protocol.BucketWaitingReset:
+		return cmp.Or(theme.ActivityLabel(cx, protocol.SessionActivity(a)), locales.SubagentStatusRunning(cx))
+	case protocol.SessionStateBucket(a) == protocol.BucketWaitingReset:
 		return locales.SubagentStatusWaitingReset(cx)
-	case a.Status == protocol.AgentStatusError:
+	case a.Status == protocol.SessionStatusError:
 		return locales.SubagentStatusFailed(cx)
 	default:
 		return locales.SubagentStatusIdle(cx)
 	}
 }
 
-func childStatusVariant(a protocol.AgentSnapshot) ui.BadgeVariant {
+func childStatusVariant(a protocol.SessionSnapshot) ui.BadgeVariant {
 	switch {
-	case protocol.AgentNeedsInput(a):
+	case protocol.SessionNeedsInput(a):
 		return ui.BadgeWarn
 	case childIsRunning(a):
 		return ui.BadgeAccent
-	case protocol.AgentStateBucket(a) == protocol.BucketWaitingReset:
+	case protocol.SessionStateBucket(a) == protocol.BucketWaitingReset:
 		return ui.BadgeWarn
-	case a.Status == protocol.AgentStatusError:
+	case a.Status == protocol.SessionStatusError:
 		return ui.BadgeDanger
 	default:
 		return ui.BadgeNeutral
@@ -237,13 +238,13 @@ func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func()
 	}
 }
 
-// composerTrackSet is the selected agent's tracks the composer tray shows as pills — the latest task list, the agent's background work, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
+// composerTrackSet is the selected session's tracks the composer tray shows as pills — the latest task list, the session's background work, its subagents and its side chats — each opening its panel, plus the subagent transcript and detach dialogs.
 type composerTrackSet struct {
 	app          *state.AppState
 	todos        func() []protocol.TodoItem
 	bgItems      func() []protocol.BackgroundWorkItem
-	children     func() []protocol.AgentSnapshot
-	sideChats    func() []protocol.AgentSnapshot
+	children     func() []protocol.SessionSnapshot
+	sideChats    func() []protocol.SessionSnapshot
 	providerSubs func() []protocol.ProviderSubagent
 	detachTarget *core.Signal[detachRef]
 }
@@ -253,24 +254,24 @@ func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []pr
 		app:   app,
 		todos: func() []protocol.TodoItem { return latestTodos(timeline()) },
 		bgItems: func() []protocol.BackgroundWorkItem {
-			if ag := app.SelectedAgent(); ag != nil {
+			if ag := app.SelectedSession(); ag != nil {
 				return ag.BackgroundWork
 			}
 			return nil
 		},
-		children: func() []protocol.AgentSnapshot {
-			if ag := app.SelectedAgent(); ag != nil {
-				return childAgents(app, ag.ID)
+		children: func() []protocol.SessionSnapshot {
+			if ag := app.SelectedSession(); ag != nil {
+				return childSessions(app, ag.ID)
 			}
 			return nil
 		},
-		sideChats: func() []protocol.AgentSnapshot {
-			if ag := app.SelectedAgent(); ag != nil {
+		sideChats: func() []protocol.SessionSnapshot {
+			if ag := app.SelectedSession(); ag != nil {
 				return app.SideChatsOf(ag.ID)
 			}
 			return nil
 		},
-		providerSubs: func() []protocol.ProviderSubagent { return visibleProviderSubagents(app.SelectedAgent()) },
+		providerSubs: func() []protocol.ProviderSubagent { return visibleProviderSubagents(app.SelectedSession()) },
 		detachTarget: core.NewSignal(cx, detachRef{}),
 	}
 }
@@ -409,7 +410,7 @@ func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
 			DescriptionFunc: func() string {
 				title := strings.TrimSpace(detachTarget.Get().Title)
-				if title == "" || strings.EqualFold(title, "new agent") {
+				if title == "" || protocol.IsDefaultSessionTitle(title) {
 					title = locales.SubagentsTitle(cx)
 				}
 				return locales.SubagentDetachMessage(cx, title)
@@ -530,7 +531,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken },
+							core.EachFunc(items, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, equalBackgroundWorkItem,
 								func(cx *core.Scope, item func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 									it := item()
 									title := nonEmpty(it.Description, it.Command, backgroundKindLabel(cx, it.Kind))
@@ -584,7 +585,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 																next[cur.StopToken] = true
 																return next
 															})
-															if ag := app.SelectedAgent(); ag != nil {
+															if ag := app.SelectedSession(); ag != nil {
 																app.StopBackgroundWork(ag.ID, cur, func() {
 																	stopping.Update(func(m map[string]bool) map[string]bool {
 																		next := make(map[string]bool, len(m))
@@ -612,7 +613,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 	}
 }
 
-func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []protocol.AgentSnapshot, providerSubs func() []protocol.ProviderSubagent, finished func() int, detachTarget *core.Signal[detachRef]) core.Node {
+func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []protocol.SessionSnapshot, providerSubs func() []protocol.ProviderSubagent, finished func() int, detachTarget *core.Signal[detachRef]) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(icon func() *core.SVG, label, secondary func() string, badge core.Node, actions ...core.Node) core.Node {
 		return core.View{
@@ -651,7 +652,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 							Variant:  ui.ButtonGhost,
 							Size:     ui.SizeSmall,
 							OnPress: func() {
-								if ag := app.SelectedAgent(); ag != nil {
+								if ag := app.SelectedSession(); ag != nil {
 									app.ArchiveFinishedSubagents(ag.ID)
 								}
 							},
@@ -665,8 +666,8 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(children, func(a protocol.AgentSnapshot) string { return a.ID },
-								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+							core.EachFunc(children, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return core.View{
 										TestID: "subagent-row-" + id,
@@ -679,7 +680,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 												return item().Provider
 											},
 											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
-											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectAgent(id) }},
+											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectSession(id) }},
 											core.Show{
 												When: func() bool { return childIsFinished(item()) },
 												Then: func(cx *core.Scope) core.Node {
@@ -690,7 +691,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										)},
 									}
 								}),
-							core.Each(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID },
+							core.EachFunc(providerSubs, func(s protocol.ProviderSubagent) string { return s.ID }, equalProviderSubagent,
 								func(cx *core.Scope, item func() protocol.ProviderSubagent, _ func() int) core.Node {
 									sub := item()
 									return core.View{
@@ -700,13 +701,13 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 											func() string { _, s := subagentLabel(item()); return s },
 											motion.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
 											motion.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
-												app.OpenSubagentTranscript(sub.ParentAgentID, sub.ID)
+												app.OpenSubagentTranscript(sub.ParentSessionID, sub.ID)
 											}},
 											core.Show{
 												When: func() bool { return item().Status.Finished() },
 												Then: func(cx *core.Scope) core.Node {
 													return motion.IconButton{TestID: "provider-subagent-dismiss-" + sub.ID, Icon: lucide.X, Size: 22, LabelFunc: func() string { return locales.SubagentDismiss(cx) }, OnPress: func() {
-														app.DismissProviderSubagent(sub.ParentAgentID, sub.ID)
+														app.DismissProviderSubagent(sub.ParentSessionID, sub.ID)
 													}}
 												},
 											},
@@ -721,17 +722,17 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 	}
 }
 
-// subagentParentCallout links a child agent back to its parent and lets it detach into a standalone agent.
+// subagentParentCallout links a child session back to its parent and lets it detach into a standalone session.
 func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	confirm := core.NewSignal(cx, false)
 	parentTitle := func() string {
-		ag := app.SelectedAgent()
+		ag := app.SelectedSession()
 		if ag == nil {
 			return ""
 		}
-		for _, a := range app.Agents.Get() {
-			if a.ID == ag.ParentAgentID {
+		for _, a := range app.Sessions.Get() {
+			if a.ID == ag.ParentSessionID {
 				return a.Title
 			}
 		}
@@ -740,8 +741,8 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		core.Show{
 			When: func() bool {
-				ag := app.SelectedAgent()
-				return ag != nil && ag.ParentAgentID != ""
+				ag := app.SelectedSession()
+				return ag != nil && ag.ParentSessionID != ""
 			},
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
@@ -768,8 +769,8 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 									Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 							},
 							OnPress: func(core.PressEvent) {
-								if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
-									app.OpenTaskEntry(state.TaskEntry{AgentID: ag.ParentAgentID})
+								if ag := app.SelectedSession(); ag != nil && ag.ParentSessionID != "" {
+									app.OpenTaskEntry(state.TaskEntry{SessionID: ag.ParentSessionID})
 								}
 							},
 						},
@@ -791,10 +792,10 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
 			DescriptionFunc: func() string {
 				title := ""
-				if ag := app.SelectedAgent(); ag != nil {
+				if ag := app.SelectedSession(); ag != nil {
 					title = strings.TrimSpace(ag.Title)
 				}
-				if title == "" || strings.EqualFold(title, "new agent") {
+				if title == "" || protocol.IsDefaultSessionTitle(title) {
 					title = locales.SubagentsTitle(cx)
 				}
 				return locales.SubagentDetachMessage(cx, title)
@@ -808,7 +809,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 				{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(false) }},
 				{TestID: "subagent-parent-detach-confirm", TextFunc: func() string { return locales.SubagentDetach(cx) }, Default: true, OnPress: func() {
 					confirm.Set(false)
-					if ag := app.SelectedAgent(); ag != nil {
+					if ag := app.SelectedSession(); ag != nil {
 						app.DetachSubagent(ag.ID)
 					}
 				}},
@@ -822,8 +823,8 @@ func subagentAt(app *state.AppState, ref state.SubagentRef) (protocol.ProviderSu
 	if ref.SubagentID == "" {
 		return protocol.ProviderSubagent{}, false
 	}
-	for _, a := range app.Agents.Get() {
-		if a.ID != ref.ParentAgentID {
+	for _, a := range app.Sessions.Get() {
+		if a.ID != ref.ParentSessionID {
 			continue
 		}
 		for _, s := range a.ProviderSubagents {
@@ -848,7 +849,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if ref.SubagentID == "" {
 			return nil
 		}
-		return app.SubagentTimelineSignal(ref.ParentAgentID, ref.SubagentID).Get()
+		return app.SubagentTimelineSignal(ref.ParentSessionID, ref.SubagentID).Get()
 	}
 	return motion.Dialog{
 		TestID: "subagent-transcript-dialog",
@@ -910,7 +911,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Gap: 10, Padding: core.Edges{Right: 6}},
 										Children: []core.Node{
-											core.Each(rows, func(r protocol.TimelineRow) int64 { return r.Sequence },
+											core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 													return subagentTimelineRow(cx, item)
 												}),
@@ -964,8 +965,8 @@ func providerSubagentFor(app *state.AppState, row protocol.TimelineRow) string {
 	if d == nil || d.Type != protocol.ToolDetailSubAgent || d.SubAgentID == "" {
 		return ""
 	}
-	for _, a := range app.Agents.Get() {
-		if a.ID != row.AgentID {
+	for _, a := range app.Sessions.Get() {
+		if a.ID != row.SessionID {
 			continue
 		}
 		for _, s := range a.ProviderSubagents {

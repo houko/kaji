@@ -11,13 +11,13 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/automationcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/gitcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/lab"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -43,7 +43,7 @@ func newRootCmd() *cobra.Command {
 		// main prints the error once, for usage mistakes too.
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().StringVar(&cmdutil.FlagHost, "host", "", "Daemon host:port, ws:// URL or pairing link ($KAJI_HOST; default: auto-discover or 127.0.0.1:6767)")
+	root.PersistentFlags().StringVar(&cmdutil.FlagHost, "host", "", "Daemon host:port, ws:// or anytls:// URL or pairing link ($KAJI_HOST; default: auto-discover or 127.0.0.1:6767)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagHome, "home", "", "Kaji home directory ($KAJI_HOME)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagToken, "token", "", "Daemon password/auth token")
 	root.PersistentFlags().BoolVar(&cmdutil.FlagJSONOut, "json", false, "Output raw JSON (alias for --format json)")
@@ -69,36 +69,41 @@ func newRootCmd() *cobra.Command {
 	}
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
-	// Top-level Docker-style shortcuts
+	// Top-level Docker-style shortcuts, which reach a connected host as the session group does
+	for _, cmd := range []*cobra.Command{
+		sessioncmd.NewRunCmd(),
+		sessioncmd.NewListSessionsCmd("ls"),
+		sessioncmd.NewSendCmd(),
+		sessioncmd.NewStopCmd(),
+		sessioncmd.NewWaitCmd(),
+		sessioncmd.NewAttachCmd(),
+		sessioncmd.NewInspectCmd(),
+		sessioncmd.NewImportCmd(),
+		sessioncmd.NewDeleteSessionCmd(),
+		sessioncmd.NewArchiveSessionCmd(),
+		sessioncmd.NewLogsCmd(),
+	} {
+		cmdutil.AddOnFlag(cmd)
+		root.AddCommand(cmd)
+	}
 	root.AddCommand(
 		lab.Command(),
 		uicmd.Command(),
 		newStudioCmd(),
-		agentcmd.NewRunCmd(),
-		agentcmd.NewListAgentsCmd("ls"),
-		agentcmd.NewSendCmd(),
-		agentcmd.NewStopCmd(),
-		agentcmd.NewWaitCmd(),
-		agentcmd.NewAttachCmd(),
-		agentcmd.NewInspectCmd(),
-		agentcmd.NewImportCmd(),
-		agentcmd.NewDeleteAgentCmd(),
-		agentcmd.NewArchiveAgentCmd(),
-		agentcmd.NewLogsCmd(),
 		newDaemonCmd(),
 		daemoncmd.NewDemoCmd(),
-		agentcmd.NewAgentCmd(),
+		sessioncmd.NewSessionCmd(),
 		projectcmd.NewProjectCmd(),
 		projectcmd.NewWorkspaceCmd(),
 		toolcmd.NewTerminalCmd(),
 		automationcmd.NewScheduleCmd(),
 		toolcmd.NewProviderCmd(),
 		projectcmd.NewPermitCmd(),
-		agentcmd.NewQuestionCmd(),
+		sessioncmd.NewQuestionCmd(),
 		toolcmd.NewKilnCmd(),
 		toolcmd.NewGoogleCmd(),
 		toolcmd.NewPluginCmd(),
-		agentcmd.NewCreationCmd(),
+		sessioncmd.NewCreationCmd(),
 		gitcmd.NewForgeCmd(),
 		gitcmd.NewFileCmd(),
 		toolcmd.NewPromptCmd(),
@@ -107,26 +112,21 @@ func newRootCmd() *cobra.Command {
 	registerExtendedCommands(root)
 	root.AddCommand(daemoncmd.NewRootDaemonAliases()...)
 	root.AddCommand(toolcmd.NewMetadataCmd(), daemoncmd.NewVersionCmd())
-	rejectUnknownSubcommands(root)
-	rejectExtraArguments(root)
+	configureSubcommandValidation(root)
 	return root
 }
 
-// rejectExtraArguments makes a command whose usage line names no argument fail when it is given one, instead of ignoring it.
-func rejectExtraArguments(parent *cobra.Command) {
+// configureSubcommandValidation rejects unknown subcommands of command groups and rejects extra arguments on leaf commands whose usage line names none, in one tree traversal.
+func configureSubcommandValidation(parent *cobra.Command) {
 	for _, cmd := range parent.Commands() {
-		rejectExtraArguments(cmd)
-		if !cmd.HasSubCommands() && cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
-			cmd.Args = cobra.NoArgs
+		configureSubcommandValidation(cmd)
+		if !cmd.HasSubCommands() {
+			if cmd.Args == nil && !strings.Contains(cmd.Use, " ") {
+				cmd.Args = cobra.NoArgs
+			}
+			continue
 		}
-	}
-}
-
-// rejectUnknownSubcommands makes a mistyped subcommand of a command group fail. Cobra checks only the root and otherwise prints help with exit code 0.
-func rejectUnknownSubcommands(parent *cobra.Command) {
-	for _, cmd := range parent.Commands() {
-		rejectUnknownSubcommands(cmd)
-		if !cmd.HasSubCommands() || cmd.Runnable() {
+		if cmd.Runnable() {
 			continue
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -194,24 +194,34 @@ func appHome(apps []uicmd.App, channel, defaultHome string, sharedHome bool) (st
 	if len(apps) == 0 {
 		return "", errors.New("no Kaji desktop app is running")
 	}
-	var list, homes, others []string
+	var list, homes, others, hosts []string
 	for _, app := range apps {
 		if app.Home == "" {
 			app.Home = defaultHome
 		}
-		list = append(list, fmt.Sprintf("\n  %s (%s, PID %d) --home %q", app.Name, app.Channel, app.PID, app.Home))
+		target := fmt.Sprintf("--home %q", app.Home)
+		if app.Daemon != "" {
+			target = "--host " + app.Daemon
+		}
+		list = append(list, fmt.Sprintf("\n  %s (%s, PID %d) %s", app.Name, app.Channel, app.PID, target))
 		if channel != "" && app.Channel != channel {
-			others = append(others, app.Home)
+			if app.Daemon == "" {
+				others = append(others, app.Home)
+			}
+		} else if app.Daemon != "" {
+			hosts = append(hosts, app.Daemon)
 		} else if !slices.Contains(homes, app.Home) {
 			homes = append(homes, app.Home)
 		}
 	}
 	running := strings.Join(list, "")
 	switch {
+	case len(homes) == 0 && len(hosts) > 0:
+		return "", fmt.Errorf("the running Kaji app was started with a daemon of its own, choose it with --host:%s", running)
 	case len(homes) == 0:
 		return "", fmt.Errorf("no %s build of the Kaji desktop app is running, only:%s", channel, running)
-	case len(homes) > 1:
-		return "", fmt.Errorf("several Kaji apps are running, choose one with --channel or --home:%s", running)
+	case len(homes)+len(hosts) > 1:
+		return "", fmt.Errorf("several Kaji apps are running, choose one with --channel, --home or --host:%s", running)
 	case !sharedHome && slices.Contains(others, homes[0]):
 		// A home has one daemon, which either app may have started.
 		return "", fmt.Errorf("--channel cannot tell apart apps that share a home and its daemon, use --app alone:%s", running)
@@ -235,7 +245,7 @@ func bundledCLI(home string) (string, error) {
 func appCLI(apps []uicmd.App, channel, home, defaultHome string) (string, error) {
 	var found, list []string
 	for _, app := range apps {
-		if channel != "" && app.Channel != channel {
+		if app.Daemon != "" || channel != "" && app.Channel != channel {
 			continue
 		}
 		if app.Home == "" {

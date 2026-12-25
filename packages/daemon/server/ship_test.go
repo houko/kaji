@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// shipScriptProvider is a scripted coding agent: it records every prompt and runs the current script in the agent's checkout, as a real agent rewriting history would.
+// shipScriptProvider is a scripted coding agent: it records every prompt and runs the current script in the session's checkout, as a real session rewriting history would.
 type shipScriptProvider struct {
 	mu      sync.Mutex
 	prompts []string
@@ -35,12 +35,12 @@ func (*shipScriptProvider) Snapshot(context.Context) protocol.ProviderSnapshotEn
 func (*shipScriptProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
 }
-func (*shipScriptProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (*shipScriptProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 func (p *shipScriptProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	// The daemon also asks the agent's provider for titles and other metadata in the background; those turns must not run the script, which can outlive the test and touch its repository.
-	if strings.HasPrefix(req.AgentID, "metadata-") {
+	// The daemon also asks the session's provider for titles and other metadata in the background; those turns must not run the script, which can outlive the test and touch its repository.
+	if strings.HasPrefix(req.SessionID, "metadata-") {
 		return providers.TurnResult{}, errors.New("shipscript: metadata turns are not scripted")
 	}
 	p.mu.Lock()
@@ -134,17 +134,17 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	}
 	wsID := created.Workspace.ID
 
-	// 1. A dry run names the default branch_pr target and says a new agent would ship.
+	// 1. A dry run names the default branch_pr target and says a new session would ship.
 	preview, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: wsID, DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.Target.Mode != protocol.ShipBranchPR || preview.Target.Branch != "feat/greeting" || preview.Target.Base != "main" || !preview.Confirm || preview.Agent != nil {
+	if preview.Target.Mode != protocol.ShipBranchPR || preview.Target.Branch != "feat/greeting" || preview.Target.Base != "main" || !preview.Confirm || preview.Session != nil {
 		t.Fatalf("preview = %+v", preview)
 	}
 
-	// 2. Shipping renders the policy's prompt with the branch and base and queues it on the workspace's agent, which carries the ship label until that turn ends.
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: wsID, Cwd: repo, Config: protocol.AgentConfig{Provider: "shipscript"}})
+	// 2. Shipping renders the policy's prompt with the branch and base and queues it on the workspace's session, which carries the ship label until that turn ends.
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: wsID, Cwd: repo, Config: protocol.SessionConfig{Provider: "shipscript"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,13 +152,13 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shipped.Agent == nil || shipped.Agent.ID != ag.ID || !strings.Contains(shipped.Text, "Ship the work on `feat/greeting` as a pull request against `main`") {
+	if shipped.Session == nil || shipped.Session.ID != ag.ID || !strings.Contains(shipped.Text, "Ship the work on `feat/greeting` as a pull request against `main`") {
 		t.Fatalf("ship = %+v", shipped)
 	}
 	waitShip(t, "the ship prompt", func() bool { return strings.Contains(prov.lastPrompt(), "pull_request_create") })
 	waitShip(t, "the ship label to clear", func() bool {
-		a, ok := d.agents.Get(ag.ID)
-		return ok && a.Status == protocol.AgentStatusIdle && a.Labels[protocol.LabelShip] == ""
+		a, ok := d.sessions.Get(ag.ID)
+		return ok && a.Status == protocol.SessionStatusIdle && a.Labels[protocol.LabelShip] == ""
 	})
 
 	// 3. kaji.yaml's ship section wins over the project default: trunk with its test command, without confirmation.
@@ -171,8 +171,8 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 		t.Fatalf("trunk ship = %+v", trunk)
 	}
 	waitShip(t, "the trunk turn", func() bool {
-		a, ok := d.agents.Get(ag.ID)
-		return ok && a.Status == protocol.AgentStatusIdle && a.Labels[protocol.LabelShip] == ""
+		a, ok := d.sessions.Get(ag.ID)
+		return ok && a.Status == protocol.SessionStatusIdle && a.Labels[protocol.LabelShip] == ""
 	})
 	if err := os.Remove(filepath.Join(repo, "kaji.yaml")); err != nil {
 		t.Fatal(err)
@@ -185,23 +185,23 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 	}
 	shipGit(t, repo, "checkout", "--", "greet.go")
 
-	// An agent still working in the checkout could commit after the old head is recorded, so Restack waits for its turn to end.
+	// A session still working in the checkout could commit after the old head is recorded, so Restack waits for its turn to end.
 	release := make(chan struct{})
 	prov.setScript(func(string) error { <-release; return nil })
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "keep working"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "keep working"}); err != nil {
 		t.Fatal(err)
 	}
-	waitShip(t, "the agent to run", func() bool {
-		a, ok := d.agents.Get(ag.ID)
-		return ok && a.Status == protocol.AgentStatusRunning
+	waitShip(t, "the session to run", func() bool {
+		a, ok := d.sessions.Get(ag.ID)
+		return ok && a.Status == protocol.SessionStatusRunning
 	})
 	if _, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID}); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Fatalf("restack during a turn: err = %v", err)
 	}
 	close(release)
-	waitShip(t, "the agent to idle", func() bool {
-		a, ok := d.agents.Get(ag.ID)
-		return ok && a.Status == protocol.AgentStatusIdle
+	waitShip(t, "the session to idle", func() bool {
+		a, ok := d.sessions.Get(ag.ID)
+		return ok && a.Status == protocol.SessionStatusIdle
 	})
 	if refs := shipGit(t, repo, "for-each-ref", "refs/kaji/restack"); refs != "" {
 		t.Fatalf("a refused restack left backup refs: %s", refs)
@@ -213,7 +213,7 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.Agent.ID != ag.ID || resp.Restack.OldCommits != 3 || shipGit(t, repo, "rev-parse", resp.Restack.BackupRef) != resp.Restack.OldHead {
+		if resp.Session.ID != ag.ID || resp.Restack.OldCommits != 3 || shipGit(t, repo, "rev-parse", resp.Restack.BackupRef) != resp.Restack.OldHead {
 			t.Fatalf("restack = %+v", resp.Restack)
 		}
 		var r protocol.Restack
@@ -225,7 +225,7 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 		if r.Status != status {
 			t.Fatalf("restack status = %s, want %s (%+v)", r.Status, status, r)
 		}
-		rows, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: ag.ID})
+		rows, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: ag.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,6 +239,20 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 			t.Fatalf("restack card = %+v", card)
 		}
 		return r
+	}
+
+	// A turn that fails or leaves the branch alone is no restack: nothing to report, and no backup ref stays behind.
+	for _, turnErr := range []error{errors.New("no usable model"), nil} {
+		prov.setScript(func(string) error { return turnErr })
+		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitShip(t, "the restack to be dropped", func() bool {
+			_, ok, err := d.store.GetRestack(resp.Restack.ID)
+			return err == nil && !ok
+		})
+		waitShip(t, "the backup ref to go", func() bool { return shipGit(t, repo, "for-each-ref", "refs/kaji/restack") == "" })
 	}
 
 	// 5. A rewrite into one commit keeps the tree: the card records 3 → 1 commits.

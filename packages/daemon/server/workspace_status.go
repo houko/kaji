@@ -40,14 +40,18 @@ func (d *Daemon) setWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protoc
 		if !protocol.ValidBoardStatus(*req.BoardStatus) {
 			return ws, fmt.Errorf("invalid board status %q (todo, in_progress, in_review or done)", *req.BoardStatus)
 		}
-		ws.BoardStatus = *req.BoardStatus
 	}
+	comment := ""
 	if req.Comment != nil {
-		comment, err := protocol.NormalizeWorkspaceComment(*req.Comment)
-		if err != nil {
+		if comment, err = protocol.NormalizeWorkspaceComment(*req.Comment); err != nil {
 			return ws, err
 		}
-		if comment != ws.Comment {
+	}
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
+		if req.BoardStatus != nil {
+			ws.BoardStatus = *req.BoardStatus
+		}
+		if req.Comment != nil && comment != ws.Comment {
 			ws.Comment = comment
 			ws.CommentUpdatedAt = nil
 			if comment != "" {
@@ -55,13 +59,7 @@ func (d *Daemon) setWorkspaceStatus(req protocol.WorkspaceStatusRequest) (protoc
 				ws.CommentUpdatedAt = &now
 			}
 		}
-	}
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	})
 }
 
 // workspaceCreator is the surface a workspace created over this connection is recorded as.

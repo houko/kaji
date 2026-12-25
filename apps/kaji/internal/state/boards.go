@@ -16,12 +16,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// BoardsState holds the Kanban boards that dispatch work (Alma's boards with agent chats) as the daemon keeps them: each project's boards, each board's cards, and the board the Fleet screen shows.
+// BoardsState holds the Kanban boards that dispatch work (Alma's boards with session chats) as the daemon keeps them: each project's boards, each board's cards, and the board the Fleet screen shows.
 type BoardsState struct {
 	app *AppState
 	// byProject maps project ID to its boards; byBoard maps board ID to its cards.
 	byProject *core.Signal[map[string][]protocol.Board]
 	byBoard   *core.Signal[map[string][]protocol.BoardCard]
+	cardByID  *core.Memo[map[string]protocol.BoardCard]
 	// ProjectID and BoardID pick the board the Fleet screen's Kanban view shows; empty follows the selected workspace's project and its first board.
 	ProjectID *core.Signal[string]
 	BoardID   *core.Signal[string]
@@ -30,7 +31,7 @@ type BoardsState struct {
 }
 
 func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
-	return &BoardsState{
+	b := &BoardsState{
 		app:       s,
 		byProject: core.NewSignalFunc(cx, map[string][]protocol.Board(nil), nil),
 		byBoard:   core.NewSignalFunc(cx, map[string][]protocol.BoardCard(nil), nil),
@@ -38,6 +39,27 @@ func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 		BoardID:   core.NewSignal(cx, ""),
 		Column:    core.NewSignal(cx, protocol.BoardTodo),
 	}
+	b.cardByID = core.NewMemoFunc(cx, func() map[string]protocol.BoardCard {
+		byBoard := b.byBoard.Get()
+		if len(byBoard) == 0 {
+			return nil
+		}
+		total := 0
+		for _, cards := range byBoard {
+			total += len(cards)
+		}
+		if total == 0 {
+			return nil
+		}
+		out := make(map[string]protocol.BoardCard, total)
+		for _, cards := range byBoard {
+			for i := range cards {
+				out[cards[i].ID] = cards[i]
+			}
+		}
+		return out
+	}, nil)
+	return b
 }
 
 // CurrentProjectID is the project whose board the Fleet screen shows: the picked one, else the selected workspace's, else the first project (tracked).
@@ -104,6 +126,10 @@ func (b *BoardsState) ColumnCards(status protocol.WorkspaceBoardStatus) []protoc
 func (b *BoardsState) CardForWorkspace(ws protocol.Workspace) (protocol.BoardCard, bool) {
 	if ws.BoardCardID == "" {
 		return protocol.BoardCard{}, false
+	}
+	if b.cardByID != nil {
+		c, ok := b.cardByID.Get()[ws.BoardCardID]
+		return c, ok
 	}
 	for _, cards := range b.byBoard.Get() {
 		for _, c := range cards {
@@ -271,7 +297,7 @@ func (b *BoardsState) AddCard(card protocol.BoardCard) {
 	})
 }
 
-// EditCard saves a card's title, prompt, attachments and agent overrides.
+// EditCard saves a card's title, prompt, attachments and session overrides.
 func (b *BoardsState) EditCard(card protocol.BoardCard) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.UpsertBoardCard(ctx, card)
@@ -279,12 +305,12 @@ func (b *BoardsState) EditCard(card protocol.BoardCard) {
 	})
 }
 
-// DeleteCard deletes a card; its workspace and agent stay.
+// DeleteCard deletes a card; its workspace and session stay.
 func (b *BoardsState) DeleteCard(cardID string) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error { return cl.DeleteBoardCard(ctx, cardID) })
 }
 
-// Start starts a To do card in its own worktree workspace and agent.
+// Start starts a To do card in its own worktree workspace and session.
 func (b *BoardsState) Start(cardID string) {
 	b.do(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: cardID})
@@ -307,7 +333,7 @@ func (b *BoardsState) Move(card protocol.BoardCard, status protocol.WorkspaceBoa
 	})
 }
 
-// SendBack sends a card's agent a message and returns the card to in progress.
+// SendBack sends a card's session a message and returns the card to in progress.
 func (b *BoardsState) SendBack(cardID, message string) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SendBackBoardCard(ctx, cardID, message)
@@ -361,9 +387,9 @@ func (b *BoardsState) SaveBoard(bd protocol.Board) {
 	})
 }
 
-// OpenChat opens a started card's agent.
+// OpenChat opens a started card's session.
 func (b *BoardsState) OpenChat(card protocol.BoardCard) {
-	if card.AgentID != "" && b.app.OpenAgent(card.AgentID) {
+	if card.SessionID != "" && b.app.OpenSession(card.SessionID) {
 		return
 	}
 	if card.WorkspaceID != "" {
@@ -371,10 +397,10 @@ func (b *BoardsState) OpenChat(card protocol.BoardCard) {
 	}
 }
 
-// RunInChat puts a To do card's prompt and attachments in the open chat's composer and links the card to that chat's agent, so the agent's next finished turn moves the card to review (Alma's ▶ run in the open chat).
+// RunInChat puts a To do card's prompt and attachments in the open chat's composer and links the card to that chat's session, so the session's next finished turn moves the card to review (Alma's ▶ run in the open chat).
 func (b *BoardsState) RunInChat(card protocol.BoardCard) {
-	agentID := b.app.SelectedAgentID.GetUntracked()
-	if agentID == "" {
+	sessionID := b.app.SelectedSessionID.GetUntracked()
+	if sessionID == "" {
 		return
 	}
 	draft := strings.TrimSpace(b.app.ComposerDraft.GetUntracked())
@@ -387,7 +413,7 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 		b.app.PendingAttachments.Set(append(slices.Clone(b.app.PendingAttachments.GetUntracked()), card.Attachments...))
 	}
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
-		_, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID, AgentID: agentID})
+		_, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID, SessionID: sessionID})
 		return err
 	})
 }
@@ -395,15 +421,15 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 // cardImageInlineBytes bounds an image a card carries inline, as the composer's attachments do.
 const cardImageInlineBytes = 512 * 1024
 
-// CardAttachments turns picked files into card attachments: small images travel inline so the card's agent sees them, other files by their path on this computer.
-func CardAttachments(paths []string) []protocol.AgentAttachment {
-	var out []protocol.AgentAttachment
+// CardAttachments turns picked files into card attachments: small images travel inline so the card's session sees them, other files by their path on this computer.
+func CardAttachments(paths []string) []protocol.SessionAttachment {
+	var out []protocol.SessionAttachment
 	for _, p := range paths {
 		if p == "" {
 			continue
 		}
 		mimeType := mime.TypeByExtension(filepath.Ext(p))
-		att := protocol.AgentAttachment{Type: "file", Name: filepath.Base(p), Path: p, MimeType: mimeType}
+		att := protocol.SessionAttachment{Type: "file", Name: filepath.Base(p), Path: p, MimeType: mimeType}
 		if strings.HasPrefix(mimeType, "image/") {
 			if info, err := os.Stat(p); err == nil && info.Size() <= cardImageInlineBytes {
 				if data, err := os.ReadFile(p); err == nil {

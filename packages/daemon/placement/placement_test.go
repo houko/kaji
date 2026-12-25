@@ -1,0 +1,308 @@
+//go:build !js
+
+package placement
+
+import (
+	"context"
+	"errors"
+	"math"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func idle() Reading {
+	return Reading{Cores: 8, MemoryTotal: 32 << 30, CPUPercent: ptr(5.0), MemoryPercent: ptr(20.0), DiskFree: ptr(uint64(100 << 30))}
+}
+
+func TestCapsDefaultToTheMachine(t *testing.T) {
+	for _, tc := range []struct {
+		cores  int
+		memory uint64
+		want   int
+	}{{8, 32 << 30, 8}, {16, 8 << 30, 4}, {4, 1 << 30, 1}, {0, 0, 1}, {6, 0, 6}} {
+		if got := (protocol.PlacementConfig{}).Effective(tc.cores, tc.memory); got.MaxSessions != tc.want || got.MaxCPUPercent != 80 || got.MaxMemoryPercent != 85 || got.MinFreeDiskGB != 10 {
+			t.Errorf("%d cores, %d bytes: %+v, want %d sessions", tc.cores, tc.memory, got, tc.want)
+		}
+	}
+}
+
+func TestGaugeRefusesAtEveryCap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Reading, *protocol.PlacementConfig)
+		want string
+	}{
+		{"idle", func(*Reading, *protocol.PlacementConfig) {}, ""},
+		{"off", func(_ *Reading, c *protocol.PlacementConfig) { c.Disabled = true }, protocol.PlacementOff},
+		{"draining", func(r *Reading, _ *protocol.PlacementConfig) { r.Draining = true }, protocol.PlacementDraining},
+		{"sessions", func(r *Reading, c *protocol.PlacementConfig) { r.Running, c.MaxSessions = 2, 2 }, protocol.PlacementSessions},
+		{"cpu", func(r *Reading, _ *protocol.PlacementConfig) { r.CPUPercent = ptr(200.0) }, protocol.PlacementCPU},
+		{"own cpu cap", func(r *Reading, c *protocol.PlacementConfig) { r.CPUPercent, c.MaxCPUPercent = ptr(45.0), 40 }, protocol.PlacementCPU},
+		{"memory", func(r *Reading, _ *protocol.PlacementConfig) { r.MemoryPercent = ptr(90.0) }, protocol.PlacementMemory},
+		{"disk", func(r *Reading, _ *protocol.PlacementConfig) { r.DiskFree = ptr(uint64(1 << 30)) }, protocol.PlacementDisk},
+		{"unknown readings", func(r *Reading, _ *protocol.PlacementConfig) { *r = Reading{Cores: 2} }, ""},
+	} {
+		r, cfg := idle(), protocol.PlacementConfig{}
+		tc.edit(&r, &cfg)
+		if l := NewGauge().Load(r, cfg); l.Reason != tc.want || l.Accepting != (tc.want == "") {
+			t.Errorf("%s: %q, accepting %v, want %q", tc.name, l.Reason, l.Accepting, tc.want)
+		}
+	}
+}
+
+func TestGaugeReopensOnlyClearlyBelowTheCap(t *testing.T) {
+	g := NewGauge()
+	step := func(memory float64) bool {
+		r := idle()
+		r.MemoryPercent = &memory
+		return g.Load(r, protocol.PlacementConfig{}).Accepting
+	}
+	for i, s := range []struct {
+		memory float64
+		want   bool
+	}{{84, true}, {85, false}, {84, false}, {76, false}, {75, true}, {84, true}} {
+		if got := step(s.memory); got != s.want {
+			t.Errorf("step %d at %v%%: accepting %v, want %v", i, s.memory, got, s.want)
+		}
+	}
+}
+
+func TestGaugeSmoothsCPU(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	load := func(cpu float64) protocol.HostLoad {
+		r := idle()
+		r.CPUPercent = &cpu
+		return g.Load(r, protocol.PlacementConfig{})
+	}
+	load(10)
+	c.t = c.t.Add(2 * time.Second)
+	if l := load(100); !l.Accepting || *l.CPUPercent > 30 {
+		t.Errorf("a short burst reads %v%%, accepting %v", *l.CPUPercent, l.Accepting)
+	}
+	for range 15 {
+		c.t = c.t.Add(2 * time.Second)
+		load(100)
+	}
+	if l := load(100); l.Accepting {
+		t.Errorf("half a minute at full load still accepts work at %v%%", *l.CPUPercent)
+	}
+	c.t = c.t.Add(2 * time.Minute)
+	if l := load(10); *l.CPUPercent != 10 {
+		t.Errorf("an old reading still counts: %v%%", *l.CPUPercent)
+	}
+}
+
+func TestReservationsHoldTheirRoom(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	cfg := protocol.PlacementConfig{MaxSessions: 2}
+	var mu sync.Mutex
+	var ids []string
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if id, _ := g.Reserve(idle(), cfg); id != "" {
+				mu.Lock()
+				ids = append(ids, id)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if len(ids) != 2 {
+		t.Fatalf("%d reservations for 2 sessions", len(ids))
+	}
+	g.Release(ids[0])
+	id, load := g.Reserve(idle(), cfg)
+	if id == "" || load.Reserved != 2 || load.Score != 1 {
+		t.Errorf("after a release: %q, %+v", id, load)
+	}
+	c.t = c.t.Add(reservationTTL + time.Second)
+	if l := g.Load(idle(), cfg); l.Reserved != 0 || !l.Accepting {
+		t.Errorf("abandoned reservations stay: %+v", l)
+	}
+}
+
+type fakeSource struct {
+	mu    sync.Mutex
+	hosts []Host
+	loads map[string]protocol.HostLoad
+	errs  map[string]error
+}
+
+func (f *fakeSource) Hosts() []Host { return f.hosts }
+
+func (f *fakeSource) Load(_ context.Context, id string) (protocol.HostLoad, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.loads[id], f.errs[id]
+}
+
+func (f *fakeSource) set(id string, score float64, reason string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.loads[id] = protocol.HostLoad{Score: score, Reason: reason, Accepting: reason == ""}
+}
+
+func newFake(c *clock, ids ...string) (*fakeSource, *Placer) {
+	f := &fakeSource{loads: map[string]protocol.HostLoad{}, errs: map[string]error{}}
+	for _, id := range ids {
+		f.hosts = append(f.hosts, Host{ID: id, Name: "host " + id, Online: true})
+	}
+	p := NewPlacer(f)
+	p.now = c.now
+	return f, p
+}
+
+func TestPlacerFollowsLoadWithoutFlapping(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "a", "b")
+	next := func() string {
+		t.Helper()
+		c.t = c.t.Add(Interval)
+		order := p.Order(t.Context())
+		if len(order) == 0 {
+			return "none"
+		}
+		return order[0].ID
+	}
+	f.set("", .5, "")
+	f.set("a", .2, "")
+	f.set("b", .3, "")
+	if got := next(); got != "a" {
+		t.Fatalf("the least loaded is a, got %q", got)
+	}
+	// Two hosts that trade places by a little keep the choice.
+	for i := range 10 {
+		f.set("a", .2+.1*float64(i%2), "")
+		f.set("b", .3-.1*float64(i%2), "")
+		if got := next(); got != "a" {
+			t.Fatalf("round %d: the choice flapped to %q", i, got)
+		}
+	}
+	f.set("a", .6, "")
+	f.set("b", .2, "")
+	if got := next(); got != "b" {
+		t.Errorf("a clearly less loaded host is not taken: %q", got)
+	}
+	f.set("b", .1, protocol.PlacementMemory)
+	if got := next(); got != "" {
+		t.Errorf("a full host keeps the choice: %q", got)
+	}
+	f.set("", 1, protocol.PlacementCPU)
+	f.set("a", 1, protocol.PlacementCPU)
+	if got := next(); got != "none" {
+		t.Errorf("work goes to %q while all are full", got)
+	}
+}
+
+func TestPlacerSkipsHostsItCannotJudge(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "gone", "old", "silent")
+	f.hosts[1].Online = false
+	f.errs["old"] = errors.New(`unsupported RPC "host.load.get.request"`)
+	for _, id := range []string{"gone", "old", "silent"} {
+		f.set(id, 0, "")
+	}
+	f.set("", .9, "")
+	p.Refresh(t.Context())
+	f.mu.Lock()
+	f.errs["silent"] = context.DeadlineExceeded
+	f.mu.Unlock()
+	for range 4 {
+		c.t = c.t.Add(Interval)
+		p.Refresh(t.Context())
+	}
+	want := map[string]string{"": "", "gone": protocol.PlacementOffline, "old": protocol.PlacementOutdated, "silent": protocol.PlacementNoAnswer}
+	for _, h := range p.Status(t.Context()).Hosts {
+		if h.Reason != want[h.ID] || h.Next != (h.ID == "") {
+			t.Errorf("%q: reason %q, next %v", h.ID, h.Reason, h.Next)
+		}
+	}
+	if order := p.Order(t.Context()); len(order) != 1 || order[0].ID != "" {
+		t.Errorf("order %+v", order)
+	}
+}
+
+// Several daemons that place work at the same moment, each with its own view, must fill a fleet to its caps and not beyond.
+func TestIndependentPlacersRespectTheCaps(t *testing.T) {
+	const hosts, placers, work = 4, 5, 12
+	c := &clock{time.Unix(1000, 0)}
+	cfg := protocol.PlacementConfig{MaxSessions: 3}
+	gauges := map[string]*Gauge{}
+	var ids []string
+	for i := range hosts {
+		id := string(rune('a' + i))
+		ids, gauges[id] = append(ids, id), NewGauge()
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	placed := map[string]int{}
+	for range placers {
+		src := &gaugeSource{ids: ids, gauges: gauges, cfg: cfg}
+		p := NewPlacer(src)
+		p.now = c.now
+		p.Refresh(t.Context())
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range work {
+				for _, h := range p.Order(context.Background()) {
+					id, load := gauges[h.ID].Reserve(idle(), cfg)
+					p.Note(h.ID, load)
+					if id != "" {
+						mu.Lock()
+						placed[h.ID]++
+						mu.Unlock()
+						break
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for _, id := range ids {
+		if placed[id] != cfg.MaxSessions {
+			t.Errorf("host %s runs %d sessions, its cap is %d", id, placed[id], cfg.MaxSessions)
+		}
+	}
+}
+
+type gaugeSource struct {
+	ids    []string
+	gauges map[string]*Gauge
+	cfg    protocol.PlacementConfig
+}
+
+func (s *gaugeSource) Hosts() (out []Host) {
+	for _, id := range s.ids {
+		out = append(out, Host{ID: id, Online: true})
+	}
+	return out
+}
+
+func (s *gaugeSource) Load(_ context.Context, id string) (protocol.HostLoad, error) {
+	return s.gauges[id].Load(idle(), s.cfg), nil
+}
+
+func TestScoreIsTheTightestCap(t *testing.T) {
+	r := idle()
+	r.Running, r.Queued, r.CPUPercent, r.MemoryPercent = 1, 1, ptr(20.0), ptr(68.0)
+	if l := NewGauge().Load(r, protocol.PlacementConfig{MaxSessions: 4}); math.Abs(l.Score-.8) > 1e-9 {
+		t.Errorf("score %v, want memory's 68/85", l.Score)
+	}
+}

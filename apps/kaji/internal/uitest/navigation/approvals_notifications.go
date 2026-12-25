@@ -27,17 +27,17 @@ func hasNotification(app *nsgotest.App, id string) bool {
 	return false
 }
 
-// ChildApprovalsInParent checks that a child agent's permission request shows in the attention slot of its parent's chat, labelled with the child, that the child's row says it awaits approval, and that answering from the parent unblocks the child.
+// ChildApprovalsInParent checks that a child session's permission request shows in the attention slot of its parent's chat, labelled with the child, that the child's row says it awaits approval, and that answering from the parent unblocks the child.
 func ChildApprovalsInParent(t *testing.T) {
 	app, cl, parent := fixture.StartApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	child, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: parent.WorkspaceID, Cwd: parent.Cwd, Config: protocol.AgentConfig{Provider: "demo", ParentAgentID: parent.ID, Title: "Write release notes"}})
+	child, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: parent.WorkspaceID, Cwd: parent.Cwd, Config: protocol.SessionConfig{Provider: "demo", ParentSessionID: parent.ID, Title: "Write release notes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: child.ID, Text: "Run shell verification with permission"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: child.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,12 +57,12 @@ func ChildApprovalsInParent(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, child.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	if a := fixture.AgentAttention(t, cl, child.ID); len(a.PendingPermissions) != 0 || a.Status == protocol.AgentStatusError {
+	if a := fixture.SessionAttention(t, cl, child.ID); len(a.PendingPermissions) != 0 || a.Status == protocol.SessionStatusError {
 		t.Fatalf("child not unblocked: %+v", a)
 	}
 }
 
-// NotificationActionsAndRetirement checks that another agent's permission notification carries Allow once and Deny where the platform shows a notification's buttons, that choosing Allow once re-reads the request and answers it without an in-app toast, and that answering retires the OS notification.
+// NotificationActionsAndRetirement checks that another session's permission notification carries Allow once and Deny where the platform shows a notification's buttons, that choosing Allow once re-reads the request and answers it without an in-app toast, and that answering retires the OS notification.
 func NotificationActionsAndRetirement(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("a platform target shows no notification the test can act on")
@@ -70,16 +70,16 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	app, cl, first := fixture.StartApprovalsTestApp(t, nsgotest.Environment(core.Environment{Locale: "en", NotificationActions: true}))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Deploy preview"}})
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Deploy preview"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The user stays on the first agent, so this app is told to notify about the other one.
-	app.Press("id:agent-tab-" + first.ID)
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: other.ID, Text: "Run shell verification with permission"}); err != nil {
+	// The user stays on the first session, so this app is told to notify about the other one.
+	app.Press("id:session-tab-" + first.ID)
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: other.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
-	noteID := protocol.AgentNotificationID(other.ID)
+	noteID := protocol.SessionNotificationID(other.ID)
 	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
 	for _, n := range app.Notifications {
 		if n.ID != noteID {
@@ -95,11 +95,11 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	}
 
 	app.ChooseNotificationAction(noteID, string(protocol.PermissionAllowOnce), "")
-	app.WaitUntil(10*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, other.ID).PendingPermissions) == 0 })
+	app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingPermissions) == 0 })
 	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
 }
 
-// NotificationActionsToastFallback checks that where a notification shows no buttons, another agent's permission notification offers Allow once / Deny on an in-app toast, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
+// NotificationActionsToastFallback checks that where a notification shows no buttons, another session's permission notification offers Allow once / Deny on an in-app toast, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
 func NotificationActionsToastFallback(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("a platform target shows a notification's buttons, so the app shows no toast")
@@ -107,16 +107,16 @@ func NotificationActionsToastFallback(t *testing.T) {
 	app, cl, first := fixture.StartApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	other, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Deploy preview"}})
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Deploy preview"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The user stays on the first agent, so this app is told to notify about the other one.
-	app.Press("id:agent-tab-" + first.ID)
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: other.ID, Text: "Run shell verification with permission"}); err != nil {
+	// The user stays on the first session, so this app is told to notify about the other one.
+	app.Press("id:session-tab-" + first.ID)
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: other.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
-	noteID := protocol.AgentNotificationID(other.ID)
+	noteID := protocol.SessionNotificationID(other.ID)
 	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
 	app.WaitFor("id:notify-action-allow", 8*time.Second)
 	app.WaitFor("text:Bash - git status --short", 3*time.Second)
@@ -124,18 +124,18 @@ func NotificationActionsToastFallback(t *testing.T) {
 	app.Screenshot("approvals-02-notification-actions")
 
 	app.Press("id:notify-action-allow")
-	app.WaitUntil(10*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, other.ID).PendingPermissions) == 0 })
-	// The permission is answered, so the notification goes; the agent's later finish may notify again only once the user opts into finishes.
+	app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingPermissions) == 0 })
+	// The permission is answered, so the notification goes; the session's later finish may notify again only once the user opts into finishes.
 	app.WaitForGone("id:notify-action-allow", 5*time.Second)
 	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
 }
 
-// lastAssistantText returns the agent's latest assistant message.
-func lastAssistantText(t *testing.T, cl *client.Client, agentID string) string {
+// lastAssistantText returns the session's latest assistant message.
+func lastAssistantText(t *testing.T, cl *client.Client, sessionID string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	res, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 500})
+	res, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Limit: 500})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,12 +147,12 @@ func lastAssistantText(t *testing.T, cl *client.Client, agentID string) string {
 	return ""
 }
 
-// QuestionDigitKeysAndAttachments checks that digits pick a pending question's options while the attention slot holds the keyboard, and that a file pasted into the answer reaches the agent as a saved path.
+// QuestionDigitKeysAndAttachments checks that digits pick a pending question's options while the attention slot holds the keyboard, and that a file pasted into the answer reaches the session as a saved path.
 func QuestionDigitKeysAndAttachments(t *testing.T) {
-	app, cl, agent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
+	app, cl, session := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent.ID, Text: "Ask me a question about storage"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: session.ID, Text: "Ask me a question about storage"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:question-form-card", 8*time.Second)
@@ -163,21 +163,21 @@ func QuestionDigitKeysAndAttachments(t *testing.T) {
 	app.Settle()
 	app.Screenshot("approvals-03-question-attachment")
 
-	// From the agent's tab, mod+shift+a gives the attention slot the keyboard; there 2 picks the second option, and on the last single-choice question that answers it.
-	app.Focus("id:agent-tab-" + agent.ID)
+	// From the session's tab, mod+shift+a gives the attention slot the keyboard; there 2 picks the second option, and on the last single-choice question that answers it.
+	app.Focus("id:session-tab-" + session.ID)
 	app.Key("mod+shift+a")
 	app.Settle()
 	app.Screenshot("approvals-03-question-digits")
 	app.Key("2")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
-	if _, err := cl.WaitForFinish(ctx, agent.ID, 10000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, session.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
-	saved := filepath.Join(agent.Cwd, ".kaji", "uploads", "schema-notes.txt")
+	saved := filepath.Join(session.Cwd, ".kaji", "uploads", "schema-notes.txt")
 	if b, err := os.ReadFile(saved); err != nil || !strings.Contains(string(b), "users") {
 		t.Fatalf("pasted attachment not uploaded: %v", err)
 	}
-	reply := lastAssistantText(t, cl, agent.ID)
+	reply := lastAssistantText(t, cl, session.ID)
 	if !strings.Contains(reply, "PostgreSQL") || strings.Contains(reply, "**Notes**") || !strings.Contains(reply, filepath.Join(".kaji", "uploads", "schema-notes.txt")) {
 		t.Fatalf("the answer missed the digit choice or the attachment: %q", reply)
 	}

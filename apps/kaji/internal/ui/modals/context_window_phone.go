@@ -15,9 +15,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// contextWindowSheet is how full the open agent's context is and what it was filled with, how much of the account is left, and the way to make room.
+// contextWindowSheet is how full the open session's context is and what it was filled with, how much of the account is left, and the way to make room.
 func contextWindowSheet(cx *core.Scope, app *state.AppState) core.Node {
-	usage := func() protocol.AgentUsage { return selectedUsage(app) }
+	usage := func() protocol.SessionUsage { return selectedUsage(app) }
 	number := func(n int64) string { return i18n.FormatInteger(i18n.Language(cx), float64(n)) }
 	return phone.Sheet{TestID: "context-window-dialog", Open: app.ContextWindowOpen.Get, OnClose: func() { app.ContextWindowOpen.Set(false) }, Title: func() string { return locales.PhWorkContext(cx) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		fill := func() float64 {
@@ -38,7 +38,7 @@ func contextWindowSheet(cx *core.Scope, app *state.AppState) core.Node {
 			),
 			accountUsage(cx, app),
 			core.View{Style: core.Style{Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{
-				phone.Button{TestID: "btn-compact-context", Kind: phone.Primary, Text: func() string { return locales.ContextCompactNow(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedAgent() == nil }, OnPress: func() { compactContext(app) }},
+				phone.Button{TestID: "btn-compact-context", Kind: phone.Primary, Text: func() string { return locales.ContextCompactNow(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedSession() == nil }, OnPress: func() { compactContext(app) }},
 			}},
 		}
 	})}}
@@ -77,10 +77,10 @@ func usageMeter(cx *core.Scope, label func() string, pct func() float64, value, 
 	return core.View{Style: core.Style{Gap: 6, Padding: core.Symmetric(8, phone.Inset)}, Children: kids}
 }
 
-// accountUsage is what the open agent's provider has left on the account, nothing while its source reports no quota.
+// accountUsage is what the open session's provider has left on the account, nothing while its source reports no quota.
 func accountUsage(cx *core.Scope, app *state.AppState) core.Node {
 	snap := func() protocol.UsageSnapshot {
-		if ag := app.SelectedAgent(); ag != nil {
+		if ag := app.SelectedSession(); ag != nil {
 			u, _ := app.UsageSnapshotFor(ag.Provider)
 			return u
 		}

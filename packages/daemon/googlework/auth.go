@@ -28,7 +28,9 @@ var ErrStorage = errors.New("secure store unavailable")
 type Access struct{ Files, Mail, Events bool }
 
 func (a Access) Scopes() []string {
-	s := []string{"openid", "https://www.googleapis.com/auth/userinfo.email"}
+	s := make([]string, 2, 7)
+	s[0] = "openid"
+	s[1] = "https://www.googleapis.com/auth/userinfo.email"
 	if a.Files {
 		s = append(s, "https://www.googleapis.com/auth/drive.metadata.readonly", "https://www.googleapis.com/auth/drive.file")
 	}
@@ -55,7 +57,7 @@ func Import(r io.Reader) (Client, error) {
 		return Client{}, ErrClient
 	}
 	c := Client{doc.Installed.ID, doc.Installed.Secret}
-	if !strings.HasSuffix(c.ID, ".apps.googleusercontent.com") || c.Secret == "" || strings.ContainsAny(c.ID+c.Secret, " \n\r\t") {
+	if !strings.HasSuffix(c.ID, ".apps.googleusercontent.com") || c.Secret == "" || strings.ContainsAny(c.ID, " \n\r\t") || strings.ContainsAny(c.Secret, " \n\r\t") {
 		return Client{}, ErrClient
 	}
 	return c, nil
@@ -220,6 +222,10 @@ func (c Client) StartConnect(ctx context.Context, access Access) (*AuthFlow, err
 			case <-waitCtx.Done():
 				return Account{}, waitCtx.Err()
 			case <-failed:
+				// Close stops the listener too, which is a cancel and not a failure.
+				if err := flowCtx.Err(); err != nil {
+					return Account{}, err
+				}
 				return Account{}, ErrConsent
 			case code = <-codes:
 			}
@@ -232,7 +238,7 @@ func (c Client) StartConnect(ctx context.Context, access Access) (*AuthFlow, err
 			}
 			granted, _ := token.Extra("scope").(string)
 			for _, scope := range cfg.Scopes[2:] {
-				if !strings.Contains(" "+granted+" ", " "+scope+" ") {
+				if !hasSpaceToken(granted, scope) {
 					return Account{}, ErrConsent
 				}
 			}
@@ -276,4 +282,15 @@ func (a *Account) HTTP(ctx context.Context, store Store) (*http.Client, error) {
 		}
 	}
 	return oauth2.NewClient(ctx, oauth2.StaticTokenSource(token)), nil
+}
+
+func hasSpaceToken(list, token string) bool {
+	for rest := list; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, " ")
+		if part == token {
+			return true
+		}
+	}
+	return false
 }

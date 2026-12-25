@@ -88,11 +88,11 @@ func settingsBoardColumn(cx *core.Scope, app *state.AppState, c fleetBoardColumn
 				return phone.Card(cx, "", phone.ActionRow{TestID: "board-add-card", Icon: lucide.Plus, Text: func() string { return locales.BoardAddCard(cx) }, OnPress: func() { adding.Set(true) }})
 			}}
 		}},
-		core.Each(func() []protocol.BoardCard { return app.Boards.ColumnCards(c.Status) }, func(card protocol.BoardCard) string { return card.ID }, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.BoardCard { return app.Boards.ColumnCards(c.Status) }, func(card protocol.BoardCard) string { return card.ID }, equalBoardCard, func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 			return phone.Pad(0, boardCardView(cx, app, item, prev, next))
 		}),
 		core.Show{When: func() bool { return len(items()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return settingsCard(cx, core.Each(items, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+			return settingsCard(cx, core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, equalWorkspace, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 				return settingsBoardWorkspace(cx, app, item, prev, next)
 			}))
 		}},
@@ -119,7 +119,7 @@ func settingsBoardWorkspace(cx *core.Scope, app *state.AppState, item func() pro
 	return core.View{TestID: "kanban-card-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: kids}
 }
 
-// settingsArenas are the prompts that several agents work on side by side, each with its workspaces, newest first (tracked).
+// settingsArenas are the prompts that several sessions work on side by side, each with its workspaces, newest first (tracked).
 func settingsArenas(app *state.AppState) []arenaGroupView {
 	var out []arenaGroupView
 	at := map[string]int{}
@@ -141,7 +141,7 @@ func settingsArenas(app *state.AppState) []arenaGroupView {
 // PhoneArenaCount is how many prompts are being compared (tracked).
 func PhoneArenaCount(app *state.AppState) int { return len(settingsArenas(app)) }
 
-// PhoneArenas compares what several agents made of one prompt: each attempt opens its conversation, and one of them is kept.
+// PhoneArenas compares what several sessions made of one prompt: each attempt opens its conversation, and one of them is kept.
 func PhoneArenas(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
 	launch := func() { app.ArenaLauncherOpen.Set(true) }
@@ -150,10 +150,10 @@ func PhoneArenas(cx *core.Scope, app *state.AppState) core.Node {
 		return phone.Column("spaces-arenas",
 			core.View{Style: core.Style{Height: core.Pt(8)}},
 			phone.Card(cx, "", phone.ActionRow{TestID: "spaces-arena-new", Icon: lucide.Plus, Text: func() string { return locales.FleetLaunchArena(cx) }, OnPress: launch}),
-			core.Each(groups.Get, func(g arenaGroupView) string { return g.GroupID }, func(cx *core.Scope, group func() arenaGroupView, _ func() int) core.Node {
+			core.EachFunc(groups.Get, func(g arenaGroupView) string { return g.GroupID }, equalArenaGroupView, func(cx *core.Scope, group func() arenaGroupView, _ func() int) core.Node {
 				return core.View{TestID: "arena-group-" + group().GroupID, Children: []core.Node{
 					core.Text{Role: core.RoleHeader, ContentFunc: func() string { return cmp.Or(group().Prompt, locales.PhSpaceCompare(cx)) }, MaxLines: 3, Style: phone.TypeBody.Merge(core.Style{FontWeight: ui.Medium, Margin: core.Edges{Top: 20, Bottom: 8}, Padding: core.Symmetric(0, 2*phone.Inset)}), StyleFunc: theme.Colored(colors.Text)},
-					phone.Card(cx, "", core.Each(func() []protocol.Workspace { return group().Lanes }, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, lane func() protocol.Workspace, _ func() int) core.Node {
+					phone.Card(cx, "", core.EachFunc(func() []protocol.Workspace { return group().Lanes }, func(w protocol.Workspace) string { return w.ID }, equalWorkspace, func(cx *core.Scope, lane func() protocol.Workspace, _ func() int) core.Node {
 						return settingsArenaLane(cx, app, lane)
 					})),
 				}}

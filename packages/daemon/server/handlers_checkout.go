@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -23,13 +24,14 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeToBaseResp, sm.RequestID, nil, err)
 			return true
 		}
-		if strings.TrimSpace(req.BaseRef) == "" {
-			req.BaseRef = d.storedBaseRef(req.Cwd)
+		if req.BaseRef = d.baseRefFor(req.Cwd, req.BaseRef); req.BaseRef == "" {
+			req.BaseRef = d.git.DefaultBranch(ctx, req.Cwd)
 		}
 		opCwd, err := d.git.MergeToBase(ctx, req)
 		resp := checkoutOpResponse(req.Cwd, err)
 		resp.OperationCwd = opCwd
 		if err == nil {
+			resp.BaseBranch, _ = git.MergeTargetBranch(req.BaseRef)
 			d.notifyCheckoutMutation(req.Cwd)
 			if opCwd != "" && absRoot(opCwd) != absRoot(req.Cwd) {
 				d.notifyCheckoutMutation(opCwd)
@@ -44,9 +46,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeFromBaseResp, sm.RequestID, nil, err)
 			return true
 		}
-		if strings.TrimSpace(req.BaseRef) == "" {
-			req.BaseRef = d.storedBaseRef(req.Cwd)
-		}
+		req.BaseRef = d.baseRefFor(req.Cwd, req.BaseRef)
 		err := d.git.MergeFromBase(ctx, req)
 		if err == nil {
 			d.notifyCheckoutMutation(req.Cwd)
@@ -73,11 +73,11 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 	case protocol.MsgCheckoutFetchUpstreamReq:
 		var req protocol.CheckoutFetchUpstreamRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		moved, err := d.git.FetchUpstream(ctx, req.Cwd)
-		if moved {
+		resp, err := d.git.FetchUpstream(ctx, req.Cwd)
+		if resp.Moved {
 			d.notifyCheckoutMutation(req.Cwd)
 		}
-		d.sendSessionReply(client, protocol.MsgCheckoutFetchUpstreamResp, sm.RequestID, protocol.CheckoutFetchUpstreamResponse{Moved: moved}, err)
+		d.sendSessionReply(client, protocol.MsgCheckoutFetchUpstreamResp, sm.RequestID, resp, err)
 		return true
 
 	case protocol.MsgValidateBranchReq:
@@ -163,25 +163,52 @@ func (d *Daemon) notifyCheckoutMutation(cwd string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		st := d.git.Status(ctx, cwd, "")
+		st := d.git.Status(ctx, cwd, d.storedBaseRef(cwd))
 		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()
 }
 
-// storedBaseRef returns the base branch recorded on the workspace whose checkout is cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
+// baseRefFor is the base branch a request on cwd means: the one it names, else the one of its workspace, or "" for the repository's default.
+func (d *Daemon) baseRefFor(cwd, named string) string {
+	if named = strings.TrimSpace(named); named != "" {
+		return named
+	}
+	return d.storedBaseRef(cwd)
+}
+
+// storedBaseRef returns the base branch recorded on the workspace whose checkout holds cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
 func (d *Daemon) storedBaseRef(cwd string) string {
 	list, err := d.store.ListWorkspaces(false)
-	if err != nil {
+	if err != nil || len(list) == 0 {
 		return ""
 	}
-	root := absRoot(cwd)
+	var bases map[string]string
 	for _, ws := range list {
-		if absRoot(ws.Cwd) == root && strings.TrimSpace(ws.BaseBranch) != "" {
-			return ws.BaseBranch
+		base := strings.TrimSpace(ws.BaseBranch)
+		if base == "" {
+			continue
+		}
+		if bases == nil {
+			bases = make(map[string]string)
+		}
+		root := absRoot(ws.Cwd)
+		if bases[root] == "" {
+			bases[root] = base
 		}
 	}
-	return ""
+	if len(bases) == 0 {
+		return ""
+	}
+	for dir := absRoot(cwd); ; dir = filepath.Dir(dir) {
+		if base := bases[dir]; base != "" {
+			return base
+		}
+		// A workspace above the checkout's root has another checkout.
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil || filepath.Dir(dir) == dir {
+			return ""
+		}
+	}
 }
 
 // syncWorkspaceBranch records a renamed branch on the workspaces whose checkout is cwd.
@@ -190,8 +217,9 @@ func (d *Daemon) syncWorkspaceBranch(cwd, branch string) {
 	if err != nil {
 		return
 	}
+	target := absRoot(cwd)
 	for _, ws := range list {
-		if absRoot(ws.Cwd) != absRoot(cwd) || ws.Branch == branch {
+		if absRoot(ws.Cwd) != target || ws.Branch == branch {
 			continue
 		}
 		ws.Branch = branch
@@ -217,12 +245,10 @@ func (d *Daemon) setWorkspaceBaseBranch(ctx context.Context, req protocol.Worksp
 	if !check.Exists {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: "branch not found: " + ref, Workspace: ws}
 	}
-	ws.BaseBranch = check.ResolvedRef
-	saved, err := d.store.SaveWorkspace(ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.BaseBranch = check.ResolvedRef })
 	if err != nil {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: err.Error(), Workspace: ws}
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return protocol.WorkspaceSetBaseBranchResponse{Accepted: true, BaseRef: saved.BaseBranch, Workspace: saved}
 }
 
@@ -250,7 +276,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.agents.HasUnreadable(ws.ID) {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.sessions.HasUnreadable(ws.ID) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL

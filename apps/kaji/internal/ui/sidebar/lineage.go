@@ -71,15 +71,18 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 }
 
 // provenanceBadge marks a workspace that did not come from the app on this kind of device with a small icon whose tooltip says where it came from (Orca workspace provenance hover).
-func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
 	colors := ui.ColorsOf(cx)
-	provenance := func() protocol.WorkspaceProvenance { return item().Provenance(app.Agents.Get()) }
+	wsID := core.Untracked(cx, item).ID
+	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
+		return idx.sessions.Get().provenanceOf(item())
+	}).Get
 	return core.Show{
 		When: func() bool { return provenance() != protocol.ProvenanceUser },
 		Then: func(cx *core.Scope) core.Node {
 			return ui.Tooltip{
-				TestID:   "ws-provenance-" + item().ID,
-				TextFunc: func() string { return state.WorkspaceProvenanceText(cx, item(), app.Agents.Get()) },
+				TestID:   "ws-provenance-" + wsID,
+				TextFunc: func() string { return provenanceTextFrom(cx, item(), idx.sessions.Get()) },
 				Style:    core.Style{FlexShrink: core.NoShrink},
 				Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
 					return theme.Icon(provenanceIcon(provenance()), 11, colors.Faint)
@@ -93,7 +96,7 @@ func provenanceIcon(p protocol.WorkspaceProvenance) func() *core.SVG {
 	switch p {
 	case protocol.ProvenanceCLI:
 		return lucide.SquareTerminal
-	case protocol.ProvenanceMCPAgent:
+	case protocol.ProvenanceMCPSession:
 		return lucide.Bot
 	case protocol.ProvenanceOtherClient:
 		return lucide.Smartphone

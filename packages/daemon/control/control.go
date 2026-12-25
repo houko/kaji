@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -69,9 +70,12 @@ type StopResult struct {
 // ErrUnresponsive is returned when the recorded daemon process is alive but does not answer /health, so Stop will not signal it without Force.
 var ErrUnresponsive = errors.New("the recorded daemon process does not answer /health")
 
-// Find returns the daemon published for home when its process is alive. Healthy reports whether /health answered with the same server ID.
+// takeoverWait bounds how long find waits for a daemon behind a balancer that does not answer, because another one usually takes over from it at that moment.
+const takeoverWait = 10 * time.Second
+
+// Find returns the daemon published for home when its process, or the balancer in front of it, is alive. Healthy reports whether /health answered with the same server ID.
 func Find(home string) (Instance, bool, error) {
-	mgr, err := config.Open(home)
+	mgr, err := config.OpenRecords(home)
 	if err != nil {
 		return Instance{}, false, err
 	}
@@ -79,6 +83,15 @@ func Find(home string) (Instance, bool, error) {
 }
 
 func find(mgr *config.Manager) (Instance, bool, error) {
+	for deadline := time.Now().Add(takeoverWait); ; time.Sleep(100 * time.Millisecond) {
+		inst, ok, err := look(mgr)
+		if err != nil || !ok || inst.Healthy || inst.BalancerPID == 0 || time.Now().After(deadline) {
+			return inst, ok, err
+		}
+	}
+}
+
+func look(mgr *config.Manager) (Instance, bool, error) {
 	rec, err := mgr.ReadPID()
 	if errors.Is(err, os.ErrNotExist) {
 		return Instance{}, false, nil
@@ -86,12 +99,17 @@ func find(mgr *config.Manager) (Instance, bool, error) {
 	if err != nil {
 		return Instance{}, false, err
 	}
-	if !ProcessAlive(rec.PID) {
+	if !ProcessAlive(rec.PID) && !ProcessAlive(rec.BalancerPID) {
 		return Instance{}, false, nil
 	}
 	inst := Instance{PIDRecord: rec}
 	inst.Healthy = probeHealth(rec.ListenAddr, rec.ServerID, time.Second)
 	return inst, true, nil
+}
+
+// Answers asks the daemon of inst once more, with more time than Find has: on a busy computer a healthy daemon can need longer. One that is gone, or another one at its address, is still told at once.
+func (inst Instance) Answers(timeout time.Duration) bool {
+	return probeHealth(inst.ListenAddr, inst.ServerID, timeout)
 }
 
 // Start launches `kaji daemon run` detached from the caller (its own session or process group, output appended to daemon.log) unless a healthy daemon already serves home, and waits until it answers /health.
@@ -140,14 +158,16 @@ func Start(opts StartOptions) (StartResult, error) {
 	go func() { exited <- cmd.Wait() }()
 
 	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
 	for time.Now().Before(deadline) {
 		select {
 		case werr := <-exited:
 			return StartResult{}, startFailure(logPath, werr)
-		case <-time.After(100 * time.Millisecond):
+		case <-ticker.C:
 		}
 		rec, err := mgr.ReadPID()
-		if err != nil || rec.PID != pid {
+		if err != nil || rec.PID != pid && rec.BalancerPID != pid {
 			continue
 		}
 		if probeHealth(rec.ListenAddr, rec.ServerID, time.Second) {
@@ -170,7 +190,7 @@ func startFailure(logPath string, werr error) error {
 
 // Stop asks the daemon for home to exit, first over RequestShutdown and otherwise by signal, and waits for it to go away.
 func Stop(home string, opts StopOptions) (StopResult, error) {
-	mgr, err := config.Open(home)
+	mgr, err := config.OpenRecords(home)
 	if err != nil {
 		return StopResult{}, err
 	}
@@ -212,8 +232,13 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 	if !opts.Force {
 		return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d did not exit within %s; rerun with --force", inst.PID, timeout)
 	}
-	if p, err := os.FindProcess(inst.PID); err == nil {
-		_ = p.Kill()
+	for _, pid := range []int{inst.PID, inst.BalancerPID} {
+		if pid <= 0 {
+			continue
+		}
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
 	}
 	if waitGone(inst, killTimeout) {
 		mgr.ClearPID()
@@ -222,11 +247,11 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 	return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d survived a forced kill", inst.PID)
 }
 
-// waitGone waits until the daemon process exits.
+// waitGone waits until the daemon process and its balancer, which holds the listen address, exit.
 func waitGone(inst Instance, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if !ProcessAlive(inst.PID) {
+		if !ProcessAlive(inst.PID) && (inst.BalancerPID == 0 || !ProcessAlive(inst.BalancerPID)) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -234,6 +259,16 @@ func waitGone(inst Instance, timeout time.Duration) bool {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// healthClient is shared across local /health probes; Proxy is nil so loopback probes skip environment proxy parsing and reuse keep-alive connections.
+var healthClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:               nil,
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     30 * time.Second,
+	},
 }
 
 // Healthy reports whether a Kaji daemon answers /health on addr.
@@ -244,20 +279,42 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 	if addr == "" {
 		return false
 	}
-	hc := http.Client{Timeout: timeout}
-	resp, err := hc.Get("http://" + addr + "/health")
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := healthClient.Do(req)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return false
+	}
+	var buf [1024]byte
+	n, err := io.ReadFull(resp.Body, buf[:])
+	var raw []byte
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		raw = buf[:n]
+	} else if err != nil {
+		return false
+	} else {
+		rest, rerr := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		if rerr != nil {
+			return false
+		}
+		raw = make([]byte, n+len(rest))
+		copy(raw, buf[:n])
+		copy(raw[n:], rest)
 	}
 	var body struct {
 		Status   string `json:"status"`
 		ServerID string `json:"serverId"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return false
 	}
 	return body.Status == "ok" && (serverID == "" || body.ServerID == serverID)

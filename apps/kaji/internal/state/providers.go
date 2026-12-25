@@ -6,12 +6,43 @@ import (
 	"net"
 	"net/url"
 	"slices"
-	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
 )
+
+// providerSliceIndex caches an O(1) provider-ID-to-index map for a []protocol.ProviderSnapshotEntry
+// snapshot. Retaining list prevents GC from reusing its backing array at the same address (ABA-safe).
+type providerSliceIndex struct {
+	ptr    uintptr
+	length int
+	list   []protocol.ProviderSnapshotEntry
+	byID   map[string]int
+}
+
+var cachedProviderSliceIndex atomic.Pointer[providerSliceIndex]
+
+func getProviderSliceIndex(list []protocol.ProviderSnapshotEntry) *providerSliceIndex {
+	n := len(list)
+	if n == 0 {
+		return nil
+	}
+	ptr := sliceDataPtr(list)
+	if ix := cachedProviderSliceIndex.Load(); ix != nil && ix.ptr == ptr && ix.length == n {
+		return ix
+	}
+	byID := make(map[string]int, n)
+	for i := range list {
+		if _, exists := byID[list[i].Provider]; !exists {
+			byID[list[i].Provider] = i
+		}
+	}
+	ix := &providerSliceIndex{ptr: ptr, length: n, list: list, byID: byID}
+	cachedProviderSliceIndex.Store(ix)
+	return ix
+}
 
 // LocalProviderHost excludes explicitly configured remote endpoints even when they occupy the default host slot.
 func (s *AppState) LocalProviderHost() bool {
@@ -27,11 +58,16 @@ func (s *AppState) LocalProviderHost() bool {
 
 // ProviderByID returns the provider snapshot with the given id.
 func (s *AppState) ProviderByID(id string) *protocol.ProviderSnapshotEntry {
-	for _, p := range s.Providers.Get() {
-		if p.Provider == id {
-			p := p
-			return &p
-		}
+	if id == "" {
+		return nil
+	}
+	list := s.Providers.Get()
+	ix := getProviderSliceIndex(list)
+	if ix == nil {
+		return nil
+	}
+	if idx, ok := ix.byID[id]; ok && idx < len(list) && list[idx].Provider == id {
+		return &list[idx]
 	}
 	return nil
 }
@@ -63,17 +99,17 @@ func (s *AppState) ComposerModelEntry() *protocol.AgentModelDefinition {
 	return &protocol.AgentModelDefinition{Provider: p.Provider, ID: id, Label: id, ThinkingOptions: def.ThinkingOptions, DefaultThinkingOptionID: def.DefaultThinkingOptionID}
 }
 
-// SubagentModel is what the agents that agents create run on the active host, without a provider when they run what their creator runs (tracked).
-func (s *AppState) SubagentModel() protocol.ChildAgentModel {
-	return s.DaemonConfig.Get().ChildAgentModel
+// SubagentModel is what the sessions that sessions create run on the active host, without a provider when they run what their creator runs (tracked).
+func (s *AppState) SubagentModel() protocol.ChildSessionModel {
+	return s.DaemonConfig.Get().ChildSessionModel
 }
 
-// SelectSubagentModel sets what such agents run from now on, in every conversation on the active host.
-func (s *AppState) SelectSubagentModel(m protocol.ChildAgentModel) {
-	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ChildAgentModel = m }, nil)
+// SelectSubagentModel sets what such sessions run from now on, in every conversation on the active host.
+func (s *AppState) SelectSubagentModel(m protocol.ChildSessionModel) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ChildSessionModel = m }, nil)
 }
 
-// SubagentModelEntry is the catalog's entry of the model such agents run, nil when they follow their creator or the catalog does not list it (tracked).
+// SubagentModelEntry is the catalog's entry of the model such sessions run, nil when they follow their creator or the catalog does not list it (tracked).
 func (s *AppState) SubagentModelEntry() *protocol.AgentModelDefinition {
 	m := s.SubagentModel()
 	p := s.ProviderByID(m.Provider)
@@ -129,8 +165,7 @@ func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.
 func ControlsForModel(p protocol.ProviderSnapshotEntry, model string) []protocol.AgentOptionControl {
 	var out []protocol.AgentOptionControl
 	for _, c := range p.Controls {
-		everyModel := len(c.Models) == 0 && len(c.ModelPrefixes) == 0
-		if everyModel || slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) }) {
+		if c.AppliesTo(model) {
 			out = append(out, c)
 		}
 	}
@@ -231,8 +266,8 @@ func (s *AppState) SelectComposerProvider(id string) {
 		}
 		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(*p, modelID)))
 	})
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
 	s.RememberComposerSelection()
 	s.RefreshComposerCommands()
@@ -252,26 +287,26 @@ func (s *AppState) SelectComposerModel(id string) {
 		}
 		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(*p, id)))
 	})
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: id, ThinkingOption: s.ComposerThinking.GetUntracked()})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Model: id, ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
 	s.RememberComposerSelection()
 }
 
-// SelectComposerMode switches the composer (and active agent) mode.
+// SelectComposerMode switches the composer (and active session) mode.
 func (s *AppState) SelectComposerMode(id string) {
 	s.ComposerMode.Set(id)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: id})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Mode: id})
 	}
 	s.RememberComposerSelection()
 }
 
-// SelectComposerThinking switches the composer (and active agent) thinking level.
+// SelectComposerThinking switches the composer (and active session) thinking level.
 func (s *AppState) SelectComposerThinking(id string) {
 	s.ComposerThinking.Set(id)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: id})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, ThinkingOption: id})
 	}
 	s.RememberComposerSelection()
 }
@@ -291,8 +326,8 @@ func (s *AppState) SetComposerOption(key string, value any) {
 		next = nil
 	}
 	s.ComposerOptions.Set(next)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ProviderOptions: map[string]any{key: value}})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, ProviderOptions: map[string]any{key: value}})
 	}
 }
 
@@ -339,7 +374,7 @@ func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserC
 	})
 }
 
-// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
+// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Session/session" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
 func ParseCustomACPCommand(line string) (command string, args []string, err error) {
 	fields, err := shell.Fields(line, func(name string) string {
 		switch name {
@@ -397,6 +432,7 @@ func (s *AppState) RefreshProviders() {
 	if cl == nil {
 		return
 	}
+	reads := s.providerReads
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -406,7 +442,7 @@ func (s *AppState) RefreshProviders() {
 				return
 			}
 			if err == nil {
-				s.Providers.Set(provs)
+				s.setProviders(provs, reads)
 			} else if s.Shell.OnboardingOpen.GetUntracked() {
 				s.NotifyError(err.Error())
 			}
@@ -414,8 +450,27 @@ func (s *AppState) RefreshProviders() {
 	}()
 }
 
+// setProviders applies a provider list asked for when providerReads was since. A provider refreshed on its own meanwhile keeps that newer entry, as the list may still lack the models the refresh found.
+func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since uint64) {
+	list = slices.Clone(list)
+	for _, cur := range s.Providers.GetUntracked() {
+		if s.providerReadAt[cur.Provider] <= since {
+			continue
+		}
+		if i := slices.IndexFunc(list, func(p protocol.ProviderSnapshotEntry) bool { return p.Provider == cur.Provider }); i >= 0 {
+			list[i] = cur
+		}
+	}
+	s.Providers.Set(list)
+}
+
 // upsertProvider replaces one provider snapshot in the list.
 func (s *AppState) upsertProvider(p protocol.ProviderSnapshotEntry) {
+	if s.providerReadAt == nil {
+		s.providerReadAt = make(map[string]uint64)
+	}
+	s.providerReads++
+	s.providerReadAt[p.Provider] = s.providerReads
 	list := append([]protocol.ProviderSnapshotEntry(nil), s.Providers.GetUntracked()...)
 	for i := range list {
 		if list[i].Provider == p.Provider {
@@ -532,8 +587,8 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 	}()
 }
 
-// SaveAgentProfile creates or updates an agent profile; done runs on the UI thread.
-func (s *AppState) SaveAgentProfile(p protocol.AgentProfile, done func(error)) {
+// SaveSessionProfile creates or updates a session profile; done runs on the UI thread.
+func (s *AppState) SaveSessionProfile(p protocol.SessionProfile, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -549,16 +604,20 @@ func (s *AppState) SaveAgentProfile(p protocol.AgentProfile, done func(error)) {
 	}()
 }
 
-// ApplicableProfiles returns the agent profiles whose provider is registered and enabled (Paseo agent-profiles/internal/applicable-profiles.ts).
-func (s *AppState) ApplicableProfiles() []protocol.AgentProfile {
-	enabled := make(map[string]bool)
-	for _, p := range s.Providers.Get() {
-		enabled[p.Provider] = p.Enabled
-	}
-	var out []protocol.AgentProfile
+// ApplicableProfiles returns the session profiles whose provider is registered and enabled (Paseo agent-profiles/internal/applicable-profiles.ts).
+func (s *AppState) ApplicableProfiles() []protocol.SessionProfile {
+	provs := s.Providers.Get()
+	ix := getProviderSliceIndex(provs)
+	var out []protocol.SessionProfile
 	for _, p := range s.Profiles.Get() {
-		if p.Provider == "" || enabled[p.Provider] {
+		if p.Provider == "" {
 			out = append(out, p)
+			continue
+		}
+		if ix != nil {
+			if idx, ok := ix.byID[p.Provider]; ok && idx < len(provs) && provs[idx].Enabled {
+				out = append(out, p)
+			}
 		}
 	}
 	return out

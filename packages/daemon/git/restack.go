@@ -3,9 +3,12 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +19,7 @@ import (
 // maxRestackFiles caps the files a mismatched restack lists.
 const maxRestackFiles = 100
 
-// ErrRestackDirty refuses a restack while the worktree has uncommitted changes to tracked files: the agent's rewrite could sweep them into a commit, and a reset to the old head would discard them.
+// ErrRestackDirty refuses a restack while the worktree has uncommitted changes to tracked files: the session's rewrite could sweep them into a commit, and a reset to the old head would discard them.
 var ErrRestackDirty = errors.New("the worktree has uncommitted changes; commit or stash them before restacking")
 
 // ErrRestackResetDirty refuses to reset a restack while tracked files have uncommitted changes, which a hard reset would discard.
@@ -88,7 +91,7 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 	}
 	r.NewHead = head
 	since := r.MergeBase
-	// An agent that replayed the branch onto a newer base moved the merge base; the new commits are counted from where the branch now leaves its base.
+	// A session that replayed the branch onto a newer base moved the merge base; the new commits are counted from where the branch now leaves its base.
 	if point, err := s.branchPoint(ctx, r.Cwd, r.Base); err == nil {
 		since = point
 	}
@@ -114,13 +117,11 @@ func (s *Service) VerifyRestack(ctx context.Context, r protocol.Restack) (protoc
 	return r, nil
 }
 
-// ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, when the branch gained commits after the restack, and when tracked files have uncommitted changes, so the reset only ever discards the rewrite it was asked to undo.
+// ResetRestack hard-resets the restacked branch to the old head saved in r.BackupRef. It refuses when the worktree has moved to another branch, when the branch gained commits after the restack, when tracked files have uncommitted changes, and when an untracked file stands where the old head has one, so the reset only ever discards the rewrite it was asked to undo.
 func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
-	out, err := runGit(ctx, r.Cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
-		return err
-	}
-	if branch := strings.TrimSpace(out); branch != r.Branch {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	if branch := cmp.Or(s.CurrentBranch(ctx, r.Cwd), "HEAD"); branch != r.Branch {
 		return fmt.Errorf("the worktree is on %s now, not the restacked branch %s", branch, r.Branch)
 	}
 	head, err := revParse(ctx, r.Cwd, "HEAD")
@@ -133,13 +134,42 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	if st := s.LocalStatus(ctx, r.Cwd, r.Base); st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0 {
 		return ErrRestackResetDirty
 	}
-	_, err = runGit(ctx, r.Cwd, "reset", "--hard", r.BackupRef)
+	root, err := s.RepoRoot(ctx, r.Cwd)
+	if err != nil {
+		return err
+	}
+	back, err := runGit(ctx, root, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", r.BackupRef)
+	if err != nil {
+		return err
+	}
+	var taken []string
+	for _, name := range nulList(back) {
+		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+			// Any case, as a file system that ignores it finds the file under another name.
+			taken = append(taken, ":(top,literal,icase)"+name)
+		}
+	}
+	if len(taken) > 0 {
+		// What stands there can be tracked: a folder that replaced the file, or the file with its name in another case. Ignored files are listed too.
+		untracked, err := runGit(ctx, root, append([]string{"ls-files", "--others", "-z", "--"}, taken...)...)
+		if err != nil {
+			return err
+		}
+		if inWay := nulList(untracked); len(inWay) > 0 {
+			return fmt.Errorf("the reset would overwrite files that git does not track: %s; move them away first", strings.Join(inWay, ", "))
+		}
+	}
+	// Unlike --hard, --keep fails instead of overwriting.
+	_, err = runGit(ctx, root, "reset", "--keep", r.BackupRef)
 	return err
 }
 
-// DeleteRestackRef drops the backup ref of a restack that never reached its agent.
+// DeleteRestackRef drops the backup ref of a restack that never reached its session or rewrote nothing.
 func (s *Service) DeleteRestackRef(ctx context.Context, r protocol.Restack) {
 	if r.BackupRef != "" {
+		// The restack may have failed because its client went away.
+		ctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
 		_, _ = runGit(ctx, r.Cwd, "update-ref", "-d", r.BackupRef, r.OldHead)
 	}
 }

@@ -15,33 +15,99 @@ type WorkspaceHint struct {
 	Cwd string
 }
 
+// workspaceMatcher pre-resolves workspace hint symlinks once and indexes them by resolved path for O(depth) lookups.
+type workspaceMatcher struct {
+	byCwd    map[string]string
+	resolver *symlinkResolver
+}
+
+func newWorkspaceMatcher(hints []WorkspaceHint) workspaceMatcher {
+	if len(hints) == 0 {
+		return workspaceMatcher{}
+	}
+	res := newSymlinkResolver(len(hints) * 2)
+	byCwd := make(map[string]string, len(hints))
+	for _, h := range hints {
+		if h.Cwd == "" {
+			continue
+		}
+		cleanWS := res.resolve(h.Cwd)
+		if _, exists := byCwd[cleanWS]; !exists {
+			byCwd[cleanWS] = h.ID
+		}
+	}
+	return workspaceMatcher{byCwd: byCwd, resolver: res}
+}
+
+func (m workspaceMatcher) matchResolved(cleanProc string) string {
+	if cleanProc == "" || len(m.byCwd) == 0 {
+		return ""
+	}
+	p := cleanProc
+	for {
+		if id, ok := m.byCwd[p]; ok {
+			return id
+		}
+		sep := strings.LastIndexByte(p, filepath.Separator)
+		if sep <= 0 {
+			return ""
+		}
+		p = p[:sep]
+	}
+}
+
+func (m workspaceMatcher) match(processCwd string) string {
+	if processCwd == "" || len(m.byCwd) == 0 {
+		return ""
+	}
+	return m.matchResolved(m.resolver.resolve(processCwd))
+}
+
+type symlinkResolver struct {
+	cache map[string]string
+}
+
+func newSymlinkResolver(capHint int) *symlinkResolver {
+	return &symlinkResolver{cache: make(map[string]string, max(capHint, 16))}
+}
+
+func (r *symlinkResolver) resolve(path string) string {
+	clean := filepath.Clean(path)
+	if resolved, ok := r.cache[clean]; ok {
+		return resolved
+	}
+	resolved := resolveSymlinkWithCache(clean, r.cache)
+	r.cache[clean] = resolved
+	return resolved
+}
+
+func assignWorkspaces(ports []protocol.ListeningPort, cwds map[int]string, hints []WorkspaceHint) {
+	if len(ports) == 0 || len(hints) == 0 || len(cwds) == 0 {
+		return
+	}
+	matcher := newWorkspaceMatcher(hints)
+	resolvedByCwd := make(map[string]string, len(cwds))
+	for i := range ports {
+		cwd, ok := cwds[ports[i].PID]
+		if !ok {
+			continue
+		}
+		ports[i].Cwd = cwd
+		wsID, seen := resolvedByCwd[cwd]
+		if !seen {
+			wsID = matcher.match(cwd)
+			resolvedByCwd[cwd] = wsID
+		}
+		ports[i].WorkspaceID = wsID
+	}
+}
+
 // MatchWorkspace finds the deepest workspace path containing processCwd.
 func MatchWorkspace(processCwd string, hints []WorkspaceHint) string {
 	if processCwd == "" || len(hints) == 0 {
 		return ""
 	}
-	cleanProc := filepath.Clean(processCwd)
-	if resolved, err := filepath.EvalSymlinks(cleanProc); err == nil {
-		cleanProc = resolved
-	}
-	bestID := ""
-	bestLen := 0
-	for _, h := range hints {
-		if h.Cwd == "" {
-			continue
-		}
-		cleanWS := filepath.Clean(h.Cwd)
-		if resolved, err := filepath.EvalSymlinks(cleanWS); err == nil {
-			cleanWS = resolved
-		}
-		if cleanProc == cleanWS || strings.HasPrefix(cleanProc, cleanWS+string(filepath.Separator)) {
-			if len(cleanWS) > bestLen {
-				bestLen = len(cleanWS)
-				bestID = h.ID
-			}
-		}
-	}
-	return bestID
+	return newWorkspaceMatcher(hints).match(processCwd)
 }
 
 // SortAndDedupe normalizes discovered ports in ascending port order.

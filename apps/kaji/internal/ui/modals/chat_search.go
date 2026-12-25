@@ -25,23 +25,31 @@ type chatSearchSuggestion struct {
 // maxChatSearchSuggestions bounds the completion chips under the chat search input.
 const maxChatSearchSuggestions = 8
 
-// chatSearchSuggestions completes the last token of query: a field prefix followed by ':' (pro:) offers the fields it starts (provider:, project:), and a known field (status:ru) offers its values. Bare words get no suggestions, so typing plain text stays quiet.
-func chatSearchSuggestions(query string, providers, labels []string) []chatSearchSuggestion {
+// chatSearchToken extracts the field and partial value from a query ending in a non-negated "field:..." token.
+func chatSearchToken(query string) (before, field, partial string, ok bool) {
 	if query == "" || unicode.IsSpace(rune(query[len(query)-1])) {
-		return nil
+		return "", "", "", false
 	}
 	start := strings.LastIndexFunc(query, unicode.IsSpace) + 1
 	before, token := query[:start], query[start:]
-	field, partial, ok := strings.Cut(token, ":")
+	field, partial, ok = strings.Cut(token, ":")
 	if !ok || field == "" || strings.HasPrefix(token, "-") {
+		return "", "", "", false
+	}
+	return before, strings.ToLower(field), partial, true
+}
+
+// chatSearchSuggestions completes the last token of query: a field prefix followed by ':' (pro:) offers the fields it starts (provider:, project:), and a known field (status:ru) offers its values. Bare words get no suggestions, so typing plain text stays quiet.
+func chatSearchSuggestions(query string, providers, labels []string) []chatSearchSuggestion {
+	before, field, partial, ok := chatSearchToken(query)
+	if !ok {
 		return nil
 	}
-	field = strings.ToLower(field)
-	var out []chatSearchSuggestion
 	if !slices.Contains(protocol.SearchFields, field) {
 		if partial != "" {
 			return nil
 		}
+		var out []chatSearchSuggestion
 		for _, f := range protocol.SearchFields {
 			if strings.HasPrefix(f, field) {
 				out = append(out, chatSearchSuggestion{label: f + ":", query: before + f + ":"})
@@ -49,26 +57,79 @@ func chatSearchSuggestions(query string, providers, labels []string) []chatSearc
 		}
 		return out
 	}
-	values := protocol.SearchFieldValues(field)
+	var values []string
 	switch field {
 	case "provider":
 		values = providers
 	case "label":
 		values = labels
+	default:
+		values = protocol.SearchFieldValues(field)
 	}
 	lp := strings.ToLower(strings.Trim(partial, `"`))
+	var matched [maxChatSearchSuggestions]string
+	var quoted [maxChatSearchSuggestions]bool
+	count := 0
+	totalBytes := 0
+	prefixLen := len(before) + len(field) + 1
 	for _, v := range values {
-		lv := strings.ToLower(v)
-		if !strings.HasPrefix(lv, lp) || lv == lp {
+		if !hasPrefixFoldLower(v, lp) || equalFoldLower(v, lp) {
 			continue
 		}
-		if strings.ContainsFunc(v, unicode.IsSpace) {
-			v = `"` + v + `"`
+		hasSpace := false
+		for i := 0; i < len(v); i++ {
+			if v[i] >= 0x80 {
+				hasSpace = strings.ContainsFunc(v, unicode.IsSpace)
+				break
+			}
+			if v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r' {
+				hasSpace = true
+				break
+			}
 		}
-		out = append(out, chatSearchSuggestion{label: field + ":" + v, query: before + field + ":" + v + " "})
-		if len(out) == maxChatSearchSuggestions {
+		matched[count] = v
+		quoted[count] = hasSpace
+		totalBytes += prefixLen + len(v) + 1
+		if hasSpace {
+			totalBytes += 2
+		}
+		count++
+		if count == maxChatSearchSuggestions {
 			break
 		}
+	}
+	if count == 0 {
+		return nil
+	}
+	var sb strings.Builder
+	sb.Grow(totalBytes)
+	for i := range count {
+		sb.WriteString(before)
+		sb.WriteString(field)
+		sb.WriteByte(':')
+		if quoted[i] {
+			sb.WriteByte('"')
+			sb.WriteString(matched[i])
+			sb.WriteByte('"')
+		} else {
+			sb.WriteString(matched[i])
+		}
+		sb.WriteByte(' ')
+	}
+	packed := sb.String()
+	out := make([]chatSearchSuggestion, count)
+	off := 0
+	for i := range count {
+		n := prefixLen + len(matched[i]) + 1
+		if quoted[i] {
+			n += 2
+		}
+		qStr := packed[off : off+n]
+		out[i] = chatSearchSuggestion{
+			label: qStr[len(before) : n-1],
+			query: qStr,
+		}
+		off += n
 	}
 	return out
 }
@@ -100,17 +161,30 @@ func chatSearchKindLabel(cx *core.Scope, kind string) string {
 // chatSearchParts are what the query being typed says about itself: completions for its last token, and the parts the parser could not use. The query is parsed locally with the daemon's parser, so warnings appear as the user types and in the app's language.
 func chatSearchParts(cx *core.Scope, app *state.AppState) (suggestions *core.Memo[[]chatSearchSuggestion], warnings *core.Memo[[]protocol.SearchWarning]) {
 	suggestions = core.NewMemoFunc(cx, func() []chatSearchSuggestion {
+		q := app.ChatSearchQuery.Get()
+		_, field, _, ok := chatSearchToken(q)
+		if !ok {
+			return nil
+		}
 		var providers []string
-		for _, p := range app.Providers.Get() {
-			if p.Enabled {
-				providers = append(providers, p.Provider)
+		if field == "provider" {
+			all := app.Providers.Get()
+			providers = make([]string, 0, len(all))
+			for _, p := range all {
+				if p.Enabled {
+					providers = append(providers, p.Provider)
+				}
 			}
 		}
 		var labels []string
-		for _, l := range app.Labels.Get() {
-			labels = append(labels, l.Name)
+		if field == "label" {
+			all := app.Labels.Get()
+			labels = make([]string, 0, len(all))
+			for _, l := range all {
+				labels = append(labels, l.Name)
+			}
 		}
-		return chatSearchSuggestions(app.ChatSearchQuery.Get(), providers, labels)
+		return chatSearchSuggestions(q, providers, labels)
 	}, slices.Equal)
 	warnings = core.NewMemoFunc(cx, func() []protocol.SearchWarning {
 		_, warns := protocol.ParseSearchQuery(app.ChatSearchQuery.Get(), time.Now())
@@ -125,7 +199,7 @@ func openChatMatch(app *state.AppState, m protocol.ChatSearchMatch) {
 	if m.WorkspaceID != "" {
 		app.SelectWorkspace(m.WorkspaceID)
 	}
-	app.SelectAgent(m.AgentID)
+	app.SelectSession(m.SessionID)
 	app.ActivePane.Set(state.PaneChat)
 }
 

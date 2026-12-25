@@ -8,8 +8,8 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -21,7 +21,7 @@ type BrowserTools interface {
 }
 
 type browserCallerContext struct {
-	AgentID     string `json:"agentId,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
 	Cwd         string `json:"cwd,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	BrowserID   string `json:"browserId,omitempty"`
@@ -117,7 +117,7 @@ type browserDragInput struct {
 type browserUploadInput struct {
 	BrowserID string   `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
 	Ref       string   `json:"ref" jsonschema:"Ref of a file input from the latest browser_snapshot"`
-	FilePaths []string `json:"filePaths" jsonschema:"Files inside the agent's workspace, absolute or relative to it"`
+	FilePaths []string `json:"filePaths" jsonschema:"Files inside the session's workspace, absolute or relative to it"`
 }
 
 type browserScrollInput struct {
@@ -142,12 +142,12 @@ const browserIDHint = " Use browserId from browser_new_tab or browser_list_tabs.
 const browserRefHint = " Refs come from the latest browser_snapshot of the same tab and expire when the page changes."
 
 // registerBrowserTools adds Paseo's browser_* tool catalog.
-func registerBrowserTools(c *catalog, am *agent.Manager, bt BrowserTools) {
+func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 	caller := func(req *sdkmcp.CallToolRequest) browserCallerContext {
 		var cc browserCallerContext
-		cc.AgentID, _ = callerAgentID(c.caller, req, "")
-		if cc.AgentID != "" && am != nil {
-			if ag, ok := am.Get(cc.AgentID); ok {
+		cc.SessionID, _ = callerSessionID(c.caller, req, "")
+		if cc.SessionID != "" && am != nil {
+			if ag, ok := am.Get(cc.SessionID); ok {
 				cc.Cwd = ag.Cwd
 				cc.WorkspaceID = ag.WorkspaceID
 			}
@@ -161,7 +161,7 @@ func registerBrowserTools(c *catalog, am *agent.Manager, bt BrowserTools) {
 		if bt == nil || !bt.Enabled() {
 			return browserToolResult(protocol.BrowserFailure("", protocol.BrowserErrDisabled, "Browser tools are disabled.", false), cc), nil, nil
 		}
-		in := browsertools.ExecuteInput{Command: cmd, AgentID: cc.AgentID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID}
+		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID}
 		if prepare != nil {
 			if fail := prepare(cc, &in); fail != nil {
 				return browserToolResult(*fail, cc), nil, nil
@@ -187,14 +187,14 @@ func registerBrowserTools(c *catalog, am *agent.Manager, bt BrowserTools) {
 
 	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
 		Name:        "browser_list_tabs",
-		Description: "List open Kaji browser tabs for this agent's workspace across connected browser hosts. Use returned browserId values with tab-scoped tools.",
+		Description: "List open Kaji browser tabs for this session's workspace across connected browser hosts. Use returned browserId values with tab-scoped tools.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ browserListTabsInput) (*sdkmcp.CallToolResult, any, error) {
 		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}, nil)
 	})
 
 	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
 		Name:        "browser_new_tab",
-		Description: "Open a background browser tab in this agent's workspace. Choose a browserHostId when multiple browser hosts can open tabs. Use the returned browserId for tab commands.",
+		Description: "Open a background browser tab in this session's workspace. Choose a browserHostId when multiple browser hosts can open tabs. Use the returned browserId for tab commands.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserNewTabInput) (*sdkmcp.CallToolResult, any, error) {
 		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: in.URL}, func(_ browserCallerContext, ex *browsertools.ExecuteInput) *protocol.BrowserAutomationResponse {
 			ex.BrowserHostID = in.BrowserHostID
@@ -304,7 +304,7 @@ func registerBrowserTools(c *catalog, am *agent.Manager, bt BrowserTools) {
 
 	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
 		Name:        "browser_upload",
-		Description: "Set files on a file input. Paths must be inside the agent's workspace." + browserIDHint + browserRefHint,
+		Description: "Set files on a file input. Paths must be inside the session's workspace." + browserIDHint + browserRefHint,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserUploadInput) (*sdkmcp.CallToolResult, any, error) {
 		cmd := protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdUpload, BrowserID: in.BrowserID, Ref: in.Ref, FilePaths: in.FilePaths}
 		return run(ctx, req, cmd, func(cc browserCallerContext, ex *browsertools.ExecuteInput) *protocol.BrowserAutomationResponse {

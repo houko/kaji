@@ -137,9 +137,6 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 				accent = colors.Danger()
 			}
 			lit := r.Checked != nil && r.Checked()
-			if sw, ok := r.Control.(Switch); ok && sw.Checked != nil {
-				lit = sw.Checked()
-			}
 			st := core.Style{Background: ui.Alpha(colors.Inset(), .85), Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(accent, .105), core.Transparent)}, Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: ui.Alpha(accent, .36)}}
 			if lit {
 				st.BorderColors.Left = accent
@@ -303,7 +300,6 @@ func (c Checkbox) Render(cx *core.Scope) core.Node {
 	}
 	node := ui.Checkbox(c).Render(cx)
 	if box, ok := node.(base.Checkbox); ok {
-		box.IndicatorStyle.CornerRadius = 12
 		box.IndicatorStyle.Shadows = []core.BoxShadow{core.Ring(1, core.RGBA(0xccac6c, .66))}
 		box.Style.Transition = Feedback
 		return box

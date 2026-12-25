@@ -28,15 +28,15 @@ func AttentionInboxSnooze(t *testing.T) {
 	ws := make([]protocol.CreateWorkspaceResponse, 0, len(demos))
 	for _, dm := range demos {
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-			Cwd:           t.TempDir(),
-			Title:         dm.title,
-			InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-			InitialPrompt: dm.prompt,
+			Cwd:            t.TempDir(),
+			Title:          dm.title,
+			InitialSession: &protocol.SessionConfig{Provider: "demo"},
+			InitialPrompt:  dm.prompt,
 		})
-		if err != nil || res.Agent == nil {
+		if err != nil || res.Session == nil {
 			t.Fatalf("create %s: %v", dm.title, err)
 		}
-		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 15000); err != nil {
 			t.Fatal(err)
 		}
 		ws = append(ws, res)
@@ -92,7 +92,7 @@ func AttentionInboxSnooze(t *testing.T) {
 
 	// Done on the open workspace keeps its checkout and opens the other row that needs the user, which reads it.
 	app.Press("id:ws-row-" + release.Workspace.ID)
-	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, release.Agent.ID).AttentionRequired })
+	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, release.Session.ID).AttentionRequired })
 	// The workspace opened as a tab, which its row's menu offers to close (the tab row itself is hidden by default).
 	app.RightClick("id:ws-row-" + release.Workspace.ID)
 	app.Press("id:ws-menu-more-" + release.Workspace.ID)
@@ -101,7 +101,7 @@ func AttentionInboxSnooze(t *testing.T) {
 	app.WaitForGone("id:ws-menu-tab-"+release.Workspace.ID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
-	if !fixture.AgentAttention(t, cl, docs.Agent.ID).AttentionRequired {
+	if !fixture.SessionAttention(t, cl, docs.Session.ID).AttentionRequired {
 		t.Fatal("the docs workspace was read before Done opened it")
 	}
 	app.Hover("id:ws-row-" + release.Workspace.ID)
@@ -110,7 +110,7 @@ func AttentionInboxSnooze(t *testing.T) {
 	if workspace(release.Workspace.ID).Archived {
 		t.Fatal("completion archived the checkout")
 	}
-	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, docs.Agent.ID).AttentionRequired })
+	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, docs.Session.ID).AttentionRequired })
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)

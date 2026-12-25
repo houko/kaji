@@ -1,7 +1,9 @@
 package state
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -9,18 +11,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func subagentTimelineKey(parentAgentID, subagentID string) string {
-	return parentAgentID + "\x00" + subagentID
+func subagentTimelineKey(parentSessionID, subagentID string) string {
+	return parentSessionID + "\x00" + subagentID
 }
 
 // SubagentTimelineSignal returns (creating if needed) the reactive transcript of a provider subagent.
-func (s *AppState) SubagentTimelineSignal(parentAgentID, subagentID string) *core.Signal[[]protocol.TimelineRow] {
+func (s *AppState) SubagentTimelineSignal(parentSessionID, subagentID string) *core.Signal[[]protocol.TimelineRow] {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.subagentTimelines == nil {
 		s.subagentTimelines = make(map[string]*core.Signal[[]protocol.TimelineRow])
 	}
-	key := subagentTimelineKey(parentAgentID, subagentID)
+	key := subagentTimelineKey(parentSessionID, subagentID)
 	if sig, ok := s.subagentTimelines[key]; ok {
 		return sig
 	}
@@ -30,14 +32,33 @@ func (s *AppState) SubagentTimelineSignal(parentAgentID, subagentID string) *cor
 }
 
 // applySubagentStreamEvent merges a streamed provider subagent row into that subagent's transcript, never the parent's.
-func (s *AppState) applySubagentStreamEvent(ev protocol.AgentStreamEvent) {
+func (s *AppState) applySubagentStreamEvent(ev protocol.SessionStreamEvent) {
 	if ev.Row == nil {
 		return
 	}
-	sig := s.SubagentTimelineSignal(ev.AgentID, ev.SubagentID)
-	rows := append([]protocol.TimelineRow(nil), sig.GetUntracked()...)
-	for i := range rows {
-		if rows[i].Sequence == ev.Row.Sequence {
+	sig := s.SubagentTimelineSignal(ev.SessionID, ev.SubagentID)
+	rows := sig.GetUntracked()
+	seq := ev.Row.Sequence
+	n := len(rows)
+	if n > 0 && rows[n-1].Sequence == seq {
+		rows[n-1] = *ev.Row
+		sig.Set(rows)
+		return
+	}
+	if n == 0 || seq > rows[n-1].Sequence {
+		sig.Set(append(rows, *ev.Row))
+		return
+	}
+	if idx, found := slices.BinarySearchFunc(rows, seq, func(r protocol.TimelineRow, target int64) int {
+		return cmp.Compare(r.Sequence, target)
+	}); found {
+		rows[idx] = *ev.Row
+		sig.Set(rows)
+		return
+	}
+	// Fallback linear scan in case rows were not strictly monotonic.
+	for i := n - 1; i >= 0; i-- {
+		if rows[i].Sequence == seq {
 			rows[i] = *ev.Row
 			sig.Set(rows)
 			return
@@ -47,9 +68,9 @@ func (s *AppState) applySubagentStreamEvent(ev protocol.AgentStreamEvent) {
 }
 
 // LoadSubagentTimeline fetches a provider subagent's transcript from the daemon.
-func (s *AppState) LoadSubagentTimeline(parentAgentID, subagentID string) {
+func (s *AppState) LoadSubagentTimeline(parentSessionID, subagentID string) {
 	cl := s.Client()
-	if cl == nil || parentAgentID == "" || subagentID == "" {
+	if cl == nil || parentSessionID == "" || subagentID == "" {
 		return
 	}
 	go func() {
@@ -60,7 +81,7 @@ func (s *AppState) LoadSubagentTimeline(parentAgentID, subagentID string) {
 		var err error
 		for {
 			var resp protocol.ProviderSubagentTimelineResponse
-			resp, err = cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentAgentID: parentAgentID, SubagentID: subagentID, AfterSequence: after, Limit: 500})
+			resp, err = cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: parentSessionID, SubagentID: subagentID, AfterSequence: after, Limit: 500})
 			if err != nil || len(resp.Rows) == 0 {
 				break
 			}
@@ -75,7 +96,7 @@ func (s *AppState) LoadSubagentTimeline(parentAgentID, subagentID string) {
 				s.NotifyError(err.Error())
 				return
 			}
-			sig := s.SubagentTimelineSignal(parentAgentID, subagentID)
+			sig := s.SubagentTimelineSignal(parentSessionID, subagentID)
 			// Keep rows that streamed in after the fetch read the store; they are newer than anything it returned.
 			merged := append([]protocol.TimelineRow(nil), rows...)
 			for _, r := range sig.GetUntracked() {
@@ -89,8 +110,8 @@ func (s *AppState) LoadSubagentTimeline(parentAgentID, subagentID string) {
 	}()
 }
 
-// StopBackgroundWork stops one of an agent's background work items. onFailed runs on the UI thread when the stop did not go through, so the caller can re-enable its control.
-func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWorkItem, onFailed func()) {
+// StopBackgroundWork stops one of a session's background work items. onFailed runs on the UI thread when the stop did not go through, so the caller can re-enable its control.
+func (s *AppState) StopBackgroundWork(sessionID string, item protocol.BackgroundWorkItem, onFailed func()) {
 	cl := s.Client()
 	if cl == nil {
 		if onFailed != nil {
@@ -101,7 +122,7 @@ func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWo
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, err := cl.StopBackgroundWork(ctx, agentID, item.ID, item.StopToken)
+		_, err := cl.StopBackgroundWork(ctx, sessionID, item.ID, item.StopToken)
 		if err != nil {
 			s.Scope.Post(func() {
 				s.NotifyError(err.Error())
@@ -113,8 +134,8 @@ func (s *AppState) StopBackgroundWork(agentID string, item protocol.BackgroundWo
 	}()
 }
 
-// ArchiveFinishedSubagents archives the selected parent's finished child agents and dismisses its finished provider subagents.
-func (s *AppState) ArchiveFinishedSubagents(parentAgentID string) {
+// ArchiveFinishedSubagents archives the selected parent's finished child sessions and dismisses its finished provider subagents.
+func (s *AppState) ArchiveFinishedSubagents(parentSessionID string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -122,7 +143,7 @@ func (s *AppState) ArchiveFinishedSubagents(parentAgentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		res, err := cl.ArchiveFinishedSubagents(ctx, parentAgentID)
+		res, err := cl.ArchiveFinishedSubagents(ctx, parentSessionID)
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
@@ -135,8 +156,8 @@ func (s *AppState) ArchiveFinishedSubagents(parentAgentID string) {
 	}()
 }
 
-// ArchiveSubagent archives one finished child agent.
-func (s *AppState) ArchiveSubagent(agentID string) {
+// ArchiveSubagent archives one finished child session.
+func (s *AppState) ArchiveSubagent(sessionID string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -144,19 +165,19 @@ func (s *AppState) ArchiveSubagent(agentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		ag, err := cl.ArchiveAgent(ctx, agentID, true)
+		ag, err := cl.ArchiveSession(ctx, sessionID, true)
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(ag)
+			s.upsertSession(ag)
 		})
 	}()
 }
 
 // DismissProviderSubagent hides one finished provider subagent from its parent's subagent track.
-func (s *AppState) DismissProviderSubagent(parentAgentID, subagentID string) {
+func (s *AppState) DismissProviderSubagent(parentSessionID, subagentID string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -164,19 +185,19 @@ func (s *AppState) DismissProviderSubagent(parentAgentID, subagentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		ag, err := cl.DismissProviderSubagents(ctx, parentAgentID, []string{subagentID})
+		ag, err := cl.DismissProviderSubagents(ctx, parentSessionID, []string{subagentID})
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(ag)
+			s.upsertSession(ag)
 		})
 	}()
 }
 
-// DetachSubagent turns a child agent into a standalone agent and opens it.
-func (s *AppState) DetachSubagent(agentID string) {
+// DetachSubagent turns a child session into a standalone session and opens it.
+func (s *AppState) DetachSubagent(sessionID string) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -184,22 +205,22 @@ func (s *AppState) DetachSubagent(agentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		ag, err := cl.DetachAgent(ctx, agentID)
+		ag, err := cl.DetachSession(ctx, sessionID)
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(ag)
-			s.SelectAgent(ag.ID)
+			s.upsertSession(ag)
+			s.SelectSession(ag.ID)
 		})
 	}()
 }
 
-// SubagentRef addresses a provider subagent under its parent agent.
+// SubagentRef addresses a provider subagent under its parent session.
 type SubagentRef struct {
-	ParentAgentID string
-	SubagentID    string
+	ParentSessionID string
+	SubagentID      string
 }
 
 // SubagentViewer is the provider subagent whose transcript is open; the zero value means none.
@@ -213,7 +234,7 @@ func (s *AppState) SubagentViewer() *core.Signal[SubagentRef] {
 }
 
 // OpenSubagentTranscript opens a provider subagent's transcript and loads it from the daemon.
-func (s *AppState) OpenSubagentTranscript(parentAgentID, subagentID string) {
-	s.SubagentViewer().Set(SubagentRef{ParentAgentID: parentAgentID, SubagentID: subagentID})
-	s.LoadSubagentTimeline(parentAgentID, subagentID)
+func (s *AppState) OpenSubagentTranscript(parentSessionID, subagentID string) {
+	s.SubagentViewer().Set(SubagentRef{ParentSessionID: parentSessionID, SubagentID: subagentID})
+	s.LoadSubagentTimeline(parentSessionID, subagentID)
 }

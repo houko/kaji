@@ -5,7 +5,6 @@ package workspaces
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,11 +29,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(repo) })
 	_ = os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main\n"), 0o644)
 	for _, args := range [][]string{{"init", "-b", "main"}, {"add", "."}, {"-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-m", "init"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = repo
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
+		fixture.RunGitT(t, repo, args...)
 	}
 	pluginDir := filepath.Join(t.TempDir(), "slow-setup")
 	_ = os.MkdirAll(filepath.Join(pluginDir, "hooks"), 0o755)
@@ -62,7 +57,7 @@ func NewWorkspaceCreationProgress(t *testing.T) {
 	app.Press("id:new-ws-submit")
 	app.Screenshot("44-desktop-new-workspace-creating")
 
-	// The keyed creation completes, closes the dialog, and selects the new workspace with its agent.
+	// The keyed creation completes, closes the dialog, and selects the new workspace with its session.
 	app.WaitForGone("id:new-workspace-dialog", 15*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	// The demo agent's turn runs after the 3 s setup hook, and both slow down on a loaded machine.
@@ -141,11 +136,11 @@ func FileObservationVisualAcceptance(t *testing.T) {
 	app.Press("id:editor-view-preview")
 	app.WaitFor("id:editor-markdown-preview", 3*time.Second)
 
-	// 3. A clean tab reloads by itself when an agent rewrites the file on disk.
-	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo Workspace\n\nUpdated by the agent while the tab was open.\n"), 0o644); err != nil {
+	// 3. A clean tab reloads by itself when a session rewrites the file on disk.
+	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo Workspace\n\nUpdated by the session while the tab was open.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("text:Updated by the agent while the tab was open.", 5*time.Second)
+	app.WaitFor("text:Updated by the session while the tab was open.", 5*time.Second)
 
 	// 4. Create a folder, then a file inside it from the folder's menu; the tree expands to show it.
 	app.Press("id:btn-explorer-new-folder")
@@ -258,7 +253,7 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 		}
 	}
 
-	// An agent hook in the terminal reports a running turn: the tab shows the working dot.
+	// A session hook in the terminal reports a running turn: the tab shows the working dot.
 	report(protocol.HookActivityRunning)
 	app.WaitFor("id:terminal-activity-"+tid, 8*time.Second)
 
@@ -271,25 +266,27 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 		app.Press("id:btn-terminal-rename")
 		app.WaitFor("id:terminal-rename-dialog", 3*time.Second)
 		app.Clear("id:terminal-rename-input")
-		app.Type("id:terminal-rename-input", "Agent run")
+		app.Type("id:terminal-rename-input", "Session run")
 		app.Press("id:terminal-rename-submit")
 		app.DropFiles("id:terminal-active", "file:///tmp/demo%20dir/notes.md")
 	} else {
-		if _, err := cl.RenameTerminal(ctx, tid, "Agent run"); err != nil {
+		if _, err := cl.RenameTerminal(ctx, tid, "Session run"); err != nil {
 			t.Fatal(err)
 		}
 		if err := cl.SendTerminalInput(ctx, tid, "'/tmp/demo dir/notes.md' "); err != nil {
 			t.Fatal(err)
 		}
 	}
-	app.WaitFor("text:Agent run", 3*time.Second)
+	app.WaitFor("text:Session run", 3*time.Second)
 	app.WaitUntil(5*time.Second, captureHas("'/tmp/demo dir/notes.md'"))
 
 	// Find in the scrollback.
 	app.Press("id:btn-terminal-find")
 	app.WaitFor("id:find-input", 3*time.Second)
 	app.Type("id:find-input", "kaji find")
-	time.Sleep(600 * time.Millisecond)
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Exists("id:find-count") && strings.Contains(app.Find("id:find-count").Text, "/")
+	})
 	app.Settle()
 	app.Screenshot("terminal-depth-01-terminal-pane")
 
@@ -315,7 +312,7 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 }
 
 func WorkspaceShellVisual(t *testing.T) {
-	fixture.SeedAgentHistory(t)
+	fixture.SeedSessionHistory(t)
 	app, d := fixture.StartTestApp(t, 1280, 820)
 
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
@@ -362,7 +359,7 @@ func WorkspaceShellVisual(t *testing.T) {
 	fixture.RevealRow(app, created.Workspace.ID)
 	app.Press("id:ws-row-" + created.Workspace.ID)
 	app.WaitForGone("id:editor-tab-main.go", 3*time.Second)
-	// With the demo agent's finish read, the row restores the workspace's layout instead of landing on the agent.
+	// With the demo agent's finish read, the row restores the workspace's layout instead of landing on the session.
 	fixture.ReadWorkspaceFinish(t, app, cl, demo.ID)
 	app.Press("id:ws-row-" + demo.ID)
 	app.WaitFor("id:editor-tab-main.go", 3*time.Second)
@@ -478,6 +475,9 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.Type("id:add-project-name", "fresh-folder")
 	app.Press("id:add-project-submit")
 	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("id:home-project >> text:fresh-folder", 5*time.Second)
+	fixture.OpenFromMore(app, "nav-projects")
+	app.WaitFor("id:archive-return", 3*time.Second)
 	app.Press("id:archive-return")
 	app.WaitFor("id:archive-shelf >> label:fresh-folder", 5*time.Second)
 	if info, err := os.Stat(filepath.Join(filepath.Dir(second), "fresh-folder")); err != nil || !info.IsDir() {
@@ -529,9 +529,7 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 		{"config", "user.name", "Kaji Test"},
 		{"commit", "--allow-empty", "-m", "init"},
 	} {
-		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		fixture.RunGitT(t, repo, args...)
 	}
 	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "archive-wt", CreateWorktree: true, BranchName: "feat/archive-undo"})
 	if err != nil {
@@ -563,16 +561,11 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 
 	archive()
 	app.Advance(7 * time.Second)
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, err := os.Stat(wt); os.IsNotExist(err) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("worktree still on disk after the undo window passed")
-		}
-		app.Settle()
-		time.Sleep(200 * time.Millisecond)
+	if !fixture.PollSettle(app, 15*time.Second, func() bool {
+		_, err := os.Stat(wt)
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("worktree still on disk after the undo window passed")
 	}
 }
 
@@ -584,7 +577,7 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	cl := dialTestClient(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Run shell verification with permission"}); err != nil {
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:sidebar-section-inbox:needs", 10*time.Second)
@@ -629,7 +622,7 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	// The waits below may move the clock past the toast's five seconds; the pointer over it holds its timeout.
 	app.Hover(undo)
 	app.WaitForGone(row, 5*time.Second)
-	app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Run shell verification with permission >> nth=0", 5*time.Second)
 	app.Settle()
 	app.Screenshot("confirmed-archive-01-undo")
 	if _, err := os.Stat(ws.Cwd); err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -158,6 +159,38 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 	w.mu.Unlock()
 }
 
+// On macOS a watch opens the files of its folder, and closing kaji.db drops the daemon's locks on it.
+func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
+	if !watchCountsFiles {
+		t.Skip("a watch opens no files on this system")
+	}
+	repo := initRepo(t)
+	home := filepath.Join(repo, ".kaji")
+	below := filepath.Join(home, "skills")
+	if err := os.MkdirAll(below, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, watched := w.roots[repo].dirs[home]
+	_, rest := w.roots[repo].dirs[below]
+	if watched || !rest || w.roots[repo].degraded {
+		t.Fatalf("home watched = %v, the folder below it = %v, polled = %v", watched, rest, w.roots[repo].degraded)
+	}
+}
+
 // A change is reported ahead of the status that announces it, so a listing asked for on that news is read fresh.
 func TestWorkspaceWatcherReportsDirtyRootBeforeStatus(t *testing.T) {
 	repo := initRepo(t)
@@ -228,38 +261,38 @@ func TestDirectoryChangesCursor(t *testing.T) {
 	ds := newDirectorySync()
 	projects := []protocol.Project{{ID: "p1", Name: "one"}}
 	workspaces := []protocol.Workspace{{ID: "w1", Title: "a"}, {ID: "w2", Title: "b"}}
-	agents := []protocol.AgentSnapshot{{ID: "a1", Title: "agent"}}
+	sessions := []protocol.SessionSnapshot{{ID: "a1", Title: "session"}}
 
-	first := ds.read(nil, projects, workspaces, agents)
+	first := ds.read(nil, projects, workspaces, sessions)
 	if first.Mode != protocol.DirectoryModeSnapshot || first.Reason != protocol.DirectorySnapshotNoCursor || len(first.Workspaces) != 2 || first.Cursor.Epoch == "" {
 		t.Fatalf("first read = %+v", first)
 	}
 
 	// Nothing changed: an empty delta at the same cursor.
-	same := ds.read(&first.Cursor, projects, workspaces, agents)
-	if same.Mode != protocol.DirectoryModeChanges || len(same.Projects)+len(same.Workspaces)+len(same.Agents) != 0 || same.Cursor.Seq != first.Cursor.Seq {
+	same := ds.read(&first.Cursor, projects, workspaces, sessions)
+	if same.Mode != protocol.DirectoryModeChanges || len(same.Projects)+len(same.Workspaces)+len(same.Sessions) != 0 || same.Cursor.Seq != first.Cursor.Seq {
 		t.Fatalf("unchanged read = %+v", same)
 	}
 
 	// One rename and one removal travel as a delta.
 	workspaces = []protocol.Workspace{{ID: "w1", Title: "renamed"}}
-	delta := ds.read(&first.Cursor, projects, workspaces, agents)
+	delta := ds.read(&first.Cursor, projects, workspaces, sessions)
 	if delta.Mode != protocol.DirectoryModeChanges || len(delta.Workspaces) != 1 || delta.Workspaces[0].Title != "renamed" || len(delta.RemovedWorkspaces) != 1 || delta.RemovedWorkspaces[0] != "w2" || len(delta.Projects) != 0 {
 		t.Fatalf("delta = %+v", delta)
 	}
 
 	// A cursor from another daemon run, or from the future, gets a snapshot.
-	if r := ds.read(&protocol.DirectoryCursor{Epoch: "other", Seq: 1}, projects, workspaces, agents); r.Mode != protocol.DirectoryModeSnapshot || r.Reason != protocol.DirectorySnapshotEpochChanged {
+	if r := ds.read(&protocol.DirectoryCursor{Epoch: "other", Seq: 1}, projects, workspaces, sessions); r.Mode != protocol.DirectoryModeSnapshot || r.Reason != protocol.DirectorySnapshotEpochChanged {
 		t.Fatalf("other epoch = %+v", r)
 	}
-	if r := ds.read(&protocol.DirectoryCursor{Epoch: first.Cursor.Epoch, Seq: 9999}, projects, workspaces, agents); r.Reason != protocol.DirectorySnapshotCursorExpired {
+	if r := ds.read(&protocol.DirectoryCursor{Epoch: first.Cursor.Epoch, Seq: 9999}, projects, workspaces, sessions); r.Reason != protocol.DirectorySnapshotCursorExpired {
 		t.Fatalf("future cursor = %+v", r)
 	}
 
 	// Checkout status never leaks into synced workspaces.
 	st := protocol.CheckoutStatus{IsGitRepo: true}
 	withStatus := []protocol.Workspace{{ID: "w1", Title: "renamed", CheckoutStatus: &st}}
-	if r := ds.read(&delta.Cursor, projects, withStatus, agents); len(r.Workspaces) != 0 {
+	if r := ds.read(&delta.Cursor, projects, withStatus, sessions); len(r.Workspaces) != 0 {
 		t.Fatalf("checkout status counted as a change: %+v", r)
 	}
 }

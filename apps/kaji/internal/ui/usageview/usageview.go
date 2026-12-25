@@ -2,7 +2,6 @@
 package usageview
 
 import (
-	"fmt"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"strconv"
@@ -60,13 +59,33 @@ func Meter(cx *core.Scope, colors ui.Colors, pct func() float64, tone func() sta
 	}
 }
 
+var percentInts [101]string
+
+func init() {
+	for i := range percentInts {
+		percentInts[i] = strconv.Itoa(i) + "%"
+	}
+}
+
 // FormatPercent writes a used share the way the usage views do: whole numbers without decimals, others with one.
 func FormatPercent(pct float64) string {
 	if pct == math.Trunc(pct) {
-		return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
+		if pct >= 0 && pct <= 100 && !math.Signbit(pct) {
+			return percentInts[int(pct)]
+		}
+		var buf [32]byte
+		b := strconv.AppendFloat(buf[:0], pct, 'f', 0, 64)
+		b = append(b, '%')
+		return string(b)
 	}
-	return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], pct, 'f', 1, 64)
+	b = append(b, '%')
+	return string(b)
 }
+
+// FormatDuration writes a positive duration in its two largest units.
+func FormatDuration(cx *core.Scope, d time.Duration) string { return formatDuration(cx, d) }
 
 // formatDuration writes a positive duration in its two largest units.
 func formatDuration(cx *core.Scope, d time.Duration) string {
@@ -160,23 +179,31 @@ func PaceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
 
 // WindowRow renders one quota window: label and percent, a tone-colored meter, then the reset countdown and pace forecast. A pinnable row toggles the window in the sidebar summary.
 func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, providerLabel func() string, metric func() protocol.UsageMetric, fetchedAt func() time.Time, pinnable bool) core.Node {
+	return windowRow(cx, app, MinuteClock(cx), provider, providerLabel, metric, fetchedAt, pinnable)
+}
+
+func windowRow(cx *core.Scope, app *state.AppState, now *core.Signal[time.Time], provider func() string, providerLabel func() string, metric func() protocol.UsageMetric, fetchedAt func() time.Time, pinnable bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	now := MinuteClock(cx)
-	pace := func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }
-	tone := func() state.UsageTone { return Tone(metric(), fetchedAt(), now.Get()) }
-	datapoints := func() string {
-		out := ""
-		for _, part := range []string{ResetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
-			if part == "" {
-				continue
-			}
-			if out != "" {
-				out += " · "
-			}
-			out += part
+	pace := core.NewMemo(cx, func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }).Get
+	tone := core.NewMemo(cx, func() state.UsageTone {
+		m, n := metric(), now.Get()
+		if state.UsageWindowReset(m, n) {
+			return state.UsageToneDefault
 		}
-		return out
-	}
+		return state.UsageWindowTone(m, pace())
+	}).Get
+	datapoints := core.NewMemo(cx, func() string {
+		m, n := metric(), now.Get()
+		reset := ResetLabel(cx, m.ResetAt, n)
+		forecast := PaceLabel(cx, pace(), n)
+		if reset == "" {
+			return forecast
+		}
+		if forecast == "" {
+			return reset
+		}
+		return reset + " · " + forecast
+	}).Get
 	pinned := func() bool { return app.IsUsagePinned(provider(), metric().ID) }
 
 	header := []core.Node{
@@ -235,6 +262,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 
 // Windows renders the quota windows of a snapshot, pinnable or not, faded when they were kept from before a reading that failed.
 func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnapshot, pinnable bool) core.Node {
+	now := MinuteClock(cx)
 	windows := func() []protocol.UsageMetric {
 		var out []protocol.UsageMetric
 		for _, m := range item().Metrics {
@@ -250,7 +278,7 @@ func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnap
 		Children: []core.Node{
 			core.Each(windows, func(m protocol.UsageMetric) string { return m.ID },
 				func(cx *core.Scope, m func() protocol.UsageMetric, _ func() int) core.Node {
-					return WindowRow(cx, app,
+					return windowRow(cx, app, now,
 						func() string { return item().Provider },
 						func() string { return item().Label },
 						m,
@@ -273,16 +301,31 @@ func HasWindows(u protocol.UsageSnapshot) bool {
 
 // FormatMetricValue writes a non-window metric (counter, spend, balance) as a chip value.
 func FormatMetricValue(m protocol.UsageMetric) string {
+	var buf [64]byte
+	b := append(buf[:0], m.Label...)
+	b = append(b, ':', ' ')
 	if m.UsedPercent > 0 {
-		return fmt.Sprintf("%s: %s", m.Label, FormatPercent(m.UsedPercent))
+		prec := 1
+		if m.UsedPercent == math.Trunc(m.UsedPercent) {
+			prec = 0
+		}
+		b = strconv.AppendFloat(b, m.UsedPercent, 'f', prec, 64)
+		b = append(b, '%')
+		return string(b)
 	}
 	if m.Unit == "usd" {
-		return fmt.Sprintf("%s: $%.4f", m.Label, m.Used)
+		b = append(b, '$')
+		b = strconv.AppendFloat(b, m.Used, 'f', 4, 64)
+		return string(b)
 	}
+	prec := 0
 	if m.Used != math.Trunc(m.Used) {
-		return fmt.Sprintf("%s: %.2f %s", m.Label, m.Used, m.Unit)
+		prec = 2
 	}
-	return fmt.Sprintf("%s: %.0f %s", m.Label, m.Used, m.Unit)
+	b = strconv.AppendFloat(b, m.Used, 'f', prec, 64)
+	b = append(b, ' ')
+	b = append(b, m.Unit...)
+	return string(b)
 }
 
 // pinnedGroup is one provider's pinned windows in the sidebar summary.
@@ -458,7 +501,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 	}
 }
 
-// AgentAccountUsage shows the account usage windows of the provider an agent runs under, for the context window details; nothing when its usage source reports no windows.
+// AgentAccountUsage shows the account usage windows of the provider a session runs under, for the context window details; nothing when its usage source reports no windows.
 func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	snap := func() protocol.UsageSnapshot {

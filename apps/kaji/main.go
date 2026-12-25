@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -28,18 +29,18 @@ func Root(cx *core.Scope) core.Node {
 		opts.BackendKey, _ = backendrelease.Key(projectConfig)
 	}
 	if opts.DaemonURL == "" {
-		server, agent := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_AGENT")
+		server, session := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_SESSION")
 		_ = os.Unsetenv("KAJI_RESTART_SERVER")
-		_ = os.Unsetenv("KAJI_RESTART_AGENT")
-		if server != "" && agent != "" {
-			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+		_ = os.Unsetenv("KAJI_RESTART_SESSION")
+		if server != "" && session != "" {
+			opts.LaunchSession = &state.SessionDeepLink{ServerID: server, SessionID: session}
 			opts.SkipFirstRun = true
 		}
 	}
 	if developmentRevision != "" && opts.DaemonURL != "" {
-		server, agent := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_AGENT")
-		if server != "" && agent != "" {
-			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+		server, session := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_SESSION")
+		if server != "" && session != "" {
+			opts.LaunchSession = &state.SessionDeepLink{ServerID: server, SessionID: session}
 			opts.SkipFirstRun = true
 		}
 	}
@@ -60,6 +61,8 @@ func main() {
 	if localbuild.Forward() {
 		return
 	}
+	// A press can start the app without its window, so this is set before Run.
+	widget.OnAction(state.HandleLivePress)
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.LaunchFiles(launchProjectPaths))
 }
 

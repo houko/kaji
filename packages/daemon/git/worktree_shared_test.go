@@ -189,6 +189,80 @@ func TestFinishWorktreeRemovalKeepsWork(t *testing.T) {
 	}
 }
 
+// What a removal that broke off left becomes the worktree it was: on its branch, with the deleted files back and the ones that stayed untouched.
+func TestRestorePartialWorktree(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("a.txt", "a\n")
+	r.write("docs/b.txt", "b\n")
+	r.commitAll("files")
+	r.git("branch", "feat")
+	dir, other := filepath.Join(r.root, "wt"), filepath.Join(r.root, "other", "wt")
+	breakOff := func(t *testing.T) (record string) {
+		t.Helper()
+		_ = os.RemoveAll(dir)
+		_ = os.RemoveAll(other)
+		r.git("worktree", "prune")
+		r.git("worktree", "add", dir, "feat")
+		r.writeIn(dir, "docs/b.txt", "mine\n")
+		r.writeIn(dir, "draft.txt", "new\n")
+		if err := os.Remove(filepath.Join(dir, "a.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if record = worktreeRecord(dir); record == "" {
+			t.Fatal("the worktree has no record")
+		}
+		return record
+	}
+	for name, lose := range map[string]func(record string) error{
+		"git still knows it":     func(string) error { return nil },
+		"git dropped its record": os.RemoveAll,
+		"git's file is gone":     func(string) error { return os.Remove(filepath.Join(dir, ".git")) },
+		"both are gone": func(record string) error {
+			return errors.Join(os.RemoveAll(record), os.Remove(filepath.Join(dir, ".git")))
+		},
+		"its record is another's": func(record string) error {
+			err := os.RemoveAll(record)
+			r.git("worktree", "add", "-B", "other", other)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := lose(breakOff(t)); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.svc.RestorePartialWorktree(r.ctx, r.dir, "feat", "main", dir); err != nil {
+				t.Fatal(err)
+			}
+			if got := r.gitIn(dir, "status", "--porcelain"); got != "M docs/b.txt\n?? draft.txt" || r.svc.CurrentBranch(r.ctx, dir) != "feat" {
+				t.Fatalf("on %q with the status %q", r.svc.CurrentBranch(r.ctx, dir), got)
+			}
+			if _, err := os.Stat(other); err == nil && (r.svc.CurrentBranch(r.ctx, other) != "other" || r.gitIn(other, "status", "--porcelain") != "") {
+				t.Fatal("the restore changed another worktree")
+			}
+			if left, _ := filepath.Glob(filepath.Join(r.root, ".kaji-restore-*")); len(left) != 0 {
+				t.Fatalf("the restore left %v", left)
+			}
+			if err := r.svc.RemoveWorktree(r.ctx, r.dir, dir, true); err != nil {
+				t.Fatalf("git does not remove the restored worktree: %v", err)
+			}
+		})
+	}
+
+	if err := os.RemoveAll(breakOff(t)); err != nil {
+		t.Fatal(err)
+	}
+	r.git("worktree", "add", other, "feat")
+	if err := r.svc.RestorePartialWorktree(r.ctx, r.dir, "feat", "main", dir); err == nil || !strings.Contains(err.Error(), "branch feat is already checked out") {
+		t.Fatalf("restoring a branch another worktree has: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "docs", "b.txt")); err != nil || string(b) != "mine\n" {
+		t.Fatalf("a refused restore touched the files: %q, %v", b, err)
+	}
+	if err := r.svc.RestorePartialWorktree(r.ctx, r.dir, "feat", "main", r.dir); err == nil {
+		t.Fatal("the main checkout counts as a worktree")
+	}
+}
+
 func TestArchiveWorktreeToleratesSharedLinksAndRefusesAtRiskFiles(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := context.Background()
@@ -236,6 +310,10 @@ func TestAtRiskLocalFilesClassification(t *testing.T) {
 	writeFile(t, filepath.Join(f.wt, "debug.log"), "disposable\n")
 	writeFile(t, filepath.Join(f.main, "sized.db"), "aaaa\n")
 	writeFile(t, filepath.Join(f.wt, "sized.db"), "bbbb\n")
+	for _, dir := range []string{f.wt, filepath.Join(f.wt, "sub")} {
+		writeFile(t, filepath.Join(dir, ".kaji", "uploads", ".gitignore"), "*\n")
+		writeFile(t, filepath.Join(dir, ".kaji", "uploads", "shot.png"), "an attachment\n")
+	}
 
 	got := NewService().AtRiskLocalFiles(ctx, f.wt, f.main)
 	// data/ holds only ignored files, so git lists the whole directory.
@@ -248,7 +326,7 @@ func TestAtRiskLocalFilesClassification(t *testing.T) {
 	}
 
 	// Without a main checkout every ignored file is at risk.
-	if none := atRiskLocalFiles(ctx, f.wt, "", defaultAtRiskBudget); none.Total != 4 {
+	if none := NewService().atRiskLocalFiles(ctx, f.wt, "", defaultAtRiskBudget); none.Total != 4 {
 		t.Fatalf("expected every ignored file at risk without a main checkout, got %+v", none)
 	}
 }
@@ -269,12 +347,12 @@ func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
 		"deadline":  {Deadline: time.Nanosecond, MaxPaths: 5000, MaxEntries: 1000, MaxBytes: 32 << 20, MaxFileBytes: 4 << 20},
 	}
 	for name, budget := range cases {
-		got := atRiskLocalFiles(ctx, f.wt, f.main, budget)
+		got := NewService().atRiskLocalFiles(ctx, f.wt, f.main, budget)
 		if !got.Unknown || !got.Risky() {
 			t.Errorf("%s budget: expected an unknown result, got %+v", name, got)
 		}
 	}
-	full := atRiskLocalFiles(ctx, f.wt, f.main, defaultAtRiskBudget)
+	full := NewService().atRiskLocalFiles(ctx, f.wt, f.main, defaultAtRiskBudget)
 	if full.Unknown || full.Total != 1 || full.Unsaved[0] != "dumps/" {
 		t.Fatalf("expected the dumps directory at risk and big.db saved, got %+v", full)
 	}

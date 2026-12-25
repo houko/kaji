@@ -53,10 +53,10 @@ type Options struct {
 	SessionsChanged func([]protocol.RemoteDesktopSession)
 	// Interval is the least time between frames; 0 is defaultInterval.
 	Interval time.Duration
-	// AgentsEnabled reads the host's switch for agents operating the computer (DaemonConfig.AgentComputerUse).
-	AgentsEnabled func() bool
-	// AgentIdle is how long an agent counts as controlling the computer after its last call; 0 is defaultAgentIdle.
-	AgentIdle time.Duration
+	// SessionsEnabled reads the host's switch for sessions operating the computer (DaemonConfig.SessionComputerUse).
+	SessionsEnabled func() bool
+	// SessionIdle is how long a session counts as controlling the computer after its last call; 0 is defaultSessionIdle.
+	SessionIdle time.Duration
 }
 
 // Service runs the remote desktop streams of every client.
@@ -69,11 +69,11 @@ type Service struct {
 	held    string
 	// grantedAt is when the input grant was last seen, so a stream of moves does not ask the OS each time.
 	grantedAt time.Time
-	// agentMu makes an agent's check, session and input one step against StopAll, so once StopAll has returned no agent it stopped acts again or shows as in control.
-	agentMu sync.Mutex
-	// agents are the agents operating the computer now, by agent ID; blocked are the owners (Agent.Owner) the user stopped, until computer use is turned off.
-	agents  map[string]*agentSession
-	blocked map[string]bool
+	// sessionMu makes a session's check, session and input one step against StopAll, so once StopAll has returned no session it stopped acts again or shows as in control.
+	sessionMu sync.Mutex
+	// sessions are the sessions operating the computer now, by session ID; blocked are the owners (Session.Owner) the user stopped, until computer use is turned off.
+	controllers map[string]*controlState
+	blocked     map[string]bool
 }
 
 type streamKey struct {
@@ -106,13 +106,13 @@ func New(opts Options) *Service {
 	if opts.Enabled == nil {
 		opts.Enabled = func() bool { return false }
 	}
-	if opts.AgentsEnabled == nil {
-		opts.AgentsEnabled = func() bool { return false }
+	if opts.SessionsEnabled == nil {
+		opts.SessionsEnabled = func() bool { return false }
 	}
-	if opts.AgentIdle <= 0 {
-		opts.AgentIdle = defaultAgentIdle
+	if opts.SessionIdle <= 0 {
+		opts.SessionIdle = defaultSessionIdle
 	}
-	return &Service{opts: opts, streams: map[streamKey]*stream{}, agents: map[string]*agentSession{}, blocked: map[string]bool{}}
+	return &Service{opts: opts, streams: map[streamKey]*stream{}, controllers: map[string]*controlState{}, blocked: map[string]bool{}}
 }
 
 // RequestGrant has the OS ask its user for a missing grant, or for every missing one when grant is empty.
@@ -142,16 +142,16 @@ func (s *Service) Status() protocol.RemoteDesktopStatus {
 	return st
 }
 
-// Sessions lists the running streams and the agents operating the computer, oldest first.
+// Sessions lists the running streams and the sessions operating the computer, oldest first.
 func (s *Service) Sessions() []protocol.RemoteDesktopSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]protocol.RemoteDesktopSession, 0, len(s.streams)+len(s.agents))
+	out := make([]protocol.RemoteDesktopSession, 0, len(s.streams)+len(s.controllers))
 	for _, st := range s.streams {
 		out = append(out, protocol.RemoteDesktopSession{StreamID: st.key.id, ClientID: st.key.client, ClientName: st.owner.Name, DisplayID: st.display.ID, StartedAt: st.startedAt})
 	}
-	for id, a := range s.agents {
-		out = append(out, protocol.RemoteDesktopSession{AgentID: id, ClientName: a.name, StartedAt: a.startedAt})
+	for id, a := range s.controllers {
+		out = append(out, protocol.RemoteDesktopSession{SessionID: id, ClientName: a.name, StartedAt: a.startedAt})
 	}
 	slices.SortFunc(out, func(a, b protocol.RemoteDesktopSession) int { return a.StartedAt.Compare(b.StartedAt) })
 	return out
@@ -254,14 +254,14 @@ func (s *Service) StopClient(clientID string) {
 	s.stopWhere(func(k streamKey) bool { return k.client == clientID }, "")
 }
 
-// StopStreams ends every stream, telling each client why, when the host turns remote desktop off; agents operating the computer go on.
+// StopStreams ends every stream, telling each client why, when the host turns remote desktop off; sessions operating the computer go on.
 func (s *Service) StopStreams(reason string) {
 	s.stopWhere(func(streamKey) bool { return true }, reason)
 }
 
-// StopAll ends all control of the computer when the host's user disconnects everyone: every stream, telling each client why, and every agent operating it, which stays shut out until computer use is turned off and on again.
+// StopAll ends all control of the computer when the host's user disconnects everyone: every stream, telling each client why, and every session operating it, which stays shut out until computer use is turned off and on again.
 func (s *Service) StopAll(reason string) {
-	if s.endAgents(true) {
+	if s.endSessions(true) {
 		s.notify()
 	}
 	s.stopWhere(func(streamKey) bool { return true }, reason)
@@ -429,24 +429,43 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 	lastCX, lastCY := -2, -2
 	capture := first
 	next := time.Now()
+	timer := time.NewTimer(0)
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	defer timer.Stop()
+	resetTimer := func(d time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(d)
+	}
 	for {
 		// Wait for the client to take frames before sending more.
 		for seq-acked >= window {
+			resetTimer(stallTimeout)
 			select {
 			case <-ctx.Done():
 				return
 			case a := <-st.acks:
 				acked = max(acked, min(a, seq))
-			case <-time.After(stallTimeout):
+			case <-timer.C:
 				end("the viewer stopped answering")
 				return
 			}
 		}
 		if wait := time.Until(next); wait > 0 {
+			resetTimer(wait)
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(wait):
+			case <-timer.C:
 			}
 		}
 		for drained := false; !drained; {
@@ -466,13 +485,23 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 			}
 		}
 		fw, fh := frameSize(capture.Bounds().Dx(), capture.Bounds().Dy(), st.maxW, st.maxH)
-		if cur == nil || cur.Bounds().Dx() != fw || cur.Bounds().Dy() != fh {
-			cur, prev = image.NewRGBA(image.Rect(0, 0, fw, fh)), nil
+		var frame *image.RGBA
+		zeroCopy := capture.Bounds() == image.Rect(0, 0, fw, fh) && capture.Stride == fw*4
+		if zeroCopy {
+			if prev != nil && (prev.Bounds().Dx() != fw || prev.Bounds().Dy() != fh) {
+				prev = nil
+			}
+			frame = capture
+		} else {
+			if cur == nil || cur.Bounds().Dx() != fw || cur.Bounds().Dy() != fh {
+				cur, prev = image.NewRGBA(image.Rect(0, 0, fw, fh)), nil
+			}
+			scaleInto(cur, capture)
+			frame = cur
 		}
-		scaleInto(cur, capture)
 		capture = nil
 		cx, cy := s.cursorIn(st.display, fw, fh)
-		rects, key := changedRects(prev, cur)
+		rects, key := changedRects(prev, frame)
 		st.errMu.Lock()
 		inputErr := st.inputErr
 		st.inputErr = ""
@@ -483,7 +512,7 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		header := protocol.RemoteDesktopFrameHeader{Seq: seq + 1, Width: fw, Height: fh, Key: key, CursorX: cx, CursorY: cy, InputError: inputErr}
 		var jpegs [][]byte
 		var err error
-		header.Rects, jpegs, err = encodeRects(cur, rects, st.quality)
+		header.Rects, jpegs, err = encodeRects(frame, rects, st.quality)
 		if err != nil {
 			end(err.Error())
 			return
@@ -500,9 +529,13 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		}
 		seq++
 		lastCX, lastCY = cx, cy
-		prev, cur = cur, prev
-		if cur == nil {
-			cur = image.NewRGBA(prev.Bounds())
+		if zeroCopy {
+			prev = frame
+		} else {
+			prev, cur = cur, prev
+			if cur == nil {
+				cur = image.NewRGBA(prev.Bounds())
+			}
 		}
 	}
 }

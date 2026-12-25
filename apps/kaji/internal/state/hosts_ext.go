@@ -47,8 +47,8 @@ func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.Hub
 
 // HostWorkspaceAttention is the attention kind of another host's workspace, as WorkspaceAttentionKind is of the active host's, and whether that host is out of reach, which leaves the kind at what it last was (tracked).
 func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind, offline bool) {
-	h := s.RemoteAgents.Get()[hw.HostID]
-	kind, _, _ = WorkspaceAttention(hw.Workspace, h.Agents, time.Now())
+	h := s.RemoteSessions.Get()[hw.HostID]
+	kind, _, _ = WorkspaceAttention(hw.Workspace, h.Sessions, time.Now())
 	return kind, h.Status == RemoteOffline
 }
 
@@ -92,9 +92,14 @@ func (h HostEntry) needsPairing() bool {
 	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
 }
 
+// lacksTunnelPassword reports an AnyTLS host whose password the keychain no longer has.
+func (h HostEntry) lacksTunnelPassword() bool {
+	return h.Transport == HostTransportAnyTLS && h.TunnelPassword == ""
+}
+
 // canReconnect reports whether h can be dialed without the user: it has an address and the credential its pairing stored.
 func (h HostEntry) canReconnect() bool {
-	return !h.needsPairing() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
+	return !h.needsPairing() && !h.lacksTunnelPassword() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
 }
 
 // ActiveHostNeedsPairing reports whether only pairing the current host again brings it back: it has no address left to dial, its credential is gone, or it no longer takes it (tracked).
@@ -105,7 +110,7 @@ func (s *AppState) ActiveHostNeedsPairing() bool {
 	}
 	for _, h := range s.Hosts.Get() {
 		if h.ID == id {
-			return h.needsPairing() || h.HasCredential && h.Token == "" && h.Transport != HostTransportSSH
+			return h.needsPairing() || h.lacksTunnelPassword() || h.HasCredential && h.Token == "" && h.Transport != HostTransportSSH
 		}
 	}
 	return false
@@ -136,7 +141,7 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 		if host.needsPairing() {
 			return "", errHostNeedsPairing
 		}
-		return host.URL, nil
+		return host.dialURL()
 	}
 	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
@@ -195,7 +200,7 @@ func (s *AppState) shutdownHostExt() {
 	}
 }
 
-// AddSSHHost saves a host reached over SSH and connects to it; password is the remote daemon's password (sent verbatim as the auth token, as the daemon compares it), not an SSH login password, since the SSH leg uses the system client's keys and agent.
+// AddSSHHost saves a host reached over SSH and connects to it; password is the remote daemon's password (sent verbatim as the auth token, as the daemon compares it), not an SSH login password, since the SSH leg uses the system client's keys and session.
 func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, password string) error {
 	t, err := sshtunnel.ParseURI(target)
 	if err != nil {
@@ -282,10 +287,12 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		s.handleDaemonBusyChanged(sm.Data)
 	case protocol.MsgScheduleRuntimeSnapshot:
 		s.handleScheduleRuntime(sm.Data)
-	case protocol.MsgAgentPRRefsEvent:
-		var update protocol.AgentPRRefsUpdate
+	case protocol.MsgAgentWorkerEvent:
+		s.handleAgentWorker(sm.Data)
+	case protocol.MsgSessionPRRefsEvent:
+		var update protocol.SessionPRRefsUpdate
 		if json.Unmarshal(sm.Data, &update) == nil {
-			s.Scope.Post(func() { s.applyAgentPRRefs(update) })
+			s.Scope.Post(func() { s.applySessionPRRefs(update) })
 		}
 	case protocol.MsgChangeRequestWatchesEvent:
 		var watches []protocol.ChangeRequestWatch
@@ -314,15 +321,17 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgCanvasFrameEvent:
+		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
 		if json.Unmarshal(sm.Data, &ev) == nil {
 			s.Scope.Post(func() { s.Resources.applyPressureEvent(ev) })
 		}
-	case protocol.MsgAgentMoveProgress:
-		var snap protocol.AgentMoveSnapshot
+	case protocol.MsgSessionMoveProgress:
+		var snap protocol.SessionMoveSnapshot
 		if json.Unmarshal(sm.Data, &snap) == nil {
-			s.Scope.Post(func() { s.AgentMove.applyProgress(snap) })
+			s.Scope.Post(func() { s.SessionMove.applyProgress(snap) })
 		}
 	}
 }
@@ -365,7 +374,7 @@ func (s *AppState) SyncBackgroundHosts() {
 	var stopped []string
 	for id, b := range s.hostExt.bg {
 		h, ok := want[id]
-		if !ok || hostKey(h) != hostKey(b.host) || h.Name != b.host.Name {
+		if !ok || hostKey(h) != hostKey(b.host) || h.TunnelPassword != b.host.TunnelPassword || h.Name != b.host.Name {
 			b.cancel()
 			delete(s.hostExt.bg, id)
 			stopped = append(stopped, id)
@@ -409,12 +418,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 						s.upsertRemoteWorkspace(host.ID, w)
 					})
 				},
-				// The session streams the host's agents, which Home ranks beside the active host's (RemoteAgents).
-				OnAgentUpdate: func(a protocol.AgentSnapshot) {
-					s.Scope.Post(func() { s.upsertRemoteAgent(host.ID, a) })
+				// The session streams the host's sessions, which Home ranks beside the active host's (RemoteSessions).
+				OnSessionUpdate: func(a protocol.SessionSnapshot) {
+					s.Scope.Post(func() { s.upsertRemoteSession(host.ID, a) })
 				},
-				OnAgentDeleted: func(id string) {
-					s.Scope.Post(func() { s.removeRemoteAgent(host.ID, id) })
+				OnSessionDeleted: func(id string) {
+					s.Scope.Post(func() { s.removeRemoteSession(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					// Mirrors live on the local daemon, which is a background host while another one is active.
@@ -432,9 +441,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 		if err == nil {
 			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			list, lerr := cl.ListWorkspaces(lctx, false)
-			var agents []protocol.AgentSnapshot
+			var sessions []protocol.SessionSnapshot
 			if lerr == nil {
-				agents, lerr = cl.ListAgents(lctx, "", false)
+				sessions, lerr = cl.ListSessions(lctx, "", false)
 			}
 			cancel()
 			if lerr == nil {
@@ -443,7 +452,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 				remote := remoteHostFromSaved(host, cl)
 				s.Scope.Post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
-					s.setSavedRemoteHost(remote, list, agents)
+					s.setSavedRemoteHost(remote, list, sessions)
 				})
 				if host.ID == localHostID {
 					s.Scope.Post(func() { s.Mirror.load(cl) })
@@ -506,7 +515,7 @@ func sortHostWorkspaces(list []HostWorkspace) {
 	})
 }
 
-// setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them, and the host's RemoteAgents entry with them.
+// setHostWorkspaces replaces one host's entries in RemoteWorkspaces; a nil list removes them, and the host's RemoteSessions entry with them.
 func (s *AppState) setHostWorkspaces(hostID string, host HostEntry, list []protocol.Workspace) {
 	if list == nil {
 		s.dropRemoteHost(hostID)

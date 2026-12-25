@@ -43,7 +43,7 @@ func qualityFile(root *os.Root, name string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-func readPlaytest(dir string, q *protocol.StudioQualityRound) ([]protocol.AgentAttachment, error) {
+func readPlaytest(dir string, q *protocol.StudioQualityRound) ([]protocol.SessionAttachment, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func readPlaytest(dir string, q *protocol.StudioQualityRound) ([]protocol.AgentA
 		return nil, errors.New("report.json requires a playtest description and 2-4 PNG frames")
 	}
 	seen := map[[32]byte]bool{}
-	var images []protocol.AgentAttachment
+	var images []protocol.SessionAttachment
 	for _, name := range report.Frames {
 		if filepath.Ext(name) != ".png" {
 			return nil, errors.New("expected a PNG frame")
@@ -85,7 +85,7 @@ func readPlaytest(dir string, q *protocol.StudioQualityRound) ([]protocol.AgentA
 			return nil, errors.New("repeated playtest frame")
 		}
 		seen[key] = true
-		images = append(images, protocol.AgentAttachment{Type: "image", Name: name, Path: filepath.Join(dir, name), MimeType: "image/png"})
+		images = append(images, protocol.SessionAttachment{Type: "image", Name: name, Path: filepath.Join(dir, name), MimeType: "image/png"})
 	}
 	q.Playtest, q.Frames = report.Playtest, report.Frames
 	return images, nil
@@ -119,7 +119,7 @@ func parseCritique(role, text string) (protocol.StudioCritique, error) {
 	return v, nil
 }
 
-func (r *studioRun) runPlaytest(ctx context.Context, cwd, dir string, q *protocol.StudioQualityRound) ([]protocol.AgentAttachment, error) {
+func (r *studioRun) runPlaytest(ctx context.Context, cwd, dir string, q *protocol.StudioQualityRound) ([]protocol.SessionAttachment, error) {
 	m := r.item.Studio
 	env := map[string]string{}
 	if get := r.s.deps.WorkspaceEnv; get != nil {

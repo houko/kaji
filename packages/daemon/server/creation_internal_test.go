@@ -10,44 +10,44 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type fakeCreation struct {
-	mu          sync.Mutex
-	workspaces  map[string]bool
-	agents      map[string]bool
-	provisions  atomic.Int32
-	agentStarts atomic.Int32
-	prompts     atomic.Int32
-	provisionFn func(id string) error
-	agentFn     func(id string) error
-	promptFn    func() error
-	gate        chan struct{}
+	mu            sync.Mutex
+	workspaces    map[string]bool
+	sessions      map[string]bool
+	provisions    atomic.Int32
+	sessionStarts atomic.Int32
+	prompts       atomic.Int32
+	provisionFn   func(id string) error
+	sessionFn     func(id string) error
+	promptFn      func() error
+	gate          chan struct{}
 }
 
 func newFakeCreation() *fakeCreation {
-	return &fakeCreation{workspaces: map[string]bool{}, agents: map[string]bool{}}
+	return &fakeCreation{workspaces: map[string]bool{}, sessions: map[string]bool{}}
 }
 
 func (f *fakeCreation) input(key string, request any) creationInput {
 	return creationInput{
-		kind:      protocol.CreationKindWorkspace,
-		key:       key,
-		request:   request,
-		hasAgent:  true,
-		hasPrompt: true,
+		kind:       protocol.CreationKindWorkspace,
+		key:        key,
+		request:    request,
+		hasSession: true,
+		hasPrompt:  true,
 		workspaceExists: func(id string) bool {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			return f.workspaces[id]
 		},
-		agentExists: func(id string) bool {
+		sessionExists: func(id string) bool {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			return f.agents[id]
+			return f.sessions[id]
 		},
 		provision: func(_ context.Context, id string) (protocol.Workspace, error) {
 			f.provisions.Add(1)
@@ -64,26 +64,26 @@ func (f *fakeCreation) input(key string, request any) creationInput {
 			f.mu.Unlock()
 			return protocol.Workspace{ID: id, Cwd: "/demo"}, nil
 		},
-		createAgent: func(id string, ws *protocol.Workspace) (protocol.AgentSnapshot, error) {
-			f.agentStarts.Add(1)
-			if f.agentFn != nil {
-				if err := f.agentFn(id); err != nil {
-					return protocol.AgentSnapshot{}, err
+		createSession: func(id string, ws *protocol.Workspace) (protocol.SessionSnapshot, error) {
+			f.sessionStarts.Add(1)
+			if f.sessionFn != nil {
+				if err := f.sessionFn(id); err != nil {
+					return protocol.SessionSnapshot{}, err
 				}
 			}
 			f.mu.Lock()
-			f.agents[id] = true
+			f.sessions[id] = true
 			f.mu.Unlock()
-			return protocol.AgentSnapshot{ID: id, WorkspaceID: ws.ID}, nil
+			return protocol.SessionSnapshot{ID: id, WorkspaceID: ws.ID}, nil
 		},
-		sendPrompt: func(ag protocol.AgentSnapshot, _ string) (protocol.AgentSnapshot, error) {
+		sendPrompt: func(ag protocol.SessionSnapshot, _ string) (protocol.SessionSnapshot, error) {
 			f.prompts.Add(1)
 			if f.promptFn != nil {
 				if err := f.promptFn(); err != nil {
-					return protocol.AgentSnapshot{}, err
+					return protocol.SessionSnapshot{}, err
 				}
 			}
-			ag.Status = protocol.AgentStatusRunning
+			ag.Status = protocol.SessionStatusRunning
 			return ag, nil
 		},
 	}
@@ -111,7 +111,7 @@ func TestCreationServicePhasesAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []protocol.CreationPhase{protocol.CreationAccepted, protocol.CreationWorkspaceReady, protocol.CreationAgentReady, protocol.CreationPromptStarted, protocol.CreationCompleted}
+	want := []protocol.CreationPhase{protocol.CreationAccepted, protocol.CreationWorkspaceReady, protocol.CreationSessionReady, protocol.CreationPromptStarted, protocol.CreationCompleted}
 	if len(phases) != len(want) {
 		t.Fatalf("phases = %v, want %v", phases, want)
 	}
@@ -123,7 +123,7 @@ func TestCreationServicePhasesAndReplay(t *testing.T) {
 			t.Fatalf("revisions must increase: %v", revisions)
 		}
 	}
-	if snap.Workspace == nil || snap.Agent == nil || snap.Agent.WorkspaceID != snap.WorkspaceID {
+	if snap.Workspace == nil || snap.Session == nil || snap.Session.WorkspaceID != snap.WorkspaceID {
 		t.Fatalf("incomplete snapshot: %+v", snap)
 	}
 
@@ -131,11 +131,11 @@ func TestCreationServicePhasesAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.WorkspaceID != snap.WorkspaceID || again.AgentID != snap.AgentID || again.Revision != snap.Revision {
+	if again.WorkspaceID != snap.WorkspaceID || again.SessionID != snap.SessionID || again.Revision != snap.Revision {
 		t.Fatalf("replay differs: %+v vs %+v", again, snap)
 	}
-	if f.provisions.Load() != 1 || f.agentStarts.Load() != 1 || f.prompts.Load() != 1 {
-		t.Fatalf("side effects ran more than once: provision=%d agent=%d prompt=%d", f.provisions.Load(), f.agentStarts.Load(), f.prompts.Load())
+	if f.provisions.Load() != 1 || f.sessionStarts.Load() != 1 || f.prompts.Load() != 1 {
+		t.Fatalf("side effects ran more than once: provision=%d session=%d prompt=%d", f.provisions.Load(), f.sessionStarts.Load(), f.prompts.Load())
 	}
 
 	if _, err := svc.create(context.Background(), f.input("k1", map[string]string{"cwd": "/other"}), nil); err == nil || err.Error() != "workspace_request_key_conflict" {
@@ -180,7 +180,7 @@ func TestCreationServiceRejectedStageRetriesUnderSameIDs(t *testing.T) {
 	svc, _ := newTestCreationService(t)
 	f := newFakeCreation()
 	fail := true
-	f.agentFn = func(string) error {
+	f.sessionFn = func(string) error {
 		if fail {
 			return errors.New("unknown provider \"nope\"")
 		}
@@ -190,15 +190,15 @@ func TestCreationServiceRejectedStageRetriesUnderSameIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Phase != protocol.CreationFailed || first.FailedStage != protocol.CreationStageAgent || first.OutcomeUnknown {
-		t.Fatalf("expected a retryable agent failure, got %+v", first)
+	if first.Phase != protocol.CreationFailed || first.FailedStage != protocol.CreationStageSession || first.OutcomeUnknown {
+		t.Fatalf("expected a retryable session failure, got %+v", first)
 	}
 	fail = false
 	second, err := svc.create(context.Background(), f.input("k3", "req"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Phase != protocol.CreationCompleted || second.WorkspaceID != first.WorkspaceID || second.AgentID != first.AgentID {
+	if second.Phase != protocol.CreationCompleted || second.WorkspaceID != first.WorkspaceID || second.SessionID != first.SessionID {
 		t.Fatalf("retry should resume under the claimed IDs: %+v", second)
 	}
 	if f.provisions.Load() != 1 {
@@ -234,7 +234,7 @@ func TestCreationServicePartialWorkspaceIsOutcomeUnknown(t *testing.T) {
 func TestCreationServicePromptOutcomeUnknown(t *testing.T) {
 	svc, _ := newTestCreationService(t)
 	f := newFakeCreation()
-	f.promptFn = func() error { return agent.ErrRequestOutcomeUnknown }
+	f.promptFn = func() error { return session.ErrRequestOutcomeUnknown }
 	snap, _ := svc.create(context.Background(), f.input("k6", "req"), nil)
 	if !snap.OutcomeUnknown || snap.FailedStage != protocol.CreationStagePrompt {
 		t.Fatalf("expected unknown prompt outcome, got %+v", snap)
@@ -252,7 +252,7 @@ func TestCreationServiceRecoversInterruptedReceipts(t *testing.T) {
 	if err := st.SaveCreationReceipt(wsIdentity, rec); err != nil {
 		t.Fatal(err)
 	}
-	snap, unsubscribe, err := svc.subscribe(protocol.CreationKindWorkspace, "crash-ws", func(protocol.CreationSnapshot) {}, in.workspaceExists, in.agentExists)
+	snap, unsubscribe, err := svc.subscribe(protocol.CreationKindWorkspace, "crash-ws", func(protocol.CreationSnapshot) {}, in.workspaceExists, in.sessionExists)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,10 +261,10 @@ func TestCreationServiceRecoversInterruptedReceipts(t *testing.T) {
 		t.Fatalf("expected unknown outcome after interrupted provisioning, got %+v", snap)
 	}
 
-	// Interrupted before the agent was registered: resume under the same IDs.
-	agIdentity := creationIdentity(protocol.CreationKindWorkspace, "crash-agent")
-	in2 := f.input("crash-agent", "req")
-	rec2 := store.CreationReceipt{Fingerprint: digestJSON(in2.request), InFlight: protocol.CreationStageAgent, Snapshot: initialCreationSnapshot(in2)}
+	// Interrupted before the session was registered: resume under the same IDs.
+	agIdentity := creationIdentity(protocol.CreationKindWorkspace, "crash-session")
+	in2 := f.input("crash-session", "req")
+	rec2 := store.CreationReceipt{Fingerprint: digestJSON(in2.request), InFlight: protocol.CreationStageSession, Snapshot: initialCreationSnapshot(in2)}
 	ws := protocol.Workspace{ID: rec2.Snapshot.WorkspaceID}
 	rec2.Snapshot.Workspace = &ws
 	rec2.Snapshot.Phase = protocol.CreationWorkspaceReady
@@ -275,42 +275,42 @@ func TestCreationServiceRecoversInterruptedReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resumed.Phase != protocol.CreationCompleted || resumed.AgentID != rec2.Snapshot.AgentID || f.provisions.Load() != 0 {
-		t.Fatalf("expected resumed creation under the claimed agent ID, got %+v (provisions=%d)", resumed, f.provisions.Load())
+	if resumed.Phase != protocol.CreationCompleted || resumed.SessionID != rec2.Snapshot.SessionID || f.provisions.Load() != 0 {
+		t.Fatalf("expected resumed creation under the claimed session ID, got %+v (provisions=%d)", resumed, f.provisions.Load())
 	}
 }
 
-func TestCreationServiceRejectsTakenAgentID(t *testing.T) {
+func TestCreationServiceRejectsTakenSessionID(t *testing.T) {
 	svc, st := newTestCreationService(t)
 	f := newFakeCreation()
-	f.agents["ag-taken"] = true
+	f.sessions["se-taken"] = true
 	in := f.input("k-taken", "req")
-	in.kind = protocol.CreationKindAgent
+	in.kind = protocol.CreationKindSession
 	in.provision = nil
-	in.agentID = "ag-taken"
-	if _, err := svc.create(context.Background(), in, nil); !errors.Is(err, agent.ErrAgentIDConflict) {
-		t.Fatalf("expected agent_id_conflict, got %v", err)
+	in.sessionID = "se-taken"
+	if _, err := svc.create(context.Background(), in, nil); !errors.Is(err, session.ErrSessionIDConflict) {
+		t.Fatalf("expected session_id_conflict, got %v", err)
 	}
-	if _, ok, err := st.GetCreationReceipt(creationIdentity(protocol.CreationKindAgent, "k-taken")); err != nil || ok {
+	if _, ok, err := st.GetCreationReceipt(creationIdentity(protocol.CreationKindSession, "k-taken")); err != nil || ok {
 		t.Fatalf("a rejected admission must leave no receipt (ok=%v err=%v)", ok, err)
 	}
 
-	// The ID is taken by someone else between admission and the agent stage: a retryable failure, not an unknown outcome.
+	// The ID is taken by someone else between admission and the session stage: a retryable failure, not an unknown outcome.
 	in2 := f.input("k-race", "req")
-	in2.kind = protocol.CreationKindAgent
+	in2.kind = protocol.CreationKindSession
 	in2.provision = nil
-	in2.agentID = "ag-raced"
-	f.agentFn = func(id string) error {
+	in2.sessionID = "se-raced"
+	f.sessionFn = func(id string) error {
 		f.mu.Lock()
-		f.agents[id] = true
+		f.sessions[id] = true
 		f.mu.Unlock()
-		return agent.ErrAgentIDConflict
+		return session.ErrSessionIDConflict
 	}
 	snap, err := svc.create(context.Background(), in2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Phase != protocol.CreationFailed || snap.OutcomeUnknown || snap.FailedStage != protocol.CreationStageAgent {
+	if snap.Phase != protocol.CreationFailed || snap.OutcomeUnknown || snap.FailedStage != protocol.CreationStageSession {
 		t.Fatalf("expected a known conflict failure, got %+v", snap)
 	}
 }
@@ -327,7 +327,7 @@ func TestCreationServiceSettlesStrandedReceipt(t *testing.T) {
 	if err := st.SaveCreationReceipt(creationIdentity(protocol.CreationKindWorkspace, "stranded"), rec); err != nil {
 		t.Fatal(err)
 	}
-	snap, unsubscribe, err := svc.subscribe(protocol.CreationKindWorkspace, "stranded", func(protocol.CreationSnapshot) {}, in.workspaceExists, in.agentExists)
+	snap, unsubscribe, err := svc.subscribe(protocol.CreationKindWorkspace, "stranded", func(protocol.CreationSnapshot) {}, in.workspaceExists, in.sessionExists)
 	if err != nil {
 		t.Fatal(err)
 	}

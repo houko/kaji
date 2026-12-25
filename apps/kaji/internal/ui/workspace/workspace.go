@@ -79,7 +79,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return nil
 	}, slices.Equal)
 
-	// Only a change in dock visibility should reflow the window, not every pane or agent switch.
+	// Only a change in dock visibility should reflow the window, not every pane or session switch.
 	dockVisible := core.NewMemo(cx, app.DockVisible)
 	motion.Reflow(cx, func() {
 		app.ExplorerOpen.Get()
@@ -96,16 +96,20 @@ func (v View) Render(cx *core.Scope) core.Node {
 	rowWidth := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
-	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, conv)
+	conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
+
+	repository := newRepositoryPane(cx, app)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
 		case state.PaneSideChat:
 			return sideChatPane(cx, app)
-		case state.PaneAgentChat:
-			return agentSplitPane(cx, app)
-		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
+		case state.PaneSessionChat:
+			return sessionSplitPane(cx, app)
+		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneCanvas:
 			return toolPane(cx, app, kind)
+		case state.PaneRepository:
+			return repository.node(cx)
 		default:
 			return chatPane(cx, app, conversation)
 		}
@@ -125,10 +129,21 @@ func (v View) Render(cx *core.Scope) core.Node {
 					// One status bar for the workspace's notices, the most pressing first.
 					statusBar(cx, app),
 
+					repository.keeper(),
+
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
 					core.Show{
 						When: func() bool { return details() && len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
+							wsTitles := core.NewMemoFunc(cx, func() map[string]string {
+								ws := app.Workspaces.Get()
+								m := make(map[string]string, len(ws))
+								for _, w := range ws {
+									m[w.ID] = w.Title
+								}
+								return m
+							}, nil)
+							isActiveTab := core.NewSelector(cx, app.SelectedWorkspaceID.Get)
 							return core.Scroll{
 								Horizontal: true,
 								Style: core.Style{
@@ -145,12 +160,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 											core.Each(workspaceTabs.Get, func(id string) string { return id },
 												func(cx *core.Scope, item func() string, _ func() int) core.Node {
 													wsID := item()
-													active := func() bool { return app.SelectedWorkspaceID.Get() == wsID }
+													active := func() bool { return isActiveTab(wsID) }
 													title := func() string {
-														for _, w := range app.Workspaces.Get() {
-															if w.ID == wsID {
-																return w.Title
-															}
+														if t, ok := wsTitles.Get()[wsID]; ok {
+															return t
 														}
 														return wsID
 													}
@@ -261,7 +274,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Visible: func() bool { return app.SplitPane.Get() != "" },
 											Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
 												app.SplitPane.Get()
-												app.SplitAgentID.Get()
+												app.SplitSessionID.Get()
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
@@ -327,6 +340,8 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 		return browserPane(cx, app)
 	case state.PaneScripts:
 		return scriptsPane(cx, app)
+	case state.PaneCanvas:
+		return canvasPane(cx, app)
 	}
 	return design.Pane(cx, app)
 }
@@ -342,8 +357,10 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneBrowser,
 		state.PaneScripts,
 		state.PaneDesign,
+		state.PaneRepository,
+		state.PaneCanvas,
 		state.PaneSideChat,
-		state.PaneAgentChat,
+		state.PaneSessionChat,
 	}
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {

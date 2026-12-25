@@ -3,12 +3,17 @@
 package boards
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -21,7 +26,7 @@ type recordingOps struct {
 	archived  []string
 	failStart error
 	capFull   bool
-	agents    map[string]protocol.AgentSnapshot
+	sessions  map[string]protocol.SessionSnapshot
 	replies   map[string]string
 	st        *store.Store
 }
@@ -35,29 +40,29 @@ func (o *recordingOps) StartWorkspace(_ context.Context, _ protocol.Board, c pro
 		return o.failStart
 	}
 	o.started = append(o.started, c.ID)
-	o.agents[c.AgentID] = protocol.AgentSnapshot{ID: c.AgentID, WorkspaceID: c.WorkspaceID, Status: protocol.AgentStatusRunning}
+	o.sessions[c.SessionID] = protocol.SessionSnapshot{ID: c.SessionID, WorkspaceID: c.WorkspaceID, Status: protocol.SessionStatusRunning}
 	_, err := o.st.SaveWorkspace(protocol.Workspace{ID: c.WorkspaceID, Title: c.Title, BoardCardID: c.ID})
 	return err
 }
 
-func (o *recordingOps) Agent(id string) (protocol.AgentSnapshot, bool) {
+func (o *recordingOps) Session(id string) (protocol.SessionSnapshot, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	a, ok := o.agents[id]
+	a, ok := o.sessions[id]
 	return a, ok
 }
 
-func (o *recordingOps) SendMessage(agentID, text string, _ []protocol.AgentAttachment) error {
+func (o *recordingOps) SendMessage(sessionID, text string, _ []protocol.SessionAttachment) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.sent = append(o.sent, agentID+": "+text)
+	o.sent = append(o.sent, sessionID+": "+text)
 	return nil
 }
 
-func (o *recordingOps) LastReply(agentID string) string {
+func (o *recordingOps) LastReply(sessionID string) string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.replies[agentID]
+	return o.replies[sessionID]
 }
 
 func (o *recordingOps) ArchiveWorkspace(id string) error {
@@ -72,6 +77,12 @@ func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status proto
 		ws.BoardStatus = status
 		return true
 	})
+}
+
+func (o *recordingOps) DefaultProvider() string { return "claude" }
+
+func (o *recordingOps) ProviderModes(string) []protocol.SessionMode {
+	return []protocol.SessionMode{{ID: "default"}, {ID: "full-access"}}
 }
 
 func (o *recordingOps) ScheduleCapReached() bool {
@@ -89,7 +100,7 @@ func newTestDispatcher(t *testing.T) (*Dispatcher, *recordingOps, protocol.Board
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	ops := &recordingOps{agents: map[string]protocol.AgentSnapshot{}, replies: map[string]string{}, st: st}
+	ops := &recordingOps{sessions: map[string]protocol.SessionSnapshot{}, replies: map[string]string{}, st: st}
 	d := New(st, ops)
 	boards, err := d.ListBoards("proj-1")
 	if err != nil || len(boards) != 1 || boards[0].Name != protocol.DefaultBoardName {
@@ -122,7 +133,7 @@ func TestDispatcherCardLifecycle(t *testing.T) {
 	}
 
 	started, err := d.StartCard(context.Background(), protocol.BoardCardStartRequest{CardID: card.ID})
-	if err != nil || started.Status != protocol.BoardInProgress || started.WorkspaceID == "" || started.AgentID == "" || !started.Started() {
+	if err != nil || started.Status != protocol.BoardInProgress || started.WorkspaceID == "" || started.SessionID == "" || !started.Started() {
 		t.Fatalf("start: %+v %v", started, err)
 	}
 	if _, err := d.StartCard(context.Background(), protocol.BoardCardStartRequest{CardID: card.ID}); err == nil {
@@ -130,25 +141,25 @@ func TestDispatcherCardLifecycle(t *testing.T) {
 	}
 
 	// A turn followed by queued input is not the end of the card's work.
-	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: started.AgentID}, Continues: true})
+	d.TurnSettled(session.TurnSettled{Session: protocol.SessionSnapshot{ID: started.SessionID}, Continues: true})
 	if c, _ := d.Card(card.ID); c.Status != protocol.BoardInProgress {
 		t.Fatalf("continuing turn moved the card: %+v", c)
 	}
 	// A failed turn keeps the card in progress with the error.
-	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: started.AgentID, LastError: "provider crashed"}, Failed: true})
+	d.TurnSettled(session.TurnSettled{Session: protocol.SessionSnapshot{ID: started.SessionID, LastError: "provider crashed"}, Failed: true})
 	if c, _ := d.Card(card.ID); c.Status != protocol.BoardInProgress || c.Error != "provider crashed" {
 		t.Fatalf("failed turn: %+v", c)
 	}
-	// A finished turn puts it in review with the agent's last words and clears the error.
-	ops.replies[started.AgentID] = "Fixed the redirect and added a test."
-	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: started.AgentID}})
+	// A finished turn puts it in review with the session's last words and clears the error.
+	ops.replies[started.SessionID] = "Fixed the redirect and added a test."
+	d.TurnSettled(session.TurnSettled{Session: protocol.SessionSnapshot{ID: started.SessionID}})
 	review, _ := d.Card(card.ID)
 	if review.Status != protocol.BoardInReview || review.LastMessage != "Fixed the redirect and added a test." || review.Error != "" {
 		t.Fatalf("review: %+v", review)
 	}
 
-	// The agent waiting on a permission shows as needing the user.
-	ops.agents[started.AgentID] = protocol.AgentSnapshot{ID: started.AgentID, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p1"}}}
+	// The session waiting on a permission shows as needing the user.
+	ops.sessions[started.SessionID] = protocol.SessionSnapshot{ID: started.SessionID, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1"}}}
 	if c, _ := d.Card(card.ID); !c.NeedsYou {
 		t.Fatal("pending permission not shown as needs you")
 	}
@@ -157,7 +168,7 @@ func TestDispatcherCardLifecycle(t *testing.T) {
 	if err != nil || back.Status != protocol.BoardInProgress {
 		t.Fatalf("send back: %+v %v", back, err)
 	}
-	if len(ops.sent) != 1 || ops.sent[0] != started.AgentID+": Cover the logout path too" {
+	if len(ops.sent) != 1 || ops.sent[0] != started.SessionID+": Cover the logout path too" {
 		t.Fatalf("sent: %v", ops.sent)
 	}
 
@@ -181,13 +192,55 @@ func TestDispatcherFailedStartReturnsCardToTodo(t *testing.T) {
 		t.Fatal("failed start reported success")
 	}
 	c, _ := d.Card(card.ID)
-	if c.Status != protocol.BoardTodo || c.Error != `unknown provider "nope"` || c.Started() || c.WorkspaceID != "" || c.AgentID != "" {
+	if c.Status != protocol.BoardTodo || c.Error != `unknown provider "nope"` || c.Started() || c.WorkspaceID != "" || c.SessionID != "" {
 		t.Fatalf("after failed start: %+v", c)
 	}
 	// Auto-run leaves a card whose start failed to the user.
 	if _, ok := PickAutoRun([]protocol.BoardCard{c}, 5); ok {
 		t.Fatal("auto-run would retry a failed card")
 	}
+}
+
+func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	add := func(c protocol.BoardCard) protocol.BoardCard {
+		t.Helper()
+		c.BoardID = b.ID
+		saved, err := d.UpsertCard(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	follows := add(protocol.BoardCard{Title: "Follows", Model: "opus", ModeID: "plan"})
+	keeps := add(protocol.BoardCard{Title: "Keeps its mode", Model: "opus", ModeID: "full-access"})
+	own := add(protocol.BoardCard{Title: "Own provider", Provider: "claude", Model: "opus", ModeID: "plan"})
+	started := add(protocol.BoardCard{Title: "Started", Model: "opus"})
+	if _, err := d.StartCard(t.Context(), protocol.BoardCardStartRequest{CardID: started.ID}); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(what string, want map[string][2]string) {
+		t.Helper()
+		for id, w := range want {
+			c, err := d.Card(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Model != w[0] || c.ModeID != w[1] {
+				t.Errorf("%s: %q has model %q and mode %q, want %v", what, c.Title, c.Model, c.ModeID, w)
+			}
+		}
+	}
+
+	// The board had no provider, so its cards ran on the default one already.
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on the same provider", map[string][2]string{follows.ID: {"opus", "plan"}, keeps.ID: {"opus", "full-access"}})
+	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("on another provider", map[string][2]string{follows.ID: {"", ""}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan"}, started.ID: {"opus", ""}})
 }
 
 func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
@@ -239,14 +292,14 @@ func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {
 
 	// A card waiting on the user still counts as in progress.
 	first, _ := d.Card(ids[0])
-	ops.agents[first.AgentID] = protocol.AgentSnapshot{ID: first.AgentID, PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q1"}}}
+	ops.sessions[first.SessionID] = protocol.SessionSnapshot{ID: first.SessionID, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1"}}}
 	d.autoRun()
 	if len(ops.started) != 2 {
 		t.Fatalf("a card needing the user freed a slot: %v", ops.started)
 	}
 
 	// Finishing a card frees its slot only once it leaves in progress; accepting it lets the next card start.
-	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: first.AgentID}})
+	d.TurnSettled(session.TurnSettled{Session: protocol.SessionSnapshot{ID: first.SessionID}})
 	d.autoRun()
 	if len(ops.started) != 3 || ops.started[2] != ids[2] {
 		t.Fatalf("a card in review freed its slot for the next: %v", ops.started)
@@ -272,7 +325,7 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.TurnSettled(agent.TurnSettled{Agent: protocol.AgentSnapshot{ID: started.AgentID}})
+	d.TurnSettled(session.TurnSettled{Session: protocol.SessionSnapshot{ID: started.SessionID}})
 	review, err := d.Card(card.ID)
 	if err != nil || review.Status != protocol.BoardInReview {
 		t.Fatalf("settled card: %+v %v", review, err)
@@ -283,5 +336,88 @@ func TestLateMirrorKeepsTheCardsColumn(t *testing.T) {
 	d.mirror(review)
 	if ws, _, _ := ops.st.GetWorkspace(started.WorkspaceID); ws.BoardStatus != protocol.BoardDone {
 		t.Fatalf("the workspace of an accepted card shows %q", ws.BoardStatus)
+	}
+}
+
+func TestLeavingDoneClearsTheFinishTime(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Ship"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(to protocol.WorkspaceBoardStatus) protocol.BoardCard {
+		t.Helper()
+		moved, err := d.MoveCard(protocol.BoardCardMoveRequest{CardID: c.ID, Status: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return moved
+	}
+	done := move(protocol.BoardDone)
+	if again := move(protocol.BoardDone); done.FinishedAt == nil || again.FinishedAt == nil || !again.FinishedAt.Equal(*done.FinishedAt) {
+		t.Fatalf("finish time in Done: %v, then %v", done.FinishedAt, again.FinishedAt)
+	}
+	if back := move(protocol.BoardTodo); back.FinishedAt != nil {
+		t.Fatalf("a card in To do finished at %v", back.FinishedAt)
+	}
+}
+
+func TestSortCardsParityAndStability(t *testing.T) {
+	refSort := func(in []protocol.BoardCard) []protocol.BoardCard {
+		out := slices.Clone(in)
+		slices.SortStableFunc(out, func(a, b protocol.BoardCard) int {
+			return cmp.Or(cmp.Compare(boardColumnRank(a.Status), boardColumnRank(b.Status)), cmp.Compare(a.Order, b.Order), a.CreatedAt.Compare(b.CreatedAt))
+		})
+		return out
+	}
+
+	base := time.Unix(1_800_000_000, 0).UTC()
+	statuses := []protocol.WorkspaceBoardStatus{
+		protocol.BoardDone,
+		protocol.BoardInReview,
+		protocol.BoardTodo,
+		protocol.BoardInProgress,
+		protocol.WorkspaceBoardStatus("unknown"),
+	}
+
+	// Build 150 cards (> sortCardsStackCap) covering ties in Order, ties in CreatedAt, NaN, and all columns.
+	cards := make([]protocol.BoardCard, 150)
+	for i := range cards {
+		ord := float64((i * 17) % 13)
+		if i == 11 || i == 77 {
+			ord = math.NaN()
+		}
+		cards[i] = protocol.BoardCard{
+			ID:        fmt.Sprintf("card-%03d", i),
+			Status:    statuses[i%len(statuses)],
+			Order:     ord,
+			CreatedAt: base.Add(time.Duration((i*7)%9) * time.Second),
+		}
+	}
+
+	want := refSort(cards)
+	got := slices.Clone(cards)
+	SortCards(got)
+	for i := range want {
+		if got[i].ID != want[i].ID {
+			t.Fatalf("index %d: got %s, want %s", i, got[i].ID, want[i].ID)
+		}
+	}
+
+	// Calling SortCards on an already-sorted slice must be a no-op and preserve exact order.
+	already := slices.Clone(got)
+	SortCards(already)
+	for i := range want {
+		if already[i].ID != want[i].ID {
+			t.Fatalf("already-sorted index %d: got %s, want %s", i, already[i].ID, want[i].ID)
+		}
+	}
+
+	// Edge cases: empty and 1 card.
+	SortCards(nil)
+	one := []protocol.BoardCard{{ID: "only"}}
+	SortCards(one)
+	if one[0].ID != "only" {
+		t.Fatalf("single card mutated: %+v", one)
 	}
 }

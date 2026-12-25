@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,14 +46,16 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return caps
 }
 
+var openCodeModes = []protocol.SessionMode{
+	{ID: "build", Label: "Build", Description: "Full coding and editing access"},
+	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
+	autoMode,
+}
+
 func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	snap := o.ACPProvider.Snapshot(ctx)
 	snap.DefaultModeID = "build"
-	snap.Modes = []protocol.AgentMode{
-		{ID: "build", Label: "Build", Description: "Full coding and editing access"},
-		{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
-		autoMode,
-	}
+	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.Error = openCodeOutdated(snap.Version).Error()
@@ -62,15 +63,48 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	return snap
 }
 
-var openCodeVersionPattern = regexp.MustCompile(`(?:^|\s)v?(\d+)\.\d+\.\d+`)
-
+// openCodeMajor extracts the major version from the first `(?:^|\s)v?(\d+)\.\d+\.\d+` token without regex allocations.
 func openCodeMajor(version string) (int, bool) {
-	m := openCodeVersionPattern.FindStringSubmatch(version)
-	if m == nil {
-		return 0, false
+	n := len(version)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			prev := version[i-1]
+			if prev != ' ' && prev != '\t' && prev != '\n' && prev != '\r' && prev != '\v' && prev != '\f' {
+				continue
+			}
+		}
+		j := i
+		if j < n && version[j] == 'v' {
+			j++
+		}
+		d1Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d1Start || j >= n || version[j] != '.' {
+			continue
+		}
+		d1End := j
+		j++
+		d2Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d2Start || j >= n || version[j] != '.' {
+			continue
+		}
+		j++
+		d3Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d3Start {
+			continue
+		}
+		major, err := strconv.Atoi(version[d1Start:d1End])
+		return major, err == nil
 	}
-	major, err := strconv.Atoi(m[1])
-	return major, err == nil
+	return 0, false
 }
 
 func openCodeOutdated(version string) error {
@@ -125,17 +159,21 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 }
 
 func (o *OpenCodeProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
+	return o.FetchCatalogIn(ctx, launch, probeDir())
+}
+
+func (o *OpenCodeProvider) FetchCatalogIn(ctx context.Context, launch LaunchOverride, dir string) (ProviderCatalog, error) {
 	launch, err := o.prepare(ctx, launch)
 	if err != nil {
 		return ProviderCatalog{}, err
 	}
-	return o.ACPProvider.FetchCatalog(ctx, launch)
+	return o.ACPProvider.FetchCatalogIn(ctx, launch, dir)
 }
 
 // Compact runs OpenCode's /compact command, which answers the prompt once the summary is stored.
 func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no OpenCode session to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no OpenCode session to compact yet")
 	}
 	turn := req.TurnRequest
 	turn.Prompt = compactCommand(req.Instructions)
@@ -174,7 +212,7 @@ func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify
 }
 
 // ListSessions lists the latest OpenCode sessions, those of cwd when it is set, without the child sessions its subagents ran in.
-func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (o *OpenCodeProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	if _, ok := lookupBinary(o.conf.BinaryPath, "opencode"); !ok {
 		return nil, nil
 	}
@@ -210,7 +248,7 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 		if _, child := s.Meta["opencode/child-session"]; child || s.SessionID == "" {
 			continue
 		}
-		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", SessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
+		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", ProviderSessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
 		if len(out) == 25 {
 			break
 		}
@@ -219,8 +257,8 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 }
 
 // ReadSessionHistory rebuilds a session's timeline from the conversation session/load streams.
-func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
 	var mu sync.Mutex
@@ -239,7 +277,7 @@ func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cw
 	if cwd == "" {
 		cwd = probeDir()
 	}
-	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
+	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": providerSessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
 		return nil, err
 	}
 	mu.Lock()

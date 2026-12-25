@@ -48,7 +48,7 @@ func newWorkspaceSetCmd() *cobra.Command {
 	return cmd
 }
 
-// newWorkspaceCurrentCmd prints the workspace this command runs in, so an agent can read the status comment before replacing it.
+// newWorkspaceCurrentCmd prints the workspace this command runs in, so a session can read the status comment before replacing it.
 func newWorkspaceCurrentCmd() *cobra.Command {
 	var workspaceID string
 	cmd := &cobra.Command{
@@ -61,7 +61,14 @@ func newWorkspaceCurrentCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(ws, func() { printWorkspaceStatus(ws) })
+				labels, err := cl.ListLabels(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(ws, func() {
+					printWorkspaceStatus(ws)
+					printWorkspaceMarks(ws, labels)
+				})
 				return nil
 			})
 		},

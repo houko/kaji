@@ -9,12 +9,88 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var (
+	b64DecodePool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 16*1024)
+			return &b
+		},
+	}
+	pendingPCMPool = sync.Pool{
+		New: func() any {
+			b := make([]int16, 0, 80*1024)
+			return &b
+		},
+	}
+	scratchPCMPool = sync.Pool{
+		New: func() any {
+			b := make([]int16, 0, 4*1024)
+			return &b
+		},
+	}
+)
+
+func getPendingPCM() ([]int16, *[]int16) {
+	bp := pendingPCMPool.Get().(*[]int16)
+	return (*bp)[:0], bp
+}
+
+func putPendingPCM(bp *[]int16, s []int16) {
+	if bp == nil {
+		return
+	}
+	if cap(s) <= 256*1024 {
+		*bp = s[:0]
+		pendingPCMPool.Put(bp)
+	}
+}
+
+func getScratchPCM() ([]int16, *[]int16) {
+	bp := scratchPCMPool.Get().(*[]int16)
+	return (*bp)[:0], bp
+}
+
+func putScratchPCM(bp *[]int16, s []int16) {
+	if bp == nil {
+		return
+	}
+	if cap(s) <= 32*1024 {
+		*bp = s[:0]
+		scratchPCMPool.Put(bp)
+	}
+}
+
+func decodeBase64Pooled(s string) ([]byte, *[]byte, error) {
+	bp := b64DecodePool.Get().(*[]byte)
+	maxLen := base64.StdEncoding.DecodedLen(len(s))
+	if cap(*bp) < maxLen {
+		*bp = make([]byte, maxLen)
+	} else {
+		*bp = (*bp)[:maxLen]
+	}
+	src := unsafe.Slice(unsafe.StringData(s), len(s))
+	n, err := base64.StdEncoding.Decode(*bp, src)
+	if err != nil {
+		b64DecodePool.Put(bp)
+		return nil, nil, err
+	}
+	return (*bp)[:n], bp, nil
+}
+
+func putB64Buf(bp *[]byte) {
+	if bp != nil && cap(*bp) <= 256*1024 {
+		b64DecodePool.Put(bp)
+	}
+}
 
 // Streaming dictation tuning, mirroring Paseo's dictation-stream-manager defaults.
 const (
@@ -72,12 +148,16 @@ type dictationStream struct {
 	// emitMu is taken while m.mu is still held and released after delivery, so events reach the client in the order they were computed even though segments finish on separate goroutines.
 	emitMu sync.Mutex
 
-	resampler *pcm16Resampler
-	received  map[int][]int16
-	nextSeq   int
-	ackSeq    int
+	resampler           *pcm16Resampler
+	received            map[int][]int16
+	scratchPCM          []int16
+	scratchResampled    []int16
+	scratchResampledPtr *[]int16
+	nextSeq             int
+	ackSeq              int
 
 	pending         []int16
+	pendingPtr      *[]int16
 	peakSinceCommit int
 	heardSpeech     bool
 	trailingSilence int
@@ -119,16 +199,24 @@ func isDictationDebugEnabled() bool {
 }
 
 func envDuration(name string) time.Duration {
-	var f float64
-	if _, err := fmt.Sscanf(strings.TrimSpace(os.Getenv(name)), "%g", &f); err != nil || f < 0 {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return -1
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || f < 0 {
 		return -1
 	}
 	return time.Duration(f * float64(time.Second))
 }
 
 func envInt(name string) int {
-	var n int
-	if _, err := fmt.Sscanf(strings.TrimSpace(os.Getenv(name)), "%d", &n); err != nil {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
 		return 0
 	}
 	return n
@@ -158,21 +246,24 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 	m.Cancel(id)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	pending, pendingPtr := getPendingPCM()
 	st := &dictationStream{
-		id:       id,
-		owner:    owner,
-		format:   format,
-		site:     normalizeSite(req.Site),
-		language: strings.TrimSpace(req.Language),
-		emit:     emit,
-		ctx:      ctx,
-		cancel:   cancel,
-		received: make(map[int][]int16),
-		ackSeq:   -1,
-		finalSeq: -1,
+		id:         id,
+		owner:      owner,
+		format:     format,
+		site:       normalizeSite(req.Site),
+		language:   strings.TrimSpace(req.Language),
+		emit:       emit,
+		ctx:        ctx,
+		cancel:     cancel,
+		pending:    pending,
+		pendingPtr: pendingPtr,
+		ackSeq:     -1,
+		finalSeq:   -1,
 	}
 	if inputRate != dictationSampleRate {
 		st.resampler = newPCM16Resampler(inputRate, dictationSampleRate)
+		st.scratchResampled, st.scratchResampledPtr = getScratchPCM()
 	}
 	m.mu.Lock()
 	m.streams[id] = st
@@ -182,7 +273,6 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 
 // Chunk ingests one sequenced PCM chunk and acks the highest contiguous sequence. It returns false when the stream is unknown (never started or already dropped).
 func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
-	var events []protocol.DictationStreamEvent
 	m.mu.Lock()
 	st := m.streams[msg.DictationID]
 	if st == nil {
@@ -191,41 +281,88 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 	}
 	emit := st.emit
 	if msg.Format != "" && msg.Format != st.format {
-		events = m.failLocked(st, "Mismatched dictation stream format: "+msg.Format, false)
-		m.unlockAndEmit(st, emit, events)
+		ev := m.failLockedEvent(st, "Mismatched dictation stream format: "+msg.Format, false)
+		m.unlockAndEmitOne(st, emit, ev)
 		return true
 	}
 	if msg.Seq >= st.nextSeq {
-		if _, dup := st.received[msg.Seq]; !dup {
-			raw, err := base64.StdEncoding.DecodeString(msg.AudioBase64)
+		if msg.Seq == st.nextSeq {
+			// In-order fast path: bypass map insert/delete and avoid extra PCM copies on little-endian hosts.
+			raw, bp, err := decodeBase64Pooled(msg.AudioBase64)
+			var samples []int16
+			if err == nil {
+				if len(raw)%2 != 0 {
+					err = errors.New("PCM16 chunk length must be even")
+				} else if hostLittleEndian && (len(raw) == 0 || uintptr(unsafe.Pointer(unsafe.SliceData(raw)))%2 == 0) {
+					if len(raw) > 0 {
+						samples = unsafe.Slice((*int16)(unsafe.Pointer(unsafe.SliceData(raw))), len(raw)/2)
+					}
+				} else {
+					samples, err = decodePCM16LEInto(st.scratchPCM, raw)
+					if err == nil {
+						st.scratchPCM = samples
+					}
+				}
+			}
+			if err != nil {
+				putB64Buf(bp)
+				ev := m.failLockedEvent(st, "Invalid dictation audio chunk: "+err.Error(), false)
+				m.unlockAndEmitOne(st, emit, ev)
+				return true
+			}
+			if st.resampler != nil {
+				st.scratchResampled = st.resampler.processInto(st.scratchResampled, samples)
+				samples = st.scratchResampled
+			}
+			m.appendLocked(st, samples)
+			putB64Buf(bp)
+			st.nextSeq++
+			st.ackSeq = st.nextSeq - 1
+		} else if _, dup := st.received[msg.Seq]; !dup {
+			raw, bp, err := decodeBase64Pooled(msg.AudioBase64)
 			var samples []int16
 			if err == nil {
 				samples, err = decodePCM16LE(raw)
+				putB64Buf(bp)
 			}
 			if err != nil {
-				events = m.failLocked(st, "Invalid dictation audio chunk: "+err.Error(), false)
-				m.unlockAndEmit(st, emit, events)
+				ev := m.failLockedEvent(st, "Invalid dictation audio chunk: "+err.Error(), false)
+				m.unlockAndEmitOne(st, emit, ev)
 				return true
+			}
+			if st.received == nil {
+				st.received = make(map[int][]int16, 4)
 			}
 			st.received[msg.Seq] = samples
 		}
-		for {
-			samples, ok := st.received[st.nextSeq]
-			if !ok {
-				break
+		if len(st.received) > 0 {
+			for {
+				samples, ok := st.received[st.nextSeq]
+				if !ok {
+					break
+				}
+				delete(st.received, st.nextSeq)
+				if st.resampler != nil {
+					st.scratchResampled = st.resampler.processInto(st.scratchResampled, samples)
+					samples = st.scratchResampled
+				}
+				m.appendLocked(st, samples)
+				st.nextSeq++
+				st.ackSeq = st.nextSeq - 1
 			}
-			delete(st.received, st.nextSeq)
-			if st.resampler != nil {
-				samples = st.resampler.process(samples)
-			}
-			m.appendLocked(st, samples)
-			st.nextSeq++
-			st.ackSeq = st.nextSeq - 1
 		}
 	}
-	events = append(events, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventAck, AckSeq: st.ackSeq})
+	ackEv := protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventAck, AckSeq: st.ackSeq}
+	if !st.finishRequested {
+		m.unlockAndEmitOne(st, emit, ackEv)
+		return true
+	}
+	var evBuf [4]protocol.DictationStreamEvent
+	events := append(evBuf[:0], ackEv)
 	events = append(events, m.sealLocked(st)...)
-	events = append(events, m.finalizeLocked(st)...)
+	if finalEv, ok := m.finalizeLockedEvent(st); ok {
+		events = append(events, finalEv)
+	}
 	m.unlockAndEmit(st, emit, events)
 	return true
 }
@@ -273,6 +410,16 @@ func (m *DictationManager) CancelOwner(owner string) {
 		}
 	}
 	m.mu.Unlock()
+}
+
+// unlockAndEmitOne releases m.mu and delivers a single event without allocating a slice.
+func (m *DictationManager) unlockAndEmitOne(st *dictationStream, emit DictationEmitter, ev protocol.DictationStreamEvent) {
+	st.emitMu.Lock()
+	m.mu.Unlock()
+	defer st.emitMu.Unlock()
+	if emit != nil {
+		emit(ev)
+	}
 }
 
 // unlockAndEmit releases m.mu and delivers events for st in computation order.
@@ -333,19 +480,19 @@ func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
 }
 
 func (m *DictationManager) clearPendingLocked(st *dictationStream) {
-	st.pending = nil
+	st.pending = st.pending[:0]
 	st.peakSinceCommit = 0
 	st.heardSpeech = false
 	st.trailingSilence = 0
 }
 
 func (m *DictationManager) commitLocked(st *dictationStream) {
-	audio := st.pending
+	wav := encodeWAV16(st.pending, dictationSampleRate)
 	m.clearPendingLocked(st)
 	seg := &dictationSegment{}
 	st.segments = append(st.segments, seg)
 	st.inFlight++
-	go m.runSegment(st, seg, encodeWAV16(audio, dictationSampleRate))
+	go m.runSegment(st, seg, wav)
 }
 
 func (m *DictationManager) runSegment(st *dictationStream, seg *dictationSegment, wav []byte) {
@@ -417,26 +564,38 @@ func (m *DictationManager) sealLocked(st *dictationStream) []protocol.DictationS
 	return nil
 }
 
-func (m *DictationManager) finalizeLocked(st *dictationStream) []protocol.DictationStreamEvent {
+func (m *DictationManager) finalizeLockedEvent(st *dictationStream) (protocol.DictationStreamEvent, bool) {
 	if st.finished || !st.finishRequested || !st.finishSealed || st.ackSeq < st.finalSeq || st.awaitingFinal || st.inFlight > 0 {
-		return nil
+		return protocol.DictationStreamEvent{}, false
 	}
 	for _, seg := range st.segments {
 		if !seg.final {
-			return nil
+			return protocol.DictationStreamEvent{}, false
 		}
 	}
 	ev := protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventFinal, Text: joinSegments(st.segments)}
 	ev.DebugRecordingPath = m.persistDebugLocked(st)
 	m.cleanupLocked(st)
+	return ev, true
+}
+
+func (m *DictationManager) finalizeLocked(st *dictationStream) []protocol.DictationStreamEvent {
+	ev, ok := m.finalizeLockedEvent(st)
+	if !ok {
+		return nil
+	}
 	return []protocol.DictationStreamEvent{ev}
 }
 
-func (m *DictationManager) failLocked(st *dictationStream, msg string, retryable bool) []protocol.DictationStreamEvent {
+func (m *DictationManager) failLockedEvent(st *dictationStream, msg string, retryable bool) protocol.DictationStreamEvent {
 	ev := protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventError, Error: msg, Retryable: retryable}
 	ev.DebugRecordingPath = m.persistDebugLocked(st)
 	m.cleanupLocked(st)
-	return []protocol.DictationStreamEvent{ev}
+	return ev
+}
+
+func (m *DictationManager) failLocked(st *dictationStream, msg string, retryable bool) []protocol.DictationStreamEvent {
+	return []protocol.DictationStreamEvent{m.failLockedEvent(st, msg, retryable)}
 }
 
 func (m *DictationManager) timeout(st *dictationStream) {
@@ -460,6 +619,16 @@ func (m *DictationManager) cleanupLocked(st *dictationStream) {
 		st.finalTimer.Stop()
 	}
 	st.cancel()
+	if st.pendingPtr != nil {
+		putPendingPCM(st.pendingPtr, st.pending)
+		st.pending = nil
+		st.pendingPtr = nil
+	}
+	if st.scratchResampledPtr != nil {
+		putScratchPCM(st.scratchResampledPtr, st.scratchResampled)
+		st.scratchResampled = nil
+		st.scratchResampledPtr = nil
+	}
 	if m.streams[st.id] == st {
 		delete(m.streams, st.id)
 	}

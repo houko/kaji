@@ -104,7 +104,7 @@ func (h *slowHistory) answer(refuses bool) {
 	}
 }
 
-// UnreadHistoryIsNotEmpty covers opening a conversation on a host that takes its time: a spinner stands for the history until it arrives, a failed read offers another try, and only an agent known to have no history gets the empty state with its example prompts.
+// UnreadHistoryIsNotEmpty covers opening a conversation on a host that takes its time: a spinner stands for the history until it arrives, a failed read offers another try, and only a session known to have no history gets the empty state with its example prompts.
 func UnreadHistoryIsNotEmpty(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -117,7 +117,7 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: host.url, AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 
-	const chat = "id:agent-conversation"
+	const chat = "id:session-conversation"
 	const loading = chat + " >> id:timeline-loading"
 	noExamples := func(when string) {
 		t.Helper()
@@ -143,18 +143,18 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 	app.WaitFor(chat+" >> text:Follow-up 01 >> nth=0", 8*time.Second)
 	app.WaitForGone(loading, 3*time.Second)
 
-	// 2. An agent nobody has written to is empty once the host said so.
+	// 2. A session nobody has written to is empty once the host said so.
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	open := func(title string) {
 		t.Helper()
-		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: res.Workspace.ID, Cwd: res.Workspace.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: title}})
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, Cwd: res.Workspace.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: title}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		app.WaitFor("id:agent-tab-"+ag.ID, 5*time.Second)
-		app.Press("id:agent-tab-" + ag.ID)
+		app.WaitFor("id:session-tab-"+ag.ID, 5*time.Second)
+		app.Press("id:session-tab-" + ag.ID)
 	}
 	open("Write the notes")
 	app.WaitFor(chat+" >> text:Start a conversation", 5*time.Second)

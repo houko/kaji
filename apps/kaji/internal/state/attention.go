@@ -26,10 +26,10 @@ type presenceTracker struct {
 	lastActivityAt      time.Time
 	appVisible          bool
 	visibilityChangedAt time.Time
-	focusedAgentID      string
+	focusedSessionID    string
 	focusedTerminalID   string
-	// splitAgentID is the agent the split pane shows beside the focused one.
-	splitAgentID    string
+	// splitSessionID is the session the split pane shows beside the focused one.
+	splitSessionID  string
 	lastImmediateAt time.Time
 	// kick asks the heartbeat loop for an immediate heartbeat. All heartbeats go out from that one loop so they reach the daemon in order and the latest presence wins.
 	kick chan struct{}
@@ -60,13 +60,13 @@ func (p *presenceTracker) recordInputAt(at time.Time) {
 	}
 }
 
-// update applies the focused agent/terminal and app visibility and reports whether anything changed. A focus change or the app coming back counts as user activity.
-func (p *presenceTracker) update(agentID, terminalID string, visible bool, now time.Time) bool {
+// update applies the focused session/terminal and app visibility and reports whether anything changed. A focus change or the app coming back counts as user activity.
+func (p *presenceTracker) update(sessionID, terminalID string, visible bool, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	changed := false
-	if p.focusedAgentID != agentID || p.focusedTerminalID != terminalID {
-		p.focusedAgentID, p.focusedTerminalID = agentID, terminalID
+	if p.focusedSessionID != sessionID || p.focusedTerminalID != terminalID {
+		p.focusedSessionID, p.focusedTerminalID = sessionID, terminalID
 		p.lastActivityAt = now
 		changed = true
 	}
@@ -81,14 +81,14 @@ func (p *presenceTracker) update(agentID, terminalID string, visible bool, now t
 	return changed
 }
 
-// setSplitAgent applies the agent the split pane shows and reports whether it changed, which counts as user activity as a focus change does.
-func (p *presenceTracker) setSplitAgent(agentID string, now time.Time) bool {
+// setSplitSession applies the session the split pane shows and reports whether it changed, which counts as user activity as a focus change does.
+func (p *presenceTracker) setSplitSession(sessionID string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.splitAgentID == agentID {
+	if p.splitSessionID == sessionID {
 		return false
 	}
-	p.splitAgentID = agentID
+	p.splitSessionID = sessionID
 	p.lastActivityAt = now
 	return true
 }
@@ -99,8 +99,8 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	changed := p.visibilityChangedAt
 	return protocol.ClientHeartbeat{
 		DeviceType:             p.deviceType,
-		FocusedAgentID:         p.focusedAgentID,
-		SplitAgentID:           p.splitAgentID,
+		FocusedSessionID:       p.focusedSessionID,
+		SplitSessionID:         p.splitSessionID,
 		FocusedTerminalID:      p.focusedTerminalID,
 		LastActivityAt:         p.lastActivityAt.UTC(),
 		AppVisible:             p.appVisible,
@@ -108,47 +108,47 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 	}
 }
 
-// attentionClearer ports Paseo's agent attention controller: an agent's unread finish or error clears when the user brings it on screen (or asks to), not merely because it finished while on screen.
+// attentionClearer ports Paseo's session attention controller: a session's unread finish or error clears when the user brings it on screen (or asks to), not merely because it finished while on screen.
 type attentionClearer struct {
-	focusedAgentID string
-	pending        bool
-	inFlight       bool
+	focusedSessionID string
+	pending          bool
+	inFlight         bool
 }
 
-// request asks to read the agent on screen again, as Paseo's controller does when its input gains focus; observe performs it.
-func (c *attentionClearer) request(focusedAgentID string) {
-	if focusedAgentID != "" && focusedAgentID == c.focusedAgentID {
+// request asks to read the session on screen again, as Paseo's controller does when its input gains focus; observe performs it.
+func (c *attentionClearer) request(focusedSessionID string) {
+	if focusedSessionID != "" && focusedSessionID == c.focusedSessionID {
 		c.pending = true
 	}
 }
 
-// observe takes the agent currently on screen ("" for none) and whether the client is ready to clear it; it returns the agent to clear, or "".
-func (c *attentionClearer) observe(focusedAgentID string, ready bool, agent *protocol.AgentSnapshot) string {
-	if focusedAgentID == "" {
-		c.focusedAgentID, c.pending = "", false
+// observe takes the session currently on screen ("" for none) and whether the client is ready to clear it; it returns the session to clear, or "".
+func (c *attentionClearer) observe(focusedSessionID string, ready bool, session *protocol.SessionSnapshot) string {
+	if focusedSessionID == "" {
+		c.focusedSessionID, c.pending = "", false
 		return ""
 	}
-	if focusedAgentID != c.focusedAgentID {
-		c.focusedAgentID, c.pending = focusedAgentID, true
+	if focusedSessionID != c.focusedSessionID {
+		c.focusedSessionID, c.pending = focusedSessionID, true
 	}
-	if !c.pending || !ready || agent == nil {
+	if !c.pending || !ready || session == nil {
 		return ""
 	}
 	c.pending = false
-	if !agent.AttentionRequired || protocol.AttentionKind(agent.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+	if !session.AttentionRequired || protocol.AttentionKind(session.AttentionReason) == protocol.AttentionPermission || c.inFlight {
 		return ""
 	}
 	c.inFlight = true
-	return agent.ID
+	return session.ID
 }
 
-// leave takes the agent whose conversation the user just left on a phone and returns it when it has something to clear, or "". The conversation fills a phone's screen, so what arrived while it was open was seen, unlike at a desk the user may be away from.
-func (c *attentionClearer) leave(agent *protocol.AgentSnapshot) string {
-	if agent == nil || !agent.AttentionRequired || protocol.AttentionKind(agent.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+// leave takes the session whose conversation the user just left on a phone and returns it when it has something to clear, or "". The conversation fills a phone's screen, so what arrived while it was open was seen, unlike at a desk the user may be away from.
+func (c *attentionClearer) leave(session *protocol.SessionSnapshot) string {
+	if session == nil || !session.AttentionRequired || protocol.AttentionKind(session.AttentionReason) == protocol.AttentionPermission || c.inFlight {
 		return ""
 	}
 	c.inFlight = true
-	return agent.ID
+	return session.ID
 }
 
 // initAttention binds notification preferences and starts presence reporting, attention clearing and the icon badge.
@@ -168,12 +168,12 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.initNotificationRetirement(cx)
 	s.initBadge(cx)
 
-	focusedAgent := func() string {
+	focusedSession := func() string {
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
 		if s.ActivePane.Get() == PaneChat || s.SplitPane.Get() == PaneChat {
-			return s.SelectedAgentID.Get()
+			return s.SelectedSessionID.Get()
 		}
 		return ""
 	}
@@ -189,66 +189,63 @@ func (s *AppState) initAttention(cx *core.Scope) {
 
 	// Report focus and visibility changes at once.
 	cx.Effect(func() {
-		agentID, terminalID, splitID := focusedAgent(), focusedTerminal(), s.presenceSplitAgent()
+		sessionID, terminalID, splitID := focusedSession(), focusedTerminal(), s.presenceSplitSession()
 		visible := cx.Env().Lifecycle() != core.LifecycleBackground
 		cx.Untrack(func() {
 			now := time.Now()
-			changed := s.presence.update(agentID, terminalID, visible, now)
-			if s.presence.setSplitAgent(splitID, now) || changed {
+			changed := s.presence.update(sessionID, terminalID, visible, now)
+			if s.presence.setSplitSession(splitID, now) || changed {
 				s.sendHeartbeat()
 			}
 		})
 	})
-	// Bringing an agent on screen marks its finish or error as read; requested is true when the user works in the agent's composer, which reads a finish that arrived while the agent was already on screen (Paseo's clearOnInputFocus).
-	acknowledgeFocusedAgent := func(requested bool) {
-		agentID := focusedAgent()
+	// Bringing a session on screen marks its finish or error as read; requested is true when the user works in the session's composer, which reads a finish that arrived while the session was already on screen (Paseo's clearOnInputFocus).
+	acknowledgeFocusedSession := func(requested bool) {
+		sessionID := focusedSession()
 		visible := cx.Env().Lifecycle() != core.LifecycleBackground
 		ready := s.ConnStatus.Get() == "connected"
-		var agent *protocol.AgentSnapshot
-		if agentID != "" {
-			for _, a := range s.Agents.Get() {
-				if a.ID == agentID {
-					cp := a
-					agent = &cp
-					break
-				}
+		var session *protocol.SessionSnapshot
+		if sessionID != "" {
+			list := s.Sessions.Get()
+			if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
+				session = &list[idx]
 			}
 		}
 		if !visible {
-			agentID = ""
+			sessionID = ""
 		}
 		cx.Untrack(func() {
 			if requested {
-				s.attnClear.request(agentID)
+				s.attnClear.request(sessionID)
 			}
-			if id := s.attnClear.observe(agentID, ready, agent); id != "" {
-				s.clearAgentAttentionAsync(id)
+			if id := s.attnClear.observe(sessionID, ready, session); id != "" {
+				s.clearSessionAttentionAsync(id)
 			}
 		})
 	}
-	cx.Effect(func() { acknowledgeFocusedAgent(false) })
+	cx.Effect(func() { acknowledgeFocusedSession(false) })
 	if cx.Env().Idiom() == core.IdiomPhone {
 		shown := ""
 		cx.Effect(func() {
-			agentID := focusedAgent()
+			sessionID := focusedSession()
 			cx.Untrack(func() {
 				left := shown
-				shown = agentID
-				if left == "" || left == agentID {
+				shown = sessionID
+				if left == "" || left == sessionID {
 					return
 				}
-				if id := s.attnClear.leave(s.agentUntracked(left)); id != "" {
-					s.clearAgentAttentionAsync(id)
+				if id := s.attnClear.leave(s.sessionUntracked(left)); id != "" {
+					s.clearSessionAttentionAsync(id)
 				}
 			})
 		})
 	}
-	// Typing a prompt is activity too, and reads the agent on screen.
+	// Typing a prompt is activity too, and reads the session on screen.
 	cx.Effect(func() {
 		_ = s.ComposerDraft.Get()
 		cx.Untrack(func() {
 			s.RecordUserActivity()
-			acknowledgeFocusedAgent(true)
+			acknowledgeFocusedSession(true)
 		})
 	})
 
@@ -309,7 +306,7 @@ func (s *AppState) writeHeartbeat() {
 	_ = cl.SendClientHeartbeat(ctx, s.presence.heartbeat())
 }
 
-func (s *AppState) clearAgentAttentionAsync(agentID string) {
+func (s *AppState) clearSessionAttentionAsync(sessionID string) {
 	cl := s.Client()
 	if cl == nil {
 		s.attnClear.inFlight = false
@@ -318,31 +315,49 @@ func (s *AppState) clearAgentAttentionAsync(agentID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		agents, err := cl.ClearAgentAttention(ctx, agentID)
+		sessions, err := cl.ClearSessionAttention(ctx, sessionID)
 		s.Scope.Post(func() {
 			s.attnClear.inFlight = false
 			if err != nil {
 				return
 			}
-			for _, a := range agents {
-				s.upsertAgent(a)
+			for _, a := range sessions {
+				s.upsertSession(a)
 			}
 		})
 	}()
 }
 
-// WorkspaceStateBucket returns the workspace's most urgent agent state (protocol.Bucket*), tracked.
+// WorkspaceStateBucket returns the workspace's most urgent session state (protocol.Bucket*), tracked.
 func (s *AppState) WorkspaceStateBucket(workspaceID string) string {
-	return protocol.WorkspaceStateBucket(s.Agents.Get(), workspaceID)
+	if s.wsSessionSummary != nil {
+		if st, ok := s.wsSessionSummary.Get().byWS[workspaceID]; ok {
+			return st.bucket
+		}
+		return protocol.BucketDone
+	}
+	return protocol.WorkspaceStateBucket(s.Sessions.Get(), workspaceID)
 }
 
 // WorkspaceAttentionKind is the workspace's attention kind (WorkspaceAttention), tracked.
 func (s *AppState) WorkspaceAttentionKind(w protocol.Workspace) AttentionKind {
-	kind, _, _ := WorkspaceAttention(w, s.Agents.Get(), time.Now())
+	if s.wsSessionSummary != nil {
+		if w.Archived {
+			return AttentionIdle
+		}
+		if w.IsSnoozed(time.Now()) {
+			return AttentionSnoozed
+		}
+		if st, ok := s.wsSessionSummary.Get().byWS[w.ID]; ok {
+			return st.kind
+		}
+		return AttentionIdle
+	}
+	kind, _, _ := WorkspaceAttention(w, s.Sessions.Get(), time.Now())
 	return kind
 }
 
-// MarkWorkspaceRead clears the unread finishes and errors of every agent in the workspace.
+// MarkWorkspaceRead clears the unread finishes and errors of every session in the workspace.
 func (s *AppState) MarkWorkspaceRead(workspaceID string) {
 	cl := s.Client()
 	if cl == nil {
@@ -357,7 +372,7 @@ func (s *AppState) MarkWorkspaceRead(workspaceID string) {
 	}()
 }
 
-// MarkWorkspaceUnread brings back the unread state of the workspace's latest settled agent. The agent on screen stays read until the user leaves it and returns, as Paseo ends the view before marking.
+// MarkWorkspaceUnread brings back the unread state of the workspace's latest settled session. The session on screen stays read until the user leaves it and returns, as Paseo ends the view before marking.
 func (s *AppState) MarkWorkspaceUnread(workspaceID string) {
 	cl := s.Client()
 	if cl == nil {
@@ -384,45 +399,45 @@ func (s *AppState) SetNotificationPreferences(p protocol.NotificationPreferences
 	}
 }
 
-// handleAgentAttention shows the OS notification the daemon picked this client for, when the user's preferences take it.
-func (s *AppState) handleAgentAttention(ev protocol.AgentAttentionEvent) {
+// handleSessionAttention shows the OS notification the daemon picked this client for, when the user's preferences take it.
+func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 	if !ev.ShouldNotify {
 		return
 	}
-	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: ev.Reason, Muted: ev.Muted}) {
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "session", Reason: ev.Reason, Muted: ev.Muted}) {
 		return
 	}
 	cx := s.Scope
 	var title string
 	switch ev.Reason {
 	case protocol.AttentionPermission:
-		title = locales.NotifyTitleAgentPermission(cx)
+		title = locales.NotifyTitleSessionPermission(cx)
 	case protocol.AttentionError:
-		title = locales.NotifyTitleAgentError(cx)
+		title = locales.NotifyTitleSessionError(cx)
 	default:
-		title = locales.NotifyTitleAgentFinished(cx)
+		title = locales.NotifyTitleSessionFinished(cx)
 	}
-	agentTitle := ""
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == ev.AgentID {
-			agentTitle = a.Title
+	sessionTitle := ""
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == ev.SessionID {
+			sessionTitle = a.Title
 			break
 		}
 	}
-	if strings.TrimSpace(agentTitle) != "" {
-		title += " · " + agentTitle
+	if strings.TrimSpace(sessionTitle) != "" {
+		title += " · " + sessionTitle
 	}
-	// A finish names where it happened, "<workspace> · <agent>", and its body is the workspace status or the reply's first sentence the daemon chose.
+	// A finish names where it happened, "<workspace> · <session>", and its body is the workspace status or the reply's first sentence the daemon chose.
 	if ev.Reason == protocol.AttentionFinished {
 		for _, w := range s.Workspaces.GetUntracked() {
 			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
-				title = protocol.WorkspaceAgentTitle(w.Title, agentTitle)
+				title = protocol.WorkspaceSessionTitle(w.Title, sessionTitle)
 				break
 			}
 		}
 	}
 	n := core.Notification{
-		ID:    protocol.AgentNotificationID(ev.AgentID),
+		ID:    protocol.SessionNotificationID(ev.SessionID),
 		Title: title,
 		Body:  ev.Notification.Body,
 	}
@@ -450,15 +465,15 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	}, nil)
 }
 
-// OpenNotificationTarget routes Studio notices, agent IDs and terminal links to their destination.
+// OpenNotificationTarget routes Studio notices, session IDs and terminal links to their destination.
 func (s *AppState) OpenNotificationTarget(id string) bool {
 	switch {
 	case strings.HasPrefix(id, "studio:"):
 		// A phone answers a mission on its orders page.
 		s.Shell.OpenStudioOrders()
 		return true
-	case strings.HasPrefix(id, "agent:"):
-		return s.OpenAgent(strings.TrimPrefix(id, "agent:"))
+	case strings.HasPrefix(id, "session:"):
+		return s.OpenSession(strings.TrimPrefix(id, "session:"))
 	case strings.HasPrefix(id, "terminal:"):
 		wsID, termID, ok := strings.Cut(strings.TrimPrefix(id, "terminal:"), ":")
 		if !ok || termID == "" {
@@ -484,23 +499,23 @@ func (s *AppState) OpenNotificationTarget(id string) bool {
 	return false
 }
 
-// OpenAgent selects the agent's workspace, the agent and the chat pane.
-func (s *AppState) OpenAgent(agentID string) bool {
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
-			s.SelectWorkspace(a.WorkspaceID)
-			s.SelectAgent(a.ID)
-			s.ActivePane.Set(PaneChat)
-			s.RecordUserActivity()
-			return true
-		}
+// OpenSession selects the session's workspace, the session and the chat pane.
+func (s *AppState) OpenSession(sessionID string) bool {
+	list := s.Sessions.GetUntracked()
+	if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
+		a := list[idx]
+		s.SelectWorkspace(a.WorkspaceID)
+		s.SelectSession(a.ID)
+		s.ActivePane.Set(PaneChat)
+		s.RecordUserActivity()
+		return true
 	}
 	return false
 }
 
-// OpenAttention is where every "go handle it" entry lands (sidebar row, workspace.navigate.next_attention, Bots): the workspace's agent that waits on the user, on its chat, with the attention slot asked to take focus. A workspace with nothing pending opens as SelectWorkspace restores it. It reports whether it landed on an agent.
+// OpenAttention is where every "go handle it" entry lands (sidebar row, workspace.navigate.next_attention, Bots): the workspace's session that waits on the user, on its chat, with the attention slot asked to take focus. A workspace with nothing pending opens as SelectWorkspace restores it. It reports whether it landed on a session.
 func (s *AppState) OpenAttention(wsID string) bool {
-	if id := attentionAgent(s.Agents.GetUntracked(), wsID); id != "" && s.OpenAgent(id) {
+	if id := attentionSession(s.Sessions.GetUntracked(), wsID); id != "" && s.OpenSession(id) {
 		s.Shell.FocusAttentionSlot.Set(true)
 		return true
 	}
@@ -508,16 +523,16 @@ func (s *AppState) OpenAttention(wsID string) bool {
 	return false
 }
 
-// attentionAgent picks the agent OpenAttention opens in workspace wsID, "" when none waits on the user: the top-level agent through which the workspace's most urgent wait goes (WorkspaceAttention's ranking, the most recently active on a tie), whatever the workspace's snooze.
-func attentionAgent(agents []protocol.AgentSnapshot, wsID string) string {
-	kind, top, _, _ := agentsAttention(agents, wsID)
+// attentionSession picks the session OpenAttention opens in workspace wsID, "" when none waits on the user: the top-level session through which the workspace's most urgent wait goes (WorkspaceAttention's ranking, the most recently active on a tie), whatever the workspace's snooze.
+func attentionSession(sessions []protocol.SessionSnapshot, wsID string) string {
+	kind, top, _, _ := sessionsAttention(sessions, wsID)
 	if !kind.NeedsUser() {
 		return ""
 	}
 	return top.ID
 }
 
-// NotificationLinkTarget turns a kaji://agent/<id> or kaji://terminal/<workspace>/<id> link (paseo:// too) into an OpenNotificationTarget ID, or "".
+// NotificationLinkTarget turns a kaji://session/<id> or kaji://terminal/<workspace>/<id> link (paseo:// too) into an OpenNotificationTarget ID, or "".
 func NotificationLinkTarget(link string) string {
 	rest, ok := strings.CutPrefix(link, "kaji://")
 	if !ok {
@@ -531,8 +546,8 @@ func NotificationLinkTarget(link string) string {
 	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	switch {
-	case len(parts) == 2 && parts[0] == "agent" && parts[1] != "":
-		return "agent:" + parts[1]
+	case len(parts) == 2 && parts[0] == "session" && parts[1] != "":
+		return "session:" + parts[1]
 	case len(parts) == 3 && parts[0] == "terminal" && parts[2] != "":
 		return "terminal:" + parts[1] + ":" + parts[2]
 	}

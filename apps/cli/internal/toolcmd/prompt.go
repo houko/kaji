@@ -20,7 +20,7 @@ import (
 	"mvdan.cc/sh/v3/shell"
 )
 
-// NewPromptCmd manages saved prompts: named, reusable prompt templates the composer, agents and this command share.
+// NewPromptCmd manages saved prompts: named, reusable prompt templates the composer, sessions and this command share.
 func NewPromptCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run and edit saved prompts"}
 	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptResetCmd())
@@ -120,25 +120,25 @@ func newPromptShowCmd() *cobra.Command {
 }
 
 func newPromptRunCmd() *cobra.Command {
-	var agentID, workspaceID, behavior string
-	var newAgent bool
+	var sessionID, workspaceID, behavior string
+	var newSession bool
 	var fieldPairs []string
 	cmd := &cobra.Command{
 		Use:   "run <name>",
-		Short: "Render a saved prompt and send it to an agent (--agent), or start an agent with it (--workspace with --new)",
+		Short: "Render a saved prompt and send it to a session (--session), or start a session with it (--workspace with --new)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fields, err := parseFieldPairs(fieldPairs)
 			if err != nil {
 				return err
 			}
-			if (agentID == "") == !newAgent {
-				return errors.New("pass --agent ID, or --workspace ID with --new")
+			if (sessionID == "") == !newSession {
+				return errors.New("pass --session ID, or --workspace ID with --new")
 			}
-			if newAgent && workspaceID == "" {
+			if newSession && workspaceID == "" {
 				return errors.New("--new needs --workspace")
 			}
-			req := protocol.PromptRunRequest{Name: args[0], AgentID: agentID, WorkspaceID: workspaceID, NewAgent: newAgent, Fields: fields, ActiveTurnBehavior: behavior}
+			req := protocol.PromptRunRequest{Name: args[0], SessionID: sessionID, WorkspaceID: workspaceID, NewSession: newSession, Fields: fields, ActiveTurnBehavior: behavior}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.RunPrompt(ctx, req)
 				if err != nil {
@@ -149,18 +149,18 @@ func newPromptRunCmd() *cobra.Command {
 					if res.Created {
 						verb = "Started"
 					}
-					fmt.Printf("%s %s (%s)\n", verb, res.Agent.ID, res.Agent.Title)
+					fmt.Printf("%s %s (%s)\n", verb, res.Session.ID, res.Session.Title)
 				})
 				return nil
 			})
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&agentID, "agent", "", "Agent to send the prompt to")
-	f.StringVar(&workspaceID, "workspace", "", "Workspace to start the new agent in (with --new)")
-	f.BoolVar(&newAgent, "new", false, "Start a new agent with the prompt's provider, model and mode")
+	cmdutil.SessionFlag(cmd, &sessionID, "Session to send the prompt to")
+	f.StringVar(&workspaceID, "workspace", "", "Workspace to start the new session in (with --new)")
+	f.BoolVar(&newSession, "new", false, "Start a new session with the prompt's provider, model and mode")
 	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable")
-	f.StringVar(&behavior, "behavior", "", "For a running agent: queue (default), steer or interrupt")
+	f.StringVar(&behavior, "behavior", "", "For a running session: queue (default), steer or interrupt")
 	return cmd
 }
 

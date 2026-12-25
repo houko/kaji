@@ -103,7 +103,7 @@ func TestCPUBusyResamplesAfterStaleBaseline(t *testing.T) {
 }
 
 func TestMonitorUsageUsesDeltaSinceLastSample(t *testing.T) {
-	owner := Owner{Kind: "agent", ID: "a1", PID: 100}
+	owner := Owner{Kind: "session", ID: "a1", PID: 100}
 	gone := Owner{Kind: "script", ID: "web", WorkspaceID: "ws", PID: 300}
 	f := &fakeProvider{listings: [][]procInfo{
 		{
@@ -124,7 +124,7 @@ func TestMonitorUsageUsesDeltaSinceLastSample(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(usage) != 1 || usage[0].Processes != 2 || usage[0].MemoryBytes != 1500 {
-		t.Fatalf("first usage = %+v, want both processes of the agent tree", usage)
+		t.Fatalf("first usage = %+v, want both processes of the session tree", usage)
 	}
 	if pct := usage[0].CPUPercent; pct < 9.99 || pct > 10.01 {
 		t.Fatalf("first CPU = %v, want the 10%% lifetime average of a process seen for the first time", pct)

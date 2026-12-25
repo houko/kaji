@@ -63,7 +63,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 			return nil
 		}
 		in := ControlInput{
-			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Agents: s.Agents.Get(), Remote: s.RemoteHosts(),
+			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Sessions: s.Sessions.Get(), Remote: s.RemoteHosts(),
 			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Clock: c.clock, Now: cx.Now(),
 		}
 		if studio := s.Shell.Studio.Get(); studio != nil {
@@ -115,14 +115,10 @@ func holdDeck(deck []ControlRequest, held map[string]HeldAnswer) []ControlReques
 
 // completedWorkspaces are the active host's workspaces the user marked Done and that have not moved since (tracked).
 func (sh *ShellUIState) completedWorkspaces() map[string]bool {
-	out := map[string]bool{}
-	host := hostDraftKey(sh.app.ActiveHostID.Get(), "")
-	for key := range sh.completions.Get() {
-		if id, ok := strings.CutPrefix(key, host); ok && sh.IsCompleted(id) {
-			out[id] = true
-		}
+	if sh.completedSet != nil {
+		return sh.completedSet.Get()
 	}
-	return out
+	return sh.computeCompletedSet()
 }
 
 // Counts is how many rows each filter shows (tracked).
@@ -276,7 +272,7 @@ func (c *ControlState) Open(r ControlRow) {
 	switch {
 	case r.HostID != "":
 		s.OpenRemoteAttention(r.HostID, r.Workspace.ID)
-	case r.Agent.ID != "" && s.OpenAgent(r.Agent.ID):
+	case r.Session.ID != "" && s.OpenSession(r.Session.ID):
 	case r.Workspace.ID != "":
 		s.SelectWorkspace(r.Workspace.ID)
 	case r.Owner == ControlMission:

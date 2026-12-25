@@ -66,11 +66,11 @@ func NewProjectCmd() *cobra.Command {
 		Short: "Register a project directory (default: current directory)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := "."
+			path := ""
 			if len(args) == 1 {
 				path = args[0]
 			}
-			abs, err := filepath.Abs(path)
+			abs, err := cmdutil.WorkingDir(path)
 			if err != nil {
 				return err
 			}
@@ -153,6 +153,8 @@ func NewProjectCmd() *cobra.Command {
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
 	addProjectShellCommands(cmd)
+	addProjectSettingsCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -165,7 +167,25 @@ func printWorkspaces(list []protocol.Workspace) {
 			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.Branch), w.Cwd}
 		}
 		cmdutil.PrintTable([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows)
+		for _, w := range list {
+			if w.WorktreeRemovalError != nil {
+				fmt.Fprintf(os.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))
+			}
+		}
 	})
+}
+
+// worktreeRemovalNote says why the worktree of an archived workspace is still on disk and how to try again.
+func worktreeRemovalNote(workspaceID string, e protocol.WorktreeRemovalError) string {
+	what := "the worktree could not be deleted"
+	if e.Partial {
+		what = "the worktree could not be deleted completely, some of its files may be gone"
+	}
+	retry := "kaji workspace archive " + workspaceID + cmdutil.OnArg() + " --remove-worktree"
+	if e.Force {
+		retry += " --force"
+	}
+	return fmt.Sprintf("%s: %s\nTry again with: %s", what, strings.TrimSpace(e.Message), retry)
 }
 
 func NewWorkspaceCmd() *cobra.Command {
@@ -190,39 +210,50 @@ func NewWorkspaceCmd() *cobra.Command {
 
 	var path, project, title, isolation, mode, slug, newBranch, base, branch, parent string
 	var prNumber int
+	var issue issueStart
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a workspace for a directory, optionally in a new git worktree",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd := path
-			if cwd == "" && project == "" {
-				cwd, _ = os.Getwd()
+			if err := issue.check(); err != nil {
+				return err
 			}
-			if cwd != "" {
-				abs, err := filepath.Abs(cwd)
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
+				return err
+			}
+			cwd := path
+			if cwd != "" || project == "" {
+				abs, err := cmdutil.WorkingDir(cwd)
 				if err != nil {
 					return err
 				}
 				cwd = abs
 			}
-			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0) {
+			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
 				isolation = "worktree"
 			}
-			req, err := cmdutil.WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
+			req, err := cmdutil.WorkspaceRequest("--isolation", "--mode", cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
 			if err != nil {
 				return err
 			}
 			req.ProjectID = project
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				req.CallerAgentID = cmdutil.ResolveCallerAgentID(ctx, cl)
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				req.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
+				if issue.ref != "" {
+					if err := issue.apply(ctx, cl, &req); err != nil {
+						return err
+					}
+				}
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
-				return nil
+				cmdutil.NoteOtherBranch(req, resp.Workspace)
+				cmdutil.WarnUntrusted(resp.Workspace)
+				return issue.report(resp)
 			})
 		},
 	}
@@ -233,11 +264,13 @@ func NewWorkspaceCmd() *cobra.Command {
 	cf.StringVar(&isolation, "isolation", "", "local or worktree (implied by worktree options)")
 	cf.StringVar(&mode, "mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
 	cf.StringVar(&slug, "worktree-slug", "", "Managed worktree directory slug")
-	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off)")
+	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off), or a name for the checked-out branch (checkout-pr)")
 	cf.StringVar(&base, "base", "", "Base ref (branch-off)")
 	cf.StringVar(&branch, "branch", "", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
 	cf.StringVar(&parent, "parent", "", "Nest the workspace under this workspace ID (same project)")
+	issue.bind(cf)
+	createCmd.MarkFlagsMutuallyExclusive("issue", "pr-number")
 
 	var resetTitle bool
 	renameCmd := &cobra.Command{
@@ -270,7 +303,10 @@ func NewWorkspaceCmd() *cobra.Command {
 	addWorkspaceLifecycleCommands(cmd)
 	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd(), newWorkspaceTitleCmd())
-	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd())
+	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd(), newWorkspaceRestacksCmd(), newWorkspaceRestackResolveCmd())
+	cmd.AddCommand(newWorkspaceBaseCmd())
+	addWorkspaceOrganizeCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -278,18 +314,18 @@ func NewWorkspaceCmd() *cobra.Command {
 
 type PendingPermission struct {
 	ID          string `json:"id"`
-	AgentID     string `json:"agentId"`
+	SessionID   string `json:"sessionId"`
 	Tool        string `json:"tool"`
 	Description string `json:"description"`
 }
 
-func collectPermissions(agents []protocol.AgentSnapshot) []PendingPermission {
+func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission {
 	var out []PendingPermission
-	for _, a := range agents {
+	for _, a := range sessions {
 		for _, p := range a.PendingPermissions {
 			out = append(out, PendingPermission{
 				ID:          p.ID,
-				AgentID:     a.ID,
+				SessionID:   a.ID,
 				Tool:        p.ToolName,
 				Description: cmdutil.FirstNonEmpty(p.Description, p.Command, p.FilePath, p.Title),
 			})
@@ -299,13 +335,13 @@ func collectPermissions(agents []protocol.AgentSnapshot) []PendingPermission {
 }
 
 // selectPermissions picks the requests to answer: all of them, or the one matching reqID (exact or prefix).
-func selectPermissions(pending []protocol.AgentPermissionRequest, reqID string, all bool) ([]protocol.AgentPermissionRequest, error) {
+func selectPermissions(pending []protocol.SessionPermissionRequest, reqID string, all bool) ([]protocol.SessionPermissionRequest, error) {
 	if all || reqID == "" {
 		return pending, nil
 	}
 	for _, p := range pending {
 		if p.ID == reqID || strings.HasPrefix(p.ID, reqID) {
-			return []protocol.AgentPermissionRequest{p}, nil
+			return []protocol.SessionPermissionRequest{p}, nil
 		}
 	}
 	ids := make([]string, len(pending))
@@ -317,19 +353,19 @@ func selectPermissions(pending []protocol.AgentPermissionRequest, reqID string, 
 
 type permitResult struct {
 	RequestID string `json:"requestId"`
-	AgentID   string `json:"agentId"`
+	SessionID string `json:"sessionId"`
 	Tool      string `json:"tool"`
 	Result    string `json:"result"`
 }
 
-func respondPermissions(agentRef, reqID string, all bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
+func respondPermissions(sessionRef, reqID string, all bool, build func(last bool) protocol.PermissionResponseRequest, result string) error {
 	return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-		a, err := cmdutil.ResolveAgent(ctx, cl, agentRef)
+		a, err := cmdutil.ResolveSession(ctx, cl, sessionRef)
 		if err != nil {
 			return err
 		}
 		if len(a.PendingPermissions) == 0 {
-			return fmt.Errorf("no pending permissions for agent %s", a.ID)
+			return fmt.Errorf("no pending permissions for session %s", a.ID)
 		}
 		targets, err := selectPermissions(a.PendingPermissions, reqID, all)
 		if err != nil {
@@ -339,37 +375,37 @@ func respondPermissions(agentRef, reqID string, all bool, build func(last bool) 
 		for i, p := range targets {
 			// Interrupting stops the turn and cancels every other pending request, so only the last response carries it.
 			req := build(i == len(targets)-1)
-			req.AgentID = a.ID
+			req.SessionID = a.ID
 			req.PermissionID = p.ID
 			if err := cl.ResolvePermission(ctx, req); err != nil {
-				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls\" to check whether it is still pending)", p.ID, err)
+				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls%s\" to check whether it is still pending)", p.ID, err, cmdutil.OnArg())
 			}
-			results = append(results, permitResult{RequestID: p.ID, AgentID: a.ID, Tool: p.ToolName, Result: result})
+			results = append(results, permitResult{RequestID: p.ID, SessionID: a.ID, Tool: p.ToolName, Result: result})
 		}
 		cmdutil.PrintOutput(results, func() {
 			rows := make([][]string, len(results))
 			for i, r := range results {
-				rows[i] = []string{r.RequestID, r.AgentID, r.Tool, r.Result}
+				rows[i] = []string{r.RequestID, r.SessionID, r.Tool, r.Result}
 			}
-			cmdutil.PrintTable([]string{"REQUEST ID", "AGENT", "TOOL", "RESULT"}, rows)
+			cmdutil.PrintTable([]string{"REQUEST ID", "SESSION", "TOOL", "RESULT"}, rows)
 		})
 		return nil
 	})
 }
 
 func NewPermitCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "permit", Short: "Manage pending agent permission requests"}
+	cmd := &cobra.Command{Use: "permit", Short: "Manage pending session permission requests"}
 
 	lsCmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List all pending permissions",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				agents, err := cl.ListAgents(ctx, "", true)
+				sessions, err := cl.ListSessions(ctx, "", true)
 				if err != nil {
 					return err
 				}
-				items := collectPermissions(agents)
+				items := collectPermissions(sessions)
 				cmdutil.PrintOutput(items, func() {
 					if len(items) == 0 {
 						fmt.Println("No pending permissions.")
@@ -377,9 +413,9 @@ func NewPermitCmd() *cobra.Command {
 					}
 					rows := make([][]string, len(items))
 					for i, p := range items {
-						rows[i] = []string{p.AgentID, p.ID, p.Tool, cmdutil.OneLine(cmdutil.OrDash(p.Description), 60)}
+						rows[i] = []string{p.SessionID, p.ID, p.Tool, cmdutil.OneLine(cmdutil.OrDash(p.Description), 60)}
 					}
-					cmdutil.PrintTable([]string{"AGENT", "REQ_ID", "TOOL", "DESCRIPTION"}, rows)
+					cmdutil.PrintTable([]string{"SESSION", "REQ_ID", "TOOL", "DESCRIPTION"}, rows)
 				})
 				return nil
 			})
@@ -389,7 +425,7 @@ func NewPermitCmd() *cobra.Command {
 	var allowAll, always bool
 	var input string
 	allowCmd := &cobra.Command{
-		Use:   "allow <agent-id> [permission-id]",
+		Use:   "allow <session-id> [permission-id]",
 		Short: "Allow a pending permission (all pending ones when no ID is given)",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -412,14 +448,14 @@ func NewPermitCmd() *cobra.Command {
 			}, "allowed")
 		},
 	}
-	allowCmd.Flags().BoolVar(&allowAll, "all", false, "Allow all pending permissions for this agent")
+	allowCmd.Flags().BoolVar(&allowAll, "all", false, "Allow all pending permissions for this session")
 	allowCmd.Flags().StringVar(&input, "input", "", "Modified tool input parameters (JSON object)")
 	allowCmd.Flags().BoolVar(&always, "always", false, "Allow this tool for the rest of the session")
 
 	var denyAll, interrupt bool
 	var message string
 	denyCmd := &cobra.Command{
-		Use:   "deny <agent-id> [permission-id]",
+		Use:   "deny <session-id> [permission-id]",
 		Short: "Deny a pending permission",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -435,10 +471,11 @@ func NewPermitCmd() *cobra.Command {
 			}, "denied")
 		},
 	}
-	denyCmd.Flags().BoolVar(&denyAll, "all", false, "Deny all pending permissions for this agent")
-	denyCmd.Flags().StringVar(&message, "message", "", "Denial reason passed to the agent")
-	denyCmd.Flags().BoolVar(&interrupt, "interrupt", false, "Stop the agent after denial")
+	denyCmd.Flags().BoolVar(&denyAll, "all", false, "Deny all pending permissions for this session")
+	denyCmd.Flags().StringVar(&message, "message", "", "Denial reason passed to the session")
+	denyCmd.Flags().BoolVar(&interrupt, "interrupt", false, "Stop the session after denial")
 
 	cmd.AddCommand(lsCmd, allowCmd, denyCmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

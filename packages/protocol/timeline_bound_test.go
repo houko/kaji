@@ -57,7 +57,7 @@ func TestBoundTimelineItemReplacesDataURL(t *testing.T) {
 	item := TimelineItem{
 		Type: TimelineUserMessage,
 		Text: "see attachment",
-		Attachments: []AgentAttachment{{
+		Attachments: []SessionAttachment{{
 			Data: "data:image/png;base64," + strings.Repeat("A", 2*1024*1024),
 		}},
 	}
@@ -77,7 +77,7 @@ func TestBoundTimelineItemReplacesBase64AttachmentWhole(t *testing.T) {
 	item := TimelineItem{
 		Type:        TimelineUserMessage,
 		Text:        "screenshot",
-		Attachments: []AgentAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
+		Attachments: []SessionAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
 	}
 	got := BoundTimelineItem(item)
 	if !strings.HasPrefix(got.Attachments[0].Data, "…[truncated ") || got.Attachments[0].MimeType != "image/png" {
@@ -111,5 +111,94 @@ func TestBoundTimelineItemKeepsUTF8Valid(t *testing.T) {
 	}
 	if !json.Valid([]byte(`"`+got.Text+`"`)) || strings.ContainsRune(got.Text, '�') {
 		t.Fatal("truncation split a multi-byte character")
+	}
+}
+
+func TestBoundTimelineItemFittingMediumToolCallAndComplexFallback(t *testing.T) {
+	med := TimelineItem{
+		Type:       TimelineToolCall,
+		ID:         "call-med",
+		CallID:     "call-med",
+		ToolName:   "Bash",
+		ToolStatus: ToolCallCompleted,
+		Detail: &ToolCallDetail{
+			Type:    ToolDetailShell,
+			Command: "go test ./...",
+			Output:  strings.Repeat("a", 24*1024),
+		},
+	}
+	if got := BoundTimelineItem(med); !reflect.DeepEqual(got, med) {
+		t.Fatal("medium fitting tool call changed")
+	}
+
+	withRaw := TimelineItem{
+		Type:       TimelineToolCall,
+		ID:         "call-raw",
+		CallID:     "call-raw",
+		ToolName:   "Edit",
+		ToolStatus: ToolCallCompleted,
+		Detail: &ToolCallDetail{
+			Type:     ToolDetailEdit,
+			FilePath: "a.go",
+			RawInput: map[string]any{"content": strings.Repeat("z", 128*1024)},
+		},
+	}
+	gotRaw := BoundTimelineItem(withRaw)
+	if size := encodedSize(t, gotRaw); size > TimelineToolCallBudget+1024 {
+		t.Fatalf("bounded tool call with RawInput is %d bytes, budget %d", size, TimelineToolCallBudget)
+	}
+	if again := BoundTimelineItem(gotRaw); !reflect.DeepEqual(again, gotRaw) {
+		t.Fatal("RawInput bounding is not idempotent")
+	}
+}
+
+func TestBoundTimelineRowPtrZeroAllocOnFittingAndCopyOnOversized(t *testing.T) {
+	fit := TimelineRow{
+		SessionID: "ag-1",
+		Sequence:  7,
+		Item: TimelineItem{
+			Type:   TimelineAssistantMessage,
+			ID:     "msg-7",
+			TurnID: "turn-1",
+			Text:   "fits comfortably inside budget",
+		},
+	}
+	if got := BoundTimelineRowPtr(&fit); got != &fit {
+		t.Fatal("fitting row should return original pointer without copying")
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if got := BoundTimelineRowPtr(&fit); got != &fit {
+			t.Fatal("unexpected copy")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("BoundTimelineRowPtr fitting allocs = %v, want 0", allocs)
+	}
+
+	bigOut := strings.Repeat("x", 2*TimelineToolCallBudget)
+	over := TimelineRow{
+		SessionID: "ag-1",
+		Sequence:  8,
+		Item: TimelineItem{
+			Type:       TimelineToolCall,
+			ID:         "tc-8",
+			CallID:     "call-8",
+			ToolName:   "Bash",
+			ToolStatus: ToolCallCompleted,
+			Detail:     &ToolCallDetail{Type: ToolDetailShell, Command: "cat big", Output: bigOut},
+		},
+	}
+	got := BoundTimelineRowPtr(&over)
+	if got == &over {
+		t.Fatal("oversized row must return a bounded copy")
+	}
+	if over.Item.Detail.Output != bigOut {
+		t.Fatal("original row was mutated")
+	}
+	if !strings.Contains(got.Item.Detail.Output, "…[truncated ") {
+		t.Fatal("bounded copy was not truncated")
+	}
+	if BoundTimelineRowPtr(nil) != nil {
+		t.Fatal("nil must stay nil")
 	}
 }

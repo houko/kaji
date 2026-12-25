@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -23,7 +24,6 @@ import (
 var (
 	cloudflareURLRe = regexp.MustCompile(`https://[a-zA-Z0-9-]+\.trycloudflare\.com`)
 	httpsURLRe      = regexp.MustCompile(`https://[a-zA-Z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
-	hostnameRe      = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$`)
 )
 
 // readyTimeout bounds how long Expose waits for a provider to print its public URL before returning a connecting exposure.
@@ -76,27 +76,41 @@ type exposure struct {
 	cmd    *exec.Cmd
 }
 
+type cachedBin struct {
+	path      string
+	ok        bool
+	checkedAt time.Time
+}
+
+const binCacheTTL = 5 * time.Second
+
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
-	mu        sync.Mutex
-	providers map[string]Provider
-	exposures map[string]*exposure
-	binPath   map[string]string
-	onChange  func(protocol.TunnelExposure)
+	mu              sync.RWMutex
+	providers       map[string]Provider
+	sortedProviders []Provider
+	exposures       map[string]*exposure
+	binPath         map[string]string
+	binCache        map[string]cachedBin
+	onChange        func(protocol.TunnelExposure)
 
-	extOnce  sync.Once
-	external *externalState
+	external atomic.Pointer[externalState]
 }
 
 func NewManager() *Manager {
+	builtins := builtinProviders()
 	m := &Manager{
-		providers: make(map[string]Provider),
-		exposures: make(map[string]*exposure),
-		binPath:   make(map[string]string),
+		providers:       make(map[string]Provider, len(builtins)),
+		sortedProviders: make([]Provider, 0, len(builtins)),
+		exposures:       make(map[string]*exposure),
+		binPath:         make(map[string]string),
+		binCache:        make(map[string]cachedBin),
 	}
-	for _, p := range builtinProviders() {
+	for _, p := range builtins {
 		m.providers[p.ID] = p
+		m.sortedProviders = append(m.sortedProviders, p)
 	}
+	sort.Slice(m.sortedProviders, func(i, j int) bool { return m.sortedProviders[i].ID < m.sortedProviders[j].ID })
 	return m
 }
 
@@ -122,6 +136,9 @@ func (m *Manager) RegisterProvider(p Provider) error {
 		return fmt.Errorf("tunnel provider %q is already registered", p.ID)
 	}
 	m.providers[p.ID] = p
+	m.sortedProviders = append(m.sortedProviders, p)
+	sort.Slice(m.sortedProviders, func(i, j int) bool { return m.sortedProviders[i].ID < m.sortedProviders[j].ID })
+	delete(m.binCache, p.ID)
 	return nil
 }
 
@@ -134,6 +151,7 @@ func (m *Manager) SetBinaryPath(provider, path string) {
 	} else {
 		m.binPath[provider] = strings.TrimSpace(path)
 	}
+	delete(m.binCache, provider)
 }
 
 func normalizeProvider(id string) string {
@@ -145,78 +163,164 @@ func normalizeProvider(id string) string {
 }
 
 func (m *Manager) resolveBin(provider string) (string, bool) {
-	m.mu.Lock()
+	return m.resolveBinFresh(provider, false)
+}
+
+func (m *Manager) resolveBinFresh(provider string, forceMiss bool) (string, bool) {
+	now := time.Now()
+	m.mu.RLock()
+	if entry, ok := m.binCache[provider]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
+		if entry.ok || !forceMiss {
+			m.mu.RUnlock()
+			return entry.path, entry.ok
+		}
+	}
 	override := m.binPath[provider]
 	p, ok := m.providers[provider]
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	if !ok {
 		return "", false
 	}
+	var resolved string
+	var found bool
 	if override != "" {
 		if path, err := exec.LookPath(override); err == nil {
-			return path, true
+			resolved, found = path, true
 		}
 	}
-	path, err := exec.LookPath(p.Binary)
-	return path, err == nil
+	if !found {
+		if path, err := exec.LookPath(p.Binary); err == nil {
+			resolved, found = path, true
+		}
+	}
+	m.mu.Lock()
+	m.binCache[provider] = cachedBin{path: resolved, ok: found, checkedAt: now}
+	m.mu.Unlock()
+	return resolved, found
 }
 
 // Providers lists registered providers with their availability.
 func (m *Manager) Providers() []protocol.TunnelProviderInfo {
-	m.mu.Lock()
-	list := make([]Provider, 0, len(m.providers))
-	for _, p := range m.providers {
-		list = append(list, p)
-	}
-	m.mu.Unlock()
-	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-	out := make([]protocol.TunnelProviderInfo, 0, len(list))
-	for _, p := range list {
-		_, ok := m.resolveBin(p.ID)
-		info := protocol.TunnelProviderInfo{ID: p.ID, Label: p.Label, Description: p.Description, DocsURL: p.DocsURL, Available: ok}
-		if !ok {
-			info.Reason = p.Binary + " not found on PATH"
+	now := time.Now()
+	m.mu.RLock()
+	n := len(m.sortedProviders)
+	out := make([]protocol.TunnelProviderInfo, n)
+	var stale []int
+	for i, p := range m.sortedProviders {
+		info := protocol.TunnelProviderInfo{ID: p.ID, Label: p.Label, Description: p.Description, DocsURL: p.DocsURL}
+		if entry, ok := m.binCache[p.ID]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
+			info.Available = entry.ok
+			if !entry.ok {
+				info.Reason = p.Binary + " not found on PATH"
+			}
+		} else {
+			stale = append(stale, i)
 		}
-		out = append(out, info)
+		out[i] = info
+	}
+	if len(stale) == 0 {
+		m.mu.RUnlock()
+		return out
+	}
+	// Resolve only stale entries outside the lock.
+	staleProvs := make([]Provider, len(stale))
+	for j, idx := range stale {
+		staleProvs[j] = m.sortedProviders[idx]
+	}
+	m.mu.RUnlock()
+	for j, idx := range stale {
+		p := staleProvs[j]
+		_, ok := m.resolveBin(p.ID)
+		out[idx].Available = ok
+		if !ok {
+			out[idx].Reason = p.Binary + " not found on PATH"
+		}
 	}
 	return out
 }
 
 // List returns every exposure, oldest first.
 func (m *Manager) List() []protocol.TunnelExposure {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
 	out := make([]protocol.TunnelExposure, 0, len(m.exposures))
 	for _, e := range m.exposures {
 		out = append(out, e.snap)
 	}
+	m.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out
 }
 
 // Get returns one exposure.
 func (m *Manager) Get(id string) (protocol.TunnelExposure, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
 	e, ok := m.exposures[id]
 	if !ok {
+		m.mu.RUnlock()
 		return protocol.TunnelExposure{}, false
 	}
-	return e.snap, true
+	snap := e.snap
+	m.mu.RUnlock()
+	return snap, true
+}
+
+func isValidHostname(host string) bool {
+	if host == "" {
+		return false
+	}
+	if host[len(host)-1] == '.' {
+		host = host[:len(host)-1]
+		if host == "" {
+			return false
+		}
+	}
+	labelLen := 0
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		if c == '.' {
+			if labelLen == 0 || host[i-1] == '-' {
+				return false
+			}
+			labelLen = 0
+			continue
+		}
+		isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlnum {
+			if c != '-' || labelLen == 0 {
+				return false
+			}
+		}
+		labelLen++
+		if labelLen > 63 {
+			return false
+		}
+	}
+	return labelLen > 0 && host[len(host)-1] != '-'
 }
 
 func validTargetHost(host string) bool {
-	if host == "" || len(host) > 253 || strings.ContainsAny(host, " \t/\\?#@") {
+	if host == "" || len(host) > 253 {
 		return false
 	}
-	if strings.HasPrefix(host, "[") || strings.HasSuffix(host, "]") {
+	for i := 0; i < len(host); i++ {
+		switch host[i] {
+		case ' ', '\t', '/', '\\', '?', '#', '@':
+			return false
+		}
+	}
+	if host[0] == '[' || host[len(host)-1] == ']' {
 		a, err := netip.ParseAddr(strings.Trim(host, "[]"))
 		return err == nil && a.Is6()
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	if strings.IndexByte(host, ':') >= 0 {
+		_, err := netip.ParseAddr(host)
+		return err == nil
+	}
+	if isValidHostname(host) {
 		return true
 	}
-	return !strings.Contains(host, ":") && hostnameRe.MatchString(host)
+	_, err := netip.ParseAddr(host)
+	return err == nil
 }
 
 // ExposureID is the default id of an exposure: provider, host and port.
@@ -271,7 +375,7 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 	m.mu.Unlock()
 	m.Close(id)
 
-	bin, ok := m.resolveBin(provider)
+	bin, ok := m.resolveBinFresh(provider, true)
 	if !ok {
 		return protocol.TunnelExposure{}, fmt.Errorf("%s CLI not found on PATH", p.Binary)
 	}
@@ -359,9 +463,11 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 		}
 	}()
 
+	timer := time.NewTimer(readyTimeout)
+	defer timer.Stop()
 	select {
 	case <-readyCh:
-	case <-time.After(readyTimeout):
+	case <-timer.C:
 	}
 	m.mu.Lock()
 	snap := e.snap
@@ -411,25 +517,68 @@ func (m *Manager) CloseAll() {
 
 // --- Daemon tunnel API (one exposure of the daemon itself per provider) ---
 
-func daemonExposureID(provider string) string { return "daemon:" + provider }
+const (
+	daemonCloudflaredID = "daemon:cloudflared"
+	daemonTailscaleID   = "daemon:tailscale"
+)
+
+func daemonExposureID(provider string) string {
+	switch provider {
+	case "cloudflared":
+		return daemonCloudflaredID
+	case "tailscale":
+		return daemonTailscaleID
+	}
+	return "daemon:" + provider
+}
+
+var builtinStatusProviders = [2]struct {
+	id         string
+	exposureID string
+}{
+	{"cloudflared", daemonCloudflaredID},
+	{"tailscale", daemonTailscaleID},
+}
 
 // Status returns the daemon exposure status for both built-in providers.
 func (m *Manager) Status() []protocol.TunnelStatus {
-	out := make([]protocol.TunnelStatus, 0, 2)
-	for _, p := range []string{"cloudflared", "tailscale"} {
-		_, installed := m.resolveBin(p)
-		st := protocol.TunnelStatus{Provider: p, Installed: installed}
-		if e, ok := m.Get(daemonExposureID(p)); ok {
-			st.Running = e.State == protocol.TunnelStateReady || e.State == protocol.TunnelStateConnecting
-			st.PublicURL = e.URL
-			st.LocalAddr = "http://" + net.JoinHostPort(e.Target.Host, strconv.Itoa(e.Target.Port))
-			st.Error = e.Error
-			created := e.CreatedAt
+	now := time.Now()
+	out := make([]protocol.TunnelStatus, 2)
+	var stale [2]bool
+	var anyStale bool
+	m.mu.RLock()
+	for i, bp := range builtinStatusProviders {
+		st := protocol.TunnelStatus{Provider: bp.id}
+		if entry, ok := m.binCache[bp.id]; ok && now.Sub(entry.checkedAt) < binCacheTTL {
+			st.Installed = entry.ok
+		} else {
+			stale[i] = true
+			anyStale = true
+		}
+		if e, ok := m.exposures[bp.exposureID]; ok {
+			snap := e.snap
+			st.Running = snap.State == protocol.TunnelStateReady || snap.State == protocol.TunnelStateConnecting
+			st.PublicURL = snap.URL
+			st.LocalAddr = "http://" + net.JoinHostPort(snap.Target.Host, strconv.Itoa(snap.Target.Port))
+			st.Error = snap.Error
+			created := snap.CreatedAt
 			st.StartedAt = &created
 		}
-		out = append(out, st)
+		out[i] = st
 	}
-	return append(out, m.externalStatus()...)
+	m.mu.RUnlock()
+	if anyStale {
+		for i, bp := range builtinStatusProviders {
+			if stale[i] {
+				_, installed := m.resolveBin(bp.id)
+				out[i].Installed = installed
+			}
+		}
+	}
+	if ext := m.externalStatus(); len(ext) > 0 {
+		return append(out, ext...)
+	}
+	return out
 }
 
 // Start exposes the daemon (localAddr such as "http://127.0.0.1:6767") through provider.
@@ -453,7 +602,7 @@ func (m *Manager) Start(provider, localAddr string) (protocol.TunnelStatus, erro
 	if err != nil {
 		return protocol.TunnelStatus{}, fmt.Errorf("invalid local port %q", portStr)
 	}
-	if _, installed := m.resolveBin(provider); !installed {
+	if _, installed := m.resolveBinFresh(provider, true); !installed {
 		return protocol.TunnelStatus{Provider: provider, Installed: false, Error: provider + " binary not found on PATH"}, fmt.Errorf("%s CLI not found on PATH", provider)
 	}
 	e, err := m.Expose(protocol.TunnelExposureOpenRequest{ID: daemonExposureID(provider), ProviderID: provider, Host: host, Port: port, Label: "Kaji daemon"})

@@ -1,15 +1,14 @@
-// Package chatview holds the presentation logic of the agent chat that does not depend on the UI toolkit: folding tool calls and finished turns into summary rows, and walking the prompts already sent from an empty composer.
+// Package chatview holds the presentation logic of the session chat that does not depend on the UI toolkit: folding tool calls and finished turns into summary rows, and walking the prompts already sent from an empty composer.
 package chatview
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Display says how much of an agent's work the chat shows, as Paseo's chatDisplay setting.
+// Display says how much of a session's work the chat shows, as Paseo's chatDisplay setting.
 type Display string
 
 const (
@@ -30,7 +29,7 @@ func ParseDisplay(v string) Display {
 	return DisplayCollapseTurns
 }
 
-// Summary counts what a stretch of agent work did, as Paseo's OverviewSummary.
+// Summary counts what a stretch of session work did, as Paseo's OverviewSummary.
 type Summary struct {
 	Thoughts    int
 	EditedFiles int
@@ -59,7 +58,6 @@ const (
 
 // Entry is one row of the projected chat.
 type Entry struct {
-	Kind EntryKind
 	// Key is stable for the same row across projections: "r:<seq>" for a row, "g:<first seq>" for a group, "t:<host seq>" for a turn summary.
 	Key string
 	// Row is the row an EntryRow shows.
@@ -68,128 +66,285 @@ type Entry struct {
 	Calls []protocol.TimelineRow
 	// HostSeq is the sequence of the prompt a turn summary folds the work of.
 	HostSeq int64
+	// Summary counts the work of a group or a folded turn.
+	Summary Summary
+	Kind    EntryKind
 	// Expanded reports whether a turn summary shows its rows beneath it.
 	Expanded bool
 	// Nested marks a row shown inside an expanded turn.
 	Nested bool
-	// Summary counts the work of a group or a folded turn.
-	Summary Summary
-	// Live marks the group the agent works on now: the last entry of a turn that still runs, between two calls as well.
+	// Live marks the group the session works on now: the last entry of a turn that still runs, between two calls as well.
 	Live bool
 	// FirstReply and LastReply mark the replies that open and close what a turn shows of them: the first carries the speaker, the last the actions.
 	FirstReply, LastReply bool
 }
 
-// deliveredPromptTools are the tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
-var deliveredPromptTools = map[string]bool{
-	"heartbeat":              true,
-	"agent_message":          true,
-	"agent_finished":         true,
-	"agent_errored":          true,
-	"agent_needs_permission": true,
-	"agent_closed":           true,
-	"agent_question":         true,
-	"agent_reply":            true,
-	"plugin_continue":        true,
-	"lock_granted":           true,
-	"lock_lost":              true,
+// isDeliveredPromptTool reports tool calls the daemon projects from prompts it delivered, which start a turn as a user message does (Paseo protocol/timeline-turn.ts).
+func isDeliveredPromptTool(name string) bool {
+	if len(name) < 9 {
+		return false
+	}
+	switch name[0] {
+	case 's':
+		switch name {
+		case "session_message", "session_finished", "session_errored", "session_needs_permission", "session_closed", "session_question", "session_reply":
+			return true
+		}
+	case 'h':
+		return name == "heartbeat"
+	case 'l':
+		return name == "lock_granted" || name == "lock_lost"
+	case 'p':
+		return name == "plugin_continue"
+	}
+	return false
 }
 
 // IsTurnTrigger reports whether the row starts a turn when history has no turn IDs.
 func IsTurnTrigger(r protocol.TimelineRow) bool {
+	return isTurnTriggerPtr(&r)
+}
+
+func isTurnTriggerPtr(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
 	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
-		return deliveredPromptTools[r.Item.ToolName]
+		return isDeliveredPromptTool(r.Item.ToolName)
 	}
 	return false
 }
 
 // continuesTurn follows Paseo's continuesTimelineTurn: canonical turn IDs win, else each trigger starts a turn.
 func continuesTurn(prev, next protocol.TimelineRow) bool {
+	return continuesTurnPtr(&prev, &next)
+}
+
+func continuesTurnPtr(prev, next *protocol.TimelineRow) bool {
 	if prev.Item.TurnID != "" && next.Item.TurnID != "" {
 		return prev.Item.TurnID == next.Item.TurnID
 	}
-	return !IsTurnTrigger(next)
+	return !isTurnTriggerPtr(next)
 }
 
 func isTurnBoundary(prev, next *protocol.TimelineRow) bool {
-	return prev != nil && next != nil && !continuesTurn(*prev, *next)
+	return prev != nil && next != nil && !continuesTurnPtr(prev, next)
 }
 
 // hiddenByApproval reports a plan tool row the plan approval card presents instead (Paseo detail-level/projection.ts visibleToolCallItems).
 func hiddenByApproval(r protocol.TimelineRow) bool {
+	return hiddenByApprovalPtr(&r)
+}
+
+func hiddenByApprovalPtr(r *protocol.TimelineRow) bool {
 	if r.Item.Type != protocol.TimelineToolCall {
 		return false
 	}
 	return r.Item.ToolName == "ExitPlanMode" || (r.Item.ToolName == "plan_approval" && r.Item.ToolStatus == protocol.ToolCallRunning)
 }
 
+func isSpeakTool(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), "speak")
+}
+
 func isGroupable(r protocol.TimelineRow) bool {
+	return isGroupablePtr(&r)
+}
+
+func isGroupablePtr(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
 	case protocol.TimelineReasoning:
 		return true
 	case protocol.TimelineToolCall:
-		if IsTurnTrigger(r) {
+		if isTurnTriggerPtr(r) {
 			return false
 		}
 		if r.Item.Detail != nil && r.Item.Detail.Type == protocol.ToolDetailPlan {
 			return false
 		}
-		return strings.ToLower(strings.TrimSpace(r.Item.ToolName)) != "speak"
+		return !isSpeakTool(r.Item.ToolName)
 	}
 	return false
 }
 
 func isRunning(r protocol.TimelineRow) bool {
+	return isRunningPtr(&r)
+}
+
+func isRunningPtr(r *protocol.TimelineRow) bool {
 	if r.Item.Type == protocol.TimelineReasoning {
 		return r.Item.Streaming
 	}
 	return r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
 }
 
-var directSearchTool = regexp.MustCompile(`(?:^|[_.:/])(?:web_search|llm_context)$`)
+// isDirectSearchTool matches `(?:^|[_.:/])(?:web_search|llm_context)$` case-insensitively without regex allocation.
+func isDirectSearchTool(name string) bool {
+	s := strings.TrimSpace(name)
+	var suffixLen int
+	switch {
+	case len(s) >= len("web_search") && strings.EqualFold(s[len(s)-len("web_search"):], "web_search"):
+		suffixLen = len("web_search")
+	case len(s) >= len("llm_context") && strings.EqualFold(s[len(s)-len("llm_context"):], "llm_context"):
+		suffixLen = len("llm_context")
+	default:
+		return false
+	}
+	if len(s) == suffixLen {
+		return true
+	}
+	switch s[len(s)-suffixLen-1] {
+	case '_', '.', ':', '/':
+		return true
+	}
+	return false
+}
 
-// Summarize counts tool calls by what they did, for any summary of a stretch of agent work.
-func Summarize(calls []protocol.TimelineRow) Summary {
-	var s Summary
-	edited := map[string]bool{}
-	read := map[string]bool{}
-	for _, c := range calls {
-		if c.Item.Type == protocol.TimelineReasoning {
-			s.Thoughts++
-			continue
-		}
-		if c.Item.Type != protocol.TimelineToolCall || IsTurnTrigger(c) {
-			continue
-		}
-		name := strings.ToLower(strings.TrimSpace(c.Item.ToolName))
-		var kind protocol.ToolCallDetailType
-		path := ""
-		if c.Item.Detail != nil {
-			kind = c.Item.Detail.Type
-			path = c.Item.Detail.FilePath
-		}
-		switch {
-		case kind == protocol.ToolDetailEdit || kind == protocol.ToolDetailWrite:
-			edited[path] = true
-		case kind == protocol.ToolDetailShell:
-			s.Commands++
-		case kind == protocol.ToolDetailRead:
-			read[path] = true
-		case kind == protocol.ToolDetailSearch || directSearchTool.MatchString(name):
-			s.Searches++
-		default:
-			s.OtherTools++
+type smallStringSet struct {
+	arr      [8]string
+	n        int
+	overflow map[string]struct{}
+}
+
+func (s *smallStringSet) add(v string) {
+	if s.overflow != nil {
+		s.overflow[v] = struct{}{}
+		return
+	}
+	for i := 0; i < s.n; i++ {
+		if s.arr[i] == v {
+			return
 		}
 	}
-	s.EditedFiles = len(edited)
-	s.ReadFiles = len(read)
+	if s.n < len(s.arr) {
+		s.arr[s.n] = v
+		s.n++
+		return
+	}
+	s.overflow = make(map[string]struct{}, 16)
+	for i := 0; i < s.n; i++ {
+		s.overflow[s.arr[i]] = struct{}{}
+	}
+	s.overflow[v] = struct{}{}
+}
+
+func (s *smallStringSet) len() int {
+	if s.overflow != nil {
+		return len(s.overflow)
+	}
+	return s.n
+}
+
+func accumulateSummary(c *protocol.TimelineRow, s *Summary, edited, read *smallStringSet) {
+	if c.Item.Type == protocol.TimelineReasoning {
+		s.Thoughts++
+		return
+	}
+	if c.Item.Type != protocol.TimelineToolCall || isTurnTriggerPtr(c) {
+		return
+	}
+	var kind protocol.ToolCallDetailType
+	path := ""
+	if c.Item.Detail != nil {
+		kind = c.Item.Detail.Type
+		path = c.Item.Detail.FilePath
+	}
+	switch {
+	case kind == protocol.ToolDetailEdit || kind == protocol.ToolDetailWrite:
+		edited.add(path)
+	case kind == protocol.ToolDetailShell:
+		s.Commands++
+	case kind == protocol.ToolDetailRead:
+		read.add(path)
+	case kind == protocol.ToolDetailSearch || isDirectSearchTool(c.Item.ToolName):
+		s.Searches++
+	default:
+		s.OtherTools++
+	}
+}
+
+// Summarize counts tool calls by what they did, for any summary of a stretch of session work.
+func Summarize(calls []protocol.TimelineRow) Summary {
+	var s Summary
+	var edited, read smallStringSet
+	for i := range calls {
+		accumulateSummary(&calls[i], &s, &edited, &read)
+	}
+	s.EditedFiles = edited.len()
+	s.ReadFiles = read.len()
 	return s
 }
 
-func rowKey(seq int64) string { return "r:" + strconv.FormatInt(seq, 10) }
+const smallKeyLimit = 4096
+
+var (
+	smallRowKeys   = buildPrefixKeys("r:", smallKeyLimit)
+	smallGroupKeys = buildPrefixKeys("g:", smallKeyLimit)
+	smallTurnKeys  = buildPrefixKeys("t:", smallKeyLimit)
+	smallWorkKeys  = buildPrefixKeys("w:", smallKeyLimit)
+	smallFileKeys  = buildPrefixKeys("f:", smallKeyLimit)
+	smallAtKeys    = buildPrefixKeys("at:", smallKeyLimit)
+)
+
+func buildPrefixKeys(prefix string, n int) []string {
+	var b strings.Builder
+	b.Grow(n * (len(prefix) + 4))
+	offsets := make([]int, n+1)
+	for i := 0; i < n; i++ {
+		offsets[i] = b.Len()
+		b.WriteString(prefix)
+		b.WriteString(strconv.Itoa(i))
+	}
+	offsets[n] = b.Len()
+	buf := b.String()
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		out[i] = buf[offsets[i]:offsets[i+1]]
+	}
+	return out
+}
+
+func rowKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallRowKeys[seq]
+	}
+	return "r:" + strconv.FormatInt(seq, 10)
+}
+
+func groupKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallGroupKeys[seq]
+	}
+	return "g:" + strconv.FormatInt(seq, 10)
+}
+
+func turnSummaryKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallTurnKeys[seq]
+	}
+	return "t:" + strconv.FormatInt(seq, 10)
+}
+
+func workKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallWorkKeys[seq]
+	}
+	return "w:" + strconv.FormatInt(seq, 10)
+}
+
+func fileKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallFileKeys[seq]
+	}
+	return "f:" + strconv.FormatInt(seq, 10)
+}
+
+func atKey(seq int64) string {
+	if seq >= 0 && seq < smallKeyLimit {
+		return smallAtKeys[seq]
+	}
+	return "at:" + strconv.FormatInt(seq, 10)
+}
 
 // rep is the row an entry stands for at turn boundaries: a group's latest call, as Paseo's group host takes the latest call's turn.
 func (e *Entry) rep() *protocol.TimelineRow {
@@ -204,70 +359,97 @@ func (e *Entry) rep() *protocol.TimelineRow {
 
 // groupToolCalls folds runs of consecutive groupable rows in one turn (Paseo grouping.ts prepareGroupedHistory). A run of one stays a plain row.
 func groupToolCalls(rows []protocol.TimelineRow, pinned func(string) bool) []Entry {
-	out := make([]Entry, 0, len(rows))
-	var pending []protocol.TimelineRow
+	initCap := len(rows) / 4
+	if initCap < 16 {
+		initCap = len(rows)
+	}
+	return groupToolCallsInto(make([]Entry, 0, initCap), rows, pinned)
+}
+
+func groupToolCallsInto(out []Entry, rows []protocol.TimelineRow, pinned func(string) bool) []Entry {
+	pendStart := -1
+	pendEnd := -1
 	flush := func() {
-		switch len(pending) {
+		switch pendEnd - pendStart {
 		case 0:
 		case 1:
-			out = append(out, Entry{Kind: EntryRow, Key: rowKey(pending[0].Sequence), Row: pending[0]})
+			r := &rows[pendStart]
+			out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
 		default:
-			calls := append([]protocol.TimelineRow(nil), pending...)
-			out = append(out, Entry{Kind: EntryToolGroup, Key: "g:" + strconv.FormatInt(calls[0].Sequence, 10), Calls: calls, Summary: Summarize(calls)})
+			calls := rows[pendStart:pendEnd:pendEnd]
+			out = append(out, Entry{Kind: EntryToolGroup, Key: groupKey(calls[0].Sequence), Calls: calls, Summary: Summarize(calls)})
 		}
-		pending = pending[:0]
+		pendStart, pendEnd = -1, -1
 	}
-	for _, r := range rows {
-		if isGroupable(r) {
-			if len(pending) > 0 && isTurnBoundary(&pending[len(pending)-1], &r) {
+	for i := range rows {
+		r := &rows[i]
+		if isGroupablePtr(r) {
+			if pendEnd > pendStart && isTurnBoundary(&rows[pendEnd-1], r) {
 				flush()
 			}
-			if len(pending) == 0 && pinned != nil && pinned(rowKey(r.Sequence)) {
-				out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r})
-				continue
+			if pendStart < 0 {
+				if pinned != nil && pinned(rowKey(r.Sequence)) {
+					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
+					continue
+				}
+				pendStart = i
+				pendEnd = i + 1
+			} else {
+				pendEnd = i + 1
 			}
-			pending = append(pending, r)
 			continue
 		}
 		flush()
-		out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r})
+		out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
 	}
 	flush()
 	return out
 }
 
 func plainEntries(rows []protocol.TimelineRow) []Entry {
-	out := make([]Entry, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r})
+	out := make([]Entry, len(rows))
+	for i := range rows {
+		out[i] = Entry{Kind: EntryRow, Key: rowKey(rows[i].Sequence), Row: rows[i]}
 	}
 	return out
 }
 
 func isReply(e Entry) bool {
+	return isReplyPtr(&e)
+}
+
+func isReplyPtr(e *Entry) bool {
 	return e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineAssistantMessage
 }
 
+func isRowReply(r *protocol.TimelineRow) bool {
+	return r.Item.Type == protocol.TimelineAssistantMessage
+}
+
 // staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
-func staysVisibleWhenCollapsed(e Entry) bool {
+func staysVisibleWhenCollapsed(e *Entry) bool {
 	if e.Kind != EntryRow {
 		return false
 	}
-	switch e.Row.Item.Type {
+	return rowStaysVisibleWhenCollapsed(&e.Row)
+}
+
+func rowStaysVisibleWhenCollapsed(r *protocol.TimelineRow) bool {
+	switch r.Item.Type {
 	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack:
 		return true
 	}
-	return IsTurnTrigger(e.Row)
+	return isTurnTriggerPtr(r)
 }
 
 // lastReplyIndex finds the start of the turn's last reply in [start, end), keeping a reply split across rows of one provider message whole.
 func lastReplyIndex(entries []Entry, start, end int) int {
 	for i := end - 1; i >= start; i-- {
-		if !isReply(entries[i]) {
+		if !isReplyPtr(&entries[i]) {
 			continue
 		}
 		id := entries[i].Row.Item.ProviderMessageID
-		for i > start && id != "" && isReply(entries[i-1]) && entries[i-1].Row.Item.ProviderMessageID == id {
+		for i > start && id != "" && isReplyPtr(&entries[i-1]) && entries[i-1].Row.Item.ProviderMessageID == id {
 			i--
 		}
 		return i
@@ -275,39 +457,76 @@ func lastReplyIndex(entries []Entry, start, end int) int {
 	return -1
 }
 
-func flatten(entries []Entry, nested bool) []Entry {
-	out := make([]Entry, 0, len(entries))
-	for _, e := range entries {
-		if e.Kind == EntryToolGroup {
-			for _, c := range e.Calls {
-				out = append(out, Entry{Kind: EntryRow, Key: rowKey(c.Sequence), Row: c, Nested: nested})
-			}
+func lastRowReplyIndex(rows []protocol.TimelineRow, start, end int) int {
+	for i := end - 1; i >= start; i-- {
+		if !isRowReply(&rows[i]) {
 			continue
 		}
-		e.Nested = nested
-		out = append(out, e)
+		id := rows[i].Item.ProviderMessageID
+		for i > start && id != "" && isRowReply(&rows[i-1]) && rows[i-1].Item.ProviderMessageID == id {
+			i--
+		}
+		return i
 	}
-	return out
+	return -1
 }
 
-func callsOf(entries []Entry) []protocol.TimelineRow {
-	var calls []protocol.TimelineRow
-	for _, e := range entries {
+func appendFlattenedEntry(out []Entry, e *Entry, nested bool) []Entry {
+	if e.Kind == EntryToolGroup {
+		for i := range e.Calls {
+			c := &e.Calls[i]
+			out = append(out, Entry{Kind: EntryRow, Key: rowKey(c.Sequence), Row: *c, Nested: nested})
+		}
+		return out
+	}
+	cp := *e
+	cp.Nested = nested
+	return append(out, cp)
+}
+
+func summarizeEntries(entries []Entry) (Summary, bool) {
+	var s Summary
+	var edited, read smallStringSet
+	hasReply := false
+	for i := range entries {
+		e := &entries[i]
 		switch e.Kind {
 		case EntryToolGroup:
-			calls = append(calls, e.Calls...)
+			for j := range e.Calls {
+				accumulateSummary(&e.Calls[j], &s, &edited, &read)
+			}
 		case EntryRow:
-			if (e.Row.Item.Type == protocol.TimelineToolCall || e.Row.Item.Type == protocol.TimelineReasoning) && !IsTurnTrigger(e.Row) {
-				calls = append(calls, e.Row)
+			if e.Row.Item.Type == protocol.TimelineAssistantMessage {
+				hasReply = true
+			} else if (e.Row.Item.Type == protocol.TimelineToolCall || e.Row.Item.Type == protocol.TimelineReasoning) && !isTurnTriggerPtr(&e.Row) {
+				accumulateSummary(&e.Row, &s, &edited, &read)
 			}
 		}
 	}
-	return calls
+	s.EditedFiles = edited.len()
+	s.ReadFiles = read.len()
+	return s, hasReply
 }
 
-// collapseTurns folds each answered turn behind a summary row under its prompt (Paseo turn-collapse/model.ts): everything the agent did before its last reply collapses into that row, and the last reply stays. A turn folds only once it is complete, held does not name it, and it called tools or replied before its last reply.
-func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
-	out := make([]Entry, 0, len(entries))
+func summarizeRowsAndReply(rows []protocol.TimelineRow) (Summary, bool) {
+	var s Summary
+	var edited, read smallStringSet
+	hasReply := false
+	for i := range rows {
+		r := &rows[i]
+		if r.Item.Type == protocol.TimelineAssistantMessage {
+			hasReply = true
+			continue
+		}
+		accumulateSummary(r, &s, &edited, &read)
+	}
+	s.EditedFiles = edited.len()
+	s.ReadFiles = read.len()
+	return s, hasReply
+}
+
+// collapseTurnsInto folds each answered turn behind a summary row under its prompt.
+func collapseTurnsInto(out []Entry, entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
 	runStart := 0
 	flushRun := func(runEnd int) {
 		var host *Entry
@@ -323,33 +542,26 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 			return
 		}
 		folded := entries[runStart:reply]
-		sum := Summarize(callsOf(folded))
-		hasReply := false
-		for _, e := range folded {
-			if isReply(e) {
-				hasReply = true
-				break
-			}
-		}
+		sum, hasReply := summarizeEntries(folded)
 		if !sum.HasWork() && !hasReply {
 			out = append(out, entries[runStart:runEnd]...)
 			return
 		}
 		hostSeq := host.Row.Sequence
 		open := expanded != nil && expanded(hostSeq)
-		out = append(out, Entry{Kind: EntryTurnSummary, Key: "t:" + strconv.FormatInt(hostSeq, 10), HostSeq: hostSeq, Expanded: open, Summary: sum})
+		out = append(out, Entry{Kind: EntryTurnSummary, Key: turnSummaryKey(hostSeq), HostSeq: hostSeq, Expanded: open, Summary: sum})
 		if open {
-			for _, entry := range folded {
-				if pinned != nil && pinned(entry.Key) {
-					out = append(out, entry)
+			for i := range folded {
+				if pinned != nil && pinned(folded[i].Key) {
+					out = append(out, folded[i])
 					continue
 				}
-				out = append(out, flatten([]Entry{entry}, true)...)
+				out = appendFlattenedEntry(out, &folded[i], true)
 			}
 		} else {
-			for _, e := range folded {
-				if staysVisibleWhenCollapsed(e) {
-					out = append(out, e)
+			for i := range folded {
+				if staysVisibleWhenCollapsed(&folded[i]) {
+					out = append(out, folded[i])
 				}
 			}
 		}
@@ -360,7 +572,7 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 		if i > 0 {
 			prev = entries[i-1].rep()
 		}
-		first := i == 0 && entries[i].Kind == EntryRow && IsTurnTrigger(entries[i].Row)
+		first := i == 0 && entries[i].Kind == EntryRow && isTurnTriggerPtr(&entries[i].Row)
 		if !first && !isTurnBoundary(prev, entries[i].rep()) {
 			continue
 		}
@@ -372,36 +584,150 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 	return out
 }
 
-// Project turns an agent's timeline into the rows the chat shows under display. latestTurnOpen says the agent is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
+// projectCollapseTurns fuses grouping and turn-collapsing into one pass so folded turns never allocate intermediate tool-group entries.
+func projectCollapseTurns(visible []protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
+	if len(visible) == 0 {
+		return []Entry{}
+	}
+	initCap := len(visible) / 4
+	if initCap < 16 {
+		initCap = len(visible)
+	}
+	return projectCollapseTurnsInto(make([]Entry, 0, initCap), visible, latestTurnOpen, expanded, pinned, held)
+}
+
+func projectCollapseTurnsInto(out []Entry, visible []protocol.TimelineRow, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
+	var scratch []Entry
+
+	for start := 0; start < len(visible); {
+		end := start + 1
+		for end < len(visible) && !isTurnBoundary(&visible[end-1], &visible[end]) {
+			end++
+		}
+		hasHost := start > 0 || isTurnTriggerPtr(&visible[start])
+		if !hasHost {
+			out = groupToolCallsInto(out, visible[start:end], pinned)
+			if latestTurnOpen && end == len(visible) && len(out) > 0 && out[len(out)-1].Kind == EntryToolGroup {
+				out[len(out)-1].Live = true
+			}
+			start = end
+			continue
+		}
+		host := &visible[start]
+		if isGroupablePtr(host) {
+			// Rare case: a new TurnID starts directly on a groupable tool call or reasoning row.
+			scratch = groupToolCallsInto(scratch[:0], visible[start:end], pinned)
+			if latestTurnOpen && end == len(visible) && len(scratch) > 0 && scratch[len(scratch)-1].Kind == EntryToolGroup {
+				scratch[len(scratch)-1].Live = true
+			}
+			out = collapseTurnsInto(out, scratch, latestTurnOpen && end == len(visible), expanded, pinned, held)
+			start = end
+			continue
+		}
+		out = append(out, Entry{Kind: EntryRow, Key: rowKey(host.Sequence), Row: *host})
+		bodyStart := start + 1
+		if bodyStart >= end {
+			start = end
+			continue
+		}
+		closed := end < len(visible) || !latestTurnOpen
+		hostCanFold := host.Item.Type == protocol.TimelineUserMessage || host.Item.Type == protocol.TimelineToolCall
+		reply := -1
+		if hostCanFold && closed {
+			reply = lastRowReplyIndex(visible, bodyStart, end)
+		}
+		if !hostCanFold || !closed || reply <= bodyStart || (held != nil && held(host.Sequence, visible[end-1].Sequence)) {
+			out = groupToolCallsInto(out, visible[bodyStart:end], pinned)
+			if latestTurnOpen && end == len(visible) && len(out) > 0 && out[len(out)-1].Kind == EntryToolGroup {
+				out[len(out)-1].Live = true
+			}
+			start = end
+			continue
+		}
+		foldedRows := visible[bodyStart:reply]
+		sum, hasReply := summarizeRowsAndReply(foldedRows)
+		if !sum.HasWork() && !hasReply {
+			out = groupToolCallsInto(out, visible[bodyStart:end], pinned)
+			start = end
+			continue
+		}
+		hostSeq := host.Sequence
+		open := expanded != nil && expanded(hostSeq)
+		out = append(out, Entry{Kind: EntryTurnSummary, Key: turnSummaryKey(hostSeq), HostSeq: hostSeq, Expanded: open, Summary: sum})
+		if open {
+			if pinned == nil {
+				for i := range foldedRows {
+					r := &foldedRows[i]
+					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r, Nested: true})
+				}
+			} else {
+				scratch = groupToolCallsInto(scratch[:0], foldedRows, pinned)
+				for i := range scratch {
+					if pinned(scratch[i].Key) {
+						out = append(out, scratch[i])
+						continue
+					}
+					out = appendFlattenedEntry(out, &scratch[i], true)
+				}
+			}
+		} else {
+			for i := range foldedRows {
+				r := &foldedRows[i]
+				if rowStaysVisibleWhenCollapsed(r) {
+					out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: *r})
+				}
+			}
+		}
+		out = groupToolCallsInto(out, visible[reply:end], pinned)
+		start = end
+	}
+	return out
+}
+
+// Project turns a session's timeline into the rows the chat shows under display. latestTurnOpen says the session is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
 func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(hostSeq int64) bool) []Entry {
 	return ProjectReading(rows, display, latestTurnOpen, expanded, nil, nil)
 }
 
 // ProjectReading preserves the identity of a reader's open log while the enclosing turn completes. held reports the finished turns that stay as they were while they ran, by the sequences of their prompt and of their last row.
 func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
+	if out, ok := projectReadingCached(rows, display, latestTurnOpen, expanded, pinned, held); ok {
+		return out
+	}
 	out := project(rows, display, latestTurnOpen, expanded, pinned, held)
 	markReplies(out)
 	return out
 }
 
-func project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
-	visible := make([]protocol.TimelineRow, 0, len(rows))
-	for _, r := range rows {
-		if !hiddenByApproval(r) {
-			visible = append(visible, r)
+func filterVisible(rows []protocol.TimelineRow) []protocol.TimelineRow {
+	for i := range rows {
+		if hiddenByApprovalPtr(&rows[i]) {
+			visible := make([]protocol.TimelineRow, i, len(rows)-1)
+			copy(visible, rows[:i])
+			for j := i + 1; j < len(rows); j++ {
+				if !hiddenByApprovalPtr(&rows[j]) {
+					visible = append(visible, rows[j])
+				}
+			}
+			return visible
 		}
 	}
+	return rows
+}
+
+func project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool, held func(hostSeq, lastSeq int64) bool) []Entry {
+	visible := filterVisible(rows)
 	if display == DisplayFull {
 		return plainEntries(visible)
+	}
+	if display == DisplayCollapseTurns {
+		return projectCollapseTurns(visible, latestTurnOpen, expanded, pinned, held)
 	}
 	entries := groupToolCalls(visible, pinned)
 	if last := len(entries) - 1; latestTurnOpen && last >= 0 && entries[last].Kind == EntryToolGroup {
 		entries[last].Live = true
 	}
-	if display != DisplayCollapseTurns {
-		return entries
-	}
-	return collapseTurns(entries, latestTurnOpen, expanded, pinned, held)
+	return entries
 }
 
 // LastSequence is the sequence of the last row entries show, 0 without one.
@@ -431,7 +757,7 @@ func markReplies(entries []Entry) {
 			end()
 		}
 		prev = row
-		if isReply(entries[i]) {
+		if isReplyPtr(&entries[i]) {
 			entries[i].FirstReply = last < 0
 			last = i
 		}

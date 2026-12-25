@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -15,15 +14,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// changeTimeout bounds a command that has git change the checkout. The daemon gives git two minutes, and its answer has to arrive.
+const changeTimeout = 3 * time.Minute
+
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
-	if *cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		*cwd = wd
+	dir, err := cmdutil.WorkingDir(*cwd)
+	if err != nil {
+		return err
 	}
+	*cwd = dir
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -34,14 +34,19 @@ func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.
 	return fn(ctx, cl)
 }
 
-// describeCheckoutError adds the conflicting files of a MERGE_CONFLICT to its message.
+// describeCheckoutError adds the conflicting files of a MERGE_CONFLICT, or what a hook or the remote printed, to its message.
 func describeCheckoutError(err error) error {
 	var ce *protocol.CheckoutError
 	if errors.As(err, &ce) && len(ce.ConflictFiles) > 0 {
 		return fmt.Errorf("%s (%s): %s", ce.Message, ce.Code, strings.Join(ce.ConflictFiles, ", "))
 	}
+	if ce != nil && ce.Output != "" {
+		return fmt.Errorf("%s (%s)\n%s", ce.Message, ce.Code, ce.Output)
+	}
 	return err
 }
+
+const baseFlagHelp = "Base branch (default: the workspace's base branch, else the repository's default branch)"
 
 func NewCheckoutCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "checkout", Short: "Merge, diff and pull request operations on a git checkout"}
@@ -53,8 +58,9 @@ func NewCheckoutCmd() *cobra.Command {
 	mergeCmd := &cobra.Command{
 		Use:   "merge",
 		Short: "Merge the current branch into its base branch locally",
+		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone; what was edited in its files meanwhile is kept. A merge that has begun ends in the daemon, also when this command is interrupted.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.MergeToBaseRequest{Cwd: cwd, BaseRef: base, RequireCleanTarget: requireClean, Strategy: protocol.MergeMethodMerge}
 				if squash {
 					req.Strategy = protocol.MergeMethodSquash
@@ -63,14 +69,14 @@ func NewCheckoutCmd() *cobra.Command {
 				if err != nil {
 					return describeCheckoutError(err)
 				}
-				cmdutil.PrintOutput(res, func() { fmt.Printf("Merged into base in %s\n", res.OperationCwd) })
+				cmdutil.PrintOutput(res, func() { fmt.Printf("Merged into %s in %s\n", res.BaseBranch, res.OperationCwd) })
 				return nil
 			})
 		},
 	}
-	mergeCmd.Flags().StringVar(&base, "base", "", "Base branch (default: the repository's default branch)")
+	mergeCmd.Flags().StringVar(&base, "base", "", baseFlagHelp)
 	mergeCmd.Flags().BoolVar(&squash, "squash", false, "Squash the branch into one commit on the base")
-	mergeCmd.Flags().BoolVar(&requireClean, "require-clean", false, "Refuse to merge with uncommitted changes")
+	mergeCmd.Flags().BoolVar(&requireClean, "require-clean", false, "Refuse to merge while this checkout has uncommitted changes or untracked files")
 
 	var fromBase string
 	var allowDirty bool
@@ -78,7 +84,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Use:   "merge-from-base",
 		Short: "Merge the base branch into the current branch",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, cmdutil.MergeTimeout, func(ctx context.Context, cl *client.Client) error {
 				clean := !allowDirty
 				if err := cl.MergeFromBase(ctx, protocol.MergeFromBaseRequest{Cwd: cwd, BaseRef: fromBase, RequireCleanTarget: &clean}); err != nil {
 					return describeCheckoutError(err)
@@ -88,7 +94,7 @@ func NewCheckoutCmd() *cobra.Command {
 			})
 		},
 	}
-	mergeFromBaseCmd.Flags().StringVar(&fromBase, "base", "", "Base branch (default: the repository's default branch)")
+	mergeFromBaseCmd.Flags().StringVar(&fromBase, "base", "", baseFlagHelp)
 	mergeFromBaseCmd.Flags().BoolVar(&allowDirty, "allow-dirty", false, "Merge even with uncommitted changes")
 
 	renameCmd := &cobra.Command{
@@ -96,7 +102,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Short: "Rename the checked-out branch",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := cl.RenameBranch(ctx, cwd, args[0])
 				if err != nil {
 					return err
@@ -108,29 +114,43 @@ func NewCheckoutCmd() *cobra.Command {
 	}
 
 	var mode, diffBase, diffFrom, diffTo string
-	var ignoreWS bool
+	var ignoreWS, loadAll, patches bool
+	var diffPaths []string
 	diffCmd := &cobra.Command{
 		Use:   "diff",
 		Short: "Show changed files (modes: working_tree, staged, branch_base, all, turn)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS, FromRef: diffFrom, ToRef: diffTo})
+				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.CheckoutDiffMode(mode), BaseRef: diffBase, IgnoreWhitespace: ignoreWS, FromRef: diffFrom, ToRef: diffTo, Paths: diffPaths, LoadGenerated: loadAll})
 				if err != nil {
 					return err
 				}
 				if resp.Error != nil {
 					return resp.Error
 				}
-				cmdutil.PrintOutput(resp, func() { printDiffFiles(resp.Files, resp.Truncated) })
+				if resp.Problem != "" {
+					return errors.New(resp.Problem)
+				}
+				cmdutil.PrintOutput(resp, func() {
+					if patches {
+						printDiffPatches(resp.Files)
+						return
+					}
+					printDiffFiles(resp.Files, resp.Truncated)
+				})
 				return nil
 			})
 		},
 	}
 	diffCmd.Flags().StringVar(&mode, "mode", string(protocol.DiffModeWorkingTree), "Compare mode")
-	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all")
+	diffCmd.Flags().StringVar(&diffBase, "base", "", "Base branch for branch_base and all (default: the workspace's base branch, else the repository's default branch)")
 	diffCmd.Flags().BoolVarP(&ignoreWS, "ignore-whitespace", "w", false, "Ignore whitespace-only changes")
 	diffCmd.Flags().StringVar(&diffFrom, "from", "", "Start checkpoint of a turn diff")
 	diffCmd.Flags().StringVar(&diffTo, "to", "", "End checkpoint of a turn diff (the working tree when empty)")
+
+	diffCmd.Flags().StringArrayVar(&diffPaths, "path", nil, "Only this file, relative to the repository root (repeatable)")
+	diffCmd.Flags().BoolVar(&loadAll, "load", false, "With --path, load files the diff leaves out as generated or past its size cap")
+	diffCmd.Flags().BoolVar(&patches, "patch", false, "Print the patches instead of the list of files")
 
 	var commitPath string
 	showCmd := &cobra.Command{
@@ -167,6 +187,9 @@ func NewCheckoutCmd() *cobra.Command {
 				return err
 			}
 			return withCheckoutClient(&cwd, 2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				if err := forgeReady(ctx, cl, cwd); err != nil {
+					return err
+				}
 				if err := cl.MergePRWithMethod(ctx, cwd, n, method); err != nil {
 					return err
 				}
@@ -196,7 +219,14 @@ func NewCheckoutCmd() *cobra.Command {
 				m = ""
 			}
 			return withCheckoutClient(&cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				return cl.SetPRAutoMerge(ctx, cwd, n, enabled, m)
+				if err := forgeReady(ctx, cl, cwd); err != nil {
+					return err
+				}
+				if err := cl.SetPRAutoMerge(ctx, cwd, n, enabled, m); err != nil {
+					return err
+				}
+				printAutoMerge(enabled)
+				return nil
 			})
 		},
 	}
@@ -248,6 +278,8 @@ func NewCheckoutCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(mergeCmd, mergeFromBaseCmd, renameCmd, diffCmd, showCmd, prMergeCmd, autoMergeCmd, checkCmd, timelineCmd)
+	addCheckoutGitCommands(cmd, &cwd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -264,22 +296,57 @@ func optionalPRNumber(args []string) (int, error) {
 
 func printDiffFiles(files []protocol.CheckoutDiffFile, truncated bool) {
 	for _, f := range files {
-		note := ""
-		switch {
-		case f.Binary:
-			note = " (binary)"
-		case f.TooLarge:
-			note = " (too large)"
-		case f.Deferred && f.Generated:
-			note = " (generated, not loaded)"
-		case f.Deferred:
-			note = " (not loaded)"
-		case f.Generated:
-			note = " (generated)"
+		path := f.Path
+		if f.OldPath != "" && f.OldPath != f.Path {
+			path = f.OldPath + " -> " + f.Path
 		}
-		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, f.Path, note)
+		note := diffFileNote(f)
+		if f.Staged {
+			note = " (staged)" + note
+		}
+		fmt.Printf("%-10s +%-5d -%-5d %s%s\n", f.Status, f.Additions, f.Deletions, path, note)
 	}
 	if truncated {
 		fmt.Println("(diff size cap reached; later files list stats only)")
+	}
+}
+
+// diffFileNote says why a file's contents are missing or matter less, or is empty.
+func diffFileNote(f protocol.CheckoutDiffFile) string {
+	generated := "generated"
+	if f.GeneratedReason != "" {
+		generated += ": " + f.GeneratedReason
+	}
+	switch {
+	case f.Binary:
+		return " (binary)"
+	case f.TooLarge:
+		return " (too large)"
+	case f.Deferred && f.Generated:
+		return " (" + generated + ", not loaded)"
+	case f.Deferred:
+		return " (not loaded)"
+	case f.Generated:
+		return " (" + generated + ")"
+	}
+	return ""
+}
+
+func printDiffPatches(files []protocol.CheckoutDiffFile) {
+	for _, f := range files {
+		switch {
+		case f.Patch != "":
+			fmt.Print(f.Patch)
+			if !strings.HasSuffix(f.Patch, "\n") {
+				fmt.Println()
+			}
+		case f.Status == "untracked" && f.NewContent != "":
+			fmt.Printf("untracked file %s\n", f.Path)
+			for _, line := range strings.Split(strings.TrimSuffix(f.NewContent, "\n"), "\n") {
+				fmt.Println("+" + line)
+			}
+		default:
+			fmt.Printf("%s file %s%s\n", f.Status, f.Path, diffFileNote(f))
+		}
 	}
 }

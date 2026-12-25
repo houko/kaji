@@ -37,7 +37,7 @@ const MaxCheckoutDiffSubscriptionsPerClient = 32
 // DiffModeAll compares the merge base with the base branch against the working tree, so committed, staged, unstaged and untracked changes show together (Paseo's "all" compare mode).
 const DiffModeAll CheckoutDiffMode = "all"
 
-// DiffModeTurn compares one agent turn's start checkpoint (FromRef) with its end checkpoint (ToRef), or with the working tree while the turn runs (ToRef empty). Checkpoints snapshot untracked files too, so the diff holds exactly what changed in the checkout during the turn.
+// DiffModeTurn compares one session turn's start checkpoint (FromRef) with its end checkpoint (ToRef), or with the working tree while the turn runs (ToRef empty). Checkpoints snapshot untracked files too, so the diff holds exactly what changed in the checkout during the turn.
 const DiffModeTurn CheckoutDiffMode = "turn"
 
 // PR merge methods accepted by gh and Paseo's checkout_pr_merge_request.
@@ -88,11 +88,13 @@ func (e *CheckoutError) Error() string { return e.Message }
 
 // CheckoutOpResponse is the shared reply of checkout mutations that may fail with a typed error.
 type CheckoutOpResponse struct {
-	Cwd           string         `json:"cwd"`
-	Success       bool           `json:"success"`
-	CurrentBranch string         `json:"currentBranch,omitempty"`
-	OperationCwd  string         `json:"operationCwd,omitempty"`
-	Error         *CheckoutError `json:"error,omitempty"`
+	Cwd           string `json:"cwd"`
+	Success       bool   `json:"success"`
+	CurrentBranch string `json:"currentBranch,omitempty"`
+	OperationCwd  string `json:"operationCwd,omitempty"`
+	// BaseBranch is the branch a merge into the base changed.
+	BaseBranch string         `json:"baseBranch,omitempty"`
+	Error      *CheckoutError `json:"error,omitempty"`
 }
 
 // MergeToBaseRequest merges the checkout's branch into its base branch locally.
@@ -120,7 +122,17 @@ type CheckoutFetchUpstreamRequest struct {
 // CheckoutFetchUpstreamResponse says whether the fetch found anything new.
 type CheckoutFetchUpstreamResponse struct {
 	Moved bool `json:"moved"`
+	// Skipped says why nothing was fetched (FetchSkipped* constants); empty when the remote was asked.
+	Skipped string `json:"skipped,omitempty"`
 }
+
+// Why a CheckoutFetchUpstreamRequest fetched nothing.
+const (
+	FetchSkippedRecent     = "recent"
+	FetchSkippedNoUpstream = "no_upstream"
+	FetchSkippedDetached   = "detached"
+	FetchSkippedNotGitRepo = "not_git_repo"
+)
 
 // MergeFromBaseRequest merges the base branch (local or origin, whichever is further ahead) into the checkout's branch.
 type MergeFromBaseRequest struct {
@@ -144,7 +156,9 @@ type ValidateBranchResponse struct {
 	Exists      bool   `json:"exists"`
 	ResolvedRef string `json:"resolvedRef,omitempty"`
 	IsRemote    bool   `json:"isRemote,omitempty"`
-	Error       string `json:"error,omitempty"`
+	// Commit is what a local branch points at.
+	Commit string `json:"commit,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // CommitDiffRequest asks for the changes one commit introduced, compared with its first parent. Path narrows it to one file.
@@ -175,6 +189,8 @@ type CheckoutDiffSubscribeRequest struct {
 	// FromRef and ToRef select the checkpoints of a DiffModeTurn diff.
 	FromRef string `json:"fromRef,omitempty"`
 	ToRef   string `json:"toRef,omitempty"`
+	// ChangesOnly leaves the files out of every diff sent: the client only wants to know that the diff changed. Daemons that advertise ServerFeatures.GitHost know it.
+	ChangesOnly bool `json:"changesOnly,omitempty"`
 }
 
 type CheckoutDiffSubscribeResponse struct {

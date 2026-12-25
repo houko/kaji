@@ -31,17 +31,17 @@ type Lab struct {
 }
 
 type Group struct {
-	Owner, Agent, Cwd, Request, Listen string
-	StoppedAgents                      []string
-	Child                              *Child
-	Move                               *Transfer
-	History                            []Transfer
-	Rounds                             []Round
+	Owner, Session, Cwd, Request, Listen string
+	StoppedSessions                      []string
+	Child                                *Child
+	Move                                 *Transfer
+	History                              []Transfer
+	Rounds                               []Round
 }
 
 type Transfer struct {
 	From, To, Phase    string
-	Agents             []string
+	Sessions           []string
 	Automatic, Stopped bool
 }
 
@@ -204,8 +204,8 @@ func (l *Lab) route(ctx context.Context, name string) (*client.Client, error) {
 		return nil, fmt.Errorf("group is %s, finish or abort its transfer first", g.Move.Phase)
 	}
 	cl, err := l.start(ctx, l.home(name), g.Owner)
-	if err == nil && len(g.StoppedAgents) > 0 {
-		g.StoppedAgents = nil
+	if err == nil && len(g.StoppedSessions) > 0 {
+		g.StoppedSessions = nil
 		if err = l.save(); err != nil {
 			cl.Close()
 			return nil, err
@@ -237,23 +237,23 @@ func (l *Lab) launch(ctx context.Context, name, cwd, provider, prompt string) (s
 	if key != g.Request {
 		return "", errors.New("this group already has a different initial task")
 	}
-	if g.Agent != "" {
-		return g.Agent, nil
+	if g.Session != "" {
+		return g.Session, nil
 	}
 	cl, err := l.route(ctx, name)
 	if err != nil {
 		return "", err
 	}
 	defer cl.Close()
-	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs, InitialAgent: &protocol.AgentConfig{Provider: provider}, InitialPrompt: prompt, IdempotencyKey: "lab-" + key})
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs, InitialSession: &protocol.SessionConfig{Provider: provider}, InitialPrompt: prompt, IdempotencyKey: "lab-" + key})
 	if err != nil {
 		return "", err
 	}
-	if resp.Agent == nil {
+	if resp.Session == nil {
 		return "", errors.New("missing task receipt")
 	}
-	g.Agent = resp.Agent.ID
-	return g.Agent, l.save()
+	g.Session = resp.Session.ID
+	return g.Session, l.save()
 }
 
 func (l *Lab) owns(inst control.Instance, id string, m devrelease.Manifest) bool {

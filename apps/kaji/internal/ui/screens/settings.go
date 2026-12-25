@@ -23,7 +23,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -46,7 +45,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsModels:        {lucide.BrainCircuit, locales.SettingsModels, settingsModels},
 	state.SettingsProfiles:      {lucide.UserCheck, locales.SettingsProfiles, settingsProfilesAndSkills},
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
-	state.SettingsAgentTools:    {lucide.Wrench, locales.SettingsAgentTools, settingsAgentTools},
+	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
@@ -64,8 +63,8 @@ var settingsSectionViews = map[string]settingsSectionView{
 // settingsGroupLabel names a group of the section list.
 func settingsGroupLabel(cx *core.Scope, g state.SettingsGroup) string {
 	switch g {
-	case state.SettingsGroupAgents:
-		return locales.SettingsGroupAgents(cx)
+	case state.SettingsGroupSessions:
+		return locales.SettingsGroupSessions(cx)
 	case state.SettingsGroupCode:
 		return locales.SettingsGroupCode(cx)
 	case state.SettingsGroupConnections:
@@ -193,7 +192,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsAgentTools, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
@@ -448,17 +447,28 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 			})
 		})
 	})
-	return core.View{
-		TestID: "settings-item-" + id,
-		Ref:    ref,
-		StyleFunc: func() core.Style {
+	item := core.View{TestID: "settings-item-" + id, Ref: ref, Children: []core.Node{row}}
+	if motion.Look.Use(cx) != nil {
+		item.StyleFunc = func() core.Style {
 			if highlighted() {
 				return core.Style{Background: ui.Alpha(colors.Accent(), 0.16)}
 			}
 			return core.Style{}
-		},
-		Children: []core.Node{row},
+		}
+		return item
 	}
+	// A wide window's rows have a background of their own, so the highlight lies over them.
+	item.Children = append(item.Children, core.Show{When: highlighted, Then: func(*core.Scope) core.Node {
+		return core.View{
+			TestID:        "settings-highlight",
+			PointerEvents: core.PointerEventsNone,
+			Style:         core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), CornerRadius: 10, BorderWidth: 2},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: ui.Alpha(colors.Accent(), 0.16), BorderColor: colors.Accent()}
+			},
+		}
+	}})
+	return item
 }
 
 // Keep a linked row visible after the temporary search highlight fades.
@@ -525,7 +535,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				return ""
 			},
 			Children: []core.Node{
-				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsAgentAutomation,
+				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
 					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
 					func(cfg protocol.DaemonConfig) []bool {
 						return []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
@@ -577,9 +587,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.agent-computer-use"},
+					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.AgentComputerUse}
+						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse}
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -715,7 +725,7 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 	return v
 }
 
-// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows an agent's work.
+// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows a session's work.
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{settingsAppearanceForm(cx, app), motion.FormSection{
 		TitleFunc: func() string { return locales.ShellThemes(cx) },
@@ -840,12 +850,6 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	syncDst := core.NewSignal(cx, "")
 	syncHost := core.NewSignal(cx, "")
 	syncStatus := core.NewSignal(cx, "")
-	// Machine status is read when the list is shown, and again as hosts connect.
-	cx.Effect(func() {
-		_ = app.ConnStatus.Get()
-		_ = app.RemoteWorkspaces.Get()
-		cx.Untrack(app.Resources.RefreshHostMachines)
-	})
 
 	runDirSync := func(direction string) {
 		cl := app.Client()
@@ -870,12 +874,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					syncStatus.Set(locales.DirSyncFailed(cx, err.Error()))
 					return
 				}
-				syncStatus.Set(locales.DirSyncSummary(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated)), strconv.Itoa(len(res.Deleted)), strconv.Itoa(res.Skipped)))
+				syncStatus.Set(locales.DirSyncSummary(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated)), strconv.Itoa(len(res.Deleted)), strconv.Itoa(res.Skipped+len(res.LeftOut))))
 			})
 		}()
 	}
 
 	return core.Group{
+		settingItem(cx, app, "hosts.nodes", settingsNodes(cx, app)),
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsHosts),
 			Children: []core.Node{
@@ -887,17 +892,8 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
-							Title: h.Name,
-							DetailFunc: func() string {
-								hm, ok := app.Resources.Machines.Get()[h.ID]
-								switch {
-								case ok && hm.Status != nil:
-									return h.URL + "\n" + usageview.MachineSummary(cx, *hm.Status)
-								case ok && hm.NeedsUpdate:
-									return h.URL + "\n" + locales.MachineNeedsUpdate(cx)
-								}
-								return h.URL
-							},
+							Title:  h.Name,
+							Detail: h.Address(),
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
@@ -1425,7 +1421,7 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 	}
 }
 
-// settingsModels is Settings → Agents → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
+// settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
 func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		settingsAutoReview(cx, app),

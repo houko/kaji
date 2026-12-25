@@ -26,11 +26,11 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 			draft.Set("")
 		}
 	})
-	side := func() protocol.AgentSnapshot {
-		if a := app.Agent(shown.Get()); a != nil {
+	side := func() protocol.SessionSnapshot {
+		if a := app.Session(shown.Get()); a != nil {
 			return *a
 		}
-		return protocol.AgentSnapshot{}
+		return protocol.SessionSnapshot{}
 	}
 	rows := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := shown.Get(); id != "" {
@@ -41,7 +41,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	steps := core.NewMemoFunc(cx, func() []chatview.Step { return chatview.Steps(rows()) }, nil).Get
 	running := func() bool {
 		s := side().Status
-		return s == protocol.AgentStatusRunning || s == protocol.AgentStatusInitializing
+		return s == protocol.SessionStatusRunning || s == protocol.SessionStatusInitializing
 	}
 	main := func() { app.OpenSideChatInMain(shown.GetUntracked()) }
 	send := func() {
@@ -70,7 +70,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{When: func() bool { return len(rows()) == 0 && !running() }, Then: func(cx *core.Scope) core.Node {
 						return phone.Pad(0, phone.Label(saying(cx, locales.SideChatEmpty), phone.TypeBody, phone.ColorsOf(cx).Muted, 0))
 					}},
-					core.Each(steps, func(s chatview.Step) string { return s.Key }, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
+					core.EachFunc(steps, func(s chatview.Step) string { return s.Key }, equalStep, func(cx *core.Scope, step func() chatview.Step, _ func() int) core.Node {
 						if core.Untracked(cx, step).Row().Item.Type != protocol.TimelineUserMessage {
 							return subagentStep(cx, app, step)
 						}
@@ -84,8 +84,8 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 				colors := phone.ColorsOf(cx)
 				return core.View{TestID: "side-chat-running", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Edges{Left: phone.Inset, Right: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
 					ui.Spinner{Size: 16, LineWidth: 2, Tint: colors.Muted},
-					phone.Label(saying(cx, locales.AgentStatusRunning), phone.TypeMeta.Merge(phone.Grow), colors.Muted, 1),
-					phone.TextAction(cx, "side-chat-stop", saying(cx, locales.AgentStop), func() { app.StopSideChat(shown.GetUntracked()) }),
+					phone.Label(saying(cx, locales.SessionStatusRunning), phone.TypeMeta.Merge(phone.Grow), colors.Muted, 1),
+					phone.TextAction(cx, "side-chat-stop", saying(cx, locales.SessionStop), func() { app.StopSideChat(shown.GetUntracked()) }),
 				}}
 			}},
 			// Its questions need the cards of a conversation of its own; what it asks permission for shows in the parent's too.
@@ -95,6 +95,6 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 					phone.Button{Kind: phone.Primary, Text: saying(cx, locales.SideChatOpenMain), OnPress: main},
 				}}
 			}},
-			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: draft.Get, OnChange: draft.Set, Placeholder: saying(cx, locales.SideChatPlaceholder), SendLabel: saying(cx, locales.AgentSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
+			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: draft.Get, OnChange: draft.Set, Placeholder: saying(cx, locales.SideChatPlaceholder), SendLabel: saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
 		}}
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// spacesSeed is a workspace of the Spaces page with the one agent it stands for.
+// spacesSeed is a workspace of the Spaces page with the one session it stands for.
 type spacesSeed struct {
 	id, project, title, branch, provider string
 	status                               string // permission, question, failed, limit, ready, working or idle
@@ -57,36 +57,42 @@ func startSpaces(t *testing.T, name string, storage map[string]string) (*nsgotes
 	// The host's first lists would replace the ones set here; they arrive with its providers.
 	fixture.WaitState(t, app, 8*time.Second, func() bool { return len(st.Providers.GetUntracked()) > 0 })
 	app.Settle()
+	seedSpaces(app, st, clock, name)
+	return app, st
+}
+
+// seedSpaces fills an app with spacesSeeds on a computer named name.
+func seedSpaces(app *nsgotest.App, st *state.AppState, clock func() time.Time, name string) {
 	app.Post(func() {
 		now := clock()
 		var workspaces []protocol.Workspace
-		var agents []protocol.AgentSnapshot
+		var sessions []protocol.SessionSnapshot
 		for _, s := range spacesSeeds {
 			at := now.Add(-s.age)
 			w := protocol.Workspace{ID: s.id, ProjectID: s.project, Title: s.title, Branch: s.branch, Cwd: "/work/" + s.project, Kind: protocol.WorkspaceKindWorktree, CreatedAt: at, UpdatedAt: at, CheckoutStatus: &protocol.CheckoutStatus{IsGitRepo: true, Branch: s.branch, Additions: s.add, Deletions: s.del}}
 			if s.edit != nil {
 				s.edit(&w)
 			}
-			a := protocol.AgentSnapshot{ID: "agent-" + s.id, WorkspaceID: s.id, ProjectID: s.project, Provider: s.provider, Title: s.title, Status: protocol.AgentStatusIdle, CreatedAt: at, UpdatedAt: at}
+			a := protocol.SessionSnapshot{ID: "session-" + s.id, WorkspaceID: s.id, ProjectID: s.project, Provider: s.provider, Title: s.title, Status: protocol.SessionStatusIdle, CreatedAt: at, UpdatedAt: at}
 			switch s.status {
 			case "permission":
-				a.PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p-" + s.id}}
+				a.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p-" + s.id}}
 			case "question":
-				a.PendingQuestions = []protocol.AgentQuestionRequest{{ID: "q-" + s.id}}
+				a.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "q-" + s.id}}
 			case "failed":
-				a.Status, a.AttentionRequired, a.AttentionReason = protocol.AgentStatusError, true, protocol.AttentionError
+				a.Status, a.AttentionRequired, a.AttentionReason = protocol.SessionStatusError, true, protocol.AttentionError
 			case "limit":
 				reset := now.Add(time.Hour)
-				a.Status, a.UsageLimit = protocol.AgentStatusError, &protocol.AgentUsageLimit{ResetAt: &reset, AutoResume: true}
+				a.Status, a.UsageLimit = protocol.SessionStatusError, &protocol.SessionUsageLimit{ResetAt: &reset, AutoResume: true}
 			case "ready":
 				a.AttentionRequired, a.AttentionReason = true, protocol.AttentionFinished
 			case "working":
-				a.Status = protocol.AgentStatusRunning
+				a.Status = protocol.SessionStatusRunning
 			}
 			if a.AttentionRequired {
 				a.AttentionTimestamp = &at
 			}
-			workspaces, agents = append(workspaces, w), append(agents, a)
+			workspaces, sessions = append(workspaces, w), append(sessions, a)
 		}
 		hosts := st.Hosts.GetUntracked()
 		renamed := make([]state.HostEntry, len(hosts))
@@ -99,12 +105,11 @@ func startSpaces(t *testing.T, name string, storage map[string]string) (*nsgotes
 		st.Hosts.Set(renamed)
 		st.Labels.Set([]protocol.WorkspaceLabel{{ID: "backend", Name: "backend", Color: "emerald"}, {ID: "customer", Name: "customer request", Color: "orange"}})
 		st.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}, {ID: "billing", Name: "billing-api"}, {ID: "site", Name: "kaji-site"}})
-		st.Agents.Set(agents)
+		st.Sessions.Set(sessions)
 		st.Workspaces.Set(workspaces)
 	})
 	app.WaitFor("id:ws-row-fix", 3*time.Second)
 	app.Settle()
-	return app, st
 }
 
 // MobileSpaces covers the phone's Spaces page: the workspaces by project under the pinned ones, each with what it waits on; sections and nested workspaces that fold; a label that filters the list and clears; the filter field; selecting rows from their menu; grouping by status; and targets that fit a finger and a narrow screen.
