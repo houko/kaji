@@ -64,6 +64,9 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 			return req, errors.New("--branch is not used with --worktree-mode checkout-pr")
 		}
 		req.PRNumber = prNumber
+		// A daemon that knows only the bare number as a branch to fetch takes the source, which holds a fork back until it is trusted.
+		req.WorktreeAction = protocol.WorktreeActionCheckout
+		req.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: prNumber}
 		req.BranchName = newBranch
 	default:
 		return req, fmt.Errorf("unsupported --worktree-mode %q (use branch-off, checkout-branch or checkout-pr)", mode)
