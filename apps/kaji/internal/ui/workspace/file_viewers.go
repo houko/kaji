@@ -23,7 +23,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of 3D models and Office documents.
+// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of 3D models, Office documents and media (state.MediaKind).
 const (
 	viewSource   = "source"
 	viewMarkdown = "markdown"
@@ -32,6 +32,7 @@ const (
 	viewModel    = "model"
 	viewBinary   = "binary"
 	viewOffice   = "office"
+	viewMedia    = "media"
 )
 
 // rasterImage reports image tabs that have no text source to edit.
@@ -53,6 +54,9 @@ func activeView(app *state.AppState) string {
 	}
 	if t.Office() {
 		return viewOffice
+	}
+	if state.MediaKind(t.Path) != "" {
+		return viewMedia
 	}
 	if t.Binary {
 		return viewBinary
@@ -289,6 +293,8 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 			return editorModel(cx, app)
 		case viewOffice:
 			return editorOffice(cx, app)
+		case viewMedia:
+			return editorMedia(cx, app)
 		case viewMarkdown:
 			return core.Scroll{
 				TestID: "editor-markdown-preview",
