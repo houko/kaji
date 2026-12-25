@@ -171,6 +171,13 @@ func (p ProviderSnapshotEntry) IsNSGoBot() bool {
 	return p.Provider == NSGoBotProviderID || p.Extends == NSGoBotProviderID
 }
 
+// The built-in profiles that run an agent through EveryAPI (`everyapi use <tool>`).
+const (
+	EveryAPIClaudeProviderID      = "everyapi-claude"
+	EveryAPICodexProviderID       = "everyapi-codex"
+	EveryAPIAntigravityProviderID = "everyapi-antigravity"
+)
+
 // NeedsNoProgram reports whether the provider is set up with a service to reach instead of a program to install.
 func (p ProviderSnapshotEntry) NeedsNoProgram() bool { return p.IsKajiAgent() || p.IsNSGoBot() }
 

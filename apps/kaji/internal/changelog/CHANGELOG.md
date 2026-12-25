@@ -13,6 +13,7 @@ What changed since the first release.
 ### Agents
 
 - Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
+- Claude Code's replies appear while they are written.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
@@ -26,8 +27,10 @@ What changed since the first release.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
 - Codex keeps its own instructions beside Kaji's.
+- A conversation that is still loading no longer looks empty.
 - When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
 - Claude models are offered as Opus, Fable, Sonnet and Haiku, and your installed Claude Code picks the version, so the list no longer goes out of date.
+- Claude Code, Codex and Antigravity can run through EveryAPI: with its command line tool installed and signed in, pick them like any other agent.
 
 ### Files, review and Git
 
@@ -37,6 +40,7 @@ What changed since the first release.
 - The file list follows every file that comes and goes, in folders without Git and for ignored files too.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
+- A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
 - Pull says how many commits it brings, checked when the Git pane opens.

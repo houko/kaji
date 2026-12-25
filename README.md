@@ -41,7 +41,25 @@ providers:
 
 Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.
 
-For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
+For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers. Claude Code, Codex and Antigravity can also run [through EveryAPI](#agents-through-everyapi).
+
+### Agents through EveryAPI
+
+If the [EveryAPI](https://docs.everyapi.ai/) CLI is installed on the host and signed in (`everyapi auth login`), pick **Claude Code (EveryAPI)**, **Codex (EveryAPI)** or **Antigravity (EveryAPI)** like any other agent, or use `everyapi-claude`, `everyapi-codex` and `everyapi-antigravity` on the command line:
+
+```sh
+kaji-cli run --provider everyapi-claude --model opus "<task>"
+```
+
+EveryAPI starts the agent program installed on the host, so `claude`, `codex` or `agy` has to be there too; a provider is unavailable while either is missing, and `kaji-cli provider diagnostic everyapi-codex` says which. Codex lists the models your EveryAPI key can use, and Antigravity those of `agy`. The permission mode chosen in Kaji applies even when EveryAPI's own dangerous mode is on.
+
+To pass options to EveryAPI, such as a routing group, set the whole command in `config.yaml`. A command set there always wins, for these providers and for `claude` or `codex` themselves:
+
+```yaml
+providers:
+  everyapi-claude:
+    command: [everyapi, use, claude, --group, work, --]
+```
 
 ### Try it with sample work
 

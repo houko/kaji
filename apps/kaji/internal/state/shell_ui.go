@@ -1180,6 +1180,10 @@ func ResumeCommand(a protocol.AgentSnapshot) string {
 		return "codex resume " + sid
 	case "claude":
 		return "claude --resume " + sid
+	case protocol.EveryAPIClaudeProviderID:
+		return "everyapi use claude -- --resume " + sid
+	case protocol.EveryAPICodexProviderID:
+		return "everyapi use codex -- resume " + sid
 	case "hermes":
 		return "hermes --resume " + sid
 	case "pi":

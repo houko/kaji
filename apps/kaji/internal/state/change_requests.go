@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,17 +29,14 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 		CreateWorktree: true,
 		WorktreeAction: protocol.WorktreeActionCheckout,
 		CheckoutSource: &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: pr.Number},
+		IdempotencyKey: newIdempotencyKey(protocol.CreationKindWorkspace),
 	}
 	go func() {
-		cl := s.WaitClient(5 * time.Second)
-		if cl == nil {
+		resp, err := s.requestWorkspace(req)
+		if errors.Is(err, errNotConnected) {
 			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
-		// Fetching a PR head (and a fork's branch) can take far longer than a local branch-off.
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		resp, err := cl.CreateWorkspace(ctx, req)
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
