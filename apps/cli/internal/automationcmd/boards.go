@@ -6,10 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -22,29 +23,41 @@ type boardTarget struct {
 }
 
 func (t *boardTarget) bind(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&t.projectID, "project", "", "Project ID (default: the project of the current workspace)")
-	cmd.Flags().StringVar(&t.boardID, "board", "", "Board ID (default: the project's first board)")
+	t.bindProject(cmd)
+	refVar(cmd.Flags(), &t.boardID, "board", "Board ID (default: the project's first board)")
+}
+
+func (t *boardTarget) bindProject(cmd *cobra.Command) {
+	refVar(cmd.Flags(), &t.projectID, "project", "Project ID (default: the project of the current workspace)")
+}
+
+// refFlag is a flag that names something. It refuses an empty value, as from an unset shell variable, because the command would then act on its default instead.
+type refFlag string
+
+func refVar(f *pflag.FlagSet, p *string, name, usage string) { f.Var((*refFlag)(p), name, usage) }
+
+func (v *refFlag) String() string { return string(*v) }
+func (v *refFlag) Type() string   { return "string" }
+func (v *refFlag) Set(s string) error {
+	if s = strings.TrimSpace(s); s == "" {
+		return errors.New("it must not be empty")
+	}
+	*v = refFlag(s)
+	return nil
 }
 
 // project is the explicit project, else the project of the workspace this command runs in.
 func (t boardTarget) project(ctx context.Context, cl *client.Client) (string, error) {
-	if id := strings.TrimSpace(t.projectID); id != "" {
-		return id, nil
+	if t.projectID != "" {
+		return t.projectID, nil
 	}
-	ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, "")
-	if err != nil {
-		return "", fmt.Errorf("%w (or pass --project)", err)
-	}
-	if ws.ProjectID == "" {
-		return "", errors.New("the current workspace has no project; pass --project")
-	}
-	return ws.ProjectID, nil
+	return cmdutil.CurrentProjectID(ctx, cl)
 }
 
 // board resolves the board a command acts on.
 func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Board, error) {
-	if id := strings.TrimSpace(t.boardID); id != "" {
-		res, err := cl.ListBoardCards(ctx, id)
+	if t.boardID != "" {
+		res, err := cl.ListBoardCards(ctx, t.boardID)
 		return res.Board, err
 	}
 	projectID, err := t.project(ctx, cl)
@@ -65,6 +78,7 @@ func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Boa
 func NewBoardCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and agent"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
+	cmd.AddCommand(boardEditCmds()...)
 	return cmd
 }
 
@@ -95,7 +109,7 @@ func newBoardLsCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&target.projectID, "project", "", "Project ID (default: the project of the current workspace)")
+	target.bindProject(cmd)
 	return cmd
 }
 
@@ -143,17 +157,28 @@ func newBoardCardsCmd() *cobra.Command {
 func newBoardAddCmd() *cobra.Command {
 	var target boardTarget
 	var card protocol.BoardCard
+	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "add <title>",
 		Short: "Add a card to the bottom of To do",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			files, err := attach.Read()
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(args[0]) == "" {
+				return errors.New("a card needs a title")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
 					return err
 				}
 				card.BoardID, card.Title = b.ID, args[0]
+				if card.Attachments, err = attachToBoard(ctx, cl, b, files); err != nil {
+					return err
+				}
 				saved, err := cl.UpsertBoardCard(ctx, card)
 				if err != nil {
 					return err
@@ -169,18 +194,44 @@ func newBoardAddCmd() *cobra.Command {
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
 	f.StringVar(&card.ModeID, "mode", "", "Agent mode for this card (default: the board's)")
+	attach.Bind(f)
 	return cmd
 }
 
+// attachToBoard uploads files into the board's project, whose directory outlives the worktree a card is worked on in.
+func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, files []cmdutil.LocalFile) ([]protocol.AgentAttachment, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == b.ProjectID })
+	if i < 0 {
+		return nil, fmt.Errorf("project not found: %s", b.ProjectID)
+	}
+	return cmdutil.Upload(ctx, cl, list[i].Path, files)
+}
+
 func newBoardStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var agentRef string
+	cmd := &cobra.Command{
 		Use:   "start <card>",
-		Short: "Start a To do card in its own worktree workspace and agent",
+		Short: "Start a To do card in its own worktree workspace and agent, or in an existing agent's chat",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				saved, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: args[0]})
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				req := protocol.BoardCardStartRequest{CardID: args[0]}
+				if agentRef != "" {
+					ag, err := cmdutil.ResolveAgent(ctx, cl, agentRef)
+					if err != nil {
+						return err
+					}
+					req.AgentID, req.Send = ag.ID, true
+				}
+				saved, err := cl.StartBoardCard(ctx, req)
 				if err != nil {
 					return err
 				}
@@ -189,6 +240,8 @@ func newBoardStartCmd() *cobra.Command {
 			})
 		},
 	}
+	refVar(cmd.Flags(), &agentRef, "agent", "Run the card in this existing agent's chat instead of a new worktree and agent")
+	return cmd
 }
 
 func newBoardSendBackCmd() *cobra.Command {

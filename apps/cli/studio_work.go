@@ -394,12 +394,16 @@ func writeStudioItem(w io.Writer, it protocol.BotItem) {
 		{"Stage", studioStage(m)},
 		{"Floor", fmt.Sprintf("%dF", m.Level+1)},
 		{"Cycle", m.Cycle},
+		{"Round", studioRound(m)},
+		{"Next cycle", m.NextCycle},
 		{"Lead", fmt.Sprintf("%s (%s)", m.Lead, model)},
 		{"Project", m.ProjectID},
 		{"Workspace", it.WorkspaceID},
 		{"Agent", it.AgentID},
 		{"Usage", usage},
 		{"Check", cmdutil.FirstLine(check)},
+		{"Changes", studioChanges(m)},
+		{"Repairs", studioRepairs(m)},
 		{"Decision", strings.TrimSpace(m.Decision + "  " + cmdutil.FirstLine(m.DecisionReason))},
 	} {
 		if strings.TrimSpace(row[1]) != "" {
@@ -418,6 +422,8 @@ func writeStudioItem(w io.Writer, it protocol.BotItem) {
 	section("Brief", it.Title)
 	section("Criteria", m.Criteria)
 	section("Feedback", m.Feedback)
+	section("Rework", m.ReworkReason)
+	section("Meeting minutes", m.Minutes)
 	var team strings.Builder
 	for i, h := range m.Hires {
 		status := ""
@@ -466,6 +472,11 @@ func writeStudioItem(w io.Writer, it protocol.BotItem) {
 	}
 	section("Notes", notes.String())
 	section("Report", it.Summary)
+	if e := m.Evidence; e != nil && !e.Passed() {
+		section("Check output", strings.TrimSpace(e.Failure+"\n"+e.Output))
+	}
+	section("Quality reviews", studioQuality(m.QualityRounds))
+	section("Signals", m.SignalReport)
 	if s := m.Strategy; s != nil {
 		section("Strategy: "+s.Action, s.Reason)
 	}

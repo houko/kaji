@@ -147,17 +147,34 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 	}()
 }
 
-// SaveWorkspaceEnv persists per-workspace environment variables and optionally syncs .env on disk.
-func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, syncDotEnv bool) {
+// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv.
+func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool) {
 	cl := s.Client()
-	if cl == nil || workspaceID == "" {
+	if cl == nil || ws.ID == "" {
 		return
 	}
+	env := map[string]string{}
+	maps.Copy(env, ws.Env)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if syncDotEnv {
+			// The file is replaced, so start from what it holds now, not from what the pane last showed.
+			cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
+			if err != nil {
+				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				return
+			}
+			clear(env)
+			maps.Copy(env, cur.Env)
+		}
+		if value != nil {
+			env[key] = *value
+		} else {
+			delete(env, key)
+		}
 		resp, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{
-			WorkspaceID: workspaceID,
+			WorkspaceID: ws.ID,
 			Env:         env,
 			SyncDotEnv:  syncDotEnv,
 		})

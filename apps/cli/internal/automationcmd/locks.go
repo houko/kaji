@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -31,14 +30,8 @@ func lockRequest(args []string, cwd string) (protocol.AgentLockRequest, error) {
 		}
 		return protocol.AgentLockRequest{Resource: args[0]}, nil
 	}
-	if cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return protocol.AgentLockRequest{}, err
-		}
-		cwd = wd
-	}
-	return protocol.AgentLockRequest{Cwd: cwd}, nil
+	dir, err := cmdutil.WorkingDir(cwd)
+	return protocol.AgentLockRequest{Cwd: dir}, err
 }
 
 func lockAgentLabel(c protocol.AgentLockClaim) string {

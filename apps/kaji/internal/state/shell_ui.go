@@ -562,6 +562,7 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 				defer cancel()
 				if insp, err := cl.InspectWorkspaceArchive(ctx, w.ID); err == nil {
 					risks[i].LocalFiles = insp.LocalFiles
+					risks[i].Uncommitted = risks[i].Uncommitted || insp.UncommittedChanges
 				}
 			}()
 		}
