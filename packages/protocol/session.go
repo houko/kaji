@@ -172,6 +172,9 @@ const (
 	// MsgScriptRunningReq lists the scripts that run in every workspace, without their output.
 	MsgScriptRunningReq  = "script.running.request"
 	MsgScriptRunningResp = "script.running.response"
+	// MsgScriptOutputReq reads a script's output from an offset on, to follow it.
+	MsgScriptOutputReq  = "script.output.request"
+	MsgScriptOutputResp = "script.output.response"
 
 	// Schedules
 	MsgScheduleListReq     = "schedule.list.request"

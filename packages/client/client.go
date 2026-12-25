@@ -1328,6 +1328,15 @@ func (c *Client) RunningScripts(ctx context.Context) ([]protocol.ScriptStatus, e
 	return out, c.Call(ctx, protocol.MsgScriptRunningReq, nil, &out)
 }
 
+// ScriptOutput reads what a script's current or last run wrote from req.Offset on.
+func (c *Client) ScriptOutput(ctx context.Context, req protocol.ScriptOutputRequest) (protocol.ScriptOutputResponse, error) {
+	var out protocol.ScriptOutputResponse
+	if !c.ServerInfo().Features.ScriptOutput {
+		return out, errors.New("this daemon cannot follow the output of a script; update it")
+	}
+	return out, c.Call(ctx, protocol.MsgScriptOutputReq, req, &out)
+}
+
 func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error) {
 	var out protocol.ScriptStatus
 	return out, c.Call(ctx, protocol.MsgScriptStartReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd, "scriptId": scriptID}, &out)
