@@ -24,7 +24,7 @@ The database holds every project, session and conversation, and Kaji copied it o
 ## Consequences
 
 - The backups folder holds up to five automatic copies, each about as large as the database.
-- Restoring an old copy also restores what belongs to the same database, such as pairings and stored tokens. Settings in `config.yaml` and project files are untouched.
+- Restoring an old copy also restores what belongs to the same database, such as pairings and stored tokens. A device that was removed after the copy was made is let in again, which the help of `restore` says. Settings in `config.yaml` and project files are untouched.
 
 ## Verification
 

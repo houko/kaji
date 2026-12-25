@@ -79,7 +79,7 @@ func newBackupRestoreCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restore <name>",
 		Short: "Replace the database with a copy; the daemon has to be stopped",
-		Long:  "Replace the database with a copy listed by kaji daemon backup list. What was added since the copy was made is gone from Kaji, but the replaced database is kept as another copy, so restoring that one undoes it. Stop the daemon first with kaji daemon stop.",
+		Long:  "Replace the database with a copy listed by kaji daemon backup list. What was added since the copy was made is gone from Kaji, but the replaced database is kept as another copy, so restoring that one undoes it. Access of devices and tokens go back too: a device you removed since then is let in again until you remove it once more. Stop the daemon first with kaji daemon stop.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mgr, err := OpenLocalConfig("daemon backup restore")
