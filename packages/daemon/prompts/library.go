@@ -32,36 +32,164 @@ func NewLibrary(st *store.Store, gitSvc *git.Service, am *session.Manager, confi
 	return &Library{store: st, git: gitSvc, sessions: am, config: config}
 }
 
+func isStrictlySortedPrompts(list []protocol.SavedPrompt) bool {
+	for i := 1; i < len(list); i++ {
+		if list[i-1].Name >= list[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
 // Merge resolves prompts of the three scopes by name, repository over daemon over built-in, recording on each winner the scopes it shadows; the result is sorted by name.
 func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt {
 	capHint := len(builtin) + len(daemon) + len(repo)
 	if capHint == 0 {
 		return []protocol.SavedPrompt{}
 	}
-	indexByName := make(map[string]int, capHint)
-	out := make([]protocol.SavedPrompt, 0, capHint)
-	for _, layer := range [3][]protocol.SavedPrompt{builtin, daemon, repo} {
-		for _, p := range layer {
-			if idx, seen := indexByName[p.Name]; seen {
-				prev := &out[idx]
-				p.Shadows = append(slices.Clone(prev.Shadows), prev.Scope)
-				out[idx] = p
+	// Fast path: when all three layers are already strictly sorted by Name (the normal case from
+	// Builtins, LoadRepo, and SQLite), perform a linear 3-way merge with zero hash maps and zero sorting.
+	if isStrictlySortedPrompts(builtin) && isStrictlySortedPrompts(daemon) && isStrictlySortedPrompts(repo) {
+		out := make([]protocol.SavedPrompt, 0, capHint)
+		ib, id, ir := 0, 0, 0
+		nb, nd, nr := len(builtin), len(daemon), len(repo)
+		for ib < nb || id < nd || ir < nr {
+			var minName string
+			hasMin := false
+			if ib < nb {
+				minName = builtin[ib].Name
+				hasMin = true
+			}
+			if id < nd && (!hasMin || daemon[id].Name < minName) {
+				minName = daemon[id].Name
+				hasMin = true
+			}
+			if ir < nr && (!hasMin || repo[ir].Name < minName) {
+				minName = repo[ir].Name
+			}
+			var winner protocol.SavedPrompt
+			var s0, s1 protocol.PromptScope
+			nShadow := 0
+			if ib < nb && builtin[ib].Name == minName {
+				winner = builtin[ib]
+				ib++
+				if id < nd && daemon[id].Name == minName {
+					s0 = winner.Scope
+					nShadow = 1
+					winner = daemon[id]
+					id++
+				}
+				if ir < nr && repo[ir].Name == minName {
+					if nShadow == 0 {
+						s0 = winner.Scope
+						nShadow = 1
+					} else {
+						s1 = winner.Scope
+						nShadow = 2
+					}
+					winner = repo[ir]
+					ir++
+				}
+			} else if id < nd && daemon[id].Name == minName {
+				winner = daemon[id]
+				id++
+				if ir < nr && repo[ir].Name == minName {
+					s0 = winner.Scope
+					nShadow = 1
+					winner = repo[ir]
+					ir++
+				}
 			} else {
-				p.Shadows = nil
-				indexByName[p.Name] = len(out)
-				out = append(out, p)
+				winner = repo[ir]
+				ir++
+			}
+			switch nShadow {
+			case 0:
+				winner.Shadows = nil
+			case 1:
+				winner.Shadows = []protocol.PromptScope{s0}
+			case 2:
+				winner.Shadows = []protocol.PromptScope{s0, s1}
+			}
+			out = append(out, winner)
+		}
+		return out
+	}
+
+	type mergeEntry struct {
+		name         string
+		layer        uint8
+		srcIdx       int32
+		shadow0      protocol.PromptScope
+		shadow1      protocol.PromptScope
+		nShadow      uint8
+		extraShadows []protocol.PromptScope
+	}
+	var stackEntries [128]mergeEntry
+	var entries []mergeEntry
+	if capHint <= len(stackEntries) {
+		entries = stackEntries[:0]
+	} else {
+		entries = make([]mergeEntry, 0, capHint)
+	}
+	indexByName := make(map[string]int, capHint)
+	layers := [3][]protocol.SavedPrompt{builtin, daemon, repo}
+	for li, layer := range layers {
+		for pi := range layer {
+			p := &layer[pi]
+			if idx, seen := indexByName[p.Name]; seen {
+				prev := &entries[idx]
+				prevScope := layers[prev.layer][prev.srcIdx].Scope
+				switch prev.nShadow {
+				case 0:
+					prev.shadow0 = prevScope
+					prev.nShadow = 1
+				case 1:
+					prev.shadow1 = prevScope
+					prev.nShadow = 2
+				case 2:
+					prev.extraShadows = []protocol.PromptScope{prev.shadow0, prev.shadow1, prevScope}
+					prev.nShadow = 3
+				default:
+					prev.extraShadows = append(prev.extraShadows, prevScope)
+				}
+				prev.layer = uint8(li)
+				prev.srcIdx = int32(pi)
+			} else {
+				indexByName[p.Name] = len(entries)
+				entries = append(entries, mergeEntry{
+					name:   p.Name,
+					layer:  uint8(li),
+					srcIdx: int32(pi),
+				})
 			}
 		}
 	}
 	sorted := true
-	for i := 1; i < len(out); i++ {
-		if out[i-1].Name > out[i].Name {
+	for i := 1; i < len(entries); i++ {
+		if entries[i-1].name > entries[i].name {
 			sorted = false
 			break
 		}
 	}
 	if !sorted {
-		slices.SortFunc(out, func(a, b protocol.SavedPrompt) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(entries, func(a, b mergeEntry) int { return strings.Compare(a.name, b.name) })
+	}
+	out := make([]protocol.SavedPrompt, len(entries))
+	for i := range entries {
+		e := &entries[i]
+		p := layers[e.layer][e.srcIdx]
+		switch e.nShadow {
+		case 0:
+			p.Shadows = nil
+		case 1:
+			p.Shadows = []protocol.PromptScope{e.shadow0}
+		case 2:
+			p.Shadows = []protocol.PromptScope{e.shadow0, e.shadow1}
+		default:
+			p.Shadows = e.extraShadows
+		}
+		out[i] = p
 	}
 	return out
 }
