@@ -148,3 +148,64 @@ func TestSummarizeAllCommandsAndParity(t *testing.T) {
 		t.Fatalf("SummarizeHosts = %q, want %q", hostsText, wantHosts)
 	}
 }
+
+func TestWriteLogsJSONParityWithMarshalIndent(t *testing.T) {
+	type payload struct {
+		Console []protocol.BrowserConsoleLogEntry `json:"console"`
+		Network []protocol.BrowserNetworkLogEntry `json:"network"`
+	}
+	cases := []struct {
+		name    string
+		console []protocol.BrowserConsoleLogEntry
+		network []protocol.BrowserNetworkLogEntry
+	}{
+		{
+			name:    "nil_console_nonnil_network",
+			console: nil,
+			network: []protocol.BrowserNetworkLogEntry{{URL: "https://example.com/a?x=1&y=2", Method: "POST", Status: 201, Type: "fetch", StartTime: 12.5, Duration: 0.0000001, TransferSize: 1e21}},
+		},
+		{
+			name:    "empty_slice_network_and_special_chars",
+			console: []protocol.BrowserConsoleLogEntry{{Level: "error", Message: "bad <tag> & \"q\"\n\t\r\x00\x08\x0c\u2028\u2029\xff", Source: "app.js", Line: 42, Timestamp: 1700000000.125}},
+			network: []protocol.BrowserNetworkLogEntry{},
+		},
+		{
+			name: "multiple_entries_with_omitempty",
+			console: []protocol.BrowserConsoleLogEntry{
+				{Level: "info", Message: "first", Timestamp: 0},
+				{Level: "warn", Message: "second 🚀", Source: "main.ts", Line: 7, Timestamp: 1e-6},
+			},
+			network: []protocol.BrowserNetworkLogEntry{
+				{URL: "http://localhost:3000", StartTime: 0, Duration: 1e20},
+				{URL: "http://localhost:3000/api", Method: "GET", Status: 200, StartTime: -1e-7, Duration: 3.25, TransferSize: 4096},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantBytes, err := json.MarshalIndent(payload{Console: tc.console, Network: tc.network}, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var b strings.Builder
+			writeLogsJSON(&b, tc.console, tc.network)
+			if got := b.String(); got != string(wantBytes) {
+				t.Fatalf("writeLogsJSON mismatch:\ngot:\n%s\nwant:\n%s", got, string(wantBytes))
+			}
+		})
+	}
+}
+
+func TestCommandBitCoversAllProtocolCommands(t *testing.T) {
+	var seen uint32
+	for _, name := range protocol.BrowserAutomationCommandNames {
+		bit := commandBit(name)
+		if bit == 0 {
+			t.Fatalf("command %q has no bit assigned", name)
+		}
+		if seen&bit != 0 {
+			t.Fatalf("command %q shares duplicate bit %#x", name, bit)
+		}
+		seen |= bit
+	}
+}

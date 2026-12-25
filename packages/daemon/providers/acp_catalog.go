@@ -61,7 +61,9 @@ var acpCatalogByID = func() map[string]int {
 func ACPCatalog() []protocol.ACPCatalogEntry {
 	out := make([]protocol.ACPCatalogEntry, len(acpCatalog))
 	for i, e := range acpCatalog {
-		e.Command = append([]string(nil), e.Command...)
+		if len(e.Command) > 0 {
+			e.Command = e.Command[:len(e.Command):len(e.Command)]
+		}
 		out[i] = e
 	}
 	return out
@@ -75,7 +77,7 @@ func FindACPCatalogEntry(id string) (protocol.ACPCatalogEntry, bool) {
 	}
 	e := acpCatalog[idx]
 	if len(e.Command) > 0 {
-		e.Command = append([]string(nil), e.Command...)
+		e.Command = e.Command[:len(e.Command):len(e.Command)]
 	}
 	return e, true
 }

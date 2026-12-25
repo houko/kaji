@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -80,21 +81,39 @@ func (s sealer) seal(value string, ad []byte) (nonce, ciphertext []byte, err err
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, err
 	}
-	return nonce, s.aead.Seal(nil, nonce, []byte(value), ad), nil
+	plain := unsafe.Slice(unsafe.StringData(value), len(value))
+	return nonce, s.aead.Seal(nil, nonce, plain, ad), nil
+}
+
+func (s sealer) openBuf(dst, nonce, ciphertext, ad []byte) ([]byte, error) {
+	if len(nonce) != s.aead.NonceSize() {
+		return nil, ErrUnreadable
+	}
+	plain, err := s.aead.Open(dst, nonce, ciphertext, ad)
+	if err != nil {
+		return nil, ErrUnreadable
+	}
+	return plain, nil
 }
 
 func (s sealer) open(nonce, ciphertext, ad []byte) (string, error) {
-	if len(nonce) != s.aead.NonceSize() {
-		return "", ErrUnreadable
+	var stackBuf [256]byte
+	var dst []byte
+	if len(ciphertext) <= len(stackBuf)+s.aead.Overhead() {
+		dst = stackBuf[:0]
 	}
-	plain, err := s.aead.Open(nil, nonce, ciphertext, ad)
+	plain, err := s.openBuf(dst, nonce, ciphertext, ad)
 	if err != nil {
-		return "", ErrUnreadable
+		return "", err
 	}
 	return string(plain), nil
 }
 
-// additionalData is the scope and name a sealed value belongs to.
-func additionalData(scope, scopeID, name string) []byte {
-	return []byte(scope + "\x00" + scopeID + "\x00" + name)
+// appendAdditionalData appends the scope and name binding for a sealed value into dst without allocating when dst has capacity.
+func appendAdditionalData(dst []byte, scope, scopeID, name string) []byte {
+	dst = append(dst, scope...)
+	dst = append(dst, 0)
+	dst = append(dst, scopeID...)
+	dst = append(dst, 0)
+	return append(dst, name...)
 }

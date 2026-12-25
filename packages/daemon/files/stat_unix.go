@@ -2,7 +2,15 @@
 
 package files
 
-import "golang.org/x/sys/unix"
+import (
+	"os"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sys/unix"
+)
 
 type fastFileMeta struct {
 	exists  bool
@@ -11,43 +19,179 @@ type fastFileMeta struct {
 	modNano int64
 }
 
-func fastStat(path string) fastFileMeta {
-	var st unix.Stat_t
-	if err := unix.Stat(path, &st); err != nil {
-		return fastFileMeta{}
+var listDirentBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
+func isDotOrDotDot(name []byte) bool {
+	if len(name) == 1 && name[0] == '.' {
+		return true
 	}
-	return fastFileMeta{
-		exists:  true,
-		isDir:   st.Mode&unix.S_IFMT == unix.S_IFDIR,
-		size:    st.Size,
-		modNano: st.Mtim.Nano(),
+	return len(name) == 2 && name[0] == '.' && name[1] == '.'
+}
+
+func openDirReadOnly(path string) (int, error) {
+	for {
+		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != unix.EINTR {
+			return fd, err
+		}
 	}
 }
 
-func fastLstat(path string) fastFileMeta {
+func readDirentUnix(fd int, buf []byte) (int, error) {
+	for {
+		n, err := unix.ReadDirent(fd, buf)
+		if err != unix.EINTR {
+			return n, err
+		}
+	}
+}
+
+// listDirEntries reads dir via unix.ReadDirent and stats entries relative to dirFD via fstatat,
+// avoiding os.unixDirent allocations, os.ReadDir's redundant sort, and per-file full-path joins.
+func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
+	dirFD, err := openDirReadOnly(dir)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: dir, Err: err}
+	}
+	defer unix.Close(dirFD)
+
+	bp := listDirentBufPool.Get().(*[]byte)
+	buf := *bp
+	defer listDirentBufPool.Put(bp)
+
+	out := make([]protocol.FileEntry, 0, 32)
 	var st unix.Stat_t
-	if err := unix.Lstat(path, &st); err != nil {
-		return fastFileMeta{}
+	for {
+		n, rerr := readDirentUnix(dirFD, buf)
+		if rerr != nil {
+			return nil, &os.PathError{Op: "readdirent", Path: dir, Err: rerr}
+		}
+		if n <= 0 {
+			break
+		}
+		for off := 0; off < n; {
+			ino, nameBytes, dType, reclen, ok := parseNextDirent(buf[off:n])
+			if !ok {
+				break
+			}
+			off += reclen
+			if ino == 0 || len(nameBytes) == 0 || isDotOrDotDot(nameBytes) {
+				continue
+			}
+			tmpName := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+			if hiddenEntries[tmpName] {
+				continue
+			}
+			name := string(nameBytes)
+			childRel := name
+			if dirRel != "" {
+				childRel = dirRel + "/" + name
+			}
+
+			switch dType {
+			case unix.DT_DIR:
+				// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
+				state := states.of(childRel, true)
+				full := joinChildPath(dir, name)
+				collapsed := false
+				for {
+					innerName, hasOnly := onlyFolderDir(full)
+					if !hasOnly {
+						break
+					}
+					collapsed = true
+					name += "/" + innerName
+					if childRel == "" {
+						childRel = innerName
+					} else {
+						childRel += "/" + innerName
+					}
+					full = joinChildPath(full, innerName)
+				}
+				fe := protocol.FileEntry{
+					Name:     name,
+					Path:     childRel,
+					IsDir:    true,
+					GitState: state,
+				}
+				if !collapsed {
+					if fstatatNoFollow(dirFD, name, &st) == nil {
+						fe.Size = st.Size
+						fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+					}
+				} else if meta := fastLstat(full); meta.exists {
+					fe.Size = meta.size
+					fe.ModTime = time.Unix(0, meta.modNano).UTC()
+				}
+				out = append(out, fe)
+
+			case unix.DT_REG:
+				fe := protocol.FileEntry{
+					Name:     name,
+					Path:     childRel,
+					IsDir:    false,
+					GitState: states.of(childRel, false),
+				}
+				if fstatatNoFollow(dirFD, name, &st) == nil {
+					fe.Size = st.Size
+					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+				}
+				out = append(out, fe)
+
+			default:
+				hasStat := fstatatNoFollow(dirFD, name, &st) == nil
+				isDir := hasStat && st.Mode&unix.S_IFMT == unix.S_IFDIR
+				state := states.of(childRel, isDir)
+				collapsed := false
+				var full string
+				if isDir {
+					full = joinChildPath(dir, name)
+					for {
+						innerName, hasOnly := onlyFolderDir(full)
+						if !hasOnly {
+							break
+						}
+						collapsed = true
+						name += "/" + innerName
+						if childRel == "" {
+							childRel = innerName
+						} else {
+							childRel += "/" + innerName
+						}
+						full = joinChildPath(full, innerName)
+					}
+				}
+				fe := protocol.FileEntry{
+					Name:     name,
+					Path:     childRel,
+					IsDir:    isDir,
+					GitState: state,
+				}
+				if collapsed {
+					if meta := fastLstat(full); meta.exists {
+						fe.Size = meta.size
+						fe.ModTime = time.Unix(0, meta.modNano).UTC()
+					}
+				} else if hasStat {
+					fe.Size = st.Size
+					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+				}
+				out = append(out, fe)
+			}
+		}
 	}
-	return fastFileMeta{
-		exists:  true,
-		isDir:   st.Mode&unix.S_IFMT == unix.S_IFDIR,
-		size:    st.Size,
-		modNano: st.Mtim.Nano(),
-	}
+	return out, nil
 }
 
 // readRegularFileForSearch opens, fstats, and reads a regular file <= maxSize bytes
 // directly via unix syscalls, avoiding os.File / poll.FD / finalizer / os.fileStat allocations.
 func readRegularFileForSearch(path string, buf []byte, maxSize int) (data []byte, outBuf []byte, ok bool) {
-	var fd int
-	var err error
-	for {
-		fd, err = unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
-		if err != unix.EINTR {
-			break
-		}
-	}
+	fd, err := openAtReadOnly(unix.AT_FDCWD, path)
 	if err != nil {
 		return nil, buf, false
 	}
