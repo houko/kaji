@@ -305,8 +305,9 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 									if ws := app.SelectedWorkspace(); ws != nil {
 										root = ws.Cwd
 									}
-									openLink(cx, app, chatview.ClassifyDocumentLink(e.URL, activePath(), root))
+									openLink(app, chatview.ClassifyDocumentLink(e.URL, activePath(), root))
 								},
+								LinkMenu: webLinkMenu(cx, app),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
 								},

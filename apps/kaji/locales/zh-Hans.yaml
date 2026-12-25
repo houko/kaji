@@ -4357,6 +4357,24 @@ browserSessionTab:
   message: 由会话打开
 browserViewportReset:
   message: 重置视口
+linkOpenInKaji:
+  message: "在 Kaji 浏览器中打开"
+linkOpenInSystem:
+  message: "在系统浏览器中打开"
+browserWindowHeld:
+  message: "此网页想要打开 {address}"
+browserDownloaded:
+  message: "已下载 {name}"
+browserDownloadFailed:
+  message: "无法下载 {name}：{error}"
+browserDownloadPageClosed:
+  message: "网页已关闭"
+browserDownloading:
+  message: "正在下载…"
+browserDownloadEnded:
+  message: "未下载"
+browserDownloadRemove:
+  message: "从列表中移除"
 browserCopyHostName:
   message: 复制浏览器主机名
 settingsBrowserTools:

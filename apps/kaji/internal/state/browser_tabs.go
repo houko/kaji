@@ -72,6 +72,8 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// Downloads are what pages gave to keep since the app started, the newest first.
+	Downloads *core.Signal[[]BrowserDownload]
 	// HostLabel is the name sessions see for this window in browser_list_hosts.
 	HostLabel  string
 	instanceID string
@@ -95,16 +97,22 @@ func newBrowserState(s *AppState) *BrowserState {
 	}
 	host = strings.TrimSuffix(host, ".local")
 	instance := uuid.NewString()
-	return &BrowserState{
+	b := &BrowserState{
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
+		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
 		forwards:   map[string][]shownForward{},
 	}
+	if !b.KeepsDownloads() {
+		// Nothing leads to the files of the last run any more.
+		go func() { _ = os.RemoveAll(b.ownDownloads()) }()
+	}
+	return b
 }
 
 // browserTabCommands run without a web view; the rest need the browser pane mounted.

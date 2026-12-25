@@ -272,19 +272,19 @@ func plainDocument(text string) textview.Document {
 	return textview.Document{Blocks: []textview.Block{textview.Paragraph{Content: inl}}}
 }
 
-// openReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL outside the app (Paseo assistant-file-links).
-func openReplyLink(cx *core.Scope, app *state.AppState, url string) {
+// openReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL where OpenWebLink says (Paseo assistant-file-links).
+func openReplyLink(app *state.AppState, url string) {
 	root := ""
 	if ws := app.SelectedWorkspace(); ws != nil {
 		root = ws.Cwd
 	}
-	openLink(cx, app, chatview.ClassifyLink(url, root))
+	openLink(app, chatview.ClassifyLink(url, root))
 }
 
-func openLink(cx *core.Scope, app *state.AppState, l chatview.Link) {
+func openLink(app *state.AppState, l chatview.Link) {
 	switch l.Kind {
 	case chatview.LinkExternal:
-		cx.OpenURL(l.URL, nil)
+		app.OpenWebLink(l.URL)
 	case chatview.LinkFile:
 		app.OpenFileLink(l.Path)
 	}

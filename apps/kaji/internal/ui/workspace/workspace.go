@@ -251,7 +251,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
 												core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, conversation) }},
-												splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app.ActivePane.Get, renderPane)),
+												splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app, app.ActivePane.Get, renderPane)),
 												// The attention slot, the tray and the composer stay under whichever pane shows.
 												ComposerDock(cx, app, conv, func() bool {
 													return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
@@ -278,7 +278,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
-												paneSwitch(app.SplitPane.Get, renderPane),
+												paneSwitch(app, app.SplitPane.Get, renderPane),
 											},
 										},
 										{
@@ -347,7 +347,7 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 }
 
 // paneTab uses an underline for the fixed text tabs and a selection fill for closable tool tabs.
-func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
+func paneSwitch(app *state.AppState, active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
 	kinds := []state.PaneKind{
 		state.PaneChat,
 		state.PaneTerminal,
@@ -365,12 +365,41 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {
 		kind := k
+		if kind == state.PaneBrowser {
+			nodes = append(nodes, browserSwitch(app, active, build))
+			continue
+		}
 		nodes = append(nodes, core.Show{
 			When: func() bool { return active() == kind },
 			Then: func(*core.Scope) core.Node { return build(kind) },
 		})
 	}
 	return core.Group(nodes)
+}
+
+// browserSwitch shows the browser like every other pane, but keeps it hidden after the user turned to another one while a page still delivers a file, which would end with the page.
+func browserSwitch(app *state.AppState, active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		shown := func() bool { return active() == state.PaneBrowser }
+		was := false
+		held := core.NewMemo(cx, func() bool {
+			elsewhere := app.ActivePane.Get() == state.PaneBrowser || app.SplitPane.Get() == state.PaneBrowser
+			was = shown() || was && !elsewhere && app.Browser.Downloading()
+			return was
+		})
+		return core.Show{When: held.Get, Then: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					if !shown() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
+				Children: []core.Node{build(state.PaneBrowser)},
+			}
+		}}
+	})
 }
 
 func welcomeHero(cx *core.Scope, app *state.AppState) core.Node {

@@ -4357,6 +4357,24 @@ browserSessionTab:
   message: セッションが開いたタブ
 browserViewportReset:
   message: ビューポートをリセット
+linkOpenInKaji:
+  message: "Kaji のブラウザーで開く"
+linkOpenInSystem:
+  message: "システムのブラウザーで開く"
+browserWindowHeld:
+  message: "このページが {address} を開こうとしています"
+browserDownloaded:
+  message: "{name} をダウンロードしました"
+browserDownloadFailed:
+  message: "{name} をダウンロードできませんでした: {error}"
+browserDownloadPageClosed:
+  message: "ページが閉じられました"
+browserDownloading:
+  message: "ダウンロード中…"
+browserDownloadEnded:
+  message: "ダウンロードできませんでした"
+browserDownloadRemove:
+  message: "リストから削除"
 browserCopyHostName:
   message: ブラウザーホスト名をコピー
 settingsBrowserTools:

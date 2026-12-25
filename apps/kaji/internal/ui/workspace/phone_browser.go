@@ -58,6 +58,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			}}}},
 			core.Show{When: b.empty, Then: b.start},
 		}},
+		browserDownloads(cx, app),
 		b.picked(cx),
 		b.sheets(cx),
 	}}

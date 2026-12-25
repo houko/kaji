@@ -482,7 +482,8 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	return ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
 		Plugins:     rich.Plugins(),
-		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
+		LinkMenu:    webLinkMenu(cx, app),
 		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
 		StyleOf:              phoneTextStyle(colors),

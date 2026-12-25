@@ -868,6 +868,8 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
+			browserDownloads(cx, app),
+
 			// Built-in DevTools Console & DOM Inspector drawer
 			motion.Reveal{
 				When: devToolsOpen.Get,
