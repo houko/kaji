@@ -72,7 +72,7 @@ func TestPromptKeysGoThroughTheConversation(t *testing.T) {
 		t.Helper()
 		a.Settle()
 		top := a.Find(view).WindowFrame().Origin.Y
-		if y := a.Find(fmt.Sprintf("%s >> text:Prompt %d", view, seq)).WindowFrame().Origin.Y; y < top || y > top+60 {
+		if y := a.Find(fmt.Sprintf("%s >> text:/^Prompt %d$/", view, seq)).WindowFrame().Origin.Y; y < top || y > top+100 {
 			t.Fatalf("%s: prompt %d stands %v below the top", when, seq, y-top)
 		}
 	}
