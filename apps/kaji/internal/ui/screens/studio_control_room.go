@@ -113,7 +113,7 @@ func controlWaitText(cx *core.Scope, reason string) string {
 	case protocol.AttentionPermission:
 		return locales.AttentionNeedsPermission(cx)
 	}
-	return reason
+	return state.ErrorText(cx, reason)
 }
 
 func controlStatusSeat(st controlStatus) string {

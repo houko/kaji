@@ -281,7 +281,7 @@ func (j *journey) visitors() []visitor {
 			if r.Sub || r.Offline {
 				continue
 			}
-			guest(r.Workspace.Title, r.Summary(), choice{locales.StudioTalk(cx), lucide.MessageCircle, func() { a.Home.OpenRow(r); j.setJournal(true) }})
+			guest(r.Workspace.Title, r.Summary(cx), choice{locales.StudioTalk(cx), lucide.MessageCircle, func() { a.Home.OpenRow(r); j.setJournal(true) }})
 			if len(cast) == 4 {
 				break
 			}

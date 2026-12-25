@@ -6,13 +6,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// turnInterruptedRow is the quiet line that closes a turn that ended before it was done.
-func turnInterruptedRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
+// TurnInterruptedRow is the quiet line that closes a turn that ended before it was done.
+func TurnInterruptedRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: "turn-interrupted",
@@ -26,6 +27,13 @@ func turnInterruptedRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core
 			},
 		},
 	}
+}
+
+// PhoneTurnInterrupted is TurnInterruptedRow in a conversation on the phone.
+func PhoneTurnInterrupted(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
+	return phoneNote(cx, lucide.CircleStop, phone.ColorsOf(cx).Faint, func() string {
+		return turnInterruptedText(cx, item(), func(d time.Duration) string { return phoneSpan(cx, d) })
+	})
 }
 
 // turnInterruptedText says why a turn ended early, with its time as span writes it. A reason this version does not know reads as the daemon put it.

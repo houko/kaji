@@ -249,24 +249,32 @@ func (c SlotCard) Summary() string {
 	return ""
 }
 
+// ErrorText is an agent's LastError as the user reads it: Kaji's own reason in their language, a provider's as it was given.
+func ErrorText(cx *core.Scope, lastError string) string {
+	if lastError == protocol.TurnCutByExitText {
+		return locales.TurnCutByExit(cx)
+	}
+	return lastError
+}
+
 // Summary is what row r says under its title: the question or permission it waits on, else its agent's last error, reply or prompt.
-func (r HomeRow) Summary() string {
+func (r HomeRow) Summary(cx *core.Scope) string {
 	if r.HasCard {
 		return r.Card.Summary()
 	}
 	if r.Kind == AttentionFailed && r.Agent.LastError != "" {
-		return r.Agent.LastError
+		return ErrorText(cx, r.Agent.LastError)
 	}
 	return nonEmptyString(r.Agent.LastAssistantText, r.Agent.LastUserText)
 }
 
 // WaitSummary is what ranked workspace r waits on the user for, in the one line its row in Home's Needs you says (HomeRow.Summary): its most urgent decision's ask, else its agent's last error, reply or prompt.
-func WaitSummary(r RankedWorkspace, agents []protocol.AgentSnapshot) string {
+func WaitSummary(cx *core.Scope, r RankedWorkspace, agents []protocol.AgentSnapshot) string {
 	row := HomeRow{Workspace: r.Workspace, Kind: r.Kind, Agent: r.Top}
 	if cards := decisionCards(r.Workspace.ID, agents); len(cards) > 0 {
 		row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
 	}
-	return row.Summary()
+	return row.Summary(cx)
 }
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's agents and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.

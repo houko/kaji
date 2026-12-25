@@ -689,7 +689,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		return restackTimelineCard(cx, app, itemFn)
 
 	case protocol.TimelineTurnInterrupted:
-		return turnInterruptedRow(cx, itemFn)
+		return TurnInterruptedRow(cx, itemFn)
 
 	default:
 		return core.View{

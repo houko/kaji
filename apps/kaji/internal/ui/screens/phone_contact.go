@@ -349,7 +349,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	}
 	reason := func() string {
 		if r := c.row(); r.Kind == state.AttentionFailed {
-			return strings.TrimSpace(cmp.Or(r.Agent.LastError, r.Mission.WaitReason))
+			return strings.TrimSpace(cmp.Or(state.ErrorText(cx, r.Agent.LastError), r.Mission.WaitReason))
 		}
 		return ""
 	}

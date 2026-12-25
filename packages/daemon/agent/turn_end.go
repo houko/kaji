@@ -52,7 +52,7 @@ func interruptedItem(turnID, reason string, took time.Duration) protocol.Timelin
 	took = max(took, 0)
 	text := "Stopped after " + max(took.Round(time.Second), time.Second).String()
 	if reason == protocol.TurnInterruptedDaemonExit {
-		text = "Kaji quit unexpectedly before this turn was done"
+		text = protocol.TurnCutByExitText
 	}
 	return protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, ID: "end-" + uuid.NewString()[:8], TurnID: turnID, Text: text, Interrupted: reason, TurnDurationMs: took.Milliseconds()}
 }
