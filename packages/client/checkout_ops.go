@@ -109,10 +109,10 @@ func (c *Client) CommitDiff(ctx context.Context, cwd, sha string) (protocol.Comm
 	return out, c.Call(ctx, protocol.MsgCheckoutCommitDiffReq, protocol.CommitDiffRequest{Cwd: cwd, Sha: sha}, &out)
 }
 
-// CommitFileDiff returns one file's changes in a commit.
-func (c *Client) CommitFileDiff(ctx context.Context, cwd, sha, path string) (protocol.CommitDiffResponse, error) {
+// CommitFileDiff returns one file's changes in a commit. oldPath is the earlier path of a renamed file, else "".
+func (c *Client) CommitFileDiff(ctx context.Context, cwd, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
 	var out protocol.CommitDiffResponse
-	return out, c.Call(ctx, protocol.MsgCheckoutCommitFileDiffReq, protocol.CommitDiffRequest{Cwd: cwd, Sha: sha, Path: path}, &out)
+	return out, c.Call(ctx, protocol.MsgCheckoutCommitFileDiffReq, protocol.CommitDiffRequest{Cwd: cwd, Sha: sha, Path: path, OldPath: oldPath}, &out)
 }
 
 // SubscribeCheckoutDiff starts a live diff subscription. onUpdate runs on the client's reader goroutine for every pushed change; the initial diff is returned. Call UnsubscribeCheckoutDiff with the returned id to stop it.
