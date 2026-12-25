@@ -598,3 +598,115 @@ func TestACPHistoryReplayParity(t *testing.T) {
 		t.Fatalf("unexpected items: %+v", items)
 	}
 }
+
+func TestSkipJSONValueIterativeParity(t *testing.T) {
+	validCases := []string{
+		`null`,
+		`true`,
+		`false`,
+		`0`,
+		`-123.45e+6`,
+		`"hello \"world\" \\ / \n\t"`,
+		`{}`,
+		`[]`,
+		`{"a":1,"b":[true,false,null,{"c":"d","e":[1,2,3]}]}`,
+		`[[[[[[[[1]]]]]]]]`,
+	}
+	for _, tc := range validCases {
+		next, ok := skipJSONValue([]byte(tc), 0, 0)
+		if !ok || next != len(tc) {
+			t.Fatalf("valid %s: got next=%d ok=%v", tc, next, ok)
+		}
+	}
+	invalidCases := []string{
+		``,
+		`{"a":1,}`,
+		`[1,2,]`,
+		`{"a" 1}`,
+		`{1:2}`,
+		`"unterminated`,
+		`tru`,
+		`1.`,
+		`1e`,
+		`[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]`, // depth > 16
+	}
+	for _, tc := range invalidCases {
+		if next, ok := skipJSONValue([]byte(tc), 0, 0); ok && next == len(tc) {
+			t.Fatalf("invalid %s unexpectedly accepted", tc)
+		}
+	}
+}
+
+func TestACPTerminalUnlimitedAndLimitedParity(t *testing.T) {
+	// Unlimited mode across multiple 32 KiB slabs.
+	unlim := &acpTerminal{running: true}
+	var want strings.Builder
+	chunk := []byte("0123456789abcdef-line-payload-你好-\n")
+	for range 2500 {
+		_, _ = unlim.Write(chunk)
+		want.Write(chunk)
+	}
+	if unlim.outputString() != want.String() || unlim.truncated {
+		t.Fatalf("unlimited mismatch: len=%d want=%d truncated=%v", len(unlim.outputString()), want.Len(), unlim.truncated)
+	}
+
+	// Limited mode: exact limit without truncation, then overflow wrapping multiple times.
+	lim := &acpTerminal{limit: 32, running: true}
+	_, _ = lim.Write([]byte("0123456789abcdef"))
+	_, _ = lim.Write([]byte("ghijklmnopqrstuv"))
+	if lim.truncated || lim.outputString() != "0123456789abcdefghijklmnopqrstuv" {
+		t.Fatalf("exact limit: truncated=%v got=%q", lim.truncated, lim.outputString())
+	}
+	_, _ = lim.Write([]byte("WXYZ"))
+	if !lim.truncated || lim.outputString() != "456789abcdefghijklmnopqrstuvWXYZ" {
+		t.Fatalf("after wrap: truncated=%v got=%q", lim.truncated, lim.outputString())
+	}
+	// Oversized single write with multi-byte UTF-8 boundary.
+	big := strings.Repeat("αβγ", 30) + "END"
+	_, _ = lim.Write([]byte(big))
+	got := lim.outputString()
+	if !lim.truncated || len(got) > 32 || !strings.HasSuffix(got, "END") {
+		t.Fatalf("oversized write: truncated=%v len=%d got=%q", lim.truncated, len(got), got)
+	}
+}
+
+func TestACPHistoryReplayEscapedChunks(t *testing.T) {
+	h := acpHistory{tools: make(map[string]int)}
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"line1\n\"quoted\"\\"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":"\tline2"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m1","content":{"type":"text","text":" \u0041"}}}`))
+	h.add(json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m2","content":{"type":"text","text":"second"}}}`))
+	items := h.finish()
+	if len(items) != 2 {
+		t.Fatalf("items=%+v", items)
+	}
+	if items[0].Text != "line1\n\"quoted\"\\\tline2 A" || items[1].Text != "second" {
+		t.Fatalf("unexpected items: %+v", items)
+	}
+}
+
+func TestClaudeListCommandsCacheInvalidatesOnNewSubdir(t *testing.T) {
+	cfgDir := t.TempDir()
+	cwd := t.TempDir()
+	c := NewClaudeProvider(protocol.ProviderUserConf{})
+	launch := LaunchOverride{Env: map[string]string{"CLAUDE_CONFIG_DIR": cfgDir}}
+	ctx := context.Background()
+
+	// Prime negative cache when no commands/skills dirs exist yet.
+	cmds, err := c.ListCommands(ctx, cwd, launch)
+	if err != nil || len(cmds) != 0 {
+		t.Fatalf("initial cmds=%+v err=%v", cmds, err)
+	}
+	// Create previously missing project skill dir; cache must invalidate immediately.
+	skillDir := filepath.Join(cwd, ".claude", "skills", "deploy")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\ndescription: Deploy app\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmds, err = c.ListCommands(ctx, cwd, launch)
+	if err != nil || len(cmds) != 1 || cmds[0].Name != "/deploy" || cmds[0].Description != "Deploy app" {
+		t.Fatalf("after creating skill dir: cmds=%+v err=%v", cmds, err)
+	}
+}

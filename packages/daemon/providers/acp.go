@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -546,7 +547,34 @@ func fastExtractACPTextChunk(raw []byte) (uint8, string, bool) {
 	return kind, text, true
 }
 
+// writeBuilderString2x appends s to b using 2x capacity growth instead of Go's 1.25x slice growth curve,
+// cutting reallocations and copied bytes by ~2x for long streaming replies.
+func writeBuilderString2x(b *strings.Builder, s string) {
+	if b.Cap()-b.Len() < len(s) {
+		if b.Cap() == 0 {
+			b.Grow(max(len(s), 512))
+		} else {
+			b.Grow(len(s))
+		}
+	}
+	b.WriteString(s)
+}
+
+func writeBuilderBytes2x(b *strings.Builder, p []byte) {
+	if b.Cap()-b.Len() < len(p) {
+		if b.Cap() == 0 {
+			b.Grow(max(len(p), 512))
+		} else {
+			b.Grow(len(p))
+		}
+	}
+	b.Write(p)
+}
+
 func skipJSONWS(b []byte, i int) int {
+	if i >= len(b) || b[i] > ' ' {
+		return i
+	}
 	for i < len(b) {
 		switch b[i] {
 		case ' ', '\t', '\r', '\n':
@@ -577,7 +605,7 @@ func scanJSONStringClean(b []byte, i int) int {
 			((x1 - jsonSwarOnes) &^ x1 & jsonSwarHigh) |
 			((x2 - jsonSwarOnes) &^ x2 & jsonSwarHigh)
 		if mask != 0 {
-			break
+			return i + (bits.TrailingZeros64(mask) >> 3)
 		}
 		i += 8
 	}
@@ -603,6 +631,82 @@ func scanSimpleJSONString(b []byte, i int) (start, end, next int, ok bool) {
 		i++
 	}
 	return 0, 0, 0, false
+}
+
+// readFastJSONBytes reads a JSON string literal into either a zero-copy sub-slice of b (when unescaped)
+// or into *scratch (when single-character escapes are present). Any \uXXXX escape returns ok=false.
+func readFastJSONBytes(b []byte, i int, scratch *[]byte) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, 0, false
+	}
+	i++
+	start := i
+	i = scanJSONStringClean(b, i)
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return b[start:i], i + 1, true
+		}
+		if c < 0x20 {
+			return nil, 0, false
+		}
+		if c == '\\' {
+			var out []byte
+			if scratch != nil {
+				out = append((*scratch)[:0], b[start:i]...)
+			} else {
+				out = make([]byte, 0, i-start+32)
+				out = append(out, b[start:i]...)
+			}
+			for i < len(b) {
+				ch := b[i]
+				if ch == '"' {
+					if scratch != nil {
+						*scratch = out
+					}
+					return out, i + 1, true
+				}
+				if ch < 0x20 {
+					return nil, 0, false
+				}
+				if ch == '\\' {
+					i++
+					if i >= len(b) {
+						return nil, 0, false
+					}
+					switch b[i] {
+					case '"', '\\', '/':
+						out = append(out, b[i])
+					case 'n':
+						out = append(out, '\n')
+					case 'r':
+						out = append(out, '\r')
+					case 't':
+						out = append(out, '\t')
+					case 'b':
+						out = append(out, '\b')
+					case 'f':
+						out = append(out, '\f')
+					default:
+						return nil, 0, false
+					}
+					i++
+					continue
+				}
+				runStart := i
+				i = scanJSONStringClean(b, i)
+				if i > runStart {
+					out = append(out, b[runStart:i]...)
+					continue
+				}
+				out = append(out, ch)
+				i++
+			}
+			return nil, 0, false
+		}
+		i++
+	}
+	return nil, 0, false
 }
 
 // readFastJSONString reads a JSON string literal supporting common single-character escapes.
@@ -673,157 +777,194 @@ func readFastJSONString(b []byte, i int) (string, int, bool) {
 	return "", 0, false
 }
 
+// skipJSONString skips a JSON string starting at b[i] == '"', returning the index after closing '"'.
+func skipJSONString(b []byte, i int) (int, bool) {
+	i++
+	for i < len(b) {
+		i = scanJSONStringClean(b, i)
+		if i >= len(b) {
+			return 0, false
+		}
+		c := b[i]
+		if c == '"' {
+			return i + 1, true
+		}
+		if c < 0x20 {
+			return 0, false
+		}
+		if c == '\\' {
+			i += 2
+			if i > len(b) {
+				return 0, false
+			}
+			continue
+		}
+		i++
+	}
+	return 0, false
+}
+
 // skipJSONValue skips one JSON value starting at b[i], returning the index after it.
-// Depth is bounded to guard against pathological nesting; returns ok=false on malformed input.
+// Uses an iterative stack for nested objects/arrays to avoid recursion overhead on large payloads.
 func skipJSONValue(b []byte, i, depth int) (int, bool) {
 	if depth > 16 || i >= len(b) {
 		return 0, false
 	}
-	switch b[i] {
-	case '"':
-		i++
-		for i < len(b) {
-			i = scanJSONStringClean(b, i)
-			if i >= len(b) {
-				return 0, false
-			}
-			c := b[i]
-			if c == '"' {
-				return i + 1, true
-			}
-			if c < 0x20 {
-				return 0, false
-			}
-			if c == '\\' {
-				i += 2
-				if i > len(b) {
-					return 0, false
-				}
-				continue
-			}
-			i++
+	var stack [18]byte // '}' for object, ']' for array
+	sp := 0
+	maxSp := 17 - depth
+
+	for {
+		if i >= len(b) {
+			return 0, false
 		}
-		return 0, false
-	case '{':
-		i = skipJSONWS(b, i+1)
-		if i < len(b) && b[i] == '}' {
-			return i + 1, true
-		}
-		for i < len(b) {
-			if b[i] != '"' {
-				return 0, false
-			}
+		switch b[i] {
+		case '"':
 			var ok bool
-			i, ok = skipJSONValue(b, i, depth+1)
+			i, ok = skipJSONString(b, i)
 			if !ok {
 				return 0, false
 			}
-			i = skipJSONWS(b, i)
-			if i >= len(b) || b[i] != ':' {
+		case '{':
+			if sp >= maxSp {
 				return 0, false
 			}
 			i = skipJSONWS(b, i+1)
-			i, ok = skipJSONValue(b, i, depth+1)
-			if !ok {
-				return 0, false
-			}
-			i = skipJSONWS(b, i)
 			if i >= len(b) {
 				return 0, false
-			}
-			if b[i] == ',' {
-				i = skipJSONWS(b, i+1)
-				continue
 			}
 			if b[i] == '}' {
-				return i + 1, true
+				i++
+			} else {
+				if b[i] != '"' {
+					return 0, false
+				}
+				var ok bool
+				i, ok = skipJSONString(b, i)
+				if !ok {
+					return 0, false
+				}
+				i = skipJSONWS(b, i)
+				if i >= len(b) || b[i] != ':' {
+					return 0, false
+				}
+				i = skipJSONWS(b, i+1)
+				stack[sp] = '}'
+				sp++
+				continue
 			}
-			return 0, false
-		}
-		return 0, false
-	case '[':
-		i = skipJSONWS(b, i+1)
-		if i < len(b) && b[i] == ']' {
-			return i + 1, true
-		}
-		for i < len(b) {
-			var ok bool
-			i, ok = skipJSONValue(b, i, depth+1)
-			if !ok {
+		case '[':
+			if sp >= maxSp {
 				return 0, false
+			}
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) {
+				return 0, false
+			}
+			if b[i] == ']' {
+				i++
+			} else {
+				stack[sp] = ']'
+				sp++
+				continue
+			}
+		case 't':
+			if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+				i += 4
+			} else {
+				return 0, false
+			}
+		case 'f':
+			if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+				i += 5
+			} else {
+				return 0, false
+			}
+		case 'n':
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				return 0, false
+			}
+		default:
+			start := i
+			if b[i] == '-' {
+				i++
+			}
+			digits := 0
+			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+				digits++
+				i++
+			}
+			if digits == 0 {
+				return 0, false
+			}
+			if i < len(b) && b[i] == '.' {
+				i++
+				frac := 0
+				for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+					frac++
+					i++
+				}
+				if frac == 0 {
+					return 0, false
+				}
+			}
+			if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
+				i++
+				if i < len(b) && (b[i] == '+' || b[i] == '-') {
+					i++
+				}
+				exp := 0
+				for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+					exp++
+					i++
+				}
+				if exp == 0 {
+					return 0, false
+				}
+			}
+			if i == start {
+				return 0, false
+			}
+		}
+
+		// Close any completed containers and advance to the next sibling element/member.
+		for {
+			if sp == 0 {
+				return i, true
 			}
 			i = skipJSONWS(b, i)
 			if i >= len(b) {
 				return 0, false
 			}
-			if b[i] == ',' {
-				i = skipJSONWS(b, i+1)
+			wantClose := stack[sp-1]
+			if b[i] == wantClose {
+				i++
+				sp--
 				continue
 			}
-			if b[i] == ']' {
-				return i + 1, true
-			}
-			return 0, false
-		}
-		return 0, false
-	case 't':
-		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
-			return i + 4, true
-		}
-		return 0, false
-	case 'f':
-		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
-			return i + 5, true
-		}
-		return 0, false
-	case 'n':
-		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
-			return i + 4, true
-		}
-		return 0, false
-	default:
-		// Number
-		start := i
-		if b[i] == '-' {
-			i++
-		}
-		digits := 0
-		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-			digits++
-			i++
-		}
-		if digits == 0 {
-			return 0, false
-		}
-		if i < len(b) && b[i] == '.' {
-			i++
-			frac := 0
-			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-				frac++
-				i++
-			}
-			if frac == 0 {
+			if b[i] != ',' {
 				return 0, false
 			}
-		}
-		if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
-			i++
-			if i < len(b) && (b[i] == '+' || b[i] == '-') {
-				i++
+			i = skipJSONWS(b, i+1)
+			if wantClose == '}' {
+				if i >= len(b) || b[i] != '"' {
+					return 0, false
+				}
+				var ok bool
+				i, ok = skipJSONString(b, i)
+				if !ok {
+					return 0, false
+				}
+				i = skipJSONWS(b, i)
+				if i >= len(b) || b[i] != ':' {
+					return 0, false
+				}
+				i = skipJSONWS(b, i+1)
 			}
-			exp := 0
-			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
-				exp++
-				i++
-			}
-			if exp == 0 {
-				return 0, false
-			}
+			break
 		}
-		if i == start {
-			return 0, false
-		}
-		return i, true
 	}
 }
 
@@ -1535,7 +1676,7 @@ func (p *ACPProvider) handleACPSessionNotification(
 				return
 			}
 			sink.OnAssistantDelta(fp.text)
-			lastText.WriteString(fp.text)
+			writeBuilderString2x(lastText, fp.text)
 			return
 		case acpFastThought:
 			if replaying || fp.text == "" {

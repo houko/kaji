@@ -79,7 +79,7 @@ func (s *claudeSession) handlePartial(ev map[string]any) {
 		if text == "" {
 			return
 		}
-		b.text.WriteString(text)
+		writeBuilderString2x(&b.text, text)
 		if b.kind == "thinking" {
 			turn.sink.OnReasoningDelta(text)
 			return
@@ -507,7 +507,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		if text == "" {
 			return true
 		}
-		b.text.WriteString(text)
+		writeBuilderString2x(&b.text, text)
 		if b.kind == "thinking" {
 			turn.sink.OnReasoningDelta(text)
 			return true

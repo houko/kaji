@@ -3,6 +3,7 @@ package terminal
 import (
 	"bytes"
 	"encoding/binary"
+	"math/bits"
 	"strings"
 	"unicode"
 )
@@ -16,16 +17,18 @@ const (
 
 // scanOSCTerminator returns the index >= i of the first BEL (0x07) or ESC (0x1b) in p, or len(p).
 func scanOSCTerminator(p []byte, i int) int {
-	for i+8 <= len(p) {
+	n := len(p)
+	for i+8 <= n {
 		w := binary.LittleEndian.Uint64(p[i : i+8])
 		x1 := w ^ oscSwarBEL
 		x2 := w ^ oscSwarESC
-		if (((x1-oscSwarOnes)&^x1)|((x2-oscSwarOnes)&^x2))&oscSwarHigh != 0 {
-			break
+		mask := (((x1 - oscSwarOnes) &^ x1) | ((x2 - oscSwarOnes) &^ x2)) & oscSwarHigh
+		if mask != 0 {
+			return i + (bits.TrailingZeros64(mask) >> 3)
 		}
 		i += 8
 	}
-	for i < len(p) && p[i] != 0x07 && p[i] != 0x1b {
+	for i < n && p[i] != 0x07 && p[i] != 0x1b {
 		i++
 	}
 	return i
@@ -38,6 +41,7 @@ const maxOSCPayload = 4096
 type oscScanner struct {
 	state    int
 	buf      []byte
+	bufArr   [128]byte
 	overflow bool
 
 	lastTitleRaw       []byte
@@ -81,10 +85,55 @@ func (s *oscScanner) write(p []byte) {
 				}
 				pos := scan + off
 				if p[pos-1] == 0x1b {
+					next := pos + 1
+					// Fast-skip common ignored OSC sequences (such as OSC 8 hyperlinks) inline
+					// without transitioning through the outer state switch twice per hyperlink.
+					if next < len(p) {
+						c0 := p[next]
+						if c0 != '0' && c0 != '2' && c0 != '6' {
+							t := scanOSCTerminator(p, next+1)
+							if t < len(p) {
+								if p[t] == 0x07 {
+									scan = t + 2
+									i = t + 1
+									continue
+								}
+								// p[t] == 0x1b
+								if t+1 < len(p) {
+									if p[t+1] == '\\' {
+										scan = t + 3
+										i = t + 2
+										continue
+									}
+									if p[t+1] == ']' {
+										// Back-to-back ESC ] starts a new OSC immediately.
+										pos = t + 1
+										next = pos + 1
+									} else {
+										scan = t + 3
+										i = t + 2
+										continue
+									}
+								} else {
+									s.state = oscStringEscape
+									s.overflow = true
+									return
+								}
+							} else {
+								s.state = oscString
+								s.overflow = true
+								return
+							}
+						}
+					}
 					s.state = oscString
-					s.buf = s.buf[:0]
+					if s.buf == nil {
+						s.buf = s.bufArr[:0]
+					} else {
+						s.buf = s.buf[:0]
+					}
 					s.overflow = false
-					i = pos + 1
+					i = next
 					found = true
 					break
 				}
@@ -102,7 +151,11 @@ func (s *oscScanner) write(p []byte) {
 			switch b {
 			case ']':
 				s.state = oscString
-				s.buf = s.buf[:0]
+				if s.buf == nil {
+					s.buf = s.bufArr[:0]
+				} else {
+					s.buf = s.buf[:0]
+				}
 				s.overflow = false
 			case 0x1b:
 			default:
