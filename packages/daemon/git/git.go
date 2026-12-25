@@ -440,7 +440,11 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 		_, err := runGit(ctx, cwd, "checkout", "-b", branch)
 		return err
 	}
-	_, err := runGit(ctx, cwd, "checkout", branch)
+	if strings.HasPrefix(branch, "-") && branch != "-" {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	// Without the separator git takes a name that is no branch as a file and throws away its changes.
+	_, err := runGit(ctx, cwd, "checkout", branch, "--")
 	return err
 }
 
@@ -456,10 +460,11 @@ func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
 
 func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error {
 	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "reset", "HEAD")
+		_, err := runGit(ctx, cwd, "reset")
 		return err
 	}
-	args := append([]string{"reset", "HEAD", "--"}, paths...)
+	// HEAD is left out because it does not resolve before the first commit.
+	args := append([]string{"reset", "--"}, paths...)
 	_, err := runGit(ctx, cwd, args...)
 	return err
 }
@@ -476,7 +481,9 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 	for _, p := range paths {
 		if _, err := runGit(ctx, cwd, "checkout", "--", p); err != nil {
 			// Untracked file: remove with git clean instead.
-			if _, cleanErr := runGit(ctx, cwd, "clean", "-fd", "--", p); cleanErr != nil && firstErr == nil {
+			removed, cleanErr := runGit(ctx, cwd, "clean", "-fd", "--", p)
+			// clean succeeds without a word when no untracked file matches either.
+			if (cleanErr != nil || strings.TrimSpace(removed) == "") && firstErr == nil {
 				firstErr = err
 			}
 		}
