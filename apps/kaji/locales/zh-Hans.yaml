@@ -1460,6 +1460,16 @@ actionUnarchive:
   message: 恢复工作区
 workspaceRestored:
   message: "已恢复工作区 {title}"
+worktreeRemovalFailed:
+  message: "无法删除 {title} 的 worktree"
+worktreeRemovalPartial:
+  message: "部分文件可能已被删除。"
+worktreeRemovalRunning:
+  message: "正在删除 {title} 的 worktree…"
+workspaceRestoring:
+  message: "正在恢复 {title}…"
+workspaceRestoredPartial:
+  message: "已恢复 {title}，但部分文件可能已丢失"
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:

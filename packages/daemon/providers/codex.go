@@ -640,21 +640,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// 3. Build turn input (text + localImage attachments) and start turn.
-	var nonImage []protocol.AgentAttachment
-	var inputItems []map[string]any
-	for _, a := range req.Attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			inputItems = append(inputItems, map[string]any{"type": "localImage", "path": a.Path})
-		} else {
-			nonImage = append(nonImage, a)
-		}
-	}
-	promptText := appendAttachmentsToPrompt(req.Prompt, nonImage)
-	inputItems = append([]map[string]any{{"type": "text", "text": promptText}}, inputItems...)
-
 	turnParams := map[string]any{
 		"threadId": threadID,
-		"input":    inputItems,
+		"input":    codexTurnInput(req),
 	}
 	if req.ThinkingOption != "" {
 		turnParams["effort"] = req.ThinkingOption
@@ -777,6 +765,24 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 }
 
+// codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one.
+func codexTurnInput(req TurnRequest) []map[string]any {
+	var nonImage []protocol.AgentAttachment
+	var images []map[string]any
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			images = append(images, map[string]any{"type": "localImage", "path": a.Path})
+		} else {
+			nonImage = append(nonImage, a)
+		}
+	}
+	text := appendAttachmentsToPrompt(req.Prompt, nonImage)
+	if text == "" && len(images) > 0 {
+		return images
+	}
+	return append([]map[string]any{{"type": "text", "text": text}}, images...)
+}
+
 // codexDeveloperInstructions returns what a thread is told besides Codex's own instructions, or "" to leave the thread as configured. Kaji's instructions go here and not into baseInstructions, which would replace the ones Codex works by. The parameter replaces developer_instructions from the user's config.toml, so those come first. A resumed thread needs them too: Codex writes them into the conversation again after it compacts it.
 func codexDeveloperInstructions(ctx context.Context, call func(context.Context, string, any) (json.RawMessage, error), req TurnRequest) string {
 	if strings.TrimSpace(req.SystemPrompt) == "" {
@@ -830,6 +836,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		}
 	}
 	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
+	if prompt == "" {
+		// The CLI always sends its prompt argument as text, so pictures sent alone are named in it.
+		prompt = appendAttachmentsToPrompt("", req.Attachments)
+	}
 	if req.SystemPrompt != "" {
 		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
 	}
