@@ -158,11 +158,13 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			Protocol  string `json:"protocol"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		dir, err := d.git.CloneRepo(ctx, req.Repo, req.TargetDir, req.Protocol)
+		dir, err := d.git.CloneRepo(ctx, req.Repo, expandHome(strings.TrimSpace(req.TargetDir)), req.Protocol)
 		var proj *protocol.Project
 		if err == nil {
 			if p, perr := d.createProject(ctx, protocol.CreateProjectRequest{Path: dir}); perr == nil {
 				proj = &p
+			} else {
+				err = fmt.Errorf("cloned into %s, but it could not be added as a project: %w", dir, perr)
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgGitCloneResp, sm.RequestID, map[string]any{
@@ -409,8 +411,8 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, nil, err)
 			return true
 		}
-		files, err := d.hub.BuildManifest(req.Dir, req.Exclude)
-		d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, protocol.DirSyncManifestResponse{Files: files}, err)
+		res, err := d.hub.BuildManifest(req.Dir, req.Exclude)
+		d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgDirSyncReadReq:

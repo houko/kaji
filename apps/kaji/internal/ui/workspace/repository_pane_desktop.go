@@ -193,7 +193,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 			if p.open.GetUntracked() == r {
 				reload()
 			}
-		})
+		}, func(error) {})
 	})
 }
 

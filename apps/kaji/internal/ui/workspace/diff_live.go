@@ -55,22 +55,26 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if k.cwd == "" || !k.connected || cl == nil {
 			return
 		}
+		req := protocol.CheckoutDiffRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}
 		if k.noTurn {
-			app.DiffFiles.Set(nil)
-			app.DiffReview.Error.Set(nil)
+			app.DiffReview.Show(req, protocol.CheckoutDiffResponse{})
 			return
 		}
 		followCheckoutDiff(cx, app, cl, protocol.CheckoutDiffSubscribeRequest{Cwd: k.cwd, Mode: k.mode, BaseRef: k.base, IgnoreWhitespace: k.ignoreWhitespace, FromRef: k.fromRef, ToRef: k.toRef}, func(d protocol.CheckoutDiffResponse) {
 			if liveDiffCurrent(app, k) {
-				app.DiffFiles.Set(d.Files)
-				app.DiffReview.Error.Set(d.Error)
+				app.DiffReview.Show(req, d)
+			}
+		}, func(err error) {
+			// The refresh of the workspace may have read the same diff meanwhile, which then only gets no live updates.
+			if app.Client() == cl && !app.DiffReview.Shows(req) {
+				app.DiffReview.ReadFailed(req, err)
 			}
 		})
 	})
 }
 
-// followCheckoutDiff subscribes to a diff until cx ends and calls show, on the app's scope, with the first one and every change.
-func followCheckoutDiff(cx *core.Scope, app *state.AppState, cl *client.Client, req protocol.CheckoutDiffSubscribeRequest, show func(protocol.CheckoutDiffResponse)) {
+// followCheckoutDiff subscribes to a diff until cx ends and calls show, on the app's scope, with the first one and every change. It calls failed there when the subscription is refused before cx ends.
+func followCheckoutDiff(cx *core.Scope, app *state.AppState, cl *client.Client, req protocol.CheckoutDiffSubscribeRequest, show func(protocol.CheckoutDiffResponse), failed func(error)) {
 	var mu sync.Mutex
 	subID := ""
 	cancelled := false
@@ -86,6 +90,14 @@ func followCheckoutDiff(cx *core.Scope, app *state.AppState, cl *client.Client, 
 			app.Scope.Post(func() { show(d) })
 		})
 		if err != nil {
+			app.Scope.Post(func() {
+				mu.Lock()
+				stale := cancelled
+				mu.Unlock()
+				if !stale {
+					failed(err)
+				}
+			})
 			return
 		}
 		mu.Lock()

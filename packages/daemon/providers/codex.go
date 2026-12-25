@@ -128,6 +128,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	cmd.WaitDelay = harnessExitGrace
 
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -532,6 +533,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		signalDone(io.EOF)
 	}()
+	exitError := func(err error) error {
+		return harnessExitError(ctx, "codex app-server", err, cmd, conn.Drained(), &stderrBuf)
+	}
 
 	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
 	initTimeout := 8 * time.Second
@@ -545,14 +549,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"},
 	}); err != nil {
-		if routed && errors.Is(err, io.EOF) {
-			// Wait ends the copy into stderrBuf, so it can be read.
-			_ = cmd.Wait()
-			if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
-				err = errors.New(msg)
-			}
-		}
-		return TurnResult{}, true, err
+		return TurnResult{}, true, exitError(err)
 	}
 	_ = conn.Notify("initialized", nil)
 
@@ -614,7 +611,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		threadRaw, err = callRPC(ctx, "thread/start", params)
 	}
 	if err != nil {
-		return TurnResult{}, false, err
+		return TurnResult{}, false, exitError(err)
 	}
 	var threadResp struct {
 		Thread struct {
@@ -635,25 +632,14 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	if compact != nil {
-		return codexCompactThread(ctx, callRPC, threadID, turnDone, &result, &resMu)
+		res, fallback, err := codexCompactThread(ctx, callRPC, threadID, turnDone, &result, &resMu)
+		return res, fallback, exitError(err)
 	}
 
 	// 3. Build turn input (text + localImage attachments) and start turn.
-	var nonImage []protocol.AgentAttachment
-	var inputItems []map[string]any
-	for _, a := range req.Attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			inputItems = append(inputItems, map[string]any{"type": "localImage", "path": a.Path})
-		} else {
-			nonImage = append(nonImage, a)
-		}
-	}
-	promptText := appendAttachmentsToPrompt(req.Prompt, nonImage)
-	inputItems = append([]map[string]any{{"type": "text", "text": promptText}}, inputItems...)
-
 	turnParams := map[string]any{
 		"threadId": threadID,
-		"input":    inputItems,
+		"input":    codexTurnInput(req),
 	}
 	if req.ThinkingOption != "" {
 		turnParams["effort"] = req.ThinkingOption
@@ -670,7 +656,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	turnRaw, err := callRPC(ctx, "turn/start", turnParams)
 	if err != nil {
-		return result, false, err
+		return result, false, exitError(err)
 	}
 	var turnResp struct {
 		Turn struct {
@@ -747,17 +733,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		resMu.Lock()
 		out := result
 		resMu.Unlock()
-		if err != nil && !errors.Is(err, io.EOF) {
-			return out, false, err
-		}
-		if errors.Is(err, io.EOF) && out.LastText == "" {
-			msg := strings.TrimSpace(stderrBuf.String())
-			if msg == "" {
-				msg = "codex app-server exited before turn completed"
-			}
-			return out, false, errors.New(msg)
-		}
-		return out, false, nil
+		// A turn that completed was signaled before the output ended, so an app-server that is gone here left its turn unfinished, even one that had begun to answer.
+		return out, false, exitError(err)
 	case <-ctx.Done():
 		endSteering()
 		resMu.Lock()
@@ -774,6 +751,24 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		return out, false, ctx.Err()
 	}
+}
+
+// codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one.
+func codexTurnInput(req TurnRequest) []map[string]any {
+	var nonImage []protocol.AgentAttachment
+	var images []map[string]any
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
+			images = append(images, map[string]any{"type": "localImage", "path": a.Path})
+		} else {
+			nonImage = append(nonImage, a)
+		}
+	}
+	text := appendAttachmentsToPrompt(req.Prompt, nonImage)
+	if text == "" && len(images) > 0 {
+		return images
+	}
+	return append([]map[string]any{{"type": "text", "text": text}}, images...)
 }
 
 // codexDeveloperInstructions returns what a thread is told besides Codex's own instructions, or "" to leave the thread as configured. Kaji's instructions go here and not into baseInstructions, which would replace the ones Codex works by. The parameter replaces developer_instructions from the user's config.toml, so those come first. A resumed thread needs them too: Codex writes them into the conversation again after it compacts it.
@@ -829,6 +824,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		}
 	}
 	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
+	if prompt == "" {
+		// The CLI always sends its prompt argument as text, so pictures sent alone are named in it.
+		prompt = appendAttachmentsToPrompt("", req.Attachments)
+	}
 	if req.SystemPrompt != "" {
 		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
 	}

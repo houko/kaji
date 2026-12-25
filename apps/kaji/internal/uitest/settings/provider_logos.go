@@ -20,7 +20,7 @@ func openOnboardingProviders(app *nsgotest.App) {
 	app.WaitFor("id:onboarding-dialog", 3*time.Second)
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-providers", 3*time.Second)
-	app.WaitFor("id:onboarding-providers >> text:Claude Code", 5*time.Second)
+	app.WaitFor("id:onboarding-providers >> id:provider-icon-claude", 5*time.Second)
 	app.Settle()
 }
 

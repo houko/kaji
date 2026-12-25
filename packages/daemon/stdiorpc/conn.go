@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unicode/utf8"
 
 	"github.com/sourcegraph/jsonrpc2"
@@ -81,9 +80,6 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		if readErr := c.Err(); readErr != nil {
 			return nil, fmt.Errorf("%s: %w", c.label(method), readErr)
 		}
-		return nil, io.EOF
-	case errors.Is(err, syscall.EPIPE):
-		// The peer ended before it read the request, which the write noticed ahead of the read.
 		return nil, io.EOF
 	}
 	return nil, err
@@ -274,9 +270,17 @@ func (s *lineStream) WriteObject(v any) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.w.Write(append(b, '\n'))
-	return err
+	if _, err = s.w.Write(append(b, '\n')); err != nil {
+		return &peerGoneError{err}
+	}
+	return nil
 }
+
+// peerGoneError is a write the peer no longer reads. It is an io.EOF like the end of the peer's output, since which of the two a call meets first is chance.
+type peerGoneError struct{ err error }
+
+func (e *peerGoneError) Error() string   { return e.err.Error() }
+func (e *peerGoneError) Unwrap() []error { return []error{io.EOF, e.err} }
 
 func (s *lineStream) Close() error { return s.w.Close() }
 

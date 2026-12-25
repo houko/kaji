@@ -850,19 +850,43 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Selection:  selection,
 						OnLoadMore: app.GitHistory.LoadMore,
 						Label:      locales.GitCommits(cx),
-						Empty: core.View{
-							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-							Children: []core.Node{
-								motion.Dial(cx, "pane-git"),
-								theme.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
-							},
-						},
-						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						Empty:      commitsEmptyState(cx, app),
+						Style:      core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					},
 					ops.commitDiffPanel(cx, selection),
 				},
 			},
 			ops.checkDetailsDialog(cx),
+		},
+	}
+}
+
+// commitsEmptyState stands for the commit graph while it has no commit: they are being read, could not be, or there are none.
+func commitsEmptyState(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	centered := core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)}
+	return core.Show{
+		When: app.GitHistory.Loading.Get,
+		Then: func(cx *core.Scope) core.Node {
+			return paneLoading("git-commits-loading", colors.Muted, func() string { return locales.GitCommitsLoading(cx) })
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return core.Show{
+				When: func() bool { return app.GitHistory.Error.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "git-commits-failed", Style: centered, Children: []core.Node{
+						theme.IconOf(lucide.TriangleAlert, 24, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+						theme.Textf(app.GitHistory.Error.Get, 14, ui.Medium, colors.Text),
+						motion.Action{TestID: "git-commits-retry", TextFunc: func() string { return locales.GitReadRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.GitHistory.Retry},
+					}}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{Style: centered, Children: []core.Node{
+						motion.Dial(cx, "pane-git"),
+						theme.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
+					}}
+				},
+			}
 		},
 	}
 }

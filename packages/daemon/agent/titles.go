@@ -62,6 +62,14 @@ func titleSourceFor(cfg protocol.AgentConfig) protocol.TitleSource {
 // demoProviderID is Kaji's scripted demo agent; its canned conversations are not worth a model call, so they keep the title cut from the prompt until the user regenerates it.
 const demoProviderID = "demo"
 
+// promptTitle is the title an agent gets from a prompt: the prompt's first line, else the name of its first attachment. Clients name a pasted file at random, so such a name is no title.
+func promptTitle(text string, attachments []protocol.AgentAttachment) string {
+	if strings.TrimSpace(text) == "" && len(attachments) > 0 && !strings.HasPrefix(attachments[0].Name, "pasted-") {
+		text = attachments[0].Name
+	}
+	return protocol.DeriveAgentTitle(text)
+}
+
 // scheduleAutoTitle generates a title in the background after a completed turn of an agent whose title Kaji still owns, once per agent per daemon run. Side chats keep the title cut from their question.
 func (m *Manager) scheduleAutoTitle(snap protocol.AgentSnapshot) {
 	if snap.SideChatOf != "" || snap.Provider == demoProviderID || snap.UserTitled() || m.titleGenerator() == nil {

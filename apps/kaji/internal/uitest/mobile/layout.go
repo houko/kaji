@@ -34,6 +34,8 @@ func CompactMobileLayout(t *testing.T) {
 	fixture.StartPhoneDemo(app)
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	// The page slides in, which Settle does not wait for.
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:workspace-surface").WindowFrame().Origin.X == 0 })
 	app.Settle()
 	// At rest the composer is ＋, the field and the microphone in it, side by side.
 	fits(t, app, 390, "id:btn-mobile-back", "id:thread-contact", "id:composer-add", "id:composer-mic")

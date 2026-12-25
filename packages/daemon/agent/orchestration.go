@@ -309,6 +309,20 @@ func (m *Manager) providerCanSteer(providerID string) bool {
 	return ok && sp.SupportsSteering()
 }
 
+// SetWorktreeEnv installs what agents learn about the worktree of their workspace, such as the port that is its own; other workspaces have nothing to tell.
+func (m *Manager) SetWorktreeEnv(fn func(workspaceID string) map[string]string) {
+	m.worktreeEnv.Store(&fn)
+}
+
+// withWorktreeEnv layers the agent's configured environment over that of its worktree, as a workspace's own variables do for its scripts.
+func (m *Manager) withWorktreeEnv(workspaceID string, configured map[string]string) map[string]string {
+	fn := m.worktreeEnv.Load()
+	if fn == nil || workspaceID == "" {
+		return configured
+	}
+	return mergeTurnEnv((*fn)(workspaceID), configured)
+}
+
 // turnEnv is the per-agent environment exported to provider processes.
 func turnEnv(snap protocol.AgentSnapshot) map[string]string {
 	env := map[string]string{
@@ -558,6 +572,9 @@ var sourcedKindToolNames = map[string]string{
 	protocol.AgentMessageKindPlugin:   "plugin_continue",
 }
 
+// agentMessageCallPrefix starts the call ID of every row sourcedMessageItem makes.
+const agentMessageCallPrefix = "kaji-agent-message:"
+
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another agent or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSource) protocol.TimelineItem {
 	name := "agent_message"
@@ -580,7 +597,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.AgentMessageSo
 		Type:          protocol.TimelineToolCall,
 		ID:            item.ID,
 		TurnID:        item.TurnID,
-		CallID:        "kaji-agent-message:" + item.ID,
+		CallID:        agentMessageCallPrefix + item.ID,
 		ToolName:      name,
 		ToolStatus:    protocol.ToolCallCompleted,
 		Attachments:   item.Attachments,
@@ -983,7 +1000,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Age
 		m.dropSubscription(sub.ID)
 		return
 	}
-	body := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
+	body := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, n.turnID))
 	src := &protocol.AgentMessageSource{
 		Kind:    protocol.AgentMessageKindNotification,
 		AgentID: child.ID,

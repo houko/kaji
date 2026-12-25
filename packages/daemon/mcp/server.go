@@ -74,7 +74,7 @@ type DaemonOps interface {
 
 	ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus, error)
 	StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error)
-	StopScript(workspaceID, scriptID string) error
+	StopScript(workspaceID, cwd, scriptID string) error
 
 	ListSchedules() ([]protocol.Schedule, error)
 	CreateSchedule(sc protocol.Schedule) (protocol.Schedule, error)
@@ -237,6 +237,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerPromptTools(c)
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
+	s.registerAdvisorTools(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)

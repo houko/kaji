@@ -156,6 +156,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
+	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
@@ -191,6 +192,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		return err
 	}
 
+	readDone := make(chan struct{})
 	call := func(cmdType string, fields map[string]any) (piRPCResponse, error) {
 		id := fmt.Sprintf("kaji-%d", nextID.Add(1))
 		ch := make(chan piRPCResponse, 1)
@@ -207,7 +209,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			payload[k] = v
 		}
 		if err := sendJSON(payload); err != nil {
-			return piRPCResponse{}, err
+			// Pi no longer reads: it is gone, whether or not the end of its output was seen yet.
+			return piRPCResponse{}, fmt.Errorf("%w: %w", io.EOF, err)
 		}
 		callCtx := ctx
 		// Pi answers prompt and compact only once the work is done, so the RPC timeout bounds neither.
@@ -216,8 +219,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			callCtx, cancel = context.WithTimeout(ctx, rpcTimeout)
 			defer cancel()
 		}
-		select {
-		case resp, ok := <-ch:
+		answer := func(resp piRPCResponse, ok bool) (piRPCResponse, error) {
 			if !ok {
 				return piRPCResponse{}, io.EOF
 			}
@@ -225,14 +227,25 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				return resp, fmt.Errorf("%s %s: %s", p.spec.ID, cmdType, resp.Error)
 			}
 			return resp, nil
+		}
+		select {
+		case resp, ok := <-ch:
+			return answer(resp, ok)
 		case <-callCtx.Done():
 			return piRPCResponse{}, callCtx.Err()
+		case <-readDone:
+			// The answer may have been the last thing Pi wrote. A call registered after the output ended has a channel nobody closes.
+			select {
+			case resp, ok := <-ch:
+				return answer(resp, ok)
+			default:
+				return piRPCResponse{}, io.EOF
+			}
 		}
 	}
 
 	extSession := &piRPCSession{ctx: ctx, req: req, sink: sink, call: call, send: sendJSON}
 
-	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
 		defer func() {
@@ -243,7 +256,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 			pendingMu.Unlock()
 			select {
-			case turnDone <- nil:
+			case turnDone <- io.EOF:
 			default:
 			}
 		}()
@@ -408,6 +421,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}()
 
+	exitError := func(err error) error {
+		return harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf)
+	}
+
 	// 1. Query session state so we record sessionId / sessionFile immediately.
 	if stResp, err := call("get_state", nil); err == nil && len(stResp.Data) > 0 {
 		var st struct {
@@ -454,6 +471,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		// 3-4. Compact the session; Pi answers once the compaction is saved.
 		resp, err := call("compact", piCompactFields(compact.Instructions))
 		if err != nil {
+			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			<-readDone
@@ -472,6 +490,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 
 		if _, err := call("prompt", promptFields); err != nil {
+			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			<-readDone
@@ -514,9 +533,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 
+	runErr = exitError(runErr)
 	_ = stdin.Close()
 	<-readDone
-	waitErr := cmd.Wait()
+	waitErr := waitHarness(cmd)
 	if runErr != nil {
 		return result, runErr
 	}
@@ -590,7 +610,12 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 		}
 		textAttachments = append(textAttachments, a)
 	}
-	return appendAttachmentsToPrompt(prompt, textAttachments), images
+	text := appendAttachmentsToPrompt(prompt, textAttachments)
+	if text == "" {
+		// Pi always sends its message as text, so pictures sent alone are named in it.
+		text = appendAttachmentsToPrompt("", attachments)
+	}
+	return text, images
 }
 
 func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {

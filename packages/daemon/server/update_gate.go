@@ -31,7 +31,7 @@ var errRestartHold = errors.New("the daemon is preparing to restart; try again o
 // updateGate tracks the work that blocks a restart and the prepare_restart hold.
 type updateGate struct {
 	mu sync.Mutex
-	// turns holds the agents working on a turn, by ID.
+	// turns holds the agents working on a turn or left with subagents that outlived one, by ID.
 	turns map[string]busyAgent
 	// workflows holds the running workflow runs, by run ID.
 	workflows map[string]busyWorkflow
@@ -50,6 +50,8 @@ type busyAgent struct {
 	title       string
 	turnID      string
 	permissions int
+	// subagentsOnly marks an agent whose turn ended while its provider's subagents go on.
+	subagentsOnly bool
 }
 
 type busyWorkflow struct {
@@ -69,7 +71,7 @@ func keyOf(b protocol.DaemonBusy) busyKey {
 	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.GitCommands, b.DetachedTurns, b.PreparingRestart}
 }
 
-// wireUpdateGate feeds the gate the agents that work on a turn; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishAgentMove).
+// wireUpdateGate feeds the gate the agents that work on a turn or left subagents running; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishAgentMove).
 func (d *Daemon) wireUpdateGate() {
 	g := &d.gate
 	g.mu.Lock()
@@ -77,15 +79,19 @@ func (d *Daemon) wireUpdateGate() {
 	g.workflows = make(map[string]busyWorkflow)
 	g.changed = make(chan struct{})
 	g.mu.Unlock()
-	setAgent := func(snap protocol.AgentSnapshot) {
-		working := snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing
+	setAgent := func(changed protocol.AgentSnapshot) {
+		id := changed.ID
 		g.mu.Lock()
-		prev, had := g.turns[snap.ID]
+		// The end of a turn and that of a subagent are reported by two goroutines, so an older snapshot can arrive last. The agent's current one decides.
+		snap, _ := d.agents.Get(id)
+		working := protocol.AgentHasOwnWork(snap)
+		prev, had := g.turns[id]
 		next := busyAgent{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions)}
+		next.subagentsOnly = snap.Status != protocol.AgentStatusRunning && snap.Status != protocol.AgentStatusInitializing
 		if working {
-			g.turns[snap.ID] = next
+			g.turns[id] = next
 		} else {
-			delete(g.turns, snap.ID)
+			delete(g.turns, id)
 		}
 		moved := had != working || (working && prev != next)
 		g.mu.Unlock()
@@ -144,6 +150,13 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	// detached reports whether the agent's turn goes on in its worker while the daemon restarts.
 	detached := make(map[string]bool)
 	for id, a := range g.turns {
+		if d.agentWorkers != nil && a.subagentsOnly {
+			// A session in a worker keeps its subagents. The agent is not detached, though: a workflow or schedule run that waits for it has no turn to take up again.
+			if _, ok := d.agentWorkers.LiveTurns(id); ok {
+				b.DetachedTurns++
+				continue
+			}
+		}
 		if d.agentWorkers != nil && a.turnID != "" && d.agentWorkers.HoldsTurn(id, a.turnID) {
 			detached[id] = true
 			b.DetachedTurns++

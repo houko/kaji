@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -159,7 +160,10 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 	}
 	for _, n := range req.Notes {
 		n.WorkspaceID = req.WorkspaceID
-		n.File = strings.TrimSpace(n.File)
+		// The diff finds a file's notes by its name in git.
+		if n.File = strings.TrimSpace(n.File); n.File != "" {
+			n.File = path.Clean(n.File)
+		}
 		n.Body = strings.TrimSpace(n.Body)
 		if n.File == "" || n.Body == "" {
 			return protocol.ReviewNotesUpdate{}, errors.New("a review note needs a file and a body")

@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // ErrNoPairingAddress reports a pairing link that names no address the CLI can dial, as links made for the former relay do.
@@ -53,9 +54,9 @@ func isPairingLink(host string) bool {
 	return strings.HasPrefix(h, "https://") && (strings.Contains(h, "offer=") || strings.Contains(h, "#offer"))
 }
 
-// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL.
+// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL. An anytls:// URI stays as it is for client.DialTransport.
 func hostToWSURL(host string) string {
-	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") {
+	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") || anytls.IsURI(host) {
 		return host
 	}
 	return "ws://" + host + "/ws"
@@ -117,7 +118,31 @@ func resolveDaemonTarget() (client.Options, error) {
 		}
 		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
+	if home := chosenHome(); home != "" {
+		// The configured port says nothing about whose daemon answers there: a new home is configured with the default port, which the user's main daemon has.
+		inst, ok, err := control.Find(FlagHome)
+		if err != nil {
+			return client.Options{}, err
+		}
+		if !ok {
+			return client.Options{}, fmt.Errorf("no daemon is running for the Kaji home %s; start one with kaji daemon start, or choose a daemon with --host", home)
+		}
+		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+	}
 	return client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
+}
+
+// chosenHome returns the Kaji home named by --home or $KAJI_HOME, or "" when the CLI uses the default one.
+func chosenHome() string {
+	if globalFlagChanged("home") {
+		return FlagHome
+	}
+	return strings.TrimSpace(os.Getenv("KAJI_HOME"))
+}
+
+// DaemonChosen reports whether a flag or the environment names the daemon, rather than leaving it to the default home.
+func DaemonChosen() bool {
+	return globalFlagChanged("host") || chosenHome() != "" || strings.TrimSpace(os.Getenv("KAJI_HOST")) != ""
 }
 
 func dialTarget(ctx context.Context, opts client.Options, handlers client.EventHandlers) (*client.Client, error) {

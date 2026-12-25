@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
@@ -94,6 +96,8 @@ type HostEntry struct {
 	SSHTarget  string `json:"sshTarget,omitempty"`
 	SSHPort    int    `json:"sshPort,omitempty"`
 	DaemonPort int    `json:"daemonPort,omitempty"`
+	// TunnelPassword is the password of the AnyTLS server (Transport == HostTransportAnyTLS). The keychain keeps it like Token; URL is the anytls:// URI without it.
+	TunnelPassword string `json:"-"`
 }
 
 // OpenFileTab tracks one open file inside the multi-tab code editor.
@@ -473,6 +477,8 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
+	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	Nodes *NodesState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
@@ -552,6 +558,9 @@ type AppState struct {
 	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
 	cfgSave    daemonConfigSave
 	cfgSaveSeq uint64
+	// providerReads counts the providers read one at a time, and providerReadAt holds the count at each one's last read (UI goroutine only).
+	providerReads  uint64
+	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost string
 	cfgWaiting  []waitingConfigEdit
@@ -830,6 +839,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
+	s.Nodes = newNodesState(cx, s)
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
@@ -1055,13 +1065,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 	}
 
+	shown := host // host.URL is still filled in below, while the interface runs this
 	s.Scope.Post(func() {
 		// Dials run on their own goroutines, so an older one can get here after the one that replaced it.
 		if seq < s.shownDial {
 			return
 		}
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
-		if s.ActiveHostID.GetUntracked() != host.ID {
+		if s.ActiveHostID.GetUntracked() != shown.ID {
 			s.ConnHelp.Set("")
 			s.ConnError.Set("")
 			s.RefusedHostID.Set("")
@@ -1074,8 +1085,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		}
 		s.PairingOffer.Set(nil)
 		s.PairingLink.Set("")
-		s.ActiveHostID.Set(host.ID)
-		s.dialed.Set(host)
+		s.ActiveHostID.Set(shown.ID)
+		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
@@ -1318,7 +1329,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				return
 			}
 			if help == "" {
-				help = s.sshHelp(host, cause)
+				help = cmp.Or(s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			}
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
@@ -1430,7 +1441,7 @@ func (s *AppState) refreshAll(done func()) {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
-	providersSince := s.providerPushes
+	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadAgentPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
@@ -1457,7 +1468,19 @@ func (s *AppState) refreshAll(done func()) {
 					s.Projects.Set(projects)
 				}
 				if wsErr == nil {
-					s.Workspaces.Set(s.mergeWorkspaceSnapshot(workspaces, wsSince))
+					merged := s.mergeWorkspaceSnapshot(workspaces, wsSince)
+					known := map[string]protocol.Workspace{}
+					for _, w := range s.Workspaces.GetUntracked() {
+						known[w.ID] = w
+					}
+					s.Workspaces.Set(merged)
+					for _, w := range merged {
+						if prev, ok := known[w.ID]; ok {
+							s.noteWorktreeRemoval(&prev, w)
+						} else {
+							s.noteWorktreeRemoval(nil, w)
+						}
+					}
 				}
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
@@ -1493,7 +1516,7 @@ func (s *AppState) refreshAll(done func()) {
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
-					s.Providers.Set(provs)
+					s.setProviders(provs, providerReads)
 				}
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
@@ -1533,8 +1556,15 @@ func (s *AppState) refreshAll(done func()) {
 		go func() {
 			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer scancel()
-			sessions, _ := cl.ListProviderSessions(sctx, "")
-			s.Scope.Post(func() { s.Sessions.Set(sessions) })
+			sessions, err := cl.ListProviderSessions(sctx, "")
+			if err != nil {
+				return
+			}
+			s.Scope.Post(func() {
+				if s.Client() == cl {
+					s.Sessions.Set(sessions)
+				}
+			})
 		}()
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
@@ -1643,6 +1673,11 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.WorkspaceSecrets.Set(nil)
 		s.ForgeIssues.Set(nil)
+		s.WorkspaceFiles.Set(nil)
+		s.CheckoutStatus.Set(nil)
+		s.GitBranches.Set(nil)
+		s.DiffReview.clear()
+		s.GitHistory.clear()
 		s.Shell.restoreWorkspaceSession(wsID)
 	}
 
@@ -1727,60 +1762,108 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	history := s.GitHistory.scope(cwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		files, _ := cl.ListFiles(ctx, cwd, "")
-		st, stErr := cl.CheckoutStatus(ctx, cwd, baseBranch)
-		var diffResp protocol.CheckoutDiffResponse
-		if diffOK {
-			diffResp, _ = cl.CheckoutDiff(ctx, diffReq)
-		}
-		commits, _ := cl.CheckoutCommits(ctx, history.request(0, historyPage))
-		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, scriptConfigErr, scriptErr := cl.ListScripts(ctx, wsID, cwd)
-		terms, termsErr := cl.ListTerminals(ctx, wsID)
-		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
-		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
-
-		s.Scope.Post(func() {
-			if s.Client() != cl || s.SelectedWorkspaceID.GetUntracked() != wsID {
-				return
+	// Each part is asked for and shown on its own, so that a slow one holds up no other. A part that fails leaves what showed before.
+	read := func(ask func(ctx context.Context) (show func())) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			show := ask(ctx)
+			s.Scope.Post(func() {
+				if s.Client() == cl && s.SelectedWorkspaceID.GetUntracked() == wsID {
+					show()
+				}
+			})
+		}()
+	}
+	read(func(ctx context.Context) func() {
+		files, err := cl.ListFiles(ctx, cwd, "")
+		return func() {
+			if err == nil {
+				s.WorkspaceFiles.Set(files)
 			}
-			s.WorkspaceFiles.Set(files)
-			if stErr == nil {
+		}
+	})
+	read(func(ctx context.Context) func() {
+		st, err := cl.CheckoutStatus(ctx, cwd, baseBranch)
+		return func() {
+			if err == nil {
 				s.setCheckoutStatus(st)
 			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		var resp protocol.CheckoutDiffResponse
+		var err error
+		if diffOK {
+			resp, err = cl.CheckoutDiff(ctx, diffReq)
+		}
+		return func() {
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			if cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()}); reflect.DeepEqual(cur, diffReq) && curOK == diffOK {
-				s.DiffFiles.Set(diffResp.Files)
-				s.DiffReview.Error.Set(diffResp.Error)
-				if len(diffResp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-					s.SelectedDiffPath.Set(diffResp.Files[0].Path)
-				}
+			cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+			if !reflect.DeepEqual(cur, diffReq) || curOK != diffOK {
+				return
 			}
-			if notesErr == nil {
-				s.ReviewNotes.apply(notes)
+			if err != nil {
+				s.DiffReview.ReadFailed(diffReq, err)
+				return
 			}
-			if reviewsErr == nil {
-				s.Reviews.apply(reviews...)
+			s.DiffReview.Show(diffReq, resp)
+			if len(resp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
+				s.SelectedDiffPath.Set(resp.Files[0].Path)
 			}
-			s.GitHistory.applyFirst(history, commits)
-			s.GitBranches.Set(branches)
-			if scriptErr == nil {
-				s.ScriptsError.Set(scriptConfigErr)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		commits, err := cl.CheckoutCommits(ctx, history.request(0, historyPage))
+		return func() { s.GitHistory.applyFirst(history, commits, err) }
+	})
+	read(func(ctx context.Context) func() {
+		branches, err := cl.CheckoutBranches(ctx, cwd)
+		return func() {
+			if err == nil {
+				s.GitBranches.Set(branches)
 			}
-			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
-				s.WorkspaceScripts.Set(scriptList)
+		}
+	})
+	read(func(ctx context.Context) func() {
+		scripts, configErr, err := cl.ListScripts(ctx, wsID, cwd)
+		return func() {
+			if err != nil {
+				return
 			}
-			if termsErr == nil {
+			s.ScriptsError.Set(configErr)
+			if scriptsAtStart == s.scriptRevision {
+				s.WorkspaceScripts.Set(scripts)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		terms, err := cl.ListTerminals(ctx, wsID)
+		return func() {
+			if err == nil {
 				s.applyTerminalList(termsAtStart, terms)
 			}
-		})
-	}()
+		}
+	})
+	read(func(ctx context.Context) func() {
+		notes, err := cl.ListReviewNotes(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.ReviewNotes.apply(notes)
+			}
+		}
+	})
+	read(func(ctx context.Context) func() {
+		reviews, err := cl.ListReviews(ctx, wsID)
+		return func() {
+			if err == nil {
+				s.Reviews.apply(reviews...)
+			}
+		}
+	})
 }
 
-// setCheckoutStatus shows st unless the status shown for the same checkout was read later: a surface refresh runs several requests in turn, so its status can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
+// setCheckoutStatus shows st unless the status shown for the same checkout was read later: the status a surface refresh asked for can arrive after a pushed update read after it, and would otherwise show the branch from before a switch.
 func (s *AppState) setCheckoutStatus(st protocol.CheckoutStatus) {
 	if cur := s.CheckoutStatus.GetUntracked(); cur != nil && filepath.Clean(cur.Cwd) == filepath.Clean(st.Cwd) && !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(cur.UpdatedAt) {
 		return
@@ -1825,7 +1908,7 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 {
 		return
 	}
 	s.EndDictation()
@@ -2091,15 +2174,17 @@ func (s *AppState) UnarchiveWorkspace(id string) {
 	if cl == nil || id == "" {
 		return
 	}
+	done := s.sayRestoring(id)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), restoreTimeout)
 		defer cancel()
 		ws, err := cl.UndoArchiveWorkspace(ctx, id)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
 		s.Scope.Post(func() {
+			done()
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
 			s.upsertWorkspace(ws)
 			s.NotifyInfo(locales.WorkspaceRestored(s.Scope, ws.Title))
 		})
@@ -2138,14 +2223,28 @@ func conversationMarkdown(ag protocol.AgentSnapshot, rows []protocol.TimelineRow
 func (s *AppState) StopActiveAgent() {
 	cl := s.Client()
 	agID := s.SelectedAgentID.GetUntracked()
-	if cl == nil || agID == "" {
+	if agID == "" {
+		return
+	}
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = cl.AbortAgent(ctx, agID)
+		if err := cl.AbortAgent(ctx, agID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(locales.AgentStopFailed(s.Scope, s.failureReason(err))) })
+		}
 	}()
+}
+
+// failureReason is why a request failed, for a message that says what did.
+func (s *AppState) failureReason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return locales.HostAnswerTimeout(s.Scope)
+	}
+	return err.Error()
 }
 
 func (s *AppState) UpdateActiveAgent(req protocol.UpdateAgentRequest) {
@@ -2781,6 +2880,14 @@ func (s *AppState) clearHostChoices() {
 	s.Providers.Set(nil)
 	s.UsageSnapshots.Set(nil)
 	s.usageReadAt = time.Time{}
+	s.Sessions.Set(nil)
+	s.Workflows.Set(nil)
+	s.WorkflowRuns.Set(nil)
+	s.Tunnels.Set(nil)
+	s.PushDevices.Set(nil)
+	s.SpeechStatus.Set(protocol.SpeechStatus{})
+	s.Profiles.Set(nil)
+	s.Skills.Set(nil)
 	s.Shell.ProjectSuggestions.Set(nil)
 	s.Shell.ProjectSuggestionsLoaded.Set(false)
 	s.Shell.ProjectSuggestionsLoading.Set(false)
@@ -2986,7 +3093,7 @@ func (s *AppState) OpenAddHost() {
 	s.AddHostOpen.Set(true)
 }
 
-// AddHostFromPairing parses a kaji://pair link or direct ws:// URL and connects.
+// AddHostFromPairing parses a kaji://pair link, a direct ws:// URL or an anytls:// link and connects.
 func (s *AppState) AddHostFromPairing(input, customName string) error {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -3004,6 +3111,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			URL:   input,
 			Color: "sky",
 		}
+	} else if anytls.IsURI(input) {
+		return s.AddAnyTLSHost(AnyTLSHost{Name: customName, Server: input})
 	} else {
 		offer, err := relay.DecodePairingURL(input)
 		if err != nil {
@@ -3026,6 +3135,15 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			Token:  offer.AuthToken,
 			Color:  "emerald",
 			PubKey: offer.DaemonPublicKey,
+		}
+		if offer.TailnetURL == "" && anytls.IsURI(offer.DirectURL) {
+			t, err := anytls.ParseURI(offer.DirectURL)
+			if err != nil {
+				return err
+			}
+			if err := host.useAnyTLS(t); err != nil {
+				return err
+			}
 		}
 		if offer.TailnetURL != "" {
 			if !tailnet.Supported {
@@ -3075,13 +3193,16 @@ func (s *AppState) upsertWorkspace(w protocol.Workspace) {
 	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == w.ID {
+			prev := list[i]
 			list[i] = w
 			s.Workspaces.Set(list)
+			s.noteWorktreeRemoval(&prev, w)
 			return
 		}
 	}
 	list = append([]protocol.Workspace{w}, list...)
 	s.Workspaces.Set(list)
+	s.noteWorktreeRemoval(nil, w)
 }
 
 func (s *AppState) upsertLabel(l protocol.WorkspaceLabel) {
