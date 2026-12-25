@@ -61,13 +61,13 @@ func TestReviewNotesLifecycle(t *testing.T) {
 	}
 
 	saved, err := cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{
-		{File: "main.go", StartLine: 2, EndLine: 3, Body: "  Log through the logger  ", AnchorText: protocol.ReviewNoteAnchor(src, 2, 3)},
+		{File: "./main.go", StartLine: 2, EndLine: 3, Body: "  Log through the logger  ", AnchorText: protocol.ReviewNoteAnchor(src, 2, 3)},
 		{File: "main.go", StartLine: 0, EndLine: 0, Side: protocol.ReviewNoteSideOld, Body: "Old side", AnchorText: "package old"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Notes) != 2 || saved.Notes[0].ID == "" || saved.Notes[0].Body != "Log through the logger" || saved.Notes[0].Side != protocol.ReviewNoteSideNew {
+	if len(saved.Notes) != 2 || saved.Notes[0].ID == "" || saved.Notes[0].File != "main.go" || saved.Notes[0].Body != "Log through the logger" || saved.Notes[0].Side != protocol.ReviewNoteSideNew {
 		t.Fatalf("upsert: %+v", saved.Notes)
 	}
 	if ev := next(); ev.WorkspaceID != wsID || len(ev.Notes) != 2 {

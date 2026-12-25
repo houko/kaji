@@ -377,9 +377,7 @@ func (s *Service) ListPRs(ctx context.Context, cwd, state string, limit int) ([]
 	if state == "" {
 		state = "open"
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+	limit = pageLimit(limit, 30, 100)
 	prs, err := f.ListPRs(ctx, cwd, state, limit)
 	return stampPRs(prs, f.ID()), err
 }
@@ -472,9 +470,7 @@ func (s *Service) ListForgeIssues(ctx context.Context, cwd, state string, limit 
 	if state == "" {
 		state = "open"
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 30
-	}
+	limit = pageLimit(limit, 30, 100)
 	issues, err := f.ListIssues(ctx, cwd, state, limit)
 	return stampIssues(issues, f.ID()), err
 }
@@ -485,10 +481,7 @@ func (s *Service) SearchForgeItems(ctx context.Context, req protocol.ForgeSearch
 	if err != nil {
 		return nil, err
 	}
-	limit := req.Limit
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
+	limit := pageLimit(req.Limit, 20, 50)
 	wantIssues, wantPRs := len(req.Kinds) == 0, len(req.Kinds) == 0
 	for _, k := range req.Kinds {
 		switch k {
