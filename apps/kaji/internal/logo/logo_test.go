@@ -387,3 +387,58 @@ func TestLayersKeepTheirOwnClips(t *testing.T) {
 		near(t, name+" right", m.At(156, 128), color.NRGBA{0x1f, 0x5f, 0x4a, 0xff})
 	}
 }
+
+func TestLuminanceLUTParity(t *testing.T) {
+	for v := range 256 {
+		s := float64(v) / 255
+		var want float64
+		if s <= 0.04045 {
+			want = s / 12.92
+		} else {
+			want = math.Pow((s+0.055)/1.055, 2.4)
+		}
+		if got := srgbLinearLUT[v]; math.Abs(got-want) > 1e-15 {
+			t.Fatalf("v=%d: got %g, want %g", v, got, want)
+		}
+	}
+}
+
+func TestHelpersParity(t *testing.T) {
+	if !squareBox("0 0 1024 1024") || !squareBox("0, 0, 1024.0, 1024.0") {
+		t.Fatal("valid viewBox rejected")
+	}
+	for _, bad := range []string{"", "0 0 1024", "0 0 1024 1024 0", "0 0 512 512", "0 0 1024 abc"} {
+		if squareBox(bad) {
+			t.Fatalf("invalid viewBox %q accepted", bad)
+		}
+	}
+	if !external("URL('https://example.com/a')") || external("url(#local)") || external("URL( '#ok' )") {
+		t.Fatal("external URL detection mismatch")
+	}
+	if !containsFoldASCII("fill: CurrentColor", "currentcolor") || !containsFoldASCII("VAR(--x)", "var(") {
+		t.Fatal("case-insensitive attribute check mismatch")
+	}
+}
+
+func TestRGBAToNRGBAInPlaceParity(t *testing.T) {
+	samples := []color.RGBA{
+		{0, 0, 0, 0},
+		{255, 255, 255, 255},
+		{10, 20, 30, 255},
+		{1, 0, 1, 1},
+		{64, 32, 127, 127},
+		{100, 50, 128, 128},
+		{200, 150, 254, 254},
+	}
+	m := image.NewRGBA(image.Rect(0, 0, len(samples), 1))
+	for i, c := range samples {
+		m.SetRGBA(i, 0, c)
+	}
+	got := rgbaToNRGBAInPlace(m)
+	for i, c := range samples {
+		want := color.NRGBAModel.Convert(c).(color.NRGBA)
+		if g := got.NRGBAAt(i, 0); g != want {
+			t.Fatalf("sample %v: got %v, want %v", c, g, want)
+		}
+	}
+}

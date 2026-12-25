@@ -259,17 +259,30 @@ func (m *Member) linger(ctx context.Context) {
 	}
 }
 
+var emptyJSONReply = []byte("{}\n")
+
+type errorReply struct {
+	Error string `json:"error"`
+}
+
 // reply writes a control response: busy daemons answer 409 with their reasons, other errors 500 with their text.
 func reply(w http.ResponseWriter, value any, err error) {
 	w.Header().Set("Content-Type", "application/json")
+	if err == nil {
+		if _, ok := value.(struct{}); ok {
+			_, _ = w.Write(emptyJSONReply)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(value)
+		return
+	}
 	var busy *BusyError
-	switch {
-	case errors.As(err, &busy):
+	if errors.As(err, &busy) {
 		w.WriteHeader(http.StatusConflict)
 		value = busy
-	case err != nil:
+	} else {
 		w.WriteHeader(http.StatusInternalServerError)
-		value = map[string]string{"error": err.Error()}
+		value = errorReply{Error: err.Error()}
 	}
 	_ = json.NewEncoder(w).Encode(value)
 }
@@ -290,11 +303,15 @@ func NewClient(socket string) *Client {
 func (c *Client) do(ctx context.Context, timeout time.Duration, method, path string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
+	var reqBody io.Reader
+	if in != nil {
+		body, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		reqBody = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://kaji"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, "http://kaji"+path, reqBody)
 	if err != nil {
 		return err
 	}
@@ -303,17 +320,17 @@ func (c *Client) do(ctx context.Context, timeout time.Duration, method, path str
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		if out == nil {
+			return nil
+		}
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-		if out == nil {
-			return nil
-		}
-		return json.Unmarshal(data, out)
-	case http.StatusConflict:
+	if resp.StatusCode == http.StatusConflict {
 		busy := &BusyError{}
 		if err := json.Unmarshal(data, busy); err != nil {
 			return err
