@@ -55,7 +55,7 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 	}
 	switch env.Type {
 	case protocol.EnvelopeHello:
-		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake"})
+		info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "fake"})
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage

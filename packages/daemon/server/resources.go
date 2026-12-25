@@ -29,6 +29,7 @@ func (d *Daemon) startResources() {
 		Thresholds: d.opts.ResourceThresholds,
 		OnPressure: func(ev protocol.HostPressureEvent) {
 			d.broadcastSessionEvent(protocol.MsgHostPressureEvent, ev)
+			d.eventHooks.hostPressure(ev.Pressure)
 		},
 	})
 	d.resources.SetEnabled(d.cfgMgr.Config().HostPressureWarnings)
@@ -71,7 +72,7 @@ func (d *Daemon) resourceOwners() []resources.Owner {
 		out = append(out, resources.Owner{Kind: protocol.ResourceKindTerminal, ID: tp.Info.ID, Name: name, WorkspaceID: tp.Info.WorkspaceID, Cwd: tp.Info.Cwd, PID: tp.PID})
 	}
 	for _, st := range d.scripts.Running() {
-		out = append(out, resources.Owner{Kind: protocol.ResourceKindScript, ID: st.ScriptID, Name: st.Name, WorkspaceID: st.WorkspaceID, PID: st.PID})
+		out = append(out, resources.Owner{Kind: protocol.ResourceKindScript, ID: st.ScriptID, Name: st.Name, WorkspaceID: st.WorkspaceID, Cwd: st.Cwd, PID: st.PID})
 	}
 	return out
 }
@@ -104,10 +105,10 @@ func (d *Daemon) endResource(ctx context.Context, req protocol.ResourcesEndReque
 	if err != nil {
 		return err
 	}
-	owned := false
+	owned, cwd := false, ""
 	for _, u := range usage {
 		if u.Kind == req.Kind && u.ID == req.ID && u.WorkspaceID == req.WorkspaceID && u.PID == req.PID {
-			owned = true
+			owned, cwd = true, u.Cwd
 			break
 		}
 	}
@@ -120,7 +121,7 @@ func (d *Daemon) endResource(ctx context.Context, req protocol.ResourcesEndReque
 	case protocol.ResourceKindTerminal:
 		return d.terminals.Kill(req.ID)
 	case protocol.ResourceKindScript:
-		return d.scripts.Stop(req.WorkspaceID, req.ID)
+		return d.scripts.Stop(req.WorkspaceID, cwd, req.ID)
 	}
 	return fmt.Errorf("unknown resource kind %q", req.Kind)
 }

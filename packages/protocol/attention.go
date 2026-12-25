@@ -531,9 +531,19 @@ func SessionNeedsInput(a SessionSnapshot) bool {
 
 // SessionWorking reports whether a session is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
 func SessionWorking(a SessionSnapshot) bool {
-	if a.Status == SessionStatusRunning || a.Status == SessionStatusInitializing || a.WaitingOn != nil {
-		return true
-	}
+	return inTurn(a) || a.WaitingOn != nil || hasRunningSubagent(a)
+}
+
+// SessionHasOwnWork reports whether a sleeping computer or a stopped daemon would interrupt a session: it runs a turn, or its provider's own subagents outlived the turn. Other than SessionWorking it leaves out a session that only waits for others, which count themselves. A command left running in the background does not count either: a development server would keep the computer awake and hold back updates for good. Archiving ends the subagents but lets a turn run out.
+func SessionHasOwnWork(a SessionSnapshot) bool {
+	return inTurn(a) || (!a.Archived && hasRunningSubagent(a))
+}
+
+func inTurn(a SessionSnapshot) bool {
+	return a.Status == SessionStatusRunning || a.Status == SessionStatusInitializing
+}
+
+func hasRunningSubagent(a SessionSnapshot) bool {
 	return slices.ContainsFunc(a.ProviderSubagents, func(s ProviderSubagent) bool {
 		return s.Status == ProviderSubagentRunning && !s.Dismissed
 	})

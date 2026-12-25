@@ -58,12 +58,12 @@ func matchSession(list []protocol.SessionSnapshot, ref string) (protocol.Session
 			return protocol.SessionSnapshot{}, fmt.Errorf("session %q is ambiguous: %s", ref, strings.Join(ids, ", "))
 		}
 	}
-	return protocol.SessionSnapshot{}, fmt.Errorf("session not found: %s (use \"kaji ls -a\" to list sessions)", ref)
+	return protocol.SessionSnapshot{}, fmt.Errorf("session not found: %s (use \"kaji ls -a%s\" to list sessions)", ref, OnArg())
 }
 
-// AmbientTargetsDaemon reports whether KAJI_SESSION_ID / KAJI_WORKSPACE_ID describe the daemon this command talks to. They belong to the daemon that launched the process, so a command aimed elsewhere with --host or --home has no caller there.
+// AmbientTargetsDaemon reports whether KAJI_SESSION_ID / KAJI_WORKSPACE_ID describe the daemon this command talks to. They belong to the daemon that launched the process, so a command aimed elsewhere with --host, --home or --on has no caller there.
 func AmbientTargetsDaemon() bool {
-	return FlagHost == "" && FlagHome == ""
+	return FlagHost == "" && FlagHome == "" && FlagOn == ""
 }
 
 // ResolveCallerSessionID returns the session running this command ($KAJI_SESSION_ID) after confirming the daemon knows it, or "".

@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"cmp"
 	"sort"
 	"time"
 
@@ -28,8 +29,10 @@ type Owner struct {
 	StartedAt time.Time
 }
 
-// key identifies the owner; script IDs repeat across workspaces, so the workspace is part of it.
-func (o Owner) key() string { return o.Kind + "\x00" + o.WorkspaceID + "\x00" + o.ID }
+// key identifies the owner; script IDs repeat across workspaces, so the workspace is part of it, or the directory for one that is no workspace.
+func (o Owner) key() string {
+	return o.Kind + "\x00" + cmp.Or(o.WorkspaceID, o.Cwd) + "\x00" + o.ID
+}
 
 // startSlack absorbs the delay between starting a process and recording it, and clock adjustments between the two.
 const startSlack = 3 * time.Second

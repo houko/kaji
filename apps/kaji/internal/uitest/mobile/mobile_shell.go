@@ -153,8 +153,8 @@ func MobileNewTask(t *testing.T) {
 		t.Fatal("an existing project must open the task composer without a workspace dialog")
 	}
 	// The page can open before the daemon's provider list arrives, so wait for the demo provider among the recipients.
-	app.WaitFor("id:compose-to-agent-demo", 5*time.Second)
-	app.Press("id:compose-to-agent-demo")
+	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
+	app.Press("id:compose-to-session-demo")
 	app.Type("id:home-dispatch-input", "Summarize the open work")
 	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
 	app.Press("id:home-dispatch-send")

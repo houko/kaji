@@ -82,7 +82,7 @@ func TestDaemonPhaseADFullBackendSuite(t *testing.T) {
 			t.Fatalf("forbidden provider %q should not be registered", forbidden)
 		}
 	}
-	for _, expected := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "kaji", "demo"} {
+	for _, expected := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "kaji", "everyapi-claude", "everyapi-codex", "everyapi-antigravity", "demo"} {
 		if !provMap[expected] {
 			t.Fatalf("expected provider %q to be registered", expected)
 		}

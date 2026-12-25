@@ -30,6 +30,10 @@ type profileProvider struct {
 	turns  Provider
 	conf   protocol.ProviderUserConf
 	launch LaunchOverride
+	// launchErr is why the launch cannot work here at all.
+	launchErr error
+	// routed marks a built-in EveryAPI profile, which runs the adapter of the provider it extends.
+	routed bool
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
 	ctx         context.Context
@@ -98,6 +102,9 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
 	}
+	if p.routed {
+		p.describeEveryAPI(&snap)
+	}
 	snap.Enabled = !p.conf.Disabled
 	if len(p.launch.Command) > 0 {
 		bin, _, ok := p.launch.resolve("", "")
@@ -108,6 +115,10 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 			snap.Version = probeBinaryVersion(ctx, bin)
 		} else {
 			snap.Status = protocol.ProviderStatusUnavailable
+		}
+		if err := p.everyAPIProblem(ok); err != nil {
+			snap.Status = protocol.ProviderStatusUnavailable
+			snap.Error = err.Error()
 		}
 	}
 
@@ -344,6 +355,9 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	if p.conf.Disabled {
 		return TurnResult{}, fmt.Errorf("provider %q is disabled in settings", p.id)
 	}
+	if p.launchErr != nil {
+		return TurnResult{}, p.launchErr
+	}
 	req.Launch = p.launch
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
 	res, err := p.turns.RunTurn(ctx, req, sink)
@@ -355,7 +369,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 
 func (p *profileProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
-	if p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
+	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
 	list, err := p.base.ListProviderSessions(ctx, cwd)

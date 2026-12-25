@@ -79,5 +79,6 @@ func NewSearchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Search only this workspace ID")
 	cmd.Flags().IntVar(&offset, "offset", 0, "Skip this many matches")
 	cmd.Flags().IntVar(&limit, "limit", 30, "Maximum matches")
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

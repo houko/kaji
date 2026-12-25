@@ -55,6 +55,7 @@ func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch
 			return req, errors.New("--new-branch and --pr-number are not used with --worktree-mode checkout-branch")
 		}
 		req.BranchName = branch
+		req.WorktreeAction = protocol.WorktreeActionCheckout
 	case "checkout-pr":
 		if prNumber <= 0 {
 			return req, errors.New("--worktree-mode checkout-pr requires --pr-number")
@@ -88,6 +89,9 @@ func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit st
 	if explicit = strings.TrimSpace(explicit); explicit != "" {
 		return FindWorkspace(ctx, cl, explicit)
 	}
+	if FlagOn != "" {
+		return protocol.Workspace{}, errors.New("pass --workspace to name the workspace on the host")
+	}
 	list, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
 		return protocol.Workspace{}, err
@@ -106,7 +110,24 @@ func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit st
 	if ws, ok := deepestWorkspaceFor(list, wd); ok {
 		return ws, nil
 	}
-	return protocol.Workspace{}, errors.New("no workspace holds the current directory; pass --workspace")
+	return protocol.Workspace{}, fmt.Errorf("%w; pass --workspace", errNoCurrentWorkspace)
+}
+
+var errNoCurrentWorkspace = errors.New("no workspace holds the current directory")
+
+// CurrentProjectID is the project of the workspace this command runs in, for commands that take --project.
+func CurrentProjectID(ctx context.Context, cl *client.Client) (string, error) {
+	ws, err := ResolveCurrentWorkspace(ctx, cl, "")
+	if errors.Is(err, errNoCurrentWorkspace) {
+		return "", fmt.Errorf("%w; pass --project", errNoCurrentWorkspace)
+	}
+	if err != nil {
+		return "", err
+	}
+	if ws.ProjectID == "" {
+		return "", fmt.Errorf("workspace %s has no project; pass --project", ws.ID)
+	}
+	return ws.ProjectID, nil
 }
 
 // deepestWorkspaceFor picks the workspace whose directory is dir or its deepest ancestor.

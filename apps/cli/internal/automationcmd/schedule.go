@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -183,6 +182,7 @@ func NewScheduleCmd() *cobra.Command {
 		newScheduleRunOnceCmd(),
 		newScheduleUpdateCmd(),
 		newScheduleHooksCmd(),
+		newScheduleRuntimeCmd(),
 	)
 	return cmd
 }
@@ -225,14 +225,14 @@ func newScheduleCreateCmd() *cobra.Command {
 				sc.Silent = silent
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
-			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
-			if cwd == "" {
-				if cmdutil.FlagHost != "" {
-					return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
-				}
-				cwd, _ = os.Getwd()
+			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
+			if cwd == "" && cmdutil.FlagHost != "" {
+				return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
 			}
-			sc.Cwd = cwd
+			var err error
+			if sc.Cwd, err = cmdutil.WorkingDir(cwd); err != nil {
+				return err
+			}
 			if maxRuns < 0 {
 				return errors.New("--max-runs must be a positive integer")
 			}
@@ -244,6 +244,16 @@ func newScheduleCreateCmd() *cobra.Command {
 				sc.ExpiresAt = exp
 			}
 			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+				if err != nil {
+					return err
+				}
+				if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
+					return err
+				}
+				if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
+					return err
+				}
 				saved, err := cl.CreateSchedule(ctx, sc)
 				if err != nil {
 					return err
@@ -253,12 +263,11 @@ func newScheduleCreateCmd() *cobra.Command {
 						return err
 					}
 				}
-				if cmdutil.StructuredOutput() {
-					cmdutil.PrintOutput(saved, nil)
-					return nil
-				}
-				fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
-				return printNewWebhook(ctx, cl, saved)
+				cmdutil.PrintOutput(saved, func() {
+					fmt.Printf("Created schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+					err = printNewWebhook(ctx, cl, saved)
+				})
+				return err
 			})
 		},
 	}
@@ -469,6 +478,10 @@ func newScheduleRunOnceCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				failed := run.Status == protocol.ScheduleRunFailed
+				if failed && !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+					return fmt.Errorf("run %s failed: %s", run.ID, run.Error)
+				}
 				cmdutil.PrintOutput(run, func() {
 					fmt.Printf("Started run %s (%s)", run.ID, run.Status)
 					if run.Error != "" {
@@ -476,6 +489,9 @@ func newScheduleRunOnceCmd() *cobra.Command {
 					}
 					fmt.Println()
 				})
+				if failed {
+					return fmt.Errorf("run %s failed: %s", run.ID, run.Error)
+				}
 				return nil
 			})
 		},
@@ -525,9 +541,12 @@ func newScheduleUpdateCmd() *cobra.Command {
 					sc.Prompt = prompt
 				}
 				if changed("provider") {
-					p, m, hasModel := strings.Cut(provider, "/")
-					sc.Provider = p
-					if hasModel {
+					p, m := cmdutil.SplitProviderModel(provider)
+					if p != sc.Provider {
+						// Models and thinking levels belong to a provider.
+						sc.Provider, sc.Model, sc.ThinkingOption = p, "", ""
+					}
+					if m != "" {
 						sc.Model = m
 					}
 				}
@@ -537,8 +556,26 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if changed("mode") {
 					sc.Mode = mode
 				}
+				if changed("provider") || changed("model") || changed("mode") {
+					p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
+					if err != nil {
+						return err
+					}
+					if changed("mode") {
+						if err := cmdutil.CheckProviderMode(p, sc.Mode); err != nil {
+							return err
+						}
+					}
+					if err := cmdutil.CheckProviderChoice(p, sc.Model, sc.ThinkingOption); err != nil {
+						return err
+					}
+				}
 				if changed("cwd") {
-					sc.Cwd = cwd
+					dir, err := cmdutil.WorkingDir(cwd)
+					if err != nil {
+						return err
+					}
+					sc.Cwd = dir
 				}
 				if changed("isolation") {
 					sc.Isolation = isolation
@@ -579,12 +616,13 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if cmdutil.StructuredOutput() || hadWebhook {
-					cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel()) })
-					return nil
-				}
-				fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
-				return printNewWebhook(ctx, cl, saved)
+				cmdutil.PrintOutput(saved, func() {
+					fmt.Printf("Updated schedule %s (%s)\n", saved.ID, saved.CadenceLabel())
+					if !hadWebhook {
+						err = printNewWebhook(ctx, cl, saved)
+					}
+				})
+				return err
 			})
 		},
 	}

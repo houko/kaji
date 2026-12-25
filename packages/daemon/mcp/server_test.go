@@ -88,7 +88,7 @@ func (f *fakeOps) ListScripts(string, string) ([]protocol.ScriptStatus, error) {
 func (f *fakeOps) StartScript(string, string, string) (protocol.ScriptStatus, error) {
 	return protocol.ScriptStatus{}, nil
 }
-func (f *fakeOps) StopScript(_, scriptID string) error {
+func (f *fakeOps) StopScript(_, _, scriptID string) error {
 	f.stopped = append(f.stopped, scriptID)
 	return nil
 }

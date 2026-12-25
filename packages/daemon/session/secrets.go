@@ -66,10 +66,11 @@ func (s *managerSink) assistant() *secrets.Stream {
 	return s.assistantStream
 }
 
-// flushStreamsLocked writes the reasoning and reply text the streams held back, at a tool call and when the turn ends.
+// flushStreamsLocked writes the reasoning and reply text the streams held back, and passes everything on, at a tool call and when the turn ends.
 func (s *managerSink) flushStreamsLocked() {
 	s.appendReasoningLocked(s.reasoning().Flush())
 	s.appendAssistantLocked(s.assistant().Flush())
+	s.passOnTextLocked(true)
 }
 
 func (s *managerSink) redactTodos(todos []protocol.TodoItem) []protocol.TodoItem {

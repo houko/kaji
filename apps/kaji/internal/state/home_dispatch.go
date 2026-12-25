@@ -327,7 +327,8 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 	go func() {
 		var one protocol.CreateWorkspaceResponse
 		var arena protocol.ArenaLaunchResponse
-		err := s.callOnHost(r.HostID, 2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+		// The lanes of an arena are created one after the other.
+		err := s.callOnHost(r.HostID, creationTimeout*time.Duration(max(r.Count, 1)), func(ctx context.Context, cl *client.Client) error {
 			var err error
 			if len(r.Attachments) > 0 && !cl.ServerInfo().Features.DispatchAttachments {
 				return incompatible

@@ -27,6 +27,18 @@ func waitGate(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+func nodeStatus(ctx context.Context, t *testing.T, cl *client.Client) protocol.DaemonStatus {
+	t.Helper()
+	var st protocol.DaemonStatus
+	if err := cl.Call(ctx, protocol.MsgDaemonStatusReq, nil, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.ServerID == "" || st.Version == "" || st.StartedAt.IsZero() {
+		t.Fatalf("daemon.status lacks what clients show: %+v", st)
+	}
+	return st
+}
+
 func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	home := t.TempDir()
 	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
@@ -111,6 +123,9 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 		done <- res
 	}()
 	waitGate(t, "the hold", func() bool { return busy().PreparingRestart })
+	if !nodeStatus(ctx, t, cl).Draining {
+		t.Fatal("daemon.status does not say that the daemon is draining during the hold")
+	}
 	snap, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: idle.ID, Text: "write the changelog"})
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +169,9 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	})
 	if b := busy(); b.PreparingRestart {
 		t.Fatal("the hold outlived cancel")
+	}
+	if nodeStatus(ctx, t, cl).Draining {
+		t.Fatal("daemon.status still says that the daemon is draining after cancel")
 	}
 	waitGate(t, "the session to settle", func() bool { return !busy().Busy })
 

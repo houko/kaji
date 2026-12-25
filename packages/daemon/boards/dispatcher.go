@@ -323,8 +323,10 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	now := d.now()
-	if c.Status != req.Status && req.Status == protocol.BoardDone {
+	if req.Status != protocol.BoardDone {
+		c.FinishedAt = nil
+	} else if c.Status != protocol.BoardDone {
+		now := d.now()
 		c.FinishedAt = &now
 	}
 	c.Status, c.Order = req.Status, order

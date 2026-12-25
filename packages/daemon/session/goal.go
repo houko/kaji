@@ -207,6 +207,10 @@ func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionS
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q is archived or closed", req.SessionID)
 	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, err
+	}
 	la.snap.Goal = &protocol.SessionGoal{
 		Objective:       objective,
 		Status:          protocol.GoalActive,

@@ -98,6 +98,13 @@ func RestoreGitCheckpoint(cwd, ref string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// A checkpoint of an empty directory, as in a new project, has nothing to restore, and git restore fails on it.
+	list := exec.CommandContext(ctx, "git", "ls-tree", ref)
+	list.Dir = cwd
+	if out, err := list.Output(); err == nil && len(bytes.TrimSpace(out)) == 0 {
+		return nil
+	}
+
 	// Overlay mode keeps files the checkpoint lacks; restoring only the worktree keeps a checkpoint's untracked files untracked instead of staging them.
 	cmd := exec.CommandContext(ctx, "git", "restore", "--source="+ref, "--worktree", "--overlay", "--", ".")
 	cmd.Dir = cwd

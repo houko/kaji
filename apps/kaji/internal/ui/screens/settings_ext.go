@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
@@ -1016,9 +1017,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											DetailFunc: func() string {
 												h := item()
 												if h.LatencyMs > 0 {
-													return fmt.Sprintf("%s · %dms", h.URL, h.LatencyMs)
+													return fmt.Sprintf("%s · %dms", anytls.Redact(h.URL), h.LatencyMs)
 												}
-												return h.URL
+												return anytls.Redact(h.URL)
 											},
 											Control: core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

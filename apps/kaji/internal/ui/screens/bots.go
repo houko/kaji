@@ -1157,7 +1157,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													ag := item()
 													if ag.WorkspaceID != "" {
 														app.SelectWorkspace(ag.WorkspaceID)
-														app.SelectedSessionID.Set(ag.ID)
+														app.SelectSession(ag.ID)
 													}
 												},
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},

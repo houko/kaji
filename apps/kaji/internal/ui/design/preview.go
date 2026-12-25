@@ -13,24 +13,20 @@ import (
 
 func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery, source string) core.Node {
 	colors := ui.ColorsOf(cx)
-	phone := core.NewSignal(cx, d.Kind.GetUntracked() == design.App)
+	phone := core.NewSignal(cx, design.KindOf(source) == design.App)
 	run := core.NewSignal(cx, false)
 	review := core.NewSignalFunc(cx, (*state.DesignDelivery)(nil), nil)
 	pickerReady := core.NewSignal(cx, false)
 	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
 	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
 	wide := core.NewSignal(cx, false)
-	return core.View{Style: fill, OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 610) }, Children: []core.Node{
+	spacious := core.NewSignal(cx, false)
+	return core.View{Style: fill, OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 610); spacious.Set(b.Size.Width >= 800) }, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, Padding: core.Symmetric(6, 10), FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1}},
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
 				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, d, g)}},
-				motion.Action{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, TextFunc: func() string {
-					if wide.Get() {
-						return locales.DesignNew(cx)
-					}
-					return ""
-				}, OnPress: func() { d.ChangeSource("") }},
+				labelled(spacious.Get, motion.Action{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, OnPress: func() { d.ChangeSource("") }}),
 				refreshButton(cx, g),
 				motion.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
 				motion.IconButton{TestID: "design-width", Size: 28,
@@ -62,22 +58,13 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					},
 					OnPress: func() { run.Set(!run.GetUntracked()) }},
 				core.Show{When: func() bool { return pickerReady.Get() && wide.Get() }, Then: func(cx *core.Scope) core.Node {
-					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 				}},
-
-				motion.Action{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
+				labelled(wide.Get, motion.Action{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
 					if app.NewDelivery(source, g.html.Get()).Submitted {
 						return locales.DeliveryReview(cx)
 					}
 					return locales.DesignImplement(cx)
-				}, TextFunc: func() string {
-					if wide.Get() {
-						if app.NewDelivery(source, g.html.Get()).Submitted {
-							return locales.DeliveryReview(cx)
-						}
-						return locales.DesignImplement(cx)
-					}
-					return ""
 				},
 					Disabled: func() bool { return review.Get() != nil || !ready() || d.Pending.Get() != "" }, OnPress: func() {
 						rec := app.NewDelivery(source, g.html.GetUntracked())
@@ -85,7 +72,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 							rec.Session = app.SelectedSessionID.GetUntracked()
 						}
 						review.Set(&rec)
-					}},
+					}}),
 			}},
 		core.View{Style: core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), JustifyContent: core.JustifyCenter}, Children: []core.Node{
 			core.Show{When: func() bool { return review.Get() == nil || wide.Get() }, Then: func(cx *core.Scope) core.Node {
@@ -136,4 +123,16 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 			})
 		}},
 	}}
+}
+
+// labelled shows the action's label beside its icon while there is room, and otherwise the icon alone: an empty text would still take the gap and push the icon off centre.
+func labelled(room func() bool, action motion.Action) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if room() {
+			action.TextFunc = action.LabelFunc
+		} else {
+			action.TextFunc = nil
+		}
+		return action
+	})
 }

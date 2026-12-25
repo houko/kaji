@@ -491,6 +491,11 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	}); err != nil {
 		return ProviderCatalog{}, err
 	}
+	if p.spec.AuthMethod != "" {
+		if _, err := rpc.Call(ctx, "authenticate", map[string]any{"methodId": p.spec.AuthMethod}); err != nil {
+			return ProviderCatalog{}, err
+		}
+	}
 	raw, err := rpc.Call(ctx, "session/new", map[string]any{"cwd": probeDir(), "mcpServers": []any{}})
 	if err != nil {
 		return ProviderCatalog{}, err

@@ -302,7 +302,7 @@ func (m *Manager) InvokeContext(ctx context.Context, pluginID, method string, pa
 	}
 	proc := m.process(pluginID)
 	if proc == nil {
-		return nil, fmt.Errorf("plugin %q: unknown method %q", pluginID, method)
+		return m.Invoke(pluginID, method, params)
 	}
 	if params == nil {
 		params = map[string]any{}

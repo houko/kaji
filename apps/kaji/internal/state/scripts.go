@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -33,31 +32,9 @@ func (s *AppState) ReloadScripts() {
 	}
 }
 
-// mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
-var mainScriptNames = []string{"run", "dev", "start"}
-
-// mainScript is the one of list that runs the project: its first service, else the script run last, else one named as such. It is false when list has none.
+// mainScript is protocol.MainScript, which `kaji script start` shares.
 func mainScript(list []protocol.ScriptStatus) (protocol.ScriptStatus, bool) {
-	if i := slices.IndexFunc(list, func(st protocol.ScriptStatus) bool { return st.Service }); i >= 0 {
-		return list[i], true
-	}
-	last := -1
-	for i, st := range list {
-		if st.StartedAt != nil && (last < 0 || st.StartedAt.After(*list[last].StartedAt)) {
-			last = i
-		}
-	}
-	if last >= 0 {
-		return list[last], true
-	}
-	for _, name := range mainScriptNames {
-		if i := slices.IndexFunc(list, func(st protocol.ScriptStatus) bool {
-			return strings.EqualFold(st.ScriptID, name) || strings.EqualFold(st.Name, name)
-		}); i >= 0 {
-			return list[i], true
-		}
-	}
-	return protocol.ScriptStatus{}, false
+	return protocol.MainScript(list)
 }
 
 // MainScript is the selected workspace's script that runs the project, false when it has none (tracked).

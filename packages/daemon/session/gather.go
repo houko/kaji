@@ -34,32 +34,7 @@ func (m *Manager) GatherFinish(callerID string, sessionIDs []string) ([]string, 
 		return nil, errors.New("name at least two sessions; a single one reports its end by itself")
 	}
 
-	groupID := "fg-" + uuid.NewString()[:8]
-	left := make(map[string]bool)
-	added := make(map[string]bool)
-	var joined []store.FinishSubscription
-	m.orch.mu.Lock()
-	for _, id := range ids {
-		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerSessionID: callerID, ChildSessionID: id, CreatedAt: time.Now().UTC()}
-		known := false
-		for _, cur := range m.orch.subs {
-			if cur.CallerSessionID == callerID && cur.ChildSessionID == id {
-				sub, known = cur, true
-				break
-			}
-		}
-		if sub.GroupID != "" {
-			left[sub.GroupID] = true
-		}
-		sub.GroupID = groupID
-		m.orch.subs[sub.ID] = sub
-		joined = append(joined, sub)
-		added[sub.ID] = !known
-	}
-	m.orch.mu.Unlock()
-	for _, sub := range joined {
-		_ = m.store.SaveFinishSubscription(sub)
-	}
+	groupID, joined, added, left := m.joinFinishGroup(callerID, ids)
 	// A session that runs reports its end itself. One that is idle never will when the caller had no subscription until now, or subscribed on creating it and has given it no work since.
 	for _, sub := range joined {
 		child, ok := m.Get(sub.ChildSessionID)
@@ -99,9 +74,39 @@ func (m *Manager) GatherFinish(callerID string, sessionIDs []string) ([]string, 
 	return waiting, nil
 }
 
+// joinFinishGroup subscribes callerID to the end of sessionIDs as one new group. It returns the group's subscriptions, which of them (by ID) are new, and the groups that sessions were taken from.
+func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID string, joined []store.FinishSubscription, added, left map[string]bool) {
+	groupID = "fg-" + uuid.NewString()[:8]
+	left = make(map[string]bool)
+	added = make(map[string]bool)
+	m.orch.mu.Lock()
+	for _, id := range sessionIDs {
+		sub := store.FinishSubscription{ID: "fs-" + uuid.NewString()[:8], CallerSessionID: callerID, ChildSessionID: id, CreatedAt: time.Now().UTC()}
+		known := false
+		for _, cur := range m.orch.subs {
+			if cur.CallerSessionID == callerID && cur.ChildSessionID == id {
+				sub, known = cur, true
+				break
+			}
+		}
+		if sub.GroupID != "" {
+			left[sub.GroupID] = true
+		}
+		sub.GroupID = groupID
+		m.orch.subs[sub.ID] = sub
+		joined = append(joined, sub)
+		added[sub.ID] = !known
+	}
+	m.orch.mu.Unlock()
+	for _, sub := range joined {
+		_ = m.store.SaveFinishSubscription(sub)
+	}
+	return groupID, joined, added, left
+}
+
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
 func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice, turnID string) {
-	report := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
+	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
 	if !ok || cur.Done {

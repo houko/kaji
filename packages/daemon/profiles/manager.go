@@ -26,6 +26,11 @@ func NewManager(st *store.Store) *Manager {
 	return &Manager{store: st}
 }
 
+// AdvisorID is the ID of the built-in profile that advises a session which names no other (session.Manager.AskAdvisor). The user's edited copy keeps the ID.
+const AdvisorID = "builtin-advisor"
+
+const advisorPrompt = "You advise another agent that does the work. Read the code its question depends on before you answer, and say what you did not check. Give one recommendation with its reasons and the main risk. When you review a plan, name what is wrong or missing in it, or say that it holds. When the session is stuck, question the assumption behind its attempts and give the next step that tells the possible causes apart. Do not do the work yourself and do not start or message other sessions."
+
 func builtinProfiles() []protocol.SessionProfile {
 	return []protocol.SessionProfile{
 		{
@@ -57,6 +62,36 @@ func builtinProfiles() []protocol.SessionProfile {
 			ThinkingOption: "medium",
 			SystemPrompt:   "Reproduce the bug, implement the smallest clean fix, and run tests to verify.",
 			Builtin:        true,
+		},
+		{
+			ID:             AdvisorID,
+			Name:           "Advisor",
+			Description:    "Claude's strongest model, asked by other sessions for advice, plan reviews and help when stuck",
+			Provider:       "claude",
+			Model:          "fable",
+			Mode:           "plan",
+			ThinkingOption: "high",
+			SystemPrompt:   advisorPrompt,
+			Builtin:        true,
+		},
+		{
+			ID:             "builtin-advisor-gpt",
+			Name:           "GPT Advisor",
+			Description:    "Second opinion from OpenAI's GPT, asked by other sessions alone or beside the other advisors",
+			Provider:       "codex",
+			Mode:           "plan",
+			ThinkingOption: "high",
+			SystemPrompt:   advisorPrompt,
+			Builtin:        true,
+		},
+		{
+			ID:           "builtin-advisor-gemini",
+			Name:         "Gemini Advisor",
+			Description:  "Second opinion from Google's Gemini, asked by other sessions alone or beside the other advisors",
+			Provider:     "gemini",
+			Mode:         "plan",
+			SystemPrompt: advisorPrompt,
+			Builtin:      true,
 		},
 		{
 			ID:             "builtin-demo",

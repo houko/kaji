@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -54,12 +53,8 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 	}
 	var b strings.Builder
 	b.WriteString(patch)
-	untracked, _ := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard")
-	for _, rel := range strings.Split(strings.TrimSpace(untracked), "\n") {
-		rel = strings.TrimSpace(rel)
-		if rel == "" {
-			continue
-		}
+	untracked, _ := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	for _, rel := range nulList(untracked) {
 		// Large untracked files (logs, dumps, build output that is not ignored) are listed without a patch so they are never read into memory whole; the prompt truncates patches far below this size anyway.
 		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes {
 			files = append(files, DiffStat{Path: rel, Change: "A"})
@@ -117,39 +112,29 @@ func countAddedLines(patch string) int {
 
 // diffStats merges `git diff --name-status` and `--numstat` for the same arguments.
 func diffStats(ctx context.Context, cwd string, args ...string) ([]DiffStat, error) {
-	nameStatus, err := runGit(ctx, cwd, append([]string{"diff", "--name-status", "--no-renames"}, args...)...)
+	nameStatus, err := runGit(ctx, cwd, append([]string{"diff", "--name-status", "--no-renames", "-z"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	numstat, err := runGit(ctx, cwd, append([]string{"diff", "--numstat", "--no-renames"}, args...)...)
+	numstat, err := runGit(ctx, cwd, append([]string{"diff", "--numstat", "--no-renames", "-z"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	counts := make(map[string][2]int)
-	for _, line := range strings.Split(strings.TrimSpace(numstat), "\n") {
-		parts := strings.SplitN(line, "\t", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		add, _ := strconv.Atoi(parts[0])
-		del, _ := strconv.Atoi(parts[1])
-		counts[parts[2]] = [2]int{add, del}
-	}
+	counts := parseNumstatZ(numstat)
 	var out []DiffStat
-	for _, line := range strings.Split(strings.TrimSpace(nameStatus), "\n") {
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) != 2 || parts[0] == "" {
-			continue
-		}
+	// Pairs of a status and a path.
+	fields := nulList(nameStatus)
+	for i := 0; i+1 < len(fields); i += 2 {
+		path := fields[i+1]
 		change := "M"
-		switch parts[0][0] {
+		switch fields[i][0] {
 		case 'A':
 			change = "A"
 		case 'D':
 			change = "D"
 		}
-		c := counts[parts[1]]
-		out = append(out, DiffStat{Path: parts[1], Change: change, Additions: c[0], Deletions: c[1]})
+		c := counts[path]
+		out = append(out, DiffStat{Path: path, Change: change, Additions: c.add, Deletions: c.del})
 	}
 	return out, nil
 }

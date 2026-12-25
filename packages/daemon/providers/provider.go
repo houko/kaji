@@ -100,6 +100,9 @@ type Registry struct {
 	invalid      []string
 	// sessions runs provider sessions outside the daemon; nil keeps them in it.
 	sessionHost SessionHost
+	// shimDir holds the EveryAPI launch shims; shimErr is why there are none.
+	shimDir string
+	shimErr error
 	// ctx bounds background catalog probes; Close cancels it when the registry is replaced or the daemon stops.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -261,9 +264,16 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 		versionCache: make(map[string]string),
 	}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
+	r.shimDir, r.shimErr = everyAPIShims(home)
 	for _, kind := range builtinKinds {
 		conf := cfg.Providers[kind]
 		r.Register(r.newProfile(kind, kind, builtinProvider(kind, conf, home), conf))
+	}
+	for _, e := range everyAPIProfiles {
+		// An entry that sets `extends` defines a profile of its own under this id.
+		if conf := cfg.Providers[e.id]; conf.Extends == "" {
+			r.Register(r.newEveryAPIProfile(e, conf))
+		}
 	}
 
 	for _, custom := range cfg.CustomACP {
@@ -325,6 +335,9 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 	p := newProfileProvider(id, kind, base, conf)
 	p.turns = r.hosted(base)
 	p.ctx = r.ctx
+	if everyAPINeedsShim(everyAPITool(p.launch.Command)) {
+		p.launch.ShimDir, p.launchErr = r.shimDir, r.shimErr
+	}
 	return p
 }
 

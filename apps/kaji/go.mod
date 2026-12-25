@@ -11,7 +11,7 @@ require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261224214541-e6336c2589c6
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261224.0.20261225065653-e224c9491869
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261222232328-e0652a7b444a
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261224152648-200020d0f185
@@ -67,6 +67,7 @@ require (
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
 	github.com/caelyreth/untie v0.5.1 // indirect
+	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/chainguard-dev/git-urls v1.0.2 // indirect
 	github.com/charmbracelet/x/ansi v0.12.0 // indirect

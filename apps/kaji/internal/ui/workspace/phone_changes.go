@@ -245,15 +245,19 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 
 func (c *phoneChanges) empty(cx *core.Scope) core.Node {
 	app := c.app
-	problem := func() bool {
-		return app.DiffReview.Error.Get() != nil || app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil
-	}
-	return core.View{TestID: "diff-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, func() *core.SVG {
-		if problem() {
-			return lucide.TriangleAlert()
-		}
-		return lucide.CircleCheck()
-	}, func() string { return diffEmptyText(cx, app) })}}
+	problem := func() bool { return diffEmptyProblem(app) }
+	return core.Show{When: func() bool { return app.DiffReview.Loading.Get() && !problem() }, Then: func(cx *core.Scope) core.Node {
+		return paneLoading("diff-loading", c.colors.Muted, func() string { return diffEmptyText(cx, app) })
+	}, Else: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "diff-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, func() *core.SVG {
+			if problem() {
+				return lucide.TriangleAlert()
+			}
+			return lucide.CircleCheck()
+		}, func() string { return diffEmptyText(cx, app) }, core.Show{When: func() bool { return diffRetryable(app) }, Then: func(cx *core.Scope) core.Node {
+			return phone.Button{TestID: "diff-retry", Text: func() string { return locales.GitReadRetry(cx) }, OnPress: app.DiffReview.Retry}
+		}})}}
+	}}
 }
 
 // shared says that the turn's changes hold other sessions' work too.

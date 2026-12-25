@@ -135,3 +135,97 @@ func TestStatusCountsNewFilesAsTheDiffDoes(t *testing.T) {
 		t.Fatalf("status counts +%d, its changes +%d, want +4", st.Additions, added)
 	}
 }
+
+// A repository nothing has been committed to has no history and no changes on its branch; asking for them is no failure.
+func TestHistoryBeforeTheFirstCommit(t *testing.T) {
+	ctx, repo, svc := context.Background(), t.TempDir(), NewService()
+	if _, err := runGit(ctx, repo, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "notes.txt"), []byte("todo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []bool{false, true} {
+		if commits, err := svc.Commits(ctx, protocol.CheckoutCommitsRequest{Cwd: repo, AllBranches: all}); err != nil || len(commits) != 0 {
+			t.Errorf("commits (all branches %v): %v, %v", all, commits, err)
+		}
+	}
+	if branches, err := svc.Branches(ctx, repo); err != nil || len(branches) != 0 {
+		t.Errorf("branches: %v, %v", branches, err)
+	}
+	for mode, want := range map[protocol.CheckoutDiffMode]int{protocol.DiffModeAll: 1, protocol.DiffModeWorkingTree: 1, protocol.DiffModeStaged: 0, protocol.DiffModeBranchBase: 0} {
+		if files, err := svc.Diff(ctx, repo, mode, "main"); err != nil || len(files) != want {
+			t.Errorf("%s: %d files, %v; want %d", mode, len(files), err, want)
+		}
+	}
+}
+
+// TestSwitchDiscardAndUnstageEdgeCases covers mistyped names, which must fail without touching files, and a repository without a commit.
+func TestSwitchDiscardAndUnstageEdgeCases(t *testing.T) {
+	ctx := context.Background()
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := runGit(ctx, repo, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.email", "test@kaji.dev")
+	git("config", "user.name", "Kaji Test")
+	write("notes", "one\n")
+	write("other", "one\n")
+	svc := NewService()
+
+	git("add", "-A")
+	if err := svc.Unstage(ctx, repo, []string{"notes"}); err != nil {
+		t.Fatalf("unstage a file before the first commit: %v", err)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "other" {
+		t.Fatalf("staged %q, want other", got)
+	}
+	if err := svc.Unstage(ctx, repo, nil); err != nil {
+		t.Fatalf("unstage all before the first commit: %v", err)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "" {
+		t.Fatalf("still staged: %q", got)
+	}
+	git("add", "-A")
+	git("commit", "-m", "initial")
+
+	write("notes", "two\n")
+	for _, name := range []string{"notes", "-f"} {
+		if err := svc.SwitchBranch(ctx, repo, name, false); err == nil {
+			t.Fatalf("switching to %q, which is no branch, succeeded", name)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(repo, "notes")); string(got) != "two\n" {
+		t.Fatalf("a mistyped branch name threw the changes of the file away: %q", got)
+	}
+	git("branch", "feat/x")
+	if err := svc.SwitchBranch(ctx, repo, "feat/x", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.CurrentBranch(ctx, repo); got != "feat/x" {
+		t.Fatalf("on %q, want feat/x", got)
+	}
+
+	if err := svc.Discard(ctx, repo, []string{"nosuch"}); err == nil {
+		t.Fatal("discarding a file that does not exist succeeded")
+	}
+	write("new", "x\n")
+	if err := svc.Discard(ctx, repo, []string{"notes", "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("status", "--porcelain"); got != "" {
+		t.Fatalf("not discarded: %q", got)
+	}
+}

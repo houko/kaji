@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,12 @@ func TestOrcaADEBackendSuite(t *testing.T) {
 	// Commit a real winning change inside lane1 worktree, then adopt lane1 as winner!
 	if err := os.WriteFile(filepath.Join(lane1.Cwd, "winner.txt"), []byte("adopted from arena lane 1\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := cl.AdoptArenaWinner(ctx, lane1.ID, true); err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
+		t.Fatalf("adopting uncommitted work = %v, want it refused", err)
+	}
+	if list, err := cl.ListWorkspaces(ctx, false); err != nil || !slices.ContainsFunc(list, func(w protocol.Workspace) bool { return w.ID == lane2.ID }) {
+		t.Fatalf("a refused adoption archived the other lane: %v", err)
 	}
 	runGitCmd(lane1.Cwd, "add", "winner.txt")
 	runGitCmd(lane1.Cwd, "commit", "-m", "feat: winner implementation")

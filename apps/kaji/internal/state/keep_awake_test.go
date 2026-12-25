@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -66,5 +68,21 @@ func TestKeepAwakeChoiceTheDaemonRejectsIsUndone(t *testing.T) {
 	h.runPost(t)
 	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeSession {
 		t.Fatalf("mode shown after the daemon rejected On = %q, want session", got)
+	}
+}
+
+func TestQuitCountsSessionsWithSubagentsAtWork(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+	h.s.Lifecycle.Mode = core.NewSignal(h.s.Scope, string(localdaemon.ModeManaged))
+	h.s.Sessions = core.NewSignalFunc(h.s.Scope, []protocol.SessionSnapshot{
+		{ID: "turn", Status: protocol.SessionStatusRunning},
+		{ID: "subagent", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning, Background: true}}},
+		{ID: "subagent done", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentCompleted, Background: true}}},
+		{ID: "dismissed", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{ID: "s", Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
+		{ID: "command", Status: protocol.SessionStatusIdle, BackgroundWork: []protocol.BackgroundWorkItem{{ID: "b", Kind: protocol.BackgroundWorkKindShell}}},
+		{ID: "archived", Status: protocol.SessionStatusRunning, Archived: true},
+	}, nil)
+	if n := h.s.SessionsStoppedByQuit(); n != 2 {
+		t.Fatalf("SessionsStoppedByQuit = %d, want the running turn and the session whose subagent runs", n)
 	}
 }

@@ -26,7 +26,7 @@ const (
 	BusyWorkOAuth    = "oauth"
 )
 
-// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs, session moves, Kiln jobs and OAuth flows block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
+// DaemonBusy is the work a daemon restart would cut short. Running turns, counting a session whose subagents outlived its turn as one, schedule runs, workflow runs, session moves, Kiln jobs and OAuth flows block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
 type DaemonBusy struct {
 	Busy               bool `json:"busy"`
 	RunningTurns       int  `json:"runningTurns"`
@@ -37,7 +37,7 @@ type DaemonBusy struct {
 	KilnJobs           int  `json:"kilnJobs,omitempty"`
 	OAuthFlows         int  `json:"oauthFlows,omitempty"`
 	Terminals          int  `json:"terminals"`
-	// DetachedTurns counts the running turns a restart does not interrupt.
+	// DetachedTurns counts the running turns, and the sessions whose subagents outlived their turn, that a restart does not interrupt.
 	DetachedTurns int `json:"detachedTurns,omitempty"`
 	// Reasons summarizes the blocking work in English for the CLI and logs, e.g. "2 running session turns".
 	Reasons []string `json:"reasons,omitempty"`

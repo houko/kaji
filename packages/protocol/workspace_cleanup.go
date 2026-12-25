@@ -303,8 +303,10 @@ type WorkspaceCleanupRunRow struct {
 	// BranchKept is the branch git refused to delete with `git branch -d` after the worktree was removed, and BranchError git's reason.
 	BranchKept  string `json:"branchKept,omitempty"`
 	BranchError string `json:"branchError,omitempty"`
-	SizeBytes   int64  `json:"sizeBytes,omitempty"`
-	Error       string `json:"error,omitempty"`
+	// BranchCommit is where BranchKept pointed then, so a branch that has moved since is not deleted for it.
+	BranchCommit string `json:"branchCommit,omitempty"`
+	SizeBytes    int64  `json:"sizeBytes,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // Workspace cleanup run triggers.
@@ -364,6 +366,8 @@ type WorkspaceCleanupBranchResult struct {
 	WorkspaceCleanupBranchRef
 	Deleted bool   `json:"deleted"`
 	Error   string `json:"error,omitempty"`
+	// Commit is what the deleted branch pointed at, to get it back by.
+	Commit string `json:"commit,omitempty"`
 }
 
 // WorkspaceCleanupDeleteBranchesResponse answers workspace.cleanup.delete_branches.

@@ -288,7 +288,21 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.SessionSnapshot
 	if e.Config != nil {
 		req.Config = *e.Config
 	}
-	return cl.CreateSession(ctx, req)
+	return createSession(ctx, cl, req)
+}
+
+// createSession creates a session with its first prompt. Daemons drop the attachments of a creation without text, so attachments alone follow as the session's first message. Repeating it under the same key creates and sends nothing twice.
+func createSession(ctx context.Context, cl *client.Client, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
+	attachments := req.Attachments
+	if req.Prompt != "" || len(attachments) == 0 {
+		return cl.CreateSession(ctx, req)
+	}
+	req.Attachments = nil
+	ag, err := cl.CreateSession(ctx, req)
+	if err != nil {
+		return ag, err
+	}
+	return cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Attachments: attachments, ClientMessageID: req.IdempotencyKey})
 }
 
 // uploadOutboxFiles uploads waiting files into cwd's attachment folder, as the composer's attachments are.

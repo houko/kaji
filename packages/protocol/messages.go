@@ -377,9 +377,11 @@ type WaitForFinishRequest struct {
 }
 
 type WaitForFinishResponse struct {
-	Session       SessionSnapshot `json:"session"`
-	LastMessage string        `json:"lastMessage,omitempty"`
-	TimedOut    bool          `json:"timedOut,omitempty"`
+	Session     SessionSnapshot `json:"session"`
+	LastMessage string          `json:"lastMessage,omitempty"`
+	TimedOut    bool            `json:"timedOut,omitempty"`
+	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 type CheckoutDiffRequest struct {
@@ -404,6 +406,8 @@ type CheckoutDiffResponse struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// Error is a typed failure of the comparison itself, such as CHECKPOINT_MISSING for a turn diff.
 	Error *CheckoutError `json:"error,omitempty"`
+	// Problem says which part of the request could not be followed: a directory outside git, a base branch that does not exist, which compares with HEAD instead, or paths nothing has. Files still hold what there is to show.
+	Problem string `json:"problem,omitempty"`
 }
 
 type FileReadResponse struct {

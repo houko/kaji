@@ -71,6 +71,7 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 func publicDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	cfg.Providers = maps.Clone(cfg.Providers)
 	for id, p := range cfg.Providers {
+		p.HasSecret = slices.ContainsFunc(protocol.ProviderSecretEnvs, func(name string) bool { return p.Env[name] != "" })
 		p.Env = nil
 		cfg.Providers[id] = p
 	}
@@ -88,6 +89,8 @@ func publicDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 // Omitted environments in a settings round trip keep their previous values. Removing a profile removes its environment too.
 func preserveEnvironments(next *protocol.DaemonConfig, previous protocol.DaemonConfig) {
 	for id, p := range next.Providers {
+		p.HasSecret = false
+		next.Providers[id] = p
 		if p.Env == nil {
 			p.Env = previous.Providers[id].Env
 			next.Providers[id] = p

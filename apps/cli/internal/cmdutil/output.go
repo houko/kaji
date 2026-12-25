@@ -3,6 +3,7 @@
 package cmdutil
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -57,6 +58,17 @@ func PrintOutput(v any, human func()) {
 	writeOutput(os.Stdout, v, human)
 }
 
+// PrintOutputIDs prints a result whose identifiers --quiet cannot find by itself, such as a list inside an object.
+func PrintOutputIDs(v any, ids []string, human func()) {
+	if FlagQuiet && !StructuredOutput() {
+		for _, id := range ids {
+			fmt.Println(id)
+		}
+		return
+	}
+	PrintOutput(v, human)
+}
+
 // PrintDone reports a finished action on one thing: its name and ID as data, or the sentence for people.
 func PrintDone(action, id, sentence string) {
 	res := map[string]any{"action": action}
@@ -86,7 +98,8 @@ func writeOutput(w io.Writer, v any, human func()) {
 		return
 	}
 	if FlagQuiet {
-		if ids := quietIDs(v); len(ids) > 0 {
+		ids := quietIDs(v)
+		if rv := reflect.ValueOf(v); len(ids) > 0 || (rv.Kind() == reflect.Slice && rv.Len() == 0) {
 			for _, id := range ids {
 				fmt.Fprintln(w, id)
 			}
@@ -109,6 +122,12 @@ func ToYAML(v any) ([]byte, error) {
 	return yaml.Marshal(generic)
 }
 
+// quietKeys are the fields that identify a result, the most specific first: a script's ID names it, its workspace only says where it runs.
+var quietKeys = []string{"id", "scriptId", "sessionId", "requestId", "permissionId", "terminalId", "pluginId", "mirrorId", "runId", "winnerWorkspaceId", "workspaceId", "projectId"}
+
+// quietListKeys identify an entry of a list that has none of quietKeys. A single result with such a field is often text the user asked for, such as a file.
+var quietListKeys = []string{"groupId", "hash", "seq", "token", "identifier", "number", "path", "name"}
+
 // quietIDs extracts the identifier of each result for --quiet output.
 func quietIDs(v any) []string {
 	raw, err := json.Marshal(v)
@@ -116,19 +135,32 @@ func quietIDs(v any) []string {
 		return nil
 	}
 	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&generic); err != nil {
 		return nil
 	}
-	pick := func(m map[string]any) string {
-		for _, key := range []string{"id", "sessionId", "requestId", "permissionId", "workspaceId", "projectId"} {
-			if s, ok := m[key].(string); ok && s != "" {
-				return s
+	pick := func(m map[string]any, keys []string) string {
+		for _, key := range keys {
+			switch id := m[key].(type) {
+			case string:
+				if id != "" {
+					return id
+				}
+			case json.Number:
+				return id.String()
 			}
+		}
+		return ""
+	}
+	pickNested := func(m map[string]any) string {
+		if id := pick(m, quietKeys); id != "" {
+			return id
 		}
 		for _, nested := range []string{"session", "workspace", "project"} {
 			if inner, ok := m[nested].(map[string]any); ok {
-				if s, ok := inner["id"].(string); ok && s != "" {
-					return s
+				if id := pick(inner, []string{"id"}); id != "" {
+					return id
 				}
 			}
 		}
@@ -138,16 +170,28 @@ func quietIDs(v any) []string {
 	case []any:
 		var out []string
 		for _, el := range t {
-			if m, ok := el.(map[string]any); ok {
-				if id := pick(m); id != "" {
+			switch el := el.(type) {
+			case string:
+				out = append(out, el)
+			case map[string]any:
+				if id := FirstNonEmpty(pickNested(el), pick(el, quietListKeys)); id != "" {
 					out = append(out, id)
 				}
 			}
 		}
 		return out
 	case map[string]any:
-		if id := pick(t); id != "" {
+		if _, ok := t["lines"]; ok {
+			return nil
+		}
+		if id := pickNested(t); id != "" {
 			return []string{id}
+		}
+		// An action may report its thing by what was done to it, such as {"removed": "acme"}.
+		for _, key := range []string{"deleted", "removed"} {
+			if id, ok := t[key].(string); ok && id != "" {
+				return []string{id}
+			}
 		}
 	}
 	return nil

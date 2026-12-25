@@ -37,5 +37,6 @@ func NewProfileCmd() *cobra.Command {
 			return nil
 		},
 	})
+	cmd.AddCommand(profileEditCommands()...)
 	return cmd
 }

@@ -83,7 +83,7 @@ func TestComposeWaitsForTheDefaultSession(t *testing.T) {
 	r.s.Providers.Set(phoneHostProviders)
 	r.Settle()
 	got := r.s.Home.Config.Get().Provider
-	if line := r.composeLine(); got == "" || line[0] != "session-"+got || !r.Find("id:compose-to-agent-"+got).Props.Selected {
+	if line := r.composeLine(); got == "" || line[0] != "session-"+got || !r.Find("id:compose-to-session-"+got).Props.Selected {
 		t.Fatalf("the default agent %q should be chosen and lead: %v", got, line)
 	}
 }

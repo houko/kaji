@@ -31,6 +31,7 @@ const (
 	ErrStartFailed          BootstrapErrorCode = "start_failed"
 	ErrNotManaged           BootstrapErrorCode = "not_managed"
 	ErrHostKeyChanged       BootstrapErrorCode = "host_key_changed"
+	ErrHostKeyUnverified    BootstrapErrorCode = "host_key_unverified"
 	ErrAuthFailed           BootstrapErrorCode = "auth_failed"
 	ErrUnreachable          BootstrapErrorCode = "unreachable"
 	ErrForwardingDisabled   BootstrapErrorCode = "forwarding_disabled"
@@ -70,6 +71,7 @@ var bootstrapErrorText = map[BootstrapErrorCode]string{
 	ErrStartFailed:          "the daemon did not start on the host",
 	ErrNotManaged:           "the daemon on the host was not installed over SSH, or its version changed meanwhile",
 	ErrHostKeyChanged:       "the host key changed; remove the old key from known_hosts if the change is expected",
+	ErrHostKeyUnverified:    "ssh could not verify the key of the host, or of a jump host on the way; connect once with ssh in a terminal to see why",
 	ErrAuthFailed:           "SSH authentication failed; add the key to ssh-agent or your SSH config",
 	ErrUnreachable:          "the host is unreachable",
 	ErrForwardingDisabled:   "the host's sshd forbids TCP forwarding (AllowTcpForwarding)",
@@ -82,10 +84,12 @@ var bootstrapErrorText = map[BootstrapErrorCode]string{
 
 // ClassifySSHFailure maps the ssh client's stderr to a typed failure; ok is false when it names no known cause.
 func ClassifySSHFailure(stderr string) (BootstrapErrorCode, bool) {
-	s := strings.ToLower(stderr)
+	s := strings.ToLower(withoutKnownHostsNotices(stderr))
 	switch {
-	case strings.Contains(s, "remote host identification has changed") || strings.Contains(s, "host key verification failed"):
+	case strings.Contains(s, "remote host identification has changed"):
 		return ErrHostKeyChanged, true
+	case strings.Contains(s, "host key verification failed"):
+		return ErrHostKeyUnverified, true
 	case strings.Contains(s, "permission denied"):
 		return ErrAuthFailed, true
 	case strings.Contains(s, "administratively prohibited"):
@@ -96,6 +100,19 @@ func ClassifySSHFailure(stderr string) (BootstrapErrorCode, bool) {
 		return ErrUnreachable, true
 	}
 	return "", false
+}
+
+// withoutKnownHostsNotices drops what ssh says about recording a new host's key, whether it could or not: it connects all the same, so none of it is why a connection failed.
+func withoutKnownHostsNotices(stderr string) string {
+	var kept strings.Builder
+	for line := range strings.Lines(stderr) {
+		s := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(s, "warning: permanently added ") || strings.HasPrefix(s, "failed to add the host to the list of known hosts") || strings.HasPrefix(s, "could not create directory ") {
+			continue
+		}
+		kept.WriteString(line)
+	}
+	return strings.TrimSpace(kept.String())
 }
 
 // Platform is a host's OS and CPU in Go's GOOS/GOARCH names.
@@ -448,19 +465,13 @@ func installCommand(args []string) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-// sshArgs are the ssh options for a bootstrap command: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings.
+// sshArgs builds the ssh arguments for a bootstrap command.
 func (t Target) sshArgs(remoteCommand string) ([]string, error) {
 	t, err := t.Normalize()
 	if err != nil {
 		return nil, err
 	}
-	args := []string{
-		"-T",
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=15",
-		"-o", "StrictHostKeyChecking=accept-new",
-		"-o", "ClearAllForwardings=yes",
-	}
+	args := connectOptions("15")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", fmt.Sprint(t.SSHPort))
 	}

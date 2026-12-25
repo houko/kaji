@@ -684,13 +684,15 @@ func (t *phoneThread) rules(cx *core.Scope) core.Node {
 	}}
 }
 
-// empty offers a first message: the latest saved prompts, or a demo agent's scripted ones.
+// empty offers a first message, once the history is known to have none: the latest saved prompts, or a demo agent's scripted ones.
 func (t *phoneThread) empty(cx *core.Scope) core.Node {
 	app := t.app
-	return core.Show{When: func() bool {
+	bare := func() bool {
 		v := t.View.Get()
 		return len(t.Timeline.Get()) == 0 && (v == nil || v.Status.Get() == state.TimelineSynced) && len(app.Control.Requests()) == 0
-	}, Then: func(cx *core.Scope) core.Node {
+	}
+	loading := core.Show{When: func() bool { return bare() && t.unread() }, Then: func(cx *core.Scope) core.Node { return t.historyLoading(cx, t.colors.Faint) }}
+	return core.Group{loading, core.Show{When: func() bool { return bare() && !t.unread() }, Then: func(cx *core.Scope) core.Node {
 		button := func(id string, text func() string, press func()) core.Node {
 			return phone.Button{TestID: id, Text: text, Disabled: func() bool { return !phone.Online(app) }, OnPress: press}
 		}
@@ -712,7 +714,7 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 				return button("empty-chat-prompt-"+name, func() string { return item().DisplayTitle() }, func() { app.Prompts.Start(name, state.PromptRun, nil) })
 			})
 		}}}}
-	}}
+	}}}
 }
 
 // phoneWorkLabel says what a turn's work came to by the two things that say most about it.

@@ -1165,7 +1165,7 @@ func (b *BotsState) WriteGroupFile(groupID, name, content string) {
 		defer cancel()
 		snap, err := cl.WriteBotGroupFile(ctx, protocol.BotGroupFileWriteRequest{
 			GroupID: groupID,
-			Name:    strings.TrimSpace(name),
+			Name:    name,
 			Content: content,
 		})
 		b.app.Scope.Post(func() {
@@ -1192,7 +1192,7 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 		defer cancel()
 		snap, err := cl.DeleteBotGroupFile(ctx, protocol.BotGroupFileDeleteRequest{
 			GroupID: groupID,
-			Name:    strings.TrimSpace(name),
+			Name:    name,
 		})
 		b.app.Scope.Post(func() {
 			if err != nil {

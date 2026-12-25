@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
-// sshBootstrapFakeSSH stands in for the system ssh client: it runs the remote command locally with sh, as sshd would through the login shell, answers `-W` like a daemon's /health, prints the test config's resolution for `-G` (the real client would read the account's own ~/.ssh/config, not the test HOME), and fails authentication for locked-box.
+// sshBootstrapFakeSSH stands in for the system ssh client: it runs the remote command locally with sh, as sshd would through the login shell, answers `-W` like a daemon's /health, prints the test config's resolution for `-G` (the real client would read the account's own ~/.ssh/config, not the test HOME), fails authentication for locked-box and cannot verify the key of far-box.
 const sshBootstrapFakeSSH = `#!/bin/sh
 w=""
 g=""
@@ -38,6 +38,10 @@ if [ -n "$g" ]; then
 fi
 if [ "$host" = "locked-box" ]; then
   echo "$host: Permission denied (publickey)." >&2
+  exit 255
+fi
+if [ "$host" = "far-box" ]; then
+  echo "Host key verification failed." >&2
   exit 255
 fi
 if [ -n "$w" ]; then
@@ -65,6 +69,9 @@ Host gpu-box
   Port 2200
 Host locked-box
   HostName 10.0.0.9
+Host far-box
+  HostName 10.0.0.12
+  ProxyJump gateway
 Host *.corp
   User ops
 Match host *.corp
@@ -141,6 +148,17 @@ esac
 		t.Fatalf("setup error = %q, want %q", got, want)
 	}
 	app.Screenshot("ssh-host-bootstrap/setup-auth-failed")
+
+	// Behind a jump host whose key is not recorded yet, ssh says no more than that it could not verify a key; no key has changed.
+	app.Press("id:add-host-ssh-alias")
+	app.WaitFor("id:add-host-ssh-alias-far-box", 3*time.Second)
+	app.Press("id:add-host-ssh-alias-far-box")
+	app.Press("id:ssh-setup-install")
+	const unverified = "SSH could not verify the host's key: connect once with ssh in a terminal to see why"
+	app.WaitUntil(30*time.Second, func() bool {
+		return app.Exists("id:ssh-setup-error-summary") && app.Find("id:ssh-setup-error-summary").Text == unverified
+	})
+	app.Screenshot("ssh-host-bootstrap/setup-key-unverified")
 	app.Key("escape")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 

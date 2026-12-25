@@ -119,7 +119,7 @@ func PaletteRedesign(t *testing.T) {
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.WaitFor("id:settings-page-models >> id:settings-item-auto-review.model", 3*time.Second)
-	if app.Find("id:settings-item-auto-review.model").Style.Background == 0 {
+	if !app.Exists("id:settings-item-auto-review.model >> id:settings-highlight") {
 		t.Fatal("the setting the palette opened is not highlighted")
 	}
 

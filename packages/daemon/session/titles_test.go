@@ -193,3 +193,33 @@ func TestSideChatKeepsDerivedTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptTitle(t *testing.T) {
+	for _, tc := range []struct {
+		text, file, want string
+	}{
+		{"Fix the parser\nplease", "notes.md", "Fix the parser"},
+		{"", "error.png", "error.png"},
+		{" ", "error.png", "error.png"},
+		{"", "pasted-1a2b3c4d.png", protocol.DefaultSessionTitle},
+	} {
+		if got := promptTitle(tc.text, []protocol.SessionAttachment{{Name: tc.file}}); got != tc.want {
+			t.Errorf("promptTitle(%q, %q) = %q, want %q", tc.text, tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestSessionNamedAfterAnAttachmentSentAlone(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "plain"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Attachments: []protocol.SessionAttachment{{Name: "error.png", Path: "error.png"}}}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	if title, _ := sessionTitle(mgr, ag.ID); title != "error.png" {
+		t.Fatalf("title = %q", title)
+	}
+}

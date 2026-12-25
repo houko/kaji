@@ -36,7 +36,7 @@ func sshError(stderr string, err error) error {
 	if code, ok := ClassifySSHFailure(stderr); ok {
 		return &BootstrapError{Code: code, Detail: lastLine(stderr)}
 	}
-	detail := lastLine(stderr)
+	detail := lastLine(withoutKnownHostsNotices(stderr))
 	if detail == "" && err != nil {
 		detail = err.Error()
 	}

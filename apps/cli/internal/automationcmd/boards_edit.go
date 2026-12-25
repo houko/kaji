@@ -1,0 +1,409 @@
+//go:build !js
+
+package automationcmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func boardEditCmds() []*cobra.Command {
+	return []*cobra.Command{newBoardCreateCmd(), newBoardSetCmd(), newBoardDeleteCmd(), newBoardShowCmd(), newBoardEditCmd(), newBoardMoveCmd(), newBoardDeleteCardCmd()}
+}
+
+// bindBoardSettings registers the settings board create and board set share.
+func bindBoardSettings(f *pflag.FlagSet, b *protocol.Board) {
+	f.StringVar(&b.Provider, "provider", "", "Agent provider for the board's cards (empty: the daemon's default)")
+	f.StringVar(&b.Model, "model", "", "Model for the board's cards")
+	f.StringVar(&b.ModeID, "mode", "", "Session mode for the board's cards")
+	f.StringVar(&b.ThinkingOptionID, "thinking", "", "Thinking level for the board's cards")
+	f.StringVar(&b.BaseBranch, "base-branch", "", "Branch card worktrees start from (empty: the project's default branch)")
+	f.BoolVar(&b.ArchiveOnAccept, "archive-on-accept", false, "Archive a card's workspace when the card is accepted")
+}
+
+func printBoard(b protocol.Board) {
+	cmdutil.PrintOutput(b, func() {
+		fmt.Printf("%s (%s)\n", b.Name, b.ID)
+		fmt.Printf("  project:            %s\n", b.ProjectID)
+		fmt.Printf("  provider:           %s\n", cmdutil.OrDash(b.Provider))
+		fmt.Printf("  model:              %s\n", cmdutil.OrDash(b.Model))
+		fmt.Printf("  mode:               %s\n", cmdutil.OrDash(b.ModeID))
+		fmt.Printf("  thinking:           %s\n", cmdutil.OrDash(b.ThinkingOptionID))
+		fmt.Printf("  base branch:        %s\n", cmdutil.OrDash(b.BaseBranch))
+		fmt.Printf("  archive on accept:  %t\n", b.ArchiveOnAccept)
+		fmt.Printf("  auto-run:           %s\n", boardAutoRunLabel(b))
+	})
+}
+
+func newBoardCreateCmd() *cobra.Command {
+	var target boardTarget
+	var b protocol.Board
+	cmd := &cobra.Command{
+		Use:   "create <name>",
+		Short: "Add a board to a project",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(args[0]) == "" {
+				return errors.New("a board needs a name")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				projectID, err := target.project(ctx, cl)
+				if err != nil {
+					return err
+				}
+				b.ProjectID, b.Name = projectID, args[0]
+				saved, err := cl.UpsertBoard(ctx, b)
+				if err != nil {
+					return err
+				}
+				printBoard(saved)
+				return nil
+			})
+		},
+	}
+	target.bindProject(cmd)
+	bindBoardSettings(cmd.Flags(), &b)
+	return cmd
+}
+
+func newBoardSetCmd() *cobra.Command {
+	var target boardTarget
+	var want protocol.Board
+	cmd := &cobra.Command{
+		Use:   "set",
+		Short: "Rename a board or change the session settings its cards start with",
+		Long:  "Rename a board or change the session settings its cards start with. Only the flags given change; pass an empty value to clear one. Use `kaji board autorun` for auto-run.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			changed := cmd.Flags().Changed
+			if !slices.ContainsFunc([]string{"name", "provider", "model", "mode", "thinking", "base-branch", "archive-on-accept"}, changed) {
+				return errors.New("nothing to change; pass --name, --provider, --model, --mode, --thinking, --base-branch or --archive-on-accept")
+			}
+			if changed("name") && strings.TrimSpace(want.Name) == "" {
+				return errors.New("--name must not be empty")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				b, err := target.board(ctx, cl)
+				if err != nil {
+					return err
+				}
+				for flag, apply := range map[string]func(){
+					"name":              func() { b.Name = want.Name },
+					"provider":          func() { b.Provider = want.Provider },
+					"model":             func() { b.Model = want.Model },
+					"mode":              func() { b.ModeID = want.ModeID },
+					"thinking":          func() { b.ThinkingOptionID = want.ThinkingOptionID },
+					"base-branch":       func() { b.BaseBranch = want.BaseBranch },
+					"archive-on-accept": func() { b.ArchiveOnAccept = want.ArchiveOnAccept },
+				} {
+					if changed(flag) {
+						apply()
+					}
+				}
+				saved, err := cl.UpsertBoard(ctx, b)
+				if err != nil {
+					return err
+				}
+				printBoard(saved)
+				return nil
+			})
+		},
+	}
+	target.bind(cmd)
+	cmd.Flags().StringVar(&want.Name, "name", "", "New board name")
+	bindBoardSettings(cmd.Flags(), &want)
+	return cmd
+}
+
+func newBoardDeleteCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "delete <board>",
+		Aliases: []string{"rm"},
+		Short:   "Delete a board and its cards; the cards' workspaces and sessions stay",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ListBoardCards(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				if err := cl.DeleteBoard(ctx, res.Board.ID); err != nil {
+					return err
+				}
+				cmdutil.PrintDone("deleted", res.Board.ID, fmt.Sprintf("Deleted board %s (%s) with %d card(s)", res.Board.Name, res.Board.ID, len(res.Cards)))
+				return nil
+			})
+		},
+	}
+}
+
+// card finds a card on --board, else on any board of the project.
+func (t boardTarget) card(ctx context.Context, cl *client.Client, cardID string) (protocol.BoardCard, []protocol.BoardCard, error) {
+	boardIDs := []string{t.boardID}
+	if boardIDs[0] == "" {
+		projectID, err := t.project(ctx, cl)
+		if err != nil {
+			return protocol.BoardCard{}, nil, err
+		}
+		list, err := cl.ListBoards(ctx, projectID)
+		if err != nil {
+			return protocol.BoardCard{}, nil, err
+		}
+		boardIDs = boardIDs[:0]
+		for _, b := range list {
+			boardIDs = append(boardIDs, b.ID)
+		}
+	}
+	for _, id := range boardIDs {
+		res, err := cl.ListBoardCards(ctx, id)
+		if err != nil {
+			return protocol.BoardCard{}, nil, err
+		}
+		for _, c := range res.Cards {
+			if c.ID == cardID {
+				return c, res.Cards, nil
+			}
+		}
+	}
+	return protocol.BoardCard{}, nil, fmt.Errorf("card %s is not on this project's boards; pass the --project or --board it belongs to", cardID)
+}
+
+func newBoardShowCmd() *cobra.Command {
+	var target boardTarget
+	cmd := &cobra.Command{
+		Use:   "show <card>",
+		Short: "Show one card with its whole prompt and its session's last words",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				c, _, err := target.card(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(c, func() { printBoardCardDetail(c) })
+				return nil
+			})
+		},
+	}
+	target.bind(cmd)
+	return cmd
+}
+
+func printBoardCardDetail(c protocol.BoardCard) {
+	state := string(c.Status)
+	if c.NeedsYou {
+		state += " (needs you)"
+	}
+	fmt.Printf("%s (%s)\n", c.Title, c.ID)
+	fmt.Printf("  board:      %s\n", c.BoardID)
+	fmt.Printf("  status:     %s\n", state)
+	for _, row := range [][2]string{{"provider", c.Provider}, {"model", c.Model}, {"mode", c.ModeID}, {"workspace", c.WorkspaceID}, {"session", c.SessionID}, {"error", c.Error}} {
+		if row[1] != "" {
+			fmt.Printf("  %-11s %s\n", row[0]+":", row[1])
+		}
+	}
+	for _, row := range []struct {
+		label string
+		at    *time.Time
+	}{{"started", c.StartedAt}, {"finished", c.FinishedAt}} {
+		if row.at != nil {
+			fmt.Printf("  %-11s %s\n", row.label+":", row.at.Local().Format(time.DateTime))
+		}
+	}
+	if len(c.Attachments) > 0 {
+		fmt.Printf("  attachments: %d\n", len(c.Attachments))
+	}
+	if c.Prompt != "" {
+		fmt.Printf("\nPrompt:\n%s\n", c.Prompt)
+	}
+	if c.LastMessage != "" {
+		fmt.Printf("\nLast message:\n%s\n", c.LastMessage)
+	}
+}
+
+func newBoardEditCmd() *cobra.Command {
+	var target boardTarget
+	var want protocol.BoardCard
+	var attach cmdutil.AttachFlags
+	var clearAttachments bool
+	cmd := &cobra.Command{
+		Use:   "edit <card>",
+		Short: "Change a card's title, prompt, attachments or session settings",
+		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. --image and --file add to what is attached, or replace it together with --clear-attachments.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			changed := cmd.Flags().Changed
+			if !slices.ContainsFunc([]string{"title", "prompt", "provider", "model", "mode", "image", "file", "clear-attachments"}, changed) {
+				return errors.New("nothing to change; pass --title, --prompt, --provider, --model, --mode, --image, --file or --clear-attachments")
+			}
+			files, err := attach.Read()
+			if err != nil {
+				return err
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
+				c, _, err := target.card(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if changed("title") {
+					c.Title = want.Title
+				}
+				if changed("prompt") {
+					c.Prompt = want.Prompt
+				}
+				if changed("provider") {
+					c.Provider = want.Provider
+				}
+				if changed("model") {
+					c.Model = want.Model
+				}
+				if changed("mode") {
+					c.ModeID = want.ModeID
+				}
+				if clearAttachments {
+					c.Attachments = nil
+				}
+				if len(files) > 0 {
+					res, err := cl.ListBoardCards(ctx, c.BoardID)
+					if err != nil {
+						return err
+					}
+					added, err := attachToBoard(ctx, cl, res.Board, files)
+					if err != nil {
+						return err
+					}
+					c.Attachments = append(c.Attachments, added...)
+				}
+				saved, err := cl.UpsertBoardCard(ctx, c)
+				if err != nil {
+					return err
+				}
+				printBoardCards([]protocol.BoardCard{saved})
+				return nil
+			})
+		},
+	}
+	target.bind(cmd)
+	f := cmd.Flags()
+	f.StringVar(&want.Title, "title", "", "New title")
+	f.StringVar(&want.Prompt, "prompt", "", "What the card's session is asked to do (empty: the title)")
+	f.StringVar(&want.Provider, "provider", "", "Agent provider for this card")
+	f.StringVar(&want.Model, "model", "", "Model for this card")
+	f.StringVar(&want.ModeID, "mode", "", "Session mode for this card")
+	attach.Bind(f)
+	f.BoolVar(&clearAttachments, "clear-attachments", false, "Take off what is attached to the card")
+	return cmd
+}
+
+func newBoardMoveCmd() *cobra.Command {
+	var target boardTarget
+	var top bool
+	var before, after string
+	cmd := &cobra.Command{
+		Use:   "move <card> <todo|in_progress|review|done>",
+		Short: "Move a card to a column, at its bottom unless a position is given",
+		Long:  "Move a card to a column, at its bottom unless a position is given. The top of To do is what auto-run starts next. A card that has not started cannot be moved to in progress; use `kaji board start`.",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			status, err := protocol.ParseBoardCardStatus(args[1])
+			if err != nil {
+				return err
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				req := protocol.BoardCardMoveRequest{CardID: args[0], Status: status}
+				position := top || before != "" || after != ""
+				var cards []protocol.BoardCard
+				if position || target != (boardTarget{}) {
+					if _, cards, err = target.card(ctx, cl, args[0]); err != nil {
+						return err
+					}
+				}
+				if position {
+					order, err := boardMoveOrder(cards, args[0], status, before, after)
+					if err != nil {
+						return err
+					}
+					req.Order = &order
+				}
+				saved, err := cl.MoveBoardCard(ctx, req)
+				if err != nil {
+					return err
+				}
+				printBoardCards([]protocol.BoardCard{saved})
+				return nil
+			})
+		},
+	}
+	target.bind(cmd)
+	f := cmd.Flags()
+	f.BoolVar(&top, "top", false, "Put the card at the top of the column")
+	refVar(f, &before, "before", "Put the card right above this card of the column")
+	refVar(f, &after, "after", "Put the card right below this card of the column")
+	cmd.MarkFlagsMutuallyExclusive("top", "before", "after")
+	return cmd
+}
+
+// boardMoveOrder is the Order that puts cardID above before, below after, or on top of the column when neither is given.
+func boardMoveOrder(cards []protocol.BoardCard, cardID string, status protocol.WorkspaceBoardStatus, before, after string) (float64, error) {
+	var column []protocol.BoardCard
+	for _, c := range cards {
+		if c.Status == status && c.ID != cardID {
+			column = append(column, c)
+		}
+	}
+	slices.SortStableFunc(column, func(a, b protocol.BoardCard) int {
+		switch {
+		case a.Order < b.Order:
+			return -1
+		case a.Order > b.Order:
+			return 1
+		}
+		return 0
+	})
+	at := 0
+	if ref := cmdutil.FirstNonEmpty(before, after); ref != "" {
+		at = slices.IndexFunc(column, func(c protocol.BoardCard) bool { return c.ID == ref })
+		if at < 0 {
+			return 0, fmt.Errorf("card %s is not in the board's %s column", ref, status)
+		}
+		if after != "" {
+			at++
+		}
+	}
+	var prev, next *float64
+	if at > 0 {
+		prev = &column[at-1].Order
+	}
+	if at < len(column) {
+		next = &column[at].Order
+	}
+	return protocol.BoardOrderBetween(prev, next), nil
+}
+
+func newBoardDeleteCardCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "delete-card <card>",
+		Aliases: []string{"rm-card"},
+		Short:   "Delete a card; its workspace and session stay",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if err := cl.DeleteBoardCard(ctx, args[0]); err != nil {
+					return err
+				}
+				cmdutil.PrintDone("deleted", args[0], "Deleted card "+args[0])
+				return nil
+			})
+		},
+	}
+}

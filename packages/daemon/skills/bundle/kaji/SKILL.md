@@ -22,6 +22,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `list_session_queue` `{ sessionId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ sessionId, messageId, text }`, `remove_queued_message` `{ sessionId, messageId }`, `move_queued_message` `{ sessionId, messageId, position }`, `merge_queued_messages` `{ sessionId, messageIds }` and `send_queued_now` `{ sessionId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for sessions created by another session) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
+- `ask_advisor` `{ question, advisors? }` asks a stronger model for advice when you cannot decide: a choice, a plan before you build it, or a problem you are stuck on. It gets your conversation, so ask only the question; the advice arrives as a message, and later questions go to the same advisor. `advisors` names the profiles to ask (default `Advisor`, which runs Claude); name several, such as `["Advisor", "GPT Advisor", "Gemini Advisor"]`, to get independent opinions of different models in one message. The user picks their models in those profiles.
 - `acquire_lock` `{ resource?, cwd?, reason?, noWait? }`, `release_lock` `{ resource?, cwd? }` and `list_locks` let sessions take turns on the repository or a named resource. See Locks.
 - `wait_for_session` `{ session_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
 - `stop_session` `{ session_id }` aborts the running turn. You get no message about a session you stop, archive or delete yourself.
@@ -67,7 +68,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 
 ```bash
 kaji ls                                  # sessions
-kaji run --provider claude --cwd . "Task" # start a session; --wait streams until the turn ends
+kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
 kaji send <session-id> "Follow-up"
 kaji wait <session-id>
@@ -86,7 +87,7 @@ kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | appro
 kaji skill status | install | uninstall
 ```
 
-Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the session.
+`kaji run`, `kaji send` and `kaji wait` exit with an error when the turn failed, was stopped or timed out, so `&&` after them stops there. Add `--json` to any command for machine-readable output. `kaji run --worktree <branch>` creates an isolated git worktree for the session.
 
 ## Run commands
 
@@ -117,11 +118,13 @@ scripts:
 - Never write a secret into the file. Name the variable and ask the user to add it under Secrets; Kaji passes it to scripts.
 - `autoStart` is not supported: nothing starts until the user or a session starts it.
 
-After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script.
+After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji script ls`. A file that cannot be used is reported as an error, and none of its scripts are listed until you fix it. `start_workspace_script` and `stop_workspace_script` `{ workspaceId, scriptName }` run and stop a script. In a shell, `kaji script start <id> --wait` returns once a service answers, or once any other script ends, and fails when it does.
 
 ## Isolation
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the session will edit files in parallel with you or other sessions. Use the current directory only for read-only analysis or when the user asks for it.
+
+Every worktree has a port of its own in `KAJI_WORKTREE_PORT`. When you start a server in a worktree yourself, use that port instead of the project's default one, which another worktree may hold.
 
 Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches that branch and starts the new one from what origin has, without moving the local branch. It starts from the local branch when that has unpushed commits or origin cannot be reached.
 

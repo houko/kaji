@@ -1481,6 +1481,16 @@ actionUnarchive:
   message: Restore workspace
 workspaceRestored:
   message: "Restored workspace {title}"
+worktreeRemovalFailed:
+  message: "Couldn't delete the worktree of {title}"
+worktreeRemovalPartial:
+  message: "Some of its files may already be gone."
+worktreeRemovalRunning:
+  message: "Deleting the worktree of {title}…"
+workspaceRestoring:
+  message: "Restoring {title}…"
+workspaceRestoredPartial:
+  message: "Restored {title}, but some of its files may be missing"
 chatFindPlaceholder:
   message: Find in conversation…
 chatExportMarkdown:
@@ -2657,6 +2667,9 @@ sendingPrompt:
 timelineLoadOlder:
   message: Load earlier messages
   description: Button at the top of a chat that loads the previous page of its history.
+timelineLoading:
+  message: Loading messages
+  description: Read out for the spinner of a chat whose history has not arrived yet.
 timelineUpdating:
   message: Updating messages
   description: Status shown while a chat catches up with the host after reconnecting.
@@ -3061,6 +3074,10 @@ compactNeedsSession:
   message: "Open a session to compact its conversation"
 connRelayRemoved:
   message: "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
+connAnyTLSRefused:
+  message: "The AnyTLS server hung up. Check the AnyTLS password."
+connAnyTLSCertificate:
+  message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:
@@ -4041,6 +4058,18 @@ hostMethodPairing:
   message: "Pairing link"
 hostMethodSSH:
   message: "SSH"
+hostMethodAnyTLS:
+  message: "AnyTLS"
+hostAnyTLSServer:
+  message: "AnyTLS server or link"
+hostAnyTLSPassword:
+  message: "AnyTLS password"
+hostAnyTLSFingerprint:
+  message: "Certificate fingerprint (self-signed only)"
+hostAnyTLSDaemon:
+  message: "Computer's address on its network"
+hostAnyTLSCredential:
+  message: "Pairing link or daemon password"
 hostSSHTarget:
   message: "SSH host"
 hostSSHPort:
@@ -4083,6 +4112,8 @@ hostSetupErrForwarding:
   message: "The host's sshd forbids TCP forwarding (AllowTcpForwarding)"
 hostSetupErrHostKey:
   message: "The host key changed: remove the old key from known_hosts if this is expected"
+hostSetupErrHostKeyUnverified:
+  message: "SSH could not verify the host's key: connect once with ssh in a terminal to see why"
 hostSetupErrAuth:
   message: "SSH authentication failed: add your key to ssh-agent or the SSH config"
 hostSetupErrUnreachable:
@@ -4675,7 +4706,7 @@ shellClone:
 shellCloneInto:
   message: "Clone into folder"
 shellCloneIntoPlaceholder:
-  message: "Parent folder on the host (optional)"
+  message: "Into the host's home folder (~)"
 shellCloning:
   message: "Cloning {repo}…"
 shellCloseLeft:
@@ -5373,6 +5404,20 @@ gitPRBodyLabel:
   message: PR body
 gitPRDraftLabel:
   message: Draft PR
+diffReadFailed:
+  message: "Couldn't read the changes: {reason}"
+diffLoading:
+  message: "Loading changes"
+gitCommitsReadFailed:
+  message: "Couldn't read the commits: {reason}"
+gitCommitsLoading:
+  message: "Loading commits"
+gitReadRetry:
+  message: "Retry"
+sessionStopFailed:
+  message: "Couldn't stop the session: {reason}"
+hostAnswerTimeout:
+  message: "no answer in time"
 gitNoCommits:
   message: No Git commits in this workspace
 headerOpenInEditor:
@@ -8022,3 +8067,39 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+nodesTitle:
+  message: "Nodes"
+nodeActive:
+  message: "Active"
+nodeDraining:
+  message: "Draining"
+nodeUpdating:
+  message: "Updating"
+nodeFailed:
+  message: "Failed"
+nodeChecking:
+  message: "Checking…"
+nodeUptime:
+  message: "Up {duration}"
+nodeSessions:
+  message: "{count, plural, one {# session} other {# sessions}}"
+nodeWorkers:
+  message: "{count, plural, one {# worker} other {# workers}}"
+nodesActive:
+  message: "{active} of {total} active"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "Memory"
+nodeLoad:
+  message: "Load"
+nodeCores:
+  message: "{count, plural, one {# core} other {# cores}}"
+nodeMemoryOf:
+  message: "{used} of {total}"
+nodeRunning:
+  message: "{count} running"
+nodeTerminals:
+  message: "{count, plural, one {# terminal} other {# terminals}}"
+nodeLoadMinute:
+  message: "1 min avg"

@@ -366,3 +366,74 @@ func TestTurnStallOverrideSurvivesTheQueue(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// hungCompactor never finishes a compaction, and ignores the interrupt when ignoreCancel is set.
+type hungCompactor struct {
+	*stallProvider
+}
+
+func (p hungCompactor) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsCompaction: true}
+}
+
+func (p hungCompactor) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	res, err := p.stallProvider.RunTurn(ctx, req, sink)
+	res.Persistence = &protocol.SessionPersistenceHandle{Provider: p.ID(), ProviderSessionID: "s"}
+	return res, err
+}
+
+func (p hungCompactor) Compact(ctx context.Context, _ providers.CompactRequest, _ providers.EventSink) (providers.TurnResult, error) {
+	if p.ignoreCancel {
+		defer close(p.returned)
+		<-p.release
+	} else {
+		<-ctx.Done()
+	}
+	return providers.TurnResult{}, ctx.Err()
+}
+
+func TestStalledCompactionFails(t *testing.T) {
+	for _, ignoreCancel := range []bool{false, true} {
+		prov := newStallProvider(ignoreCancel)
+		mgr, _ := newRewindTestManager(t, hungCompactor{prov})
+		mgr.stall.minute, mgr.stall.slice, mgr.stall.suspendGap, mgr.stall.grace = 40*time.Millisecond, 5*time.Millisecond, time.Hour, 50*time.Millisecond
+		mgr.SetTurnStallMinutes(func() int { return 1 })
+		ag := createStallSession(t, mgr)
+		send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hello"})
+		waitTurnFinished(t, mgr, ag.ID)
+		if resp, err := mgr.Compact(protocol.SessionCompactRequest{SessionID: ag.ID}); err != nil || resp.Unsupported {
+			t.Fatalf("compact = %+v, %v", resp, err)
+		}
+		waitTurnFinished(t, mgr, ag.ID)
+
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusError || !strings.HasPrefix(snap.LastError, "No progress for 1 min") {
+			t.Fatalf("ignoreCancel %v: status = %s, lastError = %q", ignoreCancel, snap.Status, snap.LastError)
+		}
+		found := false
+		for _, r := range activeRows(t, mgr, ag.ID) {
+			if r.Item.Type == protocol.TimelineCompaction {
+				found = true
+				if r.Item.Streaming || r.Item.Compaction.Error == "" {
+					t.Fatalf("ignoreCancel %v: the compaction row did not settle: %+v", ignoreCancel, r.Item)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("no compaction row")
+		}
+		if _, ok := mgr.LastProgressAt(ag.ID); ok {
+			t.Fatal("the settled compaction is still watched")
+		}
+		// The session takes the next prompt.
+		send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hello"})
+		waitTurnFinished(t, mgr, ag.ID)
+		if snap, _ = mgr.Get(ag.ID); snap.Status != protocol.SessionStatusIdle {
+			t.Fatalf("follow-up: status = %s (%s)", snap.Status, snap.LastError)
+		}
+		if ignoreCancel {
+			close(prov.release)
+			<-prov.returned
+		}
+	}
+}

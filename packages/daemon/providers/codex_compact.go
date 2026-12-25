@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -64,9 +63,6 @@ func codexCompactThread(ctx context.Context, callRPC func(context.Context, strin
 	}
 	select {
 	case err := <-turnDone:
-		if errors.Is(err, io.EOF) {
-			return snapshot(), false, errors.New("codex app-server exited before the compaction finished")
-		}
 		return snapshot(), false, err
 	case <-ctx.Done():
 		return snapshot(), false, ctx.Err()

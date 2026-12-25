@@ -1460,6 +1460,16 @@ actionUnarchive:
   message: ワークスペースを復元
 workspaceRestored:
   message: "ワークスペース {title} を復元しました"
+worktreeRemovalFailed:
+  message: "{title} の worktree を削除できませんでした"
+worktreeRemovalPartial:
+  message: "一部のファイルはすでに削除されている可能性があります。"
+worktreeRemovalRunning:
+  message: "{title} の worktree を削除しています…"
+workspaceRestoring:
+  message: "{title} を復元しています…"
+workspaceRestoredPartial:
+  message: "{title} を復元しましたが、一部のファイルが失われている可能性があります"
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
@@ -2627,6 +2637,8 @@ sendingPrompt:
   message: プロンプトを送信中…
 timelineLoadOlder:
   message: 以前のメッセージを読み込む
+timelineLoading:
+  message: メッセージを読み込み中
 timelineUpdating:
   message: メッセージを更新中
 timelineReconnecting:
@@ -3011,6 +3023,10 @@ compactNeedsSession:
   message: "会話を圧縮するにはセッションを開いてください"
 connRelayRemoved:
   message: "「{host}」はリレー経由でペアリングされていますが、Kaji はリレーに対応しなくなりました。Tailscale でペアリングし直してください。"
+connAnyTLSRefused:
+  message: "AnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。"
+connAnyTLSCertificate:
+  message: "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：{fingerprint}"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:
@@ -3991,6 +4007,18 @@ hostMethodPairing:
   message: "ペアリングリンク"
 hostMethodSSH:
   message: "SSH"
+hostMethodAnyTLS:
+  message: "AnyTLS"
+hostAnyTLSServer:
+  message: "AnyTLS サーバーまたはリンク"
+hostAnyTLSPassword:
+  message: "AnyTLS パスワード"
+hostAnyTLSFingerprint:
+  message: "証明書のフィンガープリント（自己署名のみ）"
+hostAnyTLSDaemon:
+  message: "パソコンの LAN 内アドレス"
+hostAnyTLSCredential:
+  message: "ペアリングリンクまたはデーモンパスワード"
 hostSSHTarget:
   message: "SSH ホスト"
 hostSSHPort:
@@ -4033,6 +4061,8 @@ hostSetupErrForwarding:
   message: "ホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）"
 hostSetupErrHostKey:
   message: "ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してください"
+hostSetupErrHostKeyUnverified:
+  message: "SSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してください"
 hostSetupErrAuth:
   message: "SSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してください"
 hostSetupErrUnreachable:
@@ -4620,7 +4650,7 @@ shellClone:
 shellCloneInto:
   message: "クローン先のフォルダ"
 shellCloneIntoPlaceholder:
-  message: "ホスト上の親フォルダ（任意）"
+  message: "ホストのホームフォルダ（~）にクローン"
 shellCloning:
   message: "{repo} をクローン中…"
 shellCloseLeft:
@@ -5300,6 +5330,20 @@ gitPRBodyLabel:
   message: PR 説明
 gitPRDraftLabel:
   message: ドラフト PR
+diffReadFailed:
+  message: "変更を読み込めませんでした: {reason}"
+diffLoading:
+  message: "変更を読み込み中"
+gitCommitsReadFailed:
+  message: "コミットを読み込めませんでした: {reason}"
+gitCommitsLoading:
+  message: "コミットを読み込み中"
+gitReadRetry:
+  message: "再試行"
+sessionStopFailed:
+  message: "セッションを停止できませんでした: {reason}"
+hostAnswerTimeout:
+  message: "時間内に応答がありませんでした"
 gitNoCommits:
   message: このワークスペースに Git コミットはありません
 headerOpenInEditor:
@@ -7929,3 +7973,39 @@ forgeAccountSignedOut:
   message: "未サインイン"
 forgeAccountUnknown:
   message: "サインインの状態を確認できません"
+nodesTitle:
+  message: "ノード"
+nodeActive:
+  message: "稼働中"
+nodeDraining:
+  message: "停止準備中"
+nodeUpdating:
+  message: "アップデート中"
+nodeFailed:
+  message: "失敗"
+nodeChecking:
+  message: "確認中…"
+nodeUptime:
+  message: "稼働 {duration}"
+nodeSessions:
+  message: "セッション {count} 件"
+nodeWorkers:
+  message: "ワーカー {count} 件"
+nodesActive:
+  message: "{total} 台中 {active} 台が稼働中"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "メモリ"
+nodeLoad:
+  message: "負荷"
+nodeCores:
+  message: "{count} コア"
+nodeMemoryOf:
+  message: "{used} / {total}"
+nodeRunning:
+  message: "{count} 件実行中"
+nodeTerminals:
+  message: "ターミナル {count} 件"
+nodeLoadMinute:
+  message: "1 分平均"

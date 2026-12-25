@@ -515,23 +515,30 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	case errors.As(err, &atRisk):
 		row.Outcome, row.Keep = protocol.CleanupKept, protocol.KeepLocalFiles
 		return
+	case errors.Is(err, errUncommittedWorktree):
+		row.Outcome, row.Keep = protocol.CleanupKept, protocol.KeepUncommitted
+		return
 	case err != nil:
 		row.Outcome, row.Error = protocol.CleanupFailed, err.Error()
 		return
 	}
 	if onDisk {
-		d.waitWorktreeRemoval(ws.ID)
+		err := d.waitWorktreeRemoval(ws.ID)
 		if isDir(ws.Cwd) {
 			row.Outcome = protocol.CleanupFailed
-			row.Error = fmt.Sprintf("the workspace was archived but its worktree is still at %s: the teardown failed or git refused to remove it", ws.Cwd)
+			row.Error = fmt.Sprintf("the workspace was archived but its worktree is still at %s", ws.Cwd)
+			if err != nil {
+				row.Error += ": " + err.Error()
+			}
 			return
 		}
 	}
 	row.Outcome = protocol.CleanupRemoved
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
-		if err := d.git.DeleteMergedBranch(ctx, d.worktreeSourceCheckout(ws), branch); err != nil {
-			row.BranchKept, row.BranchError = branch, err.Error()
+		dir := d.worktreeSourceCheckout(ws)
+		if err := d.git.DeleteMergedBranch(ctx, dir, branch); err != nil {
+			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}
 }
@@ -560,8 +567,8 @@ func (d *Daemon) cleanupDeletableBranch(ws protocol.Workspace) string {
 	return branch
 }
 
-// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started.
-func (d *Daemon) waitWorktreeRemoval(workspaceID string) {
+// waitWorktreeRemoval waits for the background teardown and removal archiveWorkspace started and returns why the worktree is still on disk, nil when it is gone or was meant to stay.
+func (d *Daemon) waitWorktreeRemoval(workspaceID string) error {
 	d.lifecycle.mu.Lock()
 	d.lifecycle.ensure()
 	op := d.lifecycle.archives[workspaceID]
@@ -569,9 +576,17 @@ func (d *Daemon) waitWorktreeRemoval(workspaceID string) {
 	if op != nil {
 		<-op.done
 	}
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	if ok && ws.Archived && ws.WorktreeRemovalError != nil {
+		return errors.New(ws.WorktreeRemovalError.Message)
+	}
+	return nil
 }
 
-// deleteKeptBranches serves workspace.cleanup.delete_branches: force-delete branches of archived workspaces whose worktree is gone, as the user chose after reviewing them.
+// deleteKeptBranches serves workspace.cleanup.delete_branches: force-delete branches of archived workspaces whose worktree is gone, as the user chose after reviewing them. A branch that has moved since the cleanup kept it stays.
 func (d *Daemon) deleteKeptBranches(ctx context.Context, req protocol.WorkspaceCleanupDeleteBranchesRequest) protocol.WorkspaceCleanupDeleteBranchesResponse {
 	var resp protocol.WorkspaceCleanupDeleteBranchesResponse
 	for _, ref := range req.Branches {
@@ -587,15 +602,35 @@ func (d *Daemon) deleteKeptBranches(ctx context.Context, req protocol.WorkspaceC
 		case !ws.Archived || isDir(ws.Cwd):
 			res.Error = "the workspace still has its worktree; clean it up first"
 		default:
-			if err := d.git.ForceDeleteBranch(ctx, d.worktreeSourceCheckout(ws), ref.Branch); err != nil {
+			dir := d.worktreeSourceCheckout(ws)
+			commit := d.git.BranchCommit(ctx, dir, ref.Branch)
+			if kept := d.keptBranchCommit(ref); kept != "" && commit != "" && commit != kept {
+				res.Error = fmt.Sprintf("the branch has moved from %.12s to %.12s since the cleanup kept it; delete it with git if that work can go too", kept, commit)
+			} else if err := d.git.ForceDeleteBranch(ctx, dir, ref.Branch); err != nil {
 				res.Error = err.Error()
 			} else {
-				res.Deleted = true
+				res.Deleted, res.Commit = true, commit
 			}
 		}
 		resp.Results = append(resp.Results, res)
 	}
 	return resp
+}
+
+// keptBranchCommit is where a branch pointed when the last cleanup kept it, or "" when no recorded run says.
+func (d *Daemon) keptBranchCommit(ref protocol.WorkspaceCleanupBranchRef) string {
+	runs, err := d.store.ListWorkspaceCleanupRuns()
+	if err != nil {
+		return ""
+	}
+	for _, run := range runs {
+		for _, row := range run.KeptBranches() {
+			if row.WorkspaceID == ref.WorkspaceID && row.BranchKept == ref.Branch {
+				return row.BranchCommit
+			}
+		}
+	}
+	return ""
 }
 
 // workspaceCleanupReport serves workspace.cleanup.report.

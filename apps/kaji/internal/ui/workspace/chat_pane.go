@@ -372,10 +372,15 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 					},
 					Children: []core.Node{
 						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
-						ui.TextView{
-							DocumentFunc: func() textview.Document { return plainDocument(itemFn().Item.Text) },
-							Selectable:   true,
-							Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
+						core.Show{
+							When: func() bool { return itemFn().Item.Text != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return ui.TextView{
+									DocumentFunc: func() textview.Document { return plainDocument(itemFn().Item.Text) },
+									Selectable:   true,
+									Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
+								}
+							},
 						},
 						core.Show{
 							When: func() bool { return len(itemFn().Item.Attachments) > 0 },

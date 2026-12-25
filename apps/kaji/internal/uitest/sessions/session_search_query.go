@@ -89,8 +89,8 @@ func SessionSearchQuery(t *testing.T) {
 
 	// 2. provider:claude keeps the Claude sessions only; the title match ranks first and every match names its kind.
 	app.Type("id:chat-search-input", "claude retry")
-	app.WaitFor("id:chat-search-result-ag-search-title-0", 5*time.Second)
-	app.WaitFor("id:chat-search-result-ag-search-msg-1", 5*time.Second)
+	app.WaitFor("id:chat-search-result-se-search-title-0", 5*time.Second)
+	app.WaitFor("id:chat-search-result-se-search-msg-1", 5*time.Second)
 	if app.Exists("id:chat-search-dialog >> text:Retry queue cleanup") {
 		t.Fatal("provider:claude must leave the Codex session out")
 	}
@@ -105,7 +105,7 @@ func SessionSearchQuery(t *testing.T) {
 	// 3. A value the parser cannot use is named under the input while the rest of the query still searches.
 	app.Type("id:chat-search-input", " status:sleeping")
 	app.WaitFor("text:status:sleeping is not a valid filter and is ignored", 3*time.Second)
-	app.WaitFor("id:chat-search-result-ag-search-title-0", 3*time.Second)
+	app.WaitFor("id:chat-search-result-se-search-title-0", 3*time.Second)
 	app.Settle()
 	app.Screenshot("session-search-query/03-warning")
 
@@ -118,6 +118,6 @@ func SessionSearchQuery(t *testing.T) {
 	app.Screenshot("session-search-query/04-file-match")
 
 	// Choosing a match opens its session.
-	app.Press("id:chat-search-result-ag-search-msg-2")
+	app.Press("id:chat-search-result-se-search-msg-2")
 	app.WaitForGone("id:chat-search-dialog", 3*time.Second)
 }

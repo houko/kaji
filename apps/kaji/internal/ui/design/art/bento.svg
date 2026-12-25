@@ -8,7 +8,7 @@
   <circle cx="157" cy="40" r="18" stroke="#adc9e1" stroke-width="8" fill="none"/>
   <path d="M157 22A18 18 0 1 1 139 40" stroke="#fff3dc" stroke-width="8" fill="none"/>
   <rect x="10" y="77" width="49" height="41" rx="9" fill="#eab264"/>
-  <path stroke="#502c22" stroke-width="3" stroke-linecap="round" d="M27 105L42 90M27 90H42V105"/>
+  <path stroke="#502c22" stroke-width="3" stroke-linecap="round" fill="none" d="M27 105L42 90M27 90H42V105"/>
   <rect x="65" y="77" width="125" height="41" rx="9" fill="#293b4f"/>
   <path stroke="#e6eeff" stroke-width="4" stroke-linecap="round" d="M78 99V106M88 91V106M98 96V106M108 88V106M118 98V106M128 101V106M138 94V106M148 98V106M158 89V106M168 94V106M178 88V106"/>
 </svg>

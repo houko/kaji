@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -19,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// creationRejectedError marks a workspace provisioning failure raised before any side effect, so the same key may be retried cleanly.
+// creationRejectedError marks a workspace provisioning failure that left nothing behind, so the same key may be retried cleanly.
 type creationRejectedError struct{ err error }
 
 func (e creationRejectedError) Error() string { return e.err.Error() }
@@ -55,6 +58,10 @@ type creationRun struct {
 type creationService struct {
 	store *store.Store
 
+	// stopped ends when the daemon stops, and with it the worktrees being created.
+	stopped context.Context
+	stop    context.CancelFunc
+
 	mu     sync.Mutex // admission: receipt read/claim and active-run registration
 	active map[string]*creationRun
 
@@ -64,8 +71,11 @@ type creationService struct {
 }
 
 func newCreationService(st *store.Store) *creationService {
+	stopped, stop := context.WithCancel(context.Background())
 	return &creationService{
 		store:     st,
+		stopped:   stopped,
+		stop:      stop,
 		active:    make(map[string]*creationRun),
 		observers: make(map[string]map[uint64]creationObserver),
 	}
@@ -174,6 +184,35 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 	c.mu.Unlock()
 	close(run.done)
 	return run.result, nil
+}
+
+// creationStopGrace is how long a daemon that stops waits for the creations it cut short to clean up. The app kills a daemon that has not stopped after eight seconds.
+const creationStopGrace = 4 * time.Second
+
+// close stops the worktrees being created, which git would go on with after the daemon is gone, and waits until their receipts say that they may run again: the client resends its request to the next daemon.
+func (c *creationService) close() {
+	c.stop()
+	c.mu.Lock()
+	runs := slices.Collect(maps.Values(c.active))
+	c.mu.Unlock()
+	timeout := time.After(creationStopGrace)
+	for _, run := range runs {
+		select {
+		case <-run.done:
+		case <-timeout:
+			return
+		}
+	}
+}
+
+// untilStopped is ctx, which also ends when the daemon stops. release frees it.
+func (c *creationService) untilStopped(ctx context.Context) (_ context.Context, release func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	detach := context.AfterFunc(c.stopped, cancel)
+	return ctx, func() {
+		detach()
+		cancel()
+	}
 }
 
 // subscribe returns the snapshot for a key (nil when unknown) and installs an observer for further milestones.
@@ -496,7 +535,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	if snap.Phase == protocol.CreationFailed {
-		return protocol.CreateWorkspaceResponse{}, errors.New(snap.Error)
+		return protocol.CreateWorkspaceResponse{Creation: &snap}, errors.New(snap.Error)
 	}
 	resp := protocol.CreateWorkspaceResponse{Session: snap.Session, Creation: &snap}
 	if snap.Workspace != nil {

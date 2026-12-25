@@ -299,7 +299,7 @@ func (s *AppState) SteerSplitPrompt(text string) {
 func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
 	sessionID := s.SplitSessionID.GetUntracked()
-	if text == "" || sessionID == "" || s.SplitPane.GetUntracked() != PaneSessionChat {
+	if text == "" && len(s.SplitAttachments.GetUntracked()) == 0 || sessionID == "" || s.SplitPane.GetUntracked() != PaneSessionChat {
 		return
 	}
 	if s.Client() == nil {

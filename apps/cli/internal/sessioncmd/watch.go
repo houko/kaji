@@ -4,13 +4,8 @@ package sessioncmd
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"mime"
-	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -82,15 +77,19 @@ func (w *sessionWatch) drain() ([]watchEvent, error) {
 
 // waitOutcome is the result of waiting for a session, using Paseo's run/wait status vocabulary.
 type waitOutcome struct {
-	Status      string // completed | timeout | permission | question | error | canceled
+	Status      string // completed | timeout | permission | question | error | canceled | queued
 	Session     protocol.SessionSnapshot
 	LastMessage string
+	QueuedID    string // the message that still waits in the session's queue, with the status queued
 }
 
 // waitChunk is the per-RPC wait window; long or unlimited waits are split into chunks so no single request outlives the client's RPC deadline.
 const waitChunk = 10 * time.Minute
 
-// waitForSession blocks until the session's turn ends, it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the session while waiting.
+// waitingPoll is how often a session that ended its turn to wait for others is looked at again.
+const waitingPoll = 500 * time.Millisecond
+
+// waitForSession blocks until the session's work ends (a turn that ends to wait for other sessions, background subagents or a lock is not the end), it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the session while waiting.
 func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, sessionID string, timeout time.Duration, onEvent func(protocol.SessionStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
@@ -118,8 +117,17 @@ func waitForSession(ctx context.Context, cl *client.Client, w *sessionWatch, ses
 				}
 			}
 			cctx, ccancel := context.WithTimeout(wctx, chunk+30*time.Second)
-			res, err := cl.WaitForFinish(cctx, sessionID, int(chunk/time.Millisecond))
+			// Rounded up, because the daemon reads 0 as its own default of a minute.
+			res, err := cl.WaitForFinish(cctx, sessionID, int((chunk+time.Millisecond-1)/time.Millisecond))
 			ccancel()
+			if err == nil && !res.TimedOut && res.Session.WaitingOn != nil && blockedOn(res.Session) == "" {
+				select {
+				case <-wctx.Done():
+					return
+				case <-time.After(waitingPoll):
+				}
+				continue
+			}
 			if err != nil || !res.TimedOut {
 				resCh <- rpcResult{res: res, err: err}
 				return
@@ -181,6 +189,8 @@ func classifyWait(res protocol.WaitForFinishResponse) waitOutcome {
 		out.Status = "timeout"
 	case res.Session.Status == protocol.SessionStatusError:
 		out.Status = "error"
+	case res.Canceled:
+		out.Status = "canceled"
 	default:
 		out.Status = "completed"
 	}
@@ -225,38 +235,6 @@ func parseEnvFlags(values []string) (map[string]string, error) {
 	return out, nil
 }
 
-// loadImageAttachments reads image files into base64 prompt attachments.
-func loadImageAttachments(paths []string) ([]protocol.SessionAttachment, error) {
-	var out []protocol.SessionAttachment
-	for _, p := range paths {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return nil, err
-		}
-		data, err := os.ReadFile(abs)
-		if err != nil {
-			return nil, fmt.Errorf("read image %s: %w", p, err)
-		}
-		mt := mime.TypeByExtension(strings.ToLower(filepath.Ext(abs)))
-		if mt == "" {
-			mt = http.DetectContentType(data)
-		}
-		if i := strings.IndexByte(mt, ';'); i >= 0 {
-			mt = strings.TrimSpace(mt[:i])
-		}
-		if !strings.HasPrefix(mt, "image/") {
-			return nil, fmt.Errorf("file is not an image: %s (detected type: %s)", p, mt)
-		}
-		out = append(out, protocol.SessionAttachment{
-			Type:     "image",
-			Name:     filepath.Base(abs),
-			MimeType: mt,
-			Data:     base64.StdEncoding.EncodeToString(data),
-		})
-	}
-	return out, nil
-}
-
 // fetchAllTimeline pages through a session's active timeline (the daemon caps pages at 1000 rows).
 func fetchAllTimeline(ctx context.Context, cl *client.Client, sessionID string) ([]protocol.TimelineRow, error) {
 	var rows []protocol.TimelineRow
@@ -290,16 +268,4 @@ func selectRows(rows []protocol.TimelineRow, since time.Time, filter string, tai
 		out = out[len(out)-tail:]
 	}
 	return out
-}
-
-// lastAssistantMessage returns the newest non-empty assistant message in a timeline.
-func lastAssistantMessage(rows []protocol.TimelineRow) string {
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Item.Type == protocol.TimelineAssistantMessage {
-			if t := strings.TrimSpace(rows[i].Item.Text); t != "" {
-				return t
-			}
-		}
-	}
-	return ""
 }

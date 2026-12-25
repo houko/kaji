@@ -61,7 +61,14 @@ func newWorkspaceCurrentCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(ws, func() { printWorkspaceStatus(ws) })
+				labels, err := cl.ListLabels(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(ws, func() {
+					printWorkspaceStatus(ws)
+					printWorkspaceMarks(ws, labels)
+				})
 				return nil
 			})
 		},

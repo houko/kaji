@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -123,6 +124,8 @@ type ShellUIState struct {
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
 	completions      *core.Persisted[map[string]string]
+	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
+	removalsTold *core.Persisted[map[string]string]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -186,6 +189,8 @@ type ShellUIState struct {
 	ProjectSuggestionsLoaded  *core.Signal[bool]
 	// AddProjectRepo prefills the clone tab's repository, as a prompt link for a repository not added yet does.
 	AddProjectRepo *core.Signal[string]
+	// cloneParents is the folder the last clone on each host went into, by host.
+	cloneParents *core.Persisted[map[string]string]
 
 	// CommandFilesOnly opens the command center on workspace file search alone (Paseo command-center.files).
 	CommandFilesOnly *core.Signal[bool]
@@ -230,6 +235,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
+		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
@@ -268,6 +274,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		AddProjectOpen:            core.NewSignal(cx, false),
 		AddProjectTab:             core.NewSignal(cx, AddProjectFolder),
 		AddProjectRepo:            core.NewSignal(cx, ""),
+		cloneParents:              core.NewPersisted(cx, "kaji.cloneParents", map[string]string{}, core.PersistOptions{}),
 		ProjectSuggestions:        core.NewSignalFunc(cx, []protocol.ProjectSuggestion(nil), nil),
 		ProjectSuggestionsLoading: core.NewSignal(cx, false),
 		ProjectSuggestionsLoaded:  core.NewSignal(cx, false),
@@ -559,6 +566,7 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 				defer cancel()
 				if insp, err := cl.InspectWorkspaceArchive(ctx, w.ID); err == nil {
 					risks[i].LocalFiles = insp.LocalFiles
+					risks[i].Uncommitted = risks[i].Uncommitted || insp.UncommittedChanges
 				}
 			}()
 		}
@@ -610,22 +618,26 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			if len(failures) > 0 {
 				app.NotifyError(strings.Join(failures, "\n"))
 			}
-			if len(archived) == 0 || app.ActiveHostID.GetUntracked() != host {
+			if len(archived) == 0 {
+				return
+			}
+			var worktrees []protocol.Workspace
+			for _, ws := range archived {
+				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
+					worktrees = append(worktrees, ws)
+					sh.pendingWorktreeRemoval[ws.ID] = true
+				}
+			}
+			if app.ActiveHostID.GetUntracked() != host {
 				// The workspaces of another computer have no place in the list of the one the app moved to meanwhile.
+				sh.finishArchive(host, worktrees, force)
 				return
 			}
 			ids := make([]string, 0, len(archived))
-			var worktrees []string
 			for _, ws := range archived {
 				app.upsertWorkspace(ws)
 				sh.PurgeWorkspaceLayout(ws.ID)
 				ids = append(ids, ws.ID)
-				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
-					worktrees = append(worktrees, ws.ID)
-				}
-			}
-			for _, id := range worktrees {
-				sh.pendingWorktreeRemoval[id] = true
 			}
 			sh.leaveArchived(ids, needs)
 			title := locales.ShellArchivedCount(app.Scope, len(ids))
@@ -648,7 +660,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			}, Duration: undoWindow, OnClose: func() {
 				sh.closeUndo(seq)
 				if !undone {
-					sh.finishArchive(worktrees, force)
+					sh.finishArchive(host, worktrees, force)
 				}
 			}})
 		})
@@ -678,31 +690,38 @@ func (sh *ShellUIState) leaveArchived(ids, needs []string) {
 	app.SelectWorkspace(next)
 }
 
-// finishArchive removes the worktrees of an archive whose undo window closed that are still archived.
-func (sh *ShellUIState) finishArchive(worktrees []string, force bool) {
+// finishArchive removes the worktrees of an archive on host whose undo window closed that are still archived, and says which it could not.
+func (sh *ShellUIState) finishArchive(host string, worktrees []protocol.Workspace, force bool) {
 	app := sh.app
+	away := app.ActiveHostID.GetUntracked() != host
 	archived := map[string]bool{}
 	for _, w := range app.Workspaces.GetUntracked() {
 		archived[w.ID] = w.Archived
 	}
-	var remove []string
-	for _, id := range worktrees {
-		if sh.pendingWorktreeRemoval[id] && archived[id] {
-			remove = append(remove, id)
+	var remove []protocol.Workspace
+	for _, w := range worktrees {
+		if sh.pendingWorktreeRemoval[w.ID] && (away || archived[w.ID]) {
+			remove = append(remove, w)
 		}
-		delete(sh.pendingWorktreeRemoval, id)
+		delete(sh.pendingWorktreeRemoval, w.ID)
+	}
+	kept := func(w protocol.Workspace, message string) {
+		app.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: message, Force: force})
 	}
 	cl := app.Client()
-	if cl == nil || len(remove) == 0 {
+	if cl == nil || away {
+		for _, w := range remove {
+			kept(w, locales.DaemonNotConnected(app.Scope))
+		}
 		return
 	}
 	go func() {
-		for _, id := range remove {
+		for _, w := range remove {
 			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
-			_, err := cl.ArchiveWorkspace(ctx, id, true, force)
+			_, err := cl.ArchiveWorkspace(ctx, w.ID, true, force)
 			cancel()
 			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				app.Scope.Post(func() { kept(w, err.Error()) })
 			}
 		}
 	}()
@@ -949,17 +968,36 @@ func (sh *ShellUIState) dropSuggestions(paths []string, failed map[string]string
 	sh.ProjectSuggestions.Set(next)
 }
 
-func (sh *ShellUIState) selectCreatedProject(p protocol.Project) {
+// selectCreatedProject picks the project that the add project dialog made. A clone may take until long after the user stopped waiting for it, and then leaves the task they are writing by now in its project.
+func (sh *ShellUIState) selectCreatedProject(p protocol.Project, waiting bool) {
 	sh.app.upsertProject(p)
-	if sh.OnboardingOpen.GetUntracked() {
+	onboarding := sh.OnboardingOpen.GetUntracked()
+	if onboarding || waiting {
 		sh.app.Home.SetProject(p.ID)
-	} else {
+	}
+	if !onboarding {
 		sh.app.SelectedProjID.Set(p.ID)
 	}
 }
 
-// CreateProjectFolder creates name inside parent on the host and adds it as a project (Paseo add-project-flow new-folder-tab).
-func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err error)) {
+// CloneParent is the folder the last clone on the active host went into, "" for the host's default.
+func (sh *ShellUIState) CloneParent() string {
+	return sh.cloneParents.GetUntracked()[sh.app.ActiveHostID.GetUntracked()]
+}
+
+func (sh *ShellUIState) rememberCloneParent(host, dir string) {
+	book := maps.Clone(sh.cloneParents.GetUntracked())
+	if book == nil {
+		book = map[string]string{}
+	}
+	book[host] = dir
+	if err := sh.cloneParents.Set(book); err != nil {
+		sh.app.NotifyError(err.Error())
+	}
+}
+
+// CreateProjectFolder creates name inside parent on the host and adds it as a project (Paseo add-project-flow new-folder-tab). waiting reports whether the user still waits for it.
+func (sh *ShellUIState) CreateProjectFolder(parent, name string, waiting func() bool, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
@@ -977,7 +1015,7 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 				err = errors.New(locales.DaemonNotConnected(app.Scope))
 			}
 			if err == nil && resp.Project != nil {
-				sh.selectCreatedProject(*resp.Project)
+				sh.selectCreatedProject(*resp.Project, waiting())
 				app.NotifyInfo(locales.ShellFolderCreated(app.Scope, resp.DirectoryPath))
 			}
 			if done != nil {
@@ -987,8 +1025,8 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 	}()
 }
 
-// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the host's default location when empty) and adds it as a project (Paseo add-project-flow clone-tab).
-func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error)) {
+// CloneProject clones a GitHub repository on the host into a folder named after it inside parentDir (the home folder on the host when empty) and adds it as a project (Paseo add-project-flow clone-tab). waiting reports whether the user still waits for it.
+func (sh *ShellUIState) CloneProject(repo, parentDir string, waiting func() bool, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
@@ -1001,8 +1039,9 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 	if parentDir != "" {
 		targetDir = JoinHostPath(parentDir, RepoFolderName(repo))
 	}
+	host := app.ActiveHostID.GetUntracked()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
 		defer cancel()
 		path, proj, err := cl.CloneRepo(ctx, repo, targetDir, "https")
 		app.Scope.Post(func() {
@@ -1010,8 +1049,9 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 				err = errors.New(locales.DaemonNotConnected(app.Scope))
 			}
 			if err == nil {
+				sh.rememberCloneParent(host, parentDir)
 				if proj != nil {
-					sh.selectCreatedProject(*proj)
+					sh.selectCreatedProject(*proj, waiting())
 				}
 				app.NotifyInfo(locales.ShellClonedInto(app.Scope, path))
 			}
@@ -1166,6 +1206,10 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "codex resume " + sid
 	case "claude":
 		return "claude --resume " + sid
+	case protocol.EveryAPIClaudeProviderID:
+		return "everyapi use claude -- --resume " + sid
+	case protocol.EveryAPICodexProviderID:
+		return "everyapi use codex -- resume " + sid
 	case "hermes":
 		return "hermes --resume " + sid
 	case "pi":

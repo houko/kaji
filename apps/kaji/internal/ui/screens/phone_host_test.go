@@ -75,7 +75,7 @@ func (h *phoneHost) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch env.Type {
 		case protocol.EnvelopeHello:
-			info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "phone-host"})
+			info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "phone-host"})
 			send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 		case protocol.EnvelopePing:
 			send(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})
@@ -284,7 +284,7 @@ func TestComposeRingsWhoStarts(t *testing.T) {
 		t.Helper()
 		r.Settle()
 		for _, id := range []string{"codex", "claude"} {
-			if got := r.Find("id:compose-to-agent-" + id).Props.Selected; got != (id == provider) {
+			if got := r.Find("id:compose-to-session-" + id).Props.Selected; got != (id == provider) {
 				t.Fatalf("%s: %s ringed = %v, want %s", what, id, got, provider)
 			}
 		}
@@ -298,7 +298,7 @@ func TestComposeRingsWhoStarts(t *testing.T) {
 	want("after the default changed", "codex")
 	r.s.Home.SetProvider("claude")
 	want("after the options named another", "claude")
-	r.Press("id:compose-to-agent-codex")
+	r.Press("id:compose-to-session-codex")
 	want("after a tap", "codex")
 }
 

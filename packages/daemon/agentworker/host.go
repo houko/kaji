@@ -347,6 +347,13 @@ func (h *Host) HoldsTurn(sessionID, turnID string) bool {
 	return c != nil && c.holds(turnID)
 }
 
+// Count is how many workers are attached.
+func (h *Host) Count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.clients)
+}
+
 // OnTurnHeld sets the callback that hears each turn a worker took, from when on HoldsTurn reports it.
 func (h *Host) OnTurnHeld(fn func()) {
 	h.mu.Lock()

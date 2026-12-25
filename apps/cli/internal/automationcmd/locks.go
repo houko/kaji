@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -31,14 +30,8 @@ func lockRequest(args []string, cwd string) (protocol.SessionLockRequest, error)
 		}
 		return protocol.SessionLockRequest{Resource: args[0]}, nil
 	}
-	if cwd == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return protocol.SessionLockRequest{}, err
-		}
-		cwd = wd
-	}
-	return protocol.SessionLockRequest{Cwd: cwd}, nil
+	dir, err := cmdutil.WorkingDir(cwd)
+	return protocol.SessionLockRequest{Cwd: dir}, err
 }
 
 func lockSessionLabel(c protocol.SessionLockClaim) string {

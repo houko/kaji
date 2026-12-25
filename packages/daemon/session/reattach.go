@@ -111,6 +111,7 @@ func (m *Manager) resumeTurn(la *liveSession, snap protocol.SessionSnapshot, sys
 	if strings.HasPrefix(turnID, compactTurnPrefix) {
 		for _, row := range rows {
 			if row.Item.Type == protocol.TimelineCompaction && row.Item.Compaction != nil {
+				m.watchCompaction(la, snap.ID, turnID, row, startedAt)
 				go func() {
 					res, err := host.ResumeTurn(ctx, req, sink)
 					m.endCompaction(la, snap, sink, row, startedAt, res, err)

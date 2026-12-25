@@ -39,8 +39,10 @@ const (
 type TimelineView struct {
 	HasOlder     *core.Signal[bool]
 	LoadingOlder *core.Signal[bool]
-	Status       *core.Signal[TimelineSyncStatus]
-	Prompts      *core.Signal[[]protocol.TimelinePrompt]
+	// Loaded says that the latest turns were read once, so a chat without rows is empty and not just unread.
+	Loaded  *core.Signal[bool]
+	Status  *core.Signal[TimelineSyncStatus]
+	Prompts *core.Signal[[]protocol.TimelinePrompt]
 	// RevealSeq asks the chat to scroll the row with this sequence into view; the chat sets it back to 0.
 	RevealSeq *core.Signal[int64]
 }
@@ -89,6 +91,7 @@ func (s *AppState) TimelineView(sessionID string) *TimelineView {
 	v := &TimelineView{
 		HasOlder:     core.NewSignal(s.Scope, false),
 		LoadingOlder: core.NewSignal(s.Scope, false),
+		Loaded:       core.NewSignal(s.Scope, false),
 		Status:       core.NewSignal(s.Scope, TimelineSynced),
 		Prompts:      core.NewSignalFunc(s.Scope, []protocol.TimelinePrompt(nil), nil),
 		RevealSeq:    core.NewSignal(s.Scope, int64(0)),
@@ -131,7 +134,11 @@ func (s *AppState) forgetTimeline(sessionID string) {
 	delete(t.opened, sessionID)
 	delete(t.windows, sessionID)
 	delete(t.retryDelay, sessionID)
+	view := t.views[sessionID]
 	t.mu.Unlock()
+	if view != nil {
+		view.Loaded.Set(false)
+	}
 	if cl := s.Client(); cl != nil && wasOpen {
 		go s.syncTimelineSubscription(cl)
 	}
@@ -363,6 +370,7 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	t.mu.Unlock()
 	view := s.TimelineView(sessionID)
 	view.HasOlder.Set(resp.HasOlder)
+	view.Loaded.Set(true)
 	view.Status.Set(TimelineSynced)
 	if len(rows) > len(resp.Rows) {
 		// Live rows beyond the page may hide a gap; a forward page settles it.

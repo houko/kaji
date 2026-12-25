@@ -5,6 +5,9 @@ package server_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -245,5 +248,144 @@ func TestClientReportsConnectionLostForResend(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("pending call never failed after the daemon closed")
+	}
+}
+
+// git may take half an hour for a worktree, so a daemon that stops meanwhile ends it and cleans up, and the next one runs the request the client sends again.
+func TestWorkspaceCreationSurvivesADaemonRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	repo := filepath.Join(t.TempDir(), "shop")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-b", "main")
+	gitIn(t, repo, "-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "--allow-empty", "-m", "init")
+	hooks := t.TempDir()
+	started := filepath.Join(hooks, "started")
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\ntouch '"+started+"'\nsleep 50\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "config", "core.hooksPath", hooks)
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	req := protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Demo", CreateWorktree: true, BranchName: "feat/demo", IdempotencyKey: "ws-restart"}
+	failed := make(chan error, 1)
+	go func() {
+		_, err := cl.CreateWorkspace(ctx, req)
+		failed <- err
+	}()
+	waitFor(t, "the hook to start", func() bool { _, err := os.Stat(started); return err == nil })
+	d.Close()
+	if err := <-failed; !errors.Is(err, client.ErrConnectionLost) {
+		t.Fatalf("error = %v, want the lost connection that makes the client send the request again", err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(repo)); err != nil || len(entries) != 1 {
+		t.Fatalf("the creation the daemon stopped left %v (%v)", entries, err)
+	}
+
+	if err := os.Remove(filepath.Join(hooks, "post-checkout")); err != nil {
+		t.Fatal(err)
+	}
+	next, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(next.Close)
+	resp, err := connectTestClient(t, ctx, next, client.EventHandlers{}).CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatalf("the request sent again failed: %v", err)
+	}
+	if resp.Workspace.Branch != "feat/demo" || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("workspace = %+v", resp.Workspace)
+	}
+}
+
+// A creation whose worktree git could not make leaves nothing behind, so the retry with the same key does the work instead of repeating the failure.
+func TestWorkspaceCreationRetriesAfterTheWorktreeFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook is a shell script")
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-b", "main")
+	gitIn(t, repo, "-c", "user.name=Test", "-c", "user.email=test@kaji.dev", "commit", "--allow-empty", "-m", "init")
+	hook := filepath.Join(t.TempDir(), "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no lfs here >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "config", "core.hooksPath", filepath.Dir(hook))
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	req := protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Demo", CreateWorktree: true, BranchName: "feat/demo", IdempotencyKey: "ws-hook"}
+	if _, err := cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "post-checkout hook failed: no lfs here") {
+		t.Fatalf("error = %v, want what the hook said", err)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatalf("the retry failed: %v", err)
+	}
+	if resp.Workspace.Branch != "feat/demo" || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("workspace = %+v", resp.Workspace)
+	}
+}
+
+func TestWorkspaceNeedsItsDirectoryAndForAWorktreeARepository(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	ctx := t.Context()
+	plain := t.TempDir()
+	missing := filepath.Join(plain, "nosuch")
+	refused := func(want string, req protocol.CreateWorkspaceRequest) {
+		t.Helper()
+		if resp, err := cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("creating %+v = %+v, %v, want %q", req, resp.Workspace, err, want)
+		}
+	}
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{Cwd: plain, CreateWorktree: true, BranchName: "feat/zz"})
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{Cwd: plain, CreateWorktree: true, WorktreeAction: protocol.WorktreeActionCheckout, RefName: "nosuch"})
+	refused("does not exist", protocol.CreateWorkspaceRequest{Cwd: missing})
+	refused("does not exist", protocol.CreateWorkspaceRequest{Cwd: missing, CreateWorktree: true, BranchName: "feat/zz"})
+	if projects, err := cl.ListProjects(ctx); err != nil || len(projects) != 0 {
+		t.Fatalf("refused workspaces left the projects %+v, %v", projects, err)
+	}
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: plain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true})
+	refused("does not exist", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: missing})
+	if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
+		t.Fatalf("refused workspaces left %+v, %v", list, err)
+	}
+
+	// The checkout that asks may be a worktree which is gone by now; the new one is made from the project's.
+	if proj, err = cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: missing, CreateWorktree: true, BranchName: "feat/zz"})
+	if err != nil || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("worktree of the project = %+v, %v", resp.Workspace, err)
+	}
+	if err := os.RemoveAll(resp.Workspace.Cwd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: resp.Workspace.ID, Cwd: resp.Workspace.Cwd, Config: protocol.SessionConfig{Provider: "demo"}}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("a session in a removed directory: %v", err)
 	}
 }

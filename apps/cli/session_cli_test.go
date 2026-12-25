@@ -22,7 +22,9 @@ func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
 	found := 0
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
-		if cmd.Name() == "agent" || cmd.HasAlias("agent") || cmd.Flags().Lookup("agent") != nil {
+		// An arena's --agent is a coding agent to enter (provider/model), not a session.
+		agentFlag := cmd.Flags().Lookup("agent") != nil && cmd.CommandPath() != "kaji arena launch"
+		if cmd.Name() == "agent" || cmd.HasAlias("agent") || agentFlag {
 			t.Errorf("%s still has an agent name", cmd.CommandPath())
 		}
 		if cmd.Flags().Lookup("session") != nil && cmd.Name() != "_agent-worker" {
@@ -33,8 +35,8 @@ func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
 		}
 	}
 	walk(root)
-	if found != 13 {
-		t.Errorf("%d commands take a session flag, want 13", found)
+	if found != 16 {
+		t.Errorf("%d commands take a session flag, want 16", found)
 	}
 }
 

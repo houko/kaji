@@ -66,3 +66,23 @@ func TestUICommands(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleForADaemon(t *testing.T) {
+	main := App{Bundle: "/Applications/Kaji.app"}
+	studio := App{Bundle: "/Applications/Kaji Studio.app", Home: "/studio"}
+	second := App{Bundle: main.Bundle, Home: "/studio"}
+	loose := App{Bundle: "/lab/bin", Home: "/studio"}
+	for name, tc := range map[string]struct {
+		apps []App
+		want string
+	}{
+		"none uses it":              {[]App{main}, ""},
+		"another app uses it":       {[]App{main, studio}, studio.Bundle},
+		"same bundle, other daemon": {[]App{main, second}, ""},
+		"no bundle":                 {[]App{loose}, ""},
+	} {
+		if got := bundleFor(tc.apps, func(a App) bool { return a.Home == "/studio" }); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

@@ -430,6 +430,8 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:arena-adopt-"+lanes[0].ID, 3*time.Second)
+	// The demo agent changes no file, and a lane without a commit has nothing to adopt.
+	fixture.RunGitT(t, lanes[0].Cwd, "commit", "--allow-empty", "-m", "Describe the payments API")
 	app.Press("id:arena-adopt-" + lanes[0].ID)
 	app.WaitUntil(15*time.Second, func() bool { return e.workspace(lanes[1].ID).Archived })
 	app.WaitForGone("id:arena-lane-"+lanes[1].ID, 5*time.Second)

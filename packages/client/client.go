@@ -783,8 +783,8 @@ func (c *Client) RenameProject(ctx context.Context, id, name string) (protocol.P
 	return out, c.Call(ctx, protocol.MsgProjectRenameReq, map[string]string{"projectId": id, "name": name}, &out)
 }
 
-func (c *Client) UpdateProject(ctx context.Context, proj protocol.Project) (protocol.Project, error) {
-	var out protocol.Project
+func (c *Client) UpdateProject(ctx context.Context, proj protocol.Project) (protocol.ProjectUpdateResponse, error) {
+	var out protocol.ProjectUpdateResponse
 	return out, c.Call(ctx, protocol.MsgProjectUpdateReq, proj, &out)
 }
 
@@ -829,6 +829,12 @@ func (c *Client) PinWorkspace(ctx context.Context, id string, pinned bool) (prot
 func (c *Client) ArchiveWorkspace(ctx context.Context, id string, removeWorktree, force bool) (protocol.Workspace, error) {
 	var out protocol.Workspace
 	return out, c.Call(ctx, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": id, "removeWorktree": removeWorktree, "force": force}, &out)
+}
+
+// ArchiveWorkspaceWithWorktree archives a workspace and returns once its teardown has run and its worktree is gone, or with an error that says why it stays. An older daemon answers before the removal.
+func (c *Client) ArchiveWorkspaceWithWorktree(ctx context.Context, id string, force bool) (protocol.Workspace, error) {
+	var out protocol.Workspace
+	return out, c.Call(ctx, protocol.MsgArchiveWorkspaceReq, map[string]any{"workspaceId": id, "removeWorktree": true, "force": force, "wait": true}, &out)
 }
 
 func (c *Client) UndoArchiveWorkspace(ctx context.Context, id string) (protocol.Workspace, error) {
@@ -1332,11 +1338,12 @@ func (c *Client) StopScriptRun(ctx context.Context, st protocol.ScriptStatus) er
 	if !c.ServerInfo().Features.ScriptRunTarget || st.StartedAt == nil {
 		return errors.New("this daemon cannot target a specific script run")
 	}
-	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]any{"workspaceId": st.WorkspaceID, "scriptId": st.ScriptID, "startedAt": st.StartedAt}, nil)
+	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]any{"workspaceId": st.WorkspaceID, "cwd": st.Cwd, "scriptId": st.ScriptID, "startedAt": st.StartedAt}, nil)
 }
 
-func (c *Client) StopScript(ctx context.Context, workspaceID, scriptID string) error {
-	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]string{"workspaceId": workspaceID, "scriptId": scriptID}, nil)
+// StopScript stops a script of a workspace, or of the directory cwd when that is no workspace.
+func (c *Client) StopScript(ctx context.Context, workspaceID, cwd, scriptID string) error {
+	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd, "scriptId": scriptID}, nil)
 }
 
 // --- Schedules ---

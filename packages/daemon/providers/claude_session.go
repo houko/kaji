@@ -46,6 +46,8 @@ var errClaudeSessionGone = errors.New("claude session is no longer running")
 type claudeSessionStore struct {
 	mu        sync.Mutex
 	bySession map[string]*claudeSession
+	// noPartial are the commands of Claude Code releases that refused --include-partial-messages; their replies come a block at a time.
+	noPartial map[string]bool
 }
 
 type claudeTurn struct {
@@ -93,6 +95,7 @@ type claudeSession struct {
 	provider  *ClaudeProvider
 	sessionID string
 	key       string
+	command   string // the binary with its leading arguments, as in claudeSessionStore.noPartial
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -127,6 +130,11 @@ type claudeSession struct {
 	subagentTasks map[string]string // task_id -> subagent id
 	subagents     map[string]*claudeSubagentState
 	parentInputs  map[string]map[string]any // Task/Agent tool_use id -> input
+
+	// live is the reply being written (see claude_partial.go); only the read loop uses it.
+	live claudeLiveMessage
+	// spoke is set once the process sent a frame; only the read loop uses it.
+	spoke bool
 }
 
 type lockedBuffer struct {
@@ -153,7 +161,7 @@ func (l *lockedBuffer) String() string {
 }
 
 // claudeSessionKey fingerprints everything passed on the command line; a turn with a different fingerprint needs a new process.
-func claudeSessionKey(bin string, prefix []string, req TurnRequest) string {
+func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool) string {
 	mcp, _ := json.Marshal(req.McpServers)
 	// Process-level environment is fixed at spawn, so launch and per-agent env overrides are part of the fingerprint too (json.Marshal sorts map keys).
 	launchEnv, _ := json.Marshal(req.Launch.Env)
@@ -161,12 +169,15 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest) string {
 	// --resume is excluded: reusableFor matches the live session id separately, and it changes after the first turn.
 	keyReq := req
 	keyReq.Resume = nil
-	args := strings.Join(claudeInteractiveArgs(prefix, keyReq), "\x00")
+	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
 	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv)}, "\x00")
 }
 
-func claudeInteractiveArgs(prefix []string, req TurnRequest) []string {
+func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
 	args := append(append([]string(nil), prefix...), "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio")
+	if partial {
+		args = append(args, claudePartialFlag)
+	}
 	args = append(args, claudeOptionArgs(req)...)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -186,15 +197,22 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest) []string {
 		args = append(args, "--permission-mode", "plan")
 	case "full-access":
 		args = append(args, "--permission-mode", "bypassPermissions")
+	default:
+		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
+		if everyAPITool(req.Launch.Command) == "claude" {
+			args = append(args, "--permission-mode", "default")
+		}
 	}
 	return args
 }
 
 // acquire returns the session's live process when it matches the turn, replacing it otherwise.
 func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnRequest) (*claudeSession, error) {
-	key := claudeSessionKey(bin, prefix, req)
+	command := claudeCommand(bin, prefix)
 	store := &c.sessions
 	store.mu.Lock()
+	partial := !store.noPartial[command]
+	key := claudeSessionKey(bin, prefix, req, partial)
 	existing := store.bySession[req.SessionID]
 	if existing != nil && !existing.reusableFor(key, req) {
 		delete(store.bySession, req.SessionID)
@@ -207,7 +225,7 @@ func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnReq
 		store.mu.Unlock()
 		return existing, nil
 	}
-	sess, err := c.startSession(bin, prefix, key, req)
+	sess, err := c.startSession(bin, prefix, key, req, partial)
 	if err != nil {
 		store.mu.Unlock()
 		return nil, err
@@ -238,8 +256,8 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 	return want == s.providerSessionID
 }
 
-func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, req TurnRequest) (*claudeSession, error) {
-	args := claudeInteractiveArgs(prefix, req)
+func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, req TurnRequest, partial bool) (*claudeSession, error) {
+	args := claudeInteractiveArgs(prefix, req, partial)
 	tmpMCP := ""
 	if len(req.McpServers) > 0 {
 		if f, err := writeTempMCPConfig(req.McpServers); err == nil {
@@ -277,6 +295,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		provider:       c,
 		sessionID:      req.SessionID,
 		key:            key,
+		command:        claudeCommand(bin, prefix),
 		cmd:            cmd,
 		cancel:         cancel,
 		stdin:          stdin,
@@ -530,6 +549,7 @@ func (s *claudeSession) terminate(waitErr error) {
 		_ = os.Remove(s.tmpMCP)
 	}
 	s.provider.sessionsForget(s)
+	refused := s.refusedPartial()
 	s.mu.Lock()
 	turn := s.turn
 	s.turn = nil
@@ -572,6 +592,9 @@ func (s *claudeSession) terminate(waitErr error) {
 			err = turn.ctx.Err()
 		case closing:
 			err = errors.New("claude session closed")
+		case refused:
+			// The process never read the prompt, so the turn is started again without the flag.
+			err = errClaudeSessionGone
 		default:
 			msg := strings.TrimSpace(s.stderr.String())
 			if msg == "" && waitErr != nil {
@@ -594,7 +617,9 @@ func (c *ClaudeProvider) sessionsForget(s *claudeSession) {
 	c.sessions.mu.Unlock()
 }
 
+// finishTurn settles turn; only the read loop calls it.
 func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
+	s.live = claudeLiveMessage{}
 	s.mu.Lock()
 	if s.turn == turn {
 		s.turn = nil
@@ -700,6 +725,7 @@ func (s *claudeSession) currentTurn() *claudeTurn {
 }
 
 func (s *claudeSession) handle(ev map[string]any) {
+	s.spoke = true
 	if sid, _ := ev["session_id"].(string); sid != "" {
 		s.mu.Lock()
 		s.providerSessionID = sid
@@ -729,6 +755,8 @@ func (s *claudeSession) handle(ev map[string]any) {
 		}
 	case "system":
 		s.handleSystem(ev)
+	case "stream_event":
+		s.handlePartial(ev)
 	case "assistant", "user":
 		s.observeTools(ev)
 		if parent, _ := ev["parent_tool_use_id"].(string); parent != "" {
@@ -836,17 +864,22 @@ func (s *claudeSession) handleControlRequest(ev map[string]any) {
 func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any) {
 	msg, _ := ev["message"].(map[string]any)
 	content, _ := msg["content"].([]any)
+	msgID, _ := msg["id"].(string)
 	for _, blockAny := range content {
 		block, _ := blockAny.(map[string]any)
 		btype, _ := block["type"].(string)
 		switch {
 		case typ == "assistant" && btype == "thinking":
 			if t, _ := block["thinking"].(string); t != "" {
-				turn.sink.OnReasoningDelta(t)
+				if rest := s.live.rest(msgID, btype, t); rest != "" {
+					turn.sink.OnReasoningDelta(rest)
+				}
 			}
 		case typ == "assistant" && btype == "text":
 			if t, _ := block["text"].(string); t != "" {
-				turn.sink.OnAssistantDelta(t)
+				if rest := s.live.rest(msgID, btype, t); rest != "" {
+					turn.sink.OnAssistantDelta(rest)
+				}
 				turn.result.LastText += t
 			}
 		case typ == "assistant" && btype == "tool_use":
@@ -860,6 +893,7 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 				s.parentInputs[id] = input
 				s.mu.Unlock()
 			}
+			s.live.cutOff = false // what follows a tool call is a new row
 			turn.sink.OnToolCallStart(id, name, detail)
 		case typ == "user" && btype == "tool_result":
 			callID, _ := block["tool_use_id"].(string)

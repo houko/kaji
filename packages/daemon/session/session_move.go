@@ -143,7 +143,7 @@ type MovedSession struct {
 // ImportMoved creates the session that continues a conversation moved from another host: the source's provider, model, thinking option and title, a mode no more permissive than approval-asking default, the copied timeline, and a context handoff for its first turn. No turn starts.
 func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error) {
 	src := in.Source
-	created, err := m.Create(protocol.CreateSessionRequest{
+	created, err := m.create(protocol.CreateSessionRequest{
 		SessionID:   in.SessionID,
 		WorkspaceID: in.WorkspaceID,
 		Cwd:         in.Cwd,
@@ -156,7 +156,7 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 			TitleSource:    src.TitleSource,
 			Labels:         map[string]string{protocol.LabelContinuedFrom: protocol.SessionMoveLink(in.SourceServerID, src.ID)},
 		},
-	})
+	}, "")
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}

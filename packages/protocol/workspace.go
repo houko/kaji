@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // WorkspaceKind distinguishes plain directories, local checkouts, and git worktrees.
 type WorkspaceKind string
@@ -81,6 +85,8 @@ type Workspace struct {
 	OriginalWorkDir  string               `json:"originalWorkDir,omitempty"`
 	// ArchivedSessionIDs records the sessions archived together with the workspace so undo can restore them.
 	ArchivedSessionIDs []string `json:"archivedSessionIds,omitempty"`
+	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
+	WorktreeRemovalError *WorktreeRemovalError `json:"worktreeRemovalError,omitempty"`
 	// WorktreePort is the stable port exported to worktree lifecycle commands as PASEO_WORKTREE_PORT / KAJI_WORKTREE_PORT.
 	WorktreePort int `json:"worktreePort,omitempty"`
 	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
@@ -310,21 +316,50 @@ type ScriptConfig struct {
 
 // ScriptStatus tracks a running workspace script.
 type ScriptStatus struct {
-	ScriptID    string     `json:"scriptId"`
-	WorkspaceID string     `json:"workspaceId"`
-	Name        string     `json:"name"`
-	Command     string     `json:"command"`
-	Running     bool       `json:"running"`
-	Healthy     bool       `json:"healthy,omitempty"`
-	PID         int        `json:"pid,omitempty"`
-	Port        int        `json:"port,omitempty"`
-	ExitCode    *int       `json:"exitCode,omitempty"`
-	OutputTail  string     `json:"outputTail,omitempty"`
-	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	ScriptID    string `json:"scriptId"`
+	WorkspaceID string `json:"workspaceId"`
+	// Cwd is the directory of a run that belongs to no workspace.
+	Cwd        string     `json:"cwd,omitempty"`
+	Name       string     `json:"name"`
+	Command    string     `json:"command"`
+	Running    bool       `json:"running"`
+	Healthy    bool       `json:"healthy,omitempty"`
+	PID        int        `json:"pid,omitempty"`
+	Port       int        `json:"port,omitempty"`
+	ExitCode   *int       `json:"exitCode,omitempty"`
+	OutputTail string     `json:"outputTail,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
 	// Health is the TCP probe state of a running service: "pending" | "healthy" | "unhealthy" (empty when not running).
 	Health string `json:"health,omitempty"`
 	// Service marks a long-running server rather than a script that ends by itself.
 	Service bool `json:"service,omitempty"`
+}
+
+// mainScriptNames are the scripts that run a project when none is a service and none has run yet, the most telling first.
+var mainScriptNames = []string{"run", "dev", "start"}
+
+// MainScript is the one of list that runs the project: its first service, else the script run last, else one named as such. It is false when list has none.
+func MainScript(list []ScriptStatus) (ScriptStatus, bool) {
+	if i := slices.IndexFunc(list, func(st ScriptStatus) bool { return st.Service }); i >= 0 {
+		return list[i], true
+	}
+	last := -1
+	for i, st := range list {
+		if st.StartedAt != nil && (last < 0 || st.StartedAt.After(*list[last].StartedAt)) {
+			last = i
+		}
+	}
+	if last >= 0 {
+		return list[last], true
+	}
+	for _, name := range mainScriptNames {
+		if i := slices.IndexFunc(list, func(st ScriptStatus) bool {
+			return strings.EqualFold(st.ScriptID, name) || strings.EqualFold(st.Name, name)
+		}); i >= 0 {
+			return list[i], true
+		}
+	}
+	return ScriptStatus{}, false
 }
 
 // Schedule defines a scheduled coding agent task run on a cron or interval cadence, by webhook or PR triggers, or both.
@@ -515,6 +550,8 @@ type DaemonConfig struct {
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
+	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
+	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.
@@ -541,12 +578,14 @@ type ProviderUserConf struct {
 	// KajiTools limits the Kaji MCP tools injected into this provider's sessions.
 	KajiTools *KajiToolsPolicy `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 
-	Disabled         bool                   `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	Extends          string                 `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
-	Label            string                 `json:"label,omitempty" yaml:"label,omitempty"`
-	Description      string                 `json:"description,omitempty" yaml:"description,omitempty"`
-	Command          []string               `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
-	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
+	Disabled    bool              `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	Extends     string            `json:"extends,omitempty" yaml:"extends,omitempty"` // built-in provider id or "acp"
+	Label       string            `json:"label,omitempty" yaml:"label,omitempty"`
+	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
+	Command     []string          `json:"command,omitempty" yaml:"command,omitempty"` // full argv replacing the default launch command
+	Env         map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
+	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
+	HasSecret        bool                   `json:"hasSecret,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each session's providerOptions

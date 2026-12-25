@@ -9,7 +9,7 @@ import (
 // --- Workspace Labels ---
 
 func (c *Client) DeleteLabel(ctx context.Context, labelID string) error {
-	return c.Call(ctx, protocol.MsgLabelDeleteReq, map[string]string{"id": labelID}, nil)
+	return c.Call(ctx, protocol.MsgLabelDeleteReq, map[string]string{"labelId": labelID}, nil)
 }
 
 // --- Session Search & Queue ---

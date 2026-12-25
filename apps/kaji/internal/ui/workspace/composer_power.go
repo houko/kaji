@@ -53,7 +53,8 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
-	empty := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
+	noText := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
+	empty := func() bool { return noText() && len(app.PendingAttachments.Get()) == 0 }
 	key := func(id string) string { return app.Shell.ShortcutCombo(id) }
 	return motion.Menu{
 		TestID:       "composer-send-options",
@@ -102,7 +103,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 						Icon:     lucide.Navigation,
 						TextFunc: func() string { return locales.ComposerSendSteer(cx) },
 						Shortcut: key("composer.send.alternate"),
-						Disabled: empty,
+						Disabled: noText,
 						OnSelect: func() {
 							open.Set(false)
 							app.SendPromptAlternate(app.ComposerDraft.GetUntracked())
@@ -115,7 +116,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				Icon:     lucide.Archive,
 				TextFunc: func() string { return locales.ComposerStash(cx) },
 				Shortcut: key("composer.stash"),
-				Disabled: func() bool { return empty() && len(app.PendingAttachments.Get()) == 0 },
+				Disabled: empty,
 				OnSelect: func() {
 					open.Set(false)
 					app.Chat.StashComposer()
