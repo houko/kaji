@@ -53,25 +53,10 @@ var (
 
 type fileSig struct {
 	exists  bool
-	mode    fs.FileMode
+	mode    uint32
 	size    int64
 	modNano int64
-}
-
-func statSig(path string) fileSig {
-	info, err := os.Stat(path)
-	if err != nil {
-		return fileSig{}
-	}
-	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
-}
-
-func lstatSig(path string) fileSig {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return fileSig{}
-	}
-	return fileSig{exists: true, mode: info.Mode(), size: info.Size(), modNano: info.ModTime().UnixNano()}
+	ino     uint64
 }
 
 type cachedPromptFileSig struct {
@@ -80,55 +65,99 @@ type cachedPromptFileSig struct {
 }
 
 type repoCacheEntry struct {
-	kajiYAML   fileSig
-	paseoJSON  fileSig
-	dotKaji    fileSig
-	promptsDir fileSig
-	files      []cachedPromptFileSig
-	prompts    []protocol.SavedPrompt
-	err        error
+	kajiYAMLPath   string
+	paseoJSONPath  string
+	dotKajiPath    string
+	promptsDirPath string
+	kajiHasPrompts bool
+	kajiYAML       fileSig
+	paseoJSON      fileSig
+	dotKaji        fileSig
+	promptsDir     fileSig
+	files          []cachedPromptFileSig
+	prompts        []protocol.SavedPrompt
+	totalFields    int
+	totalOptions   int
+	totalShadows   int
+	err            error
 }
 
-func (e *repoCacheEntry) valid(dir string) bool {
-	if statSig(filepath.Join(dir, "kaji.yaml")) != e.kajiYAML {
+func (e *repoCacheEntry) valid() bool {
+	if statSig(e.kajiYAMLPath) != e.kajiYAML {
 		return false
 	}
-	if statSig(filepath.Join(dir, "paseo.json")) != e.paseoJSON {
+	if !e.kajiHasPrompts && statSig(e.paseoJSONPath) != e.paseoJSON {
 		return false
 	}
-	if lstatSig(filepath.Join(dir, ".kaji")) != e.dotKaji {
+	if lstatSig(e.dotKajiPath) != e.dotKaji {
 		return false
 	}
-	if lstatSig(filepath.Join(dir, filepath.FromSlash(RepoPromptsDir))) != e.promptsDir {
+	if e.dotKaji.exists && lstatSig(e.promptsDirPath) != e.promptsDir {
 		return false
 	}
-	for _, f := range e.files {
-		if lstatSig(f.path) != f.sig {
+	for i := range e.files {
+		if lstatSig(e.files[i].path) != e.files[i].sig {
 			return false
 		}
 	}
 	return true
 }
 
+func countPromptCloneSizes(in []protocol.SavedPrompt) (fields, options, shadows int) {
+	for i := range in {
+		fields += len(in[i].Fields)
+		for j := range in[i].Fields {
+			options += len(in[i].Fields[j].Options)
+		}
+		shadows += len(in[i].Shadows)
+	}
+	return fields, options, shadows
+}
+
 func clonePrompts(in []protocol.SavedPrompt) []protocol.SavedPrompt {
+	nf, no, ns := countPromptCloneSizes(in)
+	return clonePromptsWithCounts(in, nf, no, ns)
+}
+
+func clonePromptsWithCounts(in []protocol.SavedPrompt, totalFields, totalOptions, totalShadows int) []protocol.SavedPrompt {
 	if in == nil {
 		return nil
 	}
 	out := make([]protocol.SavedPrompt, len(in))
 	copy(out, in)
+	var fieldsSlab []protocol.PromptField
+	if totalFields > 0 {
+		fieldsSlab = make([]protocol.PromptField, totalFields)
+	}
+	var optsSlab []string
+	if totalOptions > 0 {
+		optsSlab = make([]string, totalOptions)
+	}
+	var shadowsSlab []protocol.PromptScope
+	if totalShadows > 0 {
+		shadowsSlab = make([]protocol.PromptScope, totalShadows)
+	}
+	fp, op, sp := 0, 0, 0
 	for i := range out {
-		if len(out[i].Fields) > 0 {
-			fields := make([]protocol.PromptField, len(out[i].Fields))
+		if n := len(out[i].Fields); n > 0 {
+			fields := fieldsSlab[fp : fp+n : fp+n]
 			copy(fields, out[i].Fields)
+			fp += n
 			for j := range fields {
-				if len(fields[j].Options) > 0 {
-					fields[j].Options = slices.Clone(fields[j].Options)
+				if on := len(fields[j].Options); on > 0 {
+					opts := optsSlab[op : op+on : op+on]
+					copy(opts, fields[j].Options)
+					op += on
+					fields[j].Options = opts
 				}
 			}
 			out[i].Fields = fields
 		}
-		if len(out[i].Shadows) > 0 {
-			out[i].Shadows = slices.Clone(out[i].Shadows)
+		if n := len(out[i].Shadows); n > 0 {
+			shadows := shadowsSlab[sp : sp+n : sp+n]
+			copy(shadows, out[i].Shadows)
+			sp += n
+			out[i].Shadows = shadows
 		}
 	}
 	return out
@@ -237,14 +266,22 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 	repoCacheMu.RLock()
 	cached := repoCache[dir]
 	repoCacheMu.RUnlock()
-	if cached != nil && cached.valid(dir) {
-		return clonePrompts(cached.prompts), cached.err
+	if cached != nil && cached.valid() {
+		return clonePromptsWithCounts(cached.prompts, cached.totalFields, cached.totalOptions, cached.totalShadows), cached.err
 	}
 
-	kajiSig := statSig(filepath.Join(dir, "kaji.yaml"))
-	paseoSig := statSig(filepath.Join(dir, "paseo.json"))
-	dotKajiSig := lstatSig(filepath.Join(dir, ".kaji"))
-	promptsDirSig := lstatSig(filepath.Join(dir, filepath.FromSlash(RepoPromptsDir)))
+	kajiYAMLPath := filepath.Join(dir, "kaji.yaml")
+	paseoJSONPath := filepath.Join(dir, "paseo.json")
+	dotKajiPath := filepath.Join(dir, ".kaji")
+	promptsDirPath := filepath.Join(dir, filepath.FromSlash(RepoPromptsDir))
+
+	kajiSig := statSig(kajiYAMLPath)
+	paseoSig := statSig(paseoJSONPath)
+	dotKajiSig := lstatSig(dotKajiPath)
+	var promptsDirSig fileSig
+	if dotKajiSig.exists {
+		promptsDirSig = lstatSig(promptsDirPath)
+	}
 
 	byName := map[string]protocol.SavedPrompt{}
 	var errs []error
@@ -278,15 +315,24 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 	}
 	slices.SortFunc(out, func(a, b protocol.SavedPrompt) int { return strings.Compare(a.Name, b.Name) })
 	joinedErr := errors.Join(errs...)
+	nf, no, ns := countPromptCloneSizes(out)
 
 	entry := &repoCacheEntry{
-		kajiYAML:   kajiSig,
-		paseoJSON:  paseoSig,
-		dotKaji:    dotKajiSig,
-		promptsDir: promptsDirSig,
-		files:      fileSigs,
-		prompts:    out,
-		err:        joinedErr,
+		kajiYAMLPath:   kajiYAMLPath,
+		paseoJSONPath:  paseoJSONPath,
+		dotKajiPath:    dotKajiPath,
+		promptsDirPath: promptsDirPath,
+		kajiHasPrompts: source == "kaji.yaml",
+		kajiYAML:       kajiSig,
+		paseoJSON:      paseoSig,
+		dotKaji:        dotKajiSig,
+		promptsDir:     promptsDirSig,
+		files:          fileSigs,
+		prompts:        out,
+		totalFields:    nf,
+		totalOptions:   no,
+		totalShadows:   ns,
+		err:            joinedErr,
 	}
 	repoCacheMu.Lock()
 	if len(repoCache) >= maxRepoCacheEntries {
@@ -295,7 +341,7 @@ func LoadRepo(dir string) ([]protocol.SavedPrompt, error) {
 	repoCache[dir] = entry
 	repoCacheMu.Unlock()
 
-	return clonePrompts(out), joinedErr
+	return clonePromptsWithCounts(out, nf, no, ns), joinedErr
 }
 
 // readConfigPrompts reads the top-level `prompts` list of kaji.yaml, or of paseo.json when kaji.yaml does not declare one, as worktree.Load reads the `worktree` section.

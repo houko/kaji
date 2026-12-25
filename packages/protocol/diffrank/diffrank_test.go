@@ -64,3 +64,35 @@ func TestIsTestPath(t *testing.T) {
 		}
 	}
 }
+
+func TestHeuristicNoTestsAndMultiTestPairing(t *testing.T) {
+	noTests := []protocol.CheckoutDiffRankFile{
+		{Path: "README.md", Additions: 100},
+		{Path: "pkg/b.go", Additions: 10},
+		{Path: "pkg/a.go", Additions: 30},
+		{Path: "cmd/main.go", Additions: 5},
+		{Path: "gen.pb.go", Additions: 500, Generated: true},
+	}
+	wantNoTests := []string{"cmd/main.go", "pkg/a.go", "pkg/b.go", "README.md", "gen.pb.go"}
+	if got := Heuristic(noTests); !slices.Equal(got, wantNoTests) {
+		t.Fatalf("no-tests Heuristic = %q, want %q", got, wantNoTests)
+	}
+
+	multi := []protocol.CheckoutDiffRankFile{
+		{Path: "pkg/foo.go", Additions: 20},
+		{Path: "pkg/foo_test.go", Additions: 15},
+		{Path: "pkg/foo.spec.go", Additions: 40},
+		{Path: "tests/foo.go", Additions: 5},
+		{Path: "pkg/unmatched_test.go", Additions: 10},
+	}
+	wantMulti := []string{
+		"pkg/foo.go",
+		"pkg/foo.spec.go",
+		"pkg/foo_test.go",
+		"tests/foo.go",
+		"pkg/unmatched_test.go",
+	}
+	if got := Heuristic(multi); !slices.Equal(got, wantMulti) {
+		t.Fatalf("multi-test Heuristic = %q, want %q", got, wantMulti)
+	}
+}
