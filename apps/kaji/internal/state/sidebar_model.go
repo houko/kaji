@@ -169,28 +169,26 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	return sh.sidebarSectionsProject()
 }
 
-func workspaceMatchesProjectQuery(w protocol.Workspace, query string, hasSpace bool) bool {
-	if containsLower(w.Title, query) || containsLower(w.Branch, query) || containsLower(w.Cwd, query) || containsLower(w.Comment, query) {
-		return true
-	}
-	if hasSpace {
-		return strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query)
-	}
-	return false
+func workspaceMatchesProjectQuery(w protocol.Workspace, query, projectName string, sessions []protocol.SessionSnapshot) bool {
+	return WorkspaceSearchMatches(query, w, projectName, sessions)
 }
 
 func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	app := sh.app
 	all := app.Workspaces.Get()
 	sessions := app.Sessions.Get()
-	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
-	queryHasSpace := strings.IndexByte(query, ' ') >= 0
+	query := app.SidebarFilter.Get()
 	labelID := app.SelectedLabelID.Get()
 	showArch := app.ShowArchived.Get()
 	activeFirst := app.SidebarActiveFirst.Get()
 	nested := sh.SidebarNested.Get()
 	hidden := sh.HiddenProvenance.Get()
 	prov := newProvenanceIndex(sessions, hidden)
+	projects := app.Projects.Get()
+	projName := make(map[string]string, len(projects))
+	for i := range projects {
+		projName[projects[i].ID] = projects[i].Name
+	}
 
 	var pinned, regular []protocol.Workspace
 	for i := range all {
@@ -201,7 +199,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !workspaceMatchesProjectQuery(w, query, queryHasSpace) {
+		if query != "" && !workspaceMatchesProjectQuery(w, query, projName[w.ProjectID], sessions) {
 			continue
 		}
 		if prov.hiddenWorkspace(w) {
@@ -253,11 +251,6 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		})
 	}
 
-	projects := app.Projects.Get()
-	projName := make(map[string]string, len(projects))
-	for i := range projects {
-		projName[projects[i].ID] = projects[i].Name
-	}
 	var out []SidebarSection
 	if len(pinned) > 0 {
 		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
