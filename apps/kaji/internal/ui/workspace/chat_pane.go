@@ -131,6 +131,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			})
 		}
 	})
+	cx.Cleanup(app.EndDictation)
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {

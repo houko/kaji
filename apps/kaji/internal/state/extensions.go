@@ -458,18 +458,20 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 		}
 		return
 	}
-	baseDraft := s.ComposerDraft.GetUntracked()
+	draft := s.newDictationDraft()
 	sess, err := cx.StartSpeech(core.SpeechOptions{
 		Interim: true,
 		OnResult: func(text string, final bool) {
+			if !draft.live() {
+				return
+			}
 			s.VoiceLiveTranscript.Set(text)
-			combined := strings.TrimSpace(baseDraft + " " + text)
-			s.ComposerDraft.Set(combined)
+			added := draft.write(text)
 			if final {
 				s.VoiceRecording.Set(false)
 				s.VoiceLiveTranscript.Set("")
-				if s.VoiceModeEnabled.GetUntracked() && strings.TrimSpace(text) != "" {
-					s.SendPrompt(combined)
+				if s.VoiceModeEnabled.GetUntracked() && added != "" {
+					s.SendPrompt(s.ComposerDraft.GetUntracked())
 				}
 			}
 		},
