@@ -604,7 +604,14 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
 		text := func() string { return phoneWorkLabel(cx, chatview.Summarize(item().Steps)) }
-		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: func() string { return phoneSpan(cx, item().Elapsed) }, OnPress: open}
+		value := func() string {
+			failed, span := phoneWorkFailed(cx, item().Steps), phoneSpan(cx, item().Elapsed)
+			if failed == "" || span == "" {
+				return failed + span
+			}
+			return failed + " · " + span
+		}
+		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: value, OnPress: open}
 	}}
 }
 
@@ -625,7 +632,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 
 // WorkLine is the row of an agent's work for a page that has no list of its steps: what they came to.
 func WorkLine(cx *core.Scope, id string, steps func() []protocol.TimelineRow) core.Node {
-	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }}
+	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }, Value: func() string { return phoneWorkFailed(cx, steps()) }}
 }
 
 // threadLine is a line of the transcript that opens something: an icon, what it is, a value and a chevron.
@@ -717,7 +724,15 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 	}}}
 }
 
-// phoneWorkLabel says what a turn's work came to by the two things that say most about it.
+// phoneWorkFailed says how many steps failed, or nothing. It belongs in the value of a line, which a narrow screen never cuts short.
+func phoneWorkFailed(cx *core.Scope, steps []protocol.TimelineRow) string {
+	if n := chatview.Summarize(steps).Failed; n > 0 {
+		return locales.ToolGroupFailed(cx, n)
+	}
+	return ""
+}
+
+// phoneWorkLabel says what a turn's work came to by the two things that say most about it, or by one where the line also says that steps failed.
 func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 	type count struct {
 		n   int
@@ -728,9 +743,13 @@ func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 	if edited.n == 0 {
 		counts[1], counts[2] = read, ran
 	}
+	most := 2
+	if s.Failed > 0 {
+		most = 1
+	}
 	var parts []string
 	for _, c := range counts {
-		if c.n > 0 && len(parts) < 2 {
+		if c.n > 0 && len(parts) < most {
 			parts = append(parts, c.say(cx, c.n))
 		}
 	}

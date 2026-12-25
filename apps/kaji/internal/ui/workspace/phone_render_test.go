@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -97,6 +98,44 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPhoneFoldedStepsSayHowManyFailed reads the line of a finished turn in which a command failed: the number is there whole on the narrowest screen, and a page without a list of the steps has it too.
+func TestPhoneFoldedStepsSayHowManyFailed(t *testing.T) {
+	for lang, want := range map[string]string{"en": "1 failed", "ja": "1件失敗", "zh-Hans": "1 个失败"} {
+		for _, scale := range []float32{1, 1.3} {
+			t.Run(fmt.Sprintf("%s/%v", lang, scale), func(t *testing.T) {
+				var scope *core.Scope
+				s := startPhone(t, core.Environment{Locale: lang, FontScale: scale}, core.Size{Width: 320, Height: 640}, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
+					scope = cx
+					return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{PhoneView(cx, app), WorkLine(cx, "work", app.TimelineSignal("a").Get)}}
+				})
+				for _, id := range []string{"thread-steps", "work"} {
+					var got *nsgotest.View
+					for _, v := range s.Query("id:" + id + " >> text:" + want) {
+						if v.Kind == nsgotest.KindText {
+							got = v
+						}
+					}
+					if got == nil {
+						t.Errorf("%s does not say %q", id, want)
+						continue
+					}
+					need := scope.MeasureText(got.Text, core.Font{Size: phone.TypeMeta.FontSize * core.Points(scale), Weight: phone.TypeMeta.FontWeight}).Width
+					if f := got.WindowFrame(); float32(f.Size.Width) < need-.5 || f.Origin.X+f.Size.Width > 320 {
+						t.Errorf("%s cuts %q short: %+v, needs %.1f", id, got.Text, f, need)
+					}
+				}
+			})
+		}
+	}
+
+	rows := loginTurn()
+	rows[5].ToolStatus = protocol.ToolCallCompleted
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 700}, rows, PhoneView)
+	if len(s.Query("id:thread-steps >> text:failed")) > 0 || len(s.Query("id:thread-steps >> text:Changed 1 file, ran 2 commands")) == 0 {
+		t.Errorf("without a failed step the line reads %+v", s.Query("id:thread-steps >> text:/./"))
 	}
 }
 
