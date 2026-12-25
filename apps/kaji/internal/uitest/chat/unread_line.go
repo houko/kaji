@@ -86,8 +86,8 @@ func UnreadLine(t *testing.T) {
 		if n := len(app.Query("id:unread-line")); n != 1 {
 			t.Fatalf("%s: %d lines, want one", when, n)
 		}
-		if line := y("id:unread-line"); y("text:Writing") > line || y("text:Writing is done.") < line {
-			t.Fatalf("%s: the line stands at %v, the prompt at %v and the answer at %v", when, line, y("text:Writing"), y("text:Writing is done."))
+		if line := y("id:unread-line"); y("text:/^Writing$/") > line || y("text:Writing is done.") < line {
+			t.Fatalf("%s: the line stands at %v, the prompt at %v and the answer at %v", when, line, y("text:/^Writing$/"), y("text:Writing is done."))
 		}
 		if v := app.Find(chat).Children[0]; v.Offset.Y+v.Frame.Size.Height < v.Content.Height-2 {
 			t.Fatalf("%s: the transcript does not rest at its end", when)
