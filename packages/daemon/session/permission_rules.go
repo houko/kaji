@@ -4,6 +4,7 @@ package session
 
 import (
 	"fmt"
+	"log"
 	"slices"
 
 	"github.com/google/uuid"
@@ -63,6 +64,10 @@ func (m *Manager) addPermissionRules(la *liveSession, req protocol.SessionPermis
 	}
 	snap := la.snap
 	la.mu.Unlock()
+	if err != nil {
+		// The rule still holds until the daemon restarts.
+		log.Printf("session %s: save the permission rules: %v", snap.ID, err)
+	}
 	m.broadcastUpdate(snap)
 	return decision
 }

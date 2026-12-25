@@ -11,11 +11,30 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// grantWords are the programs an "always allow" may cover with any arguments, and how many words say what they do: "pytest", "git commit", "gh pr create". Only development tools whose named subcommand works on the project are here; interpreters, shells, file, container and network tools can do anything with other arguments, so only their exact command can be allowed for good.
-var grantWords = map[string]int{
-	"pytest": 1, "jest": 1, "vitest": 1, "tsc": 1, "eslint": 1, "prettier": 1, "ruff": 1, "mypy": 1, "black": 1, "gofmt": 1, "rustfmt": 1, "swiftlint": 1, "ctest": 1,
-	"git": 2, "go": 2, "cargo": 2, "npm": 2, "pnpm": 2, "yarn": 2, "bun": 2, "swift": 2, "dotnet": 2, "flutter": 2, "dart": 2, "golangci-lint": 2,
-	"gh": 3,
+// grantTools are the programs an "always allow" may cover with any arguments the checks below let through. Only development tools that work on the project are here; interpreters, shells, file, container and network tools can do anything with other arguments, so only their exact command can be allowed for good.
+var grantTools = map[string]bool{"pytest": true, "jest": true, "vitest": true, "tsc": true, "eslint": true, "prettier": true, "ruff": true, "mypy": true, "black": true, "gofmt": true, "rustfmt": true, "swiftlint": true}
+
+// grantCommands are the same for programs whose next word says what they do. It lists what may be allowed rather than what may not: such a program can have commands of its own that run anything, and new versions add more.
+var grantCommands = map[string]map[string]bool{
+	"git":           set("add", "commit", "status", "diff", "log", "show", "blame", "branch", "tag", "fetch", "pull", "merge", "rebase", "cherry-pick", "revert", "switch", "mv", "rm"),
+	"go":            set("build", "test", "vet", "fmt", "list", "doc", "version"),
+	"cargo":         set("build", "check", "test", "bench", "clippy", "fmt", "doc", "metadata", "tree"),
+	"npm":           set("test", "ci"),
+	"pnpm":          set("test"),
+	"yarn":          set("test"),
+	"bun":           set("test"),
+	"swift":         set("build", "test"),
+	"flutter":       set("analyze", "test"),
+	"dart":          set("analyze", "test", "format"),
+	"golangci-lint": set("run", "fmt"),
+}
+
+func set(words ...string) map[string]bool {
+	out := make(map[string]bool, len(words))
+	for _, w := range words {
+		out[w] = true
+	}
+	return out
 }
 
 // targetBins run every operand as a target of its own, so each target needs its own rule: "make test deploy" is not covered by "make test".
@@ -30,26 +49,13 @@ var subcommand = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9:_-]*$`)
 // packageManagers name a script of the project after "run".
 var packageManagers = map[string]bool{"npm": true, "pnpm": true, "yarn": true, "bun": true}
 
-// ungrantable run code or change settings of the caller's choosing, destroy work or publish it, so their arguments always matter.
-var ungrantable = map[string]bool{
-	"git config": true, "git clean": true, "git checkout": true, "git restore": true, "git reset": true, "git stash": true, "git push": true, "git remote": true, "git submodule": true, "git bisect": true, "git filter-branch": true, "git worktree": true, "git update-ref": true, "git reflog": true, "git gc": true,
-	"go run": true, "go generate": true, "go tool": true, "go install": true, "go env": true, "go clean": true,
-	"cargo install": true, "cargo publish": true, "cargo login": true, "cargo owner": true, "cargo yank": true,
-	"swift package": true, "dotnet tool": true, "dotnet nuget": true, "dotnet run": true, "dart run": true, "dart pub": true, "dart compile": true,
-}
-
-// ungrantableScripts are the same for the package managers, which also run a project's scripts by name.
-var ungrantableScripts = map[string]bool{
-	"exec": true, "x": true, "dlx": true, "node": true, "config": true, "set": true, "explore": true, "publish": true, "unpublish": true, "deprecate": true, "dist-tag": true, "owner": true, "access": true, "token": true, "login": true, "link": true, "create": true, "init": true,
-}
-
 // ghActions are what the GitHub command line may do for good; the others can delete, change access or call any API.
 var ghActions = map[string]bool{"list": true, "view": true, "status": true, "diff": true, "checks": true, "watch": true, "create": true, "comment": true}
 
 // ghTopics are the GitHub objects those actions are harmless on.
 var ghTopics = map[string]bool{"pr": true, "issue": true, "run": true, "release": true, "label": true, "workflow": true, "repo": true}
 
-// CommandRules returns the permission rules that "always allow this command" adds for a shell request, nil when it runs no shell command in the workspace. A command made only of grantWords programs is covered with other arguments too, one rule for each; any other is covered as it is.
+// CommandRules returns the permission rules that "always allow this command" adds for a shell request, nil when it runs no shell command in the workspace. A command made only of grantTools and grantCommands is covered with other arguments too, one rule for each; any other is covered as it is.
 func CommandRules(req protocol.SessionPermissionRequest, cwd string) []protocol.PermissionRule {
 	a := FromRequest(req, cwd)
 	roots := resolveRoots([]string{cwd})
@@ -95,33 +101,41 @@ func (c *shellCheck) name(name string, args []string) {
 		c.targets(name, args)
 		return
 	}
-	depth := grantWords[name]
-	if len(args) > 1 && packageManagers[name] && args[0] == "run" {
-		depth++
-	}
-	if depth == 0 || len(args) < depth-1 {
+	words := commandWords(name, args)
+	if words < 0 {
 		c.review(reasonNotAllowlisted)
 		return
 	}
-	words, rest := args[:depth-1], args[depth-1:]
-	if slices.ContainsFunc(words, func(w string) bool { return !subcommand.MatchString(w) }) {
-		c.review(reasonNotAllowlisted)
-		return
-	}
-	key := strings.Join(append([]string{name}, words...), " ")
+	rest := args[words:]
 	switch {
-	case ungrantable[key],
-		packageManagers[name] && ungrantableScripts[words[0]],
-		name == "gh" && (!ghTopics[words[0]] || !ghActions[words[1]] || key == "gh repo create"),
-		name == "git" && destructiveGit(rest),
-		name == "pytest" && hasAnyFlag(rest, pytestUnsafeFlags...):
-		c.review(reasonNotAllowlisted)
+	case name == "git" && riskyGit(args[0], rest),
+		name == "pytest" && hasAnyFlag(rest, pytestUnsafeFlags...),
+		name == "swift" && hasAnyFlag(rest, swiftUnsafeFlags...):
+		c.review(reasonUnsafeOption)
 		return
 	}
-	if len(words) > 0 {
-		c.options(name, words[0], rest)
+	if words > 0 {
+		c.options(name, args[0], rest)
 	}
-	c.names = append(c.names, key)
+	c.names = append(c.names, strings.Join(append([]string{name}, args[:words]...), " "))
+}
+
+// commandWords is how many of the arguments say what the program does: none for "pytest", one for "git commit", two for "npm run lint" and "gh pr create". It is negative for what only its exact command may allow.
+func commandWords(name string, args []string) int {
+	switch {
+	case grantTools[name]:
+		return 0
+	case len(args) == 0:
+		return -1
+	case grantCommands[name][args[0]]:
+		return 1
+	case len(args) == 1:
+		return -1
+	case packageManagers[name] && args[0] == "run" && subcommand.MatchString(args[1]),
+		name == "gh" && ghTopics[args[0]] && ghActions[args[1]] && (args[0] != "repo" || args[1] != "create"):
+		return 2
+	}
+	return -1
 }
 
 // targets names every target of a build tool. An option or variable that could point it at another build file or change what the target runs leaves only the exact command.
@@ -158,19 +172,36 @@ func (c *shellCheck) leavesWorkspace(arg string) bool {
 	return !insideResolvedRoots(resolvePath(absPath(arg, c.cwd)), c.roots)
 }
 
-// destructiveGit reports options that discard work, rewrite a remote or run a program, whatever the subcommand.
-func destructiveGit(args []string) bool {
+// swiftUnsafeFlags hand options to the compiler or linker, which can load plugins, or lift the sandbox of the package's own plugins.
+var swiftUnsafeFlags = []string{"-Xcc", "-Xcxx", "-Xswiftc", "-Xlinker", "--disable-sandbox", "--toolchain", "--toolset"}
+
+// gitUnsafeOptions discard work, rewrite a remote or run a program, whatever the command.
+var gitUnsafeOptions = append([]string{"--force", "--hard", "--delete", "--mirror", "--prune", "--discard-changes"}, gitExternalOptions...)
+
+// riskyGit reports arguments that make one of git's everyday commands discard work, reach another repository or run a program.
+func riskyGit(sub string, args []string) bool {
+	letters := "fDdx"
+	switch sub {
+	case "branch", "switch":
+		// Forced renames, copies and creations lose the branch that had the name.
+		letters += "MC"
+	case "merge", "pull", "rebase":
+		// A strategy that git does not know is a program of that name.
+		letters += "s"
+	}
 	for _, a := range args {
-		if strings.HasPrefix(a, "+") || strings.HasPrefix(a, ":") {
-			// A forced or deleting refspec of git push.
+		switch {
+		case strings.HasPrefix(a, "+"), strings.HasPrefix(a, ":"):
+			// A forced or deleting refspec.
 			return true
-		}
-		for _, opt := range append([]string{"--force", "--hard", "--delete", "--mirror", "--prune"}, gitExternalOptions...) {
-			if strings.HasPrefix(a, opt) {
-				return true
-			}
-		}
-		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.ContainsAny(a, "fDdx") {
+		case (sub == "fetch" || sub == "pull") && strings.Contains(a, ":"):
+			// An address instead of a configured remote, or a refspec that writes a local branch.
+			return true
+		case a == "--strategy", strings.HasPrefix(a, "--strategy="):
+			return true
+		case slices.ContainsFunc(gitUnsafeOptions, func(opt string) bool { return strings.HasPrefix(a, opt) || abbreviates(a, opt) }):
+			return true
+		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.ContainsAny(a, letters):
 			return true
 		}
 	}

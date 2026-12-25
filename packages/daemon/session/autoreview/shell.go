@@ -284,8 +284,8 @@ func (c *shellCheck) git(args []string) {
 	sub, rest := args[i], args[i+1:]
 	for _, a := range rest {
 		for _, opt := range gitExternalOptions {
-			// Prefix matching also covers values attached to the option (-Ovim, --output=x) and unambiguous abbreviations of long options.
-			if strings.HasPrefix(a, opt) {
+			// Prefix matching also covers values attached to the option (-Ovim, --output=x).
+			if strings.HasPrefix(a, opt) || abbreviates(a, opt) {
 				c.review(reasonGitExternal)
 				return
 			}
@@ -400,7 +400,7 @@ func (c *shellCheck) options(name, sub string, args []string) {
 			// The go command accepts every flag with one or two dashes.
 			dashed, _, _ := strings.Cut(a, "=")
 			flag := strings.TrimLeft(dashed, "-")
-			if goUnsafeFlags[flag] {
+			if goUnsafeFlags[flag] || strings.Contains(a, "-extld") {
 				c.review(reasonUnsafeOption)
 				return
 			}
@@ -553,14 +553,23 @@ func operands(args []string) []string {
 	return out
 }
 
-// hasAnyFlag reports whether args contain one of flags, alone or as --flag=value, or a short flag combined with others (-xo).
+// fullOptions are options of git and pytest that are complete although a longer, unsafe one starts the same.
+var fullOptions = map[string]bool{"--text": true, "--co": true}
+
+// abbreviates reports whether arg is a shortened spelling of the long option opt, with or without a value. Git, Python's argparse and the GNU tools accept any that is unambiguous.
+func abbreviates(arg, opt string) bool {
+	typed, _, _ := strings.Cut(arg, "=")
+	return len(typed) > 2 && strings.HasPrefix(typed, "--") && strings.HasPrefix(opt, typed) && !fullOptions[typed]
+}
+
+// hasAnyFlag reports whether args contain one of flags, alone, shortened or as --flag=value, or a short flag combined with others (-xo).
 func hasAnyFlag(args []string, flags ...string) bool {
 	for _, a := range args {
 		if a == "--" {
 			return false
 		}
 		for _, f := range flags {
-			if a == f || strings.HasPrefix(a, f+"=") {
+			if a == f || strings.HasPrefix(a, f+"=") || abbreviates(a, f) {
 				return true
 			}
 			if len(f) == 2 && f[0] == '-' && f[1] != '-' && len(a) > 2 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], rune(f[1])) {

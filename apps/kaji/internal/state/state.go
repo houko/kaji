@@ -2413,7 +2413,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 }
 
 func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest) {
-	sessionID, permID := req.SessionID, req.PermissionID
+	sessionID, permID, message := req.SessionID, req.PermissionID, req.Message
 	cl := s.Client()
 	if cl == nil {
 		return
