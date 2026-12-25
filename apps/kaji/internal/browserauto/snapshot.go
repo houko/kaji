@@ -387,18 +387,32 @@ func (p *snapshotParser) skipWS() {
 }
 
 func (p *snapshotParser) consumeByte(ch byte) bool {
-	p.skipWS()
-	if p.pos < len(p.s) && p.s[p.pos] == ch {
-		p.pos++
-		return true
+	s := p.s
+	i := p.pos
+	if i < len(s) {
+		c := s[i]
+		if c == ch {
+			p.pos = i + 1
+			return true
+		}
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			p.skipWS()
+			if p.pos < len(s) && s[p.pos] == ch {
+				p.pos++
+				return true
+			}
+		}
 	}
 	return false
 }
 
 func (p *snapshotParser) parseString() (string, bool) {
-	p.skipWS()
 	s := p.s
 	i := p.pos
+	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		p.skipWS()
+		i = p.pos
+	}
 	if i >= len(s) || s[i] != '"' {
 		return "", false
 	}
@@ -443,9 +457,12 @@ func (p *snapshotParser) parseString() (string, bool) {
 }
 
 func (p *snapshotParser) parseInt() (int, bool) {
-	p.skipWS()
 	s := p.s
 	i := p.pos
+	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		p.skipWS()
+		i = p.pos
+	}
 	if i >= len(s) {
 		return 0, false
 	}
@@ -479,22 +496,32 @@ func (p *snapshotParser) parseInt() (int, bool) {
 }
 
 func (p *snapshotParser) parseBool() (bool, bool) {
-	p.skipWS()
-	if strings.HasPrefix(p.s[p.pos:], "true") {
-		p.pos += 4
+	s := p.s
+	i := p.pos
+	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		p.skipWS()
+		i = p.pos
+	}
+	if strings.HasPrefix(s[i:], "true") {
+		p.pos = i + 4
 		return true, true
 	}
-	if strings.HasPrefix(p.s[p.pos:], "false") {
-		p.pos += 5
+	if strings.HasPrefix(s[i:], "false") {
+		p.pos = i + 5
 		return false, true
 	}
 	return false, false
 }
 
 func (p *snapshotParser) tryNull() bool {
-	p.skipWS()
-	if strings.HasPrefix(p.s[p.pos:], "null") {
-		p.pos += 4
+	s := p.s
+	i := p.pos
+	if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		p.skipWS()
+		i = p.pos
+	}
+	if i+4 <= len(s) && s[i] == 'n' && s[i:i+4] == "null" {
+		p.pos = i + 4
 		return true
 	}
 	return false
@@ -1040,9 +1067,9 @@ func parseSnapshotFast(resultJSON string) (Snapshot, bool, error) {
 	}
 
 	var b strings.Builder
-	est := nodeCount * 32
+	est := nodeCount * 52
 	if est <= 0 {
-		est = len(arena.nodes) * 32
+		est = len(arena.nodes) * 52
 	}
 	if est > maxRenderedTextLength+1024 {
 		est = maxRenderedTextLength + 1024

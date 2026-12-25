@@ -70,8 +70,26 @@ func firstNonSpaceByte(b []byte) byte {
 	return 0
 }
 
+const schemaCacheSlots = 16
+
+var (
+	schemaCacheMu   sync.RWMutex
+	schemaCacheRing [schemaCacheSlots]*Schema
+	schemaCacheNext int
+)
+
 // ParseSchema parses and resolves a JSON Schema document, which must be a JSON object.
 func ParseSchema(source []byte) (*Schema, error) {
+	if len(source) > 0 && len(source) <= 64*1024 {
+		schemaCacheMu.RLock()
+		for _, cached := range schemaCacheRing {
+			if cached != nil && len(cached.source) == len(source) && bytes.Equal(cached.source, source) {
+				schemaCacheMu.RUnlock()
+				return cached, nil
+			}
+		}
+		schemaCacheMu.RUnlock()
+	}
 	if firstNonSpaceByte(source) != '{' {
 		if !json.Valid(source) {
 			var dummy any
@@ -94,7 +112,14 @@ func ParseSchema(source []byte) (*Schema, error) {
 	}
 	srcCopy := make([]byte, len(source))
 	copy(srcCopy, source)
-	return &Schema{source: srcCopy, resolved: resolved}, nil
+	out := &Schema{source: srcCopy, resolved: resolved}
+	if len(srcCopy) <= 64*1024 {
+		schemaCacheMu.Lock()
+		schemaCacheRing[schemaCacheNext] = out
+		schemaCacheNext = (schemaCacheNext + 1) % schemaCacheSlots
+		schemaCacheMu.Unlock()
+	}
+	return out, nil
 }
 
 // Validate checks a decoded JSON value and returns human-readable errors, or nil when it conforms.
@@ -222,10 +247,24 @@ func ExtractJSON(text string) string {
 		return fenced
 	}
 	source := strings.TrimSpace(text)
-	for i := 0; i < len(source); i++ {
-		ch := source[i]
-		if ch != '{' && ch != '[' {
-			continue
+	nextBrace := strings.IndexByte(source, '{')
+	nextBracket := strings.IndexByte(source, '[')
+	for nextBrace >= 0 || nextBracket >= 0 {
+		var i int
+		if nextBrace >= 0 && (nextBracket < 0 || nextBrace < nextBracket) {
+			i = nextBrace
+			if rel := strings.IndexByte(source[i+1:], '{'); rel >= 0 {
+				nextBrace = i + 1 + rel
+			} else {
+				nextBrace = -1
+			}
+		} else {
+			i = nextBracket
+			if rel := strings.IndexByte(source[i+1:], '['); rel >= 0 {
+				nextBracket = i + 1 + rel
+			} else {
+				nextBracket = -1
+			}
 		}
 		if !couldStartJSONContainer(source, i) {
 			continue

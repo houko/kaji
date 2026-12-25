@@ -193,22 +193,57 @@ func callFailed(it *protocol.TimelineItem) bool {
 	return false
 }
 
+func equalFoldASCIILower(s, lower string) bool {
+	if len(s) != len(lower) {
+		return false
+	}
+	for i := 0; i < len(lower); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // isDirectSearchTool matches `(?:^|[_.:/])(?:web_search|llm_context)$` case-insensitively without regex allocation.
 func isDirectSearchTool(name string) bool {
-	s := strings.TrimSpace(name)
+	s := name
+	if len(s) > 0 && (s[0] <= ' ' || s[len(s)-1] <= ' ' || s[0] >= 0x80 || s[len(s)-1] >= 0x80) {
+		s = strings.TrimSpace(s)
+	}
+	n := len(s)
+	if n < len("web_search") {
+		return false
+	}
+	last := s[n-1]
+	if last >= 'A' && last <= 'Z' {
+		last += 'a' - 'A'
+	}
 	var suffixLen int
-	switch {
-	case len(s) >= len("web_search") && strings.EqualFold(s[len(s)-len("web_search"):], "web_search"):
-		suffixLen = len("web_search")
-	case len(s) >= len("llm_context") && strings.EqualFold(s[len(s)-len("llm_context"):], "llm_context"):
-		suffixLen = len("llm_context")
+	switch last {
+	case 'h':
+		if equalFoldASCIILower(s[n-len("web_search"):], "web_search") {
+			suffixLen = len("web_search")
+		} else {
+			return false
+		}
+	case 't':
+		if n >= len("llm_context") && equalFoldASCIILower(s[n-len("llm_context"):], "llm_context") {
+			suffixLen = len("llm_context")
+		} else {
+			return false
+		}
 	default:
 		return false
 	}
-	if len(s) == suffixLen {
+	if n == suffixLen {
 		return true
 	}
-	switch s[len(s)-suffixLen-1] {
+	switch s[n-suffixLen-1] {
 	case '_', '.', ':', '/':
 		return true
 	}
