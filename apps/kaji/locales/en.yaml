@@ -817,6 +817,38 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+terminalFont:
+  message: "Terminal font"
+terminalFontSystem:
+  message: "System monospaced"
+terminalFontSize:
+  message: "Terminal font size"
+terminalFontSizeCode:
+  message: "Same as code size"
+terminalDarkTheme:
+  message: "Dark colors"
+terminalLightTheme:
+  message: "Light colors"
+terminalThemeKaji:
+  message: "Kaji"
+terminalCursor:
+  message: "Cursor"
+terminalCursorBlock:
+  message: "Block"
+terminalCursorBar:
+  message: "Bar"
+terminalCursorUnderline:
+  message: "Underline"
+terminalCursorBlink:
+  message: "Blinking cursor"
+terminalImport:
+  message: "Import from another terminal"
+terminalImportDetail:
+  message: "Takes its font, cursor and, from Ghostty, its theme"
+terminalImported:
+  message: "Imported the look of {app}"
+terminalImportFailed:
+  message: "Could not import from {app}: {error}"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsEnterToSend:
