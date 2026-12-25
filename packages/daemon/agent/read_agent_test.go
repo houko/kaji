@@ -325,3 +325,63 @@ func TestActivitySearchReturnsMatchesWithContext(t *testing.T) {
 		t.Fatalf("content = %q (%d entries)", act.Content, act.UpdateCount)
 	}
 }
+
+func TestTimelineViewCoherenceOnAppendUpdateAndRetire(t *testing.T) {
+	mgr, _, _ := newOrchestrationManager(t)
+	ag, seqs := seedConversation(t, mgr, 600, map[int]protocol.TimelineItem{
+		20: {Type: protocol.TimelineAssistantMessage, Text: "Initial decision: use sqlite wal mode"},
+	})
+	terms := searchTerms("sqlite wal")
+	// Prime scanEntries, entryLines, and deep Activity paging.
+	entries, err := mgr.scanEntries(ag.ID, terms)
+	if err != nil || len(entries) != 600 {
+		t.Fatalf("initial scanEntries: len=%d err=%v", len(entries), err)
+	}
+	if entries[20].terms == 0 {
+		t.Fatal("expected term match on entry 20")
+	}
+	act, err := mgr.Activity(ag.ID, 5, 550)
+	if err != nil || act.UpdateCount != 5 || !act.HasMore || !strings.Contains(act.Content, "reply 45") {
+		t.Fatalf("initial deep Activity = %+v err=%v", act, err)
+	}
+
+	// Incremental append must update both cached postings and Activity slices immediately.
+	appended, err := mgr.store.AppendTimelineRow(ag.ID, ag.Epoch, protocol.TimelineItem{
+		Type: protocol.TimelineAssistantMessage,
+		ID:   "r-new",
+		Text: "Follow-up: sqlite wal checkpoint tuned",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries2, err := mgr.scanEntries(ag.ID, terms)
+	if err != nil || len(entries2) != 601 {
+		t.Fatalf("post-append scanEntries: len=%d err=%v", len(entries2), err)
+	}
+	if entries2[600].seq != appended.Sequence || entries2[600].terms == 0 {
+		t.Fatalf("expected term match on appended entry, got %+v", entries2[600])
+	}
+	lines, err := mgr.entryLines(ag.ID, entries2, []int{600})
+	if err != nil || !strings.Contains(lines[appended.Sequence], "checkpoint tuned") {
+		t.Fatalf("entryLines for appended seq = %+v err=%v", lines, err)
+	}
+	actNewest, err := mgr.Activity(ag.ID, 1, 0)
+	if err != nil || !strings.Contains(actNewest.Content, "checkpoint tuned") {
+		t.Fatalf("Activity newest after append = %+v err=%v", actNewest, err)
+	}
+
+	// Retiring a row + invalidating view must immediately drop it.
+	if err := mgr.store.RetireTimelineRow(ag.ID, seqs[20]); err != nil {
+		t.Fatal(err)
+	}
+	mgr.invalidateTimelineView(ag.ID)
+	entries3, err := mgr.scanEntries(ag.ID, terms)
+	if err != nil || len(entries3) != 600 {
+		t.Fatalf("post-retire scanEntries: len=%d err=%v", len(entries3), err)
+	}
+	for _, e := range entries3 {
+		if e.seq == seqs[20] {
+			t.Fatal("retired row still appeared in scanEntries")
+		}
+	}
+}

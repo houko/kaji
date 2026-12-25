@@ -312,6 +312,7 @@ func (m *Manager) cancelStalledTools(agentID, turnID string) {
 		if err := m.store.UpdateTimelineRow(r); err != nil {
 			continue
 		}
+		m.invalidateTimelineView(agentID)
 		row := r
 		m.broadcastStream(protocol.AgentStreamEvent{
 			Type:      protocol.StreamTimeline,

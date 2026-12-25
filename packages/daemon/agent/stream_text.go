@@ -20,7 +20,8 @@ const (
 type streamedText struct {
 	row             *protocol.TimelineRow
 	textBuf         strings.Builder
-	unsentBuf       strings.Builder
+	sentLen         int
+	deltaCount      int
 	unsaved         bool
 	sentAt, savedAt time.Time
 }
@@ -44,13 +45,18 @@ func (s *managerSink) appendTextLocked(t *streamedText, typ protocol.TimelineIte
 			return
 		}
 		*t = streamedText{row: &row, savedAt: time.Now()}
+		t.textBuf.Grow(max(len(text), 256))
 		t.textBuf.WriteString(text)
-		t.unsentBuf.WriteString(text)
 		s.updateLastSeq(row.Sequence)
 	} else {
 		t.textBuf.WriteString(text)
-		t.unsentBuf.WriteString(text)
 		t.unsaved = true
+		if !s.over && s.timerActive {
+			t.deltaCount++
+			if t.deltaCount&63 != 0 {
+				return
+			}
+		}
 	}
 	// Nothing ends the text of a turn that is over, so it does not wait.
 	s.passOnTextLocked(s.over)
@@ -58,6 +64,12 @@ func (s *managerSink) appendTextLocked(t *streamedText, typ protocol.TimelineIte
 
 // passOnTextLocked sends and saves the text that is due, or all of it, and comes back for the rest.
 func (s *managerSink) passOnTextLocked(all bool) {
+	s.passOnTextWithSaveLocked(all, true, true)
+}
+
+// passOnTextWithSaveLocked is passOnTextLocked with per-track save control so callers that
+// immediately save the finalized row with Streaming=false avoid writing and FTS-indexing it twice.
+func (s *managerSink) passOnTextWithSaveLocked(all, saveReasoning, saveAssistant bool) {
 	now := time.Now()
 	var earliestDue time.Time
 	due := func(since time.Time, interval time.Duration) bool {
@@ -73,18 +85,26 @@ func (s *managerSink) passOnTextLocked(all bool) {
 		}
 		return false
 	}
-	tracks := [2]*streamedText{&s.reasoningText, &s.assistantText}
-	for _, t := range tracks {
-		if t.unsaved && due(t.savedAt, textSaveInterval) {
+	tracks := [2]struct {
+		t    *streamedText
+		save bool
+	}{
+		{&s.reasoningText, saveReasoning},
+		{&s.assistantText, saveAssistant},
+	}
+	for _, tr := range tracks {
+		t := tr.t
+		if tr.save && t.unsaved && due(t.savedAt, textSaveInterval) {
 			t.syncRowText()
 			t.unsaved, t.savedAt = false, now
 			_ = s.mgr.store.UpdateTimelineRow(*t.row)
+			s.mgr.invalidateTimelineView(s.agentID)
 		}
-		if t.unsentBuf.Len() > 0 && due(t.sentAt, textSendInterval) {
+		if t.row != nil && t.textBuf.Len() > t.sentLen && due(t.sentAt, textSendInterval) {
 			t.syncRowText()
 			row := *t.row
-			text := t.unsentBuf.String()
-			t.unsentBuf.Reset()
+			text := row.Item.Text[t.sentLen:]
+			t.sentLen = len(row.Item.Text)
 			t.sentAt = now
 			s.mgr.broadcastStream(protocol.AgentStreamEvent{
 				Type:      protocol.StreamTimeline,

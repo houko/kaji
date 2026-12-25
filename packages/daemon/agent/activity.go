@@ -42,13 +42,34 @@ func (m *Manager) Activity(agentID string, limit, offset int) (AgentActivity, er
 		limit = defaultActivityLimit
 	}
 	offset = max(offset, 0)
+	if m.timelineViews.has(agentID) || limit+offset > deepActivityCacheThreshold {
+		view, err := m.getTimelineView(agentID, snap.Epoch, false)
+		if err != nil {
+			return AgentActivity{}, err
+		}
+		view.mu.RLock()
+		n := len(view.actLines)
+		end := max(n-offset, 0)
+		start := max(end-limit, 0)
+		content := strings.Join(view.actLines[start:end], "\n\n")
+		count := end - start
+		view.mu.RUnlock()
+		return AgentActivity{
+			AgentID:       agentID,
+			UpdateCount:   count,
+			CurrentModeID: snap.Mode,
+			Content:       content,
+			HasMore:       start > 0,
+		}, nil
+	}
 	// Some rows (status, permission) produce no line, so read pages of rows back from the newest until enough entries are collected.
 	var pages [][]string
 	total := 0
 	before := int64(math.MaxInt64)
 	older := true
 	for older && total < limit+offset {
-		rows, more, err := m.store.FetchTimelineBefore(agentID, before, activityPageRows, false)
+		pageSize := min(1000, max(limit+offset-total, activityPageRows))
+		rows, more, err := m.store.FetchTimelineBefore(agentID, before, pageSize, false)
 		if err != nil {
 			return AgentActivity{}, err
 		}

@@ -362,6 +362,20 @@ func (s *Service) MoveBranchState(ctx context.Context, repoRoot, branch string) 
 
 // IsAncestor reports whether commit a is an ancestor of (or equal to) commit b in repo; an unknown commit is not an ancestor.
 func (s *Service) IsAncestor(ctx context.Context, repo, a, b string) bool {
+	if isHexOID(a) && isHexOID(b) {
+		la, lb := strings.ToLower(a), strings.ToLower(b)
+		if layout, ok := s.repoLayout(ctx, repo); ok {
+			if val, hit := s.ancestors.get(layout.commonDir, la, lb); hit {
+				return val
+			}
+			_, err := runGit(ctx, repo, "merge-base", "--is-ancestor", la, lb)
+			val := err == nil
+			if ctx.Err() == nil {
+				s.ancestors.set(layout.commonDir, la, lb, val)
+			}
+			return val
+		}
+	}
 	_, err := runGit(ctx, repo, "merge-base", "--is-ancestor", a, b)
 	return err == nil
 }

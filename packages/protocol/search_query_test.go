@@ -5,6 +5,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 func TestParseSearchQuery(t *testing.T) {
@@ -103,5 +108,31 @@ func TestSearchSnippet(t *testing.T) {
 	}
 	if got := SearchSnippet("short   text", []string{"zzz"}, 40); got != "short text" {
 		t.Fatalf("no match keeps the start: %q", got)
+	}
+}
+
+func TestNormalizeSearchTextParity(t *testing.T) {
+	ref := transform.Chain(norm.NFKD, runes.Remove(runes.Predicate(isFoldedMark)), norm.NFC, cases.Fold())
+	inputs := []string{
+		"",
+		"   \t\n  ",
+		"plain ascii already clean",
+		"  Mixed   CASE\tASCII\n  ",
+		"Café résumé naïve",
+		"日本語テスト がぎぐげご ぱぴぷぺぽ ＡＢＣ１２３",
+		"Straße ÜBER ΩMEGA İstanbul",
+		"e\u0301 \u3000 fullwidth\u00a0space  end",
+		strings.Repeat("Café résumé naïve 日本語テスト がぎぐげご ＡＢＣ１２３  whitespace\t\n", 10),
+	}
+	for _, in := range inputs {
+		ref.Reset()
+		folded, _, err := transform.String(ref, in)
+		if err != nil {
+			t.Fatalf("ref transform(%q): %v", in, err)
+		}
+		want := strings.Join(strings.Fields(folded), " ")
+		if got := NormalizeSearchText(in); got != want {
+			t.Errorf("NormalizeSearchText(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

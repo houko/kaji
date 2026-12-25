@@ -196,34 +196,72 @@ func isASCII(s string) bool {
 
 // scanEntries reads agentID's whole timeline once, oldest first, and records each entry with the terms it matches. It keeps no text, so a very long conversation costs a few bytes per entry.
 func (m *Manager) scanEntries(agentID string, terms []string) ([]readEntry, error) {
-	var out []readEntry
-	var after int64
-	for {
-		rows, more, _, err := m.store.FetchTimeline(agentID, after, 1000, false)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			line := readLine(r.Item)
-			if line == "" {
-				continue
-			}
-			e := readEntry{seq: r.Sequence, compaction: r.Item.Type == protocol.TimelineCompaction}
-			if len(terms) > 0 {
-				lower := strings.ToLower(line)
-				for i, t := range terms {
-					if strings.Contains(lower, t) {
-						e.terms |= 1 << i
-					}
-				}
-			}
-			out = append(out, e)
-		}
-		if !more || len(rows) == 0 {
-			return out, nil
-		}
-		after = rows[len(rows)-1].Sequence
+	view, err := m.getTimelineView(agentID, m.agentEpoch(agentID), len(terms) > 0)
+	if err != nil {
+		return nil, err
 	}
+	view.mu.RLock()
+	src := view.readEntries
+	out := make([]readEntry, len(src))
+	for i := range src {
+		out[i] = readEntry{seq: src[i].seq, compaction: src[i].compaction}
+	}
+	if len(terms) == 0 {
+		view.mu.RUnlock()
+		return out, nil
+	}
+
+	var missing []int
+	for ti, t := range terms {
+		if hits, ok := view.termPostings[t]; ok {
+			bit := uint64(1) << ti
+			for _, idx := range hits {
+				out[idx].terms |= bit
+			}
+		} else {
+			missing = append(missing, ti)
+		}
+	}
+	if len(missing) == 0 {
+		view.mu.RUnlock()
+		return out, nil
+	}
+
+	// Scan only terms missing from the posting cache, accelerating with per-entry trigram blooms.
+	newPostings := make([][]int, len(missing))
+	for mi, ti := range missing {
+		t := terms[ti]
+		bit := uint64(1) << ti
+		useBloom := len(t) >= 3
+		var q trigramBloom
+		if useBloom {
+			q = buildTrigramBloom(t)
+		}
+		var hits []int
+		for i := range src {
+			if (!useBloom || src[i].bloom.mightContain(&q)) && strings.Contains(src[i].lower, t) {
+				out[i].terms |= bit
+				hits = append(hits, i)
+			}
+		}
+		newPostings[mi] = hits
+	}
+	nScanned := len(src)
+	view.mu.RUnlock()
+
+	view.mu.Lock()
+	if len(view.readEntries) == nScanned {
+		if view.termPostings == nil {
+			view.termPostings = make(map[string][]int, len(missing))
+		} else if len(view.termPostings)+len(missing) > maxCachedTermPostings {
+			clear(view.termPostings)
+		}
+		for mi, ti := range missing {
+			view.termPostings[terms[ti]] = newPostings[mi]
+		}
+	}
+	view.mu.Unlock()
+	return out, nil
 }
 
 // bestMatches returns the indexes of the n entries that match the terms best, scored by the inverse document frequency of each term they contain, so words found everywhere count for little; ties go to the newer entry.
@@ -272,40 +310,31 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 	return out
 }
 
-// entryLines loads the text of the entries at the given indexes of entries, reading only the runs of the timeline they span.
+// entryLines loads the text of the entries at the given indexes of entries, using the cached timeline view when available.
 func (m *Manager) entryLines(agentID string, entries []readEntry, idxs []int) (map[int64]string, error) {
 	out := make(map[int64]string, len(idxs))
-	idxs = slices.Clone(idxs)
-	slices.Sort(idxs)
-	idxs = slices.Compact(idxs)
-	for i := 0; i < len(idxs); {
-		j := i
-		for j+1 < len(idxs) && idxs[j+1] == idxs[j]+1 {
-			j++
-		}
-		from, to := entries[idxs[i]].seq, entries[idxs[j]].seq
-		after := from - 1
-		for after < to {
-			limit := int(min(to-after, 1000))
-			rows, more, _, err := m.store.FetchTimeline(agentID, after, limit, false)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range rows {
-				if r.Sequence > to {
-					break
-				}
-				if line := readLine(r.Item); line != "" {
-					out[r.Sequence] = line
-				}
-			}
-			if !more || len(rows) == 0 {
-				break
-			}
-			after = rows[len(rows)-1].Sequence
-		}
-		i = j + 1
+	if len(idxs) == 0 {
+		return out, nil
 	}
+	view, err := m.getTimelineView(agentID, m.agentEpoch(agentID), false)
+	if err != nil {
+		return nil, err
+	}
+	view.mu.RLock()
+	src := view.readEntries
+	for _, idx := range idxs {
+		seq := entries[idx].seq
+		if idx >= 0 && idx < len(src) && src[idx].seq == seq {
+			out[seq] = src[idx].line
+			continue
+		}
+		if pos, ok := slices.BinarySearchFunc(src, seq, func(e cachedReadEntry, s int64) int {
+			return cmp.Compare(e.seq, s)
+		}); ok {
+			out[seq] = src[pos].line
+		}
+	}
+	view.mu.RUnlock()
 	return out, nil
 }
 

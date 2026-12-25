@@ -46,11 +46,6 @@ const (
 	handoffMarkerReserve = 240
 )
 
-type handoffEntry struct {
-	seq  int64
-	text string
-}
-
 // BuildContextHandoff formats timeline rows as the chat history a new or resumed provider session is seeded with, within opts.BudgetTokens (estimated at 4 bytes per token). A full handoff always keeps the first user message, fills the rest of the budget from the newest entry backwards and notes which rows it omitted and how to read them; tool calls become one-liners, reasoning is skipped and attachments are referenced by name. A closing work-state section lists the files changed and commands run across all rows, in either mode. It returns "" when no row is worth handing over.
 func BuildContextHandoff(rows []protocol.TimelineRow, opts ContextHandoffOptions) string {
 	budget := opts.BudgetTokens
@@ -74,13 +69,19 @@ func BuildContextHandoff(rows []protocol.TimelineRow, opts ContextHandoffOptions
 		})
 		scope = rows[idx:]
 	}
-	entries := make([]handoffEntry, 0, len(scope))
-	for _, r := range scope {
-		if text := handoffEntryText(r.Item); text != "" {
-			entries = append(entries, handoffEntry{seq: r.Sequence, text: text})
+	if len(scope) == 0 {
+		return ""
+	}
+
+	// Quick check whether any row in scope produces a handoff entry before computing workState.
+	hasAny := false
+	for i := len(scope) - 1; i >= 0; i-- {
+		if hasHandoffEntry(scope[i].Item) {
+			hasAny = true
+			break
 		}
 	}
-	if len(entries) == 0 {
+	if !hasAny {
 		return ""
 	}
 
@@ -90,91 +91,217 @@ func BuildContextHandoff(rows []protocol.TimelineRow, opts ContextHandoffOptions
 	if workState != "" {
 		bodyBudget -= len(workState) + 2
 	}
-	body := fitHandoffEntries(entries, opts, bodyBudget)
+	body := fitHandoffScope(scope, opts, bodyBudget)
 	if workState != "" {
 		body += "\n\n" + workState
 	}
 	return wrapChatHistory(opts.Header, body) + "\n\n"
 }
 
-// fitHandoffEntries joins entries within budget bytes. A full handoff pins the first user message; the rest is filled newest first and stays contiguous, so the omitted rows form one sequence range.
-func fitHandoffEntries(entries []handoffEntry, opts ContextHandoffOptions, budget int) string {
-	total := -1
-	for _, e := range entries {
-		total += len(e.text) + 1
+// hasHandoffEntry reports whether handoffEntryText(item) would return a non-empty string, without allocating.
+func hasHandoffEntry(item protocol.TimelineItem) bool {
+	switch item.Type {
+	case protocol.TimelineUserMessage:
+		return len(item.Attachments) > 0 || hasNonSpace(item.Text)
+	case protocol.TimelineAssistantMessage:
+		return hasNonSpace(item.Text)
+	case protocol.TimelineToolCall:
+		return true
+	case protocol.TimelineError:
+		return hasNonSpace(item.Text)
+	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
+		return item.Goal != nil
 	}
-	if total <= budget {
-		return joinHandoffEntries(entries)
+	return false
+}
+
+func hasNonSpace(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= 0x80 {
+			return strings.TrimSpace(s[i:]) != ""
+		}
+		if b != ' ' && b != '\t' && b != '\n' && b != '\r' && b != '\v' && b != '\f' {
+			return true
+		}
+	}
+	return false
+}
+
+// fitHandoffScope lazily formats only the rows that fit inside budget (the pinned first user message
+// and the newest tail rows), counting omitted middle entries without formatting their text.
+func fitHandoffScope(scope []protocol.TimelineRow, opts ContextHandoffOptions, budget int) string {
+	type indexedEntry struct {
+		scopeIdx int
+		seq      int64
+		text     string
 	}
 
-	var pinned []handoffEntry
-	rest := entries
+	// Walk newest-first while entries could still all fit unclipped within budget.
+	var tail []indexedEntry
+	unclippedTotal := -1
+	fitsAll := true
+	scanIdx := len(scope) - 1
+	for scanIdx >= 0 {
+		r := &scope[scanIdx]
+		if text := handoffEntryText(r.Item); text != "" {
+			tail = append(tail, indexedEntry{scopeIdx: scanIdx, seq: r.Sequence, text: text})
+			unclippedTotal += len(text) + 1
+			if unclippedTotal > budget {
+				fitsAll = false
+				scanIdx--
+				break
+			}
+		}
+		scanIdx--
+	}
+
+	if fitsAll {
+		// Every entry in scope fits unclipped: join in chronological order.
+		var b strings.Builder
+		if unclippedTotal > 0 {
+			b.Grow(unclippedTotal)
+		}
+		for i := len(tail) - 1; i >= 0; i-- {
+			if i < len(tail)-1 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(tail[i].text)
+		}
+		return b.String()
+	}
+
+	// Exceeded budget: pin the first user message in HandoffFull mode, then fill newest-first up to remaining.
+	pinnedIdx := -1
+	var pinnedText string
 	if opts.Mode == HandoffFull {
-		for i, e := range entries {
-			if strings.HasPrefix(e.text, "[User] ") {
-				first := e
-				first.text = clipMiddle(first.text, budget/4)
-				pinned = append(pinned, first)
-				if i == 0 {
-					rest = entries[1:]
-				} else {
-					rest = make([]handoffEntry, 0, len(entries)-1)
-					rest = append(rest, entries[:i]...)
-					rest = append(rest, entries[i+1:]...)
-				}
+		for i := range scope {
+			if scope[i].Item.Type != protocol.TimelineUserMessage {
+				continue
+			}
+			if text := handoffEntryText(scope[i].Item); strings.HasPrefix(text, "[User] ") {
+				pinnedIdx = i
+				pinnedText = clipMiddle(text, budget/4)
 				break
 			}
 		}
 	}
 
 	remaining := budget - handoffMarkerReserve - len(opts.AgentID)
-	for _, e := range pinned {
-		remaining -= len(e.text) + 1
+	if pinnedIdx >= 0 {
+		remaining -= len(pinnedText) + 1
 	}
 	// A single huge message must not starve everything older than it.
 	perEntry := max(remaining/2, len(chatHistoryTruncated)+2)
-	var kept []handoffEntry
-	for i := len(rest) - 1; i >= 0; i-- {
-		e := rest[i]
-		e.text = clipMiddle(e.text, perEntry)
-		size := len(e.text) + 1
+
+	kept := make([]string, 0, len(tail))
+	oldestKeptIdx := len(scope)
+	stopped := false
+	take := func(scopeIdx int, rawText string) bool {
+		if scopeIdx == pinnedIdx {
+			return true
+		}
+		text := clipMiddle(rawText, perEntry)
+		size := len(text) + 1
 		if size > remaining {
 			if len(kept) == 0 && remaining > len(chatHistoryTruncated)+2 {
-				e.text = clipMiddle(e.text, remaining-1)
-				kept = append(kept, e)
+				kept = append(kept, clipMiddle(rawText, remaining-1))
+				oldestKeptIdx = scopeIdx
 			}
+			stopped = true
+			return false
+		}
+		kept = append(kept, text)
+		oldestKeptIdx = scopeIdx
+		remaining -= size
+		return true
+	}
+
+	// First consume entries already formatted during the fits-all probe.
+	for _, e := range tail {
+		if !take(e.scopeIdx, e.text) {
 			break
 		}
-		kept = append(kept, e)
-		remaining -= size
 	}
-	for i, j := 0, len(kept)-1; i < j; i, j = i+1, j-1 {
-		kept[i], kept[j] = kept[j], kept[i]
+	// If clipping freed room for older entries, continue walking backwards lazily.
+	for !stopped && scanIdx >= 0 {
+		if scanIdx != pinnedIdx {
+			if text := handoffEntryText(scope[scanIdx].Item); text != "" {
+				if !take(scanIdx, text) {
+					break
+				}
+			}
+		}
+		scanIdx--
 	}
 
-	omitted := rest[:len(rest)-len(kept)]
-	out := append([]handoffEntry(nil), pinned...)
-	if len(omitted) > 0 {
-		out = append(out, handoffEntry{text: omissionNote(opts.AgentID, omitted)})
+	// Count omitted entries strictly before oldestKeptIdx (excluding pinnedIdx) without formatting their text.
+	omittedCount := 0
+	var firstOmittedSeq, lastOmittedSeq int64
+	for i := 0; i < oldestKeptIdx; i++ {
+		if i == pinnedIdx {
+			continue
+		}
+		if hasHandoffEntry(scope[i].Item) {
+			if omittedCount == 0 {
+				firstOmittedSeq = scope[i].Sequence
+			}
+			lastOmittedSeq = scope[i].Sequence
+			omittedCount++
+		}
 	}
-	return joinHandoffEntries(append(out, kept...))
+
+	var note string
+	if omittedCount > 0 {
+		note = omissionNoteRange(opts.AgentID, omittedCount, firstOmittedSeq, lastOmittedSeq)
+	}
+
+	outLen := 0
+	count := 0
+	if pinnedIdx >= 0 {
+		outLen += len(pinnedText)
+		count++
+	}
+	if note != "" {
+		outLen += len(note)
+		count++
+	}
+	for _, s := range kept {
+		outLen += len(s)
+		count++
+	}
+	if count > 1 {
+		outLen += count - 1
+	}
+
+	var b strings.Builder
+	b.Grow(outLen)
+	wrote := false
+	writeLine := func(s string) {
+		if wrote {
+			b.WriteByte('\n')
+		}
+		b.WriteString(s)
+		wrote = true
+	}
+	if pinnedIdx >= 0 {
+		writeLine(pinnedText)
+	}
+	if note != "" {
+		writeLine(note)
+	}
+	for i := len(kept) - 1; i >= 0; i-- {
+		writeLine(kept[i])
+	}
+	return b.String()
 }
 
-func omissionNote(agentID string, omitted []handoffEntry) string {
-	from, to := omitted[0].seq, omitted[len(omitted)-1].seq
-	note := fmt.Sprintf("[Omitted %d earlier items (seq %d-%d).", len(omitted), from, to)
+func omissionNoteRange(agentID string, count int, from, to int64) string {
+	note := fmt.Sprintf("[Omitted %d earlier items (seq %d-%d).", count, from, to)
 	if agentID == "" {
 		return note + "]"
 	}
 	return note + fmt.Sprintf(" Call the get_agent_activity tool with agentId %q, sinceSeq %d and untilSeq %d to read them.]", agentID, from, to)
-}
-
-func joinHandoffEntries(entries []handoffEntry) string {
-	texts := make([]string, len(entries))
-	for i, e := range entries {
-		texts[i] = e.text
-	}
-	return strings.Join(texts, "\n")
 }
 
 // clipMiddle shortens s to at most n bytes, keeping its head and tail around a truncation marker.

@@ -423,6 +423,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	row.Item.Streaming = false
 	row.Item.Compaction = &detail
 	if err := m.store.UpdateTimelineRow(row); err == nil {
+		m.invalidateTimelineView(saved.ID)
 		m.broadcastStream(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, AgentID: saved.ID, TurnID: turnID, Row: &row, Timestamp: time.Now().UTC()})
 	}
 	m.broadcastUpdate(saved)
