@@ -13,6 +13,12 @@ import (
 
 // What a client may run. Whoever holds workspace.write can also open a terminal, so this is not what keeps strangers out: it keeps this request to what a Git view does, so that it cannot be used as a general command runner by mistake or by a client with a bug. In particular no option passes that makes git run another command or work on files outside the repository: each command has a list of those it takes, spelled out in full.
 
+const (
+	flagOpt uint8 = 1 << iota
+	flagVal
+	flagInput
+)
+
 // gitCommand is what a Git view uses of a git command. The lists are separated by spaces.
 type gitCommand struct {
 	// actions, unless empty, are what its first argument may be.
@@ -25,11 +31,10 @@ type gitCommand struct {
 	reads       bool
 	readActions string
 
-	// Pre-parsed lookup sets populated in init() to avoid strings.Fields allocations per command check.
+	// Pre-parsed lookup sets populated in init() to avoid allocations per command check.
+	changeName    string
 	actionSet     map[string]struct{}
-	optionSet     map[string]struct{}
-	valueSet      map[string]struct{}
-	inputSet      map[string]struct{}
+	flagKinds     map[string]uint8
 	readActionSet map[string]struct{}
 }
 
@@ -129,11 +134,25 @@ func wordSet(list string) map[string]struct{} {
 
 func init() {
 	for name, cmd := range gitCommands {
+		cmd.changeName = "git " + name
 		cmd.actionSet = wordSet(cmd.actions)
-		cmd.optionSet = wordSet(cmd.options)
-		cmd.valueSet = wordSet(cmd.values)
-		cmd.inputSet = wordSet(cmd.input)
 		cmd.readActionSet = wordSet(cmd.readActions)
+		opts := strings.Fields(cmd.options)
+		vals := strings.Fields(cmd.values)
+		inps := strings.Fields(cmd.input)
+		if n := len(opts) + len(vals) + len(inps); n > 0 {
+			fk := make(map[string]uint8, n)
+			for _, f := range opts {
+				fk[f] |= flagOpt
+			}
+			for _, f := range vals {
+				fk[f] |= flagVal
+			}
+			for _, f := range inps {
+				fk[f] |= flagInput
+			}
+			cmd.flagKinds = fk
+		}
 		gitCommands[name] = cmd
 	}
 	allowedEnvSet = make(map[string]struct{}, len(allowedEnv))
@@ -179,13 +198,12 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 		return "", errors.New("no git command")
 	}
 	name, args := args[0], args[1:]
-	change = "git " + name
 	if name == "config" {
 		reads, err := checkConfig(args, dir)
 		if reads {
-			change = ""
+			return "", err
 		}
-		return change, err
+		return "git config", err
 	}
 	command, ok := gitCommands[name]
 	if !ok {
@@ -200,7 +218,8 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 			return "", fmt.Errorf("this git %s command is not allowed", name)
 		}
 	}
-	operands, paths, err := command.split(name, args)
+	var opBuf [8]string
+	operands, paths, err := command.split(name, args, opBuf[:0])
 	if err != nil {
 		return "", err
 	}
@@ -237,13 +256,14 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 	}
 	_, isReadAction := command.readActionSet[first]
 	if command.reads || isReadAction || name == "remote" && len(operands) == 0 || name == "symbolic-ref" && len(operands) == 1 {
-		change = ""
+		return "", nil
 	}
-	return change, nil
+	return command.changeName, nil
 }
 
 // split takes the options of git name from args and returns what is left, and the paths after "--". It refuses options outside the command's lists, also shortened ones, which git would take for the option they begin.
-func (c gitCommand) split(name string, args []string) (operands, paths []string, err error) {
+func (c gitCommand) split(name string, args, operands []string) (_, paths []string, err error) {
+	fk := c.flagKinds
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -257,13 +277,11 @@ func (c gitCommand) split(name string, args []string) (operands, paths []string,
 		if arg[1] != '-' {
 			option, value, attached = arg[:2], arg[2:], len(arg) > 2
 		}
-		_, isOpt := c.optionSet[option]
-		_, isVal := c.valueSet[option]
-		_, isInput := c.inputSet[option]
+		kind := fk[option]
 		switch {
-		case isOpt && (arg[1] == '-' || !attached):
+		case kind&flagOpt != 0 && (arg[1] == '-' || !attached):
 			continue
-		case !isVal && !isInput:
+		case kind&(flagVal|flagInput) == 0:
 			return nil, nil, fmt.Errorf("git %s %s is not allowed", name, option)
 		}
 		if !attached {
@@ -272,7 +290,7 @@ func (c gitCommand) split(name string, args []string) (operands, paths []string,
 			}
 			value = args[i]
 		}
-		if isInput && value != "-" {
+		if kind&flagInput != 0 && value != "-" {
 			return nil, nil, fmt.Errorf("git %s %s reads standard input only", name, option)
 		}
 	}
