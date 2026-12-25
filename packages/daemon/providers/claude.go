@@ -212,14 +212,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		case "result":
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
 				u := protocol.SessionUsage{TotalCostUSD: cost}
-				if usageMap, ok := ev["usage"].(map[string]any); ok {
-					if v, ok := usageMap["input_tokens"].(float64); ok {
-						u.InputTokens = int(v)
-					}
-					if v, ok := usageMap["output_tokens"].(float64); ok {
-						u.OutputTokens = int(v)
-					}
-				}
+				claudeResultUsage(ev, &u)
 				result.Usage = &u
 				sink.OnUsage(u)
 			}

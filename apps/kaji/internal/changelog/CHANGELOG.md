@@ -4,19 +4,60 @@
 
 Agents you manage are now called sessions.
 
+- "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
+- Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
+- Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
+- Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
+- Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
+- `kaji session export` prints a whole conversation as Markdown or JSON.
+
+### Connected computers
+
+- A message that waits for a computer goes out as soon as that computer is back, whichever one the phone shows, and its conversation says that it waits.
+- Switching to a computer that does not answer no longer shows the last one's conversations as its own, and a message written there no longer gets lost.
+- A phone reaches your other computers also while the one it shows is away, instead of calling them all offline.
+- A computer that goes to sleep or drops off the network shows as offline within a minute, and since when it stopped answering, not since it connected.
+- A conversation that is up to date after a reconnect no longer says that its history could not be refreshed.
+- A notification that starts the app, or that belongs to another of your computers, opens its conversation once that computer answers.
+- The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
+- A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
+
+### Messages
+
+- A photo or a file shows in the composer while it uploads, the message waits for it, and one that cannot be uploaded says so.
+- A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
+- "Send to a new session" on a phone starts a new session with the message, set up like the one on screen, instead of giving it to that one.
+- A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
+- A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
+- A reason you wrote for a denial comes back into the message box when the denial does not reach the computer.
+- What you type into a question form now also reaches Codex, Muse and OMP.
+
+### Phone
+
+- Each open question of a form has its own field, and a question with options also takes an answer in your own words.
+- A new conversation can be sent while the keyboard is up on a phone held sideways, where a key now puts the keyboard away.
+- The files a message names keep their names in its actions, however long their folder is.
+- Back closes the find bar of a file or a terminal first, and the next file opens without it.
+- The menu of a workspace no longer offers window and tab commands.
+- Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
+- The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
+- The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 
 ## 0.1.1 - 2026-12-25

@@ -424,6 +424,12 @@ sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
   message: このワークスペースでセッションに依頼する...
+composerQueues:
+  message: "{enter}でこのターンの後に送信"
+composerQueuesOrSteers:
+  message: "{enter}でキューに追加、{steer}で実行中のターンに指示"
+composerSteers:
+  message: "{steer}で実行中のターンに指示"
 composerProvider:
   message: プロバイダー
 composerModel:
@@ -452,6 +458,18 @@ permissionAllowOnce:
   message: 今回のみ許可
 permissionAllowAlways:
   message: 常に許可
+permissionAllowAlwaysCommand:
+  message: "{command} を常に許可"
+permissionAllowAlwaysExact:
+  message: "このコマンドを常に許可"
+permissionAllowAlwaysAny:
+  message: "{tool} をすべて常に許可"
+permissionRuleAny:
+  message: "{tool} すべて"
+composerAllowed:
+  message: "常に許可: {what}"
+composerAllowedRevoke:
+  message: "再び確認する"
 permissionDeny:
   message: 拒否
 attentionFocus:
@@ -854,6 +872,8 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+settingsEnterToSendOffDetail:
+  message: "Return で改行、{key} で送信します"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -906,6 +926,8 @@ settingsProviderCustom:
   message: カスタム ACP プロバイダーを追加
 settingsProviderCustomInvalid:
   message: "コマンドが無効です: {error}"
+settingsProviderPathSaved:
+  message: "{name} のバイナリパスを保存しました"
 settingsPluginInstall:
   message: プラグインをインストール
 settingsPluginEmpty:
@@ -2887,6 +2909,8 @@ notifyTitleTerminalNeedsInput:
   message: ターミナルが入力を待機
 notifyTerminalNeedsInputDetail:
   message: ターミナル内のエージェントが入力を待っているとき
+notifyTargetNotFound:
+  message: "{host} に見つかりません"
 notifyTitleTerminalFinished:
   message: ターミナルが完了
 notifyTerminalFinishedDetail:
@@ -3689,6 +3713,16 @@ explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerNoMatches:
   message: 一致するファイルはありません
+explorerGitAdded:
+  message: 追加
+explorerGitModified:
+  message: 変更
+explorerGitDeleted:
+  message: 削除
+explorerGitRenamed:
+  message: 名前変更
+explorerGitUntracked:
+  message: 未追跡
 terminalAttentionFinished:
   message: ターミナルが完了しました
 terminalAttentionNeedsInput:
@@ -4489,6 +4523,10 @@ shareFilesUnsupported:
   message: このバージョンの Kaji ではファイルを共有できません
 composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
+composerAttachmentUploading:
+  message: 添付をアップロード中です。完了してからもう一度送信してください
+composerAttachmentFailed:
+  message: "{name} を添付できませんでした: {error}"
 composerStash:
   message: プロンプトを退避
 composerStashFull:
@@ -5532,6 +5570,10 @@ rewindGitCheckpoint:
   message: "Git チェックポイント: {ref}"
 browserWebViewUnavailable:
   message: このターゲットでは内蔵 WebView を利用できません
+browserForwardDenied:
+  message: "このデバイスには {host} で動くページを開く権限がありません。許可するには、{host} で{role}の権限を選んでペアリングし直してください。"
+browserForwardFailed:
+  message: "{host} のポート {port} を開けませんでした: {error}"
 voiceSTTEndpoint:
   message: STT エンドポイント
 voiceTTSEndpoint:

@@ -275,25 +275,50 @@ func (d *Daemon) flushClientsChanged() {
 		return entries[i].summary.ConnectedAt.Before(entries[j].summary.ConnectedAt)
 	})
 
-	// Pre-marshal each ConnectedClient summary once as raw JSON so per-observer frames
-	// assemble in O(N) byte copies instead of re-marshaling N structs per observer.
-	rawNormal := make([][]byte, len(entries))
-	rawCurrent := make([][]byte, len(entries))
+	// Pre-marshal each ConnectedClient summary once into a contiguous scratch arena using
+	// the zero-reflection encoder, recording each entry's span and isCurrentSession offset
+	// so per-observer frames assemble in O(N) byte copies with zero per-client json.Marshal calls.
+	type rawSpan struct {
+		start   int
+		end     int
+		boolOff int // offset of "false" within arena, or -1 if fallback
+	}
+	pe := getSessionEncoder()
+	defer putSessionEncoder(pe)
+	arena := pe.scratch[:0]
+	spans := make([]rawSpan, len(entries))
 	entryIndex := make(map[*wsClient]int, len(entries))
+	var fallbackCurrent [][]byte
 	for i := range entries {
 		entryIndex[entries[i].client] = i
-		rawNormal[i], _ = json.Marshal(entries[i].summary)
+		start := len(arena)
+		if next, bOff, ok := appendConnectedClientSplitJSON(arena, &entries[i].summary); ok {
+			arena = next
+			spans[i] = rawSpan{start: start, end: len(arena), boolOff: bOff}
+		} else {
+			raw, _ := json.Marshal(entries[i].summary)
+			arena = append(arena, raw...)
+			spans[i] = rawSpan{start: start, end: len(arena), boolOff: -1}
+		}
 	}
+	pe.scratch = arena
 
 	const framePrefix = `{"type":"session","payload":{"type":"` + protocol.MsgDaemonClientsChanged + `","data":{"sessions":[`
 	const frameSuffix = `]}}}`
 
 	for _, obs := range observers {
 		curIdx, hasCur := entryIndex[obs.client]
-		if hasCur && rawCurrent[curIdx] == nil {
-			s := entries[curIdx].summary
-			s.IsCurrentSession = true
-			rawCurrent[curIdx], _ = json.Marshal(s)
+		var curFallback []byte
+		if hasCur && spans[curIdx].boolOff < 0 {
+			if fallbackCurrent == nil {
+				fallbackCurrent = make([][]byte, len(entries))
+			}
+			if fallbackCurrent[curIdx] == nil {
+				s := entries[curIdx].summary
+				s.IsCurrentSession = true
+				fallbackCurrent[curIdx], _ = json.Marshal(s)
+			}
+			curFallback = fallbackCurrent[curIdx]
 		}
 		// Estimate output size to avoid buffer growth reallocations.
 		est := len(framePrefix) + len(frameSuffix)
@@ -301,13 +326,20 @@ func (d *Daemon) flushClientsChanged() {
 			if e.internal && !obs.includeInternal && !(hasCur && i == curIdx) && !e.summary.ViaHostLink {
 				continue
 			}
-			est += len(rawNormal[i]) + 1
+			est += (spans[i].end - spans[i].start) + 1
 		}
 		buf := make([]byte, 0, est)
 		buf = append(buf, framePrefix...)
 		first := true
 		if hasCur {
-			buf = append(buf, rawCurrent[curIdx]...)
+			sp := spans[curIdx]
+			if sp.boolOff >= 0 {
+				buf = append(buf, arena[sp.start:sp.boolOff]...)
+				buf = append(buf, "true"...)
+				buf = append(buf, arena[sp.boolOff+len("false"):sp.end]...)
+			} else {
+				buf = append(buf, curFallback...)
+			}
 			first = false
 		}
 		for i, e := range entries {
@@ -320,7 +352,7 @@ func (d *Daemon) flushClientsChanged() {
 			if !first {
 				buf = append(buf, ',')
 			}
-			buf = append(buf, rawNormal[i]...)
+			buf = append(buf, arena[spans[i].start:spans[i].end]...)
 			first = false
 		}
 		buf = append(buf, frameSuffix...)

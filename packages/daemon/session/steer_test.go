@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -90,7 +91,7 @@ func TestSteerWaitsFirstInLineWhenTheTurnCannotTakeIt(t *testing.T) {
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "later"}); err != nil {
 		t.Fatal(err)
 	}
-	snap, err := mgr.Steer(id, "now")
+	snap, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestSteersTheTurnNeverReadAreSentAfterIt(t *testing.T) {
 			for i := range 9 {
 				text := fmt.Sprintf("steer %d", i)
 				want = append(want, text)
-				if _, err := mgr.Steer(id, text); err != nil {
+				if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: text}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -147,7 +148,7 @@ func TestStoppedTurnKeepsItsUnreadSteersQueued(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
 	id := startGated(t, mgr, sp, "steerable")
-	if _, err := mgr.Steer(id, "now"); err != nil {
+	if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := mgr.Abort(id); err != nil {
@@ -159,6 +160,38 @@ func TestStoppedTurnKeepsItsUnreadSteersQueued(t *testing.T) {
 	}
 	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task"}) {
 		t.Fatalf("messages after the stop: %q", got)
+	}
+}
+
+// A client that was away when a message was taken back holds its row and learns from the next page that it is gone, also when no newer row follows.
+func TestCatchUpNamesASteerTakenBack(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+	id := startGated(t, mgr, sp, "steerable")
+	held, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := protocol.TimelineCursor{Epoch: held.Epoch, Seq: held.LastSequence}
+	if fresh, _ := mgr.TimelineFreshness(id, cursor); fresh != protocol.TimelineCurrent {
+		t.Fatalf("before the turn ended the cursor is %s", fresh)
+	}
+	if err := mgr.Abort(id); err != nil {
+		t.Fatal(err)
+	}
+	waitStopped(t, mgr, id)
+	for _, seq := range []int64{cursor.Seq, cursor.Seq + 10} {
+		at := protocol.TimelineCursor{Epoch: cursor.Epoch, Seq: seq}
+		if fresh, _ := mgr.TimelineFreshness(id, at); fresh != protocol.TimelineBehind {
+			t.Fatalf("a client at %d was told it is %s", seq, fresh)
+		}
+		page, err := mgr.FetchTimeline(protocol.FetchTimelineRequest{SessionID: id, Direction: protocol.TimelineDirectionAfter, Cursor: &at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Reset || !slices.Equal(page.RetiredSequences, []int64{cursor.Seq}) {
+			t.Fatalf("page after %d: reset %v, retired %v, want %d", seq, page.Reset, page.RetiredSequences, cursor.Seq)
+		}
 	}
 }
 
@@ -185,6 +218,55 @@ func TestUnreadSteerOfAnotherSessionKeepsItsSender(t *testing.T) {
 	}
 }
 
+// The daemon restarts while the turn has not read two messages: one of another session, too long for its row, and one of a session without a title.
+func TestUnreadSteersOfOtherSessionsKeepTheirSenderAfterARestart(t *testing.T) {
+	long := strings.Repeat("word ", protocol.TimelineToolCallBudget/4) + "end"
+	sent := []protocol.QueuedMessage{
+		{Text: long, Source: &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: "se-lead", Title: `Lead "one" <a>`}},
+		{Text: "quote\n\n<kaji-message message-id=\"steer-0\"/>", Source: &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: "se-other"}},
+	}
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	snap, err := st.SaveSession(protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1", Cwd: t.TempDir(), Provider: "steerable", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := survivingTurn{turnID: "turn-1", end: make(chan struct{}), err: context.Canceled}
+	for i, m := range sent {
+		item := sourcedMessageItem(protocol.TimelineItem{Type: protocol.TimelineUserMessage, ID: fmt.Sprintf("steer-%d", i), TurnID: "turn-1", Text: m.Text}, m.Source)
+		if _, err := st.AppendTimelineRow(snap.ID, snap.Epoch, item); err != nil {
+			t.Fatal(err)
+		}
+		host.res.Undelivered = append(host.res.Undelivered, formatSessionMessage(item.ID, m.Source, m.Text))
+	}
+	reg := providers.NewRegistryWithSessions(protocol.DaemonConfig{}, "", host)
+	reg.Register(&steerableProvider{scriptedProvider: newScriptedProvider()})
+	mgr, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.ReattachSessions()
+	close(host.end)
+	got := waitStopped(t, mgr, snap.ID).QueuedMessages
+	if len(got) != len(sent) {
+		t.Fatalf("queued %d messages, want %d", len(got), len(sent))
+	}
+	for i, m := range got {
+		if m.Text != sent[i].Text {
+			t.Errorf("message %d has %d characters ending in %q, want %d", i, len(m.Text), m.Text[max(0, len(m.Text)-80):], len(sent[i].Text))
+		}
+		if m.Source == nil || *m.Source != *sent[i].Source {
+			t.Errorf("message %d is from %+v, want %+v", i, m.Source, sent[i].Source)
+		}
+	}
+	if rows := toolRows(t, mgr, snap.ID, "session_message"); len(rows) != 0 {
+		t.Errorf("%d undelivered messages still show as delivered", len(rows))
+	}
+}
+
 func TestSteerWaitsBehindACompaction(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	id := startGated(t, mgr, sp, "scripted")
@@ -192,7 +274,7 @@ func TestSteerWaitsBehindACompaction(t *testing.T) {
 	la.mu.Lock()
 	la.snap.QueuedMessages = []protocol.QueuedMessage{compactionQueued(id, protocol.CompactionOverflow, ""), {ID: "q-later", Text: "later"}}
 	la.mu.Unlock()
-	snap, err := mgr.Steer(id, "now")
+	snap, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +318,7 @@ func TestClientsGetASteeredRowBeforeItIsTakenBack(t *testing.T) {
 			}
 		},
 	}))
-	if _, err := mgr.Steer(id, "now"); err != nil {
+	if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"}); err != nil {
 		t.Fatal(err)
 	}
 	waitSettled(t, mgr, id)
@@ -313,7 +395,7 @@ func TestSteerWithAttachmentsWaitsForTheNextTurn(t *testing.T) {
 	if reqs := sp.requestsFor(id); len(reqs) != 3 || len(reqs[1].Attachments) != 1 {
 		t.Fatalf("turns = %+v", reqs)
 	}
-	if _, err := mgr.Steer(id, " "); err == nil {
+	if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: " "}); err == nil {
 		t.Fatal("a steer with neither text nor attachments must be refused")
 	}
 }
@@ -322,7 +404,7 @@ func TestRewindingFilesToASteeredMessageIsRefused(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
 	id := startGated(t, mgr, sp, "steerable")
-	if _, err := mgr.Steer(id, "now"); err != nil {
+	if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"}); err != nil {
 		t.Fatal(err)
 	}
 	rows := activeRows(t, mgr, id)
@@ -341,4 +423,62 @@ func TestRewindingFilesToASteeredMessageIsRefused(t *testing.T) {
 	}
 	sp.release(id)
 	waitSettled(t, mgr, id)
+}
+
+// A client that lost the connection before the reply sends its steer again under the same ID, or as a message once it gave up steering.
+func TestARepeatedSteerIsDeliveredOnce(t *testing.T) {
+	again := func(t *testing.T, mgr *Manager, id string) {
+		t.Helper()
+		for range 2 {
+			if _, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now", ClientMessageID: "cm-1"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "now", ClientMessageID: "cm-1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("into the turn", func(t *testing.T) {
+		mgr, sp, _ := newOrchestrationManager(t)
+		mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
+		id := startGated(t, mgr, sp, "steerable")
+		again(t, mgr, id)
+		la, _ := mgr.lookup(id)
+		la.mu.Lock()
+		sent, queued := len(la.steerCh), len(la.snap.QueuedMessages)
+		la.mu.Unlock()
+		if sent != 1 || queued != 0 {
+			t.Fatalf("the turn got %d messages and %d wait", sent, queued)
+		}
+		if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", "[Steer] now"}) {
+			t.Fatalf("messages shown: %q", got)
+		}
+		// The turn never read it, so it goes out with the next one, still under its ID.
+		if err := mgr.Abort(id); err != nil {
+			t.Fatal(err)
+		}
+		if q := waitStopped(t, mgr, id).QueuedMessages; len(q) != 1 || q[0].ClientMessageID != "cm-1" {
+			t.Fatalf("queue after the stop: %+v", q)
+		}
+	})
+	t.Run("into the queue", func(t *testing.T) {
+		mgr, sp, _ := newOrchestrationManager(t)
+		id := startGated(t, mgr, sp, "scripted")
+		again(t, mgr, id)
+		snap, _ := mgr.Get(id)
+		if got := queuedTexts(snap); !slices.Equal(got, []string{"now"}) {
+			t.Fatalf("queue: %q", got)
+		}
+	})
+	t.Run("to an idle session", func(t *testing.T) {
+		mgr, sp, _ := newOrchestrationManager(t)
+		id := startGated(t, mgr, sp, "scripted")
+		sp.release(id)
+		waitSettled(t, mgr, id)
+		again(t, mgr, id)
+		waitSettled(t, mgr, id)
+		if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", "now"}) {
+			t.Fatalf("messages sent: %q", got)
+		}
+	})
 }

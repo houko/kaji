@@ -197,6 +197,9 @@ func (nt *NetTunnel) Close() error {
 	return nil
 }
 
+// Done is closed once the tunnel closed, from either side.
+func (nt *NetTunnel) Done() <-chan struct{} { return nt.ctx.Done() }
+
 func (nt *NetTunnel) fail(err error) {
 	nt.mu.Lock()
 	if nt.closed {
@@ -631,4 +634,55 @@ func (s *TunnelConn) SetWriteDeadline(t time.Time) error {
 	s.nt.cond.Broadcast()
 	s.nt.mu.Unlock()
 	return nil
+}
+
+// Forward carries every connection ln accepts over a stream that dial opens, until ctx ends, which closes ln and the connections too. failed is told why a stream did not open; its connection is closed.
+func Forward(ctx context.Context, ln net.Listener, dial func(context.Context) (net.Conn, error), failed func(error)) error {
+	defer context.AfterFunc(ctx, func() { _ = ln.Close() })()
+	for {
+		local, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		go forwardConn(ctx, local, dial, failed)
+	}
+}
+
+func forwardConn(ctx context.Context, local net.Conn, dial func(context.Context) (net.Conn, error), failed func(error)) {
+	defer local.Close()
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	remote, err := dial(dctx)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			failed(err)
+		}
+		return
+	}
+	defer remote.Close()
+	defer context.AfterFunc(ctx, func() {
+		_ = local.Close()
+		_ = remote.Close()
+	})()
+	done := make(chan struct{})
+	go func() {
+		forwardHalf(remote, local)
+		close(done)
+	}()
+	forwardHalf(local, remote)
+	<-done
+}
+
+// forwardHalf copies src to dst and passes the end of src on, as either side may still send after the other finished. A failure ends both directions.
+func forwardHalf(dst, src net.Conn) {
+	if _, err := io.Copy(dst, src); err == nil {
+		if cw, ok := dst.(interface{ CloseWrite() error }); ok && cw.CloseWrite() == nil {
+			return
+		}
+	}
+	_ = dst.Close()
+	_ = src.Close()
 }
