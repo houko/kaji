@@ -168,7 +168,7 @@ func TestCatchUpNamesASteerTakenBack(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
 	id := startGated(t, mgr, sp, "steerable")
-	held, err := mgr.Steer(id, "now")
+	held, err := mgr.Steer(protocol.SteerSessionRequest{SessionID: id, Text: "now"})
 	if err != nil {
 		t.Fatal(err)
 	}
