@@ -44,7 +44,7 @@ func TestProposeProjectRuleTool(t *testing.T) {
 	refused("long rule", propose(strings.Repeat("a", protocol.MaxRuleProposalChars+1), "Because."), "longer than")
 	refused("long reason", propose("Use tabs.", strings.Repeat("a", protocol.MaxRuleProposalReasonChars+1)), "longer than")
 	refused("a rule in force", propose("write english.", "Because."), "a rule of yours already")
-	refused("the same again", propose("run make generate before the tests.", "Because."), "proposed this rule already")
+	refused("the same again", propose("run make generate before the tests.", "Because."), "waits for the user already")
 
 	if snap, err = am.ResolveRuleProposal(caller.ID, out.ProposalID); err != nil || len(snap.RuleProposals) != 0 {
 		t.Fatalf("resolved: %+v, %v", snap.RuleProposals, err)
@@ -52,7 +52,7 @@ func TestProposeProjectRuleTool(t *testing.T) {
 	if _, err := am.ResolveRuleProposal(caller.ID, out.ProposalID); err != nil {
 		t.Fatalf("a second answer: %v", err)
 	}
-	refused("one the user has seen", propose("Run make generate before the tests.", "Because."), "proposed this rule already")
+	refused("one the user has seen", propose("Run make  generate before the TESTS.", "Because."), "decided about this rule before")
 
 	for i := range protocol.MaxRuleProposals {
 		call(t, cs, "propose_project_rule", propose(fmt.Sprintf("Rule %d.", i), "Because."), nil)
