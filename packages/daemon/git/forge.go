@@ -224,23 +224,15 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 
 // SearchGitHubRepos searches GitHub repositories via `gh search repos`.
 func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int) ([]protocol.ForgeRepoSummary, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
 	}
-	if limit <= 0 || limit > 30 {
-		limit = 15
-	}
-	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "search", "repos", query, "--limit", strconv.Itoa(limit),
+	limit = pageLimit(limit, 15, 30)
+	out, err := runGHTimeout(ctx, "", 10*time.Second, "search", "repos", query, "--limit", strconv.Itoa(limit),
 		"--json", "fullName,description,url,isPrivate,stargazersCount,updatedAt")
-	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("gh search repos: %w", err)
+		return nil, err
 	}
 	var raw []struct {
 		FullName        string `json:"fullName"`
@@ -270,21 +262,14 @@ func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int
 
 // PRChecks fetches detailed CI checks for the current branch or specified GitHub PR number.
 func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protocol.PullRequestInfo, error) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil, errors.New("gh CLI not found on PATH")
-	}
-	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	args := []string{"pr", "view"}
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
 	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup")
-	cmd := exec.CommandContext(tctx, "gh", args...)
-	cmd.Dir = cwd
-	out, err := cmd.Output()
+	out, err := runGHTimeout(ctx, cwd, 8*time.Second, args...)
 	if err != nil {
-		return nil, fmt.Errorf("gh pr view: %w", err)
+		return nil, err
 	}
 	var raw struct {
 		Number           int    `json:"number"`

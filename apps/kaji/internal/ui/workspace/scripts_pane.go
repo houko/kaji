@@ -32,22 +32,13 @@ func envEntries(env map[string]string) []envEntry {
 	return out
 }
 
-// setWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file too.
+// setWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file instead of keeping them in Kaji.
 func setWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) {
 	ws := app.SelectedWorkspace()
 	if ws == nil || key == "" {
 		return
 	}
-	next := map[string]string{}
-	for k, v := range app.WorkspaceEnv.GetUntracked() {
-		next[k] = v
-	}
-	if value != nil {
-		next[key] = *value
-	} else {
-		delete(next, key)
-	}
-	app.SaveWorkspaceEnv(ws.ID, next, sync)
+	app.SaveWorkspaceEnv(*ws, key, value, sync)
 }
 
 // scriptsConfigError says, while shown, why the scripts in the workspace's kaji.yaml are not listed.

@@ -4134,6 +4134,8 @@ hostSetupErrForwarding:
   message: "The host's sshd forbids TCP forwarding (AllowTcpForwarding)"
 hostSetupErrHostKey:
   message: "The host key changed: remove the old key from known_hosts if this is expected"
+hostSetupErrHostKeyUnverified:
+  message: "SSH could not verify the host's key: connect once with ssh in a terminal to see why"
 hostSetupErrAuth:
   message: "SSH authentication failed: add your key to ssh-agent or the SSH config"
 hostSetupErrUnreachable:

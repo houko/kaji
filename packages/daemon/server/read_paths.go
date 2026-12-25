@@ -169,6 +169,10 @@ func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) 
 	paths := []string{dir}
 	for _, rel := range rels {
 		paths = append(paths, filepath.Join(dir, filepath.FromSlash(rel)))
+		// The file requests take an absolute path for itself.
+		if filepath.IsAbs(rel) {
+			paths = append(paths, rel)
+		}
 	}
 	for _, p := range paths {
 		real, err := realReadPath(p)

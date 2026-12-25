@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -248,9 +249,16 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 			Provider:    providerOpenAI,
 		}, nil
 	case providerMacSay, providerEspeak:
-		if err := exec.CommandContext(ctx, plan.Binary, text).Start(); err != nil {
+		// Speaking goes on after the reply, so it must not end with the request's context, which the client's connection owns.
+		cmd := exec.Command(plan.Binary, text)
+		if err := cmd.Start(); err != nil {
 			return protocol.SpeechSynthesizeResponse{}, err
 		}
+		go func() {
+			if err := cmd.Wait(); err != nil {
+				slog.Warn("speech program failed", "provider", plan.Provider, "err", err)
+			}
+		}()
 		return protocol.SpeechSynthesizeResponse{Provider: plan.Provider, SpokenLocal: true}, nil
 	}
 	return protocol.SpeechSynthesizeResponse{}, errors.New("no TTS provider available")

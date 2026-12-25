@@ -39,6 +39,7 @@ func NewPluginCmd() *cobra.Command {
 		},
 	})
 	addPluginRuntimeCommands(cmd)
+	cmd.AddCommand(newPluginShowCmd(), newPluginSettingsCmd(), newPluginCallCmd(), newPluginRunCmd())
 	return cmd
 }
 

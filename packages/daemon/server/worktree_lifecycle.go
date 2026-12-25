@@ -35,6 +35,9 @@ type worktreeLifecycle struct {
 	stopping  bool
 }
 
+// errUncommittedWorktree refuses an archive that would have to delete uncommitted work.
+var errUncommittedWorktree = errors.New("uncommitted changes")
+
 type lifecycleOp struct {
 	cancel context.CancelFunc
 	// abort cuts short what cancel lets finish: the deletion of a worktree, which it leaves half done. nil for a setup run.
@@ -495,11 +498,15 @@ func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSet
 	return resp, nil
 }
 
-// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks is refused up front with a *protocol.AtRiskLocalFilesError and changes nothing.
+// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks (a *protocol.AtRiskLocalFilesError) or uncommitted changes (errUncommittedWorktree) is refused up front and changes nothing.
 func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	if removeWorktree && !force {
 		if files := d.workspaceLocalFilesAtRisk(context.Background(), ws); files.Risky() {
 			return ws, &protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files}
+		}
+		// The worktree of a workspace that is archived already goes on to the removal, where git refuses and the workspace keeps the reason.
+		if !ws.Archived && d.workspaceUncommitted(context.Background(), ws) {
+			return ws, fmt.Errorf("worktree %s has %w; commit them, or archive with force to delete them", filepath.Base(ws.Cwd), errUncommittedWorktree)
 		}
 	}
 	return d.archiveWorkspaceContents(ws, removeWorktree, force)

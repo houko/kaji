@@ -105,7 +105,7 @@ func TestSecretsInjectedButNeverReturned(t *testing.T) {
 	if _, err := cl.StartScript(ctx, ws.ID, cwd, "show"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = d.scripts.Stop(ws.ID, "show") })
+	t.Cleanup(func() { _ = d.scripts.Stop(ws.ID, "", "show") })
 	var scripts []protocol.ScriptStatus
 	waitFor(t, 10*time.Second, "script output", func() bool {
 		scripts, _, err = cl.ListScripts(ctx, ws.ID, cwd)
