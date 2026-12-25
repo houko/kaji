@@ -49,7 +49,9 @@ type liveAgent struct {
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
 	// handover is open while a message taken from the queue has not started its turn yet: the agent already reads as idle although that work is still to come. Waiters hold on until it closes.
-	handover    chan struct{}
+	handover chan struct{}
+	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
+	withdrawn   map[string]chan struct{}
 	alwaysAllow map[string]bool
 	env         map[string]string
 	// deleted stops late provider callbacks (background work, subagents) from writing a deleted agent back to the store.
@@ -336,8 +338,10 @@ func (m *Manager) getRegistry() *providers.Registry {
 // Create registers a new managed agent and optionally launches its first turn asynchronously. A directory that does not exist is refused, except for an imported session, whose conversation outlives its directory.
 func (m *Manager) Create(req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
 	if req.Cwd != "" && req.ResumeFrom == nil {
-		if info, err := os.Stat(req.Cwd); err != nil || !info.IsDir() {
+		if info, err := os.Stat(req.Cwd); err != nil {
 			return protocol.AgentSnapshot{}, fmt.Errorf("directory %q does not exist", req.Cwd)
+		} else if !info.IsDir() {
+			return protocol.AgentSnapshot{}, fmt.Errorf("%q is not a directory", req.Cwd)
 		}
 	}
 	return m.create(req, "")
@@ -1699,6 +1703,38 @@ func (m *Manager) Delete(agentID string) error {
 func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, error) {
 	res, _, err := m.waitForFinish(ctx, agentID)
 	return res, err
+}
+
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the agent's queue: it also ends once that message is withdrawn, or at once when it already was.
+func (m *Manager) WaitForQueuedMessage(ctx context.Context, agentID, messageID string) (protocol.WaitForFinishResponse, error) {
+	la, ok := m.lookup(agentID)
+	if messageID == "" || !ok {
+		return m.WaitForFinish(ctx, agentID)
+	}
+	la.mu.Lock()
+	withdrawn, noted := la.withdrawn[messageID]
+	if !noted && queueIndex(la.snap.QueuedMessages, messageID) >= 0 {
+		withdrawn = la.withdrawnLocked(messageID)
+	}
+	la.mu.Unlock()
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Without a channel the message left the queue to run, and receiving from nil blocks until the wait is over.
+	go func() {
+		select {
+		case <-withdrawn:
+			cancel()
+		case <-wctx.Done():
+		}
+	}()
+	res, err := m.WaitForFinish(wctx, agentID)
+	select {
+	case <-withdrawn:
+		snap, _ := m.Get(agentID)
+		return protocol.WaitForFinishResponse{Agent: snap, Withdrawn: true}, nil
+	default:
+		return res, err
+	}
 }
 
 // waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered.

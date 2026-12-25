@@ -920,6 +920,12 @@ func (c *Client) WaitForFinish(ctx context.Context, agentID string, timeoutMs in
 	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs}, &out)
 }
 
+// WaitForQueuedMessage is WaitForFinish for the sender of a message that waits in the agent's queue: it also ends, with Withdrawn set, once that message is withdrawn. A daemon that does not report this waits as WaitForFinish does.
+func (c *Client) WaitForQueuedMessage(ctx context.Context, agentID, messageID string, timeoutMs int) (protocol.WaitForFinishResponse, error) {
+	var out protocol.WaitForFinishResponse
+	return out, c.Call(ctx, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{AgentID: agentID, TimeoutMs: timeoutMs, QueuedMessageID: messageID}, &out)
+}
+
 func (c *Client) FetchTimeline(ctx context.Context, req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
 	var out protocol.FetchTimelineResponse
 	return out, c.Call(ctx, protocol.MsgFetchTimelineReq, req, &out)

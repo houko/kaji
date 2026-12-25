@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -27,6 +28,62 @@ func queueIDs(snap protocol.AgentSnapshot) []string {
 		out = append(out, q.ID)
 	}
 	return out
+}
+
+// The sender of a queued message learns at once that it was withdrawn, whether it waited already or not, and never gets the reply to another message instead.
+func TestWaitForQueuedMessageEndsWhenItIsWithdrawn(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	a, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted", Title: "Busy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.gate(a.ID)
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: "long task"}); err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, sp, a.ID)
+	queue := func(text string) string {
+		t.Helper()
+		r, err := mgr.Deliver(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: text})
+		if err != nil || r.QueuedMessageID == "" {
+			t.Fatalf("queue %q: %+v, %v", text, r, err)
+		}
+		return r.QueuedMessageID
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	first, second, kept := queue("first"), queue("second"), queue("kept")
+	type result struct {
+		res protocol.WaitForFinishResponse
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := mgr.WaitForQueuedMessage(ctx, a.ID, first)
+		done <- result{res, err}
+	}()
+	if _, err := mgr.RemoveQueuedMessage(a.ID, first); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; r.err != nil || !r.res.Withdrawn || r.res.TimedOut || r.res.Agent.Status != protocol.AgentStatusRunning {
+		t.Fatalf("wait for a withdrawn message = %+v, %v", r.res, r.err)
+	}
+	if _, err := mgr.WithdrawQueuedMessage(a.ID, "", second); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := mgr.WaitForQueuedMessage(ctx, a.ID, second); err != nil || !res.Withdrawn {
+		t.Fatalf("wait for a message withdrawn before = %+v, %v", res, err)
+	}
+
+	sp.release(a.ID)
+	waitSettled(t, mgr, a.ID)
+	if res, err := mgr.WaitForQueuedMessage(ctx, a.ID, kept); err != nil || res.Withdrawn || res.TimedOut {
+		t.Fatalf("wait for a message that ran = %+v, %v", res, err)
+	}
+	if res, err := mgr.WaitForQueuedMessage(ctx, a.ID, first); err != nil || !res.Withdrawn {
+		t.Fatalf("a withdrawn message counts as run once the agent is idle: %+v, %v", res, err)
+	}
 }
 
 func TestLeadQueueEditing(t *testing.T) {
