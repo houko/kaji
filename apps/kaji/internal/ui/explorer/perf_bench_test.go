@@ -42,6 +42,28 @@ func TestExplorerRowOpenAndHasDir(t *testing.T) {
 	}
 }
 
+func TestBuildTreeRowsStructure(t *testing.T) {
+	all, open, _ := buildBenchTree()
+	rows := buildTreeRows(all, open)
+	const wantTotal = 20 + 20*50
+	if len(rows) != wantTotal {
+		t.Fatalf("len(rows) = %d, want %d", len(rows), wantTotal)
+	}
+	for i := range 20 {
+		dirIdx := i * 51
+		dirRow := rows[dirIdx]
+		if dirRow.Depth != 0 || dirRow.Entry == nil || !dirRow.Entry.IsDir {
+			t.Fatalf("row %d: got %+v, want depth-0 dir", dirIdx, dirRow)
+		}
+		for j := range 50 {
+			child := rows[dirIdx+1+j]
+			if child.Depth != 1 || child.Entry == nil || child.Entry.IsDir {
+				t.Fatalf("row %d: got %+v, want depth-1 file", dirIdx+1+j, child)
+			}
+		}
+	}
+}
+
 func buildBenchTree() (map[string][]protocol.FileEntry, map[string]bool, []protocol.FileEntry) {
 	all := make(map[string][]protocol.FileEntry, 60)
 	open := make(map[string]bool, 60)

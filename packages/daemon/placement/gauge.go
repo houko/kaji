@@ -44,33 +44,53 @@ type Gauge struct {
 	mu    sync.Mutex
 	cpu   float64
 	cpuAt time.Time
-	// closed holds the caps that were reached and are not clear yet.
-	closed   map[string]bool
-	reserved map[string]time.Time
+	// closed* tracks which caps were reached and are not clear yet.
+	closedCPU    bool
+	closedMemory bool
+	closedDisk   bool
+	reserved     map[string]time.Time
+	// earliest is a lower bound on timestamps currently in reserved.
+	earliest time.Time
 }
 
 func NewGauge() *Gauge {
-	return &Gauge{now: time.Now, closed: map[string]bool{}, reserved: map[string]time.Time{}}
+	return &Gauge{now: time.Now}
 }
 
 // Load is the machine's load for reading r under the caps cfg.
 func (g *Gauge) Load(r Reading, cfg protocol.PlacementConfig) protocol.HostLoad {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.loadLocked(r, cfg)
+	return g.loadLocked(r, cfg, g.now())
 }
 
 // Reserve keeps room for one session if the machine accepts work. The ID is empty when it does not.
 func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, load protocol.HostLoad) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	load = g.loadLocked(r, cfg)
+	now := g.now()
+	load = g.loadLocked(r, cfg, now)
 	if !load.Accepting {
 		return "", load
 	}
 	id = uuid.NewString()
-	g.reserved[id] = g.now()
-	return id, g.loadLocked(r, cfg)
+	if g.reserved == nil {
+		g.reserved = make(map[string]time.Time, 4)
+	}
+	g.reserved[id] = now
+	if g.earliest.IsZero() || now.Before(g.earliest) {
+		g.earliest = now
+	}
+	load.Reserved = len(g.reserved)
+	sessionScore := float64(load.Running+load.Reserved+load.Queued) / float64(load.Caps.MaxSessions)
+	if sessionScore > load.Score {
+		load.Score = sessionScore
+	}
+	if load.Running+load.Reserved >= load.Caps.MaxSessions {
+		load.Reason = protocol.PlacementSessions
+		load.Accepting = false
+	}
+	return id, load
 }
 
 // Release ends a reservation, because its session runs now or never will.
@@ -78,17 +98,40 @@ func (g *Gauge) Release(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.reserved, id)
+	if len(g.reserved) == 0 {
+		g.earliest = time.Time{}
+	}
 }
 
-func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig) protocol.HostLoad {
-	now := g.now()
+func (g *Gauge) pruneExpiredLocked(now time.Time) {
+	if len(g.reserved) == 0 || now.Sub(g.earliest) <= reservationTTL {
+		return
+	}
+	var nextEarliest time.Time
 	for id, at := range g.reserved {
 		if now.Sub(at) > reservationTTL {
 			delete(g.reserved, id)
+		} else if nextEarliest.IsZero() || at.Before(nextEarliest) {
+			nextEarliest = at
 		}
 	}
+	g.earliest = nextEarliest
+}
+
+func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Time) protocol.HostLoad {
+	g.pruneExpiredLocked(now)
 	caps := cfg.Effective(r.Cores, r.MemoryTotal)
-	l := protocol.HostLoad{Cores: r.Cores, MemoryPercent: r.MemoryPercent, DiskFree: r.DiskFree, Running: r.Running, Reserved: len(g.reserved), Workers: r.Workers, Queued: r.Queued, Caps: caps, CollectedAt: now.UTC()}
+	l := protocol.HostLoad{
+		Cores:         r.Cores,
+		MemoryPercent: r.MemoryPercent,
+		DiskFree:      r.DiskFree,
+		Running:       r.Running,
+		Reserved:      len(g.reserved),
+		Workers:       r.Workers,
+		Queued:        r.Queued,
+		Caps:          caps,
+		CollectedAt:   now.UTC(),
+	}
 	if r.CPUPercent != nil {
 		v := g.smoothCPU(*r.CPUPercent, now)
 		l.CPUPercent = &v
@@ -96,21 +139,38 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig) protocol.Hos
 
 	// Queued work counts for the order of hosts, as it runs here next, but not as a session that runs.
 	l.Score = float64(l.Running+l.Reserved+l.Queued) / float64(caps.MaxSessions)
-	percent := func(reason string, v *float64, limit int) bool {
-		if v == nil {
-			delete(g.closed, reason)
-			return false
+
+	cpu := false
+	if l.CPUPercent == nil {
+		g.closedCPU = false
+	} else {
+		v := *l.CPUPercent
+		limit := float64(caps.MaxCPUPercent)
+		if s := v / limit; s > l.Score {
+			l.Score = s
 		}
-		l.Score = max(l.Score, *v/float64(limit))
-		return g.close(reason, *v >= float64(limit), *v <= float64(limit-reopenPercent))
+		cpu = updateClosed(&g.closedCPU, v >= limit, v <= float64(caps.MaxCPUPercent-reopenPercent))
 	}
-	cpu := percent(protocol.PlacementCPU, l.CPUPercent, caps.MaxCPUPercent)
-	memory := percent(protocol.PlacementMemory, l.MemoryPercent, caps.MaxMemoryPercent)
+
+	memory := false
+	if l.MemoryPercent == nil {
+		g.closedMemory = false
+	} else {
+		v := *l.MemoryPercent
+		limit := float64(caps.MaxMemoryPercent)
+		if s := v / limit; s > l.Score {
+			l.Score = s
+		}
+		memory = updateClosed(&g.closedMemory, v >= limit, v <= float64(caps.MaxMemoryPercent-reopenPercent))
+	}
+
 	disk := false
 	if l.DiskFree != nil {
 		least := float64(caps.MinFreeDiskGB) * (1 << 30)
-		disk = g.close(protocol.PlacementDisk, float64(*l.DiskFree) < least, float64(*l.DiskFree) >= least*reopenDisk)
+		free := float64(*l.DiskFree)
+		disk = updateClosed(&g.closedDisk, free < least, free >= least*reopenDisk)
 	}
+
 	switch {
 	case caps.Disabled:
 		l.Reason = protocol.PlacementOff
@@ -129,15 +189,14 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig) protocol.Hos
 	return l
 }
 
-// close remembers that a cap was reached until it is clear again, and reports whether it holds work back.
-func (g *Gauge) close(reason string, reached, clear bool) bool {
-	switch {
-	case reached:
-		g.closed[reason] = true
-	case clear:
-		delete(g.closed, reason)
+// updateClosed remembers that a cap was reached until it is clear again, and reports whether it holds work back.
+func updateClosed(closed *bool, reached, clear bool) bool {
+	if reached {
+		*closed = true
+	} else if clear {
+		*closed = false
 	}
-	return g.closed[reason]
+	return *closed
 }
 
 func (g *Gauge) smoothCPU(v float64, now time.Time) float64 {

@@ -5,6 +5,7 @@ package cmdutil
 import (
 	"bytes"
 	"encoding"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"text/tabwriter"
 	"unicode/utf8"
+	"unsafe"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -158,10 +160,12 @@ var (
 )
 
 type quietField struct {
-	index       []int
-	singleIdx   int // >= 0 when len(index) == 1
-	omitEmpty   bool
-	plainString bool // true when concrete non-custom-marshaler reflect.String
+	index        []int
+	singleIdx    int // >= 0 when len(index) == 1
+	offset       uintptr
+	directOffset bool
+	omitEmpty    bool
+	plainString  bool // true when concrete non-custom-marshaler reflect.String
 }
 
 func makeQuietField(f taggedField) quietField {
@@ -171,27 +175,36 @@ func makeQuietField(f taggedField) quietField {
 	}
 	plainStr := f.typ.Kind() == reflect.String && !implementsCustomMarshal(f.typ)
 	return quietField{
-		index:       f.index,
-		singleIdx:   single,
-		omitEmpty:   f.omitEmpty,
-		plainString: plainStr,
+		index:        f.index,
+		singleIdx:    single,
+		offset:       f.offset,
+		directOffset: f.directOffset && plainStr,
+		omitEmpty:    f.omitEmpty,
+		plainString:  plainStr,
 	}
 }
 
 type quietNestedField struct {
-	index     []int
-	omitEmpty bool
-	idField   *quietField // non-nil when nested type is a direct struct/ptr with cached "id"
+	index        []int
+	singleIdx    int
+	omitEmpty    bool
+	idField      *quietField // non-nil when nested type is a direct struct/ptr with cached "id"
+	directOffset bool        // true when nested field is non-pointer struct and idField is plainString with directOffset
+	totalOffset  uintptr
 }
 
 type quietStructPlan struct {
-	fallback     bool
-	hasLines     bool
-	linesField   quietField
-	primary      []quietField
-	nested       []quietNestedField
-	list         []quietField
-	actionFields []quietField // "deleted", "removed"
+	fallback           bool
+	hasLines           bool
+	linesField         quietField
+	primary            []quietField
+	nested             []quietNestedField
+	list               []quietField
+	actionFields       []quietField // "deleted", "removed"
+	fastPrimaryOffset  uintptr
+	hasFastPrimary     bool
+	fastNestedIDOffset uintptr
+	hasFastNestedID    bool
 }
 
 func implementsCustomMarshal(t reflect.Type) bool {
@@ -217,11 +230,13 @@ func getQuietStructPlan(t reflect.Type) *quietStructPlan {
 }
 
 type taggedField struct {
-	index     []int
-	typ       reflect.Type
-	omitEmpty bool
-	depth     int
-	tagged    bool
+	index        []int
+	typ          reflect.Type
+	offset       uintptr
+	directOffset bool
+	omitEmpty    bool
+	depth        int
+	tagged       bool
 }
 
 func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
@@ -229,13 +244,15 @@ func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
 		return nil, true
 	}
 	type frame struct {
-		typ   reflect.Type
-		index []int
-		depth int
+		typ          reflect.Type
+		index        []int
+		baseOffset   uintptr
+		directOffset bool
+		depth        int
 	}
 	fields := make(map[string]taggedField)
 	conflicts := make(map[string]int) // name -> depth of conflict
-	queue := []frame{{typ: t, depth: 0}}
+	queue := []frame{{typ: t, directOffset: true, depth: 0}}
 	visited := map[reflect.Type]bool{}
 
 	for len(queue) > 0 {
@@ -260,8 +277,9 @@ func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
 				return nil, true
 			}
 			omitEmpty := strings.Contains(","+opts+",", ",omitempty,") || strings.Contains(","+opts+",", ",omitzero,")
+			isPtr := sf.Type.Kind() == reflect.Pointer
 			ft := sf.Type
-			if ft.Kind() == reflect.Pointer {
+			if isPtr {
 				ft = ft.Elem()
 			}
 			idx := make([]int, len(cur.index)+1)
@@ -272,7 +290,13 @@ func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
 				if implementsCustomMarshal(sf.Type) {
 					return nil, true
 				}
-				queue = append(queue, frame{typ: ft, index: idx, depth: cur.depth + 1})
+				queue = append(queue, frame{
+					typ:          ft,
+					index:        idx,
+					baseOffset:   cur.baseOffset + sf.Offset,
+					directOffset: cur.directOffset && !isPtr,
+					depth:        cur.depth + 1,
+				})
 				continue
 			}
 			if isUnexported {
@@ -282,7 +306,15 @@ func collectJSONFields(t reflect.Type) (map[string]taggedField, bool) {
 			if name == "" {
 				name = sf.Name
 			}
-			cand := taggedField{index: idx, typ: sf.Type, omitEmpty: omitEmpty, depth: cur.depth, tagged: tagged}
+			cand := taggedField{
+				index:        idx,
+				typ:          sf.Type,
+				offset:       cur.baseOffset + sf.Offset,
+				directOffset: cur.directOffset,
+				omitEmpty:    omitEmpty,
+				depth:        cur.depth,
+				tagged:       tagged,
+			}
 			if prev, exists := fields[name]; !exists {
 				fields[name] = cand
 			} else if cand.depth < prev.depth {
@@ -323,9 +355,14 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 	}
 	for _, k := range []string{"session", "workspace", "project"} {
 		if f, ok := fields[k]; ok {
-			nf := quietNestedField{index: f.index, omitEmpty: f.omitEmpty}
+			single := -1
+			if len(f.index) == 1 {
+				single = f.index[0]
+			}
+			nf := quietNestedField{index: f.index, singleIdx: single, omitEmpty: f.omitEmpty}
+			isPtr := f.typ.Kind() == reflect.Pointer
 			nt := f.typ
-			if nt.Kind() == reflect.Pointer {
+			if isPtr {
 				nt = nt.Elem()
 			}
 			if nt.Kind() == reflect.Struct && !implementsCustomMarshal(nt) {
@@ -333,6 +370,10 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 					if idf, ok := nfields["id"]; ok {
 						qf := makeQuietField(idf)
 						nf.idField = &qf
+						if f.directOffset && !isPtr && qf.directOffset {
+							nf.directOffset = true
+							nf.totalOffset = f.offset + qf.offset
+						}
 					}
 				}
 			}
@@ -348,6 +389,14 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 		if f, ok := fields[k]; ok {
 			p.actionFields = append(p.actionFields, makeQuietField(f))
 		}
+	}
+	if len(p.primary) > 0 && p.primary[0].directOffset {
+		p.hasFastPrimary = true
+		p.fastPrimaryOffset = p.primary[0].offset
+	}
+	if !p.hasLines && len(p.primary) == 0 && len(p.nested) > 0 && p.nested[0].directOffset {
+		p.hasFastNestedID = true
+		p.fastNestedIDOffset = p.nested[0].totalOffset
 	}
 	return p
 }
@@ -473,10 +522,17 @@ func pickQuietFromStruct(rv reflect.Value, plan *quietStructPlan, isListElem boo
 		return "", false
 	}
 	if id == "" {
-		for _, nf := range plan.nested {
-			fv, exists := fieldByIndexSafe(rv, nf.index)
-			if !exists {
-				continue
+		for i := range plan.nested {
+			nf := &plan.nested[i]
+			var fv reflect.Value
+			if nf.singleIdx >= 0 {
+				fv = rv.Field(nf.singleIdx)
+			} else {
+				var exists bool
+				fv, exists = fieldByIndexSafe(rv, nf.index)
+				if !exists {
+					continue
+				}
 			}
 			if nf.omitEmpty && isJSONEmpty(fv) {
 				continue
@@ -492,8 +548,20 @@ func pickQuietFromStruct(rv reflect.Value, plan *quietStructPlan, isListElem boo
 				continue
 			}
 			if nf.idField != nil && fv.Kind() == reflect.Struct {
-				if idv, exists := fieldByIndexSafe(fv, nf.idField.index); exists {
-					if !nf.idField.omitEmpty || !isJSONEmpty(idv) {
+				var idv reflect.Value
+				var exists bool
+				if nf.idField.singleIdx >= 0 {
+					idv, exists = fv.Field(nf.idField.singleIdx), true
+				} else {
+					idv, exists = fieldByIndexSafe(fv, nf.idField.index)
+				}
+				if exists {
+					if nf.idField.plainString {
+						if nid := idv.String(); nid != "" {
+							id = nid
+							break
+						}
+					} else if !nf.idField.omitEmpty || !isJSONEmpty(idv) {
 						nid, fast := scalarToQuietID(idv, false)
 						if !fast {
 							return "", false
@@ -677,11 +745,11 @@ func quietIDsFast(rv reflect.Value) ([]string, bool) {
 		}
 		rv = rv.Elem()
 	}
-	if implementsCustomMarshal(rv.Type()) {
-		return nil, false
-	}
 	switch rv.Kind() {
 	case reflect.Slice, reflect.Array:
+		if implementsCustomMarshal(rv.Type()) {
+			return nil, false
+		}
 		n := rv.Len()
 		if n == 0 {
 			return nil, true
@@ -721,6 +789,26 @@ func quietIDsFast(rv reflect.Value) ([]string, bool) {
 				return nil, false
 			}
 			out := make([]string, 0, n)
+			if rv.Kind() == reflect.Slice && et.Kind() == reflect.Struct && plan.hasFastPrimary {
+				base := rv.UnsafePointer()
+				stride := derefElem.Size()
+				off := plan.fastPrimaryOffset
+				for i := 0; i < n; i++ {
+					s := *(*string)(unsafe.Add(base, uintptr(i)*stride+off))
+					if s != "" && strings.TrimSpace(s) != "" {
+						out = append(out, s)
+						continue
+					}
+					id, ok := pickQuietFromStruct(rv.Index(i), plan, true)
+					if !ok {
+						return nil, false
+					}
+					if id != "" {
+						out = append(out, id)
+					}
+				}
+				return out, true
+			}
 			for i := 0; i < n; i++ {
 				el := rv.Index(i)
 				if el.Kind() == reflect.Pointer {
@@ -756,6 +844,9 @@ func quietIDsFast(rv reflect.Value) ([]string, bool) {
 		return []string{id}, true
 
 	case reflect.Map:
+		if implementsCustomMarshal(rv.Type()) {
+			return nil, false
+		}
 		if m, ok := rv.Interface().(map[string]any); ok {
 			id, fast := pickQuietFromMap(m, false)
 			if !fast {
@@ -766,6 +857,9 @@ func quietIDsFast(rv reflect.Value) ([]string, bool) {
 			}
 			return []string{id}, true
 		}
+		return nil, false
+	}
+	if implementsCustomMarshal(rv.Type()) {
 		return nil, false
 	}
 	return nil, true
@@ -864,23 +958,41 @@ func appendSpaces(dst []byte, n int) []byte {
 	return dst
 }
 
-// cellRuneWidth returns the rune count of s (matching text/tabwriter's cell width) and false if s
-// contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
-func cellRuneWidth(s string) (int, bool) {
+// cellRuneWidth returns the rune count of s (matching text/tabwriter's cell width), whether s is pure ASCII,
+// and false if s contains control bytes that require tabwriter's special handling (\t, \n, \v, \f, \xff).
+func cellRuneWidth(s string) (width int, isASCII bool, ok bool) {
+	n := len(s)
+	i := 0
+	// SWAR 8-byte printable ASCII fast path: all bytes in [0x20..0x7f] pass in 3 instructions.
+	for ; i+8 <= n; i += 8 {
+		w := binary.LittleEndian.Uint64(unsafe.Slice(unsafe.StringData(s[i:]), 8))
+		if (w|(w-0x2020202020202020))&0x8080808080808080 != 0 {
+			goto slow
+		}
+	}
+	for ; i < n; i++ {
+		c := s[i]
+		if c < 0x20 || c >= utf8.RuneSelf {
+			goto slow
+		}
+	}
+	return n, true, true
+
+slow:
 	ascii := true
-	for i := 0; i < len(s); i++ {
+	for ; i < n; i++ {
 		c := s[i]
 		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
-			return 0, false
+			return 0, false, false
 		}
 		if c >= utf8.RuneSelf {
 			ascii = false
 		}
 	}
 	if ascii {
-		return len(s), true
+		return n, true, true
 	}
-	return utf8.RuneCountInString(s), true
+	return utf8.RuneCountInString(s), false, true
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
@@ -914,11 +1026,15 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 		widths = make([]int, cols)
 	}
 	totalBytes := 0
+	allASCII := true
 	if !FlagNoHeaders {
 		for j, c := range headers {
-			cw, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellRuneWidth(c)
 			if !ok {
 				return false
+			}
+			if !ascii {
+				allASCII = false
 			}
 			if j < cols-1 && cw > widths[j] {
 				widths[j] = cw
@@ -932,9 +1048,12 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 			return false
 		}
 		for j, c := range r {
-			cw, ok := cellRuneWidth(c)
+			cw, ascii, ok := cellRuneWidth(c)
 			if !ok {
 				return false
+			}
+			if !ascii {
+				allASCII = false
 			}
 			if j < cols-1 && cw > widths[j] {
 				widths[j] = cw
@@ -959,27 +1078,46 @@ func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {
 	if cap(buf) < est {
 		buf = make([]byte, 0, est)
 	}
-	appendRow := func(cells []string) {
-		for j, c := range cells {
-			buf = append(buf, c...)
-			if j < cols-1 {
-				cw := len(c)
-				for k := 0; k < len(c); k++ {
-					if c[k] >= utf8.RuneSelf {
-						cw = utf8.RuneCountInString(c)
-						break
-					}
+	lastCol := cols - 1
+	if allASCII {
+		appendRowASCII := func(cells []string) {
+			for j, c := range cells {
+				buf = append(buf, c...)
+				if j < lastCol {
+					buf = appendSpaces(buf, widths[j]-len(c)+2)
 				}
-				buf = appendSpaces(buf, widths[j]-cw+2)
 			}
+			buf = append(buf, '\n')
 		}
-		buf = append(buf, '\n')
-	}
-	if !FlagNoHeaders {
-		appendRow(headers)
-	}
-	for _, r := range rows {
-		appendRow(r)
+		if !FlagNoHeaders {
+			appendRowASCII(headers)
+		}
+		for _, r := range rows {
+			appendRowASCII(r)
+		}
+	} else {
+		appendRow := func(cells []string) {
+			for j, c := range cells {
+				buf = append(buf, c...)
+				if j < lastCol {
+					cw := len(c)
+					for k := 0; k < len(c); k++ {
+						if c[k] >= utf8.RuneSelf {
+							cw = utf8.RuneCountInString(c)
+							break
+						}
+					}
+					buf = appendSpaces(buf, widths[j]-cw+2)
+				}
+			}
+			buf = append(buf, '\n')
+		}
+		if !FlagNoHeaders {
+			appendRow(headers)
+		}
+		for _, r := range rows {
+			appendRow(r)
+		}
 	}
 	_, _ = w.Write(buf)
 	if cap(buf) <= 1<<20 {

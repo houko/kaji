@@ -3,6 +3,7 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,11 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -135,6 +137,7 @@ type pluginProcess struct {
 	logs     *logRing
 
 	writeMu sync.Mutex
+	reqSeq  atomic.Uint64
 
 	mu       sync.Mutex
 	status   string
@@ -285,9 +288,26 @@ func (p *pluginProcess) alive() bool {
 	}
 }
 
+var pluginSendBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(512)
+		return b
+	},
+}
+
 func (p *pluginProcess) send(msg map[string]any) error {
-	b, err := json.Marshal(msg)
-	if err != nil {
+	buf := pluginSendBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 64*1024 {
+			buf.Reset()
+			pluginSendBufPool.Put(buf)
+		}
+	}()
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(msg); err != nil {
 		return err
 	}
 	p.writeMu.Lock()
@@ -295,13 +315,16 @@ func (p *pluginProcess) send(msg map[string]any) error {
 	if !p.alive() {
 		return fmt.Errorf("plugin %s is not running", p.pluginID)
 	}
-	_, err = p.stdin.Write(append(b, '\n'))
+	_, err := p.stdin.Write(buf.Bytes())
 	return err
 }
 
 // call sends a correlated request and waits for its result or error message.
 func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawMessage, error) {
-	reqID := "req-" + uuid.NewString()[:12]
+	var idBuf [24]byte
+	idBytes := append(idBuf[:0], "req-"...)
+	idBytes = strconv.AppendUint(idBytes, p.reqSeq.Add(1), 36)
+	reqID := string(idBytes)
 	msg["requestId"] = reqID
 	ch := make(chan processReply, 1)
 	p.mu.Lock()
@@ -333,13 +356,13 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 func (p *pluginProcess) readLoop(r io.Reader) {
 	lines := stdiorpc.NewLineReader(r)
 	for line := range lines.Lines() {
-		trimmed := strings.TrimSpace(string(line))
-		if trimmed == "" {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 {
 			continue
 		}
 		var msg processMessage
-		if !strings.HasPrefix(trimmed, "{") || json.Unmarshal([]byte(trimmed), &msg) != nil || msg.Type == "" {
-			p.logs.add("stdout", trimmed)
+		if trimmed[0] != '{' || json.Unmarshal(trimmed, &msg) != nil || msg.Type == "" {
+			p.logs.add("stdout", string(trimmed))
 			continue
 		}
 		p.handle(msg)

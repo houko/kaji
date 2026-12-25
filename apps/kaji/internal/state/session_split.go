@@ -35,9 +35,15 @@ func (s *AppState) initSessionSplit(cx *core.Scope) {
 			prev := s.lastSelected
 			s.lastSelected = sel
 			if sel != "" {
-				s.recentSessions = append([]string{sel}, slices.DeleteFunc(slices.Clone(s.recentSessions), func(id string) bool { return id == sel })...)
-				if len(s.recentSessions) > recentSessionsMax {
-					s.recentSessions = s.recentSessions[:recentSessionsMax]
+				if idx := slices.Index(s.recentSessions, sel); idx >= 0 {
+					copy(s.recentSessions[1:idx+1], s.recentSessions[:idx])
+					s.recentSessions[0] = sel
+				} else {
+					if len(s.recentSessions) < recentSessionsMax {
+						s.recentSessions = append(s.recentSessions, "")
+					}
+					copy(s.recentSessions[1:], s.recentSessions[:len(s.recentSessions)-1])
+					s.recentSessions[0] = sel
 				}
 			}
 			if sel == "" || s.SplitPane.GetUntracked() != PaneSessionChat || s.SplitSessionID.GetUntracked() != sel {

@@ -2,9 +2,34 @@ package terminal
 
 import (
 	"bytes"
+	"encoding/binary"
 	"strings"
 	"unicode"
 )
+
+const (
+	oscSwarOnes = 0x0101010101010101
+	oscSwarHigh = 0x8080808080808080
+	oscSwarBEL  = 0x0707070707070707
+	oscSwarESC  = 0x1b1b1b1b1b1b1b1b
+)
+
+// scanOSCTerminator returns the index >= i of the first BEL (0x07) or ESC (0x1b) in p, or len(p).
+func scanOSCTerminator(p []byte, i int) int {
+	for i+8 <= len(p) {
+		w := binary.LittleEndian.Uint64(p[i : i+8])
+		x1 := w ^ oscSwarBEL
+		x2 := w ^ oscSwarESC
+		if (((x1-oscSwarOnes)&^x1)|((x2-oscSwarOnes)&^x2))&oscSwarHigh != 0 {
+			break
+		}
+		i += 8
+	}
+	for i < len(p) && p[i] != 0x07 && p[i] != 0x1b {
+		i++
+	}
+	return i
+}
 
 // maxOSCPayload bounds the OSC payload the scanner collects; longer ones (clipboard writes, images) are skipped.
 const maxOSCPayload = 4096
@@ -22,8 +47,6 @@ type oscScanner struct {
 	onTitle   func(title string)
 	onCommand func(marker byte, exitCode *int)
 }
-
-var oscIntro = []byte{0x1b, ']'}
 
 // oscCommonExitCodes avoids heap-allocating *int for common shell exit codes 0..255.
 var oscCommonExitCodes = func() [256]int {
@@ -46,17 +69,33 @@ func (s *oscScanner) write(p []byte) {
 	for i < len(p) {
 		switch s.state {
 		case oscGround:
-			idx := bytes.Index(p[i:], oscIntro)
-			if idx < 0 {
+			// Scan for ']' using SIMD bytes.IndexByte instead of bytes.Index("\x1b]"):
+			// in ANSI-heavy terminal output ESC appears on almost every CSI sequence (\x1b[),
+			// whereas ']' is far rarer, avoiding false stops on every color code.
+			found := false
+			scan := i + 1
+			for scan < len(p) {
+				off := bytes.IndexByte(p[scan:], ']')
+				if off < 0 {
+					break
+				}
+				pos := scan + off
+				if p[pos-1] == 0x1b {
+					s.state = oscString
+					s.buf = s.buf[:0]
+					s.overflow = false
+					i = pos + 1
+					found = true
+					break
+				}
+				scan = pos + 1
+			}
+			if !found {
 				if p[len(p)-1] == 0x1b {
 					s.state = oscEscape
 				}
 				return
 			}
-			s.state = oscString
-			s.buf = s.buf[:0]
-			s.overflow = false
-			i += idx + 2
 		case oscEscape:
 			b := p[i]
 			i++
@@ -78,9 +117,7 @@ func (s *oscScanner) write(p []byte) {
 				}
 			}
 			start := i
-			for i < len(p) && p[i] != 0x07 && p[i] != 0x1b {
-				i++
-			}
+			i = scanOSCTerminator(p, i)
 			if i > start && !s.overflow {
 				seg := p[start:i]
 				rem := maxOSCPayload - len(s.buf)

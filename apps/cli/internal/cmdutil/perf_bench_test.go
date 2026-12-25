@@ -144,3 +144,40 @@ func TestQuietIDsFastMatchesJSON(t *testing.T) {
 		t.Fatalf("single struct mismatch: got %v want %v", g, w)
 	}
 }
+
+func TestCellRuneWidthSWARParity(t *testing.T) {
+	ref := func(s string) (int, bool, bool) {
+		ascii := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == 0xff {
+				return 0, false, false
+			}
+			if c >= 0x80 {
+				ascii = false
+			}
+		}
+		if ascii {
+			return len(s), true, true
+		}
+		return len([]rune(s)), false, true
+	}
+	samples := []string{
+		"", "a", "1234567", "12345678", "123456789",
+		"Implement feature #123 with full coverage",
+		"prefix\twith-tab",
+		"01234567\nnewline",
+		"01234567\x01ctrl-ok-in-tabwriter",
+		"01234567\x1funit-sep",
+		"01234567\xffbad",
+		"日本語テスト文字列",
+		"ascii-prefix-日本語-suffix",
+	}
+	for _, s := range samples {
+		gw, ga, gok := cellRuneWidth(s)
+		ww, wa, wok := ref(s)
+		if gw != ww || ga != wa || gok != wok {
+			t.Errorf("cellRuneWidth(%q) = (%d,%v,%v), want (%d,%v,%v)", s, gw, ga, gok, ww, wa, wok)
+		}
+	}
+}

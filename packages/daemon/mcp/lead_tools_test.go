@@ -47,7 +47,12 @@ func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, &sdkmcp.ClientOptions{
-		ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) { changed <- struct{}{} },
+		ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		},
 	}).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)

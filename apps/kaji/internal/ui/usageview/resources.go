@@ -18,7 +18,8 @@ import (
 
 // MachineSummary writes a host's machine status on one line: load (or CPU where there is no load average), free memory, free disk, battery, idle time and running sessions. Unknown fields are left out.
 func MachineSummary(cx *core.Scope, st protocol.MachineStatus) string {
-	var parts []string
+	var buf [6]string
+	parts := buf[:0]
 	switch {
 	case st.Load1 != nil:
 		parts = append(parts, locales.MachineLoad(cx, strconv.FormatFloat(*st.Load1, 'f', 2, 64)))
