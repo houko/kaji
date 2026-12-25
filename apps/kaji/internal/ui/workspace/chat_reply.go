@@ -1,0 +1,204 @@
+package workspace
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-rich"
+	"github.com/nsgo-dev/nsgo/base/textview"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// replyAction is something to do with one reply, a button under a turn's last reply and an item in every reply's menu.
+type replyAction struct {
+	id    string
+	icon  func() *core.SVG
+	label func(*core.Scope) string
+	// shown is nil for an action every conversation has.
+	shown func() bool
+	run   func()
+}
+
+// replyNode is one reply of agent agentID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
+func replyNode(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
+	row := core.Untracked(cx, itemFn)
+	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
+	reviewing := core.NewSignal(cx, false)
+	actions := []replyAction{
+		{id: "copy", icon: lucide.Copy, label: locales.AgentCopyMessage, run: func() {
+			cx.SetClipboard(itemFn().Item.Text)
+			app.NotifyInfo(locales.ChatCopiedResponse(cx))
+		}},
+		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
+		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(itemFn().Item.Text) }},
+		{id: "fork", icon: lucide.GitFork, label: locales.ChatForkFromHere, run: func() {
+			if id := core.Untracked(cx, agentID); id != "" {
+				app.ForkAgent(id, itemFn().Sequence)
+			}
+		}},
+		// The rewind dialog acts on the agent in the main view, so the split's rows leave it out.
+		{id: "rewind", icon: lucide.RotateCcw, label: locales.ChatRewindToHere, shown: func() bool { return agentID() == app.SelectedAgentID.Get() }, run: func() {
+			r := itemFn()
+			app.RewindTargetRow.Set(&r)
+		}},
+	}
+	menu, buttons := make([]core.Node, 0, len(actions)), make([]core.Node, 0, len(actions))
+	for _, a := range actions {
+		label := func() string { return a.label(cx) }
+		item := core.Node(motion.MenuItem{TestID: "reply-menu-" + a.id, Icon: a.icon, TextFunc: label, OnSelect: a.run})
+		button := core.Node(motion.IconButton{TestID: "reply-" + a.id, Icon: a.icon, Size: 24, LabelFunc: label, OnPress: a.run})
+		if a.shown != nil {
+			in, bn := item, button
+			item = core.Show{When: a.shown, Then: func(*core.Scope) core.Node { return in }}
+			button = core.Show{When: a.shown, Then: func(*core.Scope) core.Node { return bn }}
+		}
+		menu, buttons = append(menu, item), append(buttons, button)
+	}
+	return core.Group{
+		ui.ContextMenu{Children: menu, Trigger: chat.Message{Children: []core.Node{
+			core.Show{When: first, Then: func(cx *core.Scope) core.Node { return replySpeaker(cx, app, agentID) }},
+			core.View{
+				Style: core.Style{Position: core.Relative},
+				Children: []core.Node{
+					ui.TextView{
+						TestID:          "assistant-message",
+						MarkdownFunc:    func() string { return itemFn().Item.Text },
+						Options:         textview.Options{Streaming: row.Item.Streaming},
+						FadeIn:          140 * time.Millisecond,
+						Selectable:      true,
+						OnTextSelection: selection.Set,
+						Plugins:         rich.Plugins(),
+						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+						Extensions:      []textview.Extension{redactedExtension},
+						RenderCustom:    redactedChip,
+					},
+					quoteSelectionButton(cx, app, agentID, itemFn, selection),
+				},
+			},
+			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
+			core.Show{
+				When: func() bool { return len(extractFileLinkTokens(itemFn().Item.Text)) > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					links := extractFileLinkTokens(itemFn().Item.Text)
+					chips := make([]core.Node, 0, len(links))
+					for _, lnk := range links {
+						path := lnk
+						chips = append(chips, motion.Action{
+							Text:    path,
+							Icon:    lucide.FileCode,
+							Variant: ui.ButtonOutline,
+							Size:    ui.SizeSmall,
+							OnPress: func() { app.OpenFileLink(path) },
+						})
+					}
+					return core.View{
+						Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
+						Children: chips,
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return last() || turnMetrics(itemFn().Item) != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 4}},
+						Children: []core.Node{
+							core.Show{When: last, Then: func(*core.Scope) core.Node {
+								return core.View{TestID: "reply-actions", Style: core.Style{Direction: core.Row, Gap: 4}, Children: buttons}
+							}},
+							turnFooter(cx, app, itemFn),
+						},
+					}
+				},
+			},
+		}}},
+		ruleReview(cx, app, agentID, itemFn, reviewing),
+	}
+}
+
+func replySpeaker(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
+	speaker := func() string {
+		if a := app.Agent(agentID()); a != nil {
+			return nonEmpty(a.Title, a.Provider)
+		}
+		return agentID()
+	}
+	return core.View{TestID: "reply-speaker", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
+		motion.Portrait("ken", 34), theme.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+		core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
+	}}
+}
+
+// turnFooter is what the turn changed and what it took, once its final reply carries them.
+func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return itemFn().Item.TurnDurationMs > 0 },
+				Then: func(cx *core.Scope) core.Node {
+					return turnDiffChip(cx, app, func() string { return itemFn().Item.TurnID })
+				},
+			},
+			core.Show{
+				When: func() bool { return turnMetrics(itemFn().Item) != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Tooltip{
+						TestID:   "turn-metrics-tip",
+						TextFunc: func() string { return turnMetricsDetail(cx, itemFn().Item) },
+						Trigger:  core.Text{TestID: "turn-metrics", ContentFunc: func() string { return turnMetrics(itemFn().Item) }, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
+					}
+				},
+			},
+		},
+	}
+}
+
+// turnMetrics sums a turn up as its model, its time and the tokens it read and wrote: "gpt-5 · 30m 05s · 123.0k / 7.9k".
+func turnMetrics(it protocol.TimelineItem) string {
+	var parts []string
+	if it.TurnModel != "" {
+		parts = append(parts, it.TurnModel)
+	}
+	if it.TurnDurationMs > 0 {
+		parts = append(parts, turnTime(it))
+	}
+	if u := it.TurnUsage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
+		parts = append(parts, compactCount(int(u.InputTokens))+" / "+compactCount(int(u.OutputTokens)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// turnTime rounds a turn of less than a second up to one.
+func turnTime(it protocol.TimelineItem) string {
+	return formatElapsed(max(time.Duration(it.TurnDurationMs)*time.Millisecond, time.Second))
+}
+
+// turnMetricsDetail names turnMetrics' numbers and gives them in full, with the cost.
+func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem) string {
+	var lines []string
+	if it.TurnDurationMs > 0 {
+		lines = append(lines, locales.ChatTurnTook(cx, turnTime(it)))
+	}
+	if u := it.TurnUsage; u != nil {
+		number := func(n int64) string { return i18n.FormatInteger(i18n.Language(cx), float64(n)) }
+		if u.InputTokens > 0 || u.OutputTokens > 0 {
+			lines = append(lines, locales.ChatTurnTokens(cx, number(int64(u.InputTokens)), number(int64(u.OutputTokens))))
+		}
+		if u.TotalCostUSD > 0 {
+			lines = append(lines, locales.ChatTurnCost(cx, fmt.Sprintf("$%.4f", u.TotalCostUSD)))
+		}
+	}
+	return strings.Join(lines, "\n")
+}

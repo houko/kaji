@@ -106,6 +106,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
+func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
@@ -130,6 +131,7 @@ func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t)
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
+func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 
 func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
 func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }

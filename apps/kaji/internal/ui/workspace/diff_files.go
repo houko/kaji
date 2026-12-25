@@ -329,6 +329,15 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	paneWidth := core.NewSignal(cx, core.Points(0))
 	refs := map[string]*core.Ref{}
 	generatedOpen := core.NewSignal(cx, false)
+	selected := app.SelectedDiffPath
+	if hooks.commit != nil {
+		selected = hooks.commit.selected
+	}
+	versionOpen, version := core.NewSignal(cx, false), core.NewSignalFunc(cx, protocol.CheckoutDiffFile{}, nil)
+	hooks.version = func(f protocol.CheckoutDiffFile) {
+		version.Set(f)
+		versionOpen.Set(true)
+	}
 	authored := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		return slices.DeleteFunc(slices.Clone(files()), func(f protocol.CheckoutDiffFile) bool { return f.Generated })
 	}, nil)
@@ -344,7 +353,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}
 	// reveal scrolls to a file's diff, first opening the generated files when it is one of them: its section mounts with the next commit, so the reveal waits for it.
 	reveal := func(p string) {
-		app.SelectedDiffPath.Set(p)
+		selected.Set(p)
 		if revealNow(p) {
 			return
 		}
@@ -371,16 +380,18 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	motion.Reflow(cx, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
 	// A note picked in the notes list opens its file.
-	cx.Effect(func() {
-		p := notes.reveal.Get()
-		if p == "" {
-			return
-		}
-		cx.Untrack(func() {
-			notes.reveal.Set("")
-			reveal(p)
+	if notes.reveal != nil {
+		cx.Effect(func() {
+			p := notes.reveal.Get()
+			if p == "" {
+				return
+			}
+			cx.Untrack(func() {
+				notes.reveal.Set("")
+				reveal(p)
+			})
 		})
-	})
+	}
 	cx.Effect(func() {
 		key, _ := selection.Cursor().(string)
 		p, ok := strings.CutPrefix(key, "f:")
@@ -494,7 +505,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		if len(fs) == 0 {
 			return false
 		}
-		at := max(slices.IndexFunc(fs, func(f protocol.CheckoutDiffFile) bool { return f.Path == app.SelectedDiffPath.GetUntracked() }), 0)
+		at := max(slices.IndexFunc(fs, func(f protocol.CheckoutDiffFile) bool { return f.Path == selected.GetUntracked() }), 0)
 		next := at + step
 		if next < 0 || next >= len(fs) {
 			return false
@@ -556,6 +567,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 				},
 			},
 			stack,
+			fileVersionDialog(cx, app, versionOpen, version),
 		},
 	}
 }
@@ -571,6 +583,11 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 	}
 	collapsed := func() bool { return app.DiffReview.Collapsed(wsID(), file()) }
 	toggle := func() { app.DiffReview.SetCollapsed(wsID(), file().Path, !collapsed()) }
+	readOnly := hooks.commit != nil
+	if readOnly {
+		collapsed = func() bool { return hooks.commit.closed.Get()[file().Path] }
+		toggle = func() { hooks.commit.setClosed(file().Path, !collapsed()) }
+	}
 	// The stack keys sections by path, so a section's test IDs stay put.
 	path := core.Untracked(cx, file).Path
 	id := func(part string) string { return "diff-file-" + part + "-" + path }
@@ -646,7 +663,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 							},
 							diffCounts(cx, func() int { return file().Additions }, func() int { return file().Deletions }),
 							core.Show{
-								When: func() bool { return app.DiffReview.ViewedChanged(wsID(), file()) },
+								When: func() bool { return !readOnly && app.DiffReview.ViewedChanged(wsID(), file()) },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
 								},
@@ -663,34 +680,54 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 								LabelFunc: func() string { return locales.DiffCopyPath(cx) },
 								OnPress:   func() { cx.SetClipboard(file().Path) },
 							},
-							motion.IconButton{
-								TestID:    id("open"),
-								Icon:      lucide.SquarePen,
-								Size:      24,
-								LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
-								Disabled:  func() bool { return file().Status == "deleted" },
-								OnPress:   func() { app.OpenFile(file().Path) },
-							},
 							core.Show{
-								When: func() bool { return file().Staged },
+								When: func() bool { return readOnly || app.DiffMode.Get() == protocol.DiffModeTurn },
 								Then: func(cx *core.Scope) core.Node {
-									return gitButton("unstage", lucide.Minus, func() string { return locales.DiffUnstageFile(cx) }, (*client.Client).UnstageFiles)
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return gitButton("stage", lucide.Plus, func() string { return locales.DiffStageFile(cx) }, (*client.Client).StageFiles)
+									return motion.IconButton{
+										TestID:    id("version"),
+										Icon:      lucide.FileClock,
+										Size:      24,
+										LabelFunc: func() string { return locales.DiffViewVersion(cx) },
+										Disabled:  func() bool { return !hasVersion(file()) },
+										OnPress:   func() { hooks.version(file()) },
+									}
 								},
 							},
 							core.Show{
-								When: func() bool { return app.DiffMode.Get() == protocol.DiffModeWorkingTree && !file().Staged },
+								When: func() bool { return !readOnly },
 								Then: func(cx *core.Scope) core.Node {
-									return gitButton("discard", lucide.Undo2, func() string { return locales.DiffDiscard(cx) }, (*client.Client).DiscardFiles)
+									return core.Group{
+										motion.IconButton{
+											TestID:    id("open"),
+											Icon:      lucide.SquarePen,
+											Size:      24,
+											LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
+											Disabled:  func() bool { return file().Status == "deleted" },
+											OnPress:   func() { app.OpenFile(file().Path) },
+										},
+										core.Show{
+											When: func() bool { return file().Staged },
+											Then: func(cx *core.Scope) core.Node {
+												return gitButton("unstage", lucide.Minus, func() string { return locales.DiffUnstageFile(cx) }, (*client.Client).UnstageFiles)
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return gitButton("stage", lucide.Plus, func() string { return locales.DiffStageFile(cx) }, (*client.Client).StageFiles)
+											},
+										},
+										core.Show{
+											When: func() bool { return app.DiffMode.Get() == protocol.DiffModeWorkingTree && !file().Staged },
+											Then: func(cx *core.Scope) core.Node {
+												return gitButton("discard", lucide.Undo2, func() string { return locales.DiffDiscard(cx) }, (*client.Client).DiscardFiles)
+											},
+										},
+										motion.Checkbox{
+											TestID:   id("viewed"),
+											Checked:  func() bool { return app.DiffReview.Viewed(wsID(), file()) },
+											OnChange: func(v bool) { app.DiffReview.SetViewed(wsID(), file(), v) },
+											TextFunc: func() string { return locales.DiffViewed(cx) },
+										},
+									}
 								},
-							},
-							motion.Checkbox{
-								TestID:   id("viewed"),
-								Checked:  func() bool { return app.DiffReview.Viewed(wsID(), file()) },
-								OnChange: func(v bool) { app.DiffReview.SetViewed(wsID(), file(), v) },
-								TextFunc: func() string { return locales.DiffViewed(cx) },
 							},
 						},
 					},
@@ -721,6 +758,8 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	hooks.nav.hunks[hunks] = true
 	cx.Cleanup(func() { delete(hooks.nav.hunks, hunks) })
 	onHunks := func(b []basediff.HunkBounds) { hunks.bounds = b }
+	showsPatch := func() bool { return diffShowsPatch(app, file()) }
+	annotations, selectLines := reviewNoteAnnotations(app, path), func(lines *basediff.LineRange) { notes.selectLines(file().Path, lines) }
 	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node { return reviewNoteCard(cx, app, path, a.ID) }
 	renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
 		return motion.IconButton{
@@ -729,6 +768,11 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 			Label:   locales.DiffReviewComment(cx),
 			OnPress: func() { notes.start(file().Path, lines) },
 		}
+	}
+	// The notes and the whitespace choice belong to the review of the workspace's own changes.
+	if hooks.commit != nil {
+		showsPatch = func() bool { return file().TooLarge }
+		annotations, selectLines, renderAnnotation, renderAdd = nil, nil, nil, nil
 	}
 	return core.View{
 		Children: []core.Node{
@@ -739,30 +783,28 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 				When: func() bool { return !diffWithheld(file()) },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Show{
-						When: func() bool { return diffShowsPatch(app, file()) },
+						When: showsPatch,
 						Then: func(cx *core.Scope) core.Node {
 							return patchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return uidiff.View{
-								TestID:              "diff-viewer",
-								OldValue:            func() string { return file().OldContent },
-								NewValue:            func() string { return file().NewContent },
-								LanguageFunc:        func() string { return file().Path },
-								UnifiedFunc:         app.DiffUnified.Get,
-								Selectable:          true,
-								FontSize:            core.Points(app.CodeSize.Get()),
-								Annotations:         reviewNoteAnnotations(app, path),
-								RenderAnnotation:    renderAnnotation,
-								RenderAddAnnotation: renderAdd,
-								OnLineSelectionChange: func(lines *basediff.LineRange) {
-									notes.selectLines(file().Path, lines)
-								},
-								OnScroll:           onScroll,
-								OnHunkBoundsChange: onHunks,
-								Ref:                hunks.view,
-								Style:              sized,
-								StyleFunc:          styleFunc,
+								TestID:                "diff-viewer",
+								OldValue:              func() string { return file().OldContent },
+								NewValue:              func() string { return file().NewContent },
+								LanguageFunc:          func() string { return file().Path },
+								UnifiedFunc:           app.DiffUnified.Get,
+								Selectable:            true,
+								FontSize:              core.Points(app.CodeSize.Get()),
+								Annotations:           annotations,
+								RenderAnnotation:      renderAnnotation,
+								RenderAddAnnotation:   renderAdd,
+								OnLineSelectionChange: selectLines,
+								OnScroll:              onScroll,
+								OnHunkBoundsChange:    onHunks,
+								Ref:                   hunks.view,
+								Style:                 sized,
+								StyleFunc:             styleFunc,
 							}
 						},
 					}

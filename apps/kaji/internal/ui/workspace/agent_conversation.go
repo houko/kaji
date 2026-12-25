@@ -287,7 +287,13 @@ func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
-		row := timelineRowNode(cx, c.app, c.agentID, func() protocol.TimelineRow { return item().Row }, c.conv, c.promptRefs)
+		itemRow := func() protocol.TimelineRow { return item().Row }
+		var row core.Node
+		if item().Row.Item.Type == protocol.TimelineAssistantMessage && item().Row.Item.Limit == nil {
+			row = replyNode(cx, c.app, c.agentID, itemRow, func() bool { return item().FirstReply }, func() bool { return item().LastReply })
+		} else {
+			row = timelineRowNode(cx, c.app, c.agentID, itemRow, c.conv, c.promptRefs)
+		}
 		node = core.Show{
 			When: func() bool { return item().Nested },
 			Then: func(cx *core.Scope) core.Node { return nestedRows(cx, row) },
