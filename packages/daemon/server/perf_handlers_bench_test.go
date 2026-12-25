@@ -513,7 +513,7 @@ func (p benchSessionProvider) Capabilities() protocol.AgentCapabilityFlags {
 func (p benchSessionProvider) RunTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
 	return providers.TurnResult{}, nil
 }
-func (p benchSessionProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+func (p benchSessionProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return p.sessions, nil
 }
 
