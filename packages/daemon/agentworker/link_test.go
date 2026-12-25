@@ -51,7 +51,7 @@ func TestTurnOutlivesTheWayToItsWorker(t *testing.T) {
 		_ = way.Close()
 	}()
 	claude := &inDaemon{}
-	_, err := host.Wrap(claude, providers.Adapter{Kind: "claude"}).RunTurn(ctx, providers.TurnRequest{AgentID: "a", TurnID: "turn-1", Detachable: true}, nil)
+	_, err := host.Wrap(claude, providers.Adapter{Kind: "claude"}).RunTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1", Detachable: true}, nil)
 	if !errors.Is(err, providers.ErrTurnDetached) {
 		t.Fatalf("the turn ended with %v", err)
 	}

@@ -6,33 +6,33 @@ import (
 	"time"
 )
 
-// Goal mode keeps an agent working toward an objective across turns: after each turn the daemon reads the agent's verdict and, unless the goal is met, blocked or out of budget, sends the next goal turn itself (Cindy goal mode, apps/desktop/src/main/goal-host).
+// Goal mode keeps a session working toward an objective across turns: after each turn the daemon reads the session's verdict and, unless the goal is met, blocked or out of budget, sends the next goal turn itself (Cindy goal mode, apps/desktop/src/main/goal-host).
 const (
-	MsgAgentGoalSetReq     = "agent.goal.set.request"
-	MsgAgentGoalSetResp    = "agent.goal.set.response"
-	MsgAgentGoalUpdateReq  = "agent.goal.update.request"
-	MsgAgentGoalUpdateResp = "agent.goal.update.response"
-	MsgAgentGoalClearReq   = "agent.goal.clear.request"
-	MsgAgentGoalClearResp  = "agent.goal.clear.response"
+	MsgSessionGoalSetReq     = "session.goal.set.request"
+	MsgSessionGoalSetResp    = "session.goal.set.response"
+	MsgSessionGoalUpdateReq  = "session.goal.update.request"
+	MsgSessionGoalUpdateResp = "session.goal.update.response"
+	MsgSessionGoalClearReq   = "session.goal.clear.request"
+	MsgSessionGoalClearResp  = "session.goal.clear.response"
 )
 
 // Goal states.
 const (
 	// GoalActive keeps sending goal turns.
 	GoalActive = "active"
-	// GoalPaused stops after the user paused or stopped the agent, or after too many turns without progress; resuming continues the goal.
+	// GoalPaused stops after the user paused or stopped the session, or after too many turns without progress; resuming continues the goal.
 	GoalPaused = "paused"
-	// GoalBlocked stops because the agent reported it needs a person, or a goal turn failed.
+	// GoalBlocked stops because the session reported it needs a person, or a goal turn failed.
 	GoalBlocked = "blocked"
-	// GoalComplete is the agent's verified completion; the goal is removed once the completion divider is recorded.
+	// GoalComplete is the session's verified completion; the goal is removed once the completion divider is recorded.
 	GoalComplete = "complete"
 	// GoalBudgetLimited stops at the goal's turn or token limit; raising the limit lets it resume.
 	GoalBudgetLimited = "budgetLimited"
-	// GoalUsageLimited waits for the account usage limit to reset and continues with the agent's usage-limit continuation.
+	// GoalUsageLimited waits for the account usage limit to reset and continues with the session's usage-limit continuation.
 	GoalUsageLimited = "usageLimited"
 )
 
-// Verdicts an agent ends a goal turn with.
+// Verdicts a session ends a goal turn with.
 const (
 	GoalVerdictComplete = "complete"
 	GoalVerdictContinue = "continue"
@@ -46,8 +46,8 @@ const (
 	MaxGoalObjectiveRunes  = 4000
 )
 
-// AgentGoal is the objective an agent keeps working toward and the controller's bookkeeping for it.
-type AgentGoal struct {
+// SessionGoal is the objective a session keeps working toward and the controller's bookkeeping for it.
+type SessionGoal struct {
 	Objective string    `json:"objective"`
 	Status    string    `json:"status"`
 	StartedAt time.Time `json:"startedAt"`
@@ -81,18 +81,18 @@ type TimelineGoal struct {
 	Reason     string `json:"reason,omitempty"`
 }
 
-// AgentGoalSetRequest sets or replaces an agent's goal and starts working on it once the agent is free. Zero limits mean no limit.
-type AgentGoalSetRequest struct {
-	AgentID         string `json:"agentId"`
+// SessionGoalSetRequest sets or replaces a session's goal and starts working on it once the session is free. Zero limits mean no limit.
+type SessionGoalSetRequest struct {
+	SessionID       string `json:"sessionId"`
 	Objective       string `json:"objective"`
 	MaxTurns        int    `json:"maxTurns,omitempty"`
 	BudgetTokens    int    `json:"budgetTokens,omitempty"`
 	NoProgressLimit int    `json:"noProgressLimit,omitempty"`
 }
 
-// AgentGoalUpdateRequest pauses (Paused true) or resumes (false) an agent's goal, or changes its objective or limits; a nil field is left unchanged and a zero limit removes it.
-type AgentGoalUpdateRequest struct {
-	AgentID         string  `json:"agentId"`
+// SessionGoalUpdateRequest pauses (Paused true) or resumes (false) a session's goal, or changes its objective or limits; a nil field is left unchanged and a zero limit removes it.
+type SessionGoalUpdateRequest struct {
+	SessionID       string  `json:"sessionId"`
 	Paused          *bool   `json:"paused,omitempty"`
 	Objective       *string `json:"objective,omitempty"`
 	MaxTurns        *int    `json:"maxTurns,omitempty"`
@@ -100,14 +100,14 @@ type AgentGoalUpdateRequest struct {
 	NoProgressLimit *int    `json:"noProgressLimit,omitempty"`
 }
 
-// AgentGoalClearRequest removes an agent's goal and stops a goal turn that is running.
-type AgentGoalClearRequest struct {
-	AgentID string `json:"agentId"`
+// SessionGoalClearRequest removes a session's goal and stops a goal turn that is running.
+type SessionGoalClearRequest struct {
+	SessionID string `json:"sessionId"`
 }
 
-// AgentGoalResponse returns the agent after a goal request.
-type AgentGoalResponse struct {
-	Agent AgentSnapshot `json:"agent"`
+// SessionGoalResponse returns the session after a goal request.
+type SessionGoalResponse struct {
+	Session SessionSnapshot `json:"session"`
 }
 
 // NormalizeGoalObjective trims an objective and checks it is set and not too long.

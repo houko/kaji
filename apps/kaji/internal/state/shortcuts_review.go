@@ -8,7 +8,7 @@ var reviewShortcuts = []ShortcutAction{
 	{ID: "review.hunk.prev", Default: "p", Group: ShortcutGroupWorkspace, Scope: ScopeReview, Run: reviewPaneKey("review.hunk.prev")},
 	{ID: "review.comment", Default: "c", Group: ShortcutGroupWorkspace, Scope: ScopeReview, Run: reviewPaneKey("review.comment")},
 	{ID: "review.sendNotes", Default: "mod+enter", Group: ShortcutGroupWorkspace, Scope: ScopeReview, Run: func(app *AppState) bool {
-		return app.ReviewNotes.SendTo(app.SelectedAgentID.GetUntracked())
+		return app.ReviewNotes.SendTo(app.SelectedSessionID.GetUntracked())
 	}},
 	{ID: "review.sendNotesTo", Default: "mod+shift+enter", Group: ShortcutGroupWorkspace, Scope: ScopeReview, Run: func(app *AppState) bool {
 		if app.SelectedWorkspaceID.GetUntracked() == "" {

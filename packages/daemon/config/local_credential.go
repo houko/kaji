@@ -149,19 +149,50 @@ func normalizeLoopbackTarget(target string) string {
 	if t == "" {
 		return ""
 	}
-	if strings.Contains(t, "://") {
-		u, err := url.Parse(t)
+	if idx := strings.Index(t, "://"); idx >= 0 {
+		rest := t[idx+3:]
+		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+			rest = rest[:end]
+		}
+		// Fall back to url.Parse only for userinfo or unusual syntax.
+		if strings.IndexByte(rest, '@') >= 0 {
+			u, err := url.Parse(t)
+			if err != nil {
+				return ""
+			}
+			t = u.Host
+		} else {
+			t = rest
+		}
+	}
+	// Fast path for non-bracketed host:port without allocations.
+	var host, port string
+	if len(t) > 0 && t[0] != '[' {
+		if colon := strings.LastIndexByte(t, ':'); colon >= 0 && strings.IndexByte(t[:colon], ':') < 0 {
+			host, port = t[:colon], t[colon+1:]
+		} else {
+			var err error
+			host, port, err = net.SplitHostPort(t)
+			if err != nil {
+				return ""
+			}
+		}
+	} else {
+		var err error
+		host, port, err = net.SplitHostPort(t)
 		if err != nil {
 			return ""
 		}
-		t = u.Host
+		host = strings.Trim(host, "[]")
 	}
-	host, port, err := net.SplitHostPort(t)
-	if err != nil || port == "" {
+	if port == "" {
 		return ""
 	}
-	h := strings.ToLower(strings.Trim(host, "[]"))
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "" {
+	if host == "" || host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" || host == "::" {
+		return "localhost:" + port
+	}
+	h := strings.ToLower(host)
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return "localhost:" + port
 	}
 	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {

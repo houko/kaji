@@ -19,8 +19,8 @@ import (
 var (
 	englishPhrase = regexp.MustCompile(`\b[A-Za-z][a-z]+ [a-z]{2,}\b`)
 	cjk           = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}]`)
-	// seededContent is what the test and the demo agent wrote, which no locale translates: the prompt, the bot's purpose, the agent's reply and the checkout's text.
-	seededContent = regexp.MustCompile(`^(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
+	// seededContent is what the test and the demo agent wrote, which no locale translates: the prompt, the bot's purpose, the session's reply, which a control room row shows after its project, and the checkout's text.
+	seededContent = regexp.MustCompile(`^(?:\S+\x{2060}\x{FFFC})?(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
 )
 
 // untranslated returns the visible texts, accessibility labels and placeholders that read as English prose in a CJK locale (two or more words and no CJK character), less the seeded content.

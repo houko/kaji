@@ -43,21 +43,21 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		}
 		return lastOf(botLines(botRows(app, selected())), botMessagesShown)
 	}, nil)
-	agent := func() *protocol.AgentSnapshot { return app.Bots.BotHomeAgent(selected()) }
-	request := agentRequest(cx, app, func() []state.ControlRequest {
-		if ag := agent(); ag != nil {
-			return agentRequests(app, *ag)
+	session := func() *protocol.SessionSnapshot { return app.Bots.BotHomeSession(selected()) }
+	request := sessionRequest(cx, app, func() []state.ControlRequest {
+		if ag := session(); ag != nil {
+			return sessionRequests(app, *ag)
 		}
 		return nil
 	})
-	workers := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.BotWorkers(selected().ID) }, nil)
+	workers := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return app.Bots.BotWorkers(selected().ID) }, nil)
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem { return botItemsIn(app.Bots.Items.Get(), protocol.BotItemNeedsYou) }, nil)
 	sheet := newBotItemSheet(cx)
 
 	// The conversation follows its newest message, as a chat does.
 	end := &core.Ref{}
 	cx.Effect(func() {
-		busy := botAgentBusy(agent())
+		busy := botSessionBusy(session())
 		if len(messages.Get())+len(request())+len(needsYou.Get()) > 0 || busy {
 			cx.Post(func() { end.ScrollToEnd(false) })
 		}
@@ -80,7 +80,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		core.Show{When: func() bool { return len(app.Bots.Suggestions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-suggestions-section", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsLookAroundTitle(cx) }, nil),
-				core.View{Children: []core.Node{core.Each(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, equalBotSuggestion, func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
 					return botSuggestion(cx, app, item)
 				})}},
 			}}
@@ -88,14 +88,14 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		core.Show{When: func() bool { return len(workers.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-active-workers", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsActiveWorkers(cx) }, func() string { return strconv.Itoa(len(workers.Get())) }),
-				core.View{Children: []core.Node{core.Each(workers.Get, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					return phone.Lined(cx, phone.Row{
 						TestID: "bot-worker-row-" + item().ID,
-						Avatar: botAvatar(app, selected, 0, func() phone.Badge { return agentBadge(item()) }),
+						Avatar: botAvatar(app, selected, 0, func() phone.Badge { return sessionBadge(item()) }),
 						Title:  func() string { return item().Title },
-						Detail: func() string { return botAgentStatusLabel(cx, item().Status) },
+						Detail: func() string { return botSessionStatusLabel(cx, item().Status) },
 						OnPress: func() {
-							app.OpenAgent(item().ID)
+							app.OpenSession(item().ID)
 						},
 					})
 				})}},
@@ -103,7 +103,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		}},
 		core.Show{When: func() bool { return len(messages.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-home-messages", Style: core.Style{Gap: 14, Padding: core.Edges{Top: 14, Right: phone.Inset, Bottom: 4, Left: phone.Inset}}, Children: []core.Node{
-				core.Each(messages.Get, botLine.key, func(cx *core.Scope, item func() botLine, _ func() int) core.Node {
+				core.EachFunc(messages.Get, botLine.key, equalBotLine, func(cx *core.Scope, item func() botLine, _ func() int) core.Node {
 					if len(item().Work) > 0 {
 						return workspace.WorkLine(cx, "bot-home-work", func() []protocol.TimelineRow { return item().Work })
 					}
@@ -111,19 +111,19 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 				}),
 			}}
 		}},
-		core.Show{When: func() bool { return botAgentBusy(agent()) && len(request()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
-			return botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-home-stop-btn", func() { app.Bots.StopAgent(core.Untracked(cx, selected).HomeAgentID) }, phone.Inset)
+		core.Show{When: func() bool { return botSessionBusy(session()) && len(request()) == 0 && !confirms.newChat.Get() }, Then: func(cx *core.Scope) core.Node {
+			return botWorkingLine(cx, func() string { return locales.BotsGroupThinking(cx) }, "bot-home-stop-btn", func() { app.Bots.StopSession(core.Untracked(cx, selected).HomeSessionID) }, phone.Inset)
 		}},
 		core.Show{When: func() bool { return len(needsYou.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "bot-needs-you-section", Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return locales.BotsNeedsYou(cx) }, func() string { return strconv.Itoa(len(needsYou.Get())) }),
-				core.View{Children: []core.Node{core.Each(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, equalBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 					return botItemRow(cx, app, item, "bot-item-", sheet)
 				})}},
 			}}
 		}},
 		core.Show{When: func() bool { return len(request()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{agentCard(app, "bot-home-perm", request)}}
+			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{sessionCard(app, "bot-home-perm", request)}}
 		}},
 	)
 	list.Ref = end
@@ -134,38 +134,38 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 	}
 }
 
-func agentBadge(ag protocol.AgentSnapshot) phone.Badge {
+func sessionBadge(ag protocol.SessionSnapshot) phone.Badge {
 	switch {
 	case len(ag.PendingPermissions) > 0:
 		return phone.Approve
-	case ag.Status == protocol.AgentStatusError:
+	case ag.Status == protocol.SessionStatusError:
 		return phone.Failed
-	case botAgentBusy(&ag):
+	case botSessionBusy(&ag):
 		return phone.Working
 	}
 	return phone.NoBadge
 }
 
-// agentRequests are what agent ag asks, as the request cards take them (tracked).
-func agentRequests(app *state.AppState, ag protocol.AgentSnapshot) []state.ControlRequest {
+// sessionRequests are what session ag asks, as the request cards take them (tracked).
+func sessionRequests(app *state.AppState, ag protocol.SessionSnapshot) []state.ControlRequest {
 	host := app.ActiveHostID.Get()
 	var out []state.ControlRequest
 	for _, p := range ag.PendingPermissions {
 		key := "permission:" + p.ID
-		out = append(out, state.ControlRequest{Key: key, Kind: state.ControlPermission, Since: p.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotPermission, Agent: ag, Permission: p, Since: p.CreatedAt}})
+		out = append(out, state.ControlRequest{Key: key, Kind: state.ControlPermission, Since: p.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotPermission, Session: ag, Permission: p, Since: p.CreatedAt}})
 	}
 	for _, q := range ag.PendingQuestions {
 		key, kind := "question:"+q.ID, state.ControlQuestion
 		if q.Kind == state.QuestionKindPlan {
 			kind = state.ControlPlan
 		}
-		out = append(out, state.ControlRequest{Key: key, Kind: kind, Since: q.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotQuestion, Agent: ag, Question: q, Since: q.CreatedAt}})
+		out = append(out, state.ControlRequest{Key: key, Kind: kind, Since: q.CreatedAt, Card: state.SlotCard{Origin: host, Key: key, Kind: state.SlotQuestion, Session: ag, Question: q, Since: q.CreatedAt}})
 	}
 	return out
 }
 
-// agentRequest is the one of requests that shows, none when nothing is asked: the oldest, which stays after its answer while its outcome shows. The next one then comes up as a new card, which ignores the taps meant for the last.
-func agentRequest(cx *core.Scope, app *state.AppState, requests func() []state.ControlRequest) func() []state.ControlRequest {
+// sessionRequest is the one of requests that shows, none when nothing is asked: the oldest, which stays after its answer while its outcome shows. The next one then comes up as a new card, which ignores the taps meant for the last.
+func sessionRequest(cx *core.Scope, app *state.AppState, requests func() []state.ControlRequest) func() []state.ControlRequest {
 	var shown []state.ControlRequest
 	return core.NewMemoFunc(cx, func() []state.ControlRequest {
 		all := requests()
@@ -182,11 +182,11 @@ func agentRequest(cx *core.Scope, app *state.AppState, requests func() []state.C
 	}, nil).Get
 }
 
-// agentCard answers request, which is agentRequest's, in place, as a conversation does.
-func agentCard(app *state.AppState, id string, request func() []state.ControlRequest) core.Node {
-	return core.Each(request, func(r state.ControlRequest) string { return r.Key }, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
+// sessionCard answers request, which is sessionRequest's, in place, as a conversation does.
+func sessionCard(app *state.AppState, id string, request func() []state.ControlRequest) core.Node {
+	return core.EachFunc(request, func(r state.ControlRequest) string { return r.Key }, equalControlRequest, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
 		req := core.Untracked(cx, r)
-		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenAgent(req.Card.Agent.ID) }}
+		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenSession(req.Card.Session.ID) }}
 	})
 }
 
@@ -272,7 +272,7 @@ func botWorkingLine(cx *core.Scope, text func() string, stopID string, stop func
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: inset, Right: 8}}, Children: []core.Node{
 		ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Up},
 		phone.Label(text, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Muted, 1),
-		phone.DangerAction(cx, stopID, func() string { return locales.AgentStop(cx) }, nil, stop),
+		phone.DangerAction(cx, stopID, func() string { return locales.SessionStop(cx) }, nil, stop),
 	}}
 }
 
@@ -363,7 +363,7 @@ func botItemSections(cx *core.Scope, app *state.AppState, items func() []protoco
 		kids = append(kids, core.Show{When: func() bool { return len(in.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return botGroupItemStatusLabel(cx, status) }, func() string { return strconv.Itoa(len(in.Get())) }),
-				core.View{Children: []core.Node{core.Each(in.Get, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(in.Get, func(it protocol.BotItem) string { return it.ID }, equalBotItem, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 					return botItemRow(cx, app, item, prefix, sheet)
 				})}},
 			}}
@@ -516,7 +516,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		}, phone.TypeMeta, colors.Faint, 2),
 		text(func() string { return strings.TrimSpace(item().WaitReason) }, colors.Waiting),
 		text(func() string { return protocol.PlainMarkdown(item().Summary) }, colors.Muted),
-		core.Each(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, func(cx *core.Scope, c func() protocol.BotItemComment, _ func() int) core.Node {
+		core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, equalBotItemComment, func(cx *core.Scope, c func() protocol.BotItemComment, _ func() int) core.Node {
 			return core.View{Style: core.Style{Padding: core.Edges{Top: 6}}, Children: []core.Node{
 				phone.Label(func() string { return c().AuthorName }, phone.TypeSection, colors.Faint, 1),
 				phone.Label(func() string { return c().Body }, phone.TypeBody, colors.Text, 0),
@@ -569,7 +569,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 		core.Show{When: func() bool { return live() && len(others.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return strings.TrimRight(locales.BotsHandOffSelect(cx), ".") }, nil),
-				core.View{Children: []core.Node{core.Each(others.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+				core.View{Children: []core.Node{core.EachFunc(others.Get, func(b protocol.Bot) string { return b.ID }, equalBot, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 					return core.Group{phone.ActionRow{TestID: prefix + "handoff-" + id + "-" + b().Handle, Leading: botAvatar(app, b, phone.AvatarQueue, nil), Text: func() string { return b().Name }, Value: func() string { return "@" + b().Handle }, Disabled: offline, OnPress: act(func() { app.Bots.ReassignItem(id, "bot", b().ID, "") })}, phone.Hairline(cx, 50)}
 				})}},
 			}}

@@ -11,19 +11,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// maxQuestionAttachmentBytes matches the binary upload limit, as an inline attachment takes the same path into the agent's directory.
+// maxQuestionAttachmentBytes matches the binary upload limit, as an inline attachment takes the same path into the session's directory.
 const maxQuestionAttachmentBytes = 16 * 1024 * 1024
 
-// saveQuestionAttachments writes the attachments a client sent inline (Data without Path) into the agent's directory, where uploaded ones already are, so the answer names every attachment by a saved path.
+// saveQuestionAttachments writes the attachments a client sent inline (Data without Path) into the session's directory, where uploaded ones already are, so the answer names every attachment by a saved path.
 func (d *Daemon) saveQuestionAttachments(req protocol.QuestionAnswerRequest) (protocol.QuestionAnswerRequest, error) {
 	if len(req.Attachments) == 0 {
 		return req, nil
 	}
-	snap, ok := d.agents.Get(req.AgentID)
+	snap, ok := d.sessions.Get(req.SessionID)
 	if !ok {
-		return req, fmt.Errorf("agent %q not found", req.AgentID)
+		return req, fmt.Errorf("session %q not found", req.SessionID)
 	}
-	// Refuse before writing anything: an answer to a question no longer pending, or with more files than an answer takes, would leave its files behind in the agent's directory.
+	// Refuse before writing anything: an answer to a question no longer pending, or with more files than an answer takes, would leave its files behind in the session's directory.
 	pending := false
 	for _, q := range snap.PendingQuestions {
 		pending = pending || q.ID == req.QuestionID
@@ -38,9 +38,9 @@ func (d *Daemon) saveQuestionAttachments(req protocol.QuestionAnswerRequest) (pr
 	if total > protocol.MaxQuestionAttachments {
 		return req, fmt.Errorf("an answer takes at most %d attachments", protocol.MaxQuestionAttachments)
 	}
-	out := make(map[string][]protocol.AgentAttachment, len(req.Attachments))
+	out := make(map[string][]protocol.SessionAttachment, len(req.Attachments))
 	for key, atts := range req.Attachments {
-		saved := make([]protocol.AgentAttachment, 0, len(atts))
+		saved := make([]protocol.SessionAttachment, 0, len(atts))
 		for _, a := range atts {
 			if a.Path == "" && a.Data != "" {
 				data, err := base64.StdEncoding.DecodeString(a.Data)

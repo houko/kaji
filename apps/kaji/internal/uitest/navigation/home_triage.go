@@ -65,12 +65,12 @@ func startHomeTestApp(t *testing.T, width, height core.Points, storage map[strin
 	return app, cl, repo
 }
 
-// HomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its agent and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
+// HomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its session and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
 func HomeTriage(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 1440, 900, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
 	workspaceByTitle := func(title string) protocol.Workspace {
 		t.Helper()
 		var found protocol.Workspace
@@ -89,13 +89,13 @@ func HomeTriage(t *testing.T) {
 		})
 		return found
 	}
-	agentOf := func(wsID string) protocol.AgentSnapshot {
+	sessionOf := func(wsID string) protocol.SessionSnapshot {
 		t.Helper()
-		agents, err := cl.ListAgents(ctx, wsID, false)
-		if err != nil || len(agents) != 1 {
-			t.Fatalf("agents of %s: %v %+v", wsID, err, agents)
+		sessions, err := cl.ListSessions(ctx, wsID, false)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("sessions of %s: %v %+v", wsID, err, sessions)
 		}
-		return agents[0]
+		return sessions[0]
 	}
 	// release lets the list go of the pointer and the keyboard, so the rows that arrived while it held still take their places.
 	release := func() {
@@ -142,24 +142,24 @@ func HomeTriage(t *testing.T) {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
 	hello := list[0]
-	if agent := agentOf(hello.ID); agent.Provider != "demo" {
-		t.Fatalf("the task started with %q, not the agent picked in the bar", agent.Provider)
+	if session := sessionOf(hello.ID); session.Provider != "demo" {
+		t.Fatalf("the task started with %q, not the session picked in the bar", session.Provider)
 	}
 	app.Press("id:home-section-toggle-working")
 	app.WaitFor("id:home-section-working >> id:home-row-"+hello.ID, 3*time.Second)
 
 	// 3. A permission and a question show under Needs you, the question's options on its row and in the detail pane.
-	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialSession: demo, InitialPrompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Storage", InitialAgent: demo, InitialPrompt: "Ask a question about storage"})
+	ask, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Storage", InitialSession: demo, InitialPrompt: "Ask a question about storage"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	permAgent, askAgent := agentOf(perm.Workspace.ID), agentOf(ask.Workspace.ID)
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, permAgent.ID).PendingPermissions) == 1 })
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, askAgent.ID).PendingQuestions) == 1 })
+	permSession, askSession := sessionOf(perm.Workspace.ID), sessionOf(ask.Workspace.ID)
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, permSession.ID).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, askSession.ID).PendingQuestions) == 1 })
 	release()
 	app.WaitFor("id:home-section-needs >> id:home-row-"+perm.Workspace.ID, 5*time.Second)
 	app.WaitFor("id:home-section-needs >> id:home-row-"+ask.Workspace.ID, 5*time.Second)
@@ -188,7 +188,7 @@ func HomeTriage(t *testing.T) {
 	app.Press("id:home-select-" + perm.Workspace.ID)
 	app.Focus("id:home-list")
 	app.Key("a")
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, permAgent.ID).PendingPermissions) == 0 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, permSession.ID).PendingPermissions) == 0 })
 	if app.Exists("id:workspace-surface") || !app.Exists("id:home-surface") {
 		t.Fatal("approving from the list left Home")
 	}
@@ -197,13 +197,13 @@ func HomeTriage(t *testing.T) {
 	app.Press("id:home-select-" + ask.Workspace.ID)
 	app.Focus("id:home-list")
 	app.Key("1")
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, askAgent.ID).PendingQuestions) == 0 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, askSession.ID).PendingQuestions) == 0 })
 	if app.Exists("id:workspace-surface") {
 		t.Fatal("answering from the list left Home")
 	}
 
 	// 5. e finishes a ready workspace; mod+z takes it back.
-	if _, err := cl.WaitForFinish(ctx, permAgent.ID, 10000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, permSession.ID, 10000); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -224,10 +224,10 @@ func HomeTriage(t *testing.T) {
 	app.Key("r")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-reply").Focused })
 
-	// 6. A row's Open lands on its agent.
+	// 6. A row's Open lands on its session.
 	app.Press("id:home-open-" + ask.Workspace.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.WaitFor("id:agent-conversation >> text:Ask a question about storage >> nth=0", 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Ask a question about storage >> nth=0", 5*time.Second)
 
 	// 7. mod+8 comes back to Home.
 	app.Key("mod+8")
@@ -266,8 +266,8 @@ func HomeRecovery(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 390, 844, nil, r)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
-	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialSession: demo, InitialPrompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,11 +292,11 @@ func HomeRecovery(t *testing.T) {
 		if w.ID == perm.Workspace.ID {
 			continue
 		}
-		agents, err := cl.ListAgents(ctx, w.ID, false)
-		if err != nil || len(agents) != 1 {
-			t.Fatalf("recovery agent count=%d err=%v", len(agents), err)
+		sessions, err := cl.ListSessions(ctx, w.ID, false)
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("recovery session count=%d err=%v", len(sessions), err)
 		}
-		if _, err := cl.WaitForFinish(ctx, agents[0].ID, 15000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, sessions[0].ID, 15000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -318,7 +318,7 @@ func HomeCompact(t *testing.T) {
 	app.Screenshot("home/after-compact")
 }
 
-// DevelopmentLaunch exercises real delayed agent hydration on the group's original server.
+// DevelopmentLaunch exercises real delayed session hydration on the group's original server.
 func DevelopmentLaunch(t *testing.T) {
 	for _, action := range []string{"open", "typing", "navigate"} {
 		t.Run(action, func(t *testing.T) {
@@ -339,10 +339,10 @@ func DevelopmentLaunch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			const id = "ag-lab-restore"
+			const id = "se-lab-restore"
 			var s *state.AppState
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				s = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, LaunchAgent: &state.AgentDeepLink{ServerID: d.ServerID(), AgentID: id}})
+				s = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, LaunchSession: &state.SessionDeepLink{ServerID: d.ServerID(), SessionID: id}})
 				return shell.Root{App: s}
 			}, nsgotest.Size(1280, 820), fixture.EnglishStorage(nil), fixture.FocusingViews())
 			app.WaitFor("id:home-dispatch-input", 8*time.Second)
@@ -364,21 +364,21 @@ func DevelopmentLaunch(t *testing.T) {
 				app.Post(func() { s.OpenSetting(state.SettingsGeneral) })
 				app.WaitFor("id:btn-settings-back", 5*time.Second)
 			}
-			_, err = cl.CreateAgent(ctx, protocol.CreateAgentRequest{AgentID: id, Cwd: cwd, WorkspaceID: ws.Workspace.ID, Config: protocol.AgentConfig{Provider: "demo"}})
+			_, err = cl.CreateSession(ctx, protocol.CreateSessionRequest{SessionID: id, Cwd: cwd, WorkspaceID: ws.Workspace.ID, Config: protocol.SessionConfig{Provider: "demo"}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			app.Post(s.RefreshAll)
-			app.WaitUntil(10*time.Second, func() bool { return observe(func() bool { return s.Agent(id) != nil }) })
+			app.WaitUntil(10*time.Second, func() bool { return observe(func() bool { return s.Session(id) != nil }) })
 			app.Settle()
 			switch action {
 			case "open":
-				app.WaitFor("id:agent-composer", 5*time.Second)
+				app.WaitFor("id:session-composer", 5*time.Second)
 				if !fixture.Headless() {
 					app.Settle()
 					app.Screenshot("development-launch/after")
 				}
-				if !observe(func() bool { return s.SelectedAgentID.GetUntracked() == id }) {
+				if !observe(func() bool { return s.SelectedSessionID.GetUntracked() == id }) {
 					t.Fatal("wrong recipient")
 				}
 			case "typing":

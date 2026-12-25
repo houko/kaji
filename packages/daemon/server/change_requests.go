@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
-	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the agent PR watches, and the change requests linked to agents from their output, all sharing one per-host poller.
+// changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the session PR watches, and the change requests linked to sessions from their output, all sharing one per-host poller.
 type changeRequestRuntime struct {
 	d       *Daemon
 	poller  *git.ChangeRequestPoller
@@ -38,7 +38,7 @@ type changeRequestRuntime struct {
 	done     chan struct{}
 	unsubAg  func()
 
-	// refsMu serializes the read-modify-write of agent PR refs, so a status read and a link from a finished turn never overwrite each other's fields.
+	// refsMu serializes the read-modify-write of session PR refs, so a status read and a link from a finished turn never overwrite each other's fields.
 	refsMu sync.Mutex
 }
 
@@ -64,12 +64,12 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 		HomeDir: d.cfgMgr.HomeDir(),
 		Poller:  poller,
 		Read:    d.git.ReadChangeRequest,
-		IsActive: func(agentID string) bool {
-			snap, ok := d.agents.Get(agentID)
-			return ok && !snap.Archived && snap.Status != protocol.AgentStatusClosed
+		IsActive: func(sessionID string) bool {
+			snap, ok := d.sessions.Get(sessionID)
+			return ok && !snap.Archived && snap.Status != protocol.SessionStatusClosed
 		},
-		Deliver: func(agentID, text string) error {
-			_, err := d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text})
+		Deliver: func(sessionID, text string) error {
+			_, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
 			return err
 		},
 		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
@@ -110,17 +110,17 @@ func (rt *changeRequestRuntime) start() {
 	if err := rt.watches.Start(); err != nil {
 		log.Printf("change request watches could not recover: %v", err)
 	}
-	rt.unsubAg = rt.d.agents.Subscribe("change-request-watches", agent.Listener{
-		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
-			if snap.Archived || snap.Status == protocol.AgentStatusClosed {
+	rt.unsubAg = rt.d.sessions.Subscribe("change-request-watches", session.Listener{
+		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
+			if snap.Archived || snap.Status == protocol.SessionStatusClosed {
 				rt.watches.Archive(snap.ID)
 			}
 		},
-		OnDeleted: func(agentID string) {
-			rt.watches.Archive(agentID)
-			rt.forgetAgentPRRefs(agentID)
+		OnDeleted: func(sessionID string) {
+			rt.watches.Archive(sessionID)
+			rt.forgetSessionPRRefs(sessionID)
 		},
-		OnStreamEvent: rt.onAgentStream,
+		OnStreamEvent: rt.onSessionStream,
 	})
 	rt.poller.Start()
 	rt.stop = make(chan struct{})
@@ -477,7 +477,7 @@ func sameCheckoutPath(a, b string) bool {
 	return resolve(a) == resolve(b)
 }
 
-// handleChangeRequestSessionRPC implements PR checkout trust, PR timelines, agent PR watches and worktree archive RPCs.
+// handleChangeRequestSessionRPC implements PR checkout trust, PR timelines, session PR watches and worktree archive RPCs.
 func (d *Daemon) handleChangeRequestSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceTrustReq:
@@ -507,7 +507,7 @@ func (d *Daemon) handleChangeRequestSessionRPC(ctx context.Context, client *wsCl
 			return true
 		}
 		sctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		res, err := d.cr.watches.Subscribe(sctx, req.AgentID, req.URL)
+		res, err := d.cr.watches.Subscribe(sctx, req.SessionID, req.URL)
 		cancel()
 		d.sendSessionReply(client, protocol.MsgChangeRequestSubscribeResp, sm.RequestID, res, err)
 		return true
@@ -519,18 +519,18 @@ func (d *Daemon) handleChangeRequestSessionRPC(ctx context.Context, client *wsCl
 			d.sendSessionReply(client, protocol.MsgChangeRequestUnsubResp, sm.RequestID, nil, errors.New("change request watches are unavailable"))
 			return true
 		}
-		res, err := d.cr.watches.Unsubscribe(req.AgentID, req.URL)
+		res, err := d.cr.watches.Unsubscribe(req.SessionID, req.URL)
 		d.sendSessionReply(client, protocol.MsgChangeRequestUnsubResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgChangeRequestWatchListReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		var list []protocol.ChangeRequestWatch
 		if d.cr != nil {
-			list = d.cr.watches.List(req.AgentID)
+			list = d.cr.watches.List(req.SessionID)
 		}
 		if list == nil {
 			list = []protocol.ChangeRequestWatch{}

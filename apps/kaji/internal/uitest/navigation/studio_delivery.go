@@ -325,8 +325,8 @@ func StudioProject(t *testing.T) {
 		t.Fatal(tasks)
 	}
 	for _, task := range tasks {
-		agent, err := cl.GetAgent(studioRequest(t), task.AgentID)
-		if err != nil || agent.WorkspaceID != task.WorkspaceID || agent.Cwd == dir || task.WorkspaceID == items[0].WorkspaceID {
+		session, err := cl.GetSession(studioRequest(t), task.SessionID)
+		if err != nil || session.WorkspaceID != task.WorkspaceID || session.Cwd == dir || task.WorkspaceID == items[0].WorkspaceID {
 			t.Fatal("task isolation", err)
 		}
 	}
@@ -352,7 +352,7 @@ func StudioProject(t *testing.T) {
 	app.WaitForGone("id:ship-commit-dialog", 5*time.Second)
 	app.WaitFor("id:ship-action", 10*time.Second)
 	app.WaitFor("id:ship-result >> text:已提交", 20*time.Second)
-	a, err := cl.GetAgent(studioRequest(t), items[0].AgentID)
+	a, err := cl.GetSession(studioRequest(t), items[0].SessionID)
 	if err != nil || a.Cwd == dir {
 		t.Fatal("not in a separate worktree", err)
 	}
@@ -424,7 +424,7 @@ func StudioDelivery(t *testing.T) {
 	if result.Summary != "已核对 index.html，首页标题与设计稿一致。" {
 		t.Fatalf("handoff failed: %+v", result)
 	}
-	lead, err := cl.GetAgent(ctx, item.AgentID)
+	lead, err := cl.GetSession(ctx, item.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func StudioDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.WaitAgentStatus(t, ctx, cl, item.AgentID, protocol.AgentStatusRunning)
+	fixture.WaitSessionStatus(t, ctx, cl, item.SessionID, protocol.SessionStatusRunning)
 	second, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Other Lead", Provider: provider.ID()})
 	if err != nil {
 		t.Fatal(err)
@@ -461,10 +461,10 @@ func StudioDelivery(t *testing.T) {
 	if done := wait(other.ID); done.Summary != "已核对 index.html，首页标题与设计稿一致。" {
 		t.Fatal("independent team did not finish during the first assignment", done)
 	}
-	if a, err := cl.GetAgent(ctx, item.AgentID); err != nil || a.Status != protocol.AgentStatusRunning {
+	if a, err := cl.GetSession(ctx, item.SessionID); err != nil || a.Status != protocol.SessionStatusRunning {
 		t.Fatal("first assignment was interrupted", err)
 	}
-	if err := cl.AbortAgent(ctx, item.AgentID); err != nil {
+	if err := cl.AbortSession(ctx, item.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if stopped := wait(item.ID); stopped.Studio.Phase != "stopped" || len(stopped.Studio.Hires) != 0 {
@@ -485,12 +485,12 @@ func StudioDelivery(t *testing.T) {
 	}
 	for i, room := range []string{"product", "meeting", "meeting", "meeting", "meeting", "design", "engineering", "launch"} {
 		step := m.Steps[i]
-		if step.Room != room || step.AgentID == "" || step.Report == "" {
+		if step.Room != room || step.SessionID == "" || step.Report == "" {
 			t.Fatalf("step %d %+v", i, step)
 		}
 	}
 	for i, h := range m.Hires {
-		if h.AgentID != m.Steps[i+1].AgentID || h.AgentID != m.Steps[i+5].AgentID {
+		if h.SessionID != m.Steps[i+1].SessionID || h.SessionID != m.Steps[i+5].SessionID {
 			t.Fatalf("participant changed after meeting: %+v", h)
 		}
 	}
@@ -571,7 +571,7 @@ func StudioRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := cl.GetAgent(ctx, item.AgentID)
+	a, err := cl.GetSession(ctx, item.SessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +625,7 @@ func StudioRecovery(t *testing.T) {
 	}
 	resume(next)
 	done := get()
-	if done.Studio.Phase != "review" || done.Studio.Hires[1].AgentID != stopped.Studio.Hires[1].AgentID || done.Summary == "" {
+	if done.Studio.Phase != "review" || done.Studio.Hires[1].SessionID != stopped.Studio.Hires[1].SessionID || done.Summary == "" {
 		t.Fatal(done.WaitReason, done.Studio)
 	}
 }
@@ -681,7 +681,7 @@ func StudioLiveCodex(t *testing.T) {
 			if m.Phase != "review" || !m.Evidence.Passed() || len(m.Tasks) == 0 || m.Evidence.Diff.Files == 0 {
 				t.Fatal("unverified delivery", item.WaitReason, m.Evidence)
 			}
-			a, err := cl.GetAgent(ctx, item.AgentID)
+			a, err := cl.GetSession(ctx, item.SessionID)
 			if err != nil || a.Cwd == dir {
 				t.Fatal("checkout isolation", err)
 			}

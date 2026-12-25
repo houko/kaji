@@ -68,7 +68,7 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 			deps.game.Staff.Get(),
 			deps.items(),
 			deps.bots(),
-			deps.app.Agents.Get(),
+			deps.app.Sessions.Get(),
 			deps.house.Get(),
 			deps.floors(),
 			time.Now(),
@@ -118,8 +118,8 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 		d.commandText.Set("")
 		deps.emitBeam("@ceo", plan.Room, emp.Seat, plan.BeamKind)
 		switch plan.Route {
-		case routeSteer, routeAgent:
-			deps.game.CommandAgent(plan.AgentID, plan.Text, plan.Route == routeSteer, func(ok bool) {
+		case routeSteer, routeSession:
+			deps.game.CommandSession(plan.SessionID, plan.Text, plan.Route == routeSteer, func(ok bool) {
 				if ok {
 					deps.app.NotifyInfo(locales.StudioControlSent(cx))
 				} else if deps.selectedID.GetUntracked() == emp.ID && d.commandText.GetUntracked() == "" {
@@ -184,14 +184,14 @@ func newControlDesk(cx *core.Scope, deps controlRoomDeps) *controlDesk {
 		}
 		sent := 0
 		seenMission := map[string]bool{}
-		seenAgent := map[string]bool{}
+		seenSession := map[string]bool{}
 		for _, e := range d.roster() {
 			if e.Status == ctrlIdle && !e.HasMission {
 				continue
 			}
-			if e.AgentID != "" && !seenAgent[e.AgentID] {
-				seenAgent[e.AgentID] = true
-				deps.game.CommandAgent(e.AgentID, text, e.Status == ctrlWorking || e.Status == ctrlThinking, ended)
+			if e.SessionID != "" && !seenSession[e.SessionID] {
+				seenSession[e.SessionID] = true
+				deps.game.CommandSession(e.SessionID, text, e.Status == ctrlWorking || e.Status == ctrlThinking, ended)
 				if e.Level == level {
 					deps.emitBeam("@ceo", e.Room, e.Seat, "broadcast")
 				}
@@ -251,7 +251,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 			TestID:    "studio-ctrl-perm-allow",
 			LabelFunc: func() string { return locales.PermissionAllowOnce(cx) },
 			OnPress: func(core.PressEvent) {
-				d.deps.app.ResolvePermission(emp.AgentID, perm.ID, protocol.PermissionAllowOnce)
+				d.deps.app.ResolvePermission(emp.SessionID, perm.ID, protocol.PermissionAllowOnce)
 				d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 			},
 			Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
@@ -261,7 +261,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 			TestID:    "studio-ctrl-perm-always",
 			LabelFunc: func() string { return locales.PermissionAllowAlways(cx) },
 			OnPress: func(core.PressEvent) {
-				d.deps.app.ResolvePermission(emp.AgentID, perm.ID, protocol.PermissionAllowAlways)
+				d.deps.app.ResolvePermission(emp.SessionID, perm.ID, protocol.PermissionAllowAlways)
 				d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 			},
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0x46f0c8, .18)},
@@ -271,7 +271,7 @@ func (d *controlDesk) permission(cx *core.Scope, emp controlEmployee) core.Node 
 			TestID:    "studio-ctrl-perm-deny",
 			LabelFunc: func() string { return locales.PermissionDeny(cx) },
 			OnPress: func(core.PressEvent) {
-				d.deps.app.DenyPermission(emp.AgentID, perm.ID, "")
+				d.deps.app.DenyPermission(emp.SessionID, perm.ID, "")
 			},
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0xff6b60, .20)},
 			Children: []core.Node{theme.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), theme.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
@@ -300,7 +300,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 	qHeader := nonEmptyStr(q.Title, locales.StudioApprovals(cx))
 	qBody := q.PlanText
 	qKey := qHeader
-	var opts []protocol.AgentQuestionOption
+	var opts []protocol.SessionQuestionOption
 	if len(q.Questions) > 0 {
 		qBody = q.Questions[0].Question
 		qKey = nonEmptyStr(q.Questions[0].Header, q.Questions[0].Question)
@@ -318,7 +318,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 				TestID:    "studio-ctrl-plan-approve",
 				LabelFunc: func() string { return locales.StudioControlApprovePlan(cx) },
 				OnPress: func(core.PressEvent) {
-					d.deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{AgentID: emp.AgentID, QuestionID: q.ID, Approved: true})
+					d.deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: emp.SessionID, QuestionID: q.ID, Approved: true})
 					d.deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
 				},
 				Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
@@ -334,7 +334,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 				LabelFunc: func() string { return opt.Label },
 				OnPress: func(core.PressEvent) {
 					d.deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{
-						AgentID:    emp.AgentID,
+						SessionID:  emp.SessionID,
 						QuestionID: q.ID,
 						Approved:   true,
 						Answers:    map[string]string{qKey: opt.Label},
@@ -354,7 +354,7 @@ func (d *controlDesk) question(cx *core.Scope, emp controlEmployee) core.Node {
 			}
 			d.replyText.Set("")
 			d.deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{
-				AgentID:    emp.AgentID,
+				SessionID:  emp.SessionID,
 				QuestionID: q.ID,
 				Approved:   true,
 				Answers:    map[string]string{qKey: ans},
@@ -394,7 +394,7 @@ func (d *controlDesk) command(cx *core.Scope, emp controlEmployee) core.Node {
 		},
 		motion.Button{
 			TestID:    "studio-ctrl-cmd-send",
-			LabelFunc: func() string { return locales.AgentSend(cx) },
+			LabelFunc: func() string { return locales.SessionSend(cx) },
 			OnPress:   func(core.PressEvent) { d.sendInlineCommand(emp) },
 			Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 11), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: ctrlTeal()},
 			Children:  []core.Node{theme.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) })},
@@ -402,7 +402,7 @@ func (d *controlDesk) command(cx *core.Scope, emp controlEmployee) core.Node {
 	}}
 }
 
-// actions are the mission and agent controls that apply to the employee, nil when none does.
+// actions are the mission and session controls that apply to the employee, nil when none does.
 func (d *controlDesk) actions(cx *core.Scope, emp controlEmployee) core.Node {
 	quickBtn := func(id string, icon func() *core.SVG, label string, tint core.Color, onPress func()) core.Node {
 		return motion.Button{
@@ -423,9 +423,9 @@ func (d *controlDesk) actions(cx *core.Scope, emp controlEmployee) core.Node {
 		}))
 	}
 	if emp.Status == ctrlWorking || emp.Status == ctrlThinking {
-		quickActions = append(quickActions, quickBtn("studio-ctrl-stop", lucide.Square, locales.AgentStop(cx), core.RGB(0xff8e85), func() {
-			if emp.AgentID != "" {
-				d.deps.app.Bots.StopAgent(emp.AgentID)
+		quickActions = append(quickActions, quickBtn("studio-ctrl-stop", lucide.Square, locales.SessionStop(cx), core.RGB(0xff8e85), func() {
+			if emp.SessionID != "" {
+				d.deps.app.Bots.StopSession(emp.SessionID)
 			} else if emp.HasMission {
 				if it := d.deps.find(emp.MissionID); it.ID != "" {
 					d.deps.game.Control(it, "stop", "")
@@ -449,9 +449,9 @@ func (d *controlDesk) actions(cx *core.Scope, emp controlEmployee) core.Node {
 			}
 		}))
 	}
-	if emp.AgentID != "" {
+	if emp.SessionID != "" {
 		quickActions = append(quickActions, quickBtn("studio-ctrl-open-chat", lucide.MessageCircle, locales.StudioControlOpenChat(cx), core.RGB(0x9fb6d2), func() {
-			d.deps.app.OpenAgent(emp.AgentID)
+			d.deps.app.OpenSession(emp.SessionID)
 		}))
 	}
 	if len(quickActions) == 0 {

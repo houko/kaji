@@ -5,20 +5,20 @@ import "testing"
 func TestWorkspaceProvenance(t *testing.T) {
 	run := map[string]string{LabelScheduleRun: "run-1"}
 	cases := []struct {
-		name   string
-		ws     Workspace
-		agents []AgentSnapshot
-		want   WorkspaceProvenance
+		name     string
+		ws       Workspace
+		sessions []SessionSnapshot
+		want     WorkspaceProvenance
 	}{
 		{"legacy", Workspace{ID: "w"}, nil, ProvenanceUser},
 		{"recorded", Workspace{ID: "w", CreatedBy: ProvenanceCLI}, nil, ProvenanceCLI},
 		{"arena wins", Workspace{ID: "w", CreatedBy: ProvenanceUser, ArenaGroupID: "arena-1"}, nil, ProvenanceArena},
-		{"schedule run", Workspace{ID: "w"}, []AgentSnapshot{{WorkspaceID: "w", Labels: run}, {WorkspaceID: "x"}}, ProvenanceSchedule},
-		{"schedule ran in a user workspace", Workspace{ID: "w"}, []AgentSnapshot{{WorkspaceID: "w", Labels: run}, {WorkspaceID: "w"}}, ProvenanceUser},
-		{"recorded creator beats schedule labels", Workspace{ID: "w", CreatedBy: ProvenanceUser}, []AgentSnapshot{{WorkspaceID: "w", Labels: run}}, ProvenanceUser},
+		{"schedule run", Workspace{ID: "w"}, []SessionSnapshot{{WorkspaceID: "w", Labels: run}, {WorkspaceID: "x"}}, ProvenanceSchedule},
+		{"schedule ran in a user workspace", Workspace{ID: "w"}, []SessionSnapshot{{WorkspaceID: "w", Labels: run}, {WorkspaceID: "w"}}, ProvenanceUser},
+		{"recorded creator beats schedule labels", Workspace{ID: "w", CreatedBy: ProvenanceUser}, []SessionSnapshot{{WorkspaceID: "w", Labels: run}}, ProvenanceUser},
 	}
 	for _, tc := range cases {
-		if got := tc.ws.Provenance(tc.agents); got != tc.want {
+		if got := tc.ws.Provenance(tc.sessions); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -34,7 +34,7 @@ func TestWorkspaceCreatorFor(t *testing.T) {
 		{ClientDesktop, "ios", ProvenanceOtherClient},
 		{ClientDesktop, "js", ProvenanceOtherClient},
 		{ClientCLI, "linux", ProvenanceCLI},
-		{ClientMCP, "", ProvenanceMCPAgent},
+		{ClientMCP, "", ProvenanceMCPSession},
 		{ClientMobile, "", ProvenanceOtherClient},
 		{"", "", ProvenanceUser},
 	}

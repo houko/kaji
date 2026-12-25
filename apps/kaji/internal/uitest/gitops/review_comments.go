@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the agent on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the agent's draft.
+// ReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the session on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the session's draft.
 func ReviewCommentColumn(t *testing.T) {
 	fakePRLoopGitHubCLI(t, t.TempDir())
 	app, d := fixture.StartTestApp(t, 1440, 900, nsgotest.Environment(core.Environment{HardwareKeyboard: true}))
@@ -33,14 +33,14 @@ func ReviewCommentColumn(t *testing.T) {
 		t.Fatalf("list workspaces: %v", err)
 	}
 	wsID, demoDir := wss[0].ID, wss[0].Cwd
-	agents, err := cl.ListAgents(ctx, wsID, false)
-	if err != nil || len(agents) == 0 {
-		t.Fatalf("list agents: %v", err)
+	sessions, err := cl.ListSessions(ctx, wsID, false)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("list sessions: %v", err)
 	}
-	agentID := agents[0].ID
+	sessionID := sessions[0].ID
 	app.WaitUntil(10*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agentID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, sessionID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	})
 
 	// The demo's work is committed on main and pushed; a feature branch, which has pull request #42, changes two files without committing them.
@@ -131,25 +131,25 @@ func ReviewCommentColumn(t *testing.T) {
 	app.WaitForGone("id:review-comment-PRRT_1", 3*time.Second)
 	app.WaitFor("id:review-comment-"+note.ID, 3*time.Second)
 
-	// 6. → composer adds the note to the agent's composer as a chip naming its file and line, which Chat shows and which can be removed.
+	// 6. → composer adds the note to the session's composer as a chip naming its file and line, which Chat shows and which can be removed.
 	app.Press("id:review-comment-quote-" + note.ID)
 	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("id:composer-context-attachment-review_comment >> text:beta.go:1", 3*time.Second)
-	if got := app.Find("id:agent-composer-input").Text; got != "" {
+	if got := app.Find("id:session-composer-input").Text; got != "" {
 		t.Fatalf("the comment went into the draft as text: %q", got)
 	}
 	app.Press("id:composer-context-attachment-review_comment >> role:button")
 	app.WaitForGone("id:composer-context-attachment-review_comment", 3*time.Second)
 
-	// 4. mod+enter sends the listed open comments to the agent on screen.
+	// 4. mod+enter sends the listed open comments to the session on screen.
 	app.Key("mod+alt+4")
 	app.WaitFor("id:review-comment-"+note.ID, 5*time.Second)
 	app.Key("mod+enter")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	var sent string
 	app.WaitUntil(10*time.Second, func() bool {
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, Limit: 50})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Direction: protocol.TimelineDirectionTail, Limit: 50})
 		if err != nil {
 			return false
 		}

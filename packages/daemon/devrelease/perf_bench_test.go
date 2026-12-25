@@ -120,17 +120,17 @@ func BenchmarkPruneVersionsWithOldDirs(b *testing.B) {
 	}
 }
 
-func BenchmarkIdleAgents(b *testing.B) {
-	agents := make([]protocol.AgentSnapshot, 64)
-	for i := range agents {
-		agents[i] = protocol.AgentSnapshot{
+func BenchmarkIdleSessions(b *testing.B) {
+	sessions := make([]protocol.SessionSnapshot, 64)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
 			ID:     "ag-" + string(rune('a'+(i%26))) + string(rune('0'+(i%10))),
-			Status: protocol.AgentStatusIdle,
+			Status: protocol.SessionStatusIdle,
 		}
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := IdleAgents(agents); err != nil {
+		if _, err := IdleSessions(sessions); err != nil {
 			b.Fatal(err)
 		}
 	}

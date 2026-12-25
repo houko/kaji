@@ -56,44 +56,44 @@ func TestRepositoryPaneAvailability(t *testing.T) {
 	}
 }
 
-func TestAgentsWorkingInCheckout(t *testing.T) {
+func TestSessionsWorkingInCheckout(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
-	s := &AppState{Scope: cx, Agents: core.NewSignalFunc(cx, []protocol.AgentSnapshot{
-		{ID: "1", Title: "Builder", WorkspaceID: "ws", Cwd: `C:\src\app`, Status: protocol.AgentStatusRunning},
-		{ID: "2", Title: "Idle", WorkspaceID: "ws", Status: protocol.AgentStatusIdle},
-		{ID: "3", Title: "Neighbour", WorkspaceID: "third", Cwd: "C:/src/app/", Status: protocol.AgentStatusInitializing},
-		{ID: "4", Title: "Fixer", WorkspaceID: "other", Cwd: `C:\src\fix`, Status: protocol.AgentStatusRunning},
-		{ID: "5", Title: "Gone", WorkspaceID: "ws", Archived: true, Status: protocol.AgentStatusRunning},
+	s := &AppState{Scope: cx, Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot{
+		{ID: "1", Title: "Builder", WorkspaceID: "ws", Cwd: `C:\src\app`, Status: protocol.SessionStatusRunning},
+		{ID: "2", Title: "Idle", WorkspaceID: "ws", Status: protocol.SessionStatusIdle},
+		{ID: "3", Title: "Neighbour", WorkspaceID: "third", Cwd: "C:/src/app/", Status: protocol.SessionStatusInitializing},
+		{ID: "4", Title: "Fixer", WorkspaceID: "other", Cwd: `C:\src\fix`, Status: protocol.SessionStatusRunning},
+		{ID: "5", Title: "Gone", WorkspaceID: "ws", Archived: true, Status: protocol.SessionStatusRunning},
 	}, nil)}
 	trees := []string{"C:/src/app", "C:/src/fix"}
-	if got := s.AgentsWorkingIn("ws", []string{"C:/src/app"}, trees); !slices.Equal(got, []string{"Builder", "Neighbour"}) {
+	if got := s.SessionsWorkingIn("ws", []string{"C:/src/app"}, trees); !slices.Equal(got, []string{"Builder", "Neighbour"}) {
 		t.Fatalf("in the workspace: %v", got)
 	}
-	if got := s.AgentsWorkingIn("", []string{"C:/src/fix"}, trees); !slices.Equal(got, []string{"Fixer"}) {
+	if got := s.SessionsWorkingIn("", []string{"C:/src/fix"}, trees); !slices.Equal(got, []string{"Fixer"}) {
 		t.Fatalf("in another worktree: %v", got)
 	}
-	// An agent below the checkout's top works in it, unless a worktree kept there is what it works in.
+	// A session below the checkout's top works in it, unless a worktree kept there is what it works in.
 	trees = []string{"/src/app", "/src/app/.trees/fix"}
-	s.Agents.Set([]protocol.AgentSnapshot{
-		{ID: "1", Title: "Web", WorkspaceID: "web", Cwd: "/src/app/apps/web", Status: protocol.AgentStatusRunning},
-		{ID: "2", Title: "Tree", WorkspaceID: "tree", Cwd: "/src/app/.trees/fix/apps", Status: protocol.AgentStatusRunning},
-		{ID: "3", Title: "Lookalike", WorkspaceID: "x", Cwd: "/src/app2", Status: protocol.AgentStatusRunning},
+	s.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "1", Title: "Web", WorkspaceID: "web", Cwd: "/src/app/apps/web", Status: protocol.SessionStatusRunning},
+		{ID: "2", Title: "Tree", WorkspaceID: "tree", Cwd: "/src/app/.trees/fix/apps", Status: protocol.SessionStatusRunning},
+		{ID: "3", Title: "Lookalike", WorkspaceID: "x", Cwd: "/src/app2", Status: protocol.SessionStatusRunning},
 	})
-	if got := s.AgentsWorkingIn("ws", []string{"/src/app"}, trees); !slices.Equal(got, []string{"Web"}) {
+	if got := s.SessionsWorkingIn("ws", []string{"/src/app"}, trees); !slices.Equal(got, []string{"Web"}) {
 		t.Fatalf("below the checkout: %v", got)
 	}
-	if got := s.AgentsWorkingIn("", []string{"/src/app/.trees/fix"}, trees); !slices.Equal(got, []string{"Tree"}) {
+	if got := s.SessionsWorkingIn("", []string{"/src/app/.trees/fix"}, trees); !slices.Equal(got, []string{"Tree"}) {
 		t.Fatalf("in the worktree inside it: %v", got)
 	}
-	if got := s.AgentsWorkingIn("", []string{"C:/src/none"}, trees); len(got) != 0 {
+	if got := s.SessionsWorkingIn("", []string{"C:/src/none"}, trees); len(got) != 0 {
 		t.Fatalf("in an unused worktree: %v", got)
 	}
-	// An agent's own subagents can go on after its turn.
-	s.Agents.Set([]protocol.AgentSnapshot{
-		{ID: "1", Title: "Delegator", WorkspaceID: "ws", Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning}}},
-		{ID: "2", Title: "Dismissed", WorkspaceID: "ws", Status: protocol.AgentStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
+	// A session's own subagents can go on after its turn.
+	s.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "1", Title: "Delegator", WorkspaceID: "ws", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning}}},
+		{ID: "2", Title: "Dismissed", WorkspaceID: "ws", Status: protocol.SessionStatusIdle, ProviderSubagents: []protocol.ProviderSubagent{{Status: protocol.ProviderSubagentRunning, Dismissed: true}}},
 	})
-	if got := s.AgentsWorkingIn("ws", nil, nil); !slices.Equal(got, []string{"Delegator"}) {
+	if got := s.SessionsWorkingIn("ws", nil, nil); !slices.Equal(got, []string{"Delegator"}) {
 		t.Fatalf("with subagents: %v", got)
 	}
 }

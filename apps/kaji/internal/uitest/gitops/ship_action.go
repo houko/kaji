@@ -60,13 +60,13 @@ func ShipPrimaryAction(t *testing.T) {
 	if err != nil || len(list) == 0 {
 		t.Fatalf("list workspaces: %v", err)
 	}
-	agents, err := cl.ListAgents(ctx, list[0].ID, false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("list agents: %v (%d)", err, len(agents))
+	sessions, err := cl.ListSessions(ctx, list[0].ID, false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("list sessions: %v (%d)", err, len(sessions))
 	}
 	app.WaitUntil(10*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agents[0].ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, sessions[0].ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	})
 	// A metadata model that is not installed makes the generated commit message and PR text the daemon's fallbacks on any machine, instead of a turn of whatever provider the machine has.
 	cfg, err := cl.GetDaemonConfig(ctx)

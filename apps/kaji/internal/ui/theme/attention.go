@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// StateBucketDot is the status dot color for an agent or workspace state bucket (protocol.Bucket*): amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and done (a quiet color) once everything is read.
+// StateBucketDot is the status dot color for a session or workspace state bucket (protocol.Bucket*): amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and done (a quiet color) once everything is read.
 func StateBucketDot(bucket string, dark bool, done core.Color) core.Color {
 	switch bucket {
 	case protocol.BucketNeedsInput:
@@ -65,8 +65,8 @@ func AttentionColor(k state.AttentionKind, dark bool, quiet core.Color) core.Col
 	return quiet
 }
 
-// WaitingLabel says what an agent that ended its turn waits for, "" when it does not wait.
-func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
+// WaitingLabel says what a session that ended its turn waits for, "" when it does not wait.
+func WaitingLabel(cx *core.Scope, a protocol.SessionSnapshot) string {
 	w := a.WaitingOn
 	switch {
 	case w == nil:
@@ -74,10 +74,10 @@ func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 	case w.Lock != "":
 		return locales.AttentionWaitingLock(cx, w.Lock)
 	}
-	return locales.AttentionWaitingAgents(cx, len(w.AgentIDs)+w.Subagents)
+	return locales.AttentionWaitingSessions(cx, len(w.SessionIDs)+w.Subagents)
 }
 
-// ActivityLabel names what an agent does, "" when that says no more than that it works or is idle.
+// ActivityLabel names what a session does, "" when that says no more than that it works or is idle.
 func ActivityLabel(cx *core.Scope, k protocol.ActivityKind) string {
 	switch k {
 	case protocol.ActivityWriting:
@@ -96,9 +96,9 @@ func ActivityLabel(cx *core.Scope, k protocol.ActivityKind) string {
 	return ""
 }
 
-// WorkingLabel says what the working agents of workspace wsID do, or else what top, the agent that carries the workspace, waits for; "" when neither is known.
-func WorkingLabel(cx *core.Scope, agents []protocol.AgentSnapshot, wsID string, top protocol.AgentSnapshot) string {
-	kind := state.WorkspaceActivity(agents, wsID)
+// WorkingLabel says what the working sessions of workspace wsID do, or else what top, the session that carries the workspace, waits for; "" when neither is known.
+func WorkingLabel(cx *core.Scope, sessions []protocol.SessionSnapshot, wsID string, top protocol.SessionSnapshot) string {
+	kind := state.WorkspaceActivity(sessions, wsID)
 	if kind == protocol.ActivityWaiting {
 		return cmp.Or(WaitingLabel(cx, top), ActivityLabel(cx, kind))
 	}

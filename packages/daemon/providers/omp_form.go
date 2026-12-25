@@ -482,18 +482,18 @@ func (r *ompFormReader) flush() {
 // ompFieldQuestion is one form field as a question, and how the answer becomes the field's value.
 type ompFieldQuestion struct {
 	name     string
-	question protocol.AgentQuestionItem
+	question protocol.SessionQuestionItem
 	// value maps the answer (nil for none) to the form value: a string, a []string, or nil to omit the field.
 	value func(answer *string) any
 }
 
 const ompDefaultTag = "Default"
 
-func ompCardOption(label string, isDefault bool) protocol.AgentQuestionOption {
+func ompCardOption(label string, isDefault bool) protocol.SessionQuestionOption {
 	if isDefault {
-		return protocol.AgentQuestionOption{Label: label, Description: ompDefaultTag}
+		return protocol.SessionQuestionOption{Label: label, Description: ompDefaultTag}
 	}
-	return protocol.AgentQuestionOption{Label: label}
+	return protocol.SessionQuestionOption{Label: label}
 }
 
 type labeledOption struct {
@@ -573,7 +573,7 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		}
 		return ompFieldQuestion{
 			name:     f.name,
-			question: protocol.AgentQuestionItem{Header: f.name, Question: prompt, Options: []protocol.AgentQuestionOption{ompCardOption("Yes", opt.checked), ompCardOption("No", false)}},
+			question: protocol.SessionQuestionItem{Header: f.name, Question: prompt, Options: []protocol.SessionQuestionOption{ompCardOption("Yes", opt.checked), ompCardOption("No", false)}},
 			value: func(a *string) any {
 				checked := opt.checked
 				if a != nil {
@@ -608,7 +608,7 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		}
 		labels = append(labels, none)
 	}
-	q := protocol.AgentQuestionItem{Header: f.name, Question: f.prompt, MultiSelect: array}
+	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt, MultiSelect: array}
 	if q.Question == "" {
 		q.Question = f.name
 	}
@@ -616,7 +616,7 @@ func ompChoiceQuestion(f *ompFormField) ompFieldQuestion {
 		q.Options = append(q.Options, ompCardOption(o.cardLabel, o.checked))
 	}
 	if none != "" {
-		q.Options = append(q.Options, protocol.AgentQuestionOption{Label: none})
+		q.Options = append(q.Options, protocol.SessionQuestionOption{Label: none})
 	}
 	first := func() any {
 		if len(defaults) > 0 {
@@ -672,13 +672,13 @@ func ompFieldQuestionFor(f *ompFormField) ompFieldQuestion {
 	if f.choice {
 		return ompChoiceQuestion(f)
 	}
-	q := protocol.AgentQuestionItem{Header: f.name, Question: f.prompt}
+	q := protocol.SessionQuestionItem{Header: f.name, Question: f.prompt}
 	if q.Question == "" {
 		q.Question = f.name
 	}
 	// A prefilled value is a one-tap option beside the text input.
 	if f.value != "" {
-		q.Options = []protocol.AgentQuestionOption{ompCardOption(f.value, true)}
+		q.Options = []protocol.SessionQuestionOption{ompCardOption(f.value, true)}
 	}
 	return ompFieldQuestion{name: f.name, question: q, value: func(a *string) any {
 		if a != nil && *a != "" {
@@ -719,7 +719,7 @@ func newOMPFormQuestion(src string) (ompFormQuestion, error) {
 			text = "Continue?"
 		}
 		fields = append(fields, ompFieldQuestion{
-			question: protocol.AgentQuestionItem{Header: "Response", Question: text, Options: []protocol.AgentQuestionOption{{Label: "Continue"}}},
+			question: protocol.SessionQuestionItem{Header: "Response", Question: text, Options: []protocol.SessionQuestionOption{{Label: "Continue"}}},
 			value:    func(*string) any { return nil },
 		})
 	} else if form.notes != "" {
@@ -729,8 +729,8 @@ func newOMPFormQuestion(src string) (ompFormQuestion, error) {
 	return ompFormQuestion{fields: fields}, nil
 }
 
-func (q ompFormQuestion) questions() []protocol.AgentQuestionItem {
-	out := make([]protocol.AgentQuestionItem, 0, len(q.fields))
+func (q ompFormQuestion) questions() []protocol.SessionQuestionItem {
+	out := make([]protocol.SessionQuestionItem, 0, len(q.fields))
 	for _, f := range q.fields {
 		out = append(out, f.question)
 	}

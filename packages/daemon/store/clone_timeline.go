@@ -17,30 +17,30 @@ type TimelineCheckpoint struct {
 	EndCheckpointRef string
 }
 
-// HasActiveTimelineRow reports whether agentID has an active (non-retired) timeline row at seq.
-func (s *Store) HasActiveTimelineRow(agentID string, seq int64) (bool, error) {
+// HasActiveTimelineRow reports whether sessionID has an active (non-retired) timeline row at seq.
+func (s *Store) HasActiveTimelineRow(sessionID string, seq int64) (bool, error) {
 	if seq <= 0 {
 		return false, nil
 	}
 	var exists bool
 	err := s.roDB().QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE agent_id = ? AND seq = ? AND retired = 0)`,
-		agentID, seq,
+		`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE session_id = ? AND seq = ? AND retired = 0)`,
+		sessionID, seq,
 	).Scan(&exists)
 	return exists, err
 }
 
-// ListTimelineCheckpoints returns the turn checkpoint refs present on active timeline rows of agentID.
-func (s *Store) ListTimelineCheckpoints(agentID string) ([]TimelineCheckpoint, error) {
+// ListTimelineCheckpoints returns the turn checkpoint refs present on active timeline rows of sessionID.
+func (s *Store) ListTimelineCheckpoints(sessionID string) ([]TimelineCheckpoint, error) {
 	rows, err := s.roDB().Query(`
 		SELECT turn_id,
 		       COALESCE(json_extract(item_json, '$.checkpointRef'), ''),
 		       COALESCE(json_extract(item_json, '$.endCheckpointRef'), '')
 		FROM timeline_rows
-		WHERE agent_id = ? AND retired = 0 AND turn_id != ''
+		WHERE session_id = ? AND retired = 0 AND turn_id != ''
 		  AND (instr(item_json, '"checkpointRef"') > 0 OR instr(item_json, '"endCheckpointRef"') > 0)
 		ORDER BY seq ASC
-	`, agentID)
+	`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,13 +58,13 @@ func (s *Store) ListTimelineCheckpoints(agentID string) ([]TimelineCheckpoint, e
 	return out, rows.Err()
 }
 
-// HasHandoffableTimelineRow reports whether agentID has at least one active timeline row that contributes to a chat-history handoff.
-func (s *Store) HasHandoffableTimelineRow(agentID string) (bool, error) {
+// HasHandoffableTimelineRow reports whether sessionID has at least one active timeline row that contributes to a chat-history handoff.
+func (s *Store) HasHandoffableTimelineRow(sessionID string) (bool, error) {
 	var exists bool
 	err := s.roDB().QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM timeline_rows
-			WHERE agent_id = ? AND retired = 0 AND (
+			WHERE session_id = ? AND retired = 0 AND (
 				item_type IN ('tool_call', 'goal_turn', 'goal_achieved')
 				OR (
 					item_type IN ('user_message', 'assistant_message', 'error')
@@ -76,15 +76,15 @@ func (s *Store) HasHandoffableTimelineRow(agentID string) (bool, error) {
 				)
 			)
 		)
-	`, agentID).Scan(&exists)
+	`, sessionID).Scan(&exists)
 	return exists, err
 }
 
-// CloneTimeline copies srcAgentID's active (retired = 0) timeline rows up to maxSeq (all active rows when maxSeq <= 0)
-// into dstAgentID inside a single SQLite transaction without unmarshaling or re-marshaling JSON in Go.
-// It also clones the corresponding agent_search_text (triggering FTS5 indexing) and tool-sourced agent_files entries,
-// preserving exact sequence remapping when srcAgentID has retired gaps or dstAgentID already has rows.
-func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int, error) {
+// CloneTimeline copies srcSessionID's active (retired = 0) timeline rows up to maxSeq (all active rows when maxSeq <= 0)
+// into dstSessionID inside a single SQLite transaction without unmarshaling or re-marshaling JSON in Go.
+// It also clones the corresponding session_search_text (triggering FTS5 indexing) and tool-sourced session_files entries,
+// preserving exact sequence remapping when srcSessionID has retired gaps or dstSessionID already has rows.
+func (s *Store) CloneTimeline(srcSessionID, dstSessionID string, maxSeq int64) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -98,13 +98,13 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 	var srcMaxSeq int64
 	if maxSeq > 0 {
 		err = tx.QueryRow(
-			`SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq <= ?`,
-			srcAgentID, maxSeq,
+			`SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq <= ?`,
+			srcSessionID, maxSeq,
 		).Scan(&srcCount, &srcMaxSeq)
 	} else {
 		err = tx.QueryRow(
-			`SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ? AND retired = 0`,
-			srcAgentID,
+			`SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`,
+			srcSessionID,
 		).Scan(&srcCount, &srcMaxSeq)
 	}
 	if err != nil {
@@ -116,24 +116,24 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 
 	var dstMaxSeq int64
 	if s.cache != nil {
-		if cached, ok := s.cache.getTimelineMaxSeq(dstAgentID); ok {
+		if cached, ok := s.cache.getTimelineMaxSeq(dstSessionID); ok {
 			dstMaxSeq = cached
-		} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, dstAgentID).Scan(&dstMaxSeq); err != nil {
+		} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
 			return 0, err
 		}
-	} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, dstAgentID).Scan(&dstMaxSeq); err != nil {
+	} else if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, dstSessionID).Scan(&dstMaxSeq); err != nil {
 		return 0, err
 	}
 
 	var dstWorkspaceID string
 	dstEpoch := 1
-	hasDstAgent := true
+	hasDstSession := true
 	err = tx.QueryRow(
-		`SELECT workspace_id, COALESCE(CAST(json_extract(data, '$.epoch') AS INTEGER), 1) FROM agents WHERE id = ?`,
-		dstAgentID,
+		`SELECT workspace_id, COALESCE(CAST(json_extract(data, '$.epoch') AS INTEGER), 1) FROM sessions WHERE id = ?`,
+		dstSessionID,
 	).Scan(&dstWorkspaceID, &dstEpoch)
 	if errors.Is(err, sql.ErrNoRows) {
-		hasDstAgent = false
+		hasDstSession = false
 		dstEpoch = 1
 	} else if err != nil {
 		return 0, err
@@ -149,61 +149,61 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 	if contiguous {
 		if maxSeq > 0 {
 			if _, err := tx.Exec(`
-				INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, seq, 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
-				WHERE agent_id = ? AND retired = 0 AND seq <= ?
+				WHERE session_id = ? AND retired = 0 AND seq <= ?
 				ORDER BY seq ASC
-			`, dstAgentID, dstEpoch, tsNano, srcAgentID, maxSeq); err != nil {
+			`, dstSessionID, dstEpoch, tsNano, srcSessionID, maxSeq); err != nil {
 				return 0, err
 			}
 			searchRes, err = tx.Exec(`
-				INSERT INTO agent_search_text(agent_id, seq, kind, text, ts)
+				INSERT INTO session_search_text(session_id, seq, kind, text, ts)
 				SELECT ?, seq, kind, text, ?
-				FROM agent_search_text
-				WHERE agent_id = ? AND kind != ? AND seq <= ?
-			`, dstAgentID, tsNano, srcAgentID, protocol.SearchKindTitle, maxSeq)
+				FROM session_search_text
+				WHERE session_id = ? AND kind != ? AND seq <= ?
+			`, dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle, maxSeq)
 			if err != nil {
 				return 0, err
 			}
-			if hasDstAgent {
+			if hasDstSession {
 				if _, err := tx.Exec(`
-					INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source)
+					INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source)
 					SELECT ?, ?, path, turn_seq, ?, source
-					FROM agent_files
-					WHERE agent_id = ? AND source = ? AND turn_seq <= ?
-					ON CONFLICT(agent_id, path, turn_seq) DO NOTHING
-				`, dstAgentID, dstWorkspaceID, tsNano, srcAgentID, protocol.AgentFileSourceTool, maxSeq); err != nil {
+					FROM session_files
+					WHERE session_id = ? AND source = ? AND turn_seq <= ?
+					ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+				`, dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool, maxSeq); err != nil {
 					return 0, err
 				}
 			}
 		} else {
 			if _, err := tx.Exec(`
-				INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, seq, 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
-				WHERE agent_id = ? AND retired = 0
+				WHERE session_id = ? AND retired = 0
 				ORDER BY seq ASC
-			`, dstAgentID, dstEpoch, tsNano, srcAgentID); err != nil {
+			`, dstSessionID, dstEpoch, tsNano, srcSessionID); err != nil {
 				return 0, err
 			}
 			searchRes, err = tx.Exec(`
-				INSERT INTO agent_search_text(agent_id, seq, kind, text, ts)
+				INSERT INTO session_search_text(session_id, seq, kind, text, ts)
 				SELECT ?, seq, kind, text, ?
-				FROM agent_search_text
-				WHERE agent_id = ? AND kind != ?
-			`, dstAgentID, tsNano, srcAgentID, protocol.SearchKindTitle)
+				FROM session_search_text
+				WHERE session_id = ? AND kind != ?
+			`, dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle)
 			if err != nil {
 				return 0, err
 			}
-			if hasDstAgent {
+			if hasDstSession {
 				if _, err := tx.Exec(`
-					INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source)
+					INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source)
 					SELECT ?, ?, path, turn_seq, ?, source
-					FROM agent_files
-					WHERE agent_id = ? AND source = ?
-					ON CONFLICT(agent_id, path, turn_seq) DO NOTHING
-				`, dstAgentID, dstWorkspaceID, tsNano, srcAgentID, protocol.AgentFileSourceTool); err != nil {
+					FROM session_files
+					WHERE session_id = ? AND source = ?
+					ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+				`, dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool); err != nil {
 					return 0, err
 				}
 			}
@@ -214,41 +214,41 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 				WITH mapped AS (
 					SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 					FROM timeline_rows
-					WHERE agent_id = ? AND retired = 0 AND seq <= ?
+					WHERE session_id = ? AND retired = 0 AND seq <= ?
 				)
-				INSERT INTO agent_search_text(agent_id, seq, kind, text, ts)
+				INSERT INTO session_search_text(session_id, seq, kind, text, ts)
 				SELECT ?, m.dst_seq, s.kind, s.text, ?
 				FROM mapped m
-				JOIN agent_search_text s
-				  ON s.agent_id = ? AND s.seq = m.src_seq AND s.kind != ?
-			`, dstMaxSeq, srcAgentID, maxSeq, dstAgentID, tsNano, srcAgentID, protocol.SearchKindTitle)
+				JOIN session_search_text s
+				  ON s.session_id = ? AND s.seq = m.src_seq AND s.kind != ?
+			`, dstMaxSeq, srcSessionID, maxSeq, dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle)
 			if err != nil {
 				return 0, err
 			}
-			if hasDstAgent {
+			if hasDstSession {
 				if _, err := tx.Exec(`
 					WITH mapped AS (
 						SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 						FROM timeline_rows
-						WHERE agent_id = ? AND retired = 0 AND seq <= ?
+						WHERE session_id = ? AND retired = 0 AND seq <= ?
 					)
-					INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source)
+					INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source)
 					SELECT ?, ?, f.path, m.dst_seq, ?, f.source
 					FROM mapped m
-					JOIN agent_files f
-					  ON f.agent_id = ? AND f.turn_seq = m.src_seq AND f.source = ?
-					ON CONFLICT(agent_id, path, turn_seq) DO NOTHING
-				`, dstMaxSeq, srcAgentID, maxSeq, dstAgentID, dstWorkspaceID, tsNano, srcAgentID, protocol.AgentFileSourceTool); err != nil {
+					JOIN session_files f
+					  ON f.session_id = ? AND f.turn_seq = m.src_seq AND f.source = ?
+					ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+				`, dstMaxSeq, srcSessionID, maxSeq, dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool); err != nil {
 					return 0, err
 				}
 			}
 			if _, err := tx.Exec(`
-				INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, ? + ROW_NUMBER() OVER (ORDER BY seq ASC), 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
-				WHERE agent_id = ? AND retired = 0 AND seq <= ?
+				WHERE session_id = ? AND retired = 0 AND seq <= ?
 				ORDER BY seq ASC
-			`, dstAgentID, dstEpoch, dstMaxSeq, tsNano, srcAgentID, maxSeq); err != nil {
+			`, dstSessionID, dstEpoch, dstMaxSeq, tsNano, srcSessionID, maxSeq); err != nil {
 				return 0, err
 			}
 		} else {
@@ -256,41 +256,41 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 				WITH mapped AS (
 					SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 					FROM timeline_rows
-					WHERE agent_id = ? AND retired = 0
+					WHERE session_id = ? AND retired = 0
 				)
-				INSERT INTO agent_search_text(agent_id, seq, kind, text, ts)
+				INSERT INTO session_search_text(session_id, seq, kind, text, ts)
 				SELECT ?, m.dst_seq, s.kind, s.text, ?
 				FROM mapped m
-				JOIN agent_search_text s
-				  ON s.agent_id = ? AND s.seq = m.src_seq AND s.kind != ?
-			`, dstMaxSeq, srcAgentID, dstAgentID, tsNano, srcAgentID, protocol.SearchKindTitle)
+				JOIN session_search_text s
+				  ON s.session_id = ? AND s.seq = m.src_seq AND s.kind != ?
+			`, dstMaxSeq, srcSessionID, dstSessionID, tsNano, srcSessionID, protocol.SearchKindTitle)
 			if err != nil {
 				return 0, err
 			}
-			if hasDstAgent {
+			if hasDstSession {
 				if _, err := tx.Exec(`
 					WITH mapped AS (
 						SELECT seq AS src_seq, ? + ROW_NUMBER() OVER (ORDER BY seq ASC) AS dst_seq
 						FROM timeline_rows
-						WHERE agent_id = ? AND retired = 0
+						WHERE session_id = ? AND retired = 0
 					)
-					INSERT INTO agent_files(agent_id, workspace_id, path, turn_seq, ts, source)
+					INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source)
 					SELECT ?, ?, f.path, m.dst_seq, ?, f.source
 					FROM mapped m
-					JOIN agent_files f
-					  ON f.agent_id = ? AND f.turn_seq = m.src_seq AND f.source = ?
-					ON CONFLICT(agent_id, path, turn_seq) DO NOTHING
-				`, dstMaxSeq, srcAgentID, dstAgentID, dstWorkspaceID, tsNano, srcAgentID, protocol.AgentFileSourceTool); err != nil {
+					JOIN session_files f
+					  ON f.session_id = ? AND f.turn_seq = m.src_seq AND f.source = ?
+					ON CONFLICT(session_id, path, turn_seq) DO NOTHING
+				`, dstMaxSeq, srcSessionID, dstSessionID, dstWorkspaceID, tsNano, srcSessionID, protocol.SessionFileSourceTool); err != nil {
 					return 0, err
 				}
 			}
 			if _, err := tx.Exec(`
-				INSERT INTO timeline_rows(agent_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
 				SELECT ?, ?, ? + ROW_NUMBER() OVER (ORDER BY seq ASC), 0, ?, item_json, item_type, turn_id, item_id
 				FROM timeline_rows
-				WHERE agent_id = ? AND retired = 0
+				WHERE session_id = ? AND retired = 0
 				ORDER BY seq ASC
-			`, dstAgentID, dstEpoch, dstMaxSeq, tsNano, srcAgentID); err != nil {
+			`, dstSessionID, dstEpoch, dstMaxSeq, tsNano, srcSessionID); err != nil {
 				return 0, err
 			}
 		}
@@ -307,9 +307,9 @@ func (s *Store) CloneTimeline(srcAgentID, dstAgentID string, maxSeq int64) (int,
 
 	lastSeq := dstMaxSeq + int64(srcCount)
 	if s.cache != nil {
-		s.cache.setTimelineMaxSeq(dstAgentID, lastSeq)
-		s.cache.setTimelineHeadSeq(dstAgentID, lastSeq)
-		s.cache.invalidateTimeline(dstAgentID)
+		s.cache.setTimelineMaxSeq(dstSessionID, lastSeq)
+		s.cache.setTimelineHeadSeq(dstSessionID, lastSeq)
+		s.cache.invalidateTimeline(dstSessionID)
 		if searchInserted > 0 {
 			s.cache.invalidateSearch()
 		}

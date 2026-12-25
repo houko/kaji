@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"sync"
+
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -81,28 +83,71 @@ func (k phoneTokens) fill(p *core.Palette) {
 	p.Accent, p.AccentHover, p.AccentPressed, p.AccentText = core.RGB(k.ink), core.RGB(k.ink), core.RGB(k.inkPressed), core.RGB(k.onInk)
 	p.Danger, p.Warning, p.Success = core.RGB(k.failed), core.RGB(k.waiting), core.RGB(k.ok)
 	p.Focus, p.Selection, p.Scrollbar = core.RGB(k.unread), core.RGB(k.unread).Faded(.3), core.RGB(k.strong)
-	for role, c := range map[string]uint32{
-		"inset": k.surface2, "raised": k.button2, "field": k.surface1, "fieldBorder": k.strong, "line": k.hairline, "faint": k.faint, "accentFill": k.ink,
-		"light": k.text, "onLight": k.ground, "track": k.surface3, "knob": k.knob, "down": k.failed, sidebarRole: k.ground,
-		PhoneAccentText: k.text, PhoneWaiting: k.waiting, PhoneWaitingFill: k.waitingFill, PhoneDisabled: k.disabled,
-		PhoneSurface2: k.surface2, PhoneSurface3: k.surface3, PhoneCode: k.code, PhoneCommand: k.command, PhoneChip: k.chip, PhoneTab: k.tab,
-		PhoneMine: k.mine, PhoneOnMine: k.onMine, PhoneUnread: k.unread,
-		PhoneAddFill: k.addFill, PhoneAddText: k.addText, PhoneDelFill: k.delFill, PhoneDelText: k.delText,
-		PhoneKeyword: k.keyword, PhoneString: k.str, PhoneComment: k.comment, PhoneFunction: k.function,
-	} {
-		p.SetColor(role, core.RGB(c))
-	}
+	p.SetColor("inset", core.RGB(k.surface2))
+	p.SetColor("raised", core.RGB(k.button2))
+	p.SetColor("field", core.RGB(k.surface1))
+	p.SetColor("fieldBorder", core.RGB(k.strong))
+	p.SetColor("line", core.RGB(k.hairline))
+	p.SetColor("faint", core.RGB(k.faint))
+	p.SetColor("accentFill", core.RGB(k.ink))
+	p.SetColor("light", core.RGB(k.text))
+	p.SetColor("onLight", core.RGB(k.ground))
+	p.SetColor("track", core.RGB(k.surface3))
+	p.SetColor("knob", core.RGB(k.knob))
+	p.SetColor("down", core.RGB(k.failed))
+	p.SetColor(sidebarRole, core.RGB(k.ground))
+	p.SetColor(PhoneAccentText, core.RGB(k.text))
+	p.SetColor(PhoneWaiting, core.RGB(k.waiting))
+	p.SetColor(PhoneWaitingFill, core.RGB(k.waitingFill))
+	p.SetColor(PhoneDisabled, core.RGB(k.disabled))
+	p.SetColor(PhoneSurface2, core.RGB(k.surface2))
+	p.SetColor(PhoneSurface3, core.RGB(k.surface3))
+	p.SetColor(PhoneCode, core.RGB(k.code))
+	p.SetColor(PhoneCommand, core.RGB(k.command))
+	p.SetColor(PhoneChip, core.RGB(k.chip))
+	p.SetColor(PhoneTab, core.RGB(k.tab))
+	p.SetColor(PhoneMine, core.RGB(k.mine))
+	p.SetColor(PhoneOnMine, core.RGB(k.onMine))
+	p.SetColor(PhoneUnread, core.RGB(k.unread))
+	p.SetColor(PhoneAddFill, core.RGB(k.addFill))
+	p.SetColor(PhoneAddText, core.RGB(k.addText))
+	p.SetColor(PhoneDelFill, core.RGB(k.delFill))
+	p.SetColor(PhoneDelText, core.RGB(k.delText))
+	p.SetColor(PhoneKeyword, core.RGB(k.keyword))
+	p.SetColor(PhoneString, core.RGB(k.str))
+	p.SetColor(PhoneComment, core.RGB(k.comment))
+	p.SetColor(PhoneFunction, core.RGB(k.function))
 	p.SetColor(PhoneBar, k.bar)
+}
+
+var (
+	phoneThemesOnce sync.Once
+	phoneBaseTheme  *core.Theme
+	phoneCache      map[string]*core.Theme
+)
+
+func buildPhoneBase() *core.Theme {
+	t := baseDefaultTheme().Clone()
+	t.Radius = 12
+	phoneLight.fill(&t.Light)
+	phoneDark.fill(&t.Dark)
+	return t
 }
 
 // PhoneTheme is the compact layout's look: warm neutral surfaces and an ink for the action that moves work forward, with orange, rose, green and blue for status alone. An explicit dark variant still wins.
 func PhoneTheme(variant string) *core.Theme {
-	t := core.DefaultTheme().Clone()
-	t.Radius = 12
-	phoneLight.fill(&t.Light)
-	phoneDark.fill(&t.Dark)
-	if custom := VariantTheme(variant); custom != nil {
-		t.Dark = custom.Dark
+	phoneThemesOnce.Do(func() {
+		phoneBaseTheme = buildPhoneBase()
+		phoneCache = make(map[string]*core.Theme, len(DarkVariants))
+		for i := range DarkVariants {
+			name := DarkVariants[i].Name
+			t := phoneBaseTheme.Clone()
+			t.Dark = VariantTheme(name).Dark
+			phoneCache[name] = t
+		}
+	})
+	if t := phoneCache[variant]; t != nil {
+		return t
 	}
-	return t
+	return phoneBaseTheme
 }

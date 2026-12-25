@@ -80,11 +80,11 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 							return core.View{
 								Style: core.Style{Gap: 2},
 								Children: []core.Node{
-									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
+									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, equalBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											return botSidebarRow(cx, app, item, onDismiss)
 										}),
-									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
+									core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup,
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
 											return botGroupSidebarRow(cx, app, item, onDismiss)
 										}),
@@ -239,7 +239,7 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return len(app.Bots.GroupActiveAgents(item().ID)) > 0 },
+						When: func() bool { return len(app.Bots.GroupActiveSessions(item().ID)) > 0 },
 						Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 10} },
 					},
 					core.Text{

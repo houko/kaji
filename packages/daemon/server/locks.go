@@ -7,57 +7,57 @@ import (
 	"encoding/json"
 	"log"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
-	"github.com/yldm-ai/kaji/packages/daemon/agent/locks"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/session/locks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func (d *Daemon) newLockTable() *locks.Table {
 	t := locks.New(locks.Deps{
-		Load:     d.store.ListAgentLocks,
-		Save:     d.store.SaveAgentLock,
-		Delete:   d.store.DeleteAgentLock,
-		Agent:    d.agents.Get,
-		Deliver:  d.agents.NotifyLock,
+		Load:     d.store.ListSessionLocks,
+		Save:     d.store.SaveSessionLock,
+		Delete:   d.store.DeleteSessionLock,
+		Session:  d.sessions.Get,
+		Deliver:  d.sessions.NotifyLock,
 		RepoRoot: d.git.MainRepoRoot,
 		Logf:     log.Printf,
 	})
-	d.agents.SetLockWaits(t.Waiting)
+	d.sessions.SetLockWaits(t.Waiting)
 	return t
 }
 
-// startLocks restores the saved locks and follows the agents that hold them.
+// startLocks restores the saved locks and follows the sessions that hold them.
 func (d *Daemon) startLocks() {
-	d.agents.Subscribe("agent-locks", agent.Listener{
-		OnAgentUpdate: d.locks.AgentUpdated,
-		OnDeleted:     d.locks.Drop,
+	d.sessions.Subscribe("session-locks", session.Listener{
+		OnSessionUpdate: d.locks.SessionUpdated,
+		OnDeleted:       d.locks.Drop,
 	})
 	if err := d.locks.Start(); err != nil {
-		log.Printf("agent locks could not recover: %v", err)
+		log.Printf("session locks could not recover: %v", err)
 	}
 }
 
-// handleLockSessionRPC implements the agent lock RPCs.
+// handleLockSessionRPC implements the session lock RPCs.
 func (d *Daemon) handleLockSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
-	var req protocol.AgentLockRequest
+	var req protocol.SessionLockRequest
 	switch sm.Type {
-	case protocol.MsgAgentLockListReq:
-		d.sendSessionReply(client, protocol.MsgAgentLockListResp, sm.RequestID, d.locks.List(), nil)
-	case protocol.MsgAgentLockAcquireReq:
+	case protocol.MsgSessionLockListReq:
+		d.sendSessionReply(client, protocol.MsgSessionLockListResp, sm.RequestID, d.locks.List(), nil)
+	case protocol.MsgSessionLockAcquireReq:
 		err := json.Unmarshal(sm.Data, &req)
-		var res protocol.AgentLockAcquireResult
+		var res protocol.SessionLockAcquireResult
 		if err == nil {
 			res, err = d.locks.Acquire(ctx, req)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentLockAcquireResp, sm.RequestID, res, err)
-	case protocol.MsgAgentLockReleaseReq:
-		// A request that does not parse must not pass for the user's release, which names no agent.
+		d.sendSessionReply(client, protocol.MsgSessionLockAcquireResp, sm.RequestID, res, err)
+	case protocol.MsgSessionLockReleaseReq:
+		// A request that does not parse must not pass for the user's release, which names no session.
 		err := json.Unmarshal(sm.Data, &req)
-		var res protocol.AgentLockReleaseResult
+		var res protocol.SessionLockReleaseResult
 		if err == nil {
 			res, err = d.locks.Release(ctx, req)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentLockReleaseResp, sm.RequestID, res, err)
+		d.sendSessionReply(client, protocol.MsgSessionLockReleaseResp, sm.RequestID, res, err)
 	default:
 		return false
 	}

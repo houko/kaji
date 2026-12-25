@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// DaemonBusySummary names the active host's work that a daemon restart would cut short ("2 running agents, 1 schedule run"), or "" when there is none. A daemon without the busy report counts its running agents.
+// DaemonBusySummary names the active host's work that a daemon restart would cut short ("2 running sessions, 1 schedule run"), or "" when there is none. A daemon without the busy report counts its running sessions.
 func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 	var parts []string
 	add := func(n int, label func(*core.Scope, int) string) {
@@ -29,7 +29,7 @@ func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 		add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
 		add(b.GitCommands, locales.DaemonBusyGitCommands)
 	} else {
-		add(len(app.RunningAgentTitles()), locales.DaemonBusyTurns)
+		add(len(app.RunningSessionTitles()), locales.DaemonBusyTurns)
 	}
 	return strings.Join(parts, locales.DaemonBusySeparator(cx))
 }
@@ -58,7 +58,7 @@ func DaemonBusyWorkList(cx *core.Scope, app *state.AppState) string {
 			lines = append(lines, "• "+title)
 		}
 	} else {
-		for _, title := range app.RunningAgentTitles() {
+		for _, title := range app.RunningSessionTitles() {
 			lines = append(lines, "• "+title)
 		}
 	}

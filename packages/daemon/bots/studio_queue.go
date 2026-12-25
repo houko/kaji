@@ -71,7 +71,7 @@ func queuedOrder(it protocol.BotItem) protocol.StudioOrder {
 
 // Save the original ticket ID when work starts so that dependent orders survive daemon restarts.
 func (s *Service) dispatchQueue() {
-	if !s.botsEnabled() || s.deps.Agents == nil {
+	if !s.botsEnabled() || s.deps.Sessions == nil {
 		return
 	}
 	list, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemPlanned})

@@ -33,7 +33,7 @@ p { margin: 0 0 14px; color: var(--kaji-muted); }
 
 // runDemoVisual publishes a demo chart into the agent's chat through the daemon's render_visual tool, as a real agent would, so visual replies can be explored offline. It does nothing when the Kaji tools are not injected.
 func (m *MockProvider) runDemoVisual(ctx context.Context, req TurnRequest, sink EventSink) error {
-	// "kaji" is the daemon's own MCP server (agent.KajiMCPServerName), which this package cannot import.
+	// "kaji" is the daemon's own MCP server (session.KajiMCPServerName), which this package cannot import.
 	cfg, ok := req.McpServers["kaji"]
 	if !ok || cfg.URL == "" {
 		return nil

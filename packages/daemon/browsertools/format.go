@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Summarize renders a broker response as the text agents read, following Paseo's browser tool summaries.
+// Summarize renders a broker response as the text sessions read, following Paseo's browser tool summaries.
 func Summarize(resp protocol.BrowserAutomationResponse) string {
 	if !resp.OK {
 		if resp.Error == nil {

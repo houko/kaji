@@ -59,12 +59,29 @@ func Meter(cx *core.Scope, colors ui.Colors, pct func() float64, tone func() sta
 	}
 }
 
+var percentInts [101]string
+
+func init() {
+	for i := range percentInts {
+		percentInts[i] = strconv.Itoa(i) + "%"
+	}
+}
+
 // FormatPercent writes a used share the way the usage views do: whole numbers without decimals, others with one.
 func FormatPercent(pct float64) string {
 	if pct == math.Trunc(pct) {
-		return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
+		if pct >= 0 && pct <= 100 && !math.Signbit(pct) {
+			return percentInts[int(pct)]
+		}
+		var buf [32]byte
+		b := strconv.AppendFloat(buf[:0], pct, 'f', 0, 64)
+		b = append(b, '%')
+		return string(b)
 	}
-	return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], pct, 'f', 1, 64)
+	b = append(b, '%')
+	return string(b)
 }
 
 // FormatDuration writes a positive duration in its two largest units.
@@ -284,16 +301,31 @@ func HasWindows(u protocol.UsageSnapshot) bool {
 
 // FormatMetricValue writes a non-window metric (counter, spend, balance) as a chip value.
 func FormatMetricValue(m protocol.UsageMetric) string {
+	var buf [64]byte
+	b := append(buf[:0], m.Label...)
+	b = append(b, ':', ' ')
 	if m.UsedPercent > 0 {
-		return m.Label + ": " + FormatPercent(m.UsedPercent)
+		prec := 1
+		if m.UsedPercent == math.Trunc(m.UsedPercent) {
+			prec = 0
+		}
+		b = strconv.AppendFloat(b, m.UsedPercent, 'f', prec, 64)
+		b = append(b, '%')
+		return string(b)
 	}
 	if m.Unit == "usd" {
-		return m.Label + ": $" + strconv.FormatFloat(m.Used, 'f', 4, 64)
+		b = append(b, '$')
+		b = strconv.AppendFloat(b, m.Used, 'f', 4, 64)
+		return string(b)
 	}
+	prec := 0
 	if m.Used != math.Trunc(m.Used) {
-		return m.Label + ": " + strconv.FormatFloat(m.Used, 'f', 2, 64) + " " + m.Unit
+		prec = 2
 	}
-	return m.Label + ": " + strconv.FormatFloat(m.Used, 'f', 0, 64) + " " + m.Unit
+	b = strconv.AppendFloat(b, m.Used, 'f', prec, 64)
+	b = append(b, ' ')
+	b = append(b, m.Unit...)
+	return string(b)
 }
 
 // pinnedGroup is one provider's pinned windows in the sidebar summary.
@@ -469,7 +501,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 	}
 }
 
-// AgentAccountUsage shows the account usage windows of the provider an agent runs under, for the context window details; nothing when its usage source reports no windows.
+// AgentAccountUsage shows the account usage windows of the provider a session runs under, for the context window details; nothing when its usage source reports no windows.
 func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	snap := func() protocol.UsageSnapshot {

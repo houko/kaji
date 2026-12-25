@@ -15,9 +15,9 @@ func TestParkedSessions(t *testing.T) {
 	}
 	defer st.Close()
 
-	park := func(agentID, provider, session string, seq int64) {
+	park := func(sessionID, provider, session string, seq int64) {
 		t.Helper()
-		if err := st.ParkSession(agentID, ParkedSession{Provider: provider, Persistence: protocol.AgentPersistenceHandle{Provider: provider, SessionID: session}, ParkedSeq: seq}); err != nil {
+		if err := st.ParkSession(sessionID, ParkedSession{Provider: provider, Persistence: protocol.SessionPersistenceHandle{Provider: provider, ProviderSessionID: session}, ParkedSeq: seq}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -27,7 +27,7 @@ func TestParkedSessions(t *testing.T) {
 	park("a2", "claude", "other", 2)
 
 	got, ok, err := st.TakeParkedSession("a1", "claude")
-	if err != nil || !ok || got.Persistence.SessionID != "new" || got.ParkedSeq != 7 || got.ParkedAt.IsZero() {
+	if err != nil || !ok || got.Persistence.ProviderSessionID != "new" || got.ParkedSeq != 7 || got.ParkedAt.IsZero() {
 		t.Fatalf("expected the newest claude session of a1, got %+v ok=%v err=%v", got, ok, err)
 	}
 	if _, ok, _ := st.TakeParkedSession("a1", "claude"); ok {
@@ -41,10 +41,10 @@ func TestParkedSessions(t *testing.T) {
 		t.Fatal("a session that saw rows after the cut must be discarded")
 	}
 
-	if err := st.DeleteAgent("a2"); err != nil {
+	if err := st.DeleteSession("a2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := st.TakeParkedSession("a2", "claude"); ok {
-		t.Fatal("deleting an agent must drop its parked sessions")
+		t.Fatal("deleting a session must drop its parked sessions")
 	}
 }

@@ -114,7 +114,7 @@ func KajiAgentSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.AgentConfig{Provider: protocol.KajiAgentProviderID, Model: "studio-large", Mode: "default"}, Prompt: "Write the notes file"})
+	session, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: "studio-large", Mode: "default"}, Prompt: "Write the notes file"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,13 +132,13 @@ func KajiAgentSetup(t *testing.T) {
 	app.Press("id:perm-allow-once")
 	app.WaitFor("text:The notes file is in place.", 15*time.Second)
 	if _, err := os.Stat(filepath.Join(workDir, "notes.txt")); err != nil {
-		t.Fatalf("the allowed command did not run: %v (agent %s)", err, agent.ID)
+		t.Fatalf("the allowed command did not run: %v (session %s)", err, session.ID)
 	}
 	app.Settle()
 	app.Screenshot("kaji-agent/answer")
 }
 
-// KajiAgentKeyStaysWithItsService: pointing the agent at another service without a new key drops the saved one.
+// KajiAgentKeyStaysWithItsService: pointing the session at another service without a new key drops the saved one.
 func KajiAgentKeyStaysWithItsService(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	t.Setenv("HOME", t.TempDir())

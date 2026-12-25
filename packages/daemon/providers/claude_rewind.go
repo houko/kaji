@@ -18,22 +18,22 @@ import (
 )
 
 // RewindConversation forks the Claude Code session at the first removed prompt, mirroring the Agent SDK's forkSession(upToMessageId): the transcript entries before that prompt are copied into a new session file beside the original, under a new session id. The original transcript is left untouched, so `claude --resume <old id>` still recovers it.
-func (c *ClaudeProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
-	if req.Session == nil || strings.TrimSpace(req.Session.SessionID) == "" {
+func (c *ClaudeProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error) {
+	if req.ProviderSession == nil || strings.TrimSpace(req.ProviderSession.ProviderSessionID) == "" {
 		return nil, ErrRewindUnsupported
 	}
 	if req.DropTurns <= 0 {
-		return req.Session, nil
+		return req.ProviderSession, nil
 	}
-	transcript := findFileByName(filepath.Join(claudeConfigDir(req.Launch), "projects"), req.Session.SessionID+".jsonl")
+	transcript := findFileByName(filepath.Join(claudeConfigDir(req.Launch), "projects"), req.ProviderSession.ProviderSessionID+".jsonl")
 	if transcript == "" {
-		return nil, fmt.Errorf("claude transcript for session %s not found", req.Session.SessionID)
+		return nil, fmt.Errorf("claude transcript for session %s not found", req.ProviderSession.ProviderSessionID)
 	}
 	newID, err := forkClaudeTranscript(transcript, req.DropTurns, req.TargetText)
 	if err != nil {
 		return nil, err
 	}
-	return &protocol.AgentPersistenceHandle{Provider: "claude", SessionID: newID}, nil
+	return &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: newID}, nil
 }
 
 // forkClaudeTranscript writes a copy of transcriptPath that ends right before the dropTurns-th prompt from the end, and returns the new session id.

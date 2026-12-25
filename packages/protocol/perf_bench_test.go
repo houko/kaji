@@ -15,7 +15,7 @@ func BenchmarkBoundTimelineItem_SmallFitting(b *testing.B) {
 		TurnID:    "turn-98765",
 		Text:      "I checked the handler and found that the timeout was caused by the retry loop waiting on a closed channel.",
 		TurnModel: "claude-sonnet-4-6",
-		TurnUsage: &AgentUsage{InputTokens: 1200, OutputTokens: 340, CachedInputTokens: 800, TotalCostUSD: 0.012},
+		TurnUsage: &SessionUsage{InputTokens: 1200, OutputTokens: 340, CachedInputTokens: 800, TotalCostUSD: 0.012},
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -92,7 +92,7 @@ func BenchmarkBoundTimelineItem_OversizedTodos5000(b *testing.B) {
 func BenchmarkBoundTimelineItem_Batch5000Items(b *testing.B) {
 	items := make([]TimelineItem, 5000)
 	medOut := strings.Repeat("line of build output for benchmark testing\n", 450) // ~19 KiB
-	bigOut := strings.Repeat("verbose debug log line\n", 5000)                 // ~115 KiB
+	bigOut := strings.Repeat("verbose debug log line\n", 5000)                    // ~115 KiB
 	for i := range items {
 		switch i % 10 {
 		case 0:
@@ -187,13 +187,13 @@ func BenchmarkPlainMarkdown_Rich(b *testing.B) {
 }
 
 func BenchmarkEnvelopeEncodeDecode(b *testing.B) {
-	ev := AgentStreamEvent{
+	ev := SessionStreamEvent{
 		Type:      StreamTimeline,
-		AgentID:   "ag-12345",
+		SessionID: "ag-12345",
 		TurnID:    "turn-67890",
 		Timestamp: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC),
 		Row: &TimelineRow{
-			AgentID:   "ag-12345",
+			SessionID: "ag-12345",
 			Epoch:     1,
 			Sequence:  420,
 			Timestamp: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC),
@@ -211,7 +211,7 @@ func BenchmarkEnvelopeEncodeDecode(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		smBytes, err := json.Marshal(SessionMessage{Type: MsgAgentStreamEvent, Data: data})
+		smBytes, err := json.Marshal(SessionMessage{Type: MsgSessionStreamEvent, Data: data})
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -227,7 +227,7 @@ func BenchmarkEnvelopeEncodeDecode(b *testing.B) {
 		if err := json.Unmarshal(env.Payload, &sm); err != nil {
 			b.Fatal(err)
 		}
-		var out AgentStreamEvent
+		var out SessionStreamEvent
 		if err := json.Unmarshal(sm.Data, &out); err != nil {
 			b.Fatal(err)
 		}

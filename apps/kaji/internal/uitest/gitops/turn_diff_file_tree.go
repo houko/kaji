@@ -118,7 +118,7 @@ func TurnDiffFileTree(t *testing.T) {
 	app.Screenshot("turn-diff-file-tree/diff-hide-tests-collapsed")
 }
 
-// finishedTurnID waits for the only agent's turn to get its end checkpoint and checks the turn's diff stat.
+// finishedTurnID waits for the only session's turn to get its end checkpoint and checks the turn's diff stat.
 func finishedTurnID(t *testing.T, d *server.Daemon, files, additions, deletions int) string {
 	t.Helper()
 	cl := fixture.DialTestDaemon(t, d)
@@ -129,12 +129,12 @@ func finishedTurnID(t *testing.T, d *server.Daemon, files, additions, deletions 
 	if !fixture.Poll(10*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		agents, err := cl.ListAgents(ctx, "", false)
+		sessions, err := cl.ListSessions(ctx, "", false)
 		lastErr = err
-		if err != nil || len(agents) != 1 {
+		if err != nil || len(sessions) != 1 {
 			return false
 		}
-		resp, ferr := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agents[0].ID, Limit: 200})
+		resp, ferr := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessions[0].ID, Limit: 200})
 		lastErr = ferr
 		for i := range resp.Rows {
 			if it := resp.Rows[i].Item; it.CheckpointRef != "" && it.EndCheckpointRef != "" {

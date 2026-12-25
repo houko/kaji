@@ -198,6 +198,25 @@ func TestReplaceRollsBackWhenTheNewVersionDoesNotStart(t *testing.T) {
 	}
 }
 
+func TestReplaceLeavesTheDaemonOnAHomeWhoseConfigIsRefused(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", current)
+	home, old := startPrevious(t, previous)
+	h, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "1.0.0", StartTimeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("agent_max_cost_usd: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Replace(); err == nil || !strings.Contains(err.Error(), "earlier version") {
+		t.Fatalf("replace = %v", err)
+	}
+	if inst := running(t, home); inst.PID != old.PID {
+		t.Fatalf("daemon %+v, want the old one, pid %d", inst, old.PID)
+	}
+}
+
 func TestReplaceFailsWithTheLogWhenThePreviousBinaryIsGone(t *testing.T) {
 	previous, _, broken := fakeCLIs(t)
 	t.Setenv("KAJI_CLI_PATH", broken)

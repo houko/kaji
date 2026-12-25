@@ -23,12 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_boards_project ON boards(project_id, created_at);
 CREATE TABLE IF NOT EXISTS board_cards (
 	id TEXT PRIMARY KEY,
 	board_id TEXT NOT NULL,
-	agent_id TEXT NOT NULL DEFAULT '',
+	session_id TEXT NOT NULL DEFAULT '',
 	data TEXT NOT NULL,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_board_cards_board ON board_cards(board_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_board_cards_agent ON board_cards(agent_id);
+CREATE INDEX IF NOT EXISTS idx_board_cards_session ON board_cards(session_id);
 `
 
 func (s *Store) migrateBoards() error {
@@ -166,19 +166,19 @@ func (s *Store) SaveBoardCard(c protocol.BoardCard) (protocol.BoardCard, error) 
 		c.CreatedAt = now
 	}
 	c.UpdatedAt = now
-	// NeedsYou is derived from the card's agent on every read, never stored.
+	// NeedsYou is derived from the card's session on every read, never stored.
 	c.NeedsYou = false
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return c, err
 	}
 	if s.stmts != nil && s.stmts.upsertBoardCard != nil {
-		_, err = s.stmts.upsertBoardCard.Exec(c.ID, c.BoardID, c.AgentID, string(raw), c.CreatedAt.UnixNano())
+		_, err = s.stmts.upsertBoardCard.Exec(c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
-			INSERT INTO board_cards(id, board_id, agent_id, data, created_at) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, agent_id=excluded.agent_id, data=excluded.data
-		`, c.ID, c.BoardID, c.AgentID, string(raw), c.CreatedAt.UnixNano())
+			INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data
+		`, c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
 	}
 	if err == nil && s.cache != nil {
 		s.cache.setBoardCard(c)
@@ -250,14 +250,14 @@ func (s *Store) ListBoardCards(boardID string) ([]protocol.BoardCard, error) {
 	return cards, err
 }
 
-// BoardCardsForAgent returns the cards an agent runs.
-func (s *Store) BoardCardsForAgent(agentID string) ([]protocol.BoardCard, error) {
-	if agentID == "" {
+// BoardCardsForSession returns the cards a session runs.
+func (s *Store) BoardCardsForSession(sessionID string) ([]protocol.BoardCard, error) {
+	if sessionID == "" {
 		return nil, nil
 	}
 	var gen uint64
 	if s.cache != nil {
-		if cards, ok, g := s.cache.getBoardCardsByAgent(agentID); ok {
+		if cards, ok, g := s.cache.getBoardCardsBySession(sessionID); ok {
 			return cards, nil
 		} else {
 			gen = g
@@ -267,17 +267,17 @@ func (s *Store) BoardCardsForAgent(agentID string) ([]protocol.BoardCard, error)
 		rows *sql.Rows
 		err  error
 	)
-	if s.stmts != nil && s.stmts.boardCardsForAgent != nil {
-		rows, err = s.stmts.boardCardsForAgent.Query(agentID)
+	if s.stmts != nil && s.stmts.boardCardsForSession != nil {
+		rows, err = s.stmts.boardCardsForSession.Query(sessionID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE agent_id = ? ORDER BY created_at ASC, rowid ASC`, agentID)
+		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`, sessionID)
 	}
 	if err != nil {
 		return nil, err
 	}
 	cards, err := scanJSONRows[protocol.BoardCard](rows)
 	if err == nil && s.cache != nil {
-		s.cache.setBoardCardsByAgent(agentID, gen, cards)
+		s.cache.setBoardCardsBySession(sessionID, gen, cards)
 	}
 	return cards, err
 }

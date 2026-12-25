@@ -77,10 +77,10 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 	return d.handleTitleRPC(ctx, client, sm)
 }
 
-// metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active agent in cwd, otherwise the daemon's default provider.
+// metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active session in cwd, otherwise the daemon's default provider.
 func (d *Daemon) metadataSelectionForCwd(cwd string) *metadata.Candidate {
 	clean := filepath.Clean(cwd)
-	list := d.agents.List("", false)
+	list := d.sessions.List("", false)
 	bestIdx := -1
 	for i := range list {
 		if filepath.Clean(list[i].Cwd) != clean {

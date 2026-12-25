@@ -228,8 +228,8 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 	s.app.Bots.UpsertItem(item)
 }
 
-// CommandAgent sends a direct prompt or live steering instruction to any managed agent without leaving Studio.
-func (s *StudioState) CommandAgent(agentID, text string, steer bool, done func(bool)) {
+// CommandSession sends a direct prompt or live steering instruction to any managed session without leaving Studio.
+func (s *StudioState) CommandSession(sessionID, text string, steer bool, done func(bool)) {
 	text = strings.TrimSpace(text)
 	cl := s.app.Client()
 	if cl == nil {
@@ -239,7 +239,7 @@ func (s *StudioState) CommandAgent(agentID, text string, steer bool, done func(b
 		}
 		return
 	}
-	if agentID == "" || text == "" {
+	if sessionID == "" || text == "" {
 		if done != nil {
 			done(false)
 		}
@@ -249,17 +249,17 @@ func (s *StudioState) CommandAgent(agentID, text string, steer bool, done func(b
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		var (
-			ag  protocol.AgentSnapshot
+			ag  protocol.SessionSnapshot
 			err error
 		)
 		if steer {
-			ag, err = cl.SteerAgent(ctx, agentID, text)
+			ag, err = cl.SteerSession(ctx, sessionID, text)
 			if err != nil {
 				// Fall back to queued message if live steering is unavailable for the provider or turn already ended.
-				ag, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: text, Queue: true})
+				ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Queue: true})
 			}
 		} else {
-			ag, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: text})
+			ag, err = cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
 		}
 		s.cx.Post(func() {
 			if cl != s.app.Client() {
@@ -275,7 +275,7 @@ func (s *StudioState) CommandAgent(agentID, text string, steer bool, done func(b
 				}
 				return
 			}
-			s.app.upsertAgent(ag)
+			s.app.upsertSession(ag)
 			if done != nil {
 				done(true)
 			}
@@ -415,7 +415,7 @@ func (b *BotsState) notifyStudio(item protocol.BotItem) {
 	} else if m.Phase == "stopped" || m.Phase == "queue-error" {
 		reason = protocol.AttentionError
 	}
-	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: reason}) {
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "session", Reason: reason}) {
 		return
 	}
 	s.NotifyInfo(body)

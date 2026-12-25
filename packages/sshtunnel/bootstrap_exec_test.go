@@ -184,7 +184,7 @@ case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
   "daemon status --json")
     [ -f "$HOME/running" ] || exit 1
-    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningAgents\":1}}" ;;
+    echo "{\"process\":{\"running\":true,\"healthy\":true},\"rpc\":{\"version\":\"$(cat "$HOME/running")\",\"runningSessions\":1}}" ;;
   "daemon busy --json") echo '{"busy":false,"detachedTurns":1}' ;;
   "daemon stop"*)
     case "$*" in *--when-idle*) [ ! -f "$HOME/busy" ] || { echo "Error: the daemon is busy: script dev" >&2; exit 1; } ;; esac

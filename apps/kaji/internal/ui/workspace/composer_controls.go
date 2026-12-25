@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// composerConfigMenu is the composer's agent configuration chip (agent.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
+// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
 func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
@@ -45,7 +45,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		}
 		return locales.ComposerModelDefault(cx)
 	}
-	modes := func() []protocol.AgentMode {
+	modes := func() []protocol.SessionMode {
 		if p := provider(); p != nil {
 			return p.Modes
 		}
@@ -145,7 +145,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
-				// What subagents run shows only when it differs from this agent.
+				// What subagents run shows only when it differs from this session.
 				core.Show{When: func() bool { return subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "composer-subagents-chosen",
@@ -161,7 +161,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 	}
 	return motion.Menu{
 		TestID:       "composer-config",
-		LabelFunc:    func() string { return locales.ComposerAgentConfig(cx) },
+		LabelFunc:    func() string { return locales.ComposerSessionConfig(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,
@@ -237,8 +237,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Icon:   lucide.Shield,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
-						core.Each(modes, func(m protocol.AgentMode) string { return m.ID },
-							func(cx *core.Scope, item func() protocol.AgentMode, _ func() int) core.Node {
+						core.Each(modes, func(m protocol.SessionMode) string { return m.ID },
+							func(cx *core.Scope, item func() protocol.SessionMode, _ func() int) core.Node {
 								return motion.MenuItem{
 									TestID:   "composer-mode-" + item().ID,
 									TextFunc: func() string { return item().Label },
@@ -316,8 +316,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
 						core.Show{
-							// An existing agent keeps the instructions it was created with, so only a new one can go without a profile.
-							When: func() bool { return app.SelectedAgentID.Get() == "" },
+							// An existing session keeps the instructions it was created with, so only a new one can go without a profile.
+							When: func() bool { return app.SelectedSessionID.Get() == "" },
 							Then: func(cx *core.Scope) core.Node {
 								return motion.MenuItem{
 									TestID:   "composer-profile-none",
@@ -327,8 +327,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 								}
 							},
 						},
-						core.Each(app.ApplicableProfiles, func(p protocol.AgentProfile) string { return p.ID },
-							func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
+						core.Each(app.ApplicableProfiles, func(p protocol.SessionProfile) string { return p.ID },
+							func(cx *core.Scope, item func() protocol.SessionProfile, _ func() int) core.Node {
 								return motion.MenuItem{
 									TestID:   "composer-profile-" + item().ID,
 									TextFunc: func() string { return item().Name },
@@ -355,7 +355,7 @@ func subagentModelLabel(app *state.AppState) string {
 	return cmp.Or(chosen.Model, chosen.Provider)
 }
 
-// subagentModelMenu picks what the agents that agents create run: what their creator runs, or a provider's model with its thinking level. It is a setting of the host, so it holds for every conversation there. choose closes the menu around it and applies a choice.
+// subagentModelMenu picks what the sessions that sessions create run: what their creator runs, or a provider's model with its thinking level. It is a setting of the host, so it holds for every conversation there. choose closes the menu around it and applies a choice.
 func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()) core.Node {
 	is := func(provider, model string) func() bool {
 		return func() bool {
@@ -378,7 +378,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 		}
 		return nil
 	}
-	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.ChildAgentModel }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.ChildSessionModel }, Then: func(cx *core.Scope) core.Node {
 		return motion.Submenu{
 			TestID: "composer-subagents",
 			Key:    "composer-subagents",
@@ -393,7 +393,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 					TestID:   "composer-subagents-follow",
 					TextFunc: func() string { return locales.ComposerSubagentsFollow(cx) },
 					Checked:  is("", ""),
-					OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildAgentModel{}) }),
+					OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildSessionModel{}) }),
 				},
 				ui.MenuSeparator{},
 				core.Each(providers, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
@@ -411,7 +411,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 									TestID:   "composer-subagents-" + id + "-" + mid,
 									TextFunc: func() string { return model().Label },
 									Checked:  is(id, mid),
-									OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildAgentModel{Provider: id, Model: mid}) }),
+									OnSelect: choose(func() { app.SelectSubagentModel(protocol.ChildSessionModel{Provider: id, Model: mid}) }),
 								}
 							}),
 						},
@@ -425,7 +425,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 						TextFunc: func() string { return item().Label },
 						Checked:  func() bool { return app.SubagentModel().ThinkingOption == id },
 						OnSelect: choose(func() {
-							m := app.DaemonConfig.GetUntracked().ChildAgentModel
+							m := app.DaemonConfig.GetUntracked().ChildSessionModel
 							m.ThinkingOption = id
 							app.SelectSubagentModel(m)
 						}),

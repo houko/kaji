@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
@@ -41,7 +41,7 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 	}
 	b.Cleanup(func() { _ = st.Close() })
 	prov := providers.NewRegistry(cfgMgr.Config())
-	am, err := agent.NewManager(st, prov)
+	am, err := session.NewManager(st, prov)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 		files:      files.NewService(),
 		providers:  prov,
 		plugins:    plugins.NewManager(st),
-		agents:     am,
+		sessions:   am,
 		terminals:  tm,
 		hub:        hub.NewManager(st),
 		secrets:    secrets.NewService(st, home),
@@ -66,7 +66,7 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 	d.bots = bots.NewService(bots.Deps{
 		HomeDir: home,
 		Store:   st,
-		Agents:  am,
+		Sessions: am,
 		Config:  cfgMgr.Config,
 	})
 	return d
@@ -155,9 +155,9 @@ func BenchmarkHandleSessionRPC_DeepDispatch(b *testing.B) {
 	defer stop()
 	ctx := context.Background()
 
-	// Seed agent preferences so MsgAgentPreferencesGetReq hits stored prefs.
+	// Seed session preferences so MsgSessionPreferencesGetReq hits stored prefs.
 	model := "claude-opus-4-6"
-	if _, err := d.agentPreferences(&protocol.AgentPreferenceChange{Provider: "claude", Model: &model}); err != nil {
+	if _, err := d.sessionPreferences(&protocol.SessionPreferenceChange{Provider: "claude", Model: &model}); err != nil {
 		b.Fatal(err)
 	}
 
@@ -170,8 +170,8 @@ func BenchmarkHandleSessionRPC_DeepDispatch(b *testing.B) {
 		}
 	})
 
-	b.Run("AgentPreferencesGet", func(b *testing.B) {
-		sm := protocol.SessionMessage{Type: protocol.MsgAgentPreferencesGetReq, RequestID: "r2"}
+	b.Run("SessionPreferencesGet", func(b *testing.B) {
+		sm := protocol.SessionMessage{Type: protocol.MsgSessionPreferencesGetReq, RequestID: "r2"}
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
@@ -190,19 +190,19 @@ func BenchmarkHandleSessionRPC_DeepDispatch(b *testing.B) {
 
 	b.Run("DaemonStatus", func(b *testing.B) {
 		for i := 0; i < 40; i++ {
-			_, _ = d.store.SaveAgent(protocol.AgentSnapshot{
+			_, _ = d.store.SaveSession(protocol.SessionSnapshot{
 				ID:          fmt.Sprintf("ag-st-%02d", i),
 				WorkspaceID: "ws-1",
 				Provider:    "demo",
-				Status:      protocol.AgentStatusIdle,
+				Status:      protocol.SessionStatusIdle,
 				UpdatedAt:   time.Now().UTC(),
 			})
 		}
-		am, err := agent.NewManager(d.store, d.providers)
+		am, err := session.NewManager(d.store, d.providers)
 		if err != nil {
 			b.Fatal(err)
 		}
-		d.agents = am
+		d.sessions = am
 		sm := protocol.SessionMessage{Type: protocol.MsgDaemonStatusReq, RequestID: "r4"}
 		b.ReportAllocs()
 		b.ResetTimer()
@@ -309,17 +309,17 @@ func BenchmarkACPCatalog(b *testing.B) {
 
 func BenchmarkSettleShipTurn_NoPendingRestacks(b *testing.B) {
 	d := newHandlerBenchDaemon(b)
-	ag, err := d.store.SaveAgent(protocol.AgentSnapshot{
+	ag, err := d.store.SaveSession(protocol.SessionSnapshot{
 		ID:          "ag-turn-1",
 		WorkspaceID: "ws-1",
 		Provider:    "demo",
-		Status:      protocol.AgentStatusIdle,
+		Status:      protocol.SessionStatusIdle,
 		UpdatedAt:   time.Now().UTC(),
 	})
 	if err != nil {
 		b.Fatal(err)
 	}
-	ev := agent.TurnSettled{Agent: ag}
+	ev := session.TurnSettled{Session: ag}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -327,15 +327,15 @@ func BenchmarkSettleShipTurn_NoPendingRestacks(b *testing.B) {
 	}
 }
 
-func BenchmarkWorkspaceAgentSelection(b *testing.B) {
+func BenchmarkWorkspaceSessionSelection(b *testing.B) {
 	d := newHandlerBenchDaemon(b)
 	now := time.Now().UTC()
 	for i := 0; i < 60; i++ {
-		st := protocol.AgentStatusIdle
+		st := protocol.SessionStatusIdle
 		if i == 37 {
-			st = protocol.AgentStatusRunning
+			st = protocol.SessionStatusRunning
 		}
-		_, err := d.store.SaveAgent(protocol.AgentSnapshot{
+		_, err := d.store.SaveSession(protocol.SessionSnapshot{
 			ID:          fmt.Sprintf("ag-sel-%03d", i),
 			WorkspaceID: "ws-sel",
 			Provider:    "demo",
@@ -346,17 +346,17 @@ func BenchmarkWorkspaceAgentSelection(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	am, err := agent.NewManager(d.store, d.providers)
+	am, err := session.NewManager(d.store, d.providers)
 	if err != nil {
 		b.Fatal(err)
 	}
-	d.agents = am
+	d.sessions = am
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ag, err := d.workspaceAgent("ws-sel", "")
+		ag, err := d.workspaceSession("ws-sel", "")
 		if err != nil || ag == nil || ag.ID != "ag-sel-037" {
-			b.Fatalf("unexpected agent: %+v, %v", ag, err)
+			b.Fatalf("unexpected session: %+v, %v", ag, err)
 		}
 	}
 }
@@ -390,19 +390,19 @@ func BenchmarkCleanupContextAndEvidence(b *testing.B) {
 			b.Fatal(err)
 		}
 		wss = append(wss, ws)
-		_, _ = d.store.SaveAgent(protocol.AgentSnapshot{
+		_, _ = d.store.SaveSession(protocol.SessionSnapshot{
 			ID:          fmt.Sprintf("ag-cln-%03d", i),
 			WorkspaceID: ws.ID,
 			Provider:    "demo",
-			Status:      protocol.AgentStatusIdle,
+			Status:      protocol.SessionStatusIdle,
 			UpdatedAt:   now,
 		})
 	}
-	am, err := agent.NewManager(d.store, d.providers)
+	am, err := session.NewManager(d.store, d.providers)
 	if err != nil {
 		b.Fatal(err)
 	}
-	d.agents = am
+	d.sessions = am
 	ctx := context.Background()
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -530,10 +530,10 @@ func BenchmarkListProjectSuggestions_MultiRepo(b *testing.B) {
 			b.Fatal(err)
 		}
 		sessions = append(sessions, protocol.ProviderSessionSummary{
-			Provider:  "bench-prov",
-			SessionID: fmt.Sprintf("sess-%02d", i),
-			Cwd:       sub,
-			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
+			Provider:          "bench-prov",
+			ProviderSessionID: fmt.Sprintf("sess-%02d", i),
+			Cwd:               sub,
+			UpdatedAt:         now.Add(-time.Duration(i) * time.Minute),
 		})
 	}
 	d.providers.Register(benchSessionProvider{id: "bench-prov", sessions: sessions})
@@ -754,13 +754,13 @@ func TestCleanupContextSharedCwdDetection(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	prov := providers.NewRegistry(cfgMgr.Config())
-	am, err := agent.NewManager(st, prov)
+	am, err := session.NewManager(st, prov)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tm := terminal.NewManager(nil)
 	t.Cleanup(func() { tm.CloseAll() })
-	d := &Daemon{cfgMgr: cfgMgr, store: st, agents: am, terminals: tm, git: git.NewService()}
+	d := &Daemon{cfgMgr: cfgMgr, store: st, sessions: am, terminals: tm, git: git.NewService()}
 
 	dirShared := filepath.Join(t.TempDir(), "shared")
 	dirSolo := filepath.Join(t.TempDir(), "solo")

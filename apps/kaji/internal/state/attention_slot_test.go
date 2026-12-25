@@ -10,18 +10,18 @@ import (
 
 func TestSlotCardsOrderAndScope(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	agents := []protocol.AgentSnapshot{
-		{ID: "parent", WorkspaceID: "ws", PendingQuestions: []protocol.AgentQuestionRequest{{ID: "q1", CreatedAt: t0}}},
-		{ID: "child", WorkspaceID: "ws", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p2", CreatedAt: t0.Add(2 * time.Second)}}},
-		{ID: "side", WorkspaceID: "ws", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p1", CreatedAt: t0.Add(time.Second)}}},
-		{ID: "elsewhere", WorkspaceID: "other", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p3", CreatedAt: t0}}},
-		{ID: "archived", WorkspaceID: "ws", Archived: true, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p4", CreatedAt: t0}}},
+	sessions := []protocol.SessionSnapshot{
+		{ID: "parent", WorkspaceID: "ws", PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1", CreatedAt: t0}}},
+		{ID: "child", WorkspaceID: "ws", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p2", CreatedAt: t0.Add(2 * time.Second)}}},
+		{ID: "side", WorkspaceID: "ws", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1", CreatedAt: t0.Add(time.Second)}}},
+		{ID: "elsewhere", WorkspaceID: "other", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p3", CreatedAt: t0}}},
+		{ID: "archived", WorkspaceID: "ws", Archived: true, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p4", CreatedAt: t0}}},
 		// A child the parent placed in another workspace, and that child's own child, still wait on the parent's workspace.
-		{ID: "delegate", WorkspaceID: "other", ParentAgentID: "parent", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p5", CreatedAt: t0.Add(3 * time.Second)}}},
-		{ID: "grandchild", WorkspaceID: "third", ParentAgentID: "delegate", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p6", CreatedAt: t0.Add(4 * time.Second)}}},
+		{ID: "delegate", WorkspaceID: "other", ParentSessionID: "parent", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p5", CreatedAt: t0.Add(3 * time.Second)}}},
+		{ID: "grandchild", WorkspaceID: "third", ParentSessionID: "delegate", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p6", CreatedAt: t0.Add(4 * time.Second)}}},
 	}
 	failure := &GitFailure{Kind: GitRecoveryCommit, WorkspaceID: "ws"}
-	got := slotCards("ws", "parent", agents, failure, "")
+	got := slotCards("ws", "parent", sessions, failure, "")
 	want := []string{"permission:p1", "permission:p2", "permission:p5", "permission:p6", "question:q1", "git:commit:"}
 	if len(got) != len(want) {
 		t.Fatalf("cards %+v, want %v", got, want)
@@ -31,10 +31,10 @@ func TestSlotCardsOrderAndScope(t *testing.T) {
 			t.Fatalf("card %d = %q, want %q (all %+v)", i, got[i].Key, k, got)
 		}
 	}
-	if got[1].Agent.ID != "child" {
-		t.Fatalf("a child's permission names the child, got %q", got[1].Agent.ID)
+	if got[1].Session.ID != "child" {
+		t.Fatalf("a child's permission names the child, got %q", got[1].Session.ID)
 	}
-	if cards := slotCards("", "", agents, failure, ""); len(cards) != 0 {
+	if cards := slotCards("", "", sessions, failure, ""); len(cards) != 0 {
 		t.Fatalf("no workspace shows no cards, got %+v", cards)
 	}
 }
@@ -43,13 +43,13 @@ func TestSlotCardsOrderAndScope(t *testing.T) {
 func testSlot(cards []SlotCard) *AttentionSlotState {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	app := &AppState{
-		Scope:           cx,
-		SelectedAgentID: core.NewSignal(cx, "a"),
-		ComposerDraft:   core.NewSignal(cx, ""),
-		QuestionAnswers: core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
-		Agents:          core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
-		ServerInfo:      core.NewSignal(cx, protocol.ServerInfoPayload{}),
-		RemoteAgents:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
+		Scope:             cx,
+		SelectedSessionID: core.NewSignal(cx, "a"),
+		ComposerDraft:     core.NewSignal(cx, ""),
+		QuestionAnswers:   core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
+		Sessions:          core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
+		ServerInfo:        core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		RemoteSessions:    core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
 	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
@@ -80,13 +80,13 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	if q.DenyWithReason("not now") || q.DeniesOnSend() {
 		t.Fatal("a question card leaves the composer's text a prompt")
 	}
-	p := testSlot([]SlotCard{{Key: "permission:p", Kind: SlotPermission, Agent: protocol.AgentSnapshot{ID: "a"}, Permission: protocol.AgentPermissionRequest{ID: "p"}}})
-	p.app.Agents.Set([]protocol.AgentSnapshot{{ID: "a", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}})
-	p.app.SelectedAgentID.Set("other")
+	p := testSlot([]SlotCard{{Key: "permission:p", Kind: SlotPermission, Session: protocol.SessionSnapshot{ID: "a"}, Permission: protocol.SessionPermissionRequest{ID: "p"}}})
+	p.app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}}})
+	p.app.SelectedSessionID.Set("other")
 	if p.DeniesOnSend() || p.DenyWithReason("message to other") {
-		t.Fatal("another agent intercepted the composer")
+		t.Fatal("another session intercepted the composer")
 	}
-	p.app.SelectedAgentID.Set("a")
+	p.app.SelectedSessionID.Set("a")
 	if !p.DeniesOnSend() {
 		t.Fatal("a permission card denies on send")
 	}
@@ -107,9 +107,9 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 	sl := testSlot(nil)
 	app := sl.app
-	q := protocol.AgentQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.AgentQuestionItem{
-		{Header: "Database", Options: []protocol.AgentQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
-		{Header: "Extras", MultiSelect: true, Options: []protocol.AgentQuestionOption{{Label: "Cache"}, {Label: "Search"}}},
+	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{
+		{Header: "Database", Options: []protocol.SessionQuestionOption{{Label: "SQLite"}, {Label: "PostgreSQL"}}},
+		{Header: "Extras", MultiSelect: true, Options: []protocol.SessionQuestionOption{{Label: "Cache"}, {Label: "Search"}}},
 	}}
 	if a := app.QuestionAnswerOf(q); a.Picked["Database"] != "SQLite" {
 		t.Fatalf("a single choice starts on its first option, got %+v", a.Picked)
@@ -129,7 +129,7 @@ func TestPickQuestionDigitAdvancesThroughSingleChoices(t *testing.T) {
 	if got := app.QuestionAnswerOf(q).Picked["Extras"]; got != "Cache, Search" {
 		t.Fatalf("a multiple choice toggles its picks, got %q", got)
 	}
-	if app.PickQuestionDigit(protocol.AgentQuestionRequest{ID: "plan", Kind: QuestionKindPlan}, 1) {
+	if app.PickQuestionDigit(protocol.SessionQuestionRequest{ID: "plan", Kind: QuestionKindPlan}, 1) {
 		t.Fatal("a plan has no options")
 	}
 }

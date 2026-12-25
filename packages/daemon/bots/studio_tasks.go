@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Decode only instructions and edges. A model cannot assign checkout paths, execution state or agent identities.
+// Decode only instructions and edges. A model cannot assign checkout paths, execution state or session identities.
 func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 	var rows []struct {
 		Department string
@@ -42,7 +42,7 @@ func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 	return tasks, nil
 }
 
-func (r *studioRun) employeeAgent(h protocol.StudioHire, ws protocol.Workspace) (protocol.AgentSnapshot, error) {
+func (r *studioRun) employeeSession(h protocol.StudioHire, ws protocol.Workspace) (protocol.SessionSnapshot, error) {
 	member := *r
 	member.ws = ws
 	if r.bot.Provider != "demo" && h.Provider != "" {
@@ -55,7 +55,7 @@ func (r *studioRun) employeeAgent(h protocol.StudioHire, ws protocol.Workspace) 
 	if project := r.item.Studio.ProjectID; project != "" && h.EmployeeID != "" {
 		prior, err := r.s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemClosed, IncludeClosed: true})
 		if err != nil {
-			return protocol.AgentSnapshot{}, err
+			return protocol.SessionSnapshot{}, err
 		}
 		if m := r.item.Studio; m.Mandate != nil {
 			x := staffExperience(prior, m)[[2]string{h.EmployeeID, strings.ToLower(h.Role)}]
@@ -82,7 +82,7 @@ func (r *studioRun) employeeAgent(h protocol.StudioHire, ws protocol.Workspace) 
 			}
 		}
 	}
-	return member.create(h.Name, r.item.AgentID, prompt)
+	return member.create(h.Name, r.item.SessionID, prompt)
 }
 
 // taskDepartments lists the departments that can own parallel tasks in this stage. The first one is the default owner.
@@ -104,7 +104,7 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 	m := r.item.Studio
 	departments := taskDepartments(m)
 	if len(m.Tasks) == 0 {
-		m.ActiveID = r.item.AgentID
+		m.ActiveID = r.item.SessionID
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -123,7 +123,7 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		var tasks []protocol.StudioTask
 		// No workspaces have been allocated yet. Give the planner one correction within the same turn budget.
 		for attempt := range 2 {
-			text, err := r.turn(r.item.AgentID, prompt)
+			text, err := r.turn(r.item.SessionID, prompt)
 			if err != nil {
 				return err
 			}
@@ -264,7 +264,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		}
 		prompt += fmt.Sprintf("\nYour sole assignment #%d: %s\nInspect existing files and any partial work first. Respect the project's file ownership and report-only restrictions even if the assignment conflicts. Report conflicts without editing disputed files. Implement only your part in this checkout. Do not commit, merge, push or delegate. Report changed files and checks in %s.", i+1, t.Title, workLanguage(m, "CEO"))
 		go func() {
-			report, err := worker.turn(t.AgentID, prompt)
+			report, err := worker.turn(t.SessionID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}
 		}()
 	}
@@ -405,13 +405,13 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 	if !ok || ws.Archived || !valid {
 		return errors.New("task workspace changed")
 	}
-	if t.AgentID == "" {
-		a, err := r.employeeAgent(h, ws)
+	if t.SessionID == "" {
+		a, err := r.employeeSession(h, ws)
 		if err != nil {
 			return err
 		}
-		t.AgentID = a.ID
-	} else if a, ok := r.s.deps.Agents.Get(t.AgentID); !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.AgentStatusRunning || a.ActiveTurnID != "" {
+		t.SessionID = a.ID
+	} else if a, ok := r.s.deps.Sessions.Get(t.SessionID); !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.SessionStatusRunning || a.ActiveTurnID != "" {
 		return errors.New("task session unavailable or still running")
 	}
 	// Review turns must never erase an already applied patch marker.

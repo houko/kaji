@@ -29,12 +29,12 @@ const (
 	ShortcutGroupGeneral   = "general"
 	ShortcutGroupWorkspace = "workspace"
 	ShortcutGroupPanes     = "panes"
-	ShortcutGroupAgent     = "agent"
+	ShortcutGroupSession   = "session"
 	ShortcutGroupComposer  = "composer"
 )
 
 // shortcutGroupOrder is the order ShortcutActions lists the groups in.
-var shortcutGroupOrder = []string{ShortcutGroupGeneral, ShortcutGroupWorkspace, ShortcutGroupPanes, ShortcutGroupAgent, ShortcutGroupComposer}
+var shortcutGroupOrder = []string{ShortcutGroupGeneral, ShortcutGroupWorkspace, ShortcutGroupPanes, ShortcutGroupSession, ShortcutGroupComposer}
 
 // ShortcutScope says where an action's key works. Two actions may share a key only when their scopes never take the same press (Overlaps).
 type ShortcutScope uint8
@@ -177,10 +177,10 @@ var coreShortcuts = []ShortcutAction{
 	{ID: "file.save", Default: "mod+s", Group: ShortcutGroupWorkspace},
 	{ID: "nav.fleet", Default: "mod+0", Group: ShortcutGroupWorkspace},
 
-	{ID: "agent.new", Default: "mod+o", Group: ShortcutGroupAgent},
-	// Escape belongs to fields, menus and dialogs first; it interrupts the agent only from the rest of the workspace.
-	{ID: "agent.interrupt", Default: "escape", Group: ShortcutGroupAgent, Scope: ScopeNotEditing},
-	{ID: "agent.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupAgent},
+	{ID: "session.new", Default: "mod+o", Group: ShortcutGroupSession},
+	// Escape belongs to fields, menus and dialogs first; it interrupts the session only from the rest of the workspace.
+	{ID: "session.interrupt", Default: "escape", Group: ShortcutGroupSession, Scope: ScopeNotEditing},
+	{ID: "session.split.toggle", Default: "mod+shift+\\", Group: ShortcutGroupSession},
 }
 
 // ShortcutActionByID returns the action with id.

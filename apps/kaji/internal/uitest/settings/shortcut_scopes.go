@@ -50,7 +50,7 @@ func ShortcutScopes(t *testing.T) {
 		app.WaitFor("id:shortcut-scope-"+scope, 3*time.Second)
 	}
 	app.WaitFor("id:shortcut-scope-global >> id:shortcut-key-search.chats", 3*time.Second)
-	app.WaitFor("id:shortcut-scope-not-editing >> id:shortcut-key-agent.interrupt", 3*time.Second)
+	app.WaitFor("id:shortcut-scope-not-editing >> id:shortcut-key-session.interrupt", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-slot >> id:shortcut-key-attention.approve", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-composer >> id:shortcut-key-composer.stash", 3*time.Second)
 	app.WaitFor("id:shortcut-scope-review >> id:shortcut-key-review.file.next", 3*time.Second)

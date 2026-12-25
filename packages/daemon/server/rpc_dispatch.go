@@ -84,7 +84,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleAttentionSessionRPC(c, sm)
 	},
 		protocol.MsgClientHeartbeat,
-		protocol.MsgClearAgentAttentionReq,
+		protocol.MsgClearSessionAttentionReq,
 		protocol.MsgWorkspaceClearAttentionReq,
 		protocol.MsgWorkspaceSnoozeReq,
 		protocol.MsgWorkspaceMarkUnreadReq,
@@ -100,7 +100,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		return d.handleMuteLabelsRPC(c, sm)
 	},
 		protocol.MsgWorkspaceMuteSetReq,
-		protocol.MsgAgentMuteSetReq,
+		protocol.MsgSessionMuteSetReq,
 		protocol.MsgWorkspaceColorSetReq,
 		protocol.MsgWorkspaceLabelsEditReq,
 	)
@@ -165,12 +165,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleExtendedSessionRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentSearchReq,
-		protocol.MsgAgentFindByFileReq,
-		protocol.MsgAgentQueueRemoveReq,
-		protocol.MsgAgentQueueReorderReq,
-		protocol.MsgAgentQueueSendNowReq,
-		protocol.MsgAgentQuestionAnswerReq,
+		protocol.MsgSessionSearchReq,
+		protocol.MsgSessionFindByFileReq,
+		protocol.MsgSessionQueueRemoveReq,
+		protocol.MsgSessionQueueReorderReq,
+		protocol.MsgSessionQueueSendNowReq,
+		protocol.MsgSessionQuestionAnswerReq,
 		protocol.MsgProfileListReq,
 		protocol.MsgProfileSaveReq,
 		protocol.MsgProfileDeleteReq,
@@ -215,7 +215,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSpeechSynthesizeReq,
 		protocol.MsgBrowserResultReq,
 		protocol.MsgPluginExecCommandReq,
-		protocol.MsgAgentSteerReq,
+		protocol.MsgSessionSteerReq,
 	)
 
 	// Speech / Dictation
@@ -413,8 +413,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleProviderCatalogRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentPreferencesGetReq,
-		protocol.MsgAgentPreferencesUpdateReq,
+		protocol.MsgSessionPreferencesGetReq,
+		protocol.MsgSessionPreferencesUpdateReq,
 		protocol.MsgProviderVerifyReq,
 		protocol.MsgProviderRefreshReq,
 		protocol.MsgProviderDiagnosticReq,
@@ -437,7 +437,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProviderSubagentsListReq,
 		protocol.MsgProviderSubagentTimelineReq,
 		protocol.MsgProviderSubagentsDismissReq,
-		protocol.MsgAgentDetachReq,
+		protocol.MsgSessionDetachReq,
 		protocol.MsgArchiveFinishedSubagentsReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -453,9 +453,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleLockSessionRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentLockListReq,
-		protocol.MsgAgentLockAcquireReq,
-		protocol.MsgAgentLockReleaseReq,
+		protocol.MsgSessionLockListReq,
+		protocol.MsgSessionLockAcquireReq,
+		protocol.MsgSessionLockReleaseReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleForgeSessionRPC(ctx, c, sm)
@@ -468,7 +468,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgForgePRThreadReplyReq,
 		protocol.MsgForgePRThreadResolveReq,
 		protocol.MsgForgePRReviewSubmitReq,
-		protocol.MsgAgentPRRefListReq,
+		protocol.MsgSessionPRRefListReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleConnectedHostsRPC(ctx, c, sm)
@@ -510,7 +510,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPluginRPCSubscribeReq,
 		protocol.MsgPluginRPCUnsubscribeReq,
 		protocol.MsgPluginGlobalSetReq,
-		protocol.MsgAgentTimelineAppendReq,
+		protocol.MsgSessionTimelineAppendReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleWorkspaceShellRPC(ctx, c, sm)
@@ -531,21 +531,21 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleTitleRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentTitleRegenerateReq,
+		protocol.MsgSessionTitleRegenerateReq,
 		protocol.MsgWorkspaceTitleRegenerateReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleAgentOpsRPC(ctx, c, sm)
+		return d.handleSessionOpsRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentReloadReq,
-		protocol.MsgAgentUsageLimitSetReq,
-		protocol.MsgAgentLimitsSetReq,
-		protocol.MsgAgentCompactReq,
-		protocol.MsgAgentAutoCompactSetReq,
-		protocol.MsgAgentSideChatCreateReq,
-		protocol.MsgAgentGoalSetReq,
-		protocol.MsgAgentGoalUpdateReq,
-		protocol.MsgAgentGoalClearReq,
+		protocol.MsgSessionReloadReq,
+		protocol.MsgSessionUsageLimitSetReq,
+		protocol.MsgSessionLimitsSetReq,
+		protocol.MsgSessionCompactReq,
+		protocol.MsgSessionAutoCompactSetReq,
+		protocol.MsgSessionSideChatCreateReq,
+		protocol.MsgSessionGoalSetReq,
+		protocol.MsgSessionGoalUpdateReq,
+		protocol.MsgSessionGoalClearReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleBrowserHostRPC(ctx, c, sm)
@@ -577,21 +577,21 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRemoteDesktopStopReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleAgentMoveRPC(ctx, c, sm)
+		return d.handleSessionMoveRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentMoveEstimateReq,
-		protocol.MsgAgentMoveStartReq,
-		protocol.MsgAgentMoveCancelReq,
-		protocol.MsgAgentMoveListReq,
-		protocol.MsgAgentImportPreflightReq,
-		protocol.MsgAgentImportReq,
+		protocol.MsgSessionMoveEstimateReq,
+		protocol.MsgSessionMoveStartReq,
+		protocol.MsgSessionMoveCancelReq,
+		protocol.MsgSessionMoveListReq,
+		protocol.MsgSessionImportPreflightReq,
+		protocol.MsgSessionImportReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleAgentReadRPC(ctx, c, sm)
+		return d.handleSessionReadRPC(ctx, c, sm)
 	},
-		protocol.MsgAgentReadReq,
-		protocol.MsgAgentActivityReq,
-		protocol.MsgAgentBriefReq,
+		protocol.MsgSessionReadReq,
+		protocol.MsgSessionActivityReq,
+		protocol.MsgSessionBriefReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleMirrorRPC(ctx, c, sm)

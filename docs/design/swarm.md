@@ -1,6 +1,6 @@
 # Swarm size and shared canvas
 
-A swarm splits work among parallel agents. This page covers how many run at once, and how they paint one picture together with a pointer each while people watch.
+A swarm splits work among parallel sessions. This page covers how many run at once, and how they paint one picture together with a pointer each while people watch.
 
 ## How large a swarm is
 
@@ -9,7 +9,7 @@ The lead gives one task per part of the work, from 2 to 200. It never chooses a 
 | Question | Answer |
 | --- | --- |
 | When does a worker start? | When a task waits and a host stays at or below the load cap with one more worker, with 1 GB of memory and 2 GB of disk to spare. |
-| What is the load of a host? | The highest of CPU use, load average and running agents, per core. Workers started in the last minute count on top, because load averages rise slowly. |
+| What is the load of a host? | The highest of CPU use, load average and running sessions, per core. Workers started in the last minute count on top, because load averages rise slowly. |
 | What if every host is over the cap? | No new workers. Running ones go on, so the swarm shrinks as they finish. One always runs, so work never stands still. |
 | When is it looked at again? | When a worker ends, and every 15 seconds. |
 | What is the cap? | 85% of the cores. `swarm_max_load` in the daemon's `config.yaml` changes it. The lead can also set `maxWorkers`; 64 is the most in any case, since all share one provider account. |
@@ -40,7 +40,7 @@ A painter waits for its model and its pointer most of the time. It counts as a q
 
 ## From the daemon to the app
 
-A client that shows the canvas sends `canvas.watch.request` with the lead's agent ID and gets `canvas.frame` events until it unwatches or disconnects. Nobody else gets them. When a client's link is slow its frames wait; if it falls 5 seconds behind it gets the whole picture again instead of a backlog. The label `kaji.canvas` on the lead and its painters names the lead, so clients know from the agent list where a canvas is.
+A client that shows the canvas sends `canvas.watch.request` with the lead's session ID and gets `canvas.frame` events until it unwatches or disconnects. Nobody else gets them. When a client's link is slow its frames wait; if it falls 5 seconds behind it gets the whole picture again instead of a backlog. The label `kaji.canvas` on the lead and its painters names the lead, so clients know from the session list where a canvas is.
 
 The app draws natively in a workspace tab. It runs 120 ms behind and glides between frames. The list beside the picture names the painters at work, and a press opens a painter's chat.
 
@@ -52,7 +52,7 @@ The app draws natively in a workspace tab. It runs 120 ms behind and glides betw
 
 ## Try it without a model
 
-Start an agent with the Demo provider and send `Paint a sunset with a swarm`, then press **Canvas** among the workspace tools. `Paint a small sunset with a swarm` takes a few seconds.
+Start a session with the Demo provider and send `Paint a sunset with a swarm`, then press **Canvas** among the workspace tools. `Paint a small sunset with a swarm` takes a few seconds.
 
 ## Later: desktops instead of a canvas
 

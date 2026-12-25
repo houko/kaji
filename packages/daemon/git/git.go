@@ -43,6 +43,10 @@ type Service struct {
 	layouts   repoLayoutCache
 
 	commitDiffs      commitDiffCache
+	mergeBases       oidPairCache
+	ancestors        ancestorCache
+	blobs            blobObjectCache
+	lastTrackedDirty sync.Map // map[string]bool (topLevel -> last LocalStatus had tracked changes)
 	commitDiffFlight singleflight.Group
 	statusFlight     singleflight.Group
 	diffFlight       singleflight.Group
@@ -294,9 +298,42 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	}
 	st.BaseBranch = baseBranch
 
-	var untrackedPaths []string
-	hasUntrackedDir := false
-	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+	var (
+		untrackedPaths  []string
+		hasUntrackedDir bool
+		out             string
+		err             error
+		trackedAdd      int
+		trackedDel      int
+		preDiffDone     bool
+	)
+	speculateDiff := false
+	if v, ok := s.lastTrackedDirty.Load(layout.topLevel); ok && v.(bool) {
+		speculateDiff = true
+	}
+	var preHead string
+	var preHeadOK bool
+	if speculateDiff {
+		preHead, preHeadOK = readDirectHeadOrEmptyTree(layout)
+	}
+	if preHeadOK {
+		var pwg sync.WaitGroup
+		pwg.Add(2)
+		go func() {
+			defer pwg.Done()
+			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+		}()
+		go func() {
+			defer pwg.Done()
+			if statOut, derr := runGit(ctx, cwd, "--no-optional-locks", "diff", preHead, "--numstat"); derr == nil {
+				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+				preDiffDone = true
+			}
+		}()
+		pwg.Wait()
+	} else {
+		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+	}
 	if err == nil {
 		lines := strings.Split(out, "\x00")
 		for i := 0; i < len(lines); i++ {
@@ -354,11 +391,12 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	}
 
 	needTrackedNumstat := st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0
+	s.lastTrackedDirty.Store(layout.topLevel, needTrackedNumstat)
 	needUntracked := st.Untracked > 0
 
-	var trackedAdd, trackedDel, untrackedAdd int
+	var untrackedAdd int
 	var wg sync.WaitGroup
-	if needTrackedNumstat {
+	if needTrackedNumstat && !preDiffDone {
 		head := "HEAD"
 		if st.HeadSHA == "" {
 			head = emptyTreeObjectID
@@ -366,7 +404,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
+			if statOut, derr := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); derr == nil {
 				trackedAdd, trackedDel = parseNumstatTotals(statOut)
 			}
 		}()
@@ -383,6 +421,9 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		}()
 	}
 	wg.Wait()
+	if !needTrackedNumstat {
+		trackedAdd, trackedDel = 0, 0
+	}
 	st.Additions += trackedAdd + untrackedAdd
 	st.Deletions += trackedDel
 	return st
@@ -872,7 +913,7 @@ func (s *Service) Pull(ctx context.Context, cwd string) error {
 	return err
 }
 
-// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
+// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()

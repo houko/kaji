@@ -17,14 +17,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// What an agent waits on, most urgent first, as the app orders it.
+// What a session waits on, most urgent first, as the app orders it.
 var waitReasons = []string{"permission", "question", "failed", "usage_limit"}
 
 type hostWait struct {
 	WorkspaceID string    `json:"workspaceId"`
 	Workspace   string    `json:"workspace"`
-	AgentID     string    `json:"agentId"`
-	Agent       string    `json:"agent"`
+	SessionID   string    `json:"sessionId"`
+	Session     string    `json:"session"`
 	Reason      string    `json:"reason"` // permission | question | failed | usage_limit
 	Since       time.Time `json:"since"`
 	Command     string    `json:"command"` // answers the wait, or shows what went wrong
@@ -43,7 +43,7 @@ func newHostWaitingCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "waiting",
 		Short: "Show what waits for you on this daemon and on every connected host",
-		Long:  "List the agents that wait for you to act on this daemon and every connected host: a permission prompt, a question, an unread error or a usage limit. Snoozed and archived workspaces are left out. The command beside each one answers it from here; kaji permit ls and kaji question ls, with the same --on, show what is asked.",
+		Long:  "List the sessions that wait for you to act on this daemon and every connected host: a permission prompt, a question, an unread error or a usage limit. Snoozed and archived workspaces are left out. The command beside each one answers it from here; kaji permit ls and kaji question ls, with the same --on, show what is asked.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -87,7 +87,7 @@ func newHostWaitingCmd() *cobra.Command {
 					for i := range h.Waiting {
 						w := &h.Waiting[i]
 						w.Command += cmdutil.OnHostArg(h.HostID)
-						ids = append(ids, w.AgentID)
+						ids = append(ids, w.SessionID)
 					}
 				}
 				cmdutil.PrintOutputIDs(out, ids, func() { printHostWaits(out) })
@@ -101,13 +101,13 @@ func printHostWaits(hosts []hostWaits) {
 	var rows [][]string
 	for _, h := range hosts {
 		for _, w := range h.Waiting {
-			rows = append(rows, []string{h.Name, w.Reason, time.Since(w.Since).Round(time.Second).String(), w.Workspace, w.AgentID, cmdutil.OneLine(w.Agent, 40), w.Command})
+			rows = append(rows, []string{h.Name, w.Reason, time.Since(w.Since).Round(time.Second).String(), w.Workspace, w.SessionID, cmdutil.OneLine(w.Session, 40), w.Command})
 		}
 	}
 	if len(rows) == 0 {
 		fmt.Println("Nothing waits for you.")
 	} else {
-		cmdutil.PrintTable([]string{"HOST", "WAITS ON", "FOR", "WORKSPACE", "AGENT ID", "AGENT", "ANSWER WITH"}, rows)
+		cmdutil.PrintTable([]string{"HOST", "WAITS ON", "FOR", "WORKSPACE", "SESSION ID", "SESSION", "ANSWER WITH"}, rows)
 	}
 	for _, h := range hosts {
 		if h.Status != "online" {
@@ -124,32 +124,32 @@ func printHostWaits(hosts []hostWaits) {
 	}
 }
 
-// waitsOn lists the agents that wait on the user on the daemon call reaches.
+// waitsOn lists the sessions that wait on the user on the daemon call reaches.
 func waitsOn(call func(ctx context.Context, msgType string, req, res any) error, ctx context.Context) ([]hostWait, error) {
 	var workspaces []protocol.Workspace
 	if err := call(ctx, protocol.MsgFetchWorkspacesReq, map[string]bool{"includeArchived": false}, &workspaces); err != nil {
 		return nil, err
 	}
-	var agents []protocol.AgentSnapshot
-	if err := call(ctx, protocol.MsgFetchAgentsReq, map[string]any{"includeArchived": false}, &agents); err != nil {
+	var sessions []protocol.SessionSnapshot
+	if err := call(ctx, protocol.MsgFetchSessionsReq, map[string]any{"includeArchived": false}, &sessions); err != nil {
 		return nil, err
 	}
-	return agentWaits(workspaces, agents, time.Now()), nil
+	return sessionWaits(workspaces, sessions, time.Now()), nil
 }
 
-func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []hostWait {
+func sessionWaits(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) []hostWait {
 	byID := make(map[string]protocol.Workspace, len(workspaces))
 	for _, w := range workspaces {
 		byID[w.ID] = w
 	}
 	out := []hostWait{}
-	for _, a := range agents {
+	for _, a := range sessions {
 		w, ok := byID[a.WorkspaceID]
 		if a.Archived || !ok || w.Archived || w.IsSnoozed(now) {
 			continue
 		}
 		reason, command := "", ""
-		switch protocol.AgentStateBucket(a) {
+		switch protocol.SessionStateBucket(a) {
 		case protocol.BucketNeedsInput:
 			reason, command = "permission", "kaji permit allow "+a.ID
 			switch q := a.PendingQuestions; {
@@ -164,13 +164,13 @@ func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 			reason, command = "failed", "kaji logs "+a.ID+" --tail 5"
 			// The daemon does not continue this one at the reset by itself.
 			if lim := a.UsageLimit; lim != nil {
-				reason, command = "usage_limit", "kaji agent resume "+a.ID
+				reason, command = "usage_limit", "kaji session resume "+a.ID
 				if lim.ResetAt == nil {
 					command += " --now"
 				}
 			}
 		case protocol.BucketWaitingReset:
-			reason, command = "usage_limit", "kaji agent resume "+a.ID+" --now"
+			reason, command = "usage_limit", "kaji session resume "+a.ID+" --now"
 		default:
 			continue
 		}
@@ -178,7 +178,7 @@ func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 		if a.AttentionRequired && a.AttentionTimestamp != nil {
 			since = *a.AttentionTimestamp
 		}
-		out = append(out, hostWait{WorkspaceID: w.ID, Workspace: w.Title, AgentID: a.ID, Agent: cmdutil.FirstNonEmpty(a.Title, a.Provider), Reason: reason, Since: since, Command: command})
+		out = append(out, hostWait{WorkspaceID: w.ID, Workspace: w.Title, SessionID: a.ID, Session: cmdutil.FirstNonEmpty(a.Title, a.Provider), Reason: reason, Since: since, Command: command})
 	}
 	slices.SortStableFunc(out, func(a, b hostWait) int {
 		return cmp.Or(cmp.Compare(slices.Index(waitReasons, a.Reason), slices.Index(waitReasons, b.Reason)), a.Since.Compare(b.Since))

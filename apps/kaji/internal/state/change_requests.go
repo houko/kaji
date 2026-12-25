@@ -97,7 +97,7 @@ func (s *AppState) AttachPRContext(name, key, text string) {
 			return
 		}
 	}
-	next := append(append([]protocol.AgentAttachment(nil), cur...), protocol.AgentAttachment{
+	next := append(append([]protocol.SessionAttachment(nil), cur...), protocol.SessionAttachment{
 		Type:     protocol.AttachmentPRContext,
 		Name:     name,
 		Path:     key,
@@ -114,7 +114,7 @@ func prHeader(pr protocol.PullRequestInfo) []string {
 	}
 }
 
-// PRActivityContext formats a review or comment for an agent, as Paseo's context-attachment.ts does.
+// PRActivityContext formats a review or comment for a session, as Paseo's context-attachment.ts does.
 func PRActivityContext(pr protocol.PullRequestInfo, it protocol.PRTimelineItem) string {
 	heading := "GitHub pull request comment"
 	if it.Kind == "review" {
@@ -137,7 +137,7 @@ func PRActivityContext(pr protocol.PullRequestInfo, it protocol.PRTimelineItem) 
 	return strings.Join(lines, "\n")
 }
 
-// PRCheckContext formats one CI check for an agent.
+// PRCheckContext formats one CI check for a session.
 func PRCheckContext(pr protocol.PullRequestInfo, c protocol.CICheck) string {
 	lines := append([]string{"GitHub pull request check"}, prHeader(pr)...)
 	lines = append(lines, "Check: "+c.Name, "Status: "+CheckState(c))

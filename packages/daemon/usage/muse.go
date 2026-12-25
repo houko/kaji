@@ -195,6 +195,587 @@ var errAntigravityAPIKey = errors.New("Antigravity reports quota only for Google
 
 // parseAntigravityUsage maps agy's usage buckets to windows, as Paseo plugins/antigravity-provider/server/usage.ts does.
 func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
+	if windows, ok, err := parseAntigravityUsageFast(out); ok {
+		return windows, err
+	}
+	return parseAntigravityUsageSlow(out)
+}
+
+type agyScanner struct {
+	b   []byte
+	pos int
+}
+
+func (s *agyScanner) skipWS() {
+	b := s.b
+	i := s.pos
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	s.pos = i
+}
+
+func (s *agyScanner) consume(c byte) bool {
+	s.skipWS()
+	if s.pos < len(s.b) && s.b[s.pos] == c {
+		s.pos++
+		return true
+	}
+	return false
+}
+
+// readPlainString reads a JSON string containing no backslash escapes as a zero-alloc slice view of s.b.
+func (s *agyScanner) readPlainString() (string, bool) {
+	s.skipWS()
+	b := s.b
+	i := s.pos
+	if i >= len(b) || b[i] != '"' {
+		return "", false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			s.pos = i + 1
+			if start == i {
+				return "", true
+			}
+			return unsafe.String(&b[start], i-start), true
+		}
+		if c == '\\' || c < 0x20 {
+			return "", false
+		}
+		i++
+	}
+	return "", false
+}
+
+func (s *agyScanner) readBool() (bool, bool) {
+	s.skipWS()
+	rem := s.b[s.pos:]
+	if len(rem) >= 4 && rem[0] == 't' && rem[1] == 'r' && rem[2] == 'u' && rem[3] == 'e' {
+		s.pos += 4
+		return true, true
+	}
+	if len(rem) >= 5 && rem[0] == 'f' && rem[1] == 'a' && rem[2] == 'l' && rem[3] == 's' && rem[4] == 'e' {
+		s.pos += 5
+		return false, true
+	}
+	return false, false
+}
+
+func (s *agyScanner) tryNull() bool {
+	s.skipWS()
+	rem := s.b[s.pos:]
+	if len(rem) >= 4 && rem[0] == 'n' && rem[1] == 'u' && rem[2] == 'l' && rem[3] == 'l' {
+		s.pos += 4
+		return true
+	}
+	return false
+}
+
+func (s *agyScanner) readFloat() (float64, bool) {
+	s.skipWS()
+	b := s.b
+	start := s.pos
+	i := start
+	if i < len(b) && b[i] == '-' {
+		i++
+	}
+	digits := 0
+	for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+		i++
+		digits++
+	}
+	if digits == 0 {
+		return 0, false
+	}
+	if i < len(b) && b[i] == '.' {
+		i++
+		frac := 0
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+			frac++
+		}
+		if frac == 0 {
+			return 0, false
+		}
+	}
+	if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
+		i++
+		if i < len(b) && (b[i] == '+' || b[i] == '-') {
+			i++
+		}
+		exp := 0
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+			exp++
+		}
+		if exp == 0 {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseFloat(unsafe.String(&b[start], i-start), 64)
+	if err != nil {
+		return 0, false
+	}
+	s.pos = i
+	return v, true
+}
+
+func (s *agyScanner) skipValue(depth int) bool {
+	if depth > 64 {
+		return false
+	}
+	s.skipWS()
+	if s.pos >= len(s.b) {
+		return false
+	}
+	switch s.b[s.pos] {
+	case '"':
+		_, ok := s.readPlainString()
+		return ok
+	case '{':
+		s.pos++
+		if s.consume('}') {
+			return true
+		}
+		for {
+			if _, ok := s.readPlainString(); !ok || !s.consume(':') || !s.skipValue(depth+1) {
+				return false
+			}
+			if s.consume(',') {
+				continue
+			}
+			return s.consume('}')
+		}
+	case '[':
+		s.pos++
+		if s.consume(']') {
+			return true
+		}
+		for {
+			if !s.skipValue(depth + 1) {
+				return false
+			}
+			if s.consume(',') {
+				continue
+			}
+			return s.consume(']')
+		}
+	case 't', 'f':
+		_, ok := s.readBool()
+		return ok
+	case 'n':
+		return s.tryNull()
+	default:
+		_, ok := s.readFloat()
+		return ok
+	}
+}
+
+func parseAntigravityUsageFast(out []byte) ([]protocol.UsageMetric, bool, error) {
+	sc := agyScanner{b: out}
+	if !sc.consume('{') {
+		return nil, false, nil
+	}
+	data := antigravityUsagePool.Get().(*antigravityUsage)
+	cmd := data.Command
+	if cmd == nil {
+		cmd = &antigravityCommand{}
+	}
+	for i := range cmd.Data.Groups {
+		cmd.Data.Groups[i].Name = ""
+		clear(cmd.Data.Groups[i].Buckets)
+		cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
+	}
+	cmd.Data.Groups = cmd.Data.Groups[:0]
+	defer func() {
+		for i := range cmd.Data.Groups {
+			cmd.Data.Groups[i].Name = ""
+			clear(cmd.Data.Groups[i].Buckets)
+			cmd.Data.Groups[i].Buckets = cmd.Data.Groups[i].Buckets[:0]
+		}
+		cmd.Data.Groups = cmd.Data.Groups[:0]
+		if cap(cmd.Data.Groups) <= 64 {
+			data.Command = cmd
+			antigravityUsagePool.Put(data)
+		}
+	}()
+
+	var status, errStr, respStr string
+	hasCommand := false
+	if !sc.consume('}') {
+		for {
+			key, ok := sc.readPlainString()
+			if !ok || !sc.consume(':') {
+				return nil, false, nil
+			}
+			switch key {
+			case "status":
+				v, ok := sc.readPlainString()
+				if !ok {
+					return nil, false, nil
+				}
+				status = v
+			case "error":
+				if !sc.tryNull() {
+					v, ok := sc.readPlainString()
+					if !ok {
+						return nil, false, nil
+					}
+					errStr = v
+				}
+			case "response":
+				if !sc.tryNull() {
+					v, ok := sc.readPlainString()
+					if !ok {
+						return nil, false, nil
+					}
+					respStr = v
+				}
+			case "command":
+				if !sc.tryNull() {
+					if !sc.consume('{') {
+						return nil, false, nil
+					}
+					hasCommand = true
+					if !sc.consume('}') {
+						for {
+							ck, ok := sc.readPlainString()
+							if !ok || !sc.consume(':') {
+								return nil, false, nil
+							}
+							if ck == "data" {
+								if !sc.tryNull() {
+									if !sc.consume('{') {
+										return nil, false, nil
+									}
+									if !sc.consume('}') {
+										for {
+											dk, ok := sc.readPlainString()
+											if !ok || !sc.consume(':') {
+												return nil, false, nil
+											}
+											if dk == "groups" {
+												if !sc.tryNull() {
+													if !sc.consume('[') {
+														return nil, false, nil
+													}
+													if !sc.consume(']') {
+														for {
+															if !sc.consume('{') {
+																return nil, false, nil
+															}
+															gi := len(cmd.Data.Groups)
+															if gi < cap(cmd.Data.Groups) {
+																cmd.Data.Groups = cmd.Data.Groups[:gi+1]
+																cmd.Data.Groups[gi].Name = ""
+																cmd.Data.Groups[gi].Buckets = cmd.Data.Groups[gi].Buckets[:0]
+															} else {
+																cmd.Data.Groups = append(cmd.Data.Groups, antigravityGroup{})
+															}
+															if !sc.consume('}') {
+																for {
+																	gk, ok := sc.readPlainString()
+																	if !ok || !sc.consume(':') {
+																		return nil, false, nil
+																	}
+																	switch gk {
+																	case "name":
+																		v, ok := sc.readPlainString()
+																		if !ok {
+																			return nil, false, nil
+																		}
+																		cmd.Data.Groups[gi].Name = v
+																	case "buckets":
+																		if !sc.tryNull() {
+																			if !sc.consume('[') {
+																				return nil, false, nil
+																			}
+																			if !sc.consume(']') {
+																				for {
+																					if !sc.consume('{') {
+																						return nil, false, nil
+																					}
+																					var bk antigravityBucket
+																					if !sc.consume('}') {
+																						for {
+																							bkKey, ok := sc.readPlainString()
+																							if !ok || !sc.consume(':') {
+																								return nil, false, nil
+																							}
+																							switch bkKey {
+																							case "id":
+																								v, ok := sc.readPlainString()
+																								if !ok {
+																									return nil, false, nil
+																								}
+																								bk.ID = v
+																							case "name":
+																								v, ok := sc.readPlainString()
+																								if !ok {
+																									return nil, false, nil
+																								}
+																								bk.Name = v
+																							case "window":
+																								v, ok := sc.readPlainString()
+																								if !ok {
+																									return nil, false, nil
+																								}
+																								bk.Window = v
+																							case "reset_time":
+																								if !sc.tryNull() {
+																									v, ok := sc.readPlainString()
+																									if !ok {
+																										return nil, false, nil
+																									}
+																									bk.ResetTime = v
+																								}
+																							case "remaining_fraction":
+																								if !sc.tryNull() {
+																									v, ok := sc.readFloat()
+																									if !ok {
+																										return nil, false, nil
+																									}
+																									bk.RemainingFraction = optFloat64{val: v, set: true}
+																								}
+																							case "disabled":
+																								v, ok := sc.readBool()
+																								if !ok {
+																									return nil, false, nil
+																								}
+																								bk.Disabled = v
+																							default:
+																								if !sc.skipValue(5) {
+																									return nil, false, nil
+																								}
+																							}
+																							if sc.consume(',') {
+																								continue
+																							}
+																							if !sc.consume('}') {
+																								return nil, false, nil
+																							}
+																							break
+																						}
+																					}
+																					cmd.Data.Groups[gi].Buckets = append(cmd.Data.Groups[gi].Buckets, bk)
+																					if sc.consume(',') {
+																						continue
+																					}
+																					if !sc.consume(']') {
+																						return nil, false, nil
+																					}
+																					break
+																				}
+																			}
+																		}
+																	default:
+																		if !sc.skipValue(4) {
+																			return nil, false, nil
+																		}
+																	}
+																	if sc.consume(',') {
+																		continue
+																	}
+																	if !sc.consume('}') {
+																		return nil, false, nil
+																	}
+																	break
+																}
+															}
+															if sc.consume(',') {
+																continue
+															}
+															if !sc.consume(']') {
+																return nil, false, nil
+															}
+															break
+														}
+													}
+												}
+											} else if !sc.skipValue(3) {
+												return nil, false, nil
+											}
+											if sc.consume(',') {
+												continue
+											}
+											if !sc.consume('}') {
+												return nil, false, nil
+											}
+											break
+										}
+									}
+								}
+							} else if !sc.skipValue(2) {
+								return nil, false, nil
+							}
+							if sc.consume(',') {
+								continue
+							}
+							if !sc.consume('}') {
+								return nil, false, nil
+							}
+							break
+						}
+					}
+				}
+			default:
+				if !sc.skipValue(1) {
+					return nil, false, nil
+				}
+			}
+			if sc.consume(',') {
+				continue
+			}
+			if !sc.consume('}') {
+				return nil, false, nil
+			}
+			break
+		}
+	}
+	sc.skipWS()
+	if sc.pos != len(sc.b) {
+		return nil, false, nil
+	}
+	if status != "SUCCESS" {
+		msg := errStr
+		if msg == "" {
+			msg = respStr
+		}
+		if msg == "" {
+			msg = "agy usage returned " + status
+		}
+		if apiKeySignIn.MatchString(msg) {
+			return nil, true, errAntigravityAPIKey
+		}
+		return nil, true, errors.New(string([]byte(msg)))
+	}
+	if !hasCommand {
+		return nil, true, errors.New("agy did not return usage data")
+	}
+	windows, err := buildAntigravityMetrics(cmd.Data.Groups, true)
+	return windows, true, err
+}
+
+func buildAntigravityMetrics(groups []antigravityGroup, copySlices bool) ([]protocol.UsageMetric, error) {
+	includeGroup := len(groups) > 1
+	totalBuckets := 0
+	for i := range groups {
+		totalBuckets += len(groups[i].Buckets)
+	}
+	windows := make([]protocol.UsageMetric, 0, totalBuckets)
+	// Pack all computed strings into one builder to minimize allocations and detach from input []byte.
+	type span struct{ id0, id1, l0, l1, s0, s1, r0, r1 int }
+	var spansBuf [32]span
+	spans := spansBuf[:0]
+	var sb strings.Builder
+	estPerBucket := 36
+	if copySlices {
+		estPerBucket = 48
+	}
+	sb.Grow(totalBuckets * estPerBucket)
+
+	for i := range groups {
+		g := &groups[i]
+		groupLabel := trimModelsSuffix(g.Name)
+		for j := range g.Buckets {
+			b := &g.Buckets[j]
+			if !b.Disabled && !b.RemainingFraction.set {
+				continue
+			}
+			windowLabel := trimRemainingSuffix(b.Name)
+			trimmedWin := strings.TrimSpace(b.Window)
+			if strings.EqualFold(trimmedWin, "5h") {
+				windowLabel = "5h"
+			}
+			sp := span{id0: -1, s0: -1, r0: -1}
+			if copySlices && b.ID != "" {
+				sp.id0 = sb.Len()
+				sb.WriteString(b.ID)
+				sp.id1 = sb.Len()
+			}
+			sp.l0 = sb.Len()
+			if groupLabel != "" {
+				sb.WriteString(groupLabel)
+				sb.WriteString(" · ")
+			}
+			sb.WriteString(windowLabel)
+			if b.Disabled {
+				sb.WriteString(" · Disabled")
+			}
+			sp.l1 = sb.Len()
+
+			period := antigravityPeriod(trimmedWin)
+			if includeGroup && groupLabel != "" {
+				sp.s0 = sb.Len()
+				sb.WriteString(groupLabel)
+				sb.WriteByte(' ')
+				sb.WriteString(period)
+				sp.s1 = sb.Len()
+			} else if copySlices && period != "wk" && period != "mo" && period != "" {
+				sp.s0 = sb.Len()
+				sb.WriteString(period)
+				sp.s1 = sb.Len()
+			}
+
+			m := protocol.UsageMetric{
+				DurationSeconds: antigravityDuration(trimmedWin),
+				Summary:         !b.Disabled && b.Window == "weekly",
+			}
+			if !copySlices {
+				m.ID = b.ID
+			}
+			if sp.s0 < 0 {
+				m.ShortLabel = period
+			}
+			if !b.Disabled {
+				m.UsedPercent = (1 - b.RemainingFraction.val) * 100
+				if b.ResetTime != "" {
+					validReset := false
+					// agy reports the Unix epoch as the reset time of a window nobody has used yet.
+					if sec, ok := parseRFC3339UTCSecond(b.ResetTime); ok {
+						validReset = sec > 0
+					} else if t, ok := parseRFC3339Fast(b.ResetTime); ok && t.Unix() > 0 {
+						validReset = true
+					}
+					if validReset {
+						if copySlices {
+							sp.r0 = sb.Len()
+							sb.WriteString(b.ResetTime)
+							sp.r1 = sb.Len()
+						} else {
+							m.ResetAt = b.ResetTime
+						}
+					}
+				}
+			}
+			windows = append(windows, m)
+			spans = append(spans, sp)
+		}
+	}
+	if len(windows) == 0 {
+		return nil, errors.New("No usage quota reported by agy")
+	}
+	packed := sb.String()
+	for i, sp := range spans {
+		if sp.id0 >= 0 {
+			windows[i].ID = packed[sp.id0:sp.id1]
+		}
+		windows[i].Label = packed[sp.l0:sp.l1]
+		if sp.s0 >= 0 {
+			windows[i].ShortLabel = packed[sp.s0:sp.s1]
+		}
+		if sp.r0 >= 0 {
+			windows[i].ResetAt = packed[sp.r0:sp.r1]
+		}
+	}
+	return windows, nil
+}
+
+func parseAntigravityUsageSlow(out []byte) ([]protocol.UsageMetric, error) {
 	data := antigravityUsagePool.Get().(*antigravityUsage)
 	cmd := data.Command
 	data.Status = ""
@@ -246,92 +827,7 @@ func parseAntigravityUsage(out []byte) ([]protocol.UsageMetric, error) {
 			return nil, errors.New("agy did not return usage data")
 		}
 	}
-	groups := data.Command.Data.Groups
-	includeGroup := len(groups) > 1
-	totalBuckets := 0
-	for i := range groups {
-		totalBuckets += len(groups[i].Buckets)
-	}
-	windows := make([]protocol.UsageMetric, 0, totalBuckets)
-	// Pack all computed Label and ShortLabel strings into a single builder to avoid per-bucket string allocations.
-	type span struct{ l0, l1, s0, s1 int }
-	var spansBuf [32]span
-	spans := spansBuf[:0]
-	var sb strings.Builder
-	sb.Grow(totalBuckets * 40)
-
-	for i := range groups {
-		g := &groups[i]
-		groupLabel := trimModelsSuffix(g.Name)
-		for j := range g.Buckets {
-			b := &g.Buckets[j]
-			if !b.Disabled && !b.RemainingFraction.set {
-				continue
-			}
-			windowLabel := trimRemainingSuffix(b.Name)
-			trimmedWin := strings.TrimSpace(b.Window)
-			if strings.EqualFold(trimmedWin, "5h") {
-				windowLabel = "5h"
-			}
-			var sp span
-			sp.l0 = sb.Len()
-			if groupLabel != "" {
-				sb.WriteString(groupLabel)
-				sb.WriteString(" · ")
-			}
-			sb.WriteString(windowLabel)
-			if b.Disabled {
-				sb.WriteString(" · Disabled")
-			}
-			sp.l1 = sb.Len()
-
-			period := antigravityPeriod(trimmedWin)
-			if includeGroup && groupLabel != "" {
-				sp.s0 = sb.Len()
-				sb.WriteString(groupLabel)
-				sb.WriteByte(' ')
-				sb.WriteString(period)
-				sp.s1 = sb.Len()
-			} else {
-				sp.s0, sp.s1 = -1, -1
-			}
-
-			m := protocol.UsageMetric{
-				ID:              b.ID,
-				DurationSeconds: antigravityDuration(trimmedWin),
-				Summary:         !b.Disabled && b.Window == "weekly",
-			}
-			if sp.s0 < 0 {
-				m.ShortLabel = period
-			}
-			if !b.Disabled {
-				m.UsedPercent = (1 - b.RemainingFraction.val) * 100
-				if b.ResetTime != "" {
-					// agy reports the Unix epoch as the reset time of a window nobody has used yet.
-					if sec, ok := parseRFC3339UTCSecond(b.ResetTime); ok {
-						if sec > 0 {
-							m.ResetAt = b.ResetTime
-						}
-					} else if t, ok := parseRFC3339Fast(b.ResetTime); ok && t.Unix() > 0 {
-						m.ResetAt = b.ResetTime
-					}
-				}
-			}
-			windows = append(windows, m)
-			spans = append(spans, sp)
-		}
-	}
-	if len(windows) == 0 {
-		return nil, errors.New("No usage quota reported by agy")
-	}
-	packed := sb.String()
-	for i, sp := range spans {
-		windows[i].Label = packed[sp.l0:sp.l1]
-		if sp.s0 >= 0 {
-			windows[i].ShortLabel = packed[sp.s0:sp.s1]
-		}
-	}
-	return windows, nil
+	return buildAntigravityMetrics(data.Command.Data.Groups, false)
 }
 
 func antigravityPeriod(trimmedWindow string) string {

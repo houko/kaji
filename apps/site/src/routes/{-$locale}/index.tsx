@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { HomePage } from "../../components/home/HomePage";
-import { buildPageHead } from "../../data/seo";
+import { buildPageHeadFor } from "../../data/seo-head";
 
 export const Route = createFileRoute("/{-$locale}/")({
-  head: ({ params }) => buildPageHead("/", params.locale),
+  head: ({ params, match }) => buildPageHeadFor("/", params.locale, match.context.t),
   component: HomePage,
 });

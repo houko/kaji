@@ -416,7 +416,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Then: func(cx *core.Scope) core.Node {
 																	return motion.Action{
 																		TestID:   "btn-git-send-failed-checks",
-																		TextFunc: func() string { return locales.GitChecksSendAgent(cx) },
+																		TextFunc: func() string { return locales.GitChecksSendSession(cx) },
 																		Icon:     lucide.Bot,
 																		Variant:  ui.ButtonSecondary,
 																		Size:     ui.SizeSmall,

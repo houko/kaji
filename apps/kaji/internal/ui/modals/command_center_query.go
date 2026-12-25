@@ -17,8 +17,8 @@ const (
 	scopeAll paletteScope = iota
 	// scopeActions (">") searches the actions only.
 	scopeActions
-	// scopeAgents ("@") searches the agents.
-	scopeAgents
+	// scopeSessions ("@") searches the sessions.
+	scopeSessions
 	// scopeForge ("#") searches the change requests and issues.
 	scopeForge
 	// scopeSettings (",") searches the settings of state.SettingsIndex and Settings' sections.
@@ -29,7 +29,7 @@ const (
 )
 
 // palettePrefixes maps the first character of a query to the scope it narrows the search to.
-var palettePrefixes = map[byte]paletteScope{'>': scopeActions, '@': scopeAgents, '#': scopeForge, ',': scopeSettings}
+var palettePrefixes = map[byte]paletteScope{'>': scopeActions, '@': scopeSessions, '#': scopeForge, ',': scopeSettings}
 
 // paletteQuery is a command center query read: the scope its prefix or filters narrow it to, the words that match rows, and the workspace filters.
 type paletteQuery struct {
@@ -50,7 +50,7 @@ func sameScope(a, b paletteQuery) bool {
 	return a.Scope == b.Scope && a.Archived == b.Archived && slices.Equal(a.Labels, b.Labels) && slices.Equal(a.Hosts, b.Hosts)
 }
 
-// parsePaletteQuery reads query: a leading ">", "@", "#" or "," narrows it to the actions, the agents, the change requests and issues or the settings; otherwise label:x, host:x and is:archived words narrow it to the workspaces they keep, and the other words match rows.
+// parsePaletteQuery reads query: a leading ">", "@", "#" or "," narrows it to the actions, the sessions, the change requests and issues or the settings; otherwise label:x, host:x and is:archived words narrow it to the workspaces they keep, and the other words match rows.
 func parsePaletteQuery(query string) paletteQuery {
 	query = strings.TrimSpace(query)
 	if query == "" {
