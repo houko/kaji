@@ -130,15 +130,41 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
+	var refs []string
 	for _, ref := range strings.Split(strings.TrimSpace(out), "\n") {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if _, err := runGit(ctx, cwd, "update-ref", "-d", ref); err != nil {
-				errs = append(errs, err)
-			}
+			refs = append(refs, ref)
 		}
 	}
-	return errors.Join(errs...)
+	if len(refs) == 0 {
+		return nil
+	}
+	if len(refs) == 1 {
+		_, err := runGit(ctx, cwd, "update-ref", "-d", refs[0])
+		return err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
+		defer cancel()
+	}
+	var stdin strings.Builder
+	for _, ref := range refs {
+		stdin.WriteString("delete ")
+		stdin.WriteString(ref)
+		stdin.WriteByte('\x00')
+		stdin.WriteByte('\x00')
+	}
+	cmd := exec.CommandContext(ctx, "git", "update-ref", "-z", "--stdin")
+	cmd.Dir = cwd
+	cmd.Env = gitEnv()
+	cmd.Stdin = strings.NewReader(stdin.String())
+	cmd.WaitDelay = gitGrace
+	stopWithChildren(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return fmt.Errorf("git update-ref -z --stdin: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // objectExists reports whether the repository still holds the commit or tree id names.

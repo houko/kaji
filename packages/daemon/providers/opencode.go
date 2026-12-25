@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,14 +46,16 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return caps
 }
 
+var openCodeModes = []protocol.AgentMode{
+	{ID: "build", Label: "Build", Description: "Full coding and editing access"},
+	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
+	autoMode,
+}
+
 func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	snap := o.ACPProvider.Snapshot(ctx)
 	snap.DefaultModeID = "build"
-	snap.Modes = []protocol.AgentMode{
-		{ID: "build", Label: "Build", Description: "Full coding and editing access"},
-		{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
-		autoMode,
-	}
+	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.Error = openCodeOutdated(snap.Version).Error()
@@ -62,15 +63,48 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	return snap
 }
 
-var openCodeVersionPattern = regexp.MustCompile(`(?:^|\s)v?(\d+)\.\d+\.\d+`)
-
+// openCodeMajor extracts the major version from the first `(?:^|\s)v?(\d+)\.\d+\.\d+` token without regex allocations.
 func openCodeMajor(version string) (int, bool) {
-	m := openCodeVersionPattern.FindStringSubmatch(version)
-	if m == nil {
-		return 0, false
+	n := len(version)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			prev := version[i-1]
+			if prev != ' ' && prev != '\t' && prev != '\n' && prev != '\r' && prev != '\v' && prev != '\f' {
+				continue
+			}
+		}
+		j := i
+		if j < n && version[j] == 'v' {
+			j++
+		}
+		d1Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d1Start || j >= n || version[j] != '.' {
+			continue
+		}
+		d1End := j
+		j++
+		d2Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d2Start || j >= n || version[j] != '.' {
+			continue
+		}
+		j++
+		d3Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d3Start {
+			continue
+		}
+		major, err := strconv.Atoi(version[d1Start:d1End])
+		return major, err == nil
 	}
-	major, err := strconv.Atoi(m[1])
-	return major, err == nil
+	return 0, false
 }
 
 func openCodeOutdated(version string) error {

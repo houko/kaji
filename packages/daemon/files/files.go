@@ -3,6 +3,7 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -24,6 +25,8 @@ type Service struct {
 
 	gitMu   sync.Mutex
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
+
+	walkCache workspaceWalkCache
 }
 
 func NewService() *Service { return &Service{} }
@@ -107,7 +110,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 	}
 	absRoot, _ := filepath.Abs(root)
 	states := s.gitStates(absRoot)
-	var out []protocol.FileEntry
+	out := make([]protocol.FileEntry, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
 		if hiddenEntries[name] {
@@ -115,7 +118,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 		full := filepath.Join(dir, name)
 		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-		state := states.of(relativeTo(root, full), e.IsDir())
+		state := states.of(relativeToAbs(absRoot, full), e.IsDir())
 		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
 			e = inner
 			name += "/" + e.Name()
@@ -123,7 +126,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 		fe := protocol.FileEntry{
 			Name:     name,
-			Path:     relativeTo(root, full),
+			Path:     relativeToAbs(absRoot, full),
 			IsDir:    e.IsDir(),
 			GitState: state,
 		}
@@ -201,7 +204,7 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 			info = fresh
 		}
 	}
-	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	isBinary := !utf8.Valid(b) || bytes.IndexByte(b[:min(512, len(b))], 0) >= 0
 	kind, mimeType := classifyFile(rel, b)
 	resp := protocol.FileReadResponse{
 		Path:       rel,

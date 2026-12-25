@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,10 +21,30 @@ import (
 
 // ListWorktrees parses `git worktree list --porcelain` for a repository.
 func (s *Service) ListWorktrees(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error) {
-	if !s.IsGitRepo(ctx, cwd) {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		return nil, errors.New("not a git repository")
 	}
-	out, err := runGit(ctx, cwd, "worktree", "list", "--porcelain")
+	if ctx.Err() != nil {
+		return s.listWorktreesUncached(ctx, cwd)
+	}
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.worktreeFlight.DoChan(layout.commonDir, func() (any, error) {
+		return s.listWorktreesUncached(runCtx, layout.topLevel)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return slices.Clone(res.Val.([]protocol.WorktreeEntry)), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Service) listWorktreesUncached(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error) {
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}

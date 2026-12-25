@@ -3,6 +3,7 @@
 package files
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -93,7 +94,7 @@ func classifyFile(rel string, sample []byte) (kind, mimeType string) {
 
 // isLikelyBinary reports NUL bytes or invalid UTF-8 in a sample, tolerating a multi-byte rune cut at the end of the sample.
 func isLikelyBinary(sample []byte) bool {
-	if strings.IndexByte(string(sample), 0) >= 0 {
+	if bytes.IndexByte(sample, 0) >= 0 {
 		return true
 	}
 	if utf8.Valid(sample) {
@@ -383,6 +384,10 @@ func copyEntry(src, dst string) (bool, error) {
 
 func relativeTo(root, full string) string {
 	absRoot, _ := filepath.Abs(root)
+	return relativeToAbs(absRoot, full)
+}
+
+func relativeToAbs(absRoot, full string) string {
 	rel, err := filepath.Rel(absRoot, full)
 	if err != nil {
 		return filepath.ToSlash(full)
