@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,33 +61,45 @@ func (h hookParticipant) id() string { return h.plugin.ID }
 
 // participants returns every active plugin answering hook, by its manifest priority for the hook (lower first, see PluginManifest.HookPriorities) and then plugin ID.
 func (m *Manager) participants(hook string) []hookParticipant {
-	list, err := m.listPlugins()
+	list, hooksDirs, err := m.listPluginsCached()
 	if err != nil {
 		return nil
 	}
-	global := m.GlobalEnabled()
+	m.mu.Lock()
+	global := m.global
+	hasProcs := len(m.procs) > 0
+	var procsCopy map[string]*pluginProcess
+	if hasProcs {
+		procsCopy = make(map[string]*pluginProcess, len(m.procs))
+		for id, proc := range m.procs {
+			if proc != nil && proc.alive() {
+				procsCopy[id] = proc
+			}
+		}
+	}
+	m.mu.Unlock()
+
 	var out []hookParticipant
-	for _, p := range list {
+	for i := range list {
+		p := list[i]
 		if !activeWithGlobal(p, global) {
 			continue
 		}
-		if proc := m.process(p.ID); proc != nil && proc.contributions().hasHook(hook) {
-			out = append(out, hookParticipant{plugin: p, proc: proc})
-			continue
+		if hasProcs {
+			if proc := procsCopy[p.ID]; proc != nil && proc.contributions().hasHook(hook) {
+				out = append(out, hookParticipant{plugin: p, proc: proc})
+				continue
+			}
 		}
 		if p.Source != "builtin" {
-			if rel := scriptHookPath(p, hook); rel != "" {
+			if rel := scriptHookPathAt(p, hooksDirs[i], hook); rel != "" {
 				out = append(out, hookParticipant{plugin: p, script: rel})
 			}
 		}
 	}
 	if len(out) > 1 {
-		sort.SliceStable(out, func(i, j int) bool {
-			pi, pj := hookPriority(out[i].plugin, hook), hookPriority(out[j].plugin, hook)
-			if pi != pj {
-				return pi < pj
-			}
-			return out[i].id() < out[j].id()
+		slices.SortStableFunc(out, func(a, b hookParticipant) int {
+			return cmp.Or(cmp.Compare(hookPriority(a.plugin, hook), hookPriority(b.plugin, hook)), cmp.Compare(a.id(), b.id()))
 		})
 	}
 	return out

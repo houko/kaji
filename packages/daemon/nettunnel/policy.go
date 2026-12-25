@@ -18,20 +18,27 @@ func defaultResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 }
 
 var (
-	linkLocalV4   = netip.MustParsePrefix("169.254.0.0/16")
-	alibabaMeta   = netip.MustParseAddr("100.100.100.200")
-	linkLocalV6   = netip.MustParsePrefix("fe80::/10")
 	awsIMDSv6     = netip.MustParseAddr("fd00:ec2::254")
 	metadataHosts = map[string]bool{"metadata.google.internal": true, "metadata.goog": true}
 )
 
 // IsBlockedIP reports whether an address is a link-local or cloud metadata endpoint that tunnels must never reach (Paseo destination-policy.ts).
 func IsBlockedIP(a netip.Addr) bool {
-	a = a.Unmap()
-	if a.Is4() {
-		return linkLocalV4.Contains(a) || a == alibabaMeta
+	if a.Is4In6() {
+		a = a.Unmap()
 	}
-	return linkLocalV6.Contains(a) || a == awsIMDSv6
+	if a.Is4() {
+		b := a.As4()
+		return (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] == 100 && b[2] == 100 && b[3] == 200)
+	}
+	if a.Is6() {
+		b := a.As16()
+		if b[0] == 0xfe && (b[1]&0xc0) == 0x80 {
+			return true
+		}
+		return a == awsIMDSv6
+	}
+	return false
 }
 
 func isBlockedHostname(host string) bool {
@@ -48,7 +55,18 @@ func (e *policyError) Error() string { return e.msg }
 
 // resolveDestination validates host and returns the addresses to dial. Every resolved address must pass the policy, and callers dial the returned IPs so a later DNS answer cannot redirect the stream.
 func resolveDestination(ctx context.Context, resolve Resolver, host string) ([]netip.Addr, error) {
-	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	h := strings.TrimSpace(host)
+	hasUpper := false
+	for i := 0; i < len(h); i++ {
+		if h[i] >= 'A' && h[i] <= 'Z' || h[i] >= 0x80 {
+			hasUpper = true
+			break
+		}
+	}
+	if hasUpper {
+		h = strings.ToLower(h)
+	}
+	h = strings.TrimSuffix(h, ".")
 	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
 	if h == "" {
 		return nil, &policyError{msg: "empty destination host"}

@@ -113,7 +113,14 @@ func (t *transaction) rollback() error {
 
 // recoverTransactions rolls back saves interrupted mid-apply and discards ones that never started applying. Directories without a readable manifest of ours are left alone.
 func recoverTransactions(stateDir string) error {
-	entries, err := os.ReadDir(txnRoot(stateDir))
+	return recoverTransactionsAt(txnRoot(stateDir))
+}
+
+func recoverTransactionsAt(root string) error {
+	if st := statFast(root); !st.exists || !st.isDir {
+		return nil
+	}
+	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -125,7 +132,7 @@ func recoverTransactions(stateDir string) error {
 		if !e.IsDir() {
 			continue
 		}
-		dir := filepath.Join(txnRoot(stateDir), e.Name())
+		dir := filepath.Join(root, e.Name())
 		b, err := os.ReadFile(filepath.Join(dir, txnManifestName))
 		if err != nil {
 			continue

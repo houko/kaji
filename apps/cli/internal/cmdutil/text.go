@@ -72,7 +72,51 @@ func OneLine(s string, max int) string {
 	runes := 0
 	pendingSpace := false
 	started := false
-	for _, r := range s {
+	// ASCII fast path: copy contiguous non-space spans without UTF-8 rune decoding or unicode.IsSpace.
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			goto unicodeLoop
+		}
+		if c == ' ' || (c >= '\t' && c <= '\r') {
+			if started {
+				pendingSpace = true
+			}
+			i++
+			continue
+		}
+		if pendingSpace {
+			if runes >= max {
+				b.WriteString("…")
+				return b.String()
+			}
+			b.WriteByte(' ')
+			runes++
+			pendingSpace = false
+		}
+		if runes >= max {
+			b.WriteString("…")
+			return b.String()
+		}
+		spanStart := i
+		rem := max - runes
+		limit := min(len(s), i+rem)
+		for i < limit {
+			ch := s[i]
+			if ch >= utf8.RuneSelf || ch == ' ' || (ch >= '\t' && ch <= '\r') {
+				break
+			}
+			i++
+		}
+		b.WriteString(s[spanStart:i])
+		runes += i - spanStart
+		started = true
+	}
+	return b.String()
+
+unicodeLoop:
+	for _, r := range s[i:] {
 		if unicode.IsSpace(r) {
 			if started {
 				pendingSpace = true

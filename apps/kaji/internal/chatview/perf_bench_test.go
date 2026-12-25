@@ -139,3 +139,37 @@ func BenchmarkClassifyLink(b *testing.B) {
 		_ = ClassifyLink(cases[i%len(cases)], "/repo/kaji")
 	}
 }
+
+func TestClassifyLinkAndDirectSearchFastPathParity(t *testing.T) {
+	cases := []struct {
+		href string
+		root string
+		want Link
+	}{
+		{"file:///repo/kaji/README.md#L10", "/repo/kaji", Link{Kind: LinkFile, Path: "README.md", Line: 10}},
+		{"file:///other/a//b/../c.go#L42-L50", "/repo/kaji", Link{Kind: LinkFile, Path: "/other/a/c.go", Line: 42}},
+		{"file:///repo/kaji/with%20space.md#L3", "/repo/kaji", Link{Kind: LinkFile, Path: "with space.md", Line: 3}},
+		{"./apps/kaji/main.go:12:4", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Line: 12}},
+		{"apps/kaji/main.go:12-20", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Line: 12}},
+		{"https://example.com/a:10", "/repo/kaji", Link{Kind: LinkExternal, URL: "https://example.com/a:10"}},
+	}
+	for _, tc := range cases {
+		if got := ClassifyLink(tc.href, tc.root); got != tc.want {
+			t.Errorf("ClassifyLink(%q, %q) = %+v, want %+v", tc.href, tc.root, got, tc.want)
+		}
+	}
+	searchCases := map[string]bool{
+		"web_search":      true,
+		"WEB_SEARCH":      true,
+		"mcp__web_search": true,
+		"  llm_context ":  true,
+		"tool.LLM_Context": true,
+		"myweb_search":    false,
+		"search":          false,
+	}
+	for name, want := range searchCases {
+		if got := isDirectSearchTool(name); got != want {
+			t.Errorf("isDirectSearchTool(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

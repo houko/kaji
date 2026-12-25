@@ -96,7 +96,10 @@ func (c *catalog) defers(group string) bool {
 
 // deferredGroups lists the groups not loaded yet, in KajiToolGroups order.
 func (c *catalog) deferredGroups() []string {
-	var out []string
+	if c.loadedCount >= c.totalGroups {
+		return nil
+	}
+	out := make([]string, 0, c.totalGroups-c.loadedCount)
 	for _, g := range protocol.KajiToolGroups {
 		if c.loaded[g] {
 			continue
@@ -112,12 +115,18 @@ func (c *catalog) deferredGroups() []string {
 func (c *catalog) loadGroups(groups []string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.loadedCount >= c.totalGroups {
+		return nil
+	}
 	var added []string
 	for _, g := range groups {
 		if c.loaded[g] {
 			continue
 		}
 		c.loaded[g] = true
+		if len(c.deferredByGrp[g]) > 0 {
+			c.loadedCount++
+		}
 		added = append(added, g)
 		for _, idx := range c.deferredByGrp[g] {
 			c.deferred[idx].add(c.srv)
@@ -155,6 +164,10 @@ func isSearchWordByte(b byte) bool {
 }
 
 func searchTerms(query string) []string {
+	return searchTermsInto(make([]string, 0, 8), query)
+}
+
+func searchTermsInto(out []string, query string) []string {
 	hasUpper := false
 	for i := 0; i < len(query); i++ {
 		if query[i] >= 'A' && query[i] <= 'Z' || query[i] >= 0x80 {
@@ -166,7 +179,6 @@ func searchTerms(query string) []string {
 	if hasUpper {
 		s = strings.ToLower(query)
 	}
-	out := make([]string, 0, 8)
 	start := -1
 	for i := 0; i < len(s); i++ {
 		if isSearchWordByte(s[i]) {
@@ -182,6 +194,15 @@ func searchTerms(query string) []string {
 		out = append(out, s[start:])
 	}
 	return out
+}
+
+func compactJSONTextResult(v any) *sdkmcp.CallToolResult {
+	b, _ := json.Marshal(v)
+	return &sdkmcp.CallToolResult{
+		Content: []sdkmcp.Content{
+			&sdkmcp.TextContent{Text: string(b)},
+		},
+	}
 }
 
 type toolSearchInput struct {
@@ -221,12 +242,14 @@ func registerToolSearch(c *catalog) {
 		c.deferredByName[d.tool.Name] = i
 		c.deferredByGrp[d.group] = append(c.deferredByGrp[d.group], i)
 	}
+	c.totalGroups = len(c.deferredByGrp)
 	groups := strings.Join(c.deferredGroups(), ", ")
 	sdkmcp.AddTool(c.srv, &sdkmcp.Tool{
 		Name:        "tool_search",
 		Description: "Find and load more Kaji tools by name or purpose. Not loaded yet: " + groups + ". Matching tools are added to your tool list; if your client does not refresh it, call them through tool_call.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in toolSearchInput) (*sdkmcp.CallToolResult, any, error) {
-		terms := searchTerms(in.Query)
+		var termBuf [8]string
+		terms := searchTermsInto(termBuf[:0], in.Query)
 		if len(terms) == 0 {
 			return nil, nil, errors.New("query is required")
 		}
@@ -259,7 +282,8 @@ func registerToolSearch(c *catalog) {
 		if len(found) > toolSearchLimit {
 			found = found[:toolSearchLimit]
 		}
-		matches := make([]toolMatch, 0, len(found))
+		var matchBuf [toolSearchLimit]toolMatch
+		matches := matchBuf[:0]
 		var groupBuf [8]string
 		groups := groupBuf[:0]
 		for _, f := range found {
@@ -273,7 +297,7 @@ func registerToolSearch(c *catalog) {
 		c.mu.Lock()
 		remaining := c.deferredGroups()
 		c.mu.Unlock()
-		return jsonTextResult(toolSearchResponse{
+		return compactJSONTextResult(toolSearchResponse{
 			Tools:          matches,
 			LoadedGroups:   loaded,
 			DeferredGroups: remaining,

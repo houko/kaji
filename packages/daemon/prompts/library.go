@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -34,24 +35,33 @@ func NewLibrary(st *store.Store, gitSvc *git.Service, am *session.Manager, confi
 // Merge resolves prompts of the three scopes by name, repository over daemon over built-in, recording on each winner the scopes it shadows; the result is sorted by name.
 func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt {
 	capHint := len(builtin) + len(daemon) + len(repo)
-	byName := make(map[string]protocol.SavedPrompt, capHint)
-	names := make([]string, 0, capHint)
-	for _, layer := range [][]protocol.SavedPrompt{builtin, daemon, repo} {
+	if capHint == 0 {
+		return []protocol.SavedPrompt{}
+	}
+	indexByName := make(map[string]int, capHint)
+	out := make([]protocol.SavedPrompt, 0, capHint)
+	for _, layer := range [3][]protocol.SavedPrompt{builtin, daemon, repo} {
 		for _, p := range layer {
-			prev, seen := byName[p.Name]
-			if seen {
+			if idx, seen := indexByName[p.Name]; seen {
+				prev := &out[idx]
 				p.Shadows = append(slices.Clone(prev.Shadows), prev.Scope)
+				out[idx] = p
 			} else {
 				p.Shadows = nil
-				names = append(names, p.Name)
+				indexByName[p.Name] = len(out)
+				out = append(out, p)
 			}
-			byName[p.Name] = p
 		}
 	}
-	slices.Sort(names)
-	out := make([]protocol.SavedPrompt, 0, len(names))
-	for _, n := range names {
-		out = append(out, byName[n])
+	sorted := true
+	for i := 1; i < len(out); i++ {
+		if out[i-1].Name > out[i].Name {
+			sorted = false
+			break
+		}
+	}
+	if !sorted {
+		slices.SortFunc(out, func(a, b protocol.SavedPrompt) int { return strings.Compare(a.Name, b.Name) })
 	}
 	return out
 }
@@ -93,7 +103,7 @@ func (l *Library) Save(p protocol.SavedPrompt) (protocol.SavedPrompt, error) {
 	if err != nil {
 		return protocol.SavedPrompt{}, err
 	}
-	if slices.ContainsFunc(Builtins(), func(b protocol.SavedPrompt) bool { return b.Name == saved.Name }) {
+	if isBuiltinName(saved.Name) {
 		saved.Shadows = []protocol.PromptScope{protocol.PromptScopeBuiltin}
 	}
 	return saved, nil
@@ -159,10 +169,13 @@ func (l *Library) Variables(ctx context.Context, ws *protocol.Workspace, cwd, bo
 		vars[protocol.PromptVarWorkspace] = ws.Title
 		base = ws.BaseBranch
 	}
-	if cwd == "" || l.git == nil {
+	if cwd == "" || l.git == nil || !strings.Contains(body, "{{") {
 		return vars
 	}
-	if slices.ContainsFunc([]string{protocol.PromptVarBranch, protocol.PromptVarBase, protocol.PromptVarMergeBase, protocol.PromptVarDiffFiles}, func(v string) bool { return TemplateUses(body, v) }) {
+	if TemplateUses(body, protocol.PromptVarBranch) ||
+		TemplateUses(body, protocol.PromptVarBase) ||
+		TemplateUses(body, protocol.PromptVarMergeBase) ||
+		TemplateUses(body, protocol.PromptVarDiffFiles) {
 		pc := l.git.PromptContext(ctx, cwd, base)
 		vars[protocol.PromptVarBranch] = pc.Branch
 		vars[protocol.PromptVarBase] = pc.Base
@@ -179,15 +192,39 @@ func (l *Library) Variables(ctx context.Context, ws *protocol.Workspace, cwd, bo
 
 // DiffFileList formats changed files one per line as "- path (+added -deleted)", at most maxDiffFiles of them.
 func DiffFileList(files []git.DiffStat) string {
-	var b strings.Builder
-	for i, f := range files {
-		if i == maxDiffFiles {
-			fmt.Fprintf(&b, "- … and %d more\n", len(files)-maxDiffFiles)
-			break
-		}
-		fmt.Fprintf(&b, "- %s (+%d -%d)\n", f.Path, f.Additions, f.Deletions)
+	if len(files) == 0 {
+		return ""
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	limit := min(len(files), maxDiffFiles)
+	totalBytes := 0
+	for i := range limit {
+		totalBytes += len(files[i].Path) + 18
+	}
+	if len(files) > maxDiffFiles {
+		totalBytes += 32
+	}
+	var b strings.Builder
+	b.Grow(totalBytes)
+	var numBuf [32]byte
+	for i := range limit {
+		f := &files[i]
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString("- ")
+		b.WriteString(f.Path)
+		b.WriteString(" (+")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(f.Additions), 10))
+		b.WriteString(" -")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(f.Deletions), 10))
+		b.WriteByte(')')
+	}
+	if len(files) > maxDiffFiles {
+		b.WriteString("\n- … and ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(len(files)-maxDiffFiles), 10))
+		b.WriteString(" more")
+	}
+	return b.String()
 }
 
 // RunOptions qualify a run for its caller: Source is the calling session ("" for people and outside clients), ClampMode caps the mode of a session the run starts (nil keeps it), and MessageID becomes the ID of the prompt's user row (and of its queued entry), so the caller can find the turn the prompt starts (Ship and Restack).

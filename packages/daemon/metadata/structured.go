@@ -185,7 +185,6 @@ func firstJSONSnippet(text string) (string, bool) {
 	if len(src) == 0 {
 		return "", false
 	}
-	var srcBytes []byte
 	for i := 0; i < len(src); i++ {
 		ch := src[i]
 		if ch != '{' && ch != '[' {
@@ -201,10 +200,7 @@ func firstJSONSnippet(text string) (string, bool) {
 				continue
 			}
 		}
-		if srcBytes == nil {
-			srcBytes = []byte(src)
-		}
-		if s, ok := balancedCandidate(src, srcBytes, i); ok {
+		if s, ok := balancedCandidate(src, i); ok {
 			return s, true
 		}
 	}
@@ -212,7 +208,7 @@ func firstJSONSnippet(text string) (string, bool) {
 }
 
 // balancedCandidate scans forward from an opening bracket, tracking string literals, and returns the first balanced slice that is valid JSON.
-func balancedCandidate(src string, srcBytes []byte, start int) (string, bool) {
+func balancedCandidate(src string, start int) (string, bool) {
 	open := src[start]
 	closeCh := byte('}')
 	if open == '[' {
@@ -241,8 +237,9 @@ func balancedCandidate(src string, srcBytes []byte, start int) (string, bool) {
 		case closeCh:
 			depth--
 			if depth == 0 {
-				if json.Valid(srcBytes[start : i+1]) {
-					return src[start : i+1], true
+				cand := src[start : i+1]
+				if json.Valid([]byte(cand)) {
+					return cand, true
 				}
 				// Once the opening bracket is closed, no longer prefix starting at start can be valid JSON.
 				return "", false
