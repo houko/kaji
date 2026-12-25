@@ -575,7 +575,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, what its agent does and how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -583,7 +583,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		TestID:      "ws-state-" + item().ID,
 		ContentFunc: func() string { return rowStatusText(cx, app, item(), kind(), now.Get(), shellkit.ShortDuration) },
 		MaxLines:    1,
-		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
+		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(150)},
 		StyleFunc: func() core.Style {
 			if kind().NeedsUser() && kind() != state.AttentionReady {
 				return core.Style{FontWeight: core.FontWeightMedium, Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
@@ -593,7 +593,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, what its agent does and how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -615,8 +615,16 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" {
 			return waits
 		}
+		doing := theme.DoingLabel(cx, ranked.Top)
 		if since := state.WorkingSince(app.Agents.Get(), w.ID); !since.IsZero() {
-			return age(app.HostTime(now).Sub(since))
+			ran := age(app.HostTime(now).Sub(since))
+			if doing == "" {
+				return ran
+			}
+			return locales.DoingFor(cx, doing, ran)
+		}
+		if doing != "" {
+			return doing
 		}
 	}
 	if ranked.Since.IsZero() {

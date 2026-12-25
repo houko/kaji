@@ -58,3 +58,29 @@ func failureReason(a protocol.AgentSnapshot) string {
 	}
 	return cmdutil.OneLine(a.LastError, 120)
 }
+
+// doingLabel says what an agent does, with the command, file or tool behind it when detail is set.
+func doingLabel(a protocol.AgentSnapshot, detail bool) string {
+	kind := protocol.DoingOf(a)
+	label := string(kind)
+	switch kind {
+	case protocol.DoingCoding:
+		label = "writing code"
+	case protocol.DoingTesting:
+		label = "running tests"
+	case protocol.DoingCommand:
+		label = "running a command"
+	case protocol.DoingTool:
+		label = "using a tool"
+	}
+	if detail && a.Doing != nil && a.Doing.Kind == kind && a.Doing.Detail != "" {
+		label += ": " + a.Doing.Detail
+	}
+	return label
+}
+
+// listedAgent is an agent as the list prints it for scripts: the snapshot only says what a running turn does, activity also when it waits or is idle.
+type listedAgent struct {
+	protocol.AgentSnapshot
+	Activity protocol.AgentDoingKind `json:"activity"`
+}

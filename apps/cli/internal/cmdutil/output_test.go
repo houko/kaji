@@ -32,14 +32,14 @@ func TestQuietIDsAndYAML(t *testing.T) {
 
 func TestWriteTableHeaders(t *testing.T) {
 	var buf bytes.Buffer
-	writeTable(&buf, []string{"ID", "NAME"}, [][]string{{"p-1", "demo"}})
+	FprintTable(&buf, []string{"ID", "NAME"}, [][]string{{"p-1", "demo"}})
 	if !strings.HasPrefix(buf.String(), "ID") {
 		t.Fatalf("missing header: %q", buf.String())
 	}
 	FlagNoHeaders = true
 	defer func() { FlagNoHeaders = false }()
 	buf.Reset()
-	writeTable(&buf, []string{"ID", "NAME"}, [][]string{{"p-1", "demo"}})
+	FprintTable(&buf, []string{"ID", "NAME"}, [][]string{{"p-1", "demo"}})
 	if strings.Contains(buf.String(), "ID") {
 		t.Fatalf("--no-headers still printed header: %q", buf.String())
 	}

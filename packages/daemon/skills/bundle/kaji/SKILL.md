@@ -65,7 +65,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 ## CLI
 
 ```bash
-kaji ls                                  # agents
+kaji ls                                  # agents and what each does now (writing code, running tests, compiling, waiting, idle, ...); --watch keeps the list up to date
 kaji run --provider claude --cwd . "Task" # start an agent and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start an agent from a profile
 kaji send <agent-id> "Follow-up"

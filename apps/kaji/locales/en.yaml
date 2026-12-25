@@ -2757,6 +2757,30 @@ attentionReady:
   description: "Accessibility name of the status glyph of a workspace with an unread finish."
 attentionWorking:
   message: "Working"
+doingThinking:
+  message: "Thinking"
+  description: "Status of an agent, short enough for a narrow list row: the model reasons or writes its reply."
+doingReading:
+  message: "Reading"
+  description: "Status of an agent, short enough for a narrow list row: it reads or searches files or web pages."
+doingCoding:
+  message: "Writing code"
+  description: "Status of an agent, short enough for a narrow list row: it writes or edits files."
+doingTesting:
+  message: "Running tests"
+doingCompiling:
+  message: "Compiling"
+  description: "Status of an agent, short enough for a narrow list row: it builds or type-checks the code."
+doingCommand:
+  message: "Running a command"
+doingTool:
+  message: "Using a tool"
+doingWaiting:
+  message: "Waiting"
+  description: "Status of an agent, short enough for a narrow list row: it waits for a subagent it started."
+doingFor:
+  message: "{doing} · {time}"
+  description: "What an agent does and how long its turn has run, such as Running tests · 12m."
 attentionWaitingAgents:
   message: "Waiting for {count, plural, one {# agent} other {# agents}}"
   description: "Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done."

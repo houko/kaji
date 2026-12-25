@@ -136,6 +136,8 @@ type Manager struct {
 	turnHold atomic.Bool
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
 	autoCompactDefault func() protocol.AutoCompactConfig
+	// doingPace sets how often what a turn does is pushed (see doing.go).
+	doingPace doingPace
 	// checkpoints are the turn checkpoints being taken (see turn_checkpoint.go).
 	checkpoints *checkpointWork
 	// unreadable maps each agent whose record could not be read when the manager was made to its workspace. Such an agent exists although nothing here lists it.
@@ -173,6 +175,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.Status = protocol.AgentStatusIdle
 			a.ActiveTurnID = ""
 			a.TurnStartedAt = nil
+			a.Doing = nil
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
@@ -636,6 +639,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
 	la.snap.TurnStartedAt = new(time.Now().UTC())
+	la.snap.Doing = &protocol.AgentDoing{Kind: protocol.DoingThinking, Since: *la.snap.TurnStartedAt}
 	la.snap.LastError = ""
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
@@ -1298,6 +1302,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
 	la.snap.ActiveTurnID = ""
 	la.snap.TurnStartedAt = nil
+	la.snap.Doing = nil
 	la.snap.PendingPermissions = nil
 	la.snap.PendingQuestions = nil
 	if preview := m.lastAssistantPreview(la.snap.ID); preview != "" {
@@ -1866,6 +1871,8 @@ type managerSink struct {
 	red             *secrets.Redactor
 	reasoningStream *secrets.Stream
 	assistantStream *secrets.Stream
+	// doing follows what the turn does (see doing.go).
+	doing turnDoing
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -1925,6 +1932,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		return
 	}
 	s.tools[callID] = &row
+	s.noteToolLocked(&row)
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.AgentStreamEvent{
@@ -1953,6 +1961,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		}
 	}
 	_ = s.mgr.store.UpdateTimelineRow(*row)
+	s.noteToolLocked(row)
 	rowCopy := *row
 	s.mgr.broadcastStream(protocol.AgentStreamEvent{
 		Type:      protocol.StreamTimeline,
@@ -2014,6 +2023,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.A
 	defer s.mu.Unlock()
 	s.flushStreamsLocked()
 	s.over = true
+	s.doing.stop()
 	if row := s.reasoningText.row; row != nil && row.Item.Streaming {
 		row.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*row)

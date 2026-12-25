@@ -388,6 +388,7 @@ func (m *Manager) startAutonomousTurn(agentID, turnID string) (context.Context, 
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
 	la.snap.TurnStartedAt = new(time.Now().UTC())
+	la.snap.Doing = &protocol.AgentDoing{Kind: protocol.DoingThinking, Since: *la.snap.TurnStartedAt}
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel

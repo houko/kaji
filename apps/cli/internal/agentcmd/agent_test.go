@@ -172,3 +172,36 @@ func TestFailureReason(t *testing.T) {
 		t.Fatalf("a running agent shows the error %q", got)
 	}
 }
+
+func TestAgentTableSaysWhatAgentsDo(t *testing.T) {
+	doing := func(k protocol.AgentDoingKind, detail string) *protocol.AgentDoing {
+		return &protocol.AgentDoing{Kind: k, Detail: detail}
+	}
+	agents := []protocol.AgentSnapshot{
+		{ID: "a", Status: protocol.AgentStatusRunning, Doing: doing(protocol.DoingTesting, "go test ./...")},
+		{ID: "b", Status: protocol.AgentStatusRunning, Doing: doing(protocol.DoingCoding, "main.go"), PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}},
+		{ID: "c", Status: protocol.AgentStatusRunning},
+		{ID: "d", Status: protocol.AgentStatusIdle},
+	}
+	headers, rows := agentTable(agents, false)
+	if headers[2] != "DOING" {
+		t.Fatalf("headers = %v", headers)
+	}
+	for i, want := range []string{"running tests", "waiting", "working", "idle"} {
+		if rows[i][2] != want {
+			t.Errorf("agent %s is %q, want %q", rows[i][0], rows[i][2], want)
+		}
+	}
+	if got := doingLabel(agents[0], true); got != "running tests: go test ./..." {
+		t.Errorf("in detail the agent is %q", got)
+	}
+	if got := doingLabel(agents[1], true); got != "waiting" {
+		t.Errorf("an agent that asks first is %q", got)
+	}
+
+	var screen strings.Builder
+	drawAgents(&screen, agents, false, 3)
+	if lines := strings.Split(screen.String(), "\r\n"); len(lines) != 3 || !strings.Contains(lines[2], "… 3 more") {
+		t.Errorf("on three lines the list is %q", screen.String())
+	}
+}

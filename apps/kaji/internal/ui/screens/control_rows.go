@@ -330,7 +330,7 @@ func (r controlRowState) preview() string {
 		if r.openMission() {
 			return studioPhase(cx, row.Mission)
 		}
-		return locales.PhControlWorking(cx)
+		return cmp.Or(theme.DoingLabel(cx, row.Agent), locales.PhControlWorking(cx))
 	}
 	if said == "" && row.Owner == state.ControlMission {
 		return studioPhase(cx, row.Mission)

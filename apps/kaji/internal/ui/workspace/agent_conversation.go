@@ -236,6 +236,11 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 														if target := chatview.CurrentStep(c.Timeline.Get()); target != "" {
 															return target
 														}
+														if ag := c.Agent(); ag != nil {
+															if doing := theme.DoingLabel(cx, *ag); doing != "" {
+																return doing
+															}
+														}
 														return locales.AgentStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
 													turnElapsed(cx, app, c.Agent),

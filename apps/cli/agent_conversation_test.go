@@ -793,3 +793,44 @@ func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
 		t.Fatalf("the corrected schedule = %+v", sc)
 	}
 }
+
+// TestListSaysWhatAgentsDo follows a turn from the daemon to `kaji ls` and `kaji inspect`, and back to idle.
+func TestListSaysWhatAgentsDo(t *testing.T) {
+	f := newConversationFixture(t)
+	var run struct {
+		AgentID string `json:"agentId"`
+	}
+	f.ok(&run, "run", "--no-wait", "--cwd", t.TempDir(), "Follow the build log, hang forever")
+	activity := func() string {
+		var list []struct{ ID, Activity string }
+		f.ok(&list, "ls")
+		for _, a := range list {
+			if a.ID == run.AgentID {
+				return a.Activity
+			}
+		}
+		return ""
+	}
+	wait := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); activity() != want; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the agent is %q, want %q", activity(), want)
+			}
+		}
+	}
+	wait("reading")
+	var info struct {
+		Activity string
+		Doing    protocol.AgentDoing
+	}
+	for deadline := time.Now().Add(20 * time.Second); info.Doing.Detail != "tail -f build.log"; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("inspect says %+v", info)
+		}
+		f.ok(&info, "inspect", run.AgentID)
+	}
+	f.fails("--watch draws on a terminal", "ls", "--watch")
+	f.ok(nil, "stop", run.AgentID)
+	wait("idle")
+}

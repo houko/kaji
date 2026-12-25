@@ -298,6 +298,8 @@ type AgentSnapshot struct {
 	UpdatedAt          time.Time                `json:"updatedAt"`
 	// TurnStartedAt is when the active turn started, on the clock of the agent's host; nil between turns and from daemons that do not say.
 	TurnStartedAt *time.Time `json:"turnStartedAt,omitempty"`
+	// Doing is what the running turn does now; nil between turns, during a compaction and from daemons that do not say. It is pushed without a new Sequence or UpdatedAt, as it changes nothing about the agent. DoingOf reads it together with the rest of the snapshot.
+	Doing *AgentDoing `json:"doing,omitempty"`
 	// BackgroundWork is the live inventory of work the agent keeps running outside its foreground turn; it is never restored across daemon restarts.
 	BackgroundWork []BackgroundWorkItem `json:"backgroundWork,omitempty"`
 	// ProviderSubagents are subagents spawned inside the provider harness, oldest first.

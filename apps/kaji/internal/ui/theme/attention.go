@@ -75,6 +75,32 @@ func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 	return locales.AttentionWaitingAgents(cx, len(w.AgentIDs)+w.Subagents)
 }
 
+// DoingLabel says what the running turn of an agent does, "" when no turn runs or its host does not say.
+func DoingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
+	if a.Doing == nil || protocol.DoingOf(a) != a.Doing.Kind {
+		return ""
+	}
+	switch a.Doing.Kind {
+	case protocol.DoingThinking:
+		return locales.DoingThinking(cx)
+	case protocol.DoingReading:
+		return locales.DoingReading(cx)
+	case protocol.DoingCoding:
+		return locales.DoingCoding(cx)
+	case protocol.DoingTesting:
+		return locales.DoingTesting(cx)
+	case protocol.DoingCompiling:
+		return locales.DoingCompiling(cx)
+	case protocol.DoingCommand:
+		return locales.DoingCommand(cx)
+	case protocol.DoingTool:
+		return locales.DoingTool(cx)
+	case protocol.DoingWaiting:
+		return locales.DoingWaiting(cx)
+	}
+	return ""
+}
+
 // AttentionLabel names an attention kind for assistive technology.
 func AttentionLabel(cx *core.Scope, k state.AttentionKind) string {
 	switch k {

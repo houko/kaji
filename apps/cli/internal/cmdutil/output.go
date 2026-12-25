@@ -199,10 +199,11 @@ func quietIDs(v any) []string {
 
 // PrintTable writes aligned columns, honoring --no-headers.
 func PrintTable(headers []string, rows [][]string) {
-	writeTable(os.Stdout, headers, rows)
+	FprintTable(os.Stdout, headers, rows)
 }
 
-func writeTable(w io.Writer, headers []string, rows [][]string) {
+// FprintTable is PrintTable to w.
+func FprintTable(w io.Writer, headers []string, rows [][]string) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	if !FlagNoHeaders {
 		fmt.Fprintln(tw, strings.Join(headers, "\t"))

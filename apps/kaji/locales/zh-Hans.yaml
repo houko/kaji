@@ -2715,6 +2715,24 @@ attentionReady:
   message: "待审阅"
 attentionWorking:
   message: "运行中"
+doingThinking:
+  message: "思考中"
+doingReading:
+  message: "阅读中"
+doingCoding:
+  message: "编写代码"
+doingTesting:
+  message: "运行测试"
+doingCompiling:
+  message: "编译中"
+doingCommand:
+  message: "运行命令"
+doingTool:
+  message: "使用工具"
+doingWaiting:
+  message: "等待中"
+doingFor:
+  message: "{doing} · {time}"
 attentionWaitingAgents:
   message: "等 {count} 个智能体"
 attentionWaitingLock:

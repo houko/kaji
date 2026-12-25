@@ -2715,6 +2715,24 @@ attentionReady:
   message: "レビュー待ち"
 attentionWorking:
   message: "実行中"
+doingThinking:
+  message: "考え中"
+doingReading:
+  message: "読み取り中"
+doingCoding:
+  message: "コードを作成中"
+doingTesting:
+  message: "テストを実行中"
+doingCompiling:
+  message: "コンパイル中"
+doingCommand:
+  message: "コマンドを実行中"
+doingTool:
+  message: "ツールを使用中"
+doingWaiting:
+  message: "待機中"
+doingFor:
+  message: "{doing} · {time}"
 attentionWaitingAgents:
   message: "エージェント {count} 件を待機中"
 attentionWaitingLock:

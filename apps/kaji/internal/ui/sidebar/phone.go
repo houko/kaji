@@ -391,7 +391,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	stateWord := func() string {
 		if working() {
 			_, top, _ := state.WorkspaceAttention(item(), app.Agents.Get(), now.Get())
-			return cmp.Or(theme.WaitingLabel(cx, top), theme.AttentionLabel(cx, state.AttentionWorking))
+			return cmp.Or(theme.WaitingLabel(cx, top), theme.DoingLabel(cx, top), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
 		return rowStatusText(cx, app, item(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}

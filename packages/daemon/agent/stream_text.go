@@ -100,6 +100,7 @@ func (s *managerSink) leave() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.over = true
+	s.doing.stop()
 	s.passOnTextLocked(true)
 }
 
