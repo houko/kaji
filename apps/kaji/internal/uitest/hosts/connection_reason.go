@@ -45,17 +45,17 @@ func ConnectionReason(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	cl := fixture.DialTestDaemon(t, host)
-	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Release notes"}, InitialPrompt: "Say hello"})
-	if err != nil || ws.Agent == nil {
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Release notes"}, InitialPrompt: "Say hello"})
+	if err != nil || ws.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	// Its row moves to another group when the turn ends, away from under a press.
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		a, err := cl.GetAgent(ctx, ws.Agent.ID)
+		a, err := cl.GetSession(ctx, ws.Session.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if a.Status == protocol.AgentStatusIdle {
+		if a.Status == protocol.SessionStatusIdle {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -69,7 +69,7 @@ func ConnectionReason(t *testing.T) {
 	}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.RevealRow(app, ws.Workspace.ID)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("id:agent-conversation", 8*time.Second)
+	app.WaitFor("id:session-conversation", 8*time.Second)
 
 	// The app tries again by itself for a moment before the drop counts as a failure.
 	host.Close()

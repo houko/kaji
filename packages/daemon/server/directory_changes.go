@@ -14,7 +14,7 @@ import (
 // directoryMaxTombstones bounds remembered removals per collection; a cursor older than the oldest dropped tombstone gets a snapshot.
 const directoryMaxTombstones = 5000
 
-// directorySync sequences the daemon directory (projects, workspaces, agents) with one epoch and a shared monotonic sequence (Paseo VersionedCollection). Each sync reconciles the collections against the live store, so a value's sequence advances only when its content changed, and removals become tombstones.
+// directorySync sequences the daemon directory (projects, workspaces, sessions) with one epoch and a shared monotonic sequence (Paseo VersionedCollection). Each sync reconciles the collections against the live store, so a value's sequence advances only when its content changed, and removals become tombstones.
 type directorySync struct {
 	// fetchMu serializes list-then-reconcile, so a request that listed the store earlier can never reconcile after a later one and roll values back.
 	fetchMu    sync.Mutex
@@ -24,7 +24,7 @@ type directorySync struct {
 	expiredSeq int64
 	projects   *versionedSet[protocol.Project]
 	workspaces *versionedSet[protocol.Workspace]
-	agents     *versionedSet[protocol.AgentSnapshot]
+	sessions   *versionedSet[protocol.SessionSnapshot]
 }
 
 type versionedValue[T any] struct {
@@ -52,7 +52,7 @@ func newDirectorySync() *directorySync {
 		epoch:      uuid.NewString(),
 		projects:   newVersionedSet[protocol.Project](),
 		workspaces: newVersionedSet[protocol.Workspace](),
-		agents:     newVersionedSet[protocol.AgentSnapshot](),
+		sessions:   newVersionedSet[protocol.SessionSnapshot](),
 	}
 }
 
@@ -129,7 +129,7 @@ func (s *versionedSet[T]) after(seq int64, snapshot bool) ([]T, []string) {
 }
 
 // read reconciles against the given lists and answers a cursor with changes or a snapshot.
-func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []protocol.Project, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot) protocol.DirectoryChangesResponse {
+func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []protocol.Project, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot) protocol.DirectoryChangesResponse {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for i := range workspaces {
@@ -137,7 +137,7 @@ func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []proto
 	}
 	reconcile(ds, ds.projects, projects, func(p protocol.Project) string { return p.ID })
 	reconcile(ds, ds.workspaces, workspaces, func(w protocol.Workspace) string { return w.ID })
-	reconcile(ds, ds.agents, agents, func(a protocol.AgentSnapshot) string { return a.ID })
+	reconcile(ds, ds.sessions, sessions, func(a protocol.SessionSnapshot) string { return a.ID })
 
 	resp := protocol.DirectoryChangesResponse{
 		Mode:   protocol.DirectoryModeChanges,
@@ -157,11 +157,11 @@ func (ds *directorySync) read(cursor *protocol.DirectoryCursor, projects []proto
 	snapshot := resp.Mode == protocol.DirectoryModeSnapshot
 	resp.Projects, resp.RemovedProjects = ds.projects.after(after, snapshot)
 	resp.Workspaces, resp.RemovedWorkspaces = ds.workspaces.after(after, snapshot)
-	resp.Agents, resp.RemovedAgents = ds.agents.after(after, snapshot)
+	resp.Sessions, resp.RemovedSessions = ds.sessions.after(after, snapshot)
 	return resp
 }
 
-// directoryChanges answers directory.changes from the live store and agent manager.
+// directoryChanges answers directory.changes from the live store and session manager.
 func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protocol.DirectoryChangesResponse, error) {
 	d.dirSyncOnce.Do(func() { d.dirSync = newDirectorySync() })
 	d.dirSync.fetchMu.Lock()
@@ -174,6 +174,6 @@ func (d *Daemon) directoryChanges(req protocol.DirectoryChangesRequest) (protoco
 	if err != nil {
 		return protocol.DirectoryChangesResponse{}, err
 	}
-	agents := d.agents.List("", false)
-	return d.dirSync.read(req.Cursor, projects, workspaces, agents), nil
+	sessions := d.sessions.List("", false)
+	return d.dirSync.read(req.Cursor, projects, workspaces, sessions), nil
 }

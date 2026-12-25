@@ -1,0 +1,1436 @@
+//go:build !js
+
+package sessioncmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/apps/cli/internal/structured"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// --- run ---
+
+type RunResult struct {
+	SessionID string `json:"sessionId"`
+	Status    string `json:"status"`
+	Provider  string `json:"provider"`
+	Cwd       string `json:"cwd"`
+	Title     string `json:"title"`
+}
+
+func toRunResult(a protocol.SessionSnapshot, status string) RunResult {
+	if status == "" {
+		status = "created"
+		if a.Status == protocol.SessionStatusRunning {
+			status = "running"
+		}
+	}
+	return RunResult{SessionID: a.ID, Status: status, Provider: a.Provider, Cwd: a.Cwd, Title: a.Title}
+}
+
+func printRunResult(r RunResult) {
+	cmdutil.PrintOutput(r, func() {
+		cmdutil.PrintTable([]string{"SESSION ID", "STATUS", "PROVIDER", "CWD", "TITLE"}, [][]string{{r.SessionID, r.Status, r.Provider, r.Cwd, cmdutil.OrDash(r.Title)}})
+	})
+}
+
+type runOptions struct {
+	provider, model, mode, thinking, title, cwd string
+	profile                                     string
+	noWait, legacyWait                          bool
+	workspace, newWorkspace, legacyWorktree     string
+	worktreeMode, worktreeSlug, newBranch       string
+	base, branch                                string
+	prNumber                                    int
+	images, env, labels                         []string
+	waitTimeout, outputSchema                   string
+	idempotencyKey                              string
+}
+
+func NewRunCmd() *cobra.Command {
+	var o runOptions
+	cmd := &cobra.Command{
+		Use:   "run <prompt>",
+		Short: "Create a session with a task and wait for it to finish",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			prompt := strings.TrimSpace(strings.Join(args, " "))
+			if prompt == "" {
+				return errors.New("a prompt is required")
+			}
+			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
+			wait := !o.noWait && o.legacyWait
+			var schema *structured.Schema
+			if o.outputSchema != "" {
+				s, err := structured.LoadSchema(o.outputSchema)
+				if err != nil {
+					return err
+				}
+				if !wait {
+					return errors.New("--output-schema cannot be used with --no-wait")
+				}
+				schema = s
+			}
+			waitTimeout, err := cmdutil.ParseDurationFlag("--wait-timeout", o.waitTimeout)
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
+				return errors.New("--thinking cannot be empty")
+			}
+			isolation := o.newWorkspace
+			newBranch := o.newBranch
+			if o.legacyWorktree != "" {
+				if o.newWorkspace != "" {
+					return errors.New("--new-workspace and --worktree cannot be combined")
+				}
+				isolation = "worktree"
+				if newBranch == "" && o.branch == "" && o.prNumber == 0 {
+					newBranch = o.legacyWorktree
+				}
+			}
+			if o.workspace != "" && isolation != "" {
+				return errors.New("--workspace cannot be combined with --new-workspace or --worktree")
+			}
+			cwd := o.cwd
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			wsReq, err := cmdutil.WorkspaceRequest(cwd, "", isolation, o.worktreeMode, o.worktreeSlug, newBranch, o.base, o.branch, o.prNumber)
+			if err != nil {
+				return err
+			}
+			wsReq.IdempotencyKey = o.idempotencyKey
+			wsReq.Subscribe = o.idempotencyKey != ""
+			provider, model := o.provider, o.model
+			if strings.Contains(provider, "/") && model == "" {
+				parts := strings.SplitN(provider, "/", 2)
+				provider, model = parts[0], parts[1]
+			}
+			mode := o.mode
+			if o.profile != "" {
+				// The default provider and mode stand for a run without a profile; with one the profile supplies them.
+				if !cmd.Flags().Changed("provider") {
+					provider = ""
+				}
+				if !cmd.Flags().Changed("mode") {
+					mode = ""
+				}
+			}
+			images, err := loadImageAttachments(o.images)
+			if err != nil {
+				return err
+			}
+			labels, err := parseKeyValues("--label", o.labels)
+			if err != nil {
+				return err
+			}
+			env, err := parseEnvFlags(o.env)
+			if err != nil {
+				return err
+			}
+
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newSessionWatch()
+			handlers := watch.handlers()
+			handlers.OnCreationUpdate = func(snap protocol.CreationSnapshot) {
+				if cmdutil.OutputFormat() == cmdutil.FormatTable && !cmdutil.FlagQuiet {
+					printCreationProgress(snap)
+				}
+			}
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			cl, err := cmdutil.DialClient(dctx, handlers)
+			dcancel()
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+
+			rctx, rcancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer rcancel()
+			var ws protocol.Workspace
+			// From inside a session (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.
+			var target runTarget
+			targeted := false
+			if o.workspace == "" && isolation == "" {
+				target, targeted = resolveRunTarget(rctx, cl)
+			}
+			if workspaceID := o.workspace; workspaceID != "" {
+				if ws, err = cmdutil.FindWorkspace(rctx, cl, workspaceID); err != nil {
+					return err
+				}
+				fmt.Fprintf(os.Stderr, "Using workspace %s\n", ws.ID)
+			} else if targeted {
+				// An explicit --cwd wins; otherwise the daemon uses the caller's or the workspace's directory.
+				ws.ID = target.workspaceID
+				if o.cwd != "" {
+					ws.Cwd = cwd
+				}
+			} else {
+				resp, err := cl.CreateWorkspace(rctx, wsReq)
+				if err != nil {
+					return err
+				}
+				ws = resp.Workspace
+				label := ws.Title
+				if ws.Branch != "" && ws.Branch != ws.Title {
+					label += " (" + ws.Branch + ")"
+				}
+				fmt.Fprintf(os.Stderr, "Created workspace %s - %s\n", ws.ID, label)
+			}
+
+			if target.callerSessionID != "" && !cmd.Flags().Changed("provider") {
+				// The daemon gives a subagent its caller's provider and model.
+				provider = ""
+			}
+			cfg := protocol.SessionConfig{
+				ProfileID:      o.profile,
+				Provider:       provider,
+				Model:          model,
+				Mode:           mode,
+				ThinkingOption: strings.TrimSpace(o.thinking),
+				Title:          o.title,
+				Labels:         labels,
+				Env:            env,
+			}
+			createSession := func(p string) (protocol.SessionSnapshot, error) {
+				return cl.CreateSession(rctx, protocol.CreateSessionRequest{
+					WorkspaceID:     ws.ID,
+					Cwd:             ws.Cwd,
+					Config:          cfg,
+					Prompt:          p,
+					Attachments:     images,
+					CallerSessionID: target.callerSessionID,
+					NotifyOnFinish:  target.callerSessionID != "" && !wait,
+				})
+			}
+
+			if schema != nil {
+				var sessionSnap protocol.SessionSnapshot
+				caller := func(cctx context.Context, p string) (string, error) {
+					if sessionSnap.ID == "" {
+						a, err := createSession(p)
+						if err != nil {
+							return "", err
+						}
+						sessionSnap = a
+					} else if _, err := cl.SendMessage(cctx, protocol.SendSessionMessageRequest{SessionID: sessionSnap.ID, Text: p}); err != nil {
+						return "", err
+					}
+					out, err := waitForSession(cctx, cl, watch, sessionSnap.ID, waitTimeout, nil)
+					if err != nil {
+						return "", err
+					}
+					switch out.Status {
+					case "timeout":
+						return "", errors.New("timed out waiting for structured output")
+					case "permission":
+						return "", errors.New("session is waiting for permission before producing structured output")
+					case "question":
+						return "", errors.New("session asked a question before producing structured output, see kaji question ls")
+					case "error":
+						return "", fmt.Errorf("session failed before producing structured output: %s", cmdutil.OrDash(out.Session.LastError))
+					}
+					msg := strings.TrimSpace(out.LastMessage)
+					if msg == "" {
+						rows, err := fetchAllTimeline(cctx, cl, sessionSnap.ID)
+						if err == nil {
+							msg = lastAssistantMessage(rows)
+						}
+					}
+					if msg == "" {
+						return "", errors.New("session finished without a structured output message")
+					}
+					return msg, nil
+				}
+				value, err := structured.Generate(ctx, caller, prompt, schema, structured.DefaultMaxRetries)
+				if err != nil {
+					var rerr *structured.ResponseError
+					if errors.As(err, &rerr) {
+						details := strings.Join(rerr.ValidationErrors, "\n")
+						if details == "" {
+							details = rerr.LastResponse
+						}
+						return fmt.Errorf("%w:\n%s", err, details)
+					}
+					return err
+				}
+				return printStructuredValue(value)
+			}
+
+			ag, err := createSession(prompt)
+			if err != nil {
+				return err
+			}
+			if !wait {
+				printRunResult(toRunResult(ag, ""))
+				return nil
+			}
+			stream := cmdutil.OutputFormat() == cmdutil.FormatTable && !cmdutil.FlagQuiet
+			var tw *timelineWriter
+			if stream {
+				tw = newTimelineWriter(os.Stderr, "text", false, true)
+			}
+			out, err := waitForSession(ctx, cl, watch, ag.ID, waitTimeout, func(ev protocol.SessionStreamEvent) {
+				if tw != nil {
+					tw.handle(ev)
+				}
+			})
+			if tw != nil {
+				tw.closeChain()
+			}
+			if err != nil {
+				return err
+			}
+			printRunResult(toRunResult(out.Session, out.Status))
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
+	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); inside a session the default is that session's own")
+	f.StringVar(&o.model, "model", "", "Model ID")
+	f.StringVar(&o.mode, "mode", "default", "Execution mode (default, plan, full-access)")
+	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
+	f.StringVar(&o.title, "title", "", "Session title")
+	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current)")
+	f.BoolVar(&o.noWait, "no-wait", false, "Return immediately without waiting for completion")
+	f.BoolVar(&o.legacyWait, "wait", true, "Wait for completion (default)")
+	_ = f.MarkHidden("wait")
+	f.StringVar(&o.workspace, "workspace", "", "Run in an existing workspace")
+	f.StringVar(&o.newWorkspace, "new-workspace", "", "Create a separate local or worktree workspace")
+	f.StringVar(&o.legacyWorktree, "worktree", "", "Create a git worktree on this branch (alias for --new-workspace worktree --new-branch)")
+	f.StringVar(&o.worktreeMode, "worktree-mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
+	f.StringVar(&o.worktreeSlug, "worktree-slug", "", "Managed worktree directory slug")
+	f.StringVar(&o.newBranch, "new-branch", "", "New branch name (branch-off)")
+	f.StringVar(&o.base, "base", "", "Base ref (branch-off)")
+	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
+	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
+	f.StringArrayVar(&o.images, "image", nil, "Attach an image to the prompt (repeatable)")
+	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the session process (repeatable)")
+	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
+	f.StringVar(&o.waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 30s, 5m, 1h). Default: no limit")
+	f.StringVar(&o.outputSchema, "output-schema", "", "Print only JSON matching this schema file path or inline JSON schema")
+	f.StringVar(&o.idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
+	return cmd
+}
+
+func printStructuredValue(v any) error {
+	if cmdutil.OutputFormat() == cmdutil.FormatYAML {
+		b, err := cmdutil.ToYAML(v)
+		if err != nil {
+			return err
+		}
+		fmt.Print(string(b))
+		return nil
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(b))
+	return nil
+}
+
+// --- ls ---
+
+type sessionListOptions struct {
+	all, global bool
+	labels      []string
+	thinking    string
+	status      string
+	cwd         string
+}
+
+// filterSessions applies Paseo's `ls` scoping: without -g/-a only sessions in active (non-archived) workspaces, without -a no archived sessions, then label/thinking/status/cwd filters, sorted running → idle → others and newest first.
+func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string]bool, o sessionListOptions, labelFilter map[string]string) []protocol.SessionSnapshot {
+	var out []protocol.SessionSnapshot
+	for _, a := range list {
+		if !o.all && a.Archived {
+			continue
+		}
+		if !o.global && !o.all && activeWorkspaces != nil && !activeWorkspaces[a.WorkspaceID] {
+			continue
+		}
+		if o.thinking != "" && a.ThinkingOption != o.thinking {
+			continue
+		}
+		if o.status != "" && string(a.Status) != o.status {
+			continue
+		}
+		if o.cwd != "" && !isSameOrDescendant(o.cwd, a.Cwd) {
+			continue
+		}
+		match := true
+		for k, v := range labelFilter {
+			if a.Labels[k] != v {
+				match = false
+				break
+			}
+		}
+		if match {
+			out = append(out, a)
+		}
+	}
+	order := map[protocol.SessionStatus]int{protocol.SessionStatusRunning: 0, protocol.SessionStatusIdle: 1}
+	rank := func(s protocol.SessionStatus) int {
+		if r, ok := order[s]; ok {
+			return r
+		}
+		return 2
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if ri, rj := rank(out[i].Status), rank(out[j].Status); ri != rj {
+			return ri < rj
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func isSameOrDescendant(root, path string) bool {
+	root = filepath.Clean(root)
+	path = filepath.Clean(path)
+	if root == path {
+		return true
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func NewListSessionsCmd(name string) *cobra.Command {
+	var o sessionListOptions
+	cmd := &cobra.Command{
+		Use:   name,
+		Short: "List sessions (excludes archived sessions and sessions in archived workspaces by default)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("thinking") && strings.TrimSpace(o.thinking) == "" {
+				return errors.New("--thinking cannot be empty")
+			}
+			labelFilter, err := parseKeyValues("--label", o.labels)
+			if err != nil {
+				return err
+			}
+			if o.cwd != "" {
+				if abs, err := filepath.Abs(o.cwd); err == nil {
+					o.cwd = abs
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListSessions(ctx, "", true)
+			if err != nil {
+				return err
+			}
+			var active map[string]bool
+			if !o.global && !o.all {
+				wss, err := cl.ListWorkspaces(ctx, false)
+				if err != nil {
+					return err
+				}
+				active = make(map[string]bool, len(wss))
+				for _, w := range wss {
+					if !w.Archived {
+						active[w.ID] = true
+					}
+				}
+			}
+			sessions := filterSessions(list, active, o, labelFilter)
+			cmdutil.PrintOutput(sessions, func() {
+				if len(sessions) == 0 {
+					fmt.Println("No sessions found.")
+					return
+				}
+				rows := make([][]string, 0, len(sessions))
+				for _, a := range sessions {
+					row := []string{a.ID, string(a.Status), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title)}
+					if o.all {
+						row = append(row, strconv.FormatBool(a.Archived))
+					}
+					rows = append(rows, row)
+				}
+				headers := []string{"SESSION ID", "STATUS", "PROVIDER", "MODEL", "TITLE"}
+				if o.all {
+					headers = append(headers, "ARCHIVED")
+				}
+				cmdutil.PrintTable(headers, rows)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVarP(&o.all, "all", "a", false, "Include archived sessions and sessions in archived workspaces")
+	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include sessions outside active workspaces")
+	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
+	cmd.Flags().StringVar(&o.thinking, "thinking", "", "Filter by thinking option ID")
+	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, error, ...)")
+	cmd.Flags().StringVar(&o.cwd, "cwd", "", "Only sessions in this directory or below")
+	return cmd
+}
+
+// --- send / wait ---
+
+type WaitResult struct {
+	SessionID string `json:"sessionId"`
+	Status    string `json:"status"`
+	Message   string `json:"message"`
+}
+
+func describeWait(out waitOutcome, sessionID string, timeout time.Duration) WaitResult {
+	r := WaitResult{SessionID: sessionID, Status: out.Status}
+	switch out.Status {
+	case "completed":
+		r.Status = "idle"
+		r.Message = out.LastMessage
+	case "timeout":
+		if timeout > 0 {
+			r.Message = fmt.Sprintf("Session did not finish within %s. Run `kaji wait %s` again to keep waiting.", timeout, sessionID)
+		} else {
+			r.Message = fmt.Sprintf("Session wait timed out. Run `kaji wait %s` again to keep waiting.", sessionID)
+		}
+	case "permission":
+		r.Message = "Session is waiting for permission"
+		if len(out.Session.PendingPermissions) > 0 {
+			p := out.Session.PendingPermissions[0]
+			r.Message = fmt.Sprintf("Session is waiting for permission: %s (%s). Use `kaji permit allow %s %s`.", p.ToolName, p.ID, sessionID, p.ID)
+		}
+	case "question":
+		r.Message = fmt.Sprintf("Session asked a question. See `kaji question ls`, then use `kaji question answer %s <answer>`.", sessionID)
+		if q := out.Session.PendingQuestions; len(q) > 0 && q[0].Kind == planQuestion {
+			r.Message = fmt.Sprintf("Session is waiting for approval of its plan. See `kaji question ls`, then use `kaji question approve %s`.", sessionID)
+		}
+	case "error":
+		r.Message = cmdutil.OrDash(out.Session.LastError)
+	case "queued":
+		r.Message = fmt.Sprintf("The session stopped before running the queued message. Send it again with `kaji send %s`.", sessionID)
+	}
+	return r
+}
+
+func printWaitResult(r WaitResult) {
+	cmdutil.PrintOutput(r, func() {
+		if r.Status == "idle" {
+			fmt.Println(r.Message)
+			return
+		}
+		fmt.Printf("[%s] %s\n", r.Status, r.Message)
+	})
+}
+
+func readPromptInput(args []string, promptFlag, promptFile string) (string, error) {
+	sources := 0
+	var text string
+	if len(args) > 0 {
+		sources++
+		text = strings.Join(args, " ")
+	}
+	if promptFlag != "" {
+		sources++
+		text = promptFlag
+	}
+	if promptFile != "" {
+		sources++
+		b, err := os.ReadFile(promptFile)
+		if err != nil {
+			return "", fmt.Errorf("read --prompt-file: %w", err)
+		}
+		text = string(b)
+	}
+	if sources != 1 {
+		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file")
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", errors.New("the message is empty")
+	}
+	return text, nil
+}
+
+func NewSendCmd() *cobra.Command {
+	var promptFlag, promptFile, timeoutFlag, messageID, behavior string
+	var images []string
+	var noWait, notify bool
+	cmd := &cobra.Command{
+		Use:   "send <session-id> [message]",
+		Short: "Send a follow-up prompt to a session and wait for it to finish",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			text, err := readPromptInput(args[1:], promptFlag, promptFile)
+			if err != nil {
+				return err
+			}
+			attachments, err := loadImageAttachments(images)
+			if err != nil {
+				return err
+			}
+			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
+			if err != nil {
+				return err
+			}
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newSessionWatch()
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			if err != nil {
+				dcancel()
+				return err
+			}
+			defer cl.Close()
+			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			if err != nil {
+				dcancel()
+				return err
+			}
+			caller := cmdutil.ResolveCallerSessionID(dctx, cl)
+			sent, err := cl.SendMessage(dctx, protocol.SendSessionMessageRequest{
+				SessionID:          ag.ID,
+				Text:               text,
+				Attachments:        attachments,
+				ClientMessageID:    messageID,
+				SourceSessionID:    caller,
+				ActiveTurnBehavior: behavior,
+				NotifyOnFinish:     notify && caller != "",
+			})
+			dcancel()
+			if err != nil {
+				return err
+			}
+			if noWait {
+				status := "sent"
+				if len(sent.QueuedMessages) > 0 {
+					status = "queued"
+				}
+				r := WaitResult{SessionID: sent.ID, Status: status}
+				cmdutil.PrintOutput(r, func() { fmt.Printf("Sent to %s (%s)\n", sent.ID, status) })
+				return nil
+			}
+			queuedID := ""
+			if n := len(sent.QueuedMessages); n > 0 {
+				// SendMessage appends to the queue under the session lock, so the newest entry is this message.
+				queuedID = sent.QueuedMessages[n-1].ID
+			}
+			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedID, timeout)
+			if err != nil {
+				return err
+			}
+			printWaitResult(describeWait(out, ag.ID, timeout))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
+	cmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
+	cmd.Flags().StringArrayVar(&images, "image", nil, "Attach an image (repeatable)")
+	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
+	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
+	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
+	cmd.Flags().StringVar(&behavior, "behavior", "", "For a running session: queue (default) waits for the turn to end, steer joins it, interrupt replaces it")
+	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work")
+	return cmd
+}
+
+// waitForSentMessage waits for the turn that answers a just-sent message. When the session was busy the daemon queued the message (queuedID), so the first finish belongs to the earlier turn; it keeps waiting until the queued message has been dispatched and its own turn has ended. The timeout covers the whole wait (0 means no limit).
+func waitForSentMessage(ctx context.Context, cl *client.Client, w *sessionWatch, sessionID, queuedID string, timeout time.Duration) (waitOutcome, error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		remaining := timeout
+		if !deadline.IsZero() {
+			remaining = time.Until(deadline)
+			if remaining <= 0 {
+				snap, err := cl.GetSession(ctx, sessionID)
+				if err != nil {
+					return waitOutcome{}, err
+				}
+				return waitOutcome{Status: "timeout", Session: snap}, nil
+			}
+		}
+		out, err := waitForSession(ctx, cl, w, sessionID, remaining, nil)
+		if err != nil || out.Status != "completed" || queuedID == "" {
+			return out, err
+		}
+		snap, err := cl.GetSession(ctx, sessionID)
+		if err != nil {
+			return waitOutcome{}, err
+		}
+		if !hasQueuedMessage(snap, queuedID) {
+			// The message left the queue when the earlier turn finished: wait once more for its own turn (this returns at once if that turn already ended).
+			queuedID = ""
+			continue
+		}
+		if snap.Status != protocol.SessionStatusRunning {
+			// The earlier turn was stopped without dispatching the queue, so this message will not run on its own.
+			return waitOutcome{Status: "queued", Session: snap}, nil
+		}
+	}
+}
+
+func hasQueuedMessage(a protocol.SessionSnapshot, id string) bool {
+	for _, q := range a.QueuedMessages {
+		if q.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func NewWaitCmd() *cobra.Command {
+	var timeoutFlag string
+	cmd := &cobra.Command{
+		Use:   "wait <session-id>",
+		Short: "Wait for a session to become idle",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
+			if err != nil {
+				return err
+			}
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newSessionWatch()
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			defer dcancel()
+			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			if status := blockedOn(ag); status != "" {
+				printWaitResult(describeWait(waitOutcome{Status: status, Session: ag}, ag.ID, timeout))
+				return nil
+			}
+			out, err := waitForSession(ctx, cl, watch, ag.ID, timeout, nil)
+			if err != nil {
+				return err
+			}
+			printWaitResult(describeWait(out, ag.ID, timeout))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&timeoutFlag, "timeout", "", "Maximum wait time (e.g. 30s, 5m, or seconds). Default: no limit")
+	return cmd
+}
+
+// --- logs / attach ---
+
+func NewLogsCmd() *cobra.Command {
+	var follow bool
+	var tailFlag, filter, sinceFlag string
+	cmd := &cobra.Command{
+		Use:   "logs <session-id>",
+		Short: "Print a session's timeline transcript",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tail := -1
+			if tailFlag != "" {
+				n, err := strconv.Atoi(tailFlag)
+				if err != nil || n < 0 {
+					return fmt.Errorf("invalid --tail value: %s", tailFlag)
+				}
+				tail = n
+			}
+			var since time.Time
+			if sinceFlag != "" {
+				t, err := time.Parse(time.RFC3339, sinceFlag)
+				if err != nil {
+					return fmt.Errorf("invalid --since value %q: use a timestamp such as 2026-01-01T00:00:00Z", sinceFlag)
+				}
+				since = t
+			}
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newSessionWatch()
+			handlers := client.EventHandlers{}
+			if follow {
+				handlers = watch.handlers()
+			}
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			cl, err := cmdutil.DialClient(dctx, handlers)
+			if err != nil {
+				dcancel()
+				return err
+			}
+			defer cl.Close()
+			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			if err != nil {
+				dcancel()
+				return err
+			}
+			rows, err := fetchAllTimeline(dctx, cl, ag.ID)
+			dcancel()
+			if err != nil {
+				return err
+			}
+			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
+			if !follow {
+				selected := selectRows(rows, since, filter, tail)
+				items := make([]protocol.TimelineItem, len(selected))
+				for i, r := range selected {
+					items[i] = r.Item
+				}
+				cmdutil.PrintOutput(map[string]any{"sessionId": ag.ID, "items": items}, func() {
+					if len(items) == 0 {
+						fmt.Println("No activity to display.")
+						return
+					}
+					for _, it := range items {
+						if s := formatTimelineItem(it); s != "" {
+							fmt.Println(s)
+						}
+					}
+				})
+				return nil
+			}
+			if tail < 0 {
+				tail = 10
+			}
+			tw := newTimelineWriter(os.Stdout, filter, jsonMode, false)
+			tw.writeHistory(selectRows(rows, since, filter, tail))
+			for _, r := range rows {
+				// Remember every persisted row so live updates of older rows are not reprinted.
+				if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
+					tw.streamed[r.Sequence] = true
+				}
+				if r.Item.Type == protocol.TimelineToolCall {
+					tw.toolStatus[r.Sequence] = r.Item.ToolStatus
+				}
+			}
+			notice := os.Stdout
+			if jsonMode {
+				notice = os.Stderr
+			}
+			fmt.Fprintf(notice, "\n--- Following logs (last %d entries; Ctrl+C to stop) ---\n\n", tail)
+			return followSession(ctx, watch, ag.ID, func(ev protocol.SessionStreamEvent) {
+				if ev.Type == protocol.StreamTimeline && !since.IsZero() && ev.Timestamp.Before(since) {
+					return
+				}
+				tw.handle(ev)
+			}, tw.closeChain)
+		},
+	}
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Follow log output (streaming)")
+	cmd.Flags().StringVar(&tailFlag, "tail", "", "Show the last n entries")
+	cmd.Flags().StringVar(&filter, "filter", "", "Filter by type: tools, text, errors, permissions, or an item type")
+	cmd.Flags().StringVar(&sinceFlag, "since", "", "Show entries since an RFC 3339 timestamp")
+	return cmd
+}
+
+// followSession forwards the session's stream events until Ctrl+C or disconnect.
+func followSession(ctx context.Context, watch *sessionWatch, sessionID string, onEvent func(protocol.SessionStreamEvent), onStop func()) error {
+	for {
+		select {
+		case <-ctx.Done():
+			onStop()
+			return nil
+		case <-watch.notify:
+			evs, discErr := watch.drain()
+			for _, ev := range evs {
+				if ev.stream != nil && ev.stream.SessionID == sessionID {
+					onEvent(*ev.stream)
+				}
+			}
+			if discErr != nil {
+				onStop()
+				return discErr
+			}
+		}
+	}
+}
+
+func NewAttachCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach <session-id>",
+		Short: "Attach to a session's live output stream",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			watch := newSessionWatch()
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			if err != nil {
+				dcancel()
+				return err
+			}
+			defer cl.Close()
+			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			if err != nil {
+				dcancel()
+				return err
+			}
+			// With --json stdout carries one timeline row per line, as in logs --follow.
+			jsonMode := cmdutil.OutputFormat() == cmdutil.FormatJSON
+			notice := os.Stdout
+			if jsonMode {
+				notice = os.Stderr
+			}
+			fmt.Fprintf(notice, "Fetching history for session %s...\n(Press Ctrl+C to detach)\n\n", ag.ID)
+			rows, err := fetchAllTimeline(dctx, cl, ag.ID)
+			dcancel()
+			tw := newTimelineWriter(os.Stdout, "", jsonMode, true)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: failed to fetch existing timeline: %v\n", err)
+			} else {
+				tw.writeHistory(rows)
+			}
+			fmt.Fprintf(notice, "\nAttached to session %s.\n", ag.ID)
+			err = followSession(ctx, watch, ag.ID, tw.handle, tw.closeChain)
+			fmt.Fprintln(notice, "\nDetaching from session...")
+			return err
+		},
+	}
+}
+
+// --- inspect ---
+
+type sessionInspect struct {
+	ID                 string                              `json:"id"`
+	Title              string                              `json:"title"`
+	Provider           string                              `json:"provider"`
+	Model              string                              `json:"model"`
+	Thinking           string                              `json:"thinking"`
+	Mode               string                              `json:"mode"`
+	Status             string                              `json:"status"`
+	Archived           bool                                `json:"archived"`
+	Cwd                string                              `json:"cwd"`
+	WorkspaceID        string                              `json:"workspaceId,omitempty"`
+	ParentSessionID    string                              `json:"parentSessionId,omitempty"`
+	Labels             map[string]string                   `json:"labels,omitempty"`
+	LastError          string                              `json:"lastError,omitempty"`
+	Usage              *protocol.SessionUsage              `json:"usage,omitempty"`
+	Capabilities       *protocol.AgentCapabilityFlags      `json:"capabilities,omitempty"`
+	AvailableModes     []protocol.SessionMode              `json:"availableModes,omitempty"`
+	PendingPermissions []protocol.SessionPermissionRequest `json:"pendingPermissions,omitempty"`
+	QueuedMessages     int                                 `json:"queuedMessages"`
+	Persistence        *protocol.SessionPersistenceHandle  `json:"persistence,omitempty"`
+	CreatedAt          time.Time                           `json:"createdAt"`
+	UpdatedAt          time.Time                           `json:"updatedAt"`
+}
+
+func providerEntry(ctx context.Context, cl *client.Client, provider string) (protocol.ProviderSnapshotEntry, bool) {
+	list, err := cl.ListProviders(ctx)
+	if err != nil {
+		return protocol.ProviderSnapshotEntry{}, false
+	}
+	for _, p := range list {
+		if p.Provider == provider {
+			return p, true
+		}
+	}
+	return protocol.ProviderSnapshotEntry{}, false
+}
+
+func formatCost(usd float64) string {
+	switch {
+	case usd == 0:
+		return "$0.00"
+	case usd < 0.01:
+		return fmt.Sprintf("$%.4f", usd)
+	default:
+		return fmt.Sprintf("$%.2f", usd)
+	}
+}
+
+func NewInspectCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "inspect <session-id>",
+		Short: "Show detailed information about a session",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			info := sessionInspect{
+				ID: a.ID, Title: a.Title, Provider: a.Provider, Model: cmdutil.OrDash(a.Model),
+				Thinking: a.ThinkingOption, Mode: a.Mode, Status: string(a.Status), Archived: a.Archived,
+				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Labels: a.Labels,
+				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
+				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
+				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+			}
+			if info.Thinking == "" {
+				info.Thinking = "auto"
+			}
+			if info.Mode == "" {
+				info.Mode = "default"
+			}
+			if p, ok := providerEntry(ctx, cl, a.Provider); ok {
+				info.AvailableModes = p.Modes
+			}
+			cmdutil.PrintOutput(info, func() {
+				rows := [][]string{
+					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
+					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
+					{"Status", info.Status}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
+				}
+				if len(info.Labels) > 0 {
+					keys := make([]string, 0, len(info.Labels))
+					for k := range info.Labels {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					pairs := make([]string, len(keys))
+					for i, k := range keys {
+						pairs[i] = k + "=" + info.Labels[k]
+					}
+					rows = append(rows, []string{"Labels", strings.Join(pairs, ", ")})
+				}
+				if info.Usage != nil {
+					rows = append(rows, []string{"Usage", fmt.Sprintf("in %d · out %d · cached %d · %s",
+						info.Usage.InputTokens, info.Usage.OutputTokens, info.Usage.CachedInputTokens, formatCost(info.Usage.TotalCostUSD))})
+				}
+				if len(info.AvailableModes) > 0 {
+					ids := make([]string, len(info.AvailableModes))
+					for i, m := range info.AvailableModes {
+						ids[i] = m.ID
+					}
+					rows = append(rows, []string{"Modes", strings.Join(ids, ", ")})
+				}
+				for _, p := range info.PendingPermissions {
+					rows = append(rows, []string{"Permission", p.ID + " " + p.ToolName})
+				}
+				if info.QueuedMessages > 0 {
+					rows = append(rows, []string{"Queued", strconv.Itoa(info.QueuedMessages)})
+				}
+				if info.LastError != "" {
+					rows = append(rows, []string{"Error", cmdutil.OneLine(info.LastError, 200)})
+				}
+				if info.Persistence != nil {
+					rows = append(rows, []string{"Session", info.Persistence.Provider + ":" + info.Persistence.ProviderSessionID})
+				}
+				rows = append(rows,
+					[]string{"CreatedAt", info.CreatedAt.Format(time.RFC3339)},
+					[]string{"UpdatedAt", info.UpdatedAt.Format(time.RFC3339)})
+				cmdutil.PrintTable([]string{"KEY", "VALUE"}, rows)
+			})
+			return nil
+		},
+	}
+}
+
+// --- delete / archive / mode / update / import / reload / detach ---
+
+func NewDeleteSessionCmd() *cobra.Command {
+	var all bool
+	var cwd string
+	cmd := &cobra.Command{
+		Use:   "delete [session-id]",
+		Short: "Delete a session (interrupts it if running, then hard-deletes)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && !all && cwd == "" {
+				return errors.New("session ID required unless --all or --cwd is specified")
+			}
+			if len(args) > 0 && (all || cwd != "") {
+				return errors.New("pass either a session ID or --all/--cwd, not both")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			var targets []protocol.SessionSnapshot
+			if len(args) == 1 {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				targets = append(targets, a)
+			} else {
+				list, err := cl.ListSessions(ctx, "", true)
+				if err != nil {
+					return err
+				}
+				root := ""
+				if cwd != "" {
+					if root, err = filepath.Abs(cwd); err != nil {
+						return err
+					}
+				}
+				for _, a := range list {
+					if root == "" || isSameOrDescendant(root, a.Cwd) {
+						targets = append(targets, a)
+					}
+				}
+			}
+			type deleted struct {
+				SessionID string `json:"sessionId"`
+				Status    string `json:"status"`
+			}
+			var results []deleted
+			for _, a := range targets {
+				if err := cl.DeleteSession(ctx, a.ID); err != nil {
+					return fmt.Errorf("delete %s: %w", a.ID, err)
+				}
+				results = append(results, deleted{SessionID: a.ID, Status: "deleted"})
+			}
+			cmdutil.PrintOutput(results, func() {
+				if len(results) == 0 {
+					fmt.Println("No sessions to delete.")
+					return
+				}
+				for _, r := range results {
+					fmt.Printf("Deleted %s\n", r.SessionID)
+				}
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "Delete all sessions")
+	cmd.Flags().StringVar(&cwd, "cwd", "", "Delete all sessions in this directory or below")
+	return cmd
+}
+
+func NewArchiveSessionCmd() *cobra.Command {
+	var force, unarchive bool
+	cmd := &cobra.Command{
+		Use:   "archive <session-id>",
+		Short: "Archive a session (soft-delete)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			if !unarchive && a.Status == protocol.SessionStatusRunning {
+				if !force {
+					return fmt.Errorf("session %s is running; use --force to interrupt it and archive", a.ID)
+				}
+				if err := cl.AbortSession(ctx, a.ID); err != nil {
+					return err
+				}
+			}
+			saved, err := cl.ArchiveSession(ctx, a.ID, !unarchive)
+			if err != nil {
+				return err
+			}
+			status := "archived"
+			if unarchive {
+				status = "unarchived"
+			}
+			cmdutil.PrintOutput(map[string]any{"sessionId": saved.ID, "status": status}, func() {
+				fmt.Printf("%s %s\n", strings.ToUpper(status[:1])+status[1:], saved.ID)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "Interrupt a running session before archiving")
+	cmd.Flags().BoolVar(&unarchive, "undo", false, "Unarchive the session instead")
+	return cmd
+}
+
+func newModeCmd() *cobra.Command {
+	var list bool
+	cmd := &cobra.Command{
+		Use:   "mode <session-id> [mode]",
+		Short: "Change a session's operational mode (or --list the available modes)",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !list && (len(args) < 2 || strings.TrimSpace(args[1]) == "") {
+				return errors.New("mode argument required unless --list is specified")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			if list {
+				p, _ := providerEntry(ctx, cl, a.Provider)
+				modes := p.Modes
+				cmdutil.PrintOutput(modes, func() {
+					rows := make([][]string, len(modes))
+					for i, m := range modes {
+						id := m.ID
+						if m.ID == a.Mode {
+							id += " *"
+						}
+						rows[i] = []string{id, m.Label, cmdutil.OrDash(m.Description)}
+					}
+					cmdutil.PrintTable([]string{"MODE", "LABEL", "DESCRIPTION"}, rows)
+				})
+				return nil
+			}
+			mode := strings.TrimSpace(args[1])
+			saved, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: a.ID, Mode: mode})
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(map[string]any{"sessionId": saved.ID, "mode": saved.Mode}, func() {
+				fmt.Printf("%s mode set to %s\n", saved.ID, saved.Mode)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&list, "list", false, "List the modes available for this session's provider")
+	return cmd
+}
+
+func newUpdateSessionCmd() *cobra.Command {
+	var name, thinking string
+	var labels []string
+	var resetName bool
+	cmd := &cobra.Command{
+		Use:   "update <session-id>",
+		Short: "Update a session's name, thinking option or labels",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req := protocol.UpdateSessionRequest{ResetTitle: resetName}
+			if resetName && cmd.Flags().Changed("name") {
+				return errors.New("pass either --name or --reset-name")
+			}
+			if cmd.Flags().Changed("name") {
+				if strings.TrimSpace(name) == "" {
+					return errors.New("--name cannot be empty")
+				}
+				req.Title = strings.TrimSpace(name)
+			}
+			if cmd.Flags().Changed("thinking") {
+				if strings.TrimSpace(thinking) == "" {
+					return errors.New("--thinking cannot be empty")
+				}
+				req.ThinkingOption = strings.TrimSpace(thinking)
+			}
+			lbls, err := parseKeyValues("--label", labels)
+			if err != nil {
+				return err
+			}
+			req.Labels = lbls
+			if req.Title == "" && !req.ResetTitle && req.ThinkingOption == "" && len(req.Labels) == 0 {
+				return errors.New("nothing to update: pass --name, --reset-name, --thinking or --label")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			req.SessionID = a.ID
+			saved, err := cl.UpdateSession(ctx, req)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(saved, func() { fmt.Printf("Updated %s\n", saved.ID) })
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&name, "name", "", "New display name")
+	cmd.Flags().BoolVar(&resetName, "reset-name", false, "Go back to the name cut from the first prompt, which Kaji may regenerate")
+	cmd.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "Add or set label key=value (repeatable or comma-separated; key= removes it)")
+	return cmd
+}
+
+func NewImportCmd() *cobra.Command {
+	var provider, cwd, title string
+	var labels []string
+	cmd := &cobra.Command{
+		Use:   "import <provider-session-id>",
+		Short: "Import an existing provider session as a Kaji session",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			providerSessionID := strings.TrimSpace(args[0])
+			if providerSessionID == "" {
+				return errors.New("provider session ID is required")
+			}
+			if strings.TrimSpace(provider) == "" {
+				return errors.New("--provider is required")
+			}
+			lbls, err := parseKeyValues("--label", labels)
+			if err != nil {
+				return err
+			}
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			if abs, err := filepath.Abs(cwd); err == nil {
+				cwd = abs
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if title == "" {
+				if sessions, err := cl.ListProviderSessions(ctx, cwd); err == nil {
+					for _, s := range sessions {
+						if s.Provider == provider && s.ProviderSessionID == providerSessionID {
+							title = s.Title
+							break
+						}
+					}
+				}
+			}
+			ws, err := workspaceForDir(ctx, cl, cwd)
+			if err != nil {
+				return err
+			}
+			ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
+				WorkspaceID: ws.ID,
+				Cwd:         cwd,
+				Config:      protocol.SessionConfig{Provider: provider, Title: title, Labels: lbls},
+				ResumeFrom:  &protocol.SessionPersistenceHandle{Provider: provider, ProviderSessionID: providerSessionID},
+			})
+			if err != nil {
+				return err
+			}
+			printRunResult(toRunResult(ag, "created"))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&provider, "provider", "", "Agent provider ID (required)")
+	cmd.Flags().StringVar(&cwd, "cwd", "", "Working directory of the session (default: current)")
+	cmd.Flags().StringVar(&title, "title", "", "Session title (default: the provider session's title)")
+	cmd.Flags().StringArrayVar(&labels, "label", nil, "Label key=value (repeatable)")
+	return cmd
+}
+
+// workspaceForDir reuses an active workspace rooted at dir, or registers a new local workspace for it.
+func workspaceForDir(ctx context.Context, cl *client.Client, dir string) (protocol.Workspace, error) {
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil {
+		return protocol.Workspace{}, err
+	}
+	for _, w := range list {
+		if !w.Archived && filepath.Clean(w.Cwd) == filepath.Clean(dir) {
+			return w, nil
+		}
+	}
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir})
+	if err != nil {
+		return protocol.Workspace{}, err
+	}
+	return resp.Workspace, nil
+}
+
+func newReloadCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "reload <session-id>",
+		Short: "Reload a session (restarts its provider session)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			res, err := cl.ReloadSession(ctx, a.ID)
+			if err != nil {
+				return err
+			}
+			out := map[string]any{"sessionId": res.Session.ID, "status": "reloaded", "timelineSize": res.TimelineSize}
+			cmdutil.PrintOutput(out, func() {
+				cmdutil.PrintTable([]string{"SESSION ID", "STATUS", "TIMELINE"}, [][]string{{res.Session.ID, "reloaded", strconv.Itoa(res.TimelineSize)}})
+			})
+			return nil
+		},
+	}
+}
+
+func newDetachCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "detach <session-id>",
+		Short: "Make a subagent independent without stopping or moving it",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			prev := a.ParentSessionID
+			if prev != "" {
+				if a, err = cl.DetachSession(ctx, a.ID); err != nil {
+					return err
+				}
+			}
+			out := map[string]any{"sessionId": a.ID, "status": "detached", "previousParentSessionId": prev}
+			cmdutil.PrintOutput(out, func() {
+				if prev == "" {
+					fmt.Printf("%s has no parent session\n", a.ID)
+					return
+				}
+				fmt.Printf("Detached %s from %s\n", a.ID, prev)
+			})
+			return nil
+		},
+	}
+}
+
+// NewSessionCmd builds `kaji session`; `kaji session`, its name before sessions were called that, keeps working as an alias.
+func NewSessionCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "session", Short: "Session management commands"}
+	cmd.AddCommand(
+		NewListSessionsCmd("ls"), NewRunCmd(), NewImportCmd(), NewAttachCmd(), NewLogsCmd(),
+		NewStopCmd(), NewDeleteSessionCmd(), NewSendCmd(), NewInspectCmd(), NewWaitCmd(),
+		newModeCmd(), NewArchiveSessionCmd(), newReloadCmd(), newResumeCmd(), newLimitsCmd(), newDetachCmd(), newUpdateSessionCmd(),
+	)
+	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
+	cmd.AddCommand(newSessionMoveCmd(protocol.SessionMoveModeMove), newSessionMoveCmd(protocol.SessionMoveModeCopy))
+	return cmd
+}

@@ -115,7 +115,7 @@ func Label(cx *core.Scope, id string) string {
 	case "list.rename":
 		return locales.ShellRename(cx)
 	case "list.archive":
-		return locales.AgentArchive(cx)
+		return locales.SessionArchive(cx)
 	case "dispatch.send.stay":
 		return locales.HomeDispatchStay(cx)
 	case "pane.chat":
@@ -146,12 +146,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneSplitClose(cx)
 	case "ship.primary":
 		return locales.ShipPrimaryShortcut(cx)
-	case "agent.new":
-		return locales.AgentNew(cx)
-	case "agent.interrupt":
-		return locales.ShellInterruptAgent(cx)
-	case "agent.split.toggle":
-		return locales.AgentSplitToggle(cx)
+	case "session.new":
+		return locales.SessionNew(cx)
+	case "session.interrupt":
+		return locales.ShellInterruptSession(cx)
+	case "session.split.toggle":
+		return locales.SessionSplitToggle(cx)
 	case "attention.focus":
 		return locales.AttentionFocus(cx)
 	case "attention.primary":
@@ -176,8 +176,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ComposerSendSteer(cx)
 	case "composer.paste.text":
 		return locales.ComposerPasteAsText(cx)
-	case "agent.config":
-		return locales.ComposerAgentConfig(cx)
+	case "session.config":
+		return locales.ComposerSessionConfig(cx)
 	}
 	if n, ok := strings.CutPrefix(id, "attention.option."); ok {
 		return locales.AttentionOption(cx, n)
@@ -198,8 +198,8 @@ func GroupLabel(cx *core.Scope, group string) string {
 		return locales.NavWorkspaces(cx)
 	case state.ShortcutGroupPanes:
 		return locales.ShellPanes(cx)
-	case state.ShortcutGroupAgent:
-		return locales.ShellAgent(cx)
+	case state.ShortcutGroupSession:
+		return locales.ShellSession(cx)
 	case state.ShortcutGroupComposer:
 		return locales.ShortcutGroupComposer(cx)
 	}
@@ -274,8 +274,8 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 				continue
 			}
 			if combo == "escape" {
-				if id == "agent.interrupt" && backOnlyNavigates(cx, app) {
-					// On phones, tablets and compact windows back is the navigation gesture, Android's back button and the browser's back, which only go back and never stop the agent; the composer's Stop does.
+				if id == "session.interrupt" && backOnlyNavigates(cx, app) {
+					// On phones, tablets and compact windows back is the navigation gesture, Android's back button and the browser's back, which only go back and never stop the session; the composer's Stop does.
 					continue
 				}
 				// A plain Escape goes through the back chain, so open menus, popovers and dialogs close first; it takes the press only when the action applied, leaving back to the navigation stacks otherwise.

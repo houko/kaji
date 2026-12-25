@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleMuteLabelsRPC serves notification mute for workspaces and agents, the workspace tint and name-based label edits.
+// handleMuteLabelsRPC serves notification mute for workspaces and sessions, the workspace tint and name-based label edits.
 func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceMuteSetReq:
@@ -29,14 +29,14 @@ func (d *Daemon) handleMuteLabelsRPC(client *wsClient, sm protocol.SessionMessag
 		d.sendSessionReply(client, protocol.MsgWorkspaceMuteSetResp, sm.RequestID, ws, err)
 		return true
 
-	case protocol.MsgAgentMuteSetReq:
-		var req protocol.AgentMuteRequest
+	case protocol.MsgSessionMuteSetReq:
+		var req protocol.SessionMuteRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentMuteSetResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionMuteSetResp, sm.RequestID, nil, err)
 			return true
 		}
-		snap, err := d.agents.SetMute(req)
-		d.sendSessionReply(client, protocol.MsgAgentMuteSetResp, sm.RequestID, snap, err)
+		snap, err := d.sessions.SetMute(req)
+		d.sendSessionReply(client, protocol.MsgSessionMuteSetResp, sm.RequestID, snap, err)
 		return true
 
 	case protocol.MsgWorkspaceColorSetReq:
@@ -104,10 +104,10 @@ func (d *Daemon) setWorkspaceColor(req protocol.WorkspaceColorRequest) (protocol
 	return saved, nil
 }
 
-// labelEdits serializes name-based label edits, so two agents adding the same new name at once create one label.
+// labelEdits serializes name-based label edits, so two sessions adding the same new name at once create one label.
 var labelEdits sync.Mutex
 
-// editWorkspaceLabels adds and removes an active workspace's labels by name, matching existing labels case-insensitively and creating a label with the next palette colour for an added name none has. Agents (MCP), plugins and the CLI share it.
+// editWorkspaceLabels adds and removes an active workspace's labels by name, matching existing labels case-insensitively and creating a label with the next palette colour for an added name none has. Sessions (MCP), plugins and the CLI share it.
 func (d *Daemon) editWorkspaceLabels(req protocol.WorkspaceLabelsEditRequest) (protocol.WorkspaceLabelsEditResponse, error) {
 	add, err := protocol.NormalizeLabelNames(req.Add)
 	if err != nil {
@@ -213,22 +213,22 @@ func (d *Daemon) workspaceMuted(workspaceID string) bool {
 	return ws.IsMuted(now)
 }
 
-// agentAttentionMuted reports whether an agent's attention is muted, by its own mute or its workspace's.
-func (d *Daemon) agentAttentionMuted(ag protocol.AgentSnapshot) bool {
-	agentMuted := d.agents.ClearExpiredMute(ag.ID, time.Now())
-	return d.workspaceMuted(ag.WorkspaceID) || agentMuted
+// sessionAttentionMuted reports whether a session's attention is muted, by its own mute or its workspace's.
+func (d *Daemon) sessionAttentionMuted(ag protocol.SessionSnapshot) bool {
+	sessionMuted := d.sessions.ClearExpiredMute(ag.ID, time.Now())
+	return d.workspaceMuted(ag.WorkspaceID) || sessionMuted
 }
 
-// finishedNotificationText titles a finished notification "<workspace> · <agent>" and says what the workspace's agent-written status says when it changed during the turn, else the first sentence of the agent's reply.
-func (d *Daemon) finishedNotificationText(n *protocol.AttentionNotification, ag protocol.AgentSnapshot, assistant string) {
+// finishedNotificationText titles a finished notification "<workspace> · <session>" and says what the workspace's session-written status says when it changed during the turn, else the first sentence of the session's reply.
+func (d *Daemon) finishedNotificationText(n *protocol.AttentionNotification, ag protocol.SessionSnapshot, assistant string) {
 	var ws *protocol.Workspace
 	if w, ok, err := d.store.GetWorkspace(ag.WorkspaceID); err == nil && ok {
 		ws = &w
 		if strings.TrimSpace(w.Title) != "" {
-			n.Title = protocol.WorkspaceAgentTitle(w.Title, ag.Title)
+			n.Title = protocol.WorkspaceSessionTitle(w.Title, ag.Title)
 		}
 	}
-	if body := protocol.FinishedNotificationBody(ws, d.agents.TurnStartedAt(ag.ID), assistant); body != "" {
+	if body := protocol.FinishedNotificationBody(ws, d.sessions.TurnStartedAt(ag.ID), assistant); body != "" {
 		n.Body = body
 	}
 }

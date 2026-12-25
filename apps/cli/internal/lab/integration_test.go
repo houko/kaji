@@ -57,17 +57,17 @@ func TestDevelopmentHandoff(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
-			a, err := cl.GetAgent(ctx, id)
+			a, err := cl.GetSession(ctx, id)
 			require(err)
-			if a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) == 0 {
+			if a.Status == protocol.SessionStatusIdle && len(a.QueuedMessages) == 0 {
 				return
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		t.Fatal("agent failed to settle")
+		t.Fatal("session failed to settle")
 	}
 	wait(cl, parent)
-	a, err := cl.GetAgent(ctx, parent)
+	a, err := cl.GetSession(ctx, parent)
 	require(err)
 	term, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: cwd, WorkspaceID: a.WorkspaceID, Rows: 24, Cols: 80})
 	require(err)
@@ -135,7 +135,7 @@ func TestDevelopmentHandoff(t *testing.T) {
 	cl = connectGroup("original")
 	defer cl.Close()
 	wait(cl, parent)
-	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: parent, Limit: 200, Direction: protocol.TimelineDirectionTail})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: parent, Limit: 200, Direction: protocol.TimelineDirectionTail})
 	require(err)
 	count := 0
 	for _, r := range page.Rows {

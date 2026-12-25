@@ -24,16 +24,16 @@ CREATE TABLE IF NOT EXISTS creation_receipts (
 );
 
 CREATE TABLE IF NOT EXISTS message_receipts (
-	agent_id TEXT NOT NULL,
+	session_id TEXT NOT NULL,
 	message_id TEXT NOT NULL,
 	fingerprint TEXT NOT NULL,
 	state TEXT NOT NULL,
 	updated_at INTEGER NOT NULL,
-	PRIMARY KEY (agent_id, message_id)
+	PRIMARY KEY (session_id, message_id)
 );
 `
 
-// CreationReceipt persists one keyed workspace/agent creation so a retried request replays its outcome instead of creating twice.
+// CreationReceipt persists one keyed workspace/session creation so a retried request replays its outcome instead of creating twice.
 type CreationReceipt struct {
 	Fingerprint string
 	// InFlight names the side-effecting stage in progress; it survives a crash so recovery can tell a clean retry from an unknown outcome.
@@ -47,7 +47,7 @@ const (
 	MessageReceiptCompleted = "completed"
 )
 
-// MessageReceipt records that a client message ID was delivered to an agent.
+// MessageReceipt records that a client message ID was delivered to a session.
 type MessageReceipt struct {
 	Fingerprint string
 	State       string
@@ -99,9 +99,9 @@ func (s *Store) SaveCreationReceipt(identity string, r CreationReceipt) error {
 	return err
 }
 
-func (s *Store) GetMessageReceipt(agentID, messageID string) (MessageReceipt, bool, error) {
+func (s *Store) GetMessageReceipt(sessionID, messageID string) (MessageReceipt, bool, error) {
 	var r MessageReceipt
-	err := s.db.QueryRow(`SELECT fingerprint, state FROM message_receipts WHERE agent_id = ? AND message_id = ?`, agentID, messageID).Scan(&r.Fingerprint, &r.State)
+	err := s.db.QueryRow(`SELECT fingerprint, state FROM message_receipts WHERE session_id = ? AND message_id = ?`, sessionID, messageID).Scan(&r.Fingerprint, &r.State)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MessageReceipt{}, false, nil
 	}
@@ -111,20 +111,20 @@ func (s *Store) GetMessageReceipt(agentID, messageID string) (MessageReceipt, bo
 	return r, true, nil
 }
 
-func (s *Store) SaveMessageReceipt(agentID, messageID string, r MessageReceipt) error {
+func (s *Store) SaveMessageReceipt(sessionID, messageID string, r MessageReceipt) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`
-		INSERT INTO message_receipts(agent_id, message_id, fingerprint, state, updated_at)
+		INSERT INTO message_receipts(session_id, message_id, fingerprint, state, updated_at)
 		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(agent_id, message_id) DO UPDATE SET fingerprint=excluded.fingerprint, state=excluded.state, updated_at=excluded.updated_at
-	`, agentID, messageID, r.Fingerprint, r.State, time.Now().UnixNano())
+		ON CONFLICT(session_id, message_id) DO UPDATE SET fingerprint=excluded.fingerprint, state=excluded.state, updated_at=excluded.updated_at
+	`, sessionID, messageID, r.Fingerprint, r.State, time.Now().UnixNano())
 	return err
 }
 
-func (s *Store) DeleteMessageReceipt(agentID, messageID string) error {
+func (s *Store) DeleteMessageReceipt(sessionID, messageID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM message_receipts WHERE agent_id = ? AND message_id = ?`, agentID, messageID)
+	_, err := s.db.Exec(`DELETE FROM message_receipts WHERE session_id = ? AND message_id = ?`, sessionID, messageID)
 	return err
 }

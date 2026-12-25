@@ -64,7 +64,7 @@ func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 		}
 		out = append(out, base.CommandItem{ID: "stash:" + e.ID, Label: label, Description: locales.ComposerStashList(cx), Keywords: []string{e.Text}, Group: group, Icon: lucide.ArchiveRestore()})
 	}
-	// Saved prompts run in the agent on screen, or start an agent from a new-agent draft.
+	// Saved prompts run in the session on screen, or start a session from a new-session draft.
 	prompts := locales.SavedPromptsSection(cx)
 	for _, sp := range app.Prompts.List.Get() {
 		out = append(out, base.CommandItem{ID: "prompt:" + sp.Name, Label: sp.DisplayTitle(), Description: "/" + sp.Name + " · " + state.SavedPromptScopeLabel(cx, sp), Keywords: []string{sp.Name, sp.Description}, Group: prompts, Icon: lucide.ScrollText()})

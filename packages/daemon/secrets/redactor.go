@@ -123,7 +123,7 @@ func (r *Redactor) redactValue(v any) any {
 	return v
 }
 
-// Stream redacts text that arrives in pieces, such as an agent's streamed reply, so a value split across pieces is still masked. Write holds back the end of what it was given while it could be the start of a value, and Flush releases it when the text ends.
+// Stream redacts text that arrives in pieces, such as a session's streamed reply, so a value split across pieces is still masked. Write holds back the end of what it was given while it could be the start of a value, and Flush releases it when the text ends.
 type Stream struct {
 	r     *Redactor
 	carry string

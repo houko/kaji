@@ -38,7 +38,7 @@ func boardTestRepo(t *testing.T, ctx context.Context, cl *client.Client) protoco
 	return proj
 }
 
-// TestBoardCardDispatch covers a card's run through the daemon: starting it creates a worktree workspace and a demo agent with the card's prompt, the finished turn moves it to review with the agent's last words and every client hears board.changed, send back runs another turn, accept archives the workspace when the board says so, and a card whose agent cannot start goes back to To do.
+// TestBoardCardDispatch covers a card's run through the daemon: starting it creates a worktree workspace and a demo agent with the card's prompt, the finished turn moves it to review with the session's last words and every client hears board.changed, send back runs another turn, accept archives the workspace when the board says so, and a card whose session cannot start goes back to To do.
 func TestBoardCardDispatch(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -92,12 +92,12 @@ func TestBoardCardDispatch(t *testing.T) {
 	}
 
 	started, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID})
-	if err != nil || started.Status != protocol.BoardInProgress || started.WorkspaceID == "" || started.AgentID == "" {
+	if err != nil || started.Status != protocol.BoardInProgress || started.WorkspaceID == "" || started.SessionID == "" {
 		t.Fatalf("start: %+v %v", started, err)
 	}
-	ag, err := cl.GetAgent(ctx, started.AgentID)
+	ag, err := cl.GetSession(ctx, started.SessionID)
 	if err != nil || ag.WorkspaceID != started.WorkspaceID || ag.Provider != "demo" || ag.Model != "kaji-fast" || ag.Title != "Summarize readme" {
-		t.Fatalf("card agent: %+v %v", ag, err)
+		t.Fatalf("card session: %+v %v", ag, err)
 	}
 	ws, ok, _ := d.store.GetWorkspace(started.WorkspaceID)
 	if !ok || ws.Kind != protocol.WorkspaceKindWorktree || ws.Title != "Summarize readme" || ws.BoardCardID != card.ID || ws.ProjectID != proj.ID {
@@ -149,7 +149,7 @@ func TestBoardCardDispatch(t *testing.T) {
 		t.Fatalf("accept removed the worktree: %v", err)
 	}
 
-	// A card whose agent cannot start returns to To do with the error, and its workspace is archived again.
+	// A card whose session cannot start returns to To do with the error, and its workspace is archived again.
 	broken, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: b.ID, Title: "Broken", Provider: "no-such-provider"})
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestBoardCardDispatch(t *testing.T) {
 	}
 }
 
-// TestBoardCardErrorTurn keeps a card whose agent's turn fails in progress with the error.
+// TestBoardCardErrorTurn keeps a card whose session's turn fails in progress with the error.
 func TestBoardCardErrorTurn(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -213,7 +213,7 @@ func TestBoardCardErrorTurn(t *testing.T) {
 	}
 }
 
-// TestBoardPermissions keeps starting a card, which creates a workspace and agent, behind workspace.manage, and auto-run behind automation.manage, for outside clients and MCP principals.
+// TestBoardPermissions keeps starting a card, which creates a workspace and session, behind workspace.manage, and auto-run behind automation.manage, for outside clients and MCP principals.
 func TestBoardPermissions(t *testing.T) {
 	writer := newSessionPermissions([]protocol.DaemonPermission{protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite})
 	for _, msg := range []string{protocol.MsgBoardListReq, protocol.MsgBoardCardListReq, protocol.MsgBoardCardUpsertReq, protocol.MsgBoardCardMoveReq, protocol.MsgBoardCardSendBackReq, protocol.MsgBoardCardAcceptReq} {

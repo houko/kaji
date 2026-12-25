@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// settingsChatDisplay is Paseo's chat settings section (screens/settings/chat/chat-section.tsx): how much of an agent's work the chat shows, and the prompt outline rail.
+// settingsChatDisplay is Paseo's chat settings section (screens/settings/chat/chat-section.tsx): how much of a session's work the chat shows, and the prompt outline rail.
 func settingsChatDisplay(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.ChatDetailLevelTitle(cx) },

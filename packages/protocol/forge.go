@@ -246,12 +246,12 @@ type ForgeItem struct {
 }
 
 // Attachment converts the item into a prompt attachment.
-func (it ForgeItem) Attachment() AgentAttachment {
+func (it ForgeItem) Attachment() SessionAttachment {
 	t := AttachmentForgeIssue
 	if it.Kind == ForgeItemChangeRequest {
 		t = AttachmentForgeChangeRequest
 	}
-	return AgentAttachment{
+	return SessionAttachment{
 		Type:        t,
 		Name:        it.Title,
 		MimeType:    "application/kaji-" + strings.ReplaceAll(t, "_", "-"),
@@ -275,7 +275,7 @@ func ForgeItemLabel(forge, kind string, number int) string {
 }
 
 // RenderForgeAttachment renders a forge attachment as prompt text, matching Paseo's renderPromptAttachmentAsText (packages/server/src/server/agent/prompt-attachments.ts).
-func RenderForgeAttachment(a AgentAttachment) string {
+func RenderForgeAttachment(a SessionAttachment) string {
 	var b strings.Builder
 	b.WriteString(ForgeItemLabel(a.Forge, a.Type, a.Number))
 	b.WriteString(": ")
@@ -298,7 +298,7 @@ func RenderForgeAttachment(a AgentAttachment) string {
 }
 
 // IsForgeAttachment reports whether a carries a forge issue or change request.
-func IsForgeAttachment(a AgentAttachment) bool {
+func IsForgeAttachment(a SessionAttachment) bool {
 	return a.Type == AttachmentForgeIssue || a.Type == AttachmentForgeChangeRequest
 }
 

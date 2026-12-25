@@ -120,12 +120,12 @@ func quietIDs(v any) []string {
 		return nil
 	}
 	pick := func(m map[string]any) string {
-		for _, key := range []string{"id", "agentId", "requestId", "permissionId", "workspaceId", "projectId"} {
+		for _, key := range []string{"id", "sessionId", "requestId", "permissionId", "workspaceId", "projectId"} {
 			if s, ok := m[key].(string); ok && s != "" {
 				return s
 			}
 		}
-		for _, nested := range []string{"agent", "workspace", "project"} {
+		for _, nested := range []string{"session", "workspace", "project"} {
 			if inner, ok := m[nested].(map[string]any); ok {
 				if s, ok := inner["id"].(string); ok && s != "" {
 					return s

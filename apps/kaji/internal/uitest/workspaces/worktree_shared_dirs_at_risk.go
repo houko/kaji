@@ -106,7 +106,7 @@ func WorktreeSharedDirsAtRiskVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("after-02-project-shared-directories")
 
-	// 3. An agent edited .env and created a local database: archiving names them and offers Archive anyway.
+	// 3. A session edited .env and created a local database: archiving names them and offers Archive anyway.
 	for rel, body := range map[string]string{".env": "API_URL=http://localhost:4000\n", "data/orders.db": "orders\n"} {
 		p := filepath.Join(risky.Workspace.Cwd, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

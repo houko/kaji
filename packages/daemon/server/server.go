@@ -22,8 +22,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
-	"github.com/yldm-ai/kaji/packages/daemon/agent/locks"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
@@ -46,6 +44,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/daemon/scripts"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/session/locks"
 	"github.com/yldm-ai/kaji/packages/daemon/skills"
 	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -82,25 +82,25 @@ type Options struct {
 	OnLifecycle func(LifecycleIntent)
 	// WorkerBinary is the kaji CLI executable used for detached terminal and agent workers; empty falls back to the current executable when it is the kaji CLI.
 	WorkerBinary string
-	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own agent).
+	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own session).
 	Providers []providers.Provider
 }
 
-// Daemon is the full Paseo-compatible local/remote agent orchestration server.
+// Daemon is the full Paseo-compatible local/remote session orchestration server.
 type Daemon struct {
 	cfgMgr    *config.Manager
 	store     *store.Store
 	git       *git.Service
 	files     *files.Service
 	providers *providers.Registry
-	// agentWorkers runs agent sessions in processes that outlive the daemon; nil where they are not available.
+	// agentWorkers runs sessions in processes that outlive the daemon; nil where they are not available.
 	agentWorkers *agentworker.Host
-	agents       *agent.Manager
+	sessions     *session.Manager
 	profiles     *profiles.Manager
 	terminals    *terminal.Manager
 	scripts      *scripts.Manager
 	schedules    *schedule.Runner
-	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
+	// boards keeps the Kanban boards and moves their cards as card sessions work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
 	bots      *bots.Service
@@ -113,7 +113,7 @@ type Daemon struct {
 	speech    *speech.Service
 	mcp       *mcp.Server
 	prompts   *prompts.Library
-	// reviews runs the review agent (see handlers_review.go).
+	// reviews runs the review session (see handlers_review.go).
 	reviews       *review.Runner
 	watcher       *workspaceWatcher
 	resources     *resources.Monitor
@@ -156,8 +156,8 @@ type Daemon struct {
 	lifecycle worktreeLifecycle
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
-	moves   agentMoves
-	// searchBackfill indexes timelines older than the agent search index.
+	moves   sessionMoves
+	// searchBackfill indexes timelines older than the session search index.
 	searchBackfill searchBackfill
 	// mirrors runs this host's mirrors of connected hosts' workspaces; mirrorSrc serves this host's workspaces to their mirrors.
 	mirrors   mirrorRuntime
@@ -182,7 +182,7 @@ type Daemon struct {
 	localCredential string
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
-	// mcpAuthFailures throttles failed bearer attempts on /mcp/agents per remote address.
+	// mcpAuthFailures throttles failed bearer attempts on /mcp/sessions per remote address.
 	mcpAuthFailures authFailureLimiter
 	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
 	webhookAdmission *schedule.WebhookAdmission
@@ -203,7 +203,7 @@ type Daemon struct {
 type pendingFileUpload struct {
 	meta protocol.FileBeginMeta
 	buf  []byte
-	// move streams a part of an agent move package to the staging area instead of buf (see handlers_move.go).
+	// move streams a part of a session move package to the staging area instead of buf (see handlers_move.go).
 	move *moveUpload
 }
 
@@ -240,7 +240,7 @@ type outboundFrame struct {
 	data    []byte
 }
 
-// Start bootstraps storage, providers, agents, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
+// Start bootstraps storage, providers, sessions, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
 func Start(opts Options) (*Daemon, error) {
 	if opts.StudioPractice {
 		if err := preparePracticeHome(opts); err != nil {
@@ -318,17 +318,17 @@ func Start(opts Options) (*Daemon, error) {
 			d.tunnels.SetBinaryPath("cloudflared", bp)
 		}
 	}
-	am, err := agent.NewManager(st, d.providers)
+	am, err := session.NewManager(st, d.providers)
 	if err != nil {
 		_ = st.Close()
 		lock.Release()
 		d.closeLog()
 		return nil, err
 	}
-	d.agents = am
+	d.sessions = am
 	secret := cfgMgr.KeyPair().SecretKey
-	am.SetAgentTokenKey(secret[:])
-	am.SetSecretSource(agentSecrets{d: d})
+	am.SetSessionTokenKey(secret[:])
+	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -336,7 +336,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireLiveUsage()
 	d.wireAutoReview()
 	d.wireTitleGenerator()
-	d.wireAgentReader()
+	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
@@ -419,25 +419,25 @@ func Start(opts Options) (*Daemon, error) {
 		}
 	}
 
-	d.unsubAg = am.Subscribe("daemon-ws-hub", agent.Listener{
-		OnAgentUpdate: func(snap protocol.AgentSnapshot) {
-			d.broadcastSessionEvent(protocol.MsgAgentUpdateEvent, snap)
-			d.retireAgentPush(snap)
+	d.unsubAg = am.Subscribe("daemon-ws-hub", session.Listener{
+		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
+			d.broadcastSessionEvent(protocol.MsgSessionUpdateEvent, snap)
+			d.retireSessionPush(snap)
 		},
-		OnAttention: func(sig agent.AttentionSignal) {
-			d.goAttention(func() { d.dispatchAgentAttention(sig) })
+		OnAttention: func(sig session.AttentionSignal) {
+			d.goAttention(func() { d.dispatchSessionAttention(sig) })
 		},
-		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
-			d.broadcastSessionEvent(protocol.MsgAgentStreamEvent, ev)
+		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
+			d.broadcastSessionEvent(protocol.MsgSessionStreamEvent, ev)
 		},
-		OnTurnSettled: func(ev agent.TurnSettled) {
+		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
 			d.settleShipTurn(ev)
 		},
-		OnDeleted: func(agentID string) {
-			d.attn.forgetAgent(agentID)
-			d.retireAgentPush(protocol.AgentSnapshot{ID: agentID})
-			d.broadcastSessionEvent(protocol.MsgAgentDeletedEvent, map[string]string{"agentId": agentID})
+		OnDeleted: func(sessionID string) {
+			d.attn.forgetSession(sessionID)
+			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
+			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
 		},
 	})
 	d.cr.start()
@@ -455,7 +455,7 @@ func Start(opts Options) (*Daemon, error) {
 		if err != nil {
 			return "", err
 		}
-		return res.Agent.ID, nil
+		return res.Session.ID, nil
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
@@ -480,7 +480,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
-	d.configureAgentTools()
+	d.configureSessionTools()
 	d.configureServiceBindHost()
 	d.scripts.SetListenHost(d.listenAddr)
 
@@ -493,7 +493,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
-	mux.Handle("/mcp/agents", d.agentMCPHandler())
+	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -530,10 +530,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
-	d.agents.ReattachSessions()
-	go d.agents.ResumeHeldTurns()
-	// Agents whose turn ended with the previous daemon continue. Not before the port is open: a daemon that cannot open it closes at once, and closing marks the agents that go on in their workers too.
-	go d.agents.ResumeRecoveredAgents("")
+	d.sessions.ReattachSessions()
+	go d.sessions.ResumeHeldTurns()
+	// Sessions whose turn ended with the previous daemon continue. Not before the port is open: a daemon that cannot open it closes at once, and closing marks the sessions that go on in their workers too.
+	go d.sessions.ResumeRecoveredSessions("")
 	if opts.StudioPractice {
 		d.bots.StartPractice(func(err error) { d.logger().Error("studio rehearsal paused", "error", err) })
 	}
@@ -567,8 +567,8 @@ func (d *Daemon) Close() {
 	}
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
-	if d.agents != nil {
-		d.agents.CaptureRunningForRestart()
+	if d.sessions != nil {
+		d.sessions.CaptureRunningForRestart()
 	}
 	if d.agentWorkers != nil {
 		// Turns that run in workers go on; the next daemon takes them up again.
@@ -652,8 +652,8 @@ func (d *Daemon) Close() {
 	}
 	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
-	if d.agents != nil {
-		d.agents.CloseCheckpoints()
+	if d.sessions != nil {
+		d.sessions.CloseCheckpoints()
 	}
 	if d.store != nil {
 		_ = d.store.Close()
@@ -675,7 +675,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/agents</code></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL())
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL())
 }
 
 func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
@@ -948,36 +948,36 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		HomeDir:            d.cfgMgr.HomeDir(),
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
-			ScriptRunTarget:         true,
-			RunningScripts:          true,
-			ChildAgentModel:         true,
-			DispatchAttachments:     true,
-			TaskRules:               true,
-			IdempotentArena:         true,
-			OwnedSubscriptions:      true,
-			DirectorySync:           true,
-			WorkspaceLabels:         true,
-			Worktrees:               true,
-			TerminalBinary:          true,
-			FileTransfer:            true,
-			Schedules:               true,
-			Plugins:                 true,
-			Voice:                   true,
-			MCPTools:                true,
-			SelectiveAgentTimeline:  true,
-			TimelineFreshnessCheck:  true,
-			WholeTurnTimeline:       true,
-			DaemonLifecycle:         true,
-			StudioProfile:           true,
-			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
-			UpdateGate:              true,
-			RemoteDesktop:           true,
-			RemoteDesktopVideo:      d.remoteVideo != nil,
-			ProjectIcons:            true,
-			Kiln:                    true,
-			GoogleWork:              true,
-			DemoWorkspace:           true,
-			AgentBrief:              true,
+			ScriptRunTarget:          true,
+			RunningScripts:           true,
+			ChildSessionModel:        true,
+			DispatchAttachments:      true,
+			TaskRules:                true,
+			IdempotentArena:          true,
+			OwnedSubscriptions:       true,
+			DirectorySync:            true,
+			WorkspaceLabels:          true,
+			Worktrees:                true,
+			TerminalBinary:           true,
+			FileTransfer:             true,
+			Schedules:                true,
+			Plugins:                  true,
+			Voice:                    true,
+			MCPTools:                 true,
+			SelectiveSessionTimeline: true,
+			TimelineFreshnessCheck:   true,
+			WholeTurnTimeline:        true,
+			DaemonLifecycle:          true,
+			StudioProfile:            true,
+			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
+			UpdateGate:               true,
+			RemoteDesktop:            true,
+			RemoteDesktopVideo:       d.remoteVideo != nil,
+			ProjectIcons:             true,
+			Kiln:                     true,
+			GoogleWork:               true,
+			DemoWorkspace:            true,
+			SessionBrief:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1021,10 +1021,10 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 			sm.Data = raw
 		}
 	}
-	d.sendSessionMessage(client, sm)
+	d.sendEnvelopeMessage(client, sm)
 }
 
-func (d *Daemon) sendSessionMessage(client *wsClient, sm protocol.SessionMessage) {
+func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
 	smBytes, _ := json.Marshal(sm)
 	envBytes, _ := json.Marshal(protocol.Envelope{
 		Type:    protocol.EnvelopeSession,
@@ -1058,9 +1058,9 @@ func (d *Daemon) broadcastSessionEvent(eventType string, data any) {
 		list = append(list, c)
 	}
 	d.mu.RUnlock()
-	agentID := sessionEventAgentID(eventType, data)
+	sessionID := sessionEventSessionID(eventType, data)
 	for _, c := range list {
-		if !c.permissions().allowsOutbound(eventType) || !c.subs.wants(eventType, agentID) {
+		if !c.permissions().allowsOutbound(eventType) || !c.subs.wants(eventType, sessionID) {
 			continue
 		}
 		c.enqueue(websocket.MessageText, envBytes)
@@ -1476,32 +1476,32 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		err := d.store.DeleteLabel(req.LabelID)
 		d.sendSessionReply(client, protocol.MsgLabelDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
 
-	// --- Agents ---
-	case protocol.MsgFetchAgentsReq:
+	// --- Sessions ---
+	case protocol.MsgFetchSessionsReq:
 		var req struct {
 			WorkspaceID     string `json:"workspaceId"`
 			IncludeArchived bool   `json:"includeArchived"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.agents.List(req.WorkspaceID, req.IncludeArchived)
-		d.sendSessionReply(client, protocol.MsgFetchAgentsResp, sm.RequestID, list, nil)
+		list := d.sessions.List(req.WorkspaceID, req.IncludeArchived)
+		d.sendSessionReply(client, protocol.MsgFetchSessionsResp, sm.RequestID, list, nil)
 
-	case protocol.MsgFetchAgentReq:
+	case protocol.MsgFetchSessionReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, ok := d.agents.Get(req.AgentID)
+		ag, ok := d.sessions.Get(req.SessionID)
 		if !ok {
-			d.sendSessionReply(client, protocol.MsgFetchAgentResp, sm.RequestID, nil, errors.New("agent not found"))
+			d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, nil, errors.New("session not found"))
 			return
 		}
-		d.sendSessionReply(client, protocol.MsgFetchAgentResp, sm.RequestID, ag, nil)
+		d.sendSessionReply(client, protocol.MsgFetchSessionResp, sm.RequestID, ag, nil)
 
-	case protocol.MsgCreateAgentReq:
-		var req protocol.CreateAgentRequest
+	case protocol.MsgCreateSessionReq:
+		var req protocol.CreateSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, nil, err)
 			return
 		}
 		if req.Cwd == "" && req.WorkspaceID != "" {
@@ -1510,73 +1510,73 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			}
 		}
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
-			ag, err := d.createAgentKeyed(ctx, client, req)
-			d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+			ag, err := d.createSessionKeyed(ctx, client, req)
+			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
 			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
-		ag, err := d.agents.Create(req)
-		d.sendSessionReply(client, protocol.MsgCreateAgentResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Create(req)
+		d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
 		d.wakeOnUserInput(ag, err, req.Prompt)
 
-	case protocol.MsgSendAgentMsgReq:
-		var req protocol.SendAgentMessageRequest
+	case protocol.MsgSendSessionMsgReq:
+		var req protocol.SendSessionMessageRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, nil, err)
 			return
 		}
-		ag, err := d.agents.SendMessage(req)
-		d.sendSessionReply(client, protocol.MsgSendAgentMsgResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.SendMessage(req)
+		d.sendSessionReply(client, protocol.MsgSendSessionMsgResp, sm.RequestID, ag, err)
 		d.wakeOnUserInput(ag, err, req.Text)
 
 	case protocol.MsgCreationSubscribeReq:
 		d.handleCreationSubscribe(ctx, client, sm)
 
-	case protocol.MsgAbortAgentReq:
+	case protocol.MsgAbortSessionReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.agents.Abort(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgAbortAgentResp, sm.RequestID, map[string]bool{"aborted": err == nil}, err)
+		err := d.sessions.Abort(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgAbortSessionResp, sm.RequestID, map[string]bool{"aborted": err == nil}, err)
 
-	case protocol.MsgUpdateAgentReq:
-		var req protocol.UpdateAgentRequest
+	case protocol.MsgUpdateSessionReq:
+		var req protocol.UpdateSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgUpdateAgentResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgUpdateSessionResp, sm.RequestID, nil, err)
 			return
 		}
-		ag, err := d.agents.Update(req)
-		d.sendSessionReply(client, protocol.MsgUpdateAgentResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Update(req)
+		d.sendSessionReply(client, protocol.MsgUpdateSessionResp, sm.RequestID, ag, err)
 
-	case protocol.MsgArchiveAgentReq:
+	case protocol.MsgArchiveSessionReq:
 		var req struct {
-			AgentID  string `json:"agentId"`
-			Archived bool   `json:"archived"`
+			SessionID string `json:"sessionId"`
+			Archived  bool   `json:"archived"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.Archive(req.AgentID, req.Archived)
-		d.sendSessionReply(client, protocol.MsgArchiveAgentResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Archive(req.SessionID, req.Archived)
+		d.sendSessionReply(client, protocol.MsgArchiveSessionResp, sm.RequestID, ag, err)
 
-	case protocol.MsgDeleteAgentReq:
+	case protocol.MsgDeleteSessionReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.agents.Delete(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgDeleteAgentResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		err := d.sessions.Delete(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgDeleteSessionResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
 
-	case protocol.MsgRewindAgentReq:
-		var req protocol.RewindAgentRequest
+	case protocol.MsgRewindSessionReq:
+		var req protocol.RewindSessionRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.Rewind(req)
-		d.sendSessionReply(client, protocol.MsgRewindAgentResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Rewind(req)
+		d.sendSessionReply(client, protocol.MsgRewindSessionResp, sm.RequestID, ag, err)
 
-	case protocol.MsgForkAgentReq:
-		var req protocol.ForkAgentRequest
+	case protocol.MsgForkSessionReq:
+		var req protocol.ForkSessionRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.Fork(req)
-		d.sendSessionReply(client, protocol.MsgForkAgentResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Fork(req)
+		d.sendSessionReply(client, protocol.MsgForkSessionResp, sm.RequestID, ag, err)
 
 	case protocol.MsgWaitForFinishReq:
 		var req protocol.WaitForFinishRequest
@@ -1586,29 +1586,29 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
-		res, err := d.agents.WaitForFinish(wctx, req.AgentID)
+		res, err := d.sessions.WaitForFinish(wctx, req.SessionID)
 		cancel()
 		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)
 
 	case protocol.MsgFetchTimelineReq:
 		var req protocol.FetchTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.agents.FetchTimeline(req)
+		res, err := d.sessions.FetchTimeline(req)
 		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.agents.ResolvePermission(req)
+		err := d.sessions.ResolvePermission(req)
 		d.sendSessionReply(client, protocol.MsgPermissionRespResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
 
-	case protocol.MsgFetchSessionsReq:
+	case protocol.MsgFetchProviderSessionsReq:
 		var req struct {
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		list := d.providers.ListAllSessions(ctx, req.Cwd)
-		d.sendSessionReply(client, protocol.MsgFetchSessionsResp, sm.RequestID, list, nil)
+		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
 	case protocol.MsgProvidersListReq:
 		list := d.providers.Snapshots(ctx)
@@ -1618,13 +1618,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cmds := []protocol.SlashCommand{
 			{Name: "clear", Description: "Start a fresh turn context", Source: "builtin"},
 			{Name: "rewind", Description: "Rewind conversation to an earlier message", Source: "builtin"},
-			{Name: "fork", Description: "Fork conversation into a new agent", Source: "builtin"},
+			{Name: "fork", Description: "Fork conversation into a new session", Source: "builtin"},
 			{Name: "handoff", Description: "Hand off current context to another provider", Source: "builtin", ArgsHint: "<provider>"},
 			{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
 			{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
-			{Name: "goal", Description: "Keep the agent working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+			{Name: "goal", Description: "Keep the session working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
 			{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
-			{Name: "btw", Description: "Ask a quick question in a side chat while the agent keeps working", Source: "builtin", ArgsHint: "<question>"},
+			{Name: "btw", Description: "Ask a quick question in a side chat while the session keeps working", Source: "builtin", ArgsHint: "<question>"},
 			{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
 		}
 		cmds = append(cmds, d.plugins.SlashCommands()...)
@@ -1955,7 +1955,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err != nil {
 			reply.Error = err.Error()
 		}
-		d.sendSessionMessage(client, reply)
+		d.sendEnvelopeMessage(client, reply)
 
 	case protocol.MsgScriptRunningReq:
 		running := d.scripts.Running()
@@ -2074,22 +2074,22 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
-			"serverId":       d.cfgMgr.ServerID(),
-			"version":        Version,
-			"channel":        BuildChannel(),
-			"commit":         BuildCommit(),
-			"listenAddr":     d.listenAddr,
-			"homeDir":        d.cfgMgr.HomeDir(),
-			"uptimeSec":      int(time.Since(d.startedAt).Seconds()),
-			"agents":         len(d.agents.List("", false)),
-			"runningAgents":  d.runningAgentCount(),
-			"terminals":      len(d.terminals.List("")),
-			"pid":            os.Getpid(),
-			"startedAt":      d.startedAt,
-			"desktopManaged": d.opts.DesktopManaged,
-			"serviceManaged": d.opts.ServiceManaged,
-			"logPath":        d.cfgMgr.LogPath(),
-			"keepAwake":      d.awake.Status(),
+			"serverId":        d.cfgMgr.ServerID(),
+			"version":         Version,
+			"channel":         BuildChannel(),
+			"commit":          BuildCommit(),
+			"listenAddr":      d.listenAddr,
+			"homeDir":         d.cfgMgr.HomeDir(),
+			"uptimeSec":       int(time.Since(d.startedAt).Seconds()),
+			"sessions":        len(d.sessions.List("", false)),
+			"runningSessions": d.runningSessionCount(),
+			"terminals":       len(d.terminals.List("")),
+			"pid":             os.Getpid(),
+			"startedAt":       d.startedAt,
+			"desktopManaged":  d.opts.DesktopManaged,
+			"serviceManaged":  d.opts.ServiceManaged,
+			"logPath":         d.cfgMgr.LogPath(),
+			"keepAwake":       d.awake.Status(),
 		}, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
@@ -2149,17 +2149,17 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, publicDaemonConfig(cfg), err)
 
-	case protocol.MsgImportSessionReq:
-		var req protocol.CreateAgentRequest
+	case protocol.MsgImportProviderSessionReq:
+		var req protocol.CreateSessionRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.Create(req)
-		d.sendSessionReply(client, protocol.MsgImportSessionResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Create(req)
+		d.sendSessionReply(client, protocol.MsgImportProviderSessionResp, sm.RequestID, ag, err)
 
 	default:
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}
@@ -2208,19 +2208,19 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 		return protocol.CreateWorkspaceResponse{}, err
 	}
 	resp := protocol.CreateWorkspaceResponse{Workspace: savedWS}
-	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
-		cfg := protocol.AgentConfig{Provider: "demo"}
-		if req.InitialAgent != nil {
-			cfg = *req.InitialAgent
+	if req.InitialSession != nil || strings.TrimSpace(req.InitialPrompt) != "" {
+		cfg := protocol.SessionConfig{Provider: "demo"}
+		if req.InitialSession != nil {
+			cfg = *req.InitialSession
 		}
-		ag, err := d.agents.Create(protocol.CreateAgentRequest{
+		ag, err := d.sessions.Create(protocol.CreateSessionRequest{
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
 		if err == nil {
-			resp.Agent = &ag
+			resp.Session = &ag
 		}
 	}
 	return resp, nil
@@ -2232,8 +2232,8 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 }
 
 func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID, groupID string) (protocol.Workspace, error) {
-	if a := req.InitialAgent; a != nil && a.Provider == "" && a.ProfileID == "" {
-		return protocol.Workspace{}, creationRejectedError{agent.ErrNoProvider}
+	if a := req.InitialSession; a != nil && a.Provider == "" && a.ProfileID == "" {
+		return protocol.Workspace{}, creationRejectedError{session.ErrNoProvider}
 	}
 	var proj *protocol.Project
 	if req.ProjectID != "" {
@@ -2330,9 +2330,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	ws.UntrustedSource = untrusted
 	ws.ParentWorkspaceID = req.ParentWorkspaceID
 	ws.CreatedBy = req.CreatedBy
-	if req.CallerAgentID != "" {
-		if _, ok := d.agents.Get(req.CallerAgentID); ok {
-			ws.CreatorAgentID = req.CallerAgentID
+	if req.CallerSessionID != "" {
+		if _, ok := d.sessions.Get(req.CallerSessionID); ok {
+			ws.CreatorSessionID = req.CallerSessionID
 		}
 	}
 	if proj != nil {
@@ -2350,10 +2350,10 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, savedWS)
 	d.plugins.Notify(plugins.HookWorkspaceCreateAfter, savedWS.Cwd, map[string]any{"workspace": hookWorkspace(savedWS)})
-	if req.InitialAgent != nil || strings.TrimSpace(req.InitialPrompt) != "" {
-		cfg := protocol.AgentConfig{Provider: "demo"}
-		if req.InitialAgent != nil {
-			cfg = *req.InitialAgent
+	if req.InitialSession != nil || strings.TrimSpace(req.InitialPrompt) != "" {
+		cfg := protocol.SessionConfig{Provider: "demo"}
+		if req.InitialSession != nil {
+			cfg = *req.InitialSession
 		}
 		autoName := workspaceAutoName{workspaceID: savedWS.ID, prompt: req.InitialPrompt, selection: &metadata.Candidate{Provider: cfg.Provider, Model: cfg.Model, ThinkingOptionID: cfg.ThinkingOption}}
 		if strings.TrimSpace(req.Title) == "" {
@@ -2380,14 +2380,14 @@ func nonEmptyStr(vals ...string) string {
 	return "workspace"
 }
 
-// startAgentWorkers reattaches the agent workers a previous daemon left running. Without a kaji executable, or on a platform without detached processes, it returns nil and agent sessions run in the daemon.
+// startAgentWorkers reattaches the agent workers a previous daemon left running. Without a kaji executable, or on a platform without detached processes, it returns nil and sessions run in the daemon.
 func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
 	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
 	if err != nil {
-		log.Printf("agent sessions run in the daemon: %v", err)
+		log.Printf("sessions run in the daemon: %v", err)
 		return nil
 	}
 	host.Restore()

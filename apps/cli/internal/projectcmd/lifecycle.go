@@ -80,7 +80,7 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 	})
 	archive := &cobra.Command{
 		Use:   "archive <workspace-id>",
-		Short: "Archive a workspace, stopping its agents, terminals and scripts",
+		Short: "Archive a workspace, stopping its sessions, terminals and scripts",
 		Args:  cobra.ExactArgs(1),
 	}
 	removeWorktree := archive.Flags().Bool("remove-worktree", false, "run worktree teardown and remove the worktree directory")

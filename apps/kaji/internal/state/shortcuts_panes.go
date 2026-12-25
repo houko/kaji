@@ -64,7 +64,7 @@ func (s *AppState) OpenPane(k PaneKind) {
 	s.NewWorkspaceOpen.Set(true)
 }
 
-// OpenWorkspacePane applies the destination after restoring the workspace's saved layout. Avoid reselecting the current agent when only changing panes.
+// OpenWorkspacePane applies the destination after restoring the workspace's saved layout. Avoid reselecting the current session when only changing panes.
 func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 	// The compact layout opens the pane's page alone, without the conversation on the way to it.
 	s.Scope.Batch(func() {

@@ -222,7 +222,7 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	}
 	defer cl.Close()
 	// The demo provider's turn runs in the daemon and waits at its permission prompt.
-	a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
+	a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	if b, err := cl.DaemonBusy(ctx); err != nil || b.PreparingRestart {
 		t.Fatalf("the daemon still holds new work: %+v, %v", b, err)
 	}
-	if err := cl.DeleteAgent(ctx, a.ID); err != nil {
+	if err := cl.DeleteSession(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := stop(); err != nil {

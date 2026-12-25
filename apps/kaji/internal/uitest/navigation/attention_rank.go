@@ -20,14 +20,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// attentionRankFixture is three demo workspaces the attention ranking tells apart: one whose agent finished unread, one read and idle, and one whose agent the test asks for a permission.
+// attentionRankFixture is three demo workspaces the attention ranking tells apart: one whose session finished unread, one read and idle, and one whose session the test asks for a permission.
 type attentionRankFixture struct {
 	app                 *nsgotest.App
 	st                  *state.AppState
 	cl                  *client.Client
 	dir                 string
 	asking, ready, idle string
-	askingAgent         string
+	askingSession       string
 }
 
 func startAttentionRankApp(t *testing.T) attentionRankFixture {
@@ -49,21 +49,21 @@ func startAttentionRankApp(t *testing.T) attentionRankFixture {
 	f := attentionRankFixture{cl: cl, dir: dir}
 	create := func(title string) (string, string) {
 		t.Helper()
-		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Summarize the open work"})
-		if err != nil || res.Agent == nil {
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Summarize the open work"})
+		if err != nil || res.Session == nil {
 			t.Fatalf("create %s: %v", title, err)
 		}
-		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 15000); err != nil {
 			t.Fatal(err)
 		}
-		return res.Workspace.ID, res.Agent.ID
+		return res.Workspace.ID, res.Session.ID
 	}
 	f.idle, _ = create("Docs refresh")
 	if _, err := cl.ClearWorkspaceAttention(ctx, f.idle); err != nil {
 		t.Fatal(err)
 	}
 	f.ready, _ = create("Release notes")
-	f.asking, f.askingAgent = create("Fix auth 401")
+	f.asking, f.askingSession = create("Fix auth 401")
 
 	f.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		f.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: "light"})
@@ -91,7 +91,7 @@ func (f attentionRankFixture) sidebarOrder() []string {
 	return order
 }
 
-// AttentionRank covers the shared attention ranking where it shows: a workspace whose agent asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, the keyboard focus is in it or mod is held, letting a workspace that finishes meanwhile in once the hold ends, with a screen reader announcement, while a workspace the user opens or pins shows in its place at once.
+// AttentionRank covers the shared attention ranking where it shows: a workspace whose session asks for a permission shows the shield glyph named "Needs permission" in the sidebar, the other rows their own shapes, and the Dock badge counts the one workspace that waits on the user to act; and the sidebar holds its rows still while the pointer rests on it, the keyboard focus is in it or mod is held, letting a workspace that finishes meanwhile in once the hold ends, with a screen reader announcement, while a workspace the user opens or pins shows in its place at once.
 func AttentionRank(t *testing.T) {
 	f := startAttentionRankApp(t)
 	app := f.app
@@ -99,10 +99,10 @@ func AttentionRank(t *testing.T) {
 	defer cancel()
 
 	// 1. A permission request turns the row's glyph into the shield, named for assistive technology.
-	if _, err := f.cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: f.askingAgent, Text: "Run shell verification with permission"}); err != nil {
+	if _, err := f.cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: f.askingSession, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, f.cl, f.askingAgent).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, f.cl, f.askingSession).PendingPermissions) == 1 })
 	glyph := "id:ws-status-" + f.asking
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists(glyph) && app.Find(glyph).Props.Label == "Needs permission" })
 	if got := app.Find("id:ws-status-" + f.idle).Props.Label; got != "Idle" {
@@ -125,14 +125,14 @@ func AttentionRank(t *testing.T) {
 	// 3. With the pointer on the list, a workspace that finishes waits off the list and the rows keep their order; once the pointer leaves it shows, and the screen reader hears it arrived.
 	before := f.sidebarOrder()
 	app.Hover("id:ws-row-" + f.idle)
-	res, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: "Flaky checkout test", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Find out why the checkout test fails"})
-	if err != nil || res.Agent == nil {
+	res, err := f.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: f.dir, Title: "Flaky checkout test", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Find out why the checkout test fails"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create the new workspace: %v", err)
 	}
-	if _, err := f.cl.WaitForFinish(ctx, res.Agent.ID, 15000); err != nil {
+	if _, err := f.cl.WaitForFinish(ctx, res.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(5*time.Second, func() bool { return fixture.AgentAttention(t, f.cl, res.Agent.ID).AttentionRequired })
+	app.WaitUntil(5*time.Second, func() bool { return fixture.SessionAttention(t, f.cl, res.Session.ID).AttentionRequired })
 	app.Settle()
 	if app.Exists("id:ws-row-" + res.Workspace.ID) {
 		t.Fatal("a workspace that arrived under the pointer joined the frozen list")

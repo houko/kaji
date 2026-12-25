@@ -51,7 +51,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgForgePRListReq, protocol.MsgForgePRChecksReq, protocol.MsgForgePRTimelineReq, protocol.MsgForgeIssueListReq, protocol.MsgForgeInfoReq, protocol.MsgForgeSearchReq, protocol.MsgForgeItemReq,
 		protocol.MsgFileSearchReq,
 		// Without a cwd these two answer for the whole host: every folder in it, and every provider session.
-		protocol.MsgDirSuggestReq, protocol.MsgFetchSessionsReq,
+		protocol.MsgDirSuggestReq, protocol.MsgFetchProviderSessionsReq,
 	},
 	readCwdOrNone: {
 		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgListCommandsReq,
@@ -60,25 +60,25 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 	readDir:          {protocol.MsgDirSyncManifestReq},
 	readDirFiles:     {protocol.MsgDirSyncReadReq},
 	readKilnModel:    {protocol.MsgKilnReadModelReq},
-	readRecordedPath: {protocol.MsgAgentFindByFileReq},
+	readRecordedPath: {protocol.MsgSessionFindByFileReq},
 	readNoPath: {
-		// Agents and their history
-		protocol.MsgAgentSearchReq, protocol.MsgFetchAgentsReq, protocol.MsgFetchAgentReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
-		protocol.MsgAgentReadReq, protocol.MsgAgentActivityReq, protocol.MsgAgentBriefReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgAgentLockListReq,
-		protocol.MsgAgentMoveEstimateReq, protocol.MsgAgentMoveListReq, protocol.MsgAgentImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
+		// Sessions and their history
+		protocol.MsgSessionSearchReq, protocol.MsgFetchSessionsReq, protocol.MsgFetchSessionReq, protocol.MsgCreationSubscribeReq, protocol.MsgWaitForFinishReq, protocol.MsgFetchTimelineReq, protocol.MsgTimelineSetSubscriptionReq, protocol.MsgTimelineListPromptsReq,
+		protocol.MsgSessionReadReq, protocol.MsgSessionActivityReq, protocol.MsgSessionBriefReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgSessionLockListReq,
+		protocol.MsgSessionMoveEstimateReq, protocol.MsgSessionMoveListReq, protocol.MsgSessionImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
 		// Projects, workspaces, reviews and boards
 		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,
 		protocol.MsgWorkspaceSetupStatusReq, protocol.MsgWorkspaceRecoveryInspectReq, protocol.MsgWorkspaceArchiveInspectReq, protocol.MsgWorkspaceCleanupPreviewReq, protocol.MsgWorkspaceCleanupReportReq, protocol.MsgWorkspaceSpaceScanReq,
 		protocol.MsgReviewNoteListReq, protocol.MsgReviewListReq, protocol.MsgReviewChecksReq, protocol.MsgPromptListReq, protocol.MsgPromptRenderReq, protocol.MsgBoardListReq, protocol.MsgBoardCardListReq,
 		protocol.MsgCheckoutDiffUnsubscribeReq, protocol.MsgFileUnsubscribeReq, protocol.MsgScriptRunningReq, protocol.MsgTerminalListReq, protocol.MsgTerminalAttachReq, protocol.MsgTerminalCaptureReq, protocol.MsgTerminalFocusReq,
 		// Forges and issue trackers by account
-		protocol.MsgForgeRepoSearchReq, protocol.MsgForgeAccountsReq, protocol.MsgAgentPRRefListReq, protocol.MsgChangeRequestWatchListReq, protocol.MsgLinearIssueListReq, protocol.MsgJiraIssueListReq,
+		protocol.MsgForgeRepoSearchReq, protocol.MsgForgeAccountsReq, protocol.MsgSessionPRRefListReq, protocol.MsgChangeRequestWatchListReq, protocol.MsgLinearIssueListReq, protocol.MsgJiraIssueListReq,
 		// Bots. Scanning a folder to import walks another app's directory and follows its links, so a read-only session can only have a pasted reply scanned.
 		protocol.MsgBotImportScanReq, protocol.MsgBotListReq, protocol.MsgBotGetReq, protocol.MsgBotTemplatesReq, protocol.MsgBotMemoryGetReq, protocol.MsgBotItemListReq, protocol.MsgBotLookAroundReq, protocol.MsgBotSuggestionListReq,
 		protocol.MsgBotGroupListReq, protocol.MsgBotGroupMessagesReq, protocol.MsgBotGroupMemoryGetReq, protocol.MsgBotConnectorListReq, protocol.MsgStudioOperationsReq, protocol.MsgStudioReportsReq, protocol.MsgStudioStaffReq,
 		// Host, providers and connections
 		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
-		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgAgentPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq,
+		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgSessionPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq,
 		protocol.MsgTunnelStatusReq, protocol.MsgTunnelProvidersReq, protocol.MsgTunnelExposuresReq, protocol.MsgHubHostsReq, protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgKilnStatusReq, protocol.MsgGoogleWorkStatusReq, protocol.MsgGoogleWorkRecentReq, protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgUnsubscribeReq, protocol.MsgSessionEventsSetSubscriptionReq, protocol.MsgClientHeartbeat,
@@ -109,7 +109,7 @@ func (p requestPaths) named() bool {
 	return p.Cwd != "" || p.Path != "" || p.Dir != "" || p.SourceDir != "" || p.RepoRoot != "" || len(p.Paths) > 0
 }
 
-// checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run agents and terminals on the host, so nothing changes for them.
+// checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run sessions and terminals on the host, so nothing changes for them.
 func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protocol.SessionMessage) error {
 	if client.permissions().has(protocol.PermWorkspaceWrite) {
 		return nil

@@ -1,6 +1,6 @@
 ---
 name: kaji-help
-description: Answer questions about the Kaji app and daemon, including setup, configuration, connectivity, providers, workspaces, plugins, workflows, and troubleshooting. Use when a user inside Kaji asks how Kaji works, how to configure it, or why something is broken; use the kaji skill instead to operate agents and workspaces.
+description: Answer questions about the Kaji app and daemon, including setup, configuration, connectivity, providers, workspaces, plugins, workflows, and troubleshooting. Use when a user inside Kaji asks how Kaji works, how to configure it, or why something is broken; use the kaji skill instead to operate sessions and workspaces.
 ---
 
 # Kaji Help
@@ -19,7 +19,7 @@ Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live 
 ## Read-only checks
 
 ```bash
-kaji daemon status --json   # server ID, listen URL, agents, terminals
+kaji daemon status --json   # server ID, listen URL, sessions, terminals
 kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
 kaji skill status           # bundled orchestration skills and their install state
@@ -32,7 +32,7 @@ kaji usage                  # provider usage snapshots
 The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
 
 - `config.yaml`: daemon settings (listen address, providers, speech)
-- `kaji.db`: SQLite store for agents, timelines, workspaces, schedules, workflows, and plugins
+- `kaji.db`: SQLite store for sessions, timelines, workspaces, schedules, workflows, and plugins
 - `kaji.pid`: the running daemon's PID, listen address, and version
 - `skills.json`: the orchestration skill selection
 
@@ -43,11 +43,11 @@ Read the narrowest useful slice and redact credentials, pairing links, tokens, a
 - **Provider missing or `command not found`**: compare `kaji provider ls` with a new login shell's `command -v <binary>`. Shell aliases and functions are not executable paths. A custom binary path can be set per provider in Settings > Providers.
 - **Daemon unreachable**: check `kaji daemon status`. If it reports no daemon, start one with `kaji daemon run` or open the desktop app.
 - **Remote host offline**: `kaji host probe` reports reachability; confirm the listen address and the Tailscale sign-in or tunnel in use.
-- **Skills not visible to an agent**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
+- **Skills not visible to a session**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
 
 ## Changing state
 
-Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running agent, including the one doing the diagnosis.
+Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running session, including the one doing the diagnosis.
 
 ## Escalate with evidence
 

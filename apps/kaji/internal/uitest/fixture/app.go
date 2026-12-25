@@ -91,11 +91,11 @@ func DialTestDaemon(t *testing.T, d *server.Daemon) *client.Client {
 	return cl
 }
 
-func AgentAttention(t *testing.T, cl *client.Client, agentID string) protocol.AgentSnapshot {
+func SessionAttention(t *testing.T, cl *client.Client, sessionID string) protocol.SessionSnapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	a, err := cl.GetAgent(ctx, agentID)
+	a, err := cl.GetSession(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func OpenJournal(app *nsgotest.App) {
 	app.WaitFor("id:left-sidebar", 5*time.Second)
 }
 
-// ShowTools unfolds a workspace's tools with the desk's details toggle, as a user does from the journal: the document strip with the agent tabs and the chat header (find, the context ring and ⋯). A journal opened from the campus starts with them folded away; one that starts in the tools already shows them.
+// ShowTools unfolds a workspace's tools with the desk's details toggle, as a user does from the journal: the document strip with the session tabs and the chat header (find, the context ring and ⋯). A journal opened from the campus starts with them folded away; one that starts in the tools already shows them.
 func ShowTools(app *nsgotest.App) {
 	if app.Exists("id:workspace-documents") {
 		return

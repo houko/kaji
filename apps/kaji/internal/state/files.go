@@ -249,7 +249,7 @@ func (s *AppState) applyFileUpdate(ev protocol.FileUpdatePayload) {
 	}
 }
 
-// applyFileVersion reconciles an open tab with an on-disk version: a clean tab reloads silently (an agent edited the file), a dirty tab keeps its buffer and shows the changed-on-disk banner, and a vanished file shows the deleted banner.
+// applyFileVersion reconciles an open tab with an on-disk version: a clean tab reloads silently (a session edited the file), a dirty tab keeps its buffer and shows the changed-on-disk banner, and a vanished file shows the deleted banner.
 func (s *AppState) applyFileVersion(path string, v protocol.FileVersion) {
 	var tab OpenFileTab
 	found := false
@@ -504,8 +504,8 @@ func (s *AppState) SaveFileHere(e protocol.FileEntry) {
 	}()
 }
 
-// syncDirectory refreshes projects and agents through cursor-based directory changes, so a reconnect transfers only what changed. The mirror is reset when the client talks to a different daemon.
-func (s *AppState) syncDirectory(ctx context.Context, cl *client.Client) ([]protocol.Project, []protocol.AgentSnapshot, error) {
+// syncDirectory refreshes projects and sessions through cursor-based directory changes, so a reconnect transfers only what changed. The mirror is reset when the client talks to a different daemon.
+func (s *AppState) syncDirectory(ctx context.Context, cl *client.Client) ([]protocol.Project, []protocol.SessionSnapshot, error) {
 	serverID := cl.ServerInfo().ServerID
 	s.mu.Lock()
 	if s.dirMirror == nil || s.dirMirrorID != serverID {
@@ -517,5 +517,5 @@ func (s *AppState) syncDirectory(ctx context.Context, cl *client.Client) ([]prot
 	if _, err := mirror.Sync(ctx, cl); err != nil {
 		return nil, nil, err
 	}
-	return mirror.Projects(), mirror.Agents(), nil
+	return mirror.Projects(), mirror.Sessions(), nil
 }

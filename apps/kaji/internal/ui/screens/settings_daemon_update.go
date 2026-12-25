@@ -14,7 +14,7 @@ import (
 // updateRestartCaps are the daily caps offered for update restarts (update_restart_window.max_per_day).
 var updateRestartCaps = []int{1, 2, 3, 4, 6}
 
-// daemonUpdateRows shows what holds an update restart of the active host's daemon (running turns, schedule runs, workflow runs and agent moves) and how many update restarts a day may take.
+// daemonUpdateRows shows what holds an update restart of the active host's daemon (running turns, schedule runs, workflow runs and session moves) and how many update restarts a day may take.
 func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 	connected := func() bool { return app.ConnStatus.Get() == "connected" }
 	options := make([]ui.Option[int], 0, len(updateRestartCaps))

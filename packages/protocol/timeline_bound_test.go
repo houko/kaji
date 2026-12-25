@@ -57,7 +57,7 @@ func TestBoundTimelineItemReplacesDataURL(t *testing.T) {
 	item := TimelineItem{
 		Type: TimelineUserMessage,
 		Text: "see attachment",
-		Attachments: []AgentAttachment{{
+		Attachments: []SessionAttachment{{
 			Data: "data:image/png;base64," + strings.Repeat("A", 2*1024*1024),
 		}},
 	}
@@ -77,7 +77,7 @@ func TestBoundTimelineItemReplacesBase64AttachmentWhole(t *testing.T) {
 	item := TimelineItem{
 		Type:        TimelineUserMessage,
 		Text:        "screenshot",
-		Attachments: []AgentAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
+		Attachments: []SessionAttachment{{Type: "image", MimeType: "image/png", Data: strings.Repeat("QUJD", 512*1024)}},
 	}
 	got := BoundTimelineItem(item)
 	if !strings.HasPrefix(got.Attachments[0].Data, "…[truncated ") || got.Attachments[0].MimeType != "image/png" {

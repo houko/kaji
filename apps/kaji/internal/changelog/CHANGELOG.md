@@ -12,6 +12,8 @@ What changed since the first release.
 
 ### Agents
 
+- What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
+- This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.

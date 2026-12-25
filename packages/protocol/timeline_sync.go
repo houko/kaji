@@ -4,17 +4,17 @@ import "time"
 
 // Timeline sync and owned-subscription RPCs (Paseo docs/timeline-sync.md, docs/protocol-compatibility.md).
 const (
-	MsgTimelineSetSubscriptionReq       = "agent.timeline.set_subscription.request"
-	MsgTimelineSetSubscriptionResp      = "agent.timeline.set_subscription.response"
+	MsgTimelineSetSubscriptionReq       = "session.timeline.set_subscription.request"
+	MsgTimelineSetSubscriptionResp      = "session.timeline.set_subscription.response"
 	MsgSessionEventsSetSubscriptionReq  = "session.events.set_subscription.request"
 	MsgSessionEventsSetSubscriptionResp = "session.events.set_subscription.response"
-	MsgTimelineListPromptsReq           = "agent.timeline.list_prompts.request"
-	MsgTimelineListPromptsResp          = "agent.timeline.list_prompts.response"
-	// MsgHookActivityEvent is pushed when `kaji hooks` reports terminal or agent activity.
+	MsgTimelineListPromptsReq           = "session.timeline.list_prompts.request"
+	MsgTimelineListPromptsResp          = "session.timeline.list_prompts.response"
+	// MsgHookActivityEvent is pushed when `kaji hooks` reports terminal or session activity.
 	MsgHookActivityEvent = "hook_activity"
 )
 
-// TimelineDirection selects which page of an agent timeline a fetch reads.
+// TimelineDirection selects which page of a session timeline a fetch reads.
 type TimelineDirection string
 
 const (
@@ -29,7 +29,7 @@ const (
 // DefaultTimelinePageSize is the soft item target for a tail or backward page.
 const DefaultTimelinePageSize = 40
 
-// TimelineCursor is a position in an agent timeline: the timeline epoch and a row sequence.
+// TimelineCursor is a position in a session timeline: the timeline epoch and a row sequence.
 type TimelineCursor struct {
 	Epoch int   `json:"epoch"`
 	Seq   int64 `json:"seq"`
@@ -39,25 +39,25 @@ type TimelineCursor struct {
 type TimelineFreshness string
 
 const (
-	// TimelineCurrent means the agent is loaded, the epoch matches and the cursor is at the head.
+	// TimelineCurrent means the session is loaded, the epoch matches and the cursor is at the head.
 	TimelineCurrent TimelineFreshness = "current"
 	// TimelineBehind means the client must run a bounded catch-up.
 	TimelineBehind TimelineFreshness = "behind"
 )
 
-// SetTimelineSubscriptionRequest attaches the socket to live agent_stream delivery for AgentIDs. Cursors optionally carry the client's position per agent for a freshness check.
+// SetTimelineSubscriptionRequest attaches the socket to live session_stream delivery for SessionIDs. Cursors optionally carry the client's position per session for a freshness check.
 type SetTimelineSubscriptionRequest struct {
-	AgentIDs []string                  `json:"agentIds"`
-	Cursors  map[string]TimelineCursor `json:"cursors,omitempty"`
+	SessionIDs []string                  `json:"sessionIds"`
+	Cursors    map[string]TimelineCursor `json:"cursors,omitempty"`
 }
 
 // SetTimelineSubscriptionResponse names the new subscription and answers each cursor.
 type SetTimelineSubscriptionResponse struct {
 	SubscriptionID string                       `json:"subscriptionId"`
-	AgentIDs       []string                     `json:"agentIds"`
+	SessionIDs     []string                     `json:"sessionIds"`
 	Timelines      map[string]TimelineFreshness `json:"timelines,omitempty"`
-	// Agents carries the snapshot of each agent answered current, which gets no timeline fetch to refresh it.
-	Agents map[string]AgentSnapshot `json:"agents,omitempty"`
+	// Sessions carries the snapshot of each session answered current, which gets no timeline fetch to refresh it.
+	Sessions map[string]SessionSnapshot `json:"sessions,omitempty"`
 }
 
 // SetSessionEventsSubscriptionRequest opts the socket into the listed SubscribableSessionEvents.
@@ -82,12 +82,12 @@ type SubscriptionReleaseResponse struct {
 	OK             bool   `json:"ok"`
 }
 
-// ListTimelinePromptsRequest lists an agent's human prompts for jumping through its history.
+// ListTimelinePromptsRequest lists a session's human prompts for jumping through its history.
 type ListTimelinePromptsRequest struct {
-	AgentID string `json:"agentId"`
+	SessionID string `json:"sessionId"`
 }
 
-// TimelinePrompt is one active user message in an agent timeline.
+// TimelinePrompt is one active user message in a session timeline.
 type TimelinePrompt struct {
 	Seq       int64     `json:"seq"`
 	Timestamp time.Time `json:"timestamp"`
@@ -96,12 +96,12 @@ type TimelinePrompt struct {
 
 // ListTimelinePromptsResponse lists prompts oldest first.
 type ListTimelinePromptsResponse struct {
-	AgentID string           `json:"agentId"`
-	Epoch   int              `json:"epoch"`
-	Prompts []TimelinePrompt `json:"prompts"`
+	SessionID string           `json:"sessionId"`
+	Epoch     int              `json:"epoch"`
+	Prompts   []TimelinePrompt `json:"prompts"`
 }
 
-// SubscribableSessionEvents are the push events a socket advertising ClientCapabilities.OwnedSubscriptions receives only after opting in through session.events.set_subscription. Directory events (projects aside: workspaces, labels, agent snapshots, deletions) and browser commands always reach every socket; agent_stream follows agent.timeline.set_subscription.
+// SubscribableSessionEvents are the push events a socket advertising ClientCapabilities.OwnedSubscriptions receives only after opting in through session.events.set_subscription. Directory events (projects aside: workspaces, labels, session snapshots, deletions) and browser commands always reach every socket; session_stream follows session.timeline.set_subscription.
 var SubscribableSessionEvents = []string{
 	MsgProjectUpdateEvent,
 	MsgTerminalUpdateEvent,

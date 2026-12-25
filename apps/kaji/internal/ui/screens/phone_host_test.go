@@ -108,22 +108,22 @@ func (h *phoneHost) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 var phoneHostProviders = []protocol.ProviderSnapshotEntry{
-	{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, Modes: []protocol.AgentMode{{ID: "ask", Label: "Ask"}, {ID: "full", Label: "Full access"}}},
+	{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, Modes: []protocol.SessionMode{{ID: "ask", Label: "Ask"}, {ID: "full", Label: "Full access"}}},
 	{Provider: "claude", Label: "Claude", Enabled: true, Status: protocol.ProviderStatusReady},
 }
 
-// startPhoneHost mounts page on a phone whose host has agents, one workspace for each. ready, which may be nil, writes more answers.
-func startPhoneHost(t *testing.T, agents []protocol.AgentSnapshot, ready func(*phoneHost), page func(*core.Scope, *state.AppState, *PhoneStudio) core.Node, opts ...nsgotest.Option) *phoneHostRig {
+// startPhoneHost mounts page on a phone whose host has sessions, one workspace for each. ready, which may be nil, writes more answers.
+func startPhoneHost(t *testing.T, sessions []protocol.SessionSnapshot, ready func(*phoneHost), page func(*core.Scope, *state.AppState, *PhoneStudio) core.Node, opts ...nsgotest.Option) *phoneHostRig {
 	t.Helper()
 	h := &phoneHost{t: t, answers: map[string]func(json.RawMessage) (any, string){}, asked: map[string][]json.RawMessage{}}
 	var spaces []protocol.Workspace
-	for _, a := range agents {
+	for _, a := range sessions {
 		if !slices.ContainsFunc(spaces, func(w protocol.Workspace) bool { return w.ID == a.WorkspaceID }) {
 			spaces = append(spaces, protocol.Workspace{ID: a.WorkspaceID, Title: "Talk " + a.WorkspaceID, ProjectID: "kaji"})
 		}
 	}
 	projects := []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}}
-	h.always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: projects, Workspaces: spaces, Agents: agents})
+	h.always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: projects, Workspaces: spaces, Sessions: sessions})
 	h.always(protocol.MsgFetchWorkspacesReq, spaces)
 	h.always(protocol.MsgProvidersListReq, phoneHostProviders)
 	h.always(protocol.MsgStudioStaffReq, []protocol.StudioEmployee{})
@@ -140,7 +140,7 @@ func startPhoneHost(t *testing.T, agents []protocol.AgentSnapshot, ready func(*p
 		return core.View{Style: phone.Fill, Children: []core.Node{page(cx, r.s, NewPhoneStudio(cx, r.s))}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en"})}, opts...)...)
 	r.WaitUntil(10*time.Second, func() bool {
-		return r.s.ConnStatus.GetUntracked() == "connected" && len(r.s.Agents.GetUntracked()) == len(agents) && len(r.s.Workspaces.GetUntracked()) == len(spaces) && len(r.s.Providers.GetUntracked()) == len(phoneHostProviders) && r.s.Shell.Studio.GetUntracked().Ready.GetUntracked() && r.s.Shell.Studio.GetUntracked().StaffRead.GetUntracked()
+		return r.s.ConnStatus.GetUntracked() == "connected" && len(r.s.Sessions.GetUntracked()) == len(sessions) && len(r.s.Workspaces.GetUntracked()) == len(spaces) && len(r.s.Providers.GetUntracked()) == len(phoneHostProviders) && r.s.Shell.Studio.GetUntracked().Ready.GetUntracked() && r.s.Shell.Studio.GetUntracked().StaffRead.GetUntracked()
 	})
 	r.Settle()
 	r.Advance(state.CardGuard)
@@ -156,7 +156,7 @@ func TestControlAnswerTheHostNeverTookAsksAgain(t *testing.T) {
 	asks := controlTalk("a", 10, controlAsks("go test"))
 	asks.Sequence = 5
 	refuse := make(chan struct{})
-	r := startPhoneHost(t, []protocol.AgentSnapshot{asks}, func(h *phoneHost) {
+	r := startPhoneHost(t, []protocol.SessionSnapshot{asks}, func(h *phoneHost) {
 		h.answer(protocol.MsgPermissionRespReq, func(json.RawMessage) (any, string) { <-refuse; return nil, "the link is gone" })
 	}, phoneControlPage)
 	r.Press("id:request-allow")
@@ -166,11 +166,11 @@ func TestControlAnswerTheHostNeverTookAsksAgain(t *testing.T) {
 	}
 	// The host's own snapshot has not moved, and still has to win over the local one.
 	asks.Title = "as the host has it"
-	r.host.always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Agents: []protocol.AgentSnapshot{asks}})
+	r.host.always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Sessions: []protocol.SessionSnapshot{asks}})
 	close(refuse)
-	r.WaitUntil(5*time.Second, func() bool { return r.s.Agents.GetUntracked()[0].Title == asks.Title })
+	r.WaitUntil(5*time.Second, func() bool { return r.s.Sessions.GetUntracked()[0].Title == asks.Title })
 	r.Settle()
-	if deck := r.s.Control.Deck.Get(); len(deck) != 1 || deck[0].Card.Permission.ID != "ask-a" || r.s.Agents.Get()[0].Sequence != asks.Sequence {
+	if deck := r.s.Control.Deck.Get(); len(deck) != 1 || deck[0].Card.Permission.ID != "ask-a" || r.s.Sessions.Get()[0].Sequence != asks.Sequence {
 		t.Fatalf("the request did not come back: deck %+v", deck)
 	}
 	r.Advance(state.CardGuard)
@@ -182,10 +182,10 @@ func TestControlRetrySendsOnce(t *testing.T) {
 	sent := make(chan struct{})
 	prompt := []protocol.TimelineRow{{Sequence: 1, Item: protocol.TimelineItem{ID: "m1", Type: protocol.TimelineUserMessage, Text: "ship it"}}}
 	child := controlTalk("b", 5, controlDone(protocol.AttentionError))
-	child.ID, child.ParentAgentID = "child", "agent-b"
-	r := startPhoneHost(t, []protocol.AgentSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionError)), controlTalk("b", 20), child}, func(h *phoneHost) {
+	child.ID, child.ParentSessionID = "child", "session-b"
+	r := startPhoneHost(t, []protocol.SessionSnapshot{controlTalk("a", 10, controlDone(protocol.AttentionError)), controlTalk("b", 20), child}, func(h *phoneHost) {
 		h.always(protocol.MsgFetchTimelineReq, protocol.FetchTimelineResponse{Rows: prompt, LastSequence: 1})
-		h.answer(protocol.MsgSendAgentMsgReq, func(json.RawMessage) (any, string) { <-sent; return nil, "no answer" })
+		h.answer(protocol.MsgSendSessionMsgReq, func(json.RawMessage) (any, string) { <-sent; return nil, "no answer" })
 	}, phoneControlPage)
 	const retry = "id:control-act-workspace:a"
 	r.WaitFor(retry, 5*time.Second)
@@ -199,7 +199,7 @@ func TestControlRetrySendsOnce(t *testing.T) {
 	}
 	close(sent)
 	r.WaitFor(retry, 5*time.Second)
-	if n := len(r.host.got(protocol.MsgSendAgentMsgReq)); n != 1 {
+	if n := len(r.host.got(protocol.MsgSendSessionMsgReq)); n != 1 {
 		t.Fatalf("the message went out %d times", n)
 	}
 }
@@ -209,8 +209,8 @@ func TestBotPageAnswersOneRequestAtATime(t *testing.T) {
 	second := a.PendingPermissions[0]
 	second.ID, second.Command, second.CreatedAt = "ask-2", "rm -rf build", second.CreatedAt.Add(time.Second)
 	a.PendingPermissions = append(a.PendingPermissions, second)
-	r := startPhoneHost(t, []protocol.AgentSnapshot{a}, func(h *phoneHost) {
-		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex", HomeAgentID: a.ID}}})
+	r := startPhoneHost(t, []protocol.SessionSnapshot{a}, func(h *phoneHost) {
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "luna", Name: "Luna", Provider: "codex", HomeSessionID: a.ID}}})
 	}, func(cx *core.Scope, s *state.AppState, _ *PhoneStudio) core.Node { return PhoneBot(cx, s, "luna") })
 	const allow = "id:bot-home-perm-allow"
 	r.WaitFor(allow, 5*time.Second)
@@ -236,42 +236,42 @@ func TestBotPageAnswersOneRequestAtATime(t *testing.T) {
 }
 
 // phoneCompany has Ken lead a mission that Mia builds.
-func phoneCompany() (agents []protocol.AgentSnapshot, ready func(*phoneHost)) {
+func phoneCompany() (sessions []protocol.SessionSnapshot, ready func(*phoneHost)) {
 	ken, mia := controlTalk("w", 10), controlTalk("w", 5, controlWorks)
-	ken.ID, ken.Provider, ken.Mode = "agent-ken", "codex", "ask"
-	mia.ID, mia.Provider, mia.Mode = "agent-mia", "codex", "ask"
+	ken.ID, ken.Provider, ken.Mode = "session-ken", "codex", "ask"
+	mia.ID, mia.Provider, mia.Mode = "session-mia", "codex", "ask"
 	staff := []protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}, {ID: "mia", Name: "Mia", Room: "engineering", Seat: 1}}
-	mission := protocol.BotItem{ID: "m1", BotID: "ken", AgentID: ken.ID, WorkspaceID: "w", Title: "Search", Status: protocol.BotItemInProgress, CreatedAt: ken.UpdatedAt, UpdatedAt: ken.UpdatedAt,
-		Studio: &protocol.StudioMission{Phase: "building", Lead: "Ken", Room: "engineering", ProjectID: "kaji", ActiveID: mia.ID, Hires: []protocol.StudioHire{{EmployeeID: "mia", Name: "Mia", Role: "Engineer", AgentID: mia.ID}}}}
-	return []protocol.AgentSnapshot{ken, mia}, func(h *phoneHost) {
+	mission := protocol.BotItem{ID: "m1", BotID: "ken", SessionID: ken.ID, WorkspaceID: "w", Title: "Search", Status: protocol.BotItemInProgress, CreatedAt: ken.UpdatedAt, UpdatedAt: ken.UpdatedAt,
+		Studio: &protocol.StudioMission{Phase: "building", Lead: "Ken", Room: "engineering", ProjectID: "kaji", ActiveID: mia.ID, Hires: []protocol.StudioHire{{EmployeeID: "mia", Name: "Mia", Role: "Engineer", SessionID: mia.ID}}}}
+	return []protocol.SessionSnapshot{ken, mia}, func(h *phoneHost) {
 		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "ken", Name: "Ken", Provider: "codex"}}})
 		h.always(protocol.MsgBotItemListReq, map[string]any{"items": []protocol.BotItem{mission}})
 		h.always(protocol.MsgStudioStaffReq, staff)
 	}
 }
 
-func TestLeadsPageChangesTheirOwnAgent(t *testing.T) {
-	agents, ready := phoneCompany()
-	r := startPhoneHost(t, agents, ready, func(cx *core.Scope, s *state.AppState, studio *PhoneStudio) core.Node {
+func TestLeadsPageChangesTheirOwnSession(t *testing.T) {
+	sessions, ready := phoneCompany()
+	r := startPhoneHost(t, sessions, ready, func(cx *core.Scope, s *state.AppState, studio *PhoneStudio) core.Node {
 		return PhoneContact(cx, s, studio, "ken")
 	})
-	if row, ok := r.s.Control.Row("mission:m1"); !ok || row.Agent.ID != "agent-mia" || row.Staff.ID != "ken" {
-		t.Fatalf("Ken's row should have the agent whose turn it is, got %q", row.Agent.ID)
+	if row, ok := r.s.Control.Row("mission:m1"); !ok || row.Session.ID != "session-mia" || row.Staff.ID != "ken" {
+		t.Fatalf("Ken's row should have the session whose turn it is, got %q", row.Session.ID)
 	}
 	r.Press("id:contact-permissions")
 	r.Advance(time.Second)
 	r.Press("id:contact-mode-1")
-	r.WaitUntil(5*time.Second, func() bool { return len(r.host.got(protocol.MsgUpdateAgentReq)) == 1 })
-	var req protocol.UpdateAgentRequest
-	if err := json.Unmarshal(r.host.got(protocol.MsgUpdateAgentReq)[0], &req); err != nil || req.AgentID != "agent-ken" || req.Mode != "full" {
-		t.Fatalf("the change went to %q (%v), want Ken's own agent", req.AgentID, err)
+	r.WaitUntil(5*time.Second, func() bool { return len(r.host.got(protocol.MsgUpdateSessionReq)) == 1 })
+	var req protocol.UpdateSessionRequest
+	if err := json.Unmarshal(r.host.got(protocol.MsgUpdateSessionReq)[0], &req); err != nil || req.SessionID != "session-ken" || req.Mode != "full" {
+		t.Fatalf("the change went to %q (%v), want Ken's own session", req.SessionID, err)
 	}
 }
 
 func startCompose(t *testing.T, to state.ComposeTarget) *phoneHostRig {
 	t.Helper()
-	agents, ready := phoneCompany()
-	r := startPhoneHost(t, agents, ready, PhoneCompose)
+	sessions, ready := phoneCompany()
+	r := startPhoneHost(t, sessions, ready, PhoneCompose)
 	r.s.Shell.OpenCompose(to)
 	r.Settle()
 	r.Advance(time.Second)
@@ -335,10 +335,10 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 	r.s.Providers.Set(phoneHostProviders[:1])
 	r.Settle()
 	r.s.Shell.OpenCompose(state.ComposeTarget{Provider: "codex"})
-	want("as it opens", "agent-codex", "everyone")
+	want("as it opens", "session-codex", "everyone")
 	studio := r.s.Shell.Studio.GetUntracked()
 	studio.Staff.Set([]protocol.StudioEmployee{{ID: "ken", Name: "Ken", Room: "engineering"}})
-	want("with the staff", "agent-codex", "staff-ken", "everyone")
+	want("with the staff", "session-codex", "staff-ken", "everyone")
 	r.s.Providers.Set([]protocol.ProviderSnapshotEntry{phoneHostProviders[1], phoneHostProviders[0]})
-	want("with another provider", "agent-codex", "staff-ken", "agent-claude", "everyone")
+	want("with another provider", "session-codex", "staff-ken", "session-claude", "everyone")
 }

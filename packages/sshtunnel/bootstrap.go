@@ -176,13 +176,13 @@ type ProbeResult struct {
 	Version   string   `json:"version,omitempty"`
 	SHA256    string   `json:"sha256,omitempty"`
 	// Daemon state from `kaji daemon status --json` on the host.
-	DaemonRunning  bool   `json:"daemonRunning"`
-	DaemonHealthy  bool   `json:"daemonHealthy"`
-	ServiceManaged bool   `json:"serviceManaged"`
-	DesktopManaged bool   `json:"desktopManaged"`
-	DaemonVersion  string `json:"daemonVersion,omitempty"`
-	RunningAgents  int    `json:"runningAgents"`
-	Terminals      int    `json:"terminals"`
+	DaemonRunning   bool   `json:"daemonRunning"`
+	DaemonHealthy   bool   `json:"daemonHealthy"`
+	ServiceManaged  bool   `json:"serviceManaged"`
+	DesktopManaged  bool   `json:"desktopManaged"`
+	DaemonVersion   string `json:"daemonVersion,omitempty"`
+	RunningSessions int    `json:"runningSessions"`
+	Terminals       int    `json:"terminals"`
 	// Busy is the daemon's own report of the work a restart would cut short, from `kaji daemon busy --json`; nil when it gave none.
 	Busy *BusyReport `json:"busy,omitempty"`
 }
@@ -200,8 +200,8 @@ func (r ProbeResult) BlockingWork() string {
 		return ""
 	case r.Busy != nil:
 		return strings.Join(r.Busy.Reasons, ", ")
-	case r.RunningAgents > 0 || r.Terminals > 0:
-		return fmt.Sprintf("%d running agents, %d terminals", r.RunningAgents, r.Terminals)
+	case r.RunningSessions > 0 || r.Terminals > 0:
+		return fmt.Sprintf("%d running sessions, %d terminals", r.RunningSessions, r.Terminals)
 	}
 	return ""
 }
@@ -256,9 +256,9 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 				DesktopManaged bool `json:"desktopManaged"`
 			} `json:"process"`
 			RPC struct {
-				Version       string `json:"version"`
-				RunningAgents int    `json:"runningAgents"`
-				Terminals     int    `json:"terminals"`
+				Version         string `json:"version"`
+				RunningSessions int    `json:"runningSessions"`
+				Terminals       int    `json:"terminals"`
 			} `json:"rpc"`
 		}
 		if json.Unmarshal([]byte(st), &status) == nil {
@@ -267,7 +267,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.ServiceManaged = status.Process.ServiceManaged
 			r.DesktopManaged = status.Process.DesktopManaged
 			r.DaemonVersion = status.RPC.Version
-			r.RunningAgents = status.RPC.RunningAgents
+			r.RunningSessions = status.RPC.RunningSessions
 			r.Terminals = status.RPC.Terminals
 		}
 	}

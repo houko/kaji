@@ -19,7 +19,7 @@ func InteractionMotion(t *testing.T) {
 		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
 	}))
 	app, _, _ := fixture.StartApprovalsTestApp(t, opts...)
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
 	fixture.ShowDocument(app, "design")

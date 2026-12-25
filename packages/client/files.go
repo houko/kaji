@@ -74,7 +74,7 @@ type DirectoryMirror struct {
 	cursor     *protocol.DirectoryCursor
 	projects   map[string]protocol.Project
 	workspaces map[string]protocol.Workspace
-	agents     map[string]protocol.AgentSnapshot
+	sessions   map[string]protocol.SessionSnapshot
 	order      map[string]int64 // id -> position of last upsert, to keep a stable order
 	next       int64
 }
@@ -83,7 +83,7 @@ func NewDirectoryMirror() *DirectoryMirror {
 	return &DirectoryMirror{
 		projects:   make(map[string]protocol.Project),
 		workspaces: make(map[string]protocol.Workspace),
-		agents:     make(map[string]protocol.AgentSnapshot),
+		sessions:   make(map[string]protocol.SessionSnapshot),
 		order:      make(map[string]int64),
 	}
 }
@@ -112,7 +112,7 @@ func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 	if resp.Mode == protocol.DirectoryModeSnapshot {
 		m.projects = make(map[string]protocol.Project)
 		m.workspaces = make(map[string]protocol.Workspace)
-		m.agents = make(map[string]protocol.AgentSnapshot)
+		m.sessions = make(map[string]protocol.SessionSnapshot)
 		m.order = make(map[string]int64)
 	}
 	for _, p := range resp.Projects {
@@ -129,12 +129,12 @@ func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 		}
 		m.workspaces[w.ID] = w
 	}
-	for _, a := range resp.Agents {
-		if _, ok := m.agents[a.ID]; !ok {
+	for _, a := range resp.Sessions {
+		if _, ok := m.sessions[a.ID]; !ok {
 			m.next++
 			m.order["a:"+a.ID] = m.next
 		}
-		m.agents[a.ID] = a
+		m.sessions[a.ID] = a
 	}
 	for _, id := range resp.RemovedProjects {
 		delete(m.projects, id)
@@ -144,8 +144,8 @@ func (m *DirectoryMirror) Apply(resp protocol.DirectoryChangesResponse) {
 		delete(m.workspaces, id)
 		delete(m.order, "w:"+id)
 	}
-	for _, id := range resp.RemovedAgents {
-		delete(m.agents, id)
+	for _, id := range resp.RemovedSessions {
+		delete(m.sessions, id)
 		delete(m.order, "a:"+id)
 	}
 	cur := resp.Cursor
@@ -177,11 +177,11 @@ func (m *DirectoryMirror) Workspaces() []protocol.Workspace {
 	return orderedValues(m.workspaces, m.order, "w:")
 }
 
-// Agents returns mirrored non-archived agents in first-seen order.
-func (m *DirectoryMirror) Agents() []protocol.AgentSnapshot {
+// Sessions returns mirrored non-archived sessions in first-seen order.
+func (m *DirectoryMirror) Sessions() []protocol.SessionSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return orderedValues(m.agents, m.order, "a:")
+	return orderedValues(m.sessions, m.order, "a:")
 }
 
 func orderedValues[T any](values map[string]T, order map[string]int64, prefix string) []T {

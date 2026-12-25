@@ -23,18 +23,18 @@ func TestAttentionKind(t *testing.T) {
 	}
 }
 
-func TestAgentIDListAcceptsStringOrArray(t *testing.T) {
-	var one ClearAgentAttentionRequest
-	if err := json.Unmarshal([]byte(`{"agentId":"a1"}`), &one); err != nil || len(one.AgentID) != 1 || one.AgentID[0] != "a1" {
+func TestSessionIDListAcceptsStringOrArray(t *testing.T) {
+	var one ClearSessionAttentionRequest
+	if err := json.Unmarshal([]byte(`{"sessionId":"a1"}`), &one); err != nil || len(one.SessionID) != 1 || one.SessionID[0] != "a1" {
 		t.Fatalf("single id: %+v err=%v", one, err)
 	}
-	var many ClearAgentAttentionRequest
-	if err := json.Unmarshal([]byte(`{"agentId":["a1","a2"]}`), &many); err != nil || len(many.AgentID) != 2 {
+	var many ClearSessionAttentionRequest
+	if err := json.Unmarshal([]byte(`{"sessionId":["a1","a2"]}`), &many); err != nil || len(many.SessionID) != 2 {
 		t.Fatalf("id array: %+v err=%v", many, err)
 	}
-	var bad ClearAgentAttentionRequest
-	if err := json.Unmarshal([]byte(`{"agentId":42}`), &bad); err == nil {
-		t.Fatal("expected an error for a numeric agentId")
+	var bad ClearSessionAttentionRequest
+	if err := json.Unmarshal([]byte(`{"sessionId":42}`), &bad); err == nil {
+		t.Fatal("expected an error for a numeric sessionId")
 	}
 }
 
@@ -46,8 +46,8 @@ func TestParseNotificationPreferencesFillsDefaults(t *testing.T) {
 	if got := ParseNotificationPreferences([]byte("not json")); got.Events != def.Events {
 		t.Fatalf("invalid input should give defaults, got %+v", got)
 	}
-	got := ParseNotificationPreferences([]byte(`{"events":{"agentFinished":true,"agentError":false},"plugins":{"muted":[" b ","a","b",""]}}`))
-	if !got.Enabled || !got.Events.AgentFinished || got.Events.AgentError || !got.Events.AgentPermission || !got.Events.TerminalNeedsInput {
+	got := ParseNotificationPreferences([]byte(`{"events":{"sessionFinished":true,"sessionError":false},"plugins":{"muted":[" b ","a","b",""]}}`))
+	if !got.Enabled || !got.Events.SessionFinished || got.Events.SessionError || !got.Events.SessionPermission || !got.Events.TerminalNeedsInput {
 		t.Fatalf("partial events not merged with defaults: %+v", got.Events)
 	}
 	if strings.Join(got.Plugins.Muted, ",") != "a,b" {
@@ -61,9 +61,9 @@ func TestNotificationPreferencesShouldDeliver(t *testing.T) {
 		kind NotificationKind
 		want bool
 	}{
-		{NotificationKind{Kind: "agent", Reason: AttentionPermission}, true},
-		{NotificationKind{Kind: "agent", Reason: AttentionError}, true},
-		{NotificationKind{Kind: "agent", Reason: AttentionFinished}, false},
+		{NotificationKind{Kind: "session", Reason: AttentionPermission}, true},
+		{NotificationKind{Kind: "session", Reason: AttentionError}, true},
+		{NotificationKind{Kind: "session", Reason: AttentionFinished}, false},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionNeedsInput}, true},
 		{NotificationKind{Kind: "terminal", Reason: TerminalAttentionFinished}, false},
 		{NotificationKind{Kind: "plugin", PluginID: "x"}, true},
@@ -78,7 +78,7 @@ func TestNotificationPreferencesShouldDeliver(t *testing.T) {
 		t.Error("muted plugin delivered")
 	}
 	p.Enabled = false
-	if p.ShouldDeliver(NotificationKind{Kind: "agent", Reason: AttentionPermission}) {
+	if p.ShouldDeliver(NotificationKind{Kind: "session", Reason: AttentionPermission}) {
 		t.Error("disabled preferences delivered")
 	}
 }
@@ -98,50 +98,50 @@ func TestNotificationPreviewStripsMarkdownAndTruncates(t *testing.T) {
 	}
 }
 
-func TestBuildAgentAttentionNotification(t *testing.T) {
-	ag := AgentSnapshot{ID: "a1", WorkspaceID: "w1", Title: "Fix login"}
-	n := BuildAgentAttentionNotification("srv", ag, AttentionFinished, "**Done** with the fix")
-	if n.Title != "Agent finished · Fix login" || n.Body != "Done with the fix" {
+func TestBuildSessionAttentionNotification(t *testing.T) {
+	ag := SessionSnapshot{ID: "a1", WorkspaceID: "w1", Title: "Fix login"}
+	n := BuildSessionAttentionNotification("srv", ag, AttentionFinished, "**Done** with the fix")
+	if n.Title != "Session finished · Fix login" || n.Body != "Done with the fix" {
 		t.Fatalf("finished notification: %+v", n)
 	}
-	if n.Data["agentId"] != "a1" || n.Data["workspaceId"] != "w1" || n.Data["reason"] != AttentionFinished || n.Data["serverId"] != "srv" {
+	if n.Data["sessionId"] != "a1" || n.Data["workspaceId"] != "w1" || n.Data["reason"] != AttentionFinished || n.Data["serverId"] != "srv" {
 		t.Fatalf("notification data: %+v", n.Data)
 	}
-	ag.PendingPermissions = []AgentPermissionRequest{{ToolName: "Bash", Description: "Run tests"}}
-	if n := BuildAgentAttentionNotification("srv", ag, AttentionPermission, ""); n.Body != "Bash - Run tests" {
+	ag.PendingPermissions = []SessionPermissionRequest{{ToolName: "Bash", Description: "Run tests"}}
+	if n := BuildSessionAttentionNotification("srv", ag, AttentionPermission, ""); n.Body != "Bash - Run tests" {
 		t.Fatalf("permission body: %q", n.Body)
 	}
 	ag.PendingPermissions = nil
-	if n := BuildAgentAttentionNotification("srv", ag, AttentionError, ""); n.Body != "Encountered an error." {
+	if n := BuildSessionAttentionNotification("srv", ag, AttentionError, ""); n.Body != "Encountered an error." {
 		t.Fatalf("error fallback body: %q", n.Body)
 	}
 }
 
-func TestAgentAndWorkspaceStateBuckets(t *testing.T) {
-	idle := AgentSnapshot{ID: "a", WorkspaceID: "w", Status: AgentStatusIdle}
+func TestSessionAndWorkspaceStateBuckets(t *testing.T) {
+	idle := SessionSnapshot{ID: "a", WorkspaceID: "w", Status: SessionStatusIdle}
 	unread := idle
 	unread.AttentionRequired, unread.AttentionReason = true, AttentionFinished
-	failed := AgentSnapshot{ID: "b", WorkspaceID: "w", Status: AgentStatusError, AttentionRequired: true, AttentionReason: AttentionError}
-	readError := AgentSnapshot{ID: "c", WorkspaceID: "w", Status: AgentStatusError}
-	running := AgentSnapshot{ID: "d", WorkspaceID: "w", Status: AgentStatusRunning}
-	asking := AgentSnapshot{ID: "e", WorkspaceID: "w", Status: AgentStatusRunning, AttentionRequired: true, AttentionReason: "permission:Bash", PendingPermissions: []AgentPermissionRequest{{ID: "p"}}}
-	for snap, want := range map[*AgentSnapshot]string{&idle: BucketDone, &unread: BucketAttention, &failed: BucketFailed, &readError: BucketDone, &running: BucketRunning, &asking: BucketNeedsInput} {
-		if got := AgentStateBucket(*snap); got != want {
-			t.Errorf("AgentStateBucket(%s) = %q, want %q", snap.ID, got, want)
+	failed := SessionSnapshot{ID: "b", WorkspaceID: "w", Status: SessionStatusError, AttentionRequired: true, AttentionReason: AttentionError}
+	readError := SessionSnapshot{ID: "c", WorkspaceID: "w", Status: SessionStatusError}
+	running := SessionSnapshot{ID: "d", WorkspaceID: "w", Status: SessionStatusRunning}
+	asking := SessionSnapshot{ID: "e", WorkspaceID: "w", Status: SessionStatusRunning, AttentionRequired: true, AttentionReason: "permission:Bash", PendingPermissions: []SessionPermissionRequest{{ID: "p"}}}
+	for snap, want := range map[*SessionSnapshot]string{&idle: BucketDone, &unread: BucketAttention, &failed: BucketFailed, &readError: BucketDone, &running: BucketRunning, &asking: BucketNeedsInput} {
+		if got := SessionStateBucket(*snap); got != want {
+			t.Errorf("SessionStateBucket(%s) = %q, want %q", snap.ID, got, want)
 		}
 	}
-	if got := WorkspaceStateBucket([]AgentSnapshot{idle, unread, running}, "w"); got != BucketRunning {
+	if got := WorkspaceStateBucket([]SessionSnapshot{idle, unread, running}, "w"); got != BucketRunning {
 		t.Errorf("running should outrank an unread finish, got %q", got)
 	}
-	if got := WorkspaceStateBucket([]AgentSnapshot{unread, failed, asking}, "w"); got != BucketNeedsInput {
+	if got := WorkspaceStateBucket([]SessionSnapshot{unread, failed, asking}, "w"); got != BucketNeedsInput {
 		t.Errorf("needs input should win, got %q", got)
 	}
 	archived := asking
 	archived.Archived = true
-	if got := WorkspaceStateBucket([]AgentSnapshot{unread, archived}, "w"); got != BucketAttention {
-		t.Errorf("archived agents must not count, got %q", got)
+	if got := WorkspaceStateBucket([]SessionSnapshot{unread, archived}, "w"); got != BucketAttention {
+		t.Errorf("archived sessions must not count, got %q", got)
 	}
-	if got := WorkspaceStateBucket([]AgentSnapshot{unread}, "other"); got != BucketDone {
+	if got := WorkspaceStateBucket([]SessionSnapshot{unread}, "other"); got != BucketDone {
 		t.Errorf("other workspaces must not count, got %q", got)
 	}
 }

@@ -345,7 +345,7 @@ func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, 
 
 // --- Project suggestions (Paseo project-suggestions/internal/project-suggestions.tsx) ---
 
-// SuggestionPicks is which of the folders the user already ran agents in are to become projects.
+// SuggestionPicks is which of the folders the user already ran sessions in are to become projects.
 type SuggestionPicks struct {
 	Checked func(protocol.ProjectSuggestion) bool
 	Check   func(path string, on bool)
@@ -355,7 +355,7 @@ type SuggestionPicks struct {
 	Add   func()
 }
 
-// NewSuggestionPicks preselects the busy recent folders and reads the history of the agents when nothing has yet. onAdded runs once a folder was added.
+// NewSuggestionPicks preselects the busy recent folders and reads the history of the sessions when nothing has yet. onAdded runs once a folder was added.
 func NewSuggestionPicks(cx *core.Scope, app *state.AppState, onAdded func()) SuggestionPicks {
 	sh := app.Shell
 	// choices holds the rows the user toggled; untouched rows follow the preselection, so counts that change as providers answer never flip a choice.
@@ -411,7 +411,7 @@ func NewSuggestionPicks(cx *core.Scope, app *state.AppState, onAdded func()) Sug
 	}
 }
 
-// SuggestionList shows the folders the user already ran agents in and adds the checked ones as projects.
+// SuggestionList shows the folders the user already ran sessions in and adds the checked ones as projects.
 func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
@@ -532,8 +532,8 @@ func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string
 		return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
 	case state.PaneSideChat:
 		return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
-	case state.PaneAgentChat:
-		return lucide.Columns2, func() string { return locales.AgentSplitOpen(cx) }
+	case state.PaneSessionChat:
+		return lucide.Columns2, func() string { return locales.SessionSplitOpen(cx) }
 	default:
 		return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
 	}

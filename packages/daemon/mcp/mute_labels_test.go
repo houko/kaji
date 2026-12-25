@@ -18,7 +18,7 @@ func TestLabelAndMuteTools(t *testing.T) {
 	if _, err := srv.st.SaveLabel(protocol.WorkspaceLabel{ID: "lbl-1", Name: "backend", Color: "sky"}); err != nil {
 		t.Fatal(err)
 	}
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

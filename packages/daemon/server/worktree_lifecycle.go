@@ -466,7 +466,7 @@ func (d *Daemon) workspaceSetupStatus(workspaceID string) (protocol.WorkspaceSet
 	return resp, nil
 }
 
-// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its agents, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks is refused up front with a *protocol.AtRiskLocalFilesError and changes nothing.
+// archiveWorkspace archives a workspace together with what it owns: it aborts setup, archives its sessions, kills its terminals and stops its scripts, like Paseo's archiveWorkspaceContents. When removeWorktree is set, the teardown commands and the worktree removal continue in the background so a slow teardown never blocks the caller; undo cancels them. Without force, removing a worktree that holds gitignored files the main checkout lacks is refused up front with a *protocol.AtRiskLocalFilesError and changes nothing.
 func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	if removeWorktree && !force {
 		if files := d.workspaceLocalFilesAtRisk(context.Background(), ws); files.Risky() {
@@ -479,11 +479,11 @@ func (d *Daemon) archiveWorkspace(ws protocol.Workspace, removeWorktree, force b
 // archiveWorkspaceContents is archiveWorkspace without the local files check, for workspace cleanup under a keep_when level that lets gitignored files go with the worktree. force still decides whether git removes a worktree with changes.
 func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree, force bool) (protocol.Workspace, error) {
 	d.stopWorkspaceSetup(ws.ID)
-	var archivedAgents []string
-	for _, ag := range d.agents.List(ws.ID, false) {
-		_ = d.agents.Abort(ag.ID)
-		if _, err := d.agents.Archive(ag.ID, true); err == nil {
-			archivedAgents = append(archivedAgents, ag.ID)
+	var archivedSessions []string
+	for _, ag := range d.sessions.List(ws.ID, false) {
+		_ = d.sessions.Abort(ag.ID)
+		if _, err := d.sessions.Archive(ag.ID, true); err == nil {
+			archivedSessions = append(archivedSessions, ag.ID)
 		}
 	}
 	for _, t := range d.terminals.List(ws.ID) {
@@ -498,9 +498,9 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 			cur.ArchivedAt = &now
 		}
 		cur.Archived = true
-		for _, id := range archivedAgents {
-			if !slices.Contains(cur.ArchivedAgentIDs, id) {
-				cur.ArchivedAgentIDs = append(cur.ArchivedAgentIDs, id)
+		for _, id := range archivedSessions {
+			if !slices.Contains(cur.ArchivedSessionIDs, id) {
+				cur.ArchivedSessionIDs = append(cur.ArchivedSessionIDs, id)
 			}
 		}
 		cur.SnoozedUntil = nil
@@ -655,7 +655,7 @@ func (d *Daemon) inspectWorkspaceRecovery(workspaceID string) (protocol.Workspac
 	return recoverable(protocol.RecoveryRestore), &ws
 }
 
-// restoreWorkspaceRecovery recreates a missing worktree on its branch when needed, then unarchives the workspace and the agents archive took down.
+// restoreWorkspaceRecovery recreates a missing worktree on its branch when needed, then unarchives the workspace and the sessions archive took down.
 func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID string) (protocol.WorkspaceRecoveryRestoreResponse, error) {
 	resp := protocol.WorkspaceRecoveryRestoreResponse{WorkspaceID: workspaceID}
 	d.cancelWorktreeRemoval(workspaceID)
@@ -677,7 +677,7 @@ func (d *Daemon) restoreWorkspaceRecovery(ctx context.Context, workspaceID strin
 	return resp, nil
 }
 
-// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed, and unarchives the workspace and its agents.
+// undoArchiveWorkspace cancels an in-flight archive teardown, recreates the worktree if it was already removed, and unarchives the workspace and its sessions.
 func (d *Daemon) undoArchiveWorkspace(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
 	d.cancelWorktreeRemoval(workspaceID)
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
@@ -717,12 +717,12 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 }
 
 func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Workspace, error) {
-	for _, agentID := range ws.ArchivedAgentIDs {
-		_, _ = d.agents.Archive(agentID, false)
+	for _, sessionID := range ws.ArchivedSessionIDs {
+		_, _ = d.sessions.Archive(sessionID, false)
 	}
 	ws.Archived = false
 	ws.ArchivedAt = nil
-	ws.ArchivedAgentIDs = nil
+	ws.ArchivedSessionIDs = nil
 	ws.SnoozedUntil = nil
 	saved, err := d.store.SaveWorkspace(ws)
 	if err != nil {

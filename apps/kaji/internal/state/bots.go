@@ -248,21 +248,21 @@ func (b *BotsState) SelectBot(botID string) {
 	if botID != "" {
 		b.LoadBotDetails(botID)
 		for _, bot := range b.Bots.GetUntracked() {
-			if bot.ID == botID && bot.HomeAgentID != "" {
-				b.app.LoadTimeline(bot.HomeAgentID)
+			if bot.ID == botID && bot.HomeSessionID != "" {
+				b.app.LoadTimeline(bot.HomeSessionID)
 				break
 			}
 		}
 	}
 }
 
-// BotHomeAgent returns the live AgentSnapshot for a bot's home agent, if present (tracked).
-func (b *BotsState) BotHomeAgent(bot protocol.Bot) *protocol.AgentSnapshot {
-	if bot.HomeAgentID == "" {
+// BotHomeSession returns the live SessionSnapshot for a bot's home session, if present (tracked).
+func (b *BotsState) BotHomeSession(bot protocol.Bot) *protocol.SessionSnapshot {
+	if bot.HomeSessionID == "" {
 		return nil
 	}
-	for _, ag := range b.app.Agents.Get() {
-		if ag.ID == bot.HomeAgentID {
+	for _, ag := range b.app.Sessions.Get() {
+		if ag.ID == bot.HomeSessionID {
 			cp := ag
 			return &cp
 		}
@@ -270,26 +270,26 @@ func (b *BotsState) BotHomeAgent(bot protocol.Bot) *protocol.AgentSnapshot {
 	return nil
 }
 
-// StopAgent aborts a running bot home or worker agent turn.
-func (b *BotsState) StopAgent(agentID string) {
+// StopSession aborts a running bot home or worker session turn.
+func (b *BotsState) StopSession(sessionID string) {
 	cl := b.app.Client()
-	if cl == nil || agentID == "" {
+	if cl == nil || sessionID == "" {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = cl.AbortAgent(ctx, agentID)
+		_ = cl.AbortSession(ctx, sessionID)
 	}()
 }
 
-// BotWorkers returns all worker agents linked to botID via the kaji.bot_id label (tracked).
-func (b *BotsState) BotWorkers(botID string) []protocol.AgentSnapshot {
+// BotWorkers returns all worker sessions linked to botID via the kaji.bot_id label (tracked).
+func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
 	if botID == "" {
 		return nil
 	}
-	var out []protocol.AgentSnapshot
-	for _, ag := range b.app.Agents.Get() {
+	var out []protocol.SessionSnapshot
+	for _, ag := range b.app.Sessions.Get() {
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
@@ -313,7 +313,7 @@ func (b *BotsState) SelectGroup(groupID string) {
 		b.LoadGroupDetails(groupID)
 		for _, g := range b.Groups.GetUntracked() {
 			if g.ID == groupID {
-				for _, agID := range g.MemberAgents {
+				for _, agID := range g.MemberSessions {
 					if agID != "" {
 						b.app.LoadTimeline(agID)
 					}
@@ -355,18 +355,18 @@ func (b *BotsState) LoadGroupDetails(groupID string) {
 	}()
 }
 
-// GroupActiveAgents returns all currently running, initializing, or permission-waiting member agents in groupID (tracked).
-func (b *BotsState) GroupActiveAgents(groupID string) []protocol.AgentSnapshot {
+// GroupActiveSessions returns all currently running, initializing, or permission-waiting member sessions in groupID (tracked).
+func (b *BotsState) GroupActiveSessions(groupID string) []protocol.SessionSnapshot {
 	if groupID == "" {
 		return nil
 	}
-	var out []protocol.AgentSnapshot
-	for _, ag := range b.app.Agents.Get() {
+	var out []protocol.SessionSnapshot
+	for _, ag := range b.app.Sessions.Get() {
 		if ag.Archived || ag.Labels == nil {
 			continue
 		}
 		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID &&
-			(ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing || len(ag.PendingPermissions) > 0) {
+			(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
 			out = append(out, ag)
 		}
 	}
@@ -378,7 +378,7 @@ func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 	if groupID == "" || botID == "" {
 		return false
 	}
-	for _, ag := range b.GroupActiveAgents(groupID) {
+	for _, ag := range b.GroupActiveSessions(groupID) {
 		if ag.Labels["kaji.bot_id"] == botID {
 			return true
 		}
@@ -592,7 +592,7 @@ func (b *BotsState) ApplyGroupChanged(ev protocol.BotGroupChangedEvent) {
 			if ev.Cleared {
 				b.GroupMessages.Set(nil)
 			}
-			for _, agID := range ev.Group.MemberAgents {
+			for _, agID := range ev.Group.MemberSessions {
 				if agID != "" {
 					b.app.LoadTimeline(agID)
 				}
@@ -763,15 +763,15 @@ func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
-			if res.Agent.ID != "" {
-				b.app.LoadTimeline(res.Agent.ID)
+			if res.Session.ID != "" {
+				b.app.LoadTimeline(res.Session.ID)
 				b.app.refreshAll(func() {})
 			}
 		})
 	}()
 }
 
-// SpawnWorker delegates coding work from a bot to an isolated git worktree worker agent.
+// SpawnWorker delegates coding work from a bot to an isolated git worktree worker session.
 func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
 	cl := b.app.Client()
 	if cl == nil || strings.TrimSpace(req.Prompt) == "" {
@@ -1285,7 +1285,7 @@ func (b *BotsState) SendGroupMessage(groupID, content, replyToID string) {
 				return
 			}
 			b.ApplyGroupMessage(res.Message)
-			for _, agID := range res.AgentIDs {
+			for _, agID := range res.SessionIDs {
 				if agID != "" {
 					b.app.LoadTimeline(agID)
 				}
@@ -1351,8 +1351,8 @@ func (b *BotsState) ContinueWithBot(groupID, botID, prompt string) {
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
 			b.ActiveTab.Set(BotTabHome)
 			b.SelectBot(res.Bot.ID)
-			if res.Agent.ID != "" {
-				b.app.LoadTimeline(res.Agent.ID)
+			if res.Session.ID != "" {
+				b.app.LoadTimeline(res.Session.ID)
 			}
 		})
 	}()

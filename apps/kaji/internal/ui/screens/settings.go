@@ -46,7 +46,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsModels:        {lucide.BrainCircuit, locales.SettingsModels, settingsModels},
 	state.SettingsProfiles:      {lucide.UserCheck, locales.SettingsProfiles, settingsProfilesAndSkills},
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
-	state.SettingsAgentTools:    {lucide.Wrench, locales.SettingsAgentTools, settingsAgentTools},
+	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
@@ -64,8 +64,8 @@ var settingsSectionViews = map[string]settingsSectionView{
 // settingsGroupLabel names a group of the section list.
 func settingsGroupLabel(cx *core.Scope, g state.SettingsGroup) string {
 	switch g {
-	case state.SettingsGroupAgents:
-		return locales.SettingsGroupAgents(cx)
+	case state.SettingsGroupSessions:
+		return locales.SettingsGroupSessions(cx)
 	case state.SettingsGroupCode:
 		return locales.SettingsGroupCode(cx)
 	case state.SettingsGroupConnections:
@@ -193,7 +193,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsAgentTools, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
@@ -525,7 +525,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				return ""
 			},
 			Children: []core.Node{
-				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsAgentAutomation,
+				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
 					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
 					func(cfg protocol.DaemonConfig) []bool {
 						return []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
@@ -577,9 +577,9 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.agent-computer-use"},
+					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.AgentComputerUse}
+						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse}
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -715,7 +715,7 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 	return v
 }
 
-// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows an agent's work.
+// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows a session's work.
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{settingsAppearanceForm(cx, app), motion.FormSection{
 		TitleFunc: func() string { return locales.ShellThemes(cx) },
@@ -1425,7 +1425,7 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 	}
 }
 
-// settingsModels is Settings → Agents → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
+// settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
 func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		settingsAutoReview(cx, app),

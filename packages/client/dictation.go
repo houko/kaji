@@ -31,7 +31,7 @@ func (c *Client) Notify(ctx context.Context, msgType string, data any) error {
 	return c.writeRaw(ctx, websocket.MessageText, envBytes)
 }
 
-// --- Local speech models & voice agent ---
+// --- Local speech models & voice session ---
 
 func (c *Client) ListLocalSpeechModels(ctx context.Context) ([]protocol.LocalSpeechModel, error) {
 	var out []protocol.LocalSpeechModel
@@ -47,10 +47,10 @@ func (c *Client) DeleteLocalSpeechModel(ctx context.Context, modelID string) err
 	return c.Call(ctx, protocol.MsgSpeechLocalModelsDeleteReq, protocol.LocalSpeechModelRequest{ModelID: modelID}, nil)
 }
 
-// EnsureVoiceAgent returns (creating if needed) the hidden voice-mode orchestration agent for a workspace or cwd.
-func (c *Client) EnsureVoiceAgent(ctx context.Context, req protocol.VoiceAgentEnsureRequest) (protocol.AgentSnapshot, error) {
-	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgVoiceAgentEnsureReq, req, &out)
+// EnsureVoiceSession returns (creating if needed) the hidden voice-mode orchestration session for a workspace or cwd.
+func (c *Client) EnsureVoiceSession(ctx context.Context, req protocol.VoiceSessionEnsureRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionSnapshot
+	err := c.Call(ctx, protocol.MsgVoiceSessionEnsureReq, req, &out)
 	return out, err
 }
 

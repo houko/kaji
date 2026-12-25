@@ -58,7 +58,7 @@ func boardStatusColor(cx *core.Scope, st protocol.WorkspaceBoardStatus) core.Col
 	}
 }
 
-// FleetScreen renders Orca's Agent Fleet Dashboard + Parallel Worktree Arena comparison + 4-column Kanban Board.
+// FleetScreen renders Orca's Session Fleet Dashboard + Parallel Worktree Arena comparison + 4-column Kanban Board.
 func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 
@@ -76,17 +76,17 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				out = append(out, w)
 			}
 		}
-		agents := app.Agents.Get()
+		sessions := app.Sessions.Get()
 		rank := func(w protocol.Workspace) int {
 			best := 3
-			for _, a := range agents {
+			for _, a := range sessions {
 				if a.WorkspaceID != w.ID || a.Archived {
 					continue
 				}
-				if protocol.AgentNeedsInput(a) {
+				if protocol.SessionNeedsInput(a) {
 					return 0
 				}
-				if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+				if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 					if best > 1 {
 						best = 1
 					}
@@ -130,14 +130,14 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	kpiCounts := core.NewMemoFunc(cx, func() fleetKPI {
 		var k fleetKPI
-		for _, a := range app.Agents.Get() {
+		for _, a := range app.Sessions.Get() {
 			if a.Archived {
 				continue
 			}
-			if protocol.AgentNeedsInput(a) {
+			if protocol.SessionNeedsInput(a) {
 				k.attention++
 			}
-			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 				k.running++
 			}
 		}
@@ -415,7 +415,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// arenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its agent works.
+// arenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
 func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := ui.ColorsOf(cx)
 	compact := compactMemo(cx)
@@ -536,18 +536,18 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 	compact := compactMemo(cx)
 	w := item()
 
-	agentSummary := func() string {
+	sessionSummary := func() string {
 		cur := item()
 		total, running, attn := 0, 0, 0
-		for _, a := range app.Agents.Get() {
+		for _, a := range app.Sessions.Get() {
 			if a.WorkspaceID != cur.ID || a.Archived {
 				continue
 			}
 			total++
-			if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 				running++
 			}
-			if protocol.AgentNeedsInput(a) {
+			if protocol.SessionNeedsInput(a) {
 				attn++
 			}
 		}
@@ -628,11 +628,11 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 							},
 							core.Text{
 								ContentFunc: func() string {
-									// The branch names the lane; a workspace without one shows only its agents, never its directory path.
+									// The branch names the lane; a workspace without one shows only its sessions, never its directory path.
 									if b := item().Branch; b != "" {
-										return b + "  ·  " + agentSummary()
+										return b + "  ·  " + sessionSummary()
 									}
-									return agentSummary()
+									return sessionSummary()
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11.5},

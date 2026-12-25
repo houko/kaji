@@ -51,7 +51,7 @@ var (
 	TypeName     = core.Style{FontSize: 17, LineHeight: 24, FontWeight: ui.Semibold}
 	// TypeWork is what a person works on, after the name.
 	TypeWork = core.Style{FontSize: 15, LineHeight: 24}
-	// TypeReading is an agent's text, TypeBubble the user's, TypeComposer the open composer's and TypeCompose a new conversation's.
+	// TypeReading is a session's text, TypeBubble the user's, TypeComposer the open composer's and TypeCompose a new conversation's.
 	TypeReading  = core.Style{FontSize: 16, LineHeight: 25}
 	TypeBubble   = core.Style{FontSize: 16, LineHeight: 23}
 	TypeComposer = core.Style{FontSize: 17, LineHeight: 25}

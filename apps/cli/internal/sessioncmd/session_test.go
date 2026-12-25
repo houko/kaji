@@ -1,0 +1,127 @@
+//go:build !js
+
+package sessioncmd
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestParseFlags(t *testing.T) {
+	kv, err := parseKeyValues("--label", []string{"a=1,b=2", "c="})
+	if err != nil || kv["a"] != "1" || kv["b"] != "2" || kv["c"] != "" || len(kv) != 3 {
+		t.Fatalf("labels = %v %v", kv, err)
+	}
+	if _, err := parseKeyValues("--label", []string{"novalue"}); err == nil {
+		t.Fatal("expected key=value error")
+	}
+	env, err := parseEnvFlags([]string{"LIST=a,b", "EMPTY="})
+	if err != nil || env["LIST"] != "a,b" || env["EMPTY"] != "" {
+		t.Fatalf("env = %v %v", env, err)
+	}
+	for in, want := range map[string]time.Duration{"30": 30 * time.Second, "5m": 5 * time.Minute, "1.5": 1500 * time.Millisecond} {
+		if got, err := cmdutil.ParseDurationFlag("--timeout", in); err != nil || got != want {
+			t.Fatalf("parseDurationFlag(%q) = %v %v", in, got, err)
+		}
+	}
+	if _, err := cmdutil.ParseDurationFlag("--timeout", "-1"); err == nil {
+		t.Fatal("expected error for negative duration")
+	}
+}
+
+func TestSelectRowsAndFilters(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	rows := []protocol.TimelineRow{
+		{Sequence: 1, Timestamp: base, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "hi"}},
+		{Sequence: 2, Timestamp: base.Add(time.Minute), Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash"}},
+		{Sequence: 3, Timestamp: base.Add(2 * time.Minute), Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "done"}},
+		{Sequence: 4, Timestamp: base.Add(3 * time.Minute), Item: protocol.TimelineItem{Type: protocol.TimelineError, Text: "boom"}},
+	}
+	if got := selectRows(rows, time.Time{}, "tools", -1); len(got) != 1 || got[0].Sequence != 2 {
+		t.Fatalf("tools filter = %v", got)
+	}
+	if got := selectRows(rows, time.Time{}, "text", 1); len(got) != 1 || got[0].Sequence != 3 {
+		t.Fatalf("text tail = %v", got)
+	}
+	if got := selectRows(rows, base.Add(90*time.Second), "", -1); len(got) != 2 {
+		t.Fatalf("since = %v", got)
+	}
+	if got := selectRows(rows, time.Time{}, "errors", 0); len(got) != 0 {
+		t.Fatalf("tail 0 = %v", got)
+	}
+	if lastAssistantMessage(rows) != "done" {
+		t.Fatal("lastAssistantMessage")
+	}
+}
+
+func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
+	var buf bytes.Buffer
+	tw := newTimelineWriter(&buf, "", false, true)
+	asst := protocol.TimelineRow{Sequence: 5, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage}}
+	send := func(row protocol.TimelineRow, text, delta string) {
+		row.Item.Text = text
+		tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &row, Delta: delta})
+	}
+	send(asst, "Hel", "Hel")
+	send(asst, "Hello", "lo")
+	send(asst, "Hello", "") // finalize snapshot must not reprint
+	send(protocol.TimelineRow{Sequence: 4, Retired: true, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage}}, "[Steer] taken back", "")
+	tool := protocol.TimelineRow{Sequence: 6, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Bash", ToolStatus: protocol.ToolCallRunning}}
+	tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &tool})
+	tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &tool})
+	tool.Item.ToolStatus = protocol.ToolCallCompleted
+	tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &tool})
+	tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamPermissionRequested, Permission: &protocol.SessionPermissionRequest{ID: "perm-1", ToolName: "Edit"}})
+	want := "Hello\n[Tool: Bash] running\n[Tool: Bash] completed\n[Permission Required] Edit (perm-1)\n"
+	if buf.String() != want {
+		t.Fatalf("got %q\nwant %q", buf.String(), want)
+	}
+
+	var js bytes.Buffer
+	jw := newTimelineWriter(&js, "text", true, false)
+	row := asst
+	row.Item.Text = "Hi"
+	jw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &row, Delta: "Hi"})
+	jw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &tool})
+	lines := strings.Split(strings.TrimSpace(js.String()), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], `"text":"Hi"`) {
+		t.Fatalf("ndjson = %q", js.String())
+	}
+}
+
+func TestFilterSessionsScopesAndSorts(t *testing.T) {
+	now := time.Now()
+	list := []protocol.SessionSnapshot{
+		{ID: "se-idle", Status: protocol.SessionStatusIdle, WorkspaceID: "ws-1", CreatedAt: now, Labels: map[string]string{"team": "core"}},
+		{ID: "se-run", Status: protocol.SessionStatusRunning, WorkspaceID: "ws-1", CreatedAt: now.Add(-time.Hour), Labels: map[string]string{"team": "core"}},
+		{ID: "se-arch", Status: protocol.SessionStatusIdle, WorkspaceID: "ws-1", Archived: true, CreatedAt: now},
+		{ID: "se-old-ws", Status: protocol.SessionStatusIdle, WorkspaceID: "ws-gone", CreatedAt: now},
+	}
+	active := map[string]bool{"ws-1": true}
+	got := filterSessions(list, active, sessionListOptions{}, nil)
+	if len(got) != 2 || got[0].ID != "se-run" || got[1].ID != "se-idle" {
+		t.Fatalf("default scope = %v", ids(got))
+	}
+	if got := filterSessions(list, active, sessionListOptions{global: true}, nil); len(got) != 3 {
+		t.Fatalf("global = %v", ids(got))
+	}
+	if got := filterSessions(list, active, sessionListOptions{all: true}, nil); len(got) != 4 {
+		t.Fatalf("all = %v", ids(got))
+	}
+	if got := filterSessions(list, active, sessionListOptions{all: true}, map[string]string{"team": "core"}); len(got) != 2 {
+		t.Fatalf("labels = %v", ids(got))
+	}
+}
+
+func ids(list []protocol.SessionSnapshot) []string {
+	out := make([]string, len(list))
+	for i, a := range list {
+		out[i] = a.ID
+	}
+	return out
+}

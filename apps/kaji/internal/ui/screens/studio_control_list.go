@@ -37,8 +37,8 @@ type controlNeed struct {
 	Kind controlNeedKind
 	// ID is the request's, or the order's.
 	ID         string
-	Permission protocol.AgentPermissionRequest
-	Question   protocol.AgentQuestionRequest
+	Permission protocol.SessionPermissionRequest
+	Question   protocol.SessionQuestionRequest
 	Since      time.Time
 }
 
@@ -58,7 +58,7 @@ func controlNeedOf(e controlEmployee) controlNeed {
 	case e.HasMission && e.MissionPhase == "review" && e.MissionStatus == protocol.BotItemNeedsYou && e.Status == ctrlAttention:
 		return controlNeed{Kind: needAccept, ID: e.MissionID}
 	case e.Status == ctrlAttention:
-		// An agent that stopped with a result or an error waits to be read, not answered.
+		// A session that stopped with a result or an error waits to be read, not answered.
 		if k := protocol.AttentionKind(e.WaitReason); k != protocol.AttentionFinished && k != protocol.AttentionError {
 			return controlNeed{Kind: needLook, ID: e.ID}
 		}
@@ -84,7 +84,7 @@ func controlSectionOf(e controlEmployee) controlSection {
 	return sectionIdle
 }
 
-// speakForOrders leaves an order's own wait, to be accepted or resumed, with one of its team, so a decision is asked once: its lead, else the first in the list. The others rest until it is made. What an agent asks or failed at itself stays with that agent.
+// speakForOrders leaves an order's own wait, to be accepted or resumed, with one of its team, so a decision is asked once: its lead, else the first in the list. The others rest until it is made. What a session asks or failed at itself stays with that session.
 func speakForOrders(list []controlEmployee, lead func(missionID string) string) []controlEmployee {
 	type wait struct {
 		order, reason string

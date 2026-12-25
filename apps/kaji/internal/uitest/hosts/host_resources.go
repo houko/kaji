@@ -75,7 +75,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 
 	// The sidebar notice, among the sidebar's notices, names the heaviest process trees, each with a Stop.
 	fixture.OpenNotices(app, "host-pressure-notice")
-	app.WaitFor("text:Memory is slowing agents down", 3*time.Second)
+	app.WaitFor("text:Memory is slowing sessions down", 3*time.Second)
 	app.WaitFor("id:host-pressure-row-"+devServer.ID, 10*time.Second)
 	app.WaitFor("id:host-pressure-row-"+testWatch.ID, 10*time.Second)
 	app.Settle()

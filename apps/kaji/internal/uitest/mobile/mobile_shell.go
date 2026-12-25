@@ -52,21 +52,21 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 	return app, cl, repo
 }
 
-// MobileShell covers the phone layout: it lands on Control with the tab bar; a permission is allowed on its card without leaving the page, and the tab says who waits while another one shows; the portrait opens Settings and back leaves them; a workspace covers the tab bar and back returns to the page it was opened from without stopping its agent; and its diff stat opens Review as a page over the conversation.
+// MobileShell covers the phone layout: it lands on Control with the tab bar; a permission is allowed on its card without leaving the page, and the tab says who waits while another one shows; the portrait opens Settings and back leaves them; a workspace covers the tab bar and back returns to the page it was opened from without stopping its session; and its diff stat opens Review as a page over the conversation.
 func MobileShell(t *testing.T) {
 	app, cl, repo := startMobileShellApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	demo := &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
 	create := func(title, prompt string) protocol.CreateWorkspaceResponse {
 		t.Helper()
-		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialAgent: demo, InitialPrompt: prompt})
-		if err != nil || res.Agent == nil {
+		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialSession: demo, InitialPrompt: prompt})
+		if err != nil || res.Session == nil {
 			t.Fatalf("create %s: %v", title, err)
 		}
 		return res
 	}
-	pending := func(agentID string) int { return len(fixture.AgentAttention(t, cl, agentID).PendingPermissions) }
+	pending := func(sessionID string) int { return len(fixture.SessionAttention(t, cl, sessionID).PendingPermissions) }
 
 	// 1. The app lands on Control with the tab bar.
 	app.WaitFor("id:control-room-surface", 5*time.Second)
@@ -75,7 +75,7 @@ func MobileShell(t *testing.T) {
 
 	// 2. A permission and a question wait there. From another tab a dot says that someone waits, and the count is in the tab's label. Allow answers on the card.
 	build := create("fix-auth-401", "Run shell verification with permission")
-	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
+	app.WaitUntil(10*time.Second, func() bool { return pending(build.Session.ID) == 1 })
 	create("api-pagination", "Ask a question about storage")
 	app.WaitFor("id:control-deck-next", 10*time.Second)
 	fixture.PressMobileTab(app, "tab-team")
@@ -89,7 +89,7 @@ func MobileShell(t *testing.T) {
 	app.Screenshot("mobile/after-control")
 	app.Advance(state.CardGuard)
 	app.Press("id:control-room-surface >> id:request-allow")
-	app.WaitUntil(8*time.Second, func() bool { return pending(build.Agent.ID) == 0 })
+	app.WaitUntil(8*time.Second, func() bool { return pending(build.Session.ID) == 0 })
 	if !app.Exists("id:control-room-surface") || app.Exists("id:workspace-surface") {
 		t.Fatal("allowing on the card left Control")
 	}
@@ -102,7 +102,7 @@ func MobileShell(t *testing.T) {
 	app.WaitFor("id:control-room-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 
-	// 4. A workspace covers the tab bar; back returns to the tab it was opened from and its agent keeps running.
+	// 4. A workspace covers the tab bar; back returns to the tab it was opened from and its session keeps running.
 	hang := create("nightly-build", "Tail the build log and hang forever")
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, hang.Workspace.ID)
@@ -114,10 +114,10 @@ func MobileShell(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
-	fixture.AgentKeepsRunning(t, cl, hang.Agent.ID, "back")
+	fixture.SessionKeepsRunning(t, cl, hang.Session.ID, "back")
 
 	// 5. With changes in the checkout the workspace shows its diff stat, which opens Review as a page over the conversation. Back from it is the chat, and then Spaces, where the workspace was opened.
-	if _, err := cl.WaitForFinish(ctx, build.Agent.ID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, build.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# mobile share\n\nShare sheets from the phone.\n"), 0o644); err != nil {
@@ -174,7 +174,7 @@ func MobileNewTask(t *testing.T) {
 	}
 }
 
-// MobileControlRoom runs the phone's landing page: the deck asks one thing at a time and goes on to the next, an answer reaches the agent and shows its outcome, a row opens its conversation, a swipe stops work, the filters and the search leave what they name, and choosing the tab again scrolls to the top.
+// MobileControlRoom runs the phone's landing page: the deck asks one thing at a time and goes on to the next, an answer reaches the session and shows its outcome, a row opens its conversation, a swipe stops work, the filters and the search leave what they name, and choosing the tab again scrolls to the top.
 func MobileControlRoom(t *testing.T) {
 	app, host, repo := startMobileShellApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -193,14 +193,14 @@ func MobileControlRoom(t *testing.T) {
 	}
 	ask := func(title, prompt string) protocol.CreateWorkspaceResponse {
 		t.Helper()
-		res, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: prompt})
-		if err != nil || res.Agent == nil {
+		res, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: title, InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, InitialPrompt: prompt})
+		if err != nil || res.Session == nil {
 			t.Fatalf("create workspace %s: %v", title, err)
 		}
 		return res
 	}
 	waits := func(r protocol.CreateWorkspaceResponse) int {
-		a := fixture.AgentAttention(t, host, r.Agent.ID)
+		a := fixture.SessionAttention(t, host, r.Session.ID)
 		return len(a.PendingPermissions) + len(a.PendingQuestions)
 	}
 	row := func(r protocol.CreateWorkspaceResponse) string { return "workspace:" + r.Workspace.ID }
@@ -214,7 +214,7 @@ func MobileControlRoom(t *testing.T) {
 	question := ask("storage-choice", "Ask a question about storage")
 	app.WaitUntil(10*time.Second, func() bool { return waits(question) == 1 })
 	card := func(r protocol.CreateWorkspaceResponse) string {
-		return "id:control-card-permission:" + fixture.AgentAttention(t, host, r.Agent.ID).PendingPermissions[0].ID
+		return "id:control-card-permission:" + fixture.SessionAttention(t, host, r.Session.ID).PendingPermissions[0].ID
 	}
 	one, two := card(first), card(second)
 	app.WaitFor(one, 8*time.Second)
@@ -234,7 +234,7 @@ func MobileControlRoom(t *testing.T) {
 		}
 	}
 
-	// 2. The next request comes in its place. Its answer reaches the agent, stays readable for a moment, and gives way to the one behind it.
+	// 2. The next request comes in its place. Its answer reaches the session, stays readable for a moment, and gives way to the one behind it.
 	app.Press("id:control-deck-next")
 	app.WaitFor(two, 3*time.Second)
 	app.WaitForGone(one, 3*time.Second)
@@ -262,7 +262,7 @@ func MobileControlRoom(t *testing.T) {
 	app.WaitForGone(one, 5*time.Second)
 
 	// 3. A row opens its conversation, and back returns to the list.
-	if _, err := host.WaitForFinish(ctx, first.Agent.ID, 15000); err != nil {
+	if _, err := host.WaitForFinish(ctx, first.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:control-row-"+row(first), 5*time.Second)
@@ -282,12 +282,12 @@ func MobileControlRoom(t *testing.T) {
 	third := ask("watch-logs", "hang forever")
 	app.WaitFor("id:control-row-"+row(third), 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
-		return fixture.AgentAttention(t, host, third.Agent.ID).Status == protocol.AgentStatusRunning
+		return fixture.SessionAttention(t, host, third.Session.ID).Status == protocol.SessionStatusRunning
 	})
 	app.Advance(time.Second)
 	app.SwipeAction("id:control-row-"+row(third), "control-stop-"+row(third))
 	app.WaitUntil(10*time.Second, func() bool {
-		return fixture.AgentAttention(t, host, third.Agent.ID).Status != protocol.AgentStatusRunning
+		return fixture.SessionAttention(t, host, third.Session.ID).Status != protocol.SessionStatusRunning
 	})
 	fixture.ExpireToasts(app)
 
@@ -310,13 +310,13 @@ func MobileControlRoom(t *testing.T) {
 	app.Screenshot("control/broadcast")
 	app.Press("id:home-dispatch-send")
 	app.WaitForGone("id:home-dispatch-input", 5*time.Second)
-	// It reaches the agents at work. Their turns end before the test does, as the daemon writes a checkpoint into the project's folder when a turn starts and when it ends.
+	// It reaches the sessions at work. Their turns end before the test does, as the daemon writes a checkpoint into the project's folder when a turn starts and when it ends.
 	app.WaitUntil(20*time.Second, func() bool {
-		agents, err := host.ListAgents(ctx, "", false)
+		sessions, err := host.ListSessions(ctx, "", false)
 		reached := false
-		for _, a := range agents {
+		for _, a := range sessions {
 			// The question of step 2 stays open.
-			if a.Status == protocol.AgentStatusRunning && len(a.PendingQuestions) == 0 {
+			if a.Status == protocol.SessionStatusRunning && len(a.PendingQuestions) == 0 {
 				return false
 			}
 			prompts, _ := host.ListTimelinePrompts(ctx, a.ID)
@@ -460,7 +460,7 @@ func CampusPairing(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, host)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Host assignment", InitialAgent: &protocol.AgentConfig{Provider: "demo"}})
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Host assignment", InitialSession: &protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

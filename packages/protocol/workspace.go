@@ -45,7 +45,7 @@ type WorkspaceLabel struct {
 	Sequence int64  `json:"sequence"`
 }
 
-// Workspace is a working directory or git worktree hosting agents, terminals, and scripts.
+// Workspace is a working directory or git worktree hosting sessions, terminals, and scripts.
 // WorkspaceBoardStatus represents Orca-style Kanban board columns projected onto workspace cards.
 type WorkspaceBoardStatus string
 
@@ -57,30 +57,30 @@ const (
 )
 
 type Workspace struct {
-	ID              string               `json:"id"`
-	ProjectID       string               `json:"projectId,omitempty"`
-	Title           string               `json:"title"`
-	TitleSource     TitleSource          `json:"titleSource,omitempty"`
-	Cwd             string               `json:"cwd"`
-	Kind            WorkspaceKind        `json:"kind"`
-	Branch          string               `json:"branch,omitempty"`
-	BaseBranch      string               `json:"baseBranch,omitempty"`
-	Pinned          bool                 `json:"pinned,omitempty"`
-	Archived        bool                 `json:"archived,omitempty"`
-	LabelIDs        []string             `json:"labelIds,omitempty"`
-	BoardStatus     WorkspaceBoardStatus `json:"boardStatus,omitempty"`
-	Env             map[string]string    `json:"env,omitempty"`
-	ArenaGroupID    string               `json:"arenaGroupId,omitempty"`
-	ArenaPrompt     string               `json:"arenaPrompt,omitempty"`
-	CheckoutStatus  *CheckoutStatus      `json:"checkoutStatus,omitempty"`
-	ActiveAgentIDs  []string             `json:"activeAgentIds,omitempty"`
-	Sequence        int64                `json:"sequence"`
-	CreatedAt       time.Time            `json:"createdAt"`
-	UpdatedAt       time.Time            `json:"updatedAt"`
-	ArchivedAt      *time.Time           `json:"archivedAt,omitempty"`
-	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
-	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
-	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
+	ID               string               `json:"id"`
+	ProjectID        string               `json:"projectId,omitempty"`
+	Title            string               `json:"title"`
+	TitleSource      TitleSource          `json:"titleSource,omitempty"`
+	Cwd              string               `json:"cwd"`
+	Kind             WorkspaceKind        `json:"kind"`
+	Branch           string               `json:"branch,omitempty"`
+	BaseBranch       string               `json:"baseBranch,omitempty"`
+	Pinned           bool                 `json:"pinned,omitempty"`
+	Archived         bool                 `json:"archived,omitempty"`
+	LabelIDs         []string             `json:"labelIds,omitempty"`
+	BoardStatus      WorkspaceBoardStatus `json:"boardStatus,omitempty"`
+	Env              map[string]string    `json:"env,omitempty"`
+	ArenaGroupID     string               `json:"arenaGroupId,omitempty"`
+	ArenaPrompt      string               `json:"arenaPrompt,omitempty"`
+	CheckoutStatus   *CheckoutStatus      `json:"checkoutStatus,omitempty"`
+	ActiveSessionIDs []string             `json:"activeSessionIds,omitempty"`
+	Sequence         int64                `json:"sequence"`
+	CreatedAt        time.Time            `json:"createdAt"`
+	UpdatedAt        time.Time            `json:"updatedAt"`
+	ArchivedAt       *time.Time           `json:"archivedAt,omitempty"`
+	OriginalWorkDir  string               `json:"originalWorkDir,omitempty"`
+	// ArchivedSessionIDs records the sessions archived together with the workspace so undo can restore them.
+	ArchivedSessionIDs []string `json:"archivedSessionIds,omitempty"`
 	// WorktreePort is the stable port exported to worktree lifecycle commands as PASEO_WORKTREE_PORT / KAJI_WORKTREE_PORT.
 	WorktreePort int `json:"worktreePort,omitempty"`
 	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
@@ -91,14 +91,14 @@ type Workspace struct {
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 	// SnoozedUntil is when a snoozed workspace returns to the inbox (SnoozeIndefinite for until woken); nil when it is not snoozed.
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
-	// Comment is the workspace's live status note, typically an agent's checkpoint ("reproduced the auth failure; testing the credential-chain fix"); CommentUpdatedAt is when it last changed.
+	// Comment is the workspace's live status note, typically a session's checkpoint ("reproduced the auth failure; testing the credential-chain fix"); CommentUpdatedAt is when it last changed.
 	Comment          string     `json:"comment,omitempty"`
 	CommentUpdatedAt *time.Time `json:"commentUpdatedAt,omitempty"`
 	// ParentWorkspaceID nests this workspace under another workspace of the same project in the sidebar, as worker worktrees under their orchestrator.
 	ParentWorkspaceID string `json:"parentWorkspaceId,omitempty"`
-	// CreatedBy is the surface that created the workspace (user, cli, mcp_agent or other_client), empty for workspaces the daemon created itself and those created before it was recorded; CreatorAgentID is the Kaji agent that created it, if any. Read the full provenance through Provenance.
-	CreatedBy      WorkspaceProvenance `json:"createdBy,omitempty"`
-	CreatorAgentID string              `json:"creatorAgentId,omitempty"`
+	// CreatedBy is the surface that created the workspace (user, cli, mcp_session or other_client), empty for workspaces the daemon created itself and those created before it was recorded; CreatorSessionID is the Kaji session that created it, if any. Read the full provenance through Provenance.
+	CreatedBy        WorkspaceProvenance `json:"createdBy,omitempty"`
+	CreatorSessionID string              `json:"creatorSessionId,omitempty"`
 	// BoardCardID is the board card this workspace was started for; the daemon keeps BoardStatus in step with the card's column.
 	BoardCardID string `json:"boardCardId,omitempty"`
 	// Muted silences the workspace's notifications while it stays listed (unlike a snooze, which leaves the inbox): no desktop notification, toast or push for finishes and errors, and prompts only while NotificationPreferences.MutedAllowUrgent is on. MutedUntil ends the mute (nil: until unmuted); an ended mute clears itself on the daemon's next check (see IsMuted).
@@ -283,7 +283,7 @@ type TerminalInfo struct {
 	Busy        bool      `json:"busy,omitempty"`
 	ExitCode    *int      `json:"exitCode,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
-	// Activity is what an agent in the terminal reported through its hooks; nil when unknown.
+	// Activity is what a session in the terminal reported through its hooks; nil when unknown.
 	Activity *TerminalActivity `json:"activity,omitempty"`
 	// CommandRunning reports that the shell runs a command (OSC 633 C until D), when its shell integration is loaded.
 	CommandRunning bool `json:"commandRunning,omitempty"`
@@ -300,7 +300,7 @@ type ScriptConfig struct {
 	Command string            `json:"command" yaml:"command"`
 	Cwd     string            `json:"cwd,omitempty" yaml:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty" yaml:"env,omitempty"`
-	// AutoStart is not supported yet: Kaji starts a script only when a user or an agent asks for it.
+	// AutoStart is not supported yet: Kaji starts a script only when a user or a session asks for it.
 	AutoStart   bool   `json:"autoStart,omitempty" yaml:"autoStart,omitempty"`
 	HealthURL   string `json:"healthUrl,omitempty" yaml:"healthUrl,omitempty"`
 	ServicePort int    `json:"servicePort,omitempty" yaml:"servicePort,omitempty"`
@@ -350,23 +350,23 @@ type Schedule struct {
 	EveryMs int64 `json:"everyMs,omitempty"`
 	// Timezone is the IANA zone Cron is evaluated in (empty means the daemon's local zone).
 	Timezone string `json:"timezone,omitempty"`
-	// TargetAgentID makes each run prompt this existing agent instead of creating a new one (heartbeat).
-	TargetAgentID  string `json:"targetAgentId,omitempty"`
-	ThinkingOption string `json:"thinkingOption,omitempty"`
-	// Isolation controls where new-agent runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
+	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).
+	TargetSessionID string `json:"targetSessionId,omitempty"`
+	ThinkingOption  string `json:"thinkingOption,omitempty"`
+	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
-	// ArchiveOnFinish archives each run's agent (and its per-run workspace) when the run ends.
+	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
 	ArchiveOnFinish bool       `json:"archiveOnFinish,omitempty"`
 	MaxRuns         int        `json:"maxRuns,omitempty"`
 	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
 	RunCount        int        `json:"runCount,omitempty"`
-	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target agent is gone.
+	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target session is gone.
 	Completed bool `json:"completed,omitempty"`
-	// PreRun is a gate command run before each run's agent starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
+	// PreRun is a gate command run before each run's session starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
 	PreRun *ScheduleHook `json:"preRun,omitempty"`
-	// Silent keeps successful runs from notifying: the agent calls the schedule_notify tool when the user must look, and errors, permissions and questions still notify. Quiet rounds of new-agent schedules are archived.
+	// Silent keeps successful runs from notifying: the session calls the schedule_notify tool when the user must look, and errors, permissions and questions still notify. Quiet rounds of new-session schedules are archived.
 	Silent bool `json:"silent,omitempty"`
-	// Deferred is set while due runs keep being deferred because the target agent is busy; it is daemon-owned and cleared when a run reaches the agent.
+	// Deferred is set while due runs keep being deferred because the target session is busy; it is daemon-owned and cleared when a run reaches the session.
 	Deferred *ScheduleDeferral `json:"deferred,omitempty"`
 	// Webhook starts a run on each verified webhook delivery that passes its event filters.
 	Webhook *ScheduleWebhookTrigger `json:"webhook,omitempty"`
@@ -374,11 +374,11 @@ type Schedule struct {
 	PRTrigger *SchedulePRTrigger `json:"prTrigger,omitempty"`
 }
 
-// ScheduleRun records one execution of a scheduled agent.
+// ScheduleRun records one execution of a scheduled session.
 type ScheduleRun struct {
 	ID         string     `json:"id"`
 	ScheduleID string     `json:"scheduleId"`
-	AgentID    string     `json:"agentId,omitempty"`
+	SessionID  string     `json:"sessionId,omitempty"`
 	Status     string     `json:"status"` // "running" | "completed" | "failed" | "skipped" | "interrupted"
 	Summary    string     `json:"summary,omitempty"`
 	Error      string     `json:"error,omitempty"`
@@ -463,51 +463,51 @@ type DaemonConfig struct {
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
-	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every agent.
+	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
 	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
 	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
-	// AskParentTimeoutMinutes bounds how long a child agent waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
+	// AskParentTimeoutMinutes bounds how long a child session waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
 	AskParentTimeoutMinutes int `json:"askParentTimeoutMinutes,omitempty" yaml:"ask_parent_timeout_minutes,omitempty"`
 	// MetadataGeneration configures LLM-generated titles, branch names, commit messages, and PR text.
 	MetadataGeneration MetadataGenerationConfig `json:"metadataGeneration" yaml:"metadata_generation,omitempty"`
 	// AutoReview selects the reviewer models of the auto permission mode.
 	AutoReview AutoReviewConfig `json:"autoReview" yaml:"auto_review,omitempty"`
-	// Review configures the review agent: its default provider, model and mode, and whether finished reviews send their findings by themselves. A checkout's kaji.yaml `review` section overrides it.
+	// Review configures the review session: its default provider, model and mode, and whether finished reviews send their findings by themselves. A checkout's kaji.yaml `review` section overrides it.
 	Review ReviewConfig `json:"review" yaml:"review,omitempty"`
-	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so agents in terminals report working, finished and needs-input.
+	// EnableTerminalAgentHooks installs Kaji's activity hooks into Claude Code, Codex and OpenCode configs so sessions in terminals report working, finished and needs-input.
 	EnableTerminalAgentHooks bool `json:"enableTerminalAgentHooks" yaml:"enable_terminal_agent_hooks"`
 	// PluginsEnabled gates every installed (non-builtin) plugin: processes, hooks and commands.
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
-	// BrowserTools lets agents drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
+	// BrowserTools lets sessions drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
 	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard; off by default.
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
-	// AgentComputerUse lets agents on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
-	AgentComputerUse bool `json:"agentComputerUse" yaml:"agent_computer_use"`
+	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
+	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
 	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
-	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Agents can override it (AgentLimits).
+	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
 	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
 	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
-	// AgentMaxCostUSD holds an agent's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
-	AgentMaxCostUSD float64 `json:"agentMaxCostUsd,omitempty" yaml:"agent_max_cost_usd,omitempty"`
-	// ChildAgentDefaultBudget is the budget of an agent another agent creates without giving one (all zero: none).
-	ChildAgentDefaultBudget ChildBudget `json:"childAgentDefaultBudget" yaml:"child_agent_default_budget,omitempty"`
-	// ChildAgentModel is what an agent runs that another agent creates without naming a provider or a model; without a provider it runs what its creator runs.
-	ChildAgentModel ChildAgentModel `json:"childAgentModel" yaml:"child_agent_model,omitempty"`
-	// UsageLimitAutoResume continues an agent automatically when the account usage limit its turn hit resets; on by default, and each agent's banner can cancel or re-arm it.
+	// SessionMaxCostUSD holds a session's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
+	SessionMaxCostUSD float64 `json:"sessionMaxCostUsd,omitempty" yaml:"session_max_cost_usd,omitempty"`
+	// ChildSessionDefaultBudget is the budget of a session another session creates without giving one (all zero: none).
+	ChildSessionDefaultBudget ChildBudget `json:"childSessionDefaultBudget" yaml:"child_session_default_budget,omitempty"`
+	// ChildSessionModel is what a session runs that another session creates without naming a provider or a model; without a provider it runs what its creator runs.
+	ChildSessionModel ChildSessionModel `json:"childSessionModel" yaml:"child_session_model,omitempty"`
+	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
-	// AutoCompact compacts an agent's provider context once a finished turn used its threshold share of the context window; off by default, and each agent can override it.
+	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.
 	AutoCompact AutoCompactConfig `json:"autoCompact" yaml:"auto_compact,omitempty"`
-	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or agent (only while agents, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
+	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or session (only while sessions, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
 	KeepAwake KeepAwakeMode `json:"keepAwake,omitempty" yaml:"keep_awake,omitempty"`
 	// RemoteInstall says where SSH host setup downloads kaji for a remote platform this machine's own binary cannot serve.
 	RemoteInstall RemoteInstallConfig `json:"remoteInstall" yaml:"remote_install,omitempty"`
-	// HostPressureWarnings samples memory, disk and CPU every 15 seconds and pushes host.pressure when the machine runs short, naming the heaviest agents; on by default.
+	// HostPressureWarnings samples memory, disk and CPU every 15 seconds and pushes host.pressure when the machine runs short, naming the heaviest sessions; on by default.
 	HostPressureWarnings bool `json:"hostPressureWarnings" yaml:"host_pressure_warnings"`
 	// Schedules caps concurrent schedule runs and sets their turn stall limit.
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
@@ -517,8 +517,8 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 }
 
-// ChildAgentModel is a provider with one of its models and thinking levels, each its own default when empty.
-type ChildAgentModel struct {
+// ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.
+type ChildSessionModel struct {
 	Provider       string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model          string `json:"model,omitempty" yaml:"model,omitempty"`
 	ThinkingOption string `json:"thinkingOption,omitempty" yaml:"thinking_option,omitempty"`
@@ -538,7 +538,7 @@ type ProviderUserConf struct {
 	DefaultModel  string   `json:"defaultModel,omitempty" yaml:"default_model,omitempty"`
 	DefaultModeID string   `json:"defaultModeId,omitempty" yaml:"default_mode_id,omitempty"`
 	ShownModels   []string `json:"shownModels,omitempty" yaml:"shown_models,omitempty"`
-	// KajiTools limits the Kaji MCP tools injected into this provider's agents.
+	// KajiTools limits the Kaji MCP tools injected into this provider's sessions.
 	KajiTools *KajiToolsPolicy `json:"kajiTools,omitempty" yaml:"kaji_tools,omitempty"`
 
 	Disabled         bool                   `json:"disabled,omitempty" yaml:"disabled,omitempty"`
@@ -549,7 +549,7 @@ type ProviderUserConf struct {
 	Env              map[string]string      `json:"env,omitempty" yaml:"env,omitempty"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
-	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each agent's providerOptions
+	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each session's providerOptions
 	DisallowedTools  []string               `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
 	Order            int                    `json:"order,omitempty" yaml:"order,omitempty"`
 }

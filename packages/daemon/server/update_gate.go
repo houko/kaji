@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Idle-gated restarts (Alma's auto-update-idle-restart). The daemon reports the work a restart would cut short (daemon.busy) and, on daemon.prepare_restart, holds new turns, schedule runs, workflow steps and agent moves until the work in flight settles, so the desktop app can replace it with its own version without stopping an agent mid-turn. A turn in a worker process does not have to settle: it goes on while the daemon is replaced, and the next daemon takes it up again.
+// Idle-gated restarts (Alma's auto-update-idle-restart). The daemon reports the work a restart would cut short (daemon.busy) and, on daemon.prepare_restart, holds new turns, schedule runs, workflow steps and session moves until the work in flight settles, so the desktop app can replace it with its own version without stopping a session mid-turn. A turn in a worker process does not have to settle: it goes on while the daemon is replaced, and the next daemon takes it up again.
 
 const (
 	// restartHoldGrace releases a hold that reported ready when no restart follows, so a client that went away cannot leave the daemon refusing work.
@@ -31,8 +31,8 @@ var errRestartHold = errors.New("the daemon is preparing to restart; try again o
 // updateGate tracks the work that blocks a restart and the prepare_restart hold.
 type updateGate struct {
 	mu sync.Mutex
-	// turns holds the agents working on a turn, by ID.
-	turns map[string]busyAgent
+	// turns holds the sessions working on a turn, by ID.
+	turns map[string]busySession
 	// workflows holds the running workflow runs, by run ID.
 	workflows map[string]busyWorkflow
 	// pushed is the last state sent as daemon.busy.changed.
@@ -46,7 +46,7 @@ type updateGate struct {
 	unsub     func()
 }
 
-type busyAgent struct {
+type busySession struct {
 	title       string
 	turnID      string
 	permissions int
@@ -54,8 +54,8 @@ type busyAgent struct {
 
 type busyWorkflow struct {
 	name string
-	// agentID is the agent whose turn the run waits for, and takes up again after a restart.
-	agentID string
+	// sessionID is the session whose turn the run waits for, and takes up again after a restart.
+	sessionID string
 }
 
 // busyKey is the part of a DaemonBusy whose change is pushed to clients; the terminal count is not.
@@ -69,19 +69,19 @@ func keyOf(b protocol.DaemonBusy) busyKey {
 	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.DetachedTurns, b.PreparingRestart}
 }
 
-// wireUpdateGate feeds the gate the agents that work on a turn; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishAgentMove).
+// wireUpdateGate feeds the gate the sessions that work on a turn; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishSessionMove).
 func (d *Daemon) wireUpdateGate() {
 	g := &d.gate
 	g.mu.Lock()
-	g.turns = make(map[string]busyAgent)
+	g.turns = make(map[string]busySession)
 	g.workflows = make(map[string]busyWorkflow)
 	g.changed = make(chan struct{})
 	g.mu.Unlock()
-	setAgent := func(snap protocol.AgentSnapshot) {
-		working := snap.Status == protocol.AgentStatusRunning || snap.Status == protocol.AgentStatusInitializing
+	setSession := func(snap protocol.SessionSnapshot) {
+		working := snap.Status == protocol.SessionStatusRunning || snap.Status == protocol.SessionStatusInitializing
 		g.mu.Lock()
 		prev, had := g.turns[snap.ID]
-		next := busyAgent{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions)}
+		next := busySession{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions)}
 		if working {
 			g.turns[snap.ID] = next
 		} else {
@@ -93,20 +93,20 @@ func (d *Daemon) wireUpdateGate() {
 			d.busyChanged()
 		}
 	}
-	g.unsub = d.agents.Subscribe("update-gate", agent.Listener{
-		OnAgentUpdate: setAgent,
-		OnDeleted: func(agentID string) {
+	g.unsub = d.sessions.Subscribe("update-gate", session.Listener{
+		OnSessionUpdate: setSession,
+		OnDeleted: func(sessionID string) {
 			g.mu.Lock()
-			_, had := g.turns[agentID]
-			delete(g.turns, agentID)
+			_, had := g.turns[sessionID]
+			delete(g.turns, sessionID)
 			g.mu.Unlock()
 			if had {
 				d.busyChanged()
 			}
 		},
 	})
-	for _, snap := range d.agents.List("", false) {
-		setAgent(snap)
+	for _, snap := range d.sessions.List("", false) {
+		setSession(snap)
 	}
 	if d.agentWorkers != nil {
 		d.agentWorkers.OnTurnHeld(d.busyChanged)
@@ -124,7 +124,7 @@ func (d *Daemon) trackWorkflowRun(run protocol.WorkflowRun) {
 	}
 	prev, had := g.workflows[run.ID]
 	running := run.Status == "running"
-	next := busyWorkflow{name: run.Name, agentID: workflows.WaitingAgent(run)}
+	next := busyWorkflow{name: run.Name, sessionID: workflows.WaitingSession(run)}
 	if running {
 		g.workflows[run.ID] = next
 	} else {
@@ -141,7 +141,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	var b protocol.DaemonBusy
 	g := &d.gate
 	g.mu.Lock()
-	// detached reports whether the agent's turn goes on in its worker while the daemon restarts.
+	// detached reports whether the session's turn goes on in its worker while the daemon restarts.
 	detached := make(map[string]bool)
 	for id, a := range g.turns {
 		if d.agentWorkers != nil && a.turnID != "" && d.agentWorkers.HoldsTurn(id, a.turnID) {
@@ -154,7 +154,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 		b.Work = append(b.Work, protocol.DaemonBusyWork{Kind: protocol.BusyWorkTurn, ID: id, Title: a.title})
 	}
 	for id, run := range g.workflows {
-		if detached[run.agentID] || d.workflows.Parked(id) {
+		if detached[run.sessionID] || d.workflows.Parked(id) {
 			continue
 		}
 		b.RunningWorkflows++
@@ -164,7 +164,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	g.mu.Unlock()
 	if d.schedules != nil {
 		for _, run := range d.schedules.Runtime().InFlight {
-			if detached[run.AgentID] {
+			if detached[run.SessionID] {
 				continue
 			}
 			b.RunningSchedules++
@@ -179,7 +179,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	for _, j := range d.moves.jobs {
 		if !j.snap.Finished() {
 			b.ActiveMoves++
-			b.Work = append(b.Work, protocol.DaemonBusyWork{Kind: protocol.BusyWorkMove, ID: j.snap.ID, Title: j.snap.AgentTitle})
+			b.Work = append(b.Work, protocol.DaemonBusyWork{Kind: protocol.BusyWorkMove, ID: j.snap.ID, Title: j.snap.SessionTitle})
 		}
 	}
 	d.moves.mu.Unlock()
@@ -226,10 +226,10 @@ func busyReasons(b protocol.DaemonBusy) []string {
 			out = append(out, fmt.Sprintf("%d %s", n, many))
 		}
 	}
-	add(b.RunningTurns, "running agent turn", "running agent turns")
+	add(b.RunningTurns, "running session turn", "running session turns")
 	add(b.RunningSchedules, "schedule run", "schedule runs")
 	add(b.RunningWorkflows, "workflow run", "workflow runs")
-	add(b.ActiveMoves, "agent move", "agent moves")
+	add(b.ActiveMoves, "session move", "session moves")
 	add(b.KilnJobs, "kiln job", "kiln jobs")
 	add(b.OAuthFlows, "OAuth flow", "OAuth flows")
 	return out
@@ -280,7 +280,7 @@ func (d *Daemon) holdForRestart() <-chan struct{} {
 	g.released = make(chan struct{})
 	ch := g.released
 	g.mu.Unlock()
-	d.agents.HoldTurns(true)
+	d.sessions.HoldTurns(true)
 	d.schedules.SetRestartHold(true)
 	d.workflows.SetRestartHold(true)
 	d.logger().Info("restart hold started")
@@ -305,7 +305,7 @@ func (d *Daemon) releaseRestartHold(reason string) {
 	g.mu.Unlock()
 	d.schedules.SetRestartHold(false)
 	d.workflows.SetRestartHold(false)
-	d.agents.HoldTurns(false)
+	d.sessions.HoldTurns(false)
 	d.logger().Info("restart hold released", "reason", reason)
 	d.busyChanged()
 }

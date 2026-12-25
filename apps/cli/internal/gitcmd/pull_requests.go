@@ -54,7 +54,7 @@ func worktreeCreateRequest(cwd, mode, branch, newBranch, base string, prNumber i
 
 func NewPRCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "pr", Short: "Work with pull requests: check out, watch, and read activity"}
-	var cwd, agentID, provider, prompt string
+	var cwd, sessionID, provider, prompt string
 	var branchOff bool
 
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
@@ -96,7 +96,7 @@ func NewPRCmd() *cobra.Command {
 			}
 			if strings.TrimSpace(prompt) != "" {
 				req.InitialPrompt = prompt
-				req.InitialAgent = &protocol.AgentConfig{Provider: provider}
+				req.InitialSession = &protocol.SessionConfig{Provider: provider}
 			}
 			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				resp, err := cl.CreateWorkspace(ctx, req)
@@ -116,7 +116,7 @@ func NewPRCmd() *cobra.Command {
 	}
 	checkoutCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
 	checkoutCmd.Flags().BoolVar(&branchOff, "branch-off", false, "Start a new branch from the PR head instead of checking the PR out")
-	checkoutCmd.Flags().StringVar(&prompt, "prompt", "", "Start an agent in the new workspace with this prompt")
+	checkoutCmd.Flags().StringVar(&prompt, "prompt", "", "Start a session in the new workspace with this prompt")
 	checkoutCmd.Flags().StringVar(&provider, "provider", "claude", "Agent provider for --prompt")
 
 	trustCmd := &cobra.Command{
@@ -162,14 +162,14 @@ func NewPRCmd() *cobra.Command {
 
 	watchCmd := &cobra.Command{
 		Use:   "watch <url>",
-		Short: "Make an agent watch a pull request for CI, review and comment activity",
+		Short: "Make a session watch a pull request for CI, review and comment activity",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if agentID == "" {
-				return errors.New("--agent is required")
+			if sessionID == "" {
+				return errors.New("--session is required")
 			}
 			return withClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.SubscribeChangeRequest(ctx, agentID, args[0])
+				res, err := cl.SubscribeChangeRequest(ctx, sessionID, args[0])
 				if err != nil {
 					return err
 				}
@@ -184,18 +184,18 @@ func NewPRCmd() *cobra.Command {
 			})
 		},
 	}
-	watchCmd.Flags().StringVar(&agentID, "agent", "", "Agent that receives the updates")
+	cmdutil.SessionFlag(watchCmd, &sessionID, "Session that receives the updates")
 
 	unwatchCmd := &cobra.Command{
 		Use:   "unwatch <url>",
-		Short: "Stop an agent's watch of a pull request",
+		Short: "Stop a session's watch of a pull request",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if agentID == "" {
-				return errors.New("--agent is required")
+			if sessionID == "" {
+				return errors.New("--session is required")
 			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.UnsubscribeChangeRequest(ctx, agentID, args[0])
+				res, err := cl.UnsubscribeChangeRequest(ctx, sessionID, args[0])
 				if err != nil {
 					return err
 				}
@@ -210,27 +210,27 @@ func NewPRCmd() *cobra.Command {
 			})
 		},
 	}
-	unwatchCmd.Flags().StringVar(&agentID, "agent", "", "Agent whose watch to stop")
+	cmdutil.SessionFlag(unwatchCmd, &sessionID, "Session whose watch to stop")
 
 	watchesCmd := &cobra.Command{
 		Use:   "watches",
 		Short: "List pull request watches",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListChangeRequestWatches(ctx, agentID)
+				list, err := cl.ListChangeRequestWatches(ctx, sessionID)
 				if err != nil {
 					return err
 				}
 				cmdutil.PrintOutput(list, func() {
 					for _, w := range list {
-						fmt.Printf("%-14s %-32s %-7s checks=%s\n", w.AgentID, w.Description, w.State, w.ChecksState)
+						fmt.Printf("%-14s %-32s %-7s checks=%s\n", w.SessionID, w.Description, w.State, w.ChecksState)
 					}
 				})
 				return nil
 			})
 		},
 	}
-	watchesCmd.Flags().StringVar(&agentID, "agent", "", "Only this agent's watches")
+	cmdutil.SessionFlag(watchesCmd, &sessionID, "Only this session's watches")
 
 	cmd.AddCommand(checkoutCmd, trustCmd, timelineCmd, watchCmd, unwatchCmd, watchesCmd)
 	return cmd

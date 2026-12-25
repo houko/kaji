@@ -52,7 +52,7 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	if t.AuthToken == "" {
 		t.AuthToken = LocalAuthToken(t.URL)
 	}
-	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
+	// A command that prints live deltas follows a session it is about to create, before any subscription could name it.
 	t.BroadcastDelivery = handlers.OnStreamEvent != nil
 	cl, err := dialTarget(ctx, t, handlers)
 	if err != nil && runtime.GOOS == "darwin" && !globalFlagChanged("host") && !globalFlagChanged("home") {

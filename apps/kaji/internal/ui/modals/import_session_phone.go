@@ -20,7 +20,7 @@ import (
 func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 	// chosen is the session being imported, "" for none.
 	chosen, refreshing := core.NewSignal(cx, ""), core.NewSignal(cx, false)
-	key := func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.SessionID }
+	key := func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.ProviderSessionID }
 	title := func() string { return locales.PhWorkImport(cx) }
 	return phone.Sheet{TestID: "import-session-dialog", Open: app.ImportSessionOpen.Get, OnClose: func() { app.ImportSessionOpen.Set(false) }, Title: title, NoTitle: true, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		colors := phone.ColorsOf(cx)
@@ -43,8 +43,8 @@ func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 			searchBody(cx, "",
 				phone.FilterField(cx, "import-session-filter", filter.Get, filter.Set, func() string { return locales.SidebarSearch(cx) }, func() { filter.Set("") }),
 				core.Show{When: func() bool { return len(sessions()) == 0 }, Then: func(cx *core.Scope) core.Node {
-					return searchLine(cx, func() bool { return refreshing.Get() && len(app.Sessions.Get()) == 0 }, func() string {
-						if len(app.Sessions.Get()) > 0 {
+					return searchLine(cx, func() bool { return refreshing.Get() && len(app.ProviderSessions.Get()) == 0 }, func() string {
+						if len(app.ProviderSessions.Get()) > 0 {
 							return locales.TerminalFindNoMatches(cx)
 						}
 						return locales.SessionsEmpty(cx)
@@ -70,7 +70,7 @@ func importSessionSheet(cx *core.Scope, app *state.AppState) core.Node {
 						Disabled: func() bool { return chosen.Get() != "" || !phone.Online(app) },
 						OnPress: func() {
 							chosen.Set(id)
-							importSession(app, core.Untracked(cx, item), func() { chosen.Set("") })
+							importProviderSession(app, core.Untracked(cx, item), func() { chosen.Set("") })
 						}}
 				}),
 			),

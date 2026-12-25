@@ -22,7 +22,7 @@ const (
 	settingsHostPage  = "host:"
 )
 
-// PhoneSettings is the settings list: the computers, what the agents use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
+// PhoneSettings is the settings list: the computers, what the sessions use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
 func PhoneSettings(cx *core.Scope, app *state.AppState) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node { return MoreScreen(cx, app) })
 }
@@ -134,7 +134,7 @@ func settingsList(cx *core.Scope, app *state.AppState) core.Node {
 		settingsLine{TestID: "more-projects", Icon: lucide.FolderGit2, Title: func() string { return locales.NavProjects(cx) }, Value: settingsCount(func() int { return len(app.Projects.Get()) }, strconv.Itoa), Push: true, OnPress: dest(state.NavProjects)},
 		settingsLine{TestID: "more-automations", Icon: lucide.Timer, Title: func() string { return locales.NavAutomations(cx) }, Value: settingsCount(func() int { return settingsRunning(app) }, func(n int) string { return locales.PhSettingsRunning(cx, n) }), Push: true, OnPress: dest(state.NavAutomations)},
 		settingsLine{TestID: "more-remote-desktop", Icon: lucide.AppWindow, Title: func() string { return locales.NavRemoteDesktop(cx) }, Push: true, OnPress: app.RemoteDesktop.Show},
-		group(state.SettingsGroupAgents, lucide.Bot, settingsCount(func() int { return settingsReady(app) }, func(n int) string { return locales.PhSettingsReady(cx, n) })),
+		group(state.SettingsGroupSessions, lucide.Bot, settingsCount(func() int { return settingsReady(app) }, func(n int) string { return locales.PhSettingsReady(cx, n) })),
 		group(state.SettingsGroupCode, lucide.Braces, nil),
 		group(state.SettingsGroupConnections, lucide.Network, nil),
 	}
@@ -171,8 +171,8 @@ func settingsNav(cx *core.Scope, app *state.AppState, sec state.SettingsSectionD
 
 func settingsPhoneGroup(cx *core.Scope, g state.SettingsGroup) string {
 	switch g {
-	case state.SettingsGroupAgents:
-		return locales.PhSettingsAgents(cx)
+	case state.SettingsGroupSessions:
+		return locales.PhSettingsSessions(cx)
 	case state.SettingsGroupCode:
 		return locales.PhSettingsCode(cx)
 	}

@@ -25,7 +25,7 @@ import (
 // remoteVideoStop is how long a video worker gets to let go of held keys before it is killed.
 const remoteVideoStop = 2 * time.Second
 
-// startRemoteVideo makes video sessions available where the kaji CLI can serve them. Each runs in a process of its own: it calls the system's encoders and FFmpeg, whose crash must not take the agents down with the daemon.
+// startRemoteVideo makes video sessions available where the kaji CLI can serve them. Each runs in a process of its own: it calls the system's encoders and FFmpeg, whose crash must not take the sessions down with the daemon.
 func (d *Daemon) startRemoteVideo(workerBin string) {
 	d.remoteVideoTickets = nettunnel.NewService(nettunnel.Options{})
 	d.remoteVideo = d.opts.RemoteDesktopVideo

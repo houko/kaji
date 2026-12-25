@@ -1,10 +1,10 @@
 # Kaji
 
-Kaji lets you run AI coding agents on your computer or a remote host. Follow their work, review diffs, approve requests and use a terminal in the same workspace.
+Kaji lets you run AI coding agents on your computer or a remote host. Follow their work, review diffs, approve requests and use a terminal in the same workspace. Each conversation you open with an agent is a **session**.
 
 **[Download the latest release](https://github.com/yldm-ai/kaji/releases/latest)** · [Try Skyport](#skyport) · [Pair a phone](#pair-a-phone) · [Build from source](#development)
 
-![Kaji desktop workspace with a pull request open for review, the agent composer below and changed files on the right](docs/skyport/review-fd9f132660da.png)
+![Kaji desktop workspace with a pull request open for review, the session composer below and changed files on the right](docs/skyport/review-fd9f132660da.png)
 
 ## Install Kaji
 
@@ -22,9 +22,9 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 ### Linux
 
-Kaji has no desktop app for Linux. A Linux computer runs the daemon and your agents, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
 
-Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the agent then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one agent until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
+Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
 providers:
@@ -35,7 +35,7 @@ providers:
 
 ### Another computer over SSH
 
-`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When you connect to a computer set up this way and its Kaji is older than yours, the app updates it. Agents and terminals keep running meanwhile, and other work, such as a running script, finishes first. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor. If the other computer already has a newer Kaji, update yours first; `kaji-cli host install --downgrade user@server` replaces it with your older version instead.
+`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When you connect to a computer set up this way and its Kaji is older than yours, the app updates it. Sessions and terminals keep running meanwhile, and other work, such as a running script, finishes first. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor. If the other computer already has a newer Kaji, update yours first; `kaji-cli host install --downgrade user@server` replaces it with your older version instead.
 
 ### First run
 
@@ -45,13 +45,13 @@ For a real project, open a repository and choose an agent configured on the host
 
 ### Try it with sample work
 
-`kaji demo` runs an isolated host with two sample projects and agents that wait for an answer, work or are done. Only the built-in demo provider runs, so no agent account is used. Its data is deleted when you press Ctrl+C, unless `--home` names a folder to keep it in.
+`kaji demo` runs an isolated host with two sample projects and sessions that wait for an answer, work or are done. Only the built-in demo provider runs, so no agent account is used. Its data is deleted when you press Ctrl+C, unless `--home` names a folder to keep it in.
 
 To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
 
 ### Updates
 
-In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running agent turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
+In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
 
@@ -97,7 +97,7 @@ Open the backpack to browse eight destinations, eight Atelier tools and 21 setti
 
 In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archive to edit a project, or choose a party member in the Guild garden to open their workspace. The Clock tower dial creates a schedule. At the Signal house, choose a star to open a section or reveal its destinations. Pinned settings open directly.
 
-At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active agent. The browser opens on a compass. Enter an address or pick a running service to load a page.
+At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active session. The browser opens on a compass. Enter an address or pick a running service to load a page.
 
 The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
 
@@ -107,12 +107,12 @@ Talk to Luna at the Signal house on the computer to start pairing. On the phone,
 
 The phone opens the Central Control Room, the same staff and orders the desktop shows over the office, as a list with no 3D scene. What needs you comes first: allow a command, answer a question or accept an order in its row. Failed, finished, working and idle staff follow. Tap someone to read the whole request, send them a message, stop or resume their work, open the chat or move them. The button at the end of the bar sends an order to a department or a message to everyone, and **Orders** lists the company's orders. The line under the title switches between paired computers and floors.
 
-**Home**, **Spaces** and **Bots** are the other tabs. The gear at the top right opens the settings, and also projects, automations and the agent fleet. The Bots tab follows the host's configuration. No agent runs on the phone, and the computer keeps working when the phone disconnects.
+**Home**, **Spaces** and **Bots** are the other tabs. The gear at the top right opens the settings, and also projects, automations and the session fleet. The Bots tab follows the host's configuration. No agent runs on the phone, and the computer keeps working when the phone disconnects.
 
 ### Lead a product through three rooms
 
 1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
-2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
+2. The lead chooses roles and assignments. Each hire gets a separate child session. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
 3. Inspect the changes, request revisions with another brief or accept the milestone for XP. Move to Engineering to build, then Launch to check the result. Accept a milestone in each room for a trophy. Acceptance records your decision without merging or publishing.
 4. Select a milestone to revisit the team. New commissions on that product use its latest handoff. Choose **New product** to start a separate workspace.
 
@@ -139,27 +139,27 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
   - Home project picker with search by name, path, repository owner or base branch. Pin projects, reorder owner groups and return to a draft on each host. Choose a local base branch for worktrees and Arena lanes, or open Terminal, Diff or Scripts on the original checkout from the desktop dispatch bar.
   - Split/tabbed workspace panes:
-    - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, a reorderable prompt queue with draft recovery, rewind, fork, `@file` mentions, slash commands)
+    - **Session Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, a reorderable prompt queue with draft recovery, rewind, fork, `@file` mentions, slash commands)
     - **Terminal** (`ui/terminal` powered by `libghostty-vt` over binary WebSocket PTY frames)
     - **Code Editor** (`ui/editor` with reactive syntax highlighting, dirty tracking, save/revert)
-    - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch / All / per-turn diff scopes, a changed-file tree beside stacked collapsible file diffs, Hide tests, mark files viewed, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active agent). Each agent turn pins start and end git checkpoints (untracked files included) under `refs/kaji/checkpoints/<agent>/<turn>/`, so a turn's diff shows exactly what changed in the checkout during it; when several agents run in the same worktree at once, a turn's diff also holds the other agents' edits, and the turn is marked as a shared worktree.
+    - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch / All / per-turn diff scopes, a changed-file tree beside stacked collapsible file diffs, Hide tests, mark files viewed, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active session). Each session turn pins start and end git checkpoints (untracked files included) under `refs/kaji/checkpoints/<session>/<turn>/`, so a turn's diff shows exactly what changed in the checkout during it; when several sessions run in the same worktree at once, a turn's diff also holds the other sessions' edits, and the turn is marked as a shared worktree.
     - **Git & Pull Requests** (`ui/commitgraph`, branch switcher, pull/push, PR creation & merge via `gh`)
-    - **In-App Browser** (`core.WebView` workspace tabs with mobile viewport emulation, quick localhost service port links, and a live web view per tab that agents drive through the browser tools)
+    - **In-App Browser** (`core.WebView` workspace tabs with mobile viewport emulation, quick localhost service port links, and a live web view per tab that sessions drive through the browser tools)
     - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation, `KAJI_SERVICE_<NAME>_PORT`/`_URL` peer service env, TCP/HTTP health probes, process-group shutdown and live logs)
-    - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded agent prompt
+    - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded session prompt
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
   - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (General, Appearance, Hosts + Tailscale + QR Pairing, Providers + Custom ACP, Keyboard Shortcuts)
   - Tri-lingual ICU localization (`en`, `zh-Hans`, `ja`)
-- **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji agent mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
+- **`apps/cli/`** — Docker-style CLI & standalone daemon binary (`kaji run [--output-schema]`, `kaji ls`, `kaji send`, `kaji stop`, `kaji wait`, `kaji logs [-f]`, `kaji attach`, `kaji inspect`, `kaji import`, `kaji archive`, `kaji delete`, `kaji session ls|mode|update|reload|detach`, `kaji daemon run|status|pair|set-password`, `kaji project ls|create|rename|delete`, `kaji workspace ls|create|rename|archive`, `kaji terminal`, `kaji schedule create|ls|inspect|logs|pause|resume|run-once|update|delete|hooks`, `kaji heartbeat`, `kaji provider`, `kaji permit ls|allow|deny`, `kaji plugin`); global `-o table|json|yaml`, `-q`, `--no-headers`, and `--host`/`KAJI_HOST` accepting host:port, ws:// URLs or pairing links
 - **`packages/protocol/`** — Paseo-compatible WebSocket wire protocol (JSON text envelopes + binary terminal & file transfer frames) and shared diff ranking (`diffrank`)
 - **`packages/sshtunnel/`** — SSH transport (`ssh -W`) and remote host bootstrap helpers
 - **`packages/relay/`** — Tailscale pairing: the embedded node and end-to-end encryption (`Noise_NK_25519_ChaChaPoly_SHA256` + legacy NaCl `box` fallback + `kaji://pair` QR offer encoding)
 - **`packages/client/`** — Cross-platform Go SDK & WebSocket driver (including `TerminalConn` adapting binary terminal frames to `io.ReadWriteCloser`)
 - **`packages/daemon/`** — Pure-Go self-hosted daemon:
-  - SQLite (`modernc.org/sqlite`) owned agent timelines, directory sync sequences, workspace labels, schedules, and plugins
+  - SQLite (`modernc.org/sqlite`) owned session timelines, directory sync sequences, workspace labels, schedules, and plugins
   - Multi-provider agent runtime (`claude`, `codex`, `acp`, `demo`) with permission flow, prompt queueing, rewind, and fork
-  - Built-in MCP orchestration server (`/mcp/agents`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched agent with a per-agent capability token: subagents, `send_agent_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; agent processes also get `KAJI_AGENT_ID`, `KAJI_AGENT_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside an agent act as that agent
-  - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-agent schedules and heartbeats that re-prompt an existing agent (time zones, max runs, expiry, per-run workspaces, archive on finish), plus event triggers: signed inbound webhooks (`POST /hooks/schedules/<endpoint>`, GitHub, GitLab token or generic HMAC presets) for schedules and `webhook:` workflows, and pull request change triggers
+  - Built-in MCP orchestration server (`/mcp/sessions`) via `github.com/modelcontextprotocol/go-sdk`, injected into every launched session with a per-session capability token: subagents, `send_session_prompt` with queue/steer/interrupt, finish/error/permission notifications back to the parent, workspaces, scripts, terminals, schedules and providers (tool groups and per-provider `kaji_tools` policies in `config.yaml`); Paseo's `browser_*` tools (tabs, ARIA snapshots with element refs, ref actions, waits, logs, screenshots) are brokered to registered browser hosts and enabled by the `browser_tools` setting; session processes also get `KAJI_SESSION_ID`, `KAJI_SESSION_CWD` and `KAJI_WORKSPACE_ID`, so `kaji run` / `kaji send` from inside a session act as that session
+  - Real PTY terminal manager (`creack/pty`), Git/worktree service, workspace file explorer, script runner, and a cron/interval scheduler for new-session schedules and heartbeats that re-prompt an existing session (time zones, max runs, expiry, per-run workspaces, archive on finish), plus event triggers: signed inbound webhooks (`POST /hooks/schedules/<endpoint>`, GitHub, GitLab token or generic HMAC presets) for schedules and `webhook:` workflows, and pull request change triggers
   - Metadata generation: one-shot structured LLM calls through the configured providers draft commit messages, pull request text, and first-prompt workspace titles and worktree branch names (Automatic or Manual model list, host-wide and per-project `paseo.json` / `kaji.yaml` instructions)
   - Connected hosts and remote access: pairing over an embedded Tailscale node with end-to-end encryption, connected-devices list with disconnect, persistent links to other daemons with serverId pinning and routed sessions (`hub.route.*`, MCP `list_hosts` + `server_id` delegation), per-port tunnel exposures with workspace script tunnels, a multiplexed TCP network tunnel (`kaji forward`), and SSH hosts in the app (`ssh -W`)
 

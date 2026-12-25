@@ -28,16 +28,16 @@ type OutboxFile struct {
 	Size int64  `json:"size,omitempty"`
 }
 
-// OutboxEntry is a message waiting for its host to connect (Alma's outbox per computer): a message to AgentID, or with AgentID empty the first prompt of a new agent in WorkspaceID. ID is the message's ClientMessageID, or the new agent's IdempotencyKey, made when the message was written; every resend reuses it, so a send the daemon already took before an uncertain failure is not delivered twice.
+// OutboxEntry is a message waiting for its host to connect (Alma's outbox per computer): a message to SessionID, or with SessionID empty the first prompt of a new session in WorkspaceID. ID is the message's ClientMessageID, or the new session's IdempotencyKey, made when the message was written; every resend reuses it, so a send the daemon already took before an uncertain failure is not delivered twice.
 type OutboxEntry struct {
-	ID          string                     `json:"id"`
-	AgentID     string                     `json:"agentId,omitempty"`
-	WorkspaceID string                     `json:"workspaceId,omitempty"`
-	Config      *protocol.AgentConfig      `json:"config,omitempty"`
-	Text        string                     `json:"text,omitempty"`
-	Attachments []protocol.AgentAttachment `json:"attachments,omitempty"`
-	Files       []OutboxFile               `json:"files,omitempty"`
-	CreatedAt   time.Time                  `json:"createdAt"`
+	ID          string                       `json:"id"`
+	SessionID   string                       `json:"sessionId,omitempty"`
+	WorkspaceID string                       `json:"workspaceId,omitempty"`
+	Config      *protocol.SessionConfig      `json:"config,omitempty"`
+	Text        string                       `json:"text,omitempty"`
+	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
+	Files       []OutboxFile                 `json:"files,omitempty"`
+	CreatedAt   time.Time                    `json:"createdAt"`
 }
 
 // OutboxState keeps messages written while their host is disconnected, per host, across restarts, and sends them in order once the host connects.
@@ -66,13 +66,13 @@ func (o *OutboxState) Entries() []OutboxEntry {
 	return o.store.Get()[o.app.ActiveHostID.Get()]
 }
 
-// ForComposer returns the waiting messages of the composer on screen: the selected agent's, else the selected workspace's new agents (tracked).
+// ForComposer returns the waiting messages of the composer on screen: the selected session's, else the selected workspace's new sessions (tracked).
 func (o *OutboxState) ForComposer() []OutboxEntry {
-	agentID := o.app.SelectedAgentID.Get()
+	sessionID := o.app.SelectedSessionID.Get()
 	wsID := o.app.SelectedWorkspaceID.Get()
 	var out []OutboxEntry
 	for _, e := range o.Entries() {
-		if agentID != "" && e.AgentID == agentID || agentID == "" && e.AgentID == "" && e.WorkspaceID == wsID {
+		if sessionID != "" && e.SessionID == sessionID || sessionID == "" && e.SessionID == "" && e.WorkspaceID == wsID {
 			out = append(out, e)
 		}
 	}
@@ -84,10 +84,10 @@ func (o *OutboxState) hostEntries(hostID string) []OutboxEntry {
 	return core.Untracked(o.app.Scope, o.store.Get)[hostID]
 }
 
-// waitingFor reports whether hostID's outbox holds a message to agentID.
-func (o *OutboxState) waitingFor(hostID, agentID string) bool {
+// waitingFor reports whether hostID's outbox holds a message to sessionID.
+func (o *OutboxState) waitingFor(hostID, sessionID string) bool {
 	for _, e := range o.hostEntries(hostID) {
-		if e.AgentID == agentID {
+		if e.SessionID == sessionID {
 			return true
 		}
 	}
@@ -154,8 +154,8 @@ func (o *OutboxState) Cancel(id string) {
 		return
 	}
 	removeOutboxFiles(e.Files)
-	key := hostDraftKey(host, "agent:"+e.AgentID)
-	if e.AgentID == "" {
+	key := hostDraftKey(host, "session:"+e.SessionID)
+	if e.SessionID == "" {
 		key = hostDraftKey(host, "new:"+e.WorkspaceID)
 	}
 	if strings.TrimSpace(e.Text) != "" || len(e.Attachments) > 0 {
@@ -204,11 +204,11 @@ func (o *OutboxState) Flush() {
 	}()
 }
 
-// uploadCwd is the directory an entry's files upload into: its agent's, else its workspace's.
+// uploadCwd is the directory an entry's files upload into: its session's, else its workspace's.
 func (o *OutboxState) uploadCwd(e OutboxEntry) string {
-	if e.AgentID != "" {
-		for _, a := range o.app.Agents.GetUntracked() {
-			if a.ID == e.AgentID {
+	if e.SessionID != "" {
+		for _, a := range o.app.Sessions.GetUntracked() {
+			if a.ID == e.SessionID {
 				return a.Cwd
 			}
 		}
@@ -238,7 +238,7 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 				o.app.Scope.Post(func() { o.failed(host, e, err) })
 				continue
 			}
-			e.Attachments = append(append([]protocol.AgentAttachment(nil), e.Attachments...), atts...)
+			e.Attachments = append(append([]protocol.SessionAttachment(nil), e.Attachments...), atts...)
 			uploaded := e
 			o.app.Scope.Post(func() {
 				// The files are in the workspace now: a resend after a dropped connection sends them as attachments instead of uploading them again.
@@ -268,18 +268,18 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 }
 
 // sendOutboxEntry delivers one waiting message under its own ID.
-func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.AgentSnapshot, error) {
+func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.SessionSnapshot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if e.AgentID != "" {
-		return cl.SendMessage(ctx, protocol.SendAgentMessageRequest{
-			AgentID:         e.AgentID,
+	if e.SessionID != "" {
+		return cl.SendMessage(ctx, protocol.SendSessionMessageRequest{
+			SessionID:       e.SessionID,
 			Text:            e.Text,
 			Attachments:     e.Attachments,
 			ClientMessageID: e.ID,
 		})
 	}
-	req := protocol.CreateAgentRequest{
+	req := protocol.CreateSessionRequest{
 		WorkspaceID:    e.WorkspaceID,
 		Prompt:         e.Text,
 		Attachments:    e.Attachments,
@@ -288,15 +288,15 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.AgentSnapshot, 
 	if e.Config != nil {
 		req.Config = *e.Config
 	}
-	return cl.CreateAgent(ctx, req)
+	return cl.CreateSession(ctx, req)
 }
 
 // uploadOutboxFiles uploads waiting files into cwd's attachment folder, as the composer's attachments are.
-func uploadOutboxFiles(cl *client.Client, cwd string, files []OutboxFile) ([]protocol.AgentAttachment, error) {
+func uploadOutboxFiles(cl *client.Client, cwd string, files []OutboxFile) ([]protocol.SessionAttachment, error) {
 	if cwd == "" {
-		return nil, errors.New("the agent or workspace this message was for is gone")
+		return nil, errors.New("the session or workspace this message was for is gone")
 	}
-	out := make([]protocol.AgentAttachment, 0, len(files))
+	out := make([]protocol.SessionAttachment, 0, len(files))
 	for _, f := range files {
 		data, err := os.ReadFile(f.Path)
 		if err != nil {
@@ -326,16 +326,16 @@ func outboxRetryable(err error) bool {
 	return err != nil && (errors.Is(err, client.ErrConnectionLost) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errNotConnected))
 }
 
-// sent removes a delivered message and shows its agent; a new agent opens when its new-agent draft is still on screen.
-func (o *OutboxState) sent(host string, e OutboxEntry, ag protocol.AgentSnapshot) {
+// sent removes a delivered message and shows its session; a new session opens when its new-session draft is still on screen.
+func (o *OutboxState) sent(host string, e OutboxEntry, ag protocol.SessionSnapshot) {
 	o.remove(host, e.ID)
 	removeOutboxFiles(e.Files)
 	if o.app.ActiveHostID.GetUntracked() != host {
 		return
 	}
-	o.app.upsertAgent(ag)
-	if e.AgentID == "" && o.app.SelectedAgentID.GetUntracked() == "" && o.app.SelectedWorkspaceID.GetUntracked() == e.WorkspaceID {
-		o.app.SelectAgent(ag.ID)
+	o.app.upsertSession(ag)
+	if e.SessionID == "" && o.app.SelectedSessionID.GetUntracked() == "" && o.app.SelectedWorkspaceID.GetUntracked() == e.WorkspaceID {
+		o.app.SelectSession(ag.ID)
 	}
 }
 
@@ -346,8 +346,8 @@ func (o *OutboxState) failed(host string, e OutboxEntry, err error) {
 	}
 	removeOutboxFiles(e.Files)
 	o.app.NotifyError(locales.OutboxSendFailed(o.app.Scope, err.Error()))
-	key := hostDraftKey(host, "agent:"+e.AgentID)
-	if e.AgentID == "" {
+	key := hostDraftKey(host, "session:"+e.SessionID)
+	if e.SessionID == "" {
 		key = hostDraftKey(host, "new:"+e.WorkspaceID)
 	}
 	if strings.TrimSpace(e.Text) != "" || len(e.Attachments) > 0 {

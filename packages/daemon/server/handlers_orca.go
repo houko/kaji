@@ -21,7 +21,7 @@ import (
 
 // handleOrcaSessionRPC implements Orca-inspired ADE backend RPCs:
 // Kanban board status, per-workspace .env management, live TCP port scanning,
-// parallel multi-agent Git worktree Arena launch & winner adoption, and GitHub Issues.
+// parallel multi-session Git worktree Arena launch & winner adoption, and GitHub Issues.
 func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 
@@ -148,7 +148,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		d.sendSessionReply(client, protocol.MsgPortsListResp, sm.RequestID, found, nil)
 		return true
 
-	// --- Parallel Multi-Agent Git Worktree Arena ---
+	// --- Parallel Multi-Session Git Worktree Arena ---
 	case protocol.MsgArenaLaunchReq:
 		var req protocol.ArenaLaunchRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -287,7 +287,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		return protocol.ArenaLaunchResponse{}, errors.New("arena prompt is required")
 	}
 	if len(req.Slots) == 0 {
-		return protocol.ArenaLaunchResponse{}, errors.New("at least one agent slot is required")
+		return protocol.ArenaLaunchResponse{}, errors.New("at least one session slot is required")
 	}
 
 	baseCwd := strings.TrimSpace(req.Cwd)
@@ -360,7 +360,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			CreateWorktree: isGit,
 			BranchName:     branch,
 			BaseBranch:     baseBranch,
-			InitialAgent: &protocol.AgentConfig{
+			InitialSession: &protocol.SessionConfig{
 				Rules:          req.Rules,
 				Provider:       prov,
 				Model:          slot.Model,
@@ -377,7 +377,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error()})
 			continue
 		}
-		// Replays must not roll back a rename, an archive or the agent's live state.
+		// Replays must not roll back a rename, an archive or the session's live state.
 		ws, ok, lookupErr := d.store.GetWorkspace(laneResp.Workspace.ID)
 		if lookupErr != nil {
 			return protocol.ArenaLaunchResponse{}, lookupErr
@@ -386,14 +386,14 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available"})
 			continue
 		}
-		if laneResp.Agent != nil {
-			if live, ok := d.agents.Get(laneResp.Agent.ID); ok {
-				laneResp.Agent = &live
+		if laneResp.Session != nil {
+			if live, ok := d.sessions.Get(laneResp.Session.ID); ok {
+				laneResp.Session = &live
 			}
 		}
 		lanes = append(lanes, protocol.ArenaLane{
 			Workspace: ws,
-			Agent:     laneResp.Agent,
+			Session:   laneResp.Session,
 		})
 	}
 

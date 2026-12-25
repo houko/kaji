@@ -27,14 +27,14 @@ type reviewResult struct {
 	Findings []protocol.ReviewNote `json:"findings,omitempty"`
 }
 
-// NewReviewCmd starts a review agent: a separate reviewer that applies the repository's checks to an agent's changes and leaves its findings as review notes.
+// NewReviewCmd starts a review session: a separate reviewer that applies the repository's checks to a session's changes and leaves its findings as review notes.
 func NewReviewCmd() *cobra.Command {
-	var workspaceID, agentID, scope, focus, waitTimeout string
+	var workspaceID, sessionID, scope, focus, waitTimeout string
 	var checks []string
 	var wait bool
 	cmd := &cobra.Command{
 		Use:   "review",
-		Short: "Review an agent's changes with a separate review agent and the repository's checks; --wait prints the findings",
+		Short: "Review a session's changes with a separate review session and the repository's checks; --wait prints the findings",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--wait-timeout", waitTimeout)
@@ -53,13 +53,13 @@ func NewReviewCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			if agentID == "" {
-				agentID = cmdutil.ResolveCallerAgentID(ctx, cl)
+			if sessionID == "" {
+				sessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
 			}
-			if agentID == "" {
-				return errors.New("pass --agent ID, the agent whose changes to review")
+			if sessionID == "" {
+				return errors.New("pass --session ID, the session whose changes to review")
 			}
-			res, err := cl.RunReview(ctx, protocol.ReviewRunRequest{WorkspaceID: workspaceID, AgentID: agentID, Scope: protocol.ReviewScope(scope), Checks: checks, Focus: focus})
+			res, err := cl.RunReview(ctx, protocol.ReviewRunRequest{WorkspaceID: workspaceID, SessionID: sessionID, Scope: protocol.ReviewScope(scope), Checks: checks, Focus: focus})
 			if err != nil {
 				return err
 			}
@@ -77,8 +77,8 @@ func NewReviewCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&workspaceID, "workspace", "", "Workspace of the agent (checked against the agent's own)")
-	f.StringVar(&agentID, "agent", "", "Agent whose changes to review (default: the agent running this command)")
+	f.StringVar(&workspaceID, "workspace", "", "Workspace of the session (checked against the session's own)")
+	cmdutil.SessionFlag(cmd, &sessionID, "Session whose changes to review (default: the session running this command)")
 	f.StringVar(&scope, "scope", "", "Changes to review: branch (default), working_tree or turn:<turnId>")
 	f.StringArrayVar(&checks, "check", nil, "Review check to apply, repeatable (default: every check that covers the changed files)")
 	f.StringVar(&focus, "focus", "", "Extra guidance for the reviewer")
@@ -173,7 +173,7 @@ func printReview(out reviewResult, waited bool) {
 		verb = "Joined"
 	}
 	if !waited {
-		fmt.Printf("%s review %s of agent %s (reviewer %s, scope %s)\n", verb, run.ID, run.AgentID, run.ReviewerAgentID, run.Scope)
+		fmt.Printf("%s review %s of session %s (reviewer %s, scope %s)\n", verb, run.ID, run.SessionID, run.ReviewerSessionID, run.Scope)
 		return
 	}
 	switch run.Status {

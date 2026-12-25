@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// StateBucketDot is the status dot color for an agent or workspace state bucket (protocol.Bucket*): amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and done (a quiet color) once everything is read.
+// StateBucketDot is the status dot color for a session or workspace state bucket (protocol.Bucket*): amber when the user must answer, red for an unread error, blue while working or waiting for a usage limit to reset, green for an unread finish, and done (a quiet color) once everything is read.
 func StateBucketDot(bucket string, dark bool, done core.Color) core.Color {
 	switch bucket {
 	case protocol.BucketNeedsInput:
@@ -63,8 +63,8 @@ func AttentionColor(k state.AttentionKind, dark bool, quiet core.Color) core.Col
 	return quiet
 }
 
-// WaitingLabel says what an agent that ended its turn waits for, "" when it does not wait.
-func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
+// WaitingLabel says what a session that ended its turn waits for, "" when it does not wait.
+func WaitingLabel(cx *core.Scope, a protocol.SessionSnapshot) string {
 	w := a.WaitingOn
 	switch {
 	case w == nil:
@@ -72,7 +72,7 @@ func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 	case w.Lock != "":
 		return locales.AttentionWaitingLock(cx, w.Lock)
 	}
-	return locales.AttentionWaitingAgents(cx, len(w.AgentIDs)+w.Subagents)
+	return locales.AttentionWaitingSessions(cx, len(w.SessionIDs)+w.Subagents)
 }
 
 // AttentionLabel names an attention kind for assistive technology.

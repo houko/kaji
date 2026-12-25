@@ -29,8 +29,8 @@ type crossHostSeed struct {
 	remoteDir     string
 }
 
-// crossHostDemo is the agent every seeded workspace runs.
-var crossHostDemo = &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+// crossHostDemo is the session every seeded workspace runs.
+var crossHostDemo = &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
 
 // crossHostProject makes a git checkout named name under a short neutral path, which keeps the machine's temp directory out of screenshots.
 func crossHostProject(t *testing.T, root, name string) string {
@@ -48,10 +48,10 @@ func crossHostProject(t *testing.T, root, name string) string {
 	return dir
 }
 
-// waitPermission waits until agent agentID on cl's daemon waits for a permission.
-func waitPermission(t *testing.T, app *nsgotest.App, cl *client.Client, agentID string) {
+// waitPermission waits until session sessionID on cl's daemon waits for a permission.
+func waitPermission(t *testing.T, app *nsgotest.App, cl *client.Client, sessionID string) {
 	t.Helper()
-	app.WaitUntil(10*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, agentID).PendingPermissions) == 1 })
+	app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, sessionID).PendingPermissions) == 1 })
 }
 
 func seedCrossHost(t *testing.T) crossHostSeed {
@@ -97,8 +97,8 @@ func seedCrossHost(t *testing.T) crossHostSeed {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	s.storage, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: laptop, Title: "Storage", InitialAgent: crossHostDemo, InitialPrompt: "Ask a question about storage"})
-	if err != nil || s.storage.Agent == nil {
+	s.storage, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: laptop, Title: "Storage", InitialSession: crossHostDemo, InitialPrompt: "Ask a question about storage"})
+	if err != nil || s.storage.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 
@@ -107,8 +107,8 @@ func seedCrossHost(t *testing.T) crossHostSeed {
 	if _, err := s.remoteCli.CreateProject(ctx, protocol.CreateProjectRequest{Path: s.remoteDir, Name: "api"}); err != nil {
 		t.Fatal(err)
 	}
-	s.deploy, err = s.remoteCli.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.remoteDir, Title: "Deploy staging", InitialAgent: crossHostDemo, InitialPrompt: "Run shell verification with permission"})
-	if err != nil || s.deploy.Agent == nil {
+	s.deploy, err = s.remoteCli.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.remoteDir, Title: "Deploy staging", InitialSession: crossHostDemo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil || s.deploy.Session == nil {
 		t.Fatalf("create remote workspace: %v", err)
 	}
 	return s
@@ -128,7 +128,7 @@ func CrossHostAttention(t *testing.T) {
 	app := startCrossHostApp(t, s)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	waitPermission(t, app, s.remoteCli, s.deploy.Agent.ID)
+	waitPermission(t, app, s.remoteCli, s.deploy.Session.ID)
 	remoteKey := state.RemoteHostKey(s.host.ID, s.deploy.Workspace.ID)
 	storageKey := s.storage.Workspace.ID
 
@@ -186,22 +186,22 @@ func CrossHostAttention(t *testing.T) {
 	// 3. Approve on the row resolves the permission on the build server, through the laptop daemon's link.
 	app.Press("id:home-approve-" + remoteKey)
 	app.WaitUntil(10*time.Second, func() bool {
-		return len(fixture.AgentAttention(t, s.remoteCli, s.deploy.Agent.ID).PendingPermissions) == 0
+		return len(fixture.SessionAttention(t, s.remoteCli, s.deploy.Session.ID).PendingPermissions) == 0
 	})
 	if app.Exists("id:workspace-surface") || !app.Exists("id:home-surface") {
 		t.Fatal("approving a remote row left Home")
 	}
 
 	// 4. The command center's Needs you lists another permission on the build server before the laptop's question.
-	migrate, err := s.remoteCli.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.remoteDir, Title: "Migrate db", InitialAgent: crossHostDemo, InitialPrompt: "Run shell verification with permission"})
-	if err != nil || migrate.Agent == nil {
+	migrate, err := s.remoteCli.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: s.remoteDir, Title: "Migrate db", InitialSession: crossHostDemo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil || migrate.Session == nil {
 		t.Fatalf("create remote workspace: %v", err)
 	}
-	waitPermission(t, app, s.remoteCli, migrate.Agent.ID)
+	waitPermission(t, app, s.remoteCli, migrate.Session.ID)
 	migrateKey := state.RemoteHostKey(s.host.ID, migrate.Workspace.ID)
 	app.HoverOut()
 	app.Focus("id:home-dispatch-input")
-	// The laptop lists the build server's agents again 12 seconds of the app's clock after its last list (the one after Approve), checked on a 3 second tick, so the next list can start up to 15 seconds later; a target moves that clock only as the test advances it.
+	// The laptop lists the build server's sessions again 12 seconds of the app's clock after its last list (the one after Approve), checked on a 3 second tick, so the next list can start up to 15 seconds later; a target moves that clock only as the test advances it.
 	app.Advance(16 * time.Second)
 	app.WaitFor("id:home-section-needs >> id:home-row-"+migrateKey, 10*time.Second)
 	fixture.OpenPalette(app, "")
@@ -240,12 +240,12 @@ func CrossHostAttention(t *testing.T) {
 	app.WaitFor("id:home-option-"+storageKey+"-1", 3*time.Second)
 }
 
-// DesktopPetOpensRemoteAgent: an agent of another host the desktop pet stands for opens itself once the app has switched to that host, not the one that waits longer in its workspace.
-func DesktopPetOpensRemoteAgent(t *testing.T) {
+// DesktopPetOpensRemoteSession: a session of another host the desktop pet stands for opens itself once the app has switched to that host, not the one that waits longer in its workspace.
+func DesktopPetOpensRemoteSession(t *testing.T) {
 	s := seedCrossHost(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	second, err := s.remoteCli.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: s.deploy.Workspace.ID, Config: *crossHostDemo})
+	second, err := s.remoteCli.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: s.deploy.Workspace.ID, Config: *crossHostDemo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,14 +254,14 @@ func DesktopPetOpensRemoteAgent(t *testing.T) {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: s.local.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: st}
 	}, nsgotest.Size(1440, 900), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(nil))
-	waitPermission(t, app, s.remoteCli, s.deploy.Agent.ID)
+	waitPermission(t, app, s.remoteCli, s.deploy.Session.ID)
 	app.WaitFor("id:home-section-needs >> id:home-row-"+state.RemoteHostKey(s.host.ID, s.deploy.Workspace.ID), 15*time.Second)
 	opened := 0
 	app.Post(func() {
-		st.OpenPetAgent(state.PetAgent{HostID: s.host.ID, WorkspaceID: s.deploy.Workspace.ID, AgentID: second.ID, Kind: state.AttentionWorking}, func() { opened++ })
+		st.OpenPetSession(state.PetSession{HostID: s.host.ID, WorkspaceID: s.deploy.Workspace.ID, SessionID: second.ID, Kind: state.AttentionWorking}, func() { opened++ })
 	})
 	fixture.WaitState(t, app, 15*time.Second, func() bool { return opened > 0 })
-	if got := fixture.ReadState(app, st.SelectedAgentID.Get); got != second.ID || opened != 1 {
-		t.Fatalf("opened agent %q %d times, want %q once and not %q, which asks", got, opened, second.ID, s.deploy.Agent.ID)
+	if got := fixture.ReadState(app, st.SelectedSessionID.Get); got != second.ID || opened != 1 {
+		t.Fatalf("opened session %q %d times, want %q once and not %q, which asks", got, opened, second.ID, s.deploy.Session.ID)
 	}
 }

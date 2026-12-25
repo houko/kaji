@@ -16,18 +16,18 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
-// Engine compiles and executes Paseo/Kaji YAML workflows (agent, shell, condition, parallel, delay, gate steps)
+// Engine compiles and executes Paseo/Kaji YAML workflows (session, shell, condition, parallel, delay, gate steps)
 // with {{var}} / ${{steps.<id>.output}} template interpolation, cron triggers, and SQLite run persistence.
 type Engine struct {
 	store    *store.Store
-	agents   *agent.Manager
+	sessions *session.Manager
 	onUpdate func(protocol.WorkflowRun)
 
 	mu        sync.Mutex
@@ -48,10 +48,10 @@ type Engine struct {
 	onParked func()
 }
 
-func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
+func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
 	e := &Engine{
 		store:     st,
-		agents:    am,
+		sessions:  am,
 		onUpdate:  onUpdate,
 		active:    make(map[string]context.CancelFunc),
 		gates:     make(map[string]*pendingGate),
@@ -247,7 +247,7 @@ func normalizeSpec(wf *protocol.WorkflowSpec) error {
 			if wf.Steps[i].Command != "" {
 				wf.Steps[i].Kind = "shell"
 			} else {
-				wf.Steps[i].Kind = "agent"
+				wf.Steps[i].Kind = "session"
 			}
 		}
 	}
@@ -424,12 +424,12 @@ func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 	}
 }
 
-// WaitingAgent returns the agent whose turn run waits for, when that is all it does: the run then goes on after a daemon restart if the turn does. An agent inside a condition or parallel step does not count, since such a step starts over.
-func WaitingAgent(run protocol.WorkflowRun) string {
+// WaitingSession returns the session whose turn run waits for, when that is all it does: the run then goes on after a daemon restart if the turn does. A session inside a condition or parallel step does not count, since such a step starts over.
+func WaitingSession(run protocol.WorkflowRun) string {
 	for i := len(run.Steps) - 1; i >= 0; i-- {
 		st := run.Steps[i]
-		if st.Status == "running" && st.Kind == "agent" && st.FinishedAt == nil {
-			return st.AgentID
+		if st.Status == "running" && st.Kind == "session" && st.FinishedAt == nil {
+			return st.SessionID
 		}
 	}
 	return ""
@@ -490,7 +490,7 @@ func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
 	}
 }
 
-// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for an agent whose turn outlived that daemon waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
+// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session whose turn outlived that daemon waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
 func (e *Engine) RecoverStepRuns() {
 	if e.store == nil {
 		return
@@ -538,10 +538,10 @@ var errRunInterrupted = errors.New("the daemon stopped before the workflow run f
 func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
 	for i, st := range run.Steps {
 		switch {
-		case st.Status == "running" && st.Kind == "agent" && st.AgentID != "":
-			// The agent manager settled every turn that ended with the previous daemon, so a running agent is still at this step.
-			ag, ok := e.agents.Get(st.AgentID)
-			return i, ok && ag.Status == protocol.AgentStatusRunning
+		case st.Status == "running" && st.Kind == "session" && st.SessionID != "":
+			// The session manager settled every turn that ended with the previous daemon, so a running session is still at this step.
+			ag, ok := e.sessions.Get(st.SessionID)
+			return i, ok && ag.Status == protocol.SessionStatusRunning
 		case st.Status == "pending":
 			// Every step before it is settled and it has not started.
 			return i, true
@@ -591,9 +591,9 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 	var runErr error
 	for i := startIdx; i < len(wf.Steps); i++ {
 		step := wf.Steps[i]
-		// An agent the previous daemon started for this step goes on.
-		agentID := run.Steps[i].AgentID
-		if agentID == "" && !e.waitRestartHold(ctx, run.ID) && e.closing.Load() {
+		// A session the previous daemon started for this step goes on.
+		sessionID := run.Steps[i].SessionID
+		if sessionID == "" && !e.waitRestartHold(ctx, run.ID) && e.closing.Load() {
 			// The next daemon continues with this step.
 			return
 		}
@@ -619,16 +619,16 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 			}
 			continue
 		}
-		if agentID == "" {
+		if sessionID == "" {
 			run.Steps[i].Status, run.Steps[i].StartedAt = "running", time.Now().UTC()
 			persist()
 		}
-		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes, agentID, func(id string) {
-			run.Steps[i].AgentID = id
+		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes, sessionID, func(id string) {
+			run.Steps[i].SessionID = id
 			persist()
 		})
-		if ctx.Err() != nil && e.closing.Load() && run.Steps[i].AgentID != "" {
-			// The agent's turn may outlive this daemon; the next one settles the step.
+		if ctx.Err() != nil && e.closing.Load() && run.Steps[i].SessionID != "" {
+			// The session's turn may outlive this daemon; the next one settles the step.
 			return
 		}
 		stepRes.StartedAt = run.Steps[i].StartedAt
@@ -736,7 +736,7 @@ func (e *Engine) runGateStep(
 	}
 }
 
-// runStep runs one step. agentID is the agent that already works on an agent step; started hears the agent a step creates, and is nil for a step inside another one.
+// runStep runs one step. sessionID is the session that already works on a session step; started hears the session a step creates, and is nil for a step inside another one.
 func (e *Engine) runStep(
 	ctx context.Context,
 	defaultCwd string,
@@ -744,8 +744,8 @@ func (e *Engine) runStep(
 	vars map[string]string,
 	outputs map[string]string,
 	exitCodes map[string]int,
-	agentID string,
-	started func(agentID string),
+	sessionID string,
+	started func(sessionID string),
 ) (protocol.WorkflowStepRun, error) {
 	sr := protocol.WorkflowStepRun{
 		StepID:    step.ID,
@@ -798,16 +798,16 @@ func (e *Engine) runStep(
 		sr.ExitCode = 0
 		return finish("completed", nil)
 
-	case "agent":
-		if agentID == "" {
+	case "session":
+		if sessionID == "" {
 			prompt := interpolate(step.Prompt, vars, outputs, exitCodes)
 			prov := step.Provider
 			if prov == "" {
 				prov = "demo"
 			}
-			ag, err := e.agents.Create(protocol.CreateAgentRequest{
+			ag, err := e.sessions.Create(protocol.CreateSessionRequest{
 				Cwd: cwd,
-				Config: protocol.AgentConfig{
+				Config: protocol.SessionConfig{
 					Provider: prov,
 					Model:    step.Model,
 					Mode:     step.Mode,
@@ -819,25 +819,25 @@ func (e *Engine) runStep(
 			if err != nil {
 				return finish("failed", err)
 			}
-			agentID = ag.ID
+			sessionID = ag.ID
 			if started != nil {
-				started(agentID)
+				started(sessionID)
 			}
 		}
-		sr.AgentID = agentID
-		res, err := e.agents.WaitForFinish(stepCtx, agentID)
+		sr.SessionID = sessionID
+		res, err := e.sessions.WaitForFinish(stepCtx, sessionID)
 		if err != nil {
 			return finish("failed", err)
 		}
 		if res.TimedOut {
 			if !e.closing.Load() {
-				_ = e.agents.Abort(agentID)
+				_ = e.sessions.Abort(sessionID)
 			}
 			return finish("failed", stepCtx.Err())
 		}
 		sr.Output = strings.TrimSpace(res.LastMessage)
-		if res.Agent.Status == protocol.AgentStatusError {
-			return finish("failed", errors.New(res.Agent.LastError))
+		if res.Session.Status == protocol.SessionStatusError {
+			return finish("failed", errors.New(res.Session.LastError))
 		}
 		return finish("completed", nil)
 

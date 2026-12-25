@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -200,15 +200,15 @@ func TestWorkerHandoff(t *testing.T) {
 		{"no_final", "Worker ended without a final reply"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			id := "ag-" + tc.name
+			id := "se-" + tc.name
 			item, err := svc.linkWorker(bot, protocol.BotWorkerSpawnRequest{Prompt: "Count inventory"}, "Worker", "ws", id)
-			if err != nil || item.AgentID != id || item.Title != "Count inventory" || item.WorkspaceID != "ws" {
+			if err != nil || item.SessionID != id || item.Title != "Count inventory" || item.WorkspaceID != "ws" {
 				t.Fatalf("worker link: %+v, err=%v", item, err)
 			}
 			if _, err := svc.linkWorker(bot, protocol.BotWorkerSpawnRequest{ItemID: item.ID}, "Other", "ws", "other"); err == nil {
 				t.Fatal("claimed the same task twice")
 			}
-			a := protocol.AgentSnapshot{
+			a := protocol.SessionSnapshot{
 				ID: id, WorkspaceID: "ws", LastError: "provider unavailable", Archived: tc.name == "archived",
 				Labels: map[string]string{"kaji.bot_role": "worker", "kaji.bot_id": bot.ID, "kaji.bot_item_id": item.ID},
 			}
@@ -218,7 +218,7 @@ func TestWorkerHandoff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ev := agent.TurnSettled{Agent: a, TurnID: "latest", Failed: tc.name == "failed", Canceled: tc.name == "canceled", Continues: true}
+			ev := session.TurnSettled{Session: a, TurnID: "latest", Failed: tc.name == "failed", Canceled: tc.name == "canceled", Continues: true}
 			svc.handleWorkerTurnSettled(ev)
 			if got, err := svc.GetItem(bot.ID, item.ID); err != nil || got.Status != protocol.BotItemInProgress {
 				t.Fatalf("published intermediate turn: %+v, err=%v", got, err)
@@ -230,7 +230,7 @@ func TestWorkerHandoff(t *testing.T) {
 			svc.handleWorkerTurnSettled(ev)
 			svc.handleWorkerTurnSettled(ev)
 			got, err := svc.GetItem(bot.ID, item.ID)
-			if err != nil || got.Status != protocol.BotItemNeedsYou || got.AgentID != "" || len(got.Comments) != 2 || got.WaitReason != tc.reason || strings.Contains(got.Comments[1].Body, "stale reply") {
+			if err != nil || got.Status != protocol.BotItemNeedsYou || got.SessionID != "" || len(got.Comments) != 2 || got.WaitReason != tc.reason || strings.Contains(got.Comments[1].Body, "stale reply") {
 				t.Fatalf("delivery: %+v, err=%v", got, err)
 			}
 		})
@@ -258,7 +258,7 @@ func TestLateWorkerCannotOverwriteNewerDecision(t *testing.T) {
 	}
 	svc.finishWorker(item.ID, bot.ID, "worker", "ignored", "late reply")
 	got, err := svc.GetItem(bot.ID, item.ID)
-	if err != nil || !got.UpdatedAt.Equal(assigned.UpdatedAt) || got.AssigneeType != "owner" || got.AgentID != "" {
+	if err != nil || !got.UpdatedAt.Equal(assigned.UpdatedAt) || got.AssigneeType != "owner" || got.SessionID != "" {
 		t.Fatalf("owner decision overwritten: %+v, err=%v", got, err)
 	}
 }
@@ -270,14 +270,14 @@ func TestRecoverWorkerDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	item, err := svc.UpsertItem(protocol.BotItem{
-		BotID: bot.ID, Title: "Count stock", Summary: "Keep the original goal", Status: protocol.BotItemInProgress, AgentID: "ag-stock",
+		BotID: bot.ID, Title: "Count stock", Summary: "Keep the original goal", Status: protocol.BotItemInProgress, SessionID: "se-stock",
 		Comments: []protocol.BotItemComment{{Body: "Only count available units"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := svc.deps.Store.SaveAgent(protocol.AgentSnapshot{
-		ID: item.AgentID, Epoch: 1, Status: protocol.AgentStatusIdle,
+	worker, err := svc.deps.Store.SaveSession(protocol.SessionSnapshot{
+		ID: item.SessionID, Epoch: 1, Status: protocol.SessionStatusIdle,
 		Labels: map[string]string{"kaji.bot_role": "worker", "kaji.bot_id": bot.ID, "kaji.bot_item_id": item.ID},
 	})
 	if err != nil {
@@ -293,7 +293,7 @@ func TestRecoverWorkerDelivery(t *testing.T) {
 	defer svc.Close()
 	svc.recoverWorkers()
 	got, err := svc.GetItem(bot.ID, item.ID)
-	if err != nil || got.Status != protocol.BotItemNeedsYou || got.AgentID != "" || got.Number != item.Number || got.Summary != item.Summary || len(got.Comments) != 2 {
+	if err != nil || got.Status != protocol.BotItemNeedsYou || got.SessionID != "" || got.Number != item.Number || got.Summary != item.Summary || len(got.Comments) != 2 {
 		t.Fatalf("recovered item = %+v, err=%v", got, err)
 	}
 	if body := got.Comments[1].Body; !strings.Contains(body, "47 + 23 = 70") || strings.Contains(body, "1234567890") {
@@ -363,7 +363,7 @@ func TestPrimaryBotRechecksBlockersOnlyAfterOwnerAcceptance(t *testing.T) {
 	for _, it := range []protocol.BotItem{
 		{BotID: b.ID, Title: "Decision", Status: protocol.BotItemNeedsYou},
 		{BotID: b.ID, Title: "Personal", Status: protocol.BotItemWaiting, AssigneeType: "owner", AssigneeID: "owner"},
-		{BotID: b.ID, Title: "Active", Status: protocol.BotItemPlanned, AgentID: "running"},
+		{BotID: b.ID, Title: "Active", Status: protocol.BotItemPlanned, SessionID: "running"},
 	} {
 		if _, err := svc.UpsertItem(it); err != nil {
 			t.Fatal(err)
@@ -435,7 +435,7 @@ func TestBotDecisionAndFollowThrough(t *testing.T) {
 	}
 }
 
-// A Look Around takes as long as its agent does, and the owner keeps using the bot meanwhile.
+// A Look Around takes as long as its session does, and the owner keeps using the bot meanwhile.
 func TestLookAroundKeepsChangesMadeWhileItRuns(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
@@ -452,7 +452,7 @@ func TestLookAroundKeepsChangesMadeWhileItRuns(t *testing.T) {
 		if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &paused}); err != nil {
 			t.Error(err)
 		}
-		if _, err := svc.updateBot(b.ID, func(b *protocol.Bot) { b.HomeAgentID = "ag-home" }); err != nil {
+		if _, err := svc.updateBot(b.ID, func(b *protocol.Bot) { b.HomeSessionID = "se-home" }); err != nil {
 			t.Error(err)
 		}
 	}
@@ -463,8 +463,8 @@ func TestLookAroundKeepsChangesMadeWhileItRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if during != 1 || !got.Paused || got.HomeAgentID != "ag-home" || got.LastLookAroundAt == nil {
-		t.Fatalf("after %d changes: paused=%v home=%q lookedAround=%v", during, got.Paused, got.HomeAgentID, got.LastLookAroundAt)
+	if during != 1 || !got.Paused || got.HomeSessionID != "se-home" || got.LastLookAroundAt == nil {
+		t.Fatalf("after %d changes: paused=%v home=%q lookedAround=%v", during, got.Paused, got.HomeSessionID, got.LastLookAroundAt)
 	}
 }
 
@@ -584,10 +584,10 @@ func TestSafeImportSkipsSecretsAndPausesSchedules(t *testing.T) {
 			t.Fatalf("expected imported schedule BotID=%s, got %+v", res.Bot.ID, sc)
 		}
 	}
-	if got := mapBotPermToAgentMode(protocol.BotPermFull); got != "full-access" {
+	if got := mapBotPermToSessionMode(protocol.BotPermFull); got != "full-access" {
 		t.Fatalf("expected BotPermFull -> full-access, got %q", got)
 	}
-	if got := mapBotPermToAgentMode(protocol.BotPermAsk); got != "default" {
+	if got := mapBotPermToSessionMode(protocol.BotPermAsk); got != "default" {
 		t.Fatalf("expected BotPermAsk -> default, got %q", got)
 	}
 }
@@ -956,15 +956,15 @@ func TestPrimaryBotSetClearDeleteAndKickoffRouting(t *testing.T) {
 }
 
 func TestStudioChargeCountsOnlySettledIncrement(t *testing.T) {
-	first := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 1.25}}
-	next := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 2.75}}
+	first := protocol.SessionSnapshot{ID: "lead", Limits: &protocol.SessionLimits{CostUsedUSD: 1.25}}
+	next := protocol.SessionSnapshot{ID: "lead", Limits: &protocol.SessionLimits{CostUsedUSD: 2.75}}
 	if got := studioCharge(first, next); got != 1.5 {
 		t.Fatalf("charged %v instead of the settled delta", got)
 	}
-	if studioCharge(next, first) != 0 || studioCharge(first, protocol.AgentSnapshot{ID: "lead"}) != 0 || studioCharge(protocol.AgentSnapshot{ID: "worker"}, next) != 0 {
+	if studioCharge(next, first) != 0 || studioCharge(first, protocol.SessionSnapshot{ID: "lead"}) != 0 || studioCharge(protocol.SessionSnapshot{ID: "worker"}, next) != 0 {
 		t.Fatal("counted missing, stale or unrelated usage")
 	}
-	if got := studioCharge(protocol.AgentSnapshot{ID: "lead"}, first); got != 1.25 {
+	if got := studioCharge(protocol.SessionSnapshot{ID: "lead"}, first); got != 1.25 {
 		t.Fatalf("first charged turn = %v", got)
 	}
 }

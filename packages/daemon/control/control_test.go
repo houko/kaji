@@ -21,7 +21,7 @@ const helperEnv = "KAJI_CONTROL_TEST_DAEMON"
 
 // TestMain lets the test binary stand in for `kaji daemon run --home <home>`.
 func TestMain(m *testing.M) {
-	// The helper daemons inherit these, so they neither probe the coding agent CLIs installed on this machine for model catalogs nor pick one to name workspaces and agents.
+	// The helper daemons inherit these, so they neither probe the coding agent CLIs installed on this machine for model catalogs nor pick one to name workspaces and sessions.
 	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
 	if os.Getenv(helperEnv) == "1" {

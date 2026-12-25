@@ -39,7 +39,7 @@ type recordingSink struct {
 	tools     map[string]protocol.ToolCallStatus
 	todos     []protocol.TodoItem
 	notices   []string
-	usage     *protocol.AgentUsage
+	usage     *protocol.SessionUsage
 	observed  []usage.Observation
 }
 
@@ -89,7 +89,7 @@ func (s *recordingSink) OnUsageObserved(obs usage.Observation) {
 	s.observed = append(s.observed, obs)
 }
 
-func (s *recordingSink) OnUsage(usage protocol.AgentUsage) {
+func (s *recordingSink) OnUsage(usage protocol.SessionUsage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := usage
@@ -152,7 +152,7 @@ func runFakeACPServer() {
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	sessionID := "acp-sess-1"
+	providerSessionID := "acp-sess-1"
 	var pendingPromptID json.RawMessage
 	readDone := false
 	writeDone := false
@@ -252,7 +252,7 @@ func runFakeACPServer() {
 		case "initialize":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"protocolVersion": 1}})
 		case "session/new":
-			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"sessionId": sessionID}})
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"sessionId": providerSessionID}})
 		case "session/load":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{}})
 		case "session/set_mode", "session/set_config_option":
@@ -562,8 +562,8 @@ func TestACPProviderRoundTripWithFSAndPermissions(t *testing.T) {
 		Prompt:         "check files",
 		Mode:           "default",
 		ThinkingOption: "high",
-		McpServers:     map[string]protocol.McpServerConfig{"kaji": {URL: "http://127.0.0.1:4242/mcp/agents"}},
-		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		McpServers:     map[string]protocol.McpServerConfig{"kaji": {URL: "http://127.0.0.1:4242/mcp/sessions"}},
+		AskPermission: func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			askedPerm = true
 			return protocol.PermissionAllowOnce, nil
 		},
@@ -586,7 +586,7 @@ func TestACPProviderRoundTripWithFSAndPermissions(t *testing.T) {
 	if len(sink.todos) != 1 || sink.todos[0].Content != "verify fs" {
 		t.Fatalf("expected plan todo, got %+v", sink.todos)
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "acp-sess-1" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "acp-sess-1" {
 		t.Fatalf("expected session persistence, got %+v", res.Persistence)
 	}
 	written, err := os.ReadFile(filepath.Join(cwd, "out.txt"))
@@ -612,7 +612,7 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 		Prompt:         "hello pi",
 		Model:          "anthropic/claude-sonnet-4-6",
 		ThinkingOption: "high",
-		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			askedPerm = true
 			return protocol.PermissionAllowOnce, nil
 		},
@@ -632,7 +632,7 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	if sink.tools["pi-tc-1"] != protocol.ToolCallCompleted {
 		t.Fatalf("expected pi-tc-1 completed, got %v", sink.tools["pi-tc-1"])
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "/tmp/pi-42.jsonl" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "/tmp/pi-42.jsonl" {
 		t.Fatalf("unexpected Pi persistence: %+v", res.Persistence)
 	}
 	if res.Usage == nil || res.Usage.InputTokens != 120 || res.Usage.OutputTokens != 45 {
@@ -652,7 +652,7 @@ func TestClaudeCodexProviders(t *testing.T) {
 		Prompt:         "test claude",
 		ThinkingOption: "high",
 		SystemPrompt:   "be-concise",
-		McpServers:     map[string]protocol.McpServerConfig{"kaji": {URL: "http://127.0.0.1:4242/mcp/agents"}},
+		McpServers:     map[string]protocol.McpServerConfig{"kaji": {URL: "http://127.0.0.1:4242/mcp/sessions"}},
 	}, clSink)
 	if err != nil {
 		t.Fatalf("Claude RunTurn failed: %v", err)
@@ -660,7 +660,7 @@ func TestClaudeCodexProviders(t *testing.T) {
 	if !strings.Contains(clSink.assistant, "claude-ok effort=true sys=true mcp=true") {
 		t.Fatalf("unexpected Claude output: %q", clSink.assistant)
 	}
-	if clRes.Usage == nil || clRes.Usage.InputTokens != 500 || clRes.Persistence.SessionID != "claude-sess-99" {
+	if clRes.Usage == nil || clRes.Usage.InputTokens != 500 || clRes.Persistence.ProviderSessionID != "claude-sess-99" {
 		t.Fatalf("unexpected Claude result: %+v", clRes)
 	}
 
@@ -672,7 +672,7 @@ func TestClaudeCodexProviders(t *testing.T) {
 		Cwd:            cwd,
 		Prompt:         "test codex",
 		ThinkingOption: "high",
-		Resume:         &protocol.AgentPersistenceHandle{Provider: "codex", SessionID: "codex-prev-1"},
+		Resume:         &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: "codex-prev-1"},
 	}, cxSink)
 	if err != nil {
 		t.Fatalf("Codex RunTurn failed: %v", err)
@@ -697,14 +697,14 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 		Cwd:            cwd,
 		Prompt:         "deploy to staging",
 		ThinkingOption: "high",
-		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			askedPerm = true
 			if req.ToolName != "CodexBash" {
 				t.Errorf("unexpected permission tool name: %q", req.ToolName)
 			}
 			return protocol.PermissionAllowAlways, nil
 		},
-		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			askedQ = true
 			return protocol.QuestionAnswerRequest{
 				QuestionID: req.ID,
@@ -725,7 +725,7 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	if sink.reasoning != "app-server-reasoning" {
 		t.Fatalf("unexpected codex reasoning: %q", sink.reasoning)
 	}
-	if res.Persistence == nil || res.Persistence.SessionID != "codex-app-1" {
+	if res.Persistence == nil || res.Persistence.ProviderSessionID != "codex-app-1" {
 		t.Fatalf("unexpected codex persistence: %+v", res.Persistence)
 	}
 	if res.Usage == nil || res.Usage.InputTokens != 410 || res.Usage.OutputTokens != 115 {
@@ -741,10 +741,10 @@ func TestCodexHandsBackASteerTheAppServerRefused(t *testing.T) {
 	defer cancel()
 	res, err := p.RunTurn(ctx, TurnRequest{
 		Cwd: t.TempDir(), Prompt: "Start", SteerCh: steerCh,
-		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			return protocol.PermissionAllowOnce, nil
 		},
-		AskQuestion: func(context.Context, protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(context.Context, protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return protocol.QuestionAnswerRequest{}, nil
 		},
 	}, newRecordingSink())
@@ -767,12 +767,12 @@ func TestCodexAppServerMidTurnSteer(t *testing.T) {
 		Cwd:     cwd,
 		Prompt:  "deploy to staging",
 		SteerCh: steerCh,
-		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			// Inject a mid-turn steer while the turn is actively running before replying.
 			steerCh <- "use-canary-rollout"
 			return protocol.PermissionAllowOnce, nil
 		},
-		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(ctx context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return protocol.QuestionAnswerRequest{
 				QuestionID: req.ID,
 				Approved:   true,

@@ -63,17 +63,17 @@ func (s *AppState) ComposerModelEntry() *protocol.AgentModelDefinition {
 	return &protocol.AgentModelDefinition{Provider: p.Provider, ID: id, Label: id, ThinkingOptions: def.ThinkingOptions, DefaultThinkingOptionID: def.DefaultThinkingOptionID}
 }
 
-// SubagentModel is what the agents that agents create run on the active host, without a provider when they run what their creator runs (tracked).
-func (s *AppState) SubagentModel() protocol.ChildAgentModel {
-	return s.DaemonConfig.Get().ChildAgentModel
+// SubagentModel is what the sessions that sessions create run on the active host, without a provider when they run what their creator runs (tracked).
+func (s *AppState) SubagentModel() protocol.ChildSessionModel {
+	return s.DaemonConfig.Get().ChildSessionModel
 }
 
-// SelectSubagentModel sets what such agents run from now on, in every conversation on the active host.
-func (s *AppState) SelectSubagentModel(m protocol.ChildAgentModel) {
-	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ChildAgentModel = m }, nil)
+// SelectSubagentModel sets what such sessions run from now on, in every conversation on the active host.
+func (s *AppState) SelectSubagentModel(m protocol.ChildSessionModel) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.ChildSessionModel = m }, nil)
 }
 
-// SubagentModelEntry is the catalog's entry of the model such agents run, nil when they follow their creator or the catalog does not list it (tracked).
+// SubagentModelEntry is the catalog's entry of the model such sessions run, nil when they follow their creator or the catalog does not list it (tracked).
 func (s *AppState) SubagentModelEntry() *protocol.AgentModelDefinition {
 	m := s.SubagentModel()
 	p := s.ProviderByID(m.Provider)
@@ -231,8 +231,8 @@ func (s *AppState) SelectComposerProvider(id string) {
 		}
 		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(*p, modelID)))
 	})
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: id, Model: s.ComposerModel.GetUntracked(), Mode: s.ComposerMode.GetUntracked(), ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
 	s.RememberComposerSelection()
 	s.RefreshComposerCommands()
@@ -252,26 +252,26 @@ func (s *AppState) SelectComposerModel(id string) {
 		}
 		s.ComposerOptions.Set(pruneOptions(s.ComposerOptions.GetUntracked(), ControlsForModel(*p, id)))
 	})
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Model: id, ThinkingOption: s.ComposerThinking.GetUntracked()})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Model: id, ThinkingOption: s.ComposerThinking.GetUntracked()})
 	}
 	s.RememberComposerSelection()
 }
 
-// SelectComposerMode switches the composer (and active agent) mode.
+// SelectComposerMode switches the composer (and active session) mode.
 func (s *AppState) SelectComposerMode(id string) {
 	s.ComposerMode.Set(id)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, Mode: id})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, Mode: id})
 	}
 	s.RememberComposerSelection()
 }
 
-// SelectComposerThinking switches the composer (and active agent) thinking level.
+// SelectComposerThinking switches the composer (and active session) thinking level.
 func (s *AppState) SelectComposerThinking(id string) {
 	s.ComposerThinking.Set(id)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ThinkingOption: id})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, ThinkingOption: id})
 	}
 	s.RememberComposerSelection()
 }
@@ -291,8 +291,8 @@ func (s *AppState) SetComposerOption(key string, value any) {
 		next = nil
 	}
 	s.ComposerOptions.Set(next)
-	if ag := s.SelectedAgent(); ag != nil {
-		s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: ag.ID, ProviderOptions: map[string]any{key: value}})
+	if ag := s.SelectedSession(); ag != nil {
+		s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: ag.ID, ProviderOptions: map[string]any{key: value}})
 	}
 }
 
@@ -339,7 +339,7 @@ func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserC
 	})
 }
 
-// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
+// ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Session/session" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
 func ParseCustomACPCommand(line string) (command string, args []string, err error) {
 	fields, err := shell.Fields(line, func(name string) string {
 		switch name {
@@ -532,8 +532,8 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 	}()
 }
 
-// SaveAgentProfile creates or updates an agent profile; done runs on the UI thread.
-func (s *AppState) SaveAgentProfile(p protocol.AgentProfile, done func(error)) {
+// SaveSessionProfile creates or updates a session profile; done runs on the UI thread.
+func (s *AppState) SaveSessionProfile(p protocol.SessionProfile, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -549,13 +549,13 @@ func (s *AppState) SaveAgentProfile(p protocol.AgentProfile, done func(error)) {
 	}()
 }
 
-// ApplicableProfiles returns the agent profiles whose provider is registered and enabled (Paseo agent-profiles/internal/applicable-profiles.ts).
-func (s *AppState) ApplicableProfiles() []protocol.AgentProfile {
+// ApplicableProfiles returns the session profiles whose provider is registered and enabled (Paseo agent-profiles/internal/applicable-profiles.ts).
+func (s *AppState) ApplicableProfiles() []protocol.SessionProfile {
 	enabled := make(map[string]bool)
 	for _, p := range s.Providers.Get() {
 		enabled[p.Provider] = p.Enabled
 	}
-	var out []protocol.AgentProfile
+	var out []protocol.SessionProfile
 	for _, p := range s.Profiles.Get() {
 		if p.Provider == "" || enabled[p.Provider] {
 			out = append(out, p)

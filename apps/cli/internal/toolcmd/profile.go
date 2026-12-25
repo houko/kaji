@@ -13,10 +13,10 @@ import (
 )
 
 func NewProfileCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "profile", Short: "Manage reusable agent profiles"}
+	cmd := &cobra.Command{Use: "profile", Short: "Manage reusable session profiles"}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "ls",
-		Short: "List agent profiles",
+		Short: "List session profiles",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

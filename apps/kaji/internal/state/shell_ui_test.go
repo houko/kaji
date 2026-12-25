@@ -124,7 +124,7 @@ func TestRepoFolderAndHostPath(t *testing.T) {
 }
 
 func TestResumeCommand(t *testing.T) {
-	a := protocol.AgentSnapshot{Provider: "codex", Persistence: &protocol.AgentPersistenceHandle{SessionID: "abc"}}
+	a := protocol.SessionSnapshot{Provider: "codex", Persistence: &protocol.SessionPersistenceHandle{ProviderSessionID: "abc"}}
 	if got := ResumeCommand(a); got != "codex resume abc" {
 		t.Fatalf("codex: %q", got)
 	}

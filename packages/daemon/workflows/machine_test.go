@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -21,7 +21,7 @@ type runWatcher struct {
 	signal  chan struct{}
 }
 
-func newTestEngine(t *testing.T, st *store.Store, am *agent.Manager) (*Engine, *runWatcher) {
+func newTestEngine(t *testing.T, st *store.Store, am *session.Manager) (*Engine, *runWatcher) {
 	t.Helper()
 	w := &runWatcher{signal: make(chan struct{}, 1)}
 	eng := NewEngine(st, am, func(run protocol.WorkflowRun) {
@@ -476,10 +476,10 @@ func TestDispatchHookStartsMatchingWorkflows(t *testing.T) {
 	eng, w := newTestEngine(t, openStore(t), nil)
 	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
 id: on-finish
-trigger: "hook:agent.finished"
+trigger: "hook:session.finished"
 steps:
   - id: note
-    command: "echo ${{ event.name }} ${{ event.agentId }}"
+    command: "echo ${{ event.name }} ${{ event.sessionId }}"
 `})
 	if err != nil {
 		t.Fatal(err)
@@ -487,25 +487,25 @@ steps:
 	if _, err := eng.Save(protocol.WorkflowSpec{YAMLSource: "id: other\ntrigger: hook:worktree.created\nsteps:\n  - command: echo no\n"}); err != nil {
 		t.Fatal(err)
 	}
-	runs := eng.DispatchHook("Agent.Finished", t.TempDir(), map[string]string{"agentId": "ag-1"})
+	runs := eng.DispatchHook("Session.Finished", t.TempDir(), map[string]string{"sessionId": "se-1"})
 	if len(runs) != 1 || runs[0].WorkflowID != wf.ID {
 		t.Fatalf("dispatched runs = %+v", runs)
 	}
 	final := w.waitFor(t, runs[0].ID, finished)
-	if final.Steps[0].Output != "Agent.Finished ag-1" {
+	if final.Steps[0].Output != "Session.Finished se-1" {
 		t.Fatalf("hook output = %q", final.Steps[0].Output)
 	}
 }
 
-func TestAgentStateReportsOutcomeFromJSON(t *testing.T) {
+func TestSessionStateReportsOutcomeFromJSON(t *testing.T) {
 	st := openStore(t)
-	am, err := agent.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	eng, w := newTestEngine(t, st, am)
 	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
-id: agent-state
+id: session-state
 initial: ask
 states:
   ask:
@@ -528,16 +528,16 @@ states:
 		t.Fatalf("status = %q (%s)", final.Status, final.Error)
 	}
 	a := final.Steps[0]
-	if a.AgentID == "" || a.Outcome != protocol.WorkflowOutcomeOK {
-		t.Fatalf("agent attempt = %+v", a)
+	if a.SessionID == "" || a.Outcome != protocol.WorkflowOutcomeOK {
+		t.Fatalf("session attempt = %+v", a)
 	}
-	snap, ok := am.Get(a.AgentID)
+	snap, ok := am.Get(a.SessionID)
 	if !ok || snap.Labels[LabelWorkflowRun] != run.ID || snap.Title != "Review auth" || !snap.Archived {
-		t.Fatalf("agent snapshot = %+v", snap)
+		t.Fatalf("session snapshot = %+v", snap)
 	}
 }
 
-func TestExtractJSONObjectAndAgentPrompt(t *testing.T) {
+func TestExtractJSONObjectAndSessionPrompt(t *testing.T) {
 	cases := map[string]string{
 		`{"outcome":"approved"}`: "approved",
 		"Looks fine.\n```json\n{\"outcome\": \"changes\", \"notes\": {\"a\": 1}}\n```\n": "changes",
@@ -552,11 +552,11 @@ func TestExtractJSONObjectAndAgentPrompt(t *testing.T) {
 	step := protocol.WorkflowStep{}
 	step.On = map[string]protocol.WorkflowTransition{"approved": {Terminal: "done"}, "changes": {Next: "fix"}, "error": {Terminal: "failed"}}
 	step.Outputs = []string{"summary"}
-	got := agentPrompt("Review it", step)
+	got := sessionPrompt("Review it", step)
 	if !strings.Contains(got, `"approved", "changes"`) || !strings.Contains(got, `"summary"`) || strings.Contains(got, `"error"`) {
 		t.Fatalf("prompt = %q", got)
 	}
-	if agentPrompt("plain", protocol.WorkflowStep{}) != "plain" {
+	if sessionPrompt("plain", protocol.WorkflowStep{}) != "plain" {
 		t.Fatal("prompt changed without outcomes")
 	}
 }
@@ -660,11 +660,11 @@ states:
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A run the daemon stopped while preparing the worktree: the attempt started but no agent was created yet.
+	// A run the daemon stopped while preparing the worktree: the attempt started but no session was created yet.
 	started := time.Now().UTC()
 	if err := st.SaveWorkflowRun(protocol.WorkflowRun{
 		ID: "wfrun-wtrecov", WorkflowID: wf.ID, Name: wf.Name, Status: "running", Cwd: t.TempDir(), StartedAt: started,
-		Steps:                    []protocol.WorkflowStepRun{{StepID: "work", Name: "work", Kind: "agent", Status: "running", StartedAt: started, WorkflowAttemptFields: protocol.WorkflowAttemptFields{Attempt: 1}}},
+		Steps:                    []protocol.WorkflowStepRun{{StepID: "work", Name: "work", Kind: "session", Status: "running", StartedAt: started, WorkflowAttemptFields: protocol.WorkflowAttemptFields{Attempt: 1}}},
 		WorkflowMachineRunFields: protocol.WorkflowMachineRunFields{CurrentState: "work", LoopCounts: map[string]int{"work": 1}},
 	}); err != nil {
 		t.Fatal(err)

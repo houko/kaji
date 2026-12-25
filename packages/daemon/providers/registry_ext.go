@@ -75,12 +75,12 @@ func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.
 	}
 	snap := p.Snapshot(ctx)
 	r.decorate(&snap)
-	var rows []protocol.AgentMetric
+	var rows []protocol.SessionMetric
 	add := func(label, value, tone string) {
 		if value == "" {
 			value = "—"
 		}
-		rows = append(rows, protocol.AgentMetric{Label: label, Value: value, Tone: tone})
+		rows = append(rows, protocol.SessionMetric{Label: label, Value: value, Tone: tone})
 	}
 	add("Provider", snap.Provider, "")
 	add("Label", snap.Label, "")

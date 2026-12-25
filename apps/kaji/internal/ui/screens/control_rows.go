@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// controlFollowed is how many rows from the top say what their agent does right now, which takes a subscription to each.
+// controlFollowed is how many rows from the top say what their session does right now, which takes a subscription to each.
 const controlFollowed = 12
 
 // controlRowState is a mounted row of the list.
@@ -45,7 +45,7 @@ func (c *controlPage) answers(row state.ControlRow) bool {
 
 // runs reports whether the row's work can be stopped from here.
 func (r controlRowState) runs() bool {
-	return r.row().Kind == state.AttentionWorking && r.live() && (r.row().Agent.ID != "" || r.row().Owner == state.ControlMission)
+	return r.row().Kind == state.AttentionWorking && r.live() && (r.row().Session.ID != "" || r.row().Owner == state.ControlMission)
 }
 
 func (r controlRowState) openMission() bool {
@@ -101,7 +101,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		},
 		Action: &phone.RowAction{TestID: "control-act-" + key, Shown: func() bool { return action() != controlNoAction }, Text: func() string {
 			if action() == controlRetry {
-				return locales.AgentMoveRetry(cx)
+				return locales.SessionMoveRetry(cx)
 			}
 			return locales.BotsResume(cx)
 		}, OnPress: c.steady(key, r.act)},
@@ -121,7 +121,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		var acts []phone.SwipeAction
 		switch {
 		case runs():
-			acts = append(acts, phone.SwipeAction{TestID: "control-stop-" + key, Text: func() string { return locales.AgentStop(cx) }, Icon: lucide.Square, Stops: true, OnPress: c.steady(key, r.stop)})
+			acts = append(acts, phone.SwipeAction{TestID: "control-stop-" + key, Text: func() string { return locales.SessionStop(cx) }, Icon: lucide.Square, Stops: true, OnPress: c.steady(key, r.stop)})
 		case completes():
 			acts = append(acts, phone.SwipeAction{TestID: "control-done-" + key, Text: func() string { return locales.PhControlDone(cx) }, Icon: lucide.Check, OnPress: c.steady(key, r.complete)})
 		}
@@ -160,7 +160,7 @@ func (r controlRowState) menu(key string, runs, completes, here func() bool) []c
 				shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, nil, nil),
 			}}
 		}},
-		when(runs, lucide.Square, "stop", locales.AgentStop, r.stop),
+		when(runs, lucide.Square, "stop", locales.SessionStop, r.stop),
 		when(completes, lucide.Check, "done", locales.PhControlDone, r.complete),
 	}
 }
@@ -174,7 +174,7 @@ func (r controlRowState) stop() {
 		}
 		return
 	}
-	r.app.Bots.StopAgent(row.Agent.ID)
+	r.app.Bots.StopSession(row.Session.ID)
 }
 
 func (r controlRowState) complete() {
@@ -186,7 +186,7 @@ type controlAct uint8
 
 const (
 	controlNoAction controlAct = iota
-	// controlResume goes on with a mission that stopped, controlRenew with a turn the account's limit stopped, and controlRetry sends an agent its last message again.
+	// controlResume goes on with a mission that stopped, controlRenew with a turn the account's limit stopped, and controlRetry sends a session its last message again.
 	controlResume
 	controlRenew
 	controlRetry
@@ -204,9 +204,9 @@ func (r controlRowState) action() controlAct {
 			return controlNoAction
 		}
 		return controlResume
-	case row.Agent.UsageLimit != nil:
+	case row.Session.UsageLimit != nil:
 		return controlRenew
-	case state.AgentAttention(row.Agent) != state.AttentionFailed || r.retrying.Get()[row.Agent.ID]:
+	case state.SessionAttention(row.Session) != state.AttentionFailed || r.retrying.Get()[row.Session.ID]:
 		// A sub-agent of it failed, which its own last message does not start again, or the message is already on its way.
 		return controlNoAction
 	case r.lastPrompt() != "" && r.app.Shell.Studio.Get() != nil:
@@ -225,27 +225,27 @@ func (r controlRowState) act() {
 			studio.Control(row.Mission, "resume", "")
 		}
 	case controlRenew:
-		app.SetAgentUsageLimit(row.Agent.ID, row.Agent.UsageLimit.RunID, nil, true)
+		app.SetSessionUsageLimit(row.Session.ID, row.Session.UsageLimit.RunID, nil, true)
 	case controlRetry:
-		id, prompt := row.Agent.ID, core.Untracked(r.cx, r.lastPrompt)
+		id, prompt := row.Session.ID, core.Untracked(r.cx, r.lastPrompt)
 		r.retry(id, true)
-		studio.CommandAgent(id, prompt, false, func(bool) { r.retry(id, false) })
+		studio.CommandSession(id, prompt, false, func(bool) { r.retry(id, false) })
 	}
 }
 
-func (c *controlPage) retry(agent string, on bool) {
+func (c *controlPage) retry(session string, on bool) {
 	next := maps.Clone(c.retrying.GetUntracked())
 	if on {
-		next[agent] = true
+		next[session] = true
 	} else {
-		delete(next, agent)
+		delete(next, session)
 	}
 	c.retrying.Set(next)
 }
 
-// lastPrompt is the user's last message to the row's agent in full, "" while it is not known or had files, which go with a message from the conversation only.
+// lastPrompt is the user's last message to the row's session in full, "" while it is not known or had files, which go with a message from the conversation only.
 func (r controlRowState) lastPrompt() string {
-	rows := r.app.TimelineSignal(r.row().Agent.ID).Get()
+	rows := r.app.TimelineSignal(r.row().Session.ID).Get()
 	for i := len(rows) - 1; i >= 0; i-- {
 		if it := rows[i].Item; it.Type == protocol.TimelineUserMessage && !rows[i].Retired {
 			if len(it.Attachments) > 0 {
@@ -264,13 +264,13 @@ func (c *controlPage) unsent(row state.ControlRow) string {
 	}
 	for _, e := range c.app.Outbox.Entries() {
 		ws := e.WorkspaceID
-		if e.AgentID != "" {
-			agents := c.app.Agents.Get()
-			if i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.ID == e.AgentID }); i >= 0 {
-				ws = agents[i].WorkspaceID
+		if e.SessionID != "" {
+			sessions := c.app.Sessions.Get()
+			if i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.ID == e.SessionID }); i >= 0 {
+				ws = sessions[i].WorkspaceID
 			}
 		}
-		if e.AgentID != "" && e.AgentID == row.Agent.ID || ws != "" && ws == row.Workspace.ID {
+		if e.SessionID != "" && e.SessionID == row.Session.ID || ws != "" && ws == row.Workspace.ID {
 			return e.Summary()
 		}
 	}
@@ -296,7 +296,7 @@ func (r controlRowState) tone() phone.Tone {
 // preview is what the row says: what it asks, why it failed, what it does or what came of it.
 func (r controlRowState) preview() string {
 	cx, row := r.cx, r.row()
-	said := cmp.Or(row.Agent.LastAssistantText, row.Agent.LastUserText)
+	said := cmp.Or(row.Session.LastAssistantText, row.Session.LastUserText)
 	switch r.tone() {
 	case phone.ToneWaiting:
 		if len(row.Requests) == 0 {
@@ -311,16 +311,16 @@ func (r controlRowState) preview() string {
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
-			return protocol.PreviewText(cmp.Or(controlWaitText(cx, row.Mission.WaitReason), row.Agent.LastError, studioPhase(cx, row.Mission)))
+			return protocol.PreviewText(cmp.Or(controlWaitText(cx, row.Mission.WaitReason), row.Session.LastError, studioPhase(cx, row.Mission)))
 		}
-		return protocol.PreviewText(cmp.Or(row.Agent.LastError, theme.AttentionLabel(cx, row.Kind)))
+		return protocol.PreviewText(cmp.Or(row.Session.LastError, theme.AttentionLabel(cx, row.Kind)))
 	}
 	if row.Kind == state.AttentionWorking {
-		if waits := theme.WaitingLabel(cx, row.Agent); waits != "" && r.live() {
+		if waits := theme.WaitingLabel(cx, row.Session); waits != "" && r.live() {
 			return waits
 		}
 		if row.HostID == "" {
-			if text := controlDoing(cx, r.app.TimelineSignal(row.Agent.ID).Get(), r.live()); text != "" {
+			if text := controlDoing(cx, r.app.TimelineSignal(row.Session.ID).Get(), r.live()); text != "" {
 				return text
 			}
 		}
@@ -358,7 +358,7 @@ func controlDecided(cx *core.Scope, m protocol.BotItem) string {
 	return strategyAction(cx, next.Action) + " · " + text
 }
 
-// controlDoing says what the agent of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the agent thinks or writes.
+// controlDoing says what the session of rows does, the tool it called last, and what it did last once its host is gone. It is empty while the session thinks or writes.
 func controlDoing(cx *core.Scope, rows []protocol.TimelineRow, now bool) string {
 	i := len(rows) - 1
 	for i >= 0 && (rows[i].Retired || rows[i].Item.Type == protocol.TimelineTodo || rows[i].Item.Type == protocol.TimelineNotification || rows[i].Item.Type == protocol.TimelineAutoReview) {
@@ -447,7 +447,7 @@ func (c *controlPage) matches() []state.ControlRow {
 	query := strings.ToLower(strings.TrimSpace(c.query.Get()))
 	var out []state.ControlRow
 	for _, r := range c.app.Control.Rows.Get() {
-		if query == "" || slices.ContainsFunc([]string{phone.RowName(r), phone.RowWork(r), phone.RowPlace(c.app, r), r.Agent.Title, r.Agent.LastUserText, r.Agent.LastAssistantText}, func(s string) bool {
+		if query == "" || slices.ContainsFunc([]string{phone.RowName(r), phone.RowWork(r), phone.RowPlace(c.app, r), r.Session.Title, r.Session.LastUserText, r.Session.LastAssistantText}, func(s string) bool {
 			return strings.Contains(strings.ToLower(s), query)
 		}) {
 			out = append(out, r)
@@ -456,7 +456,7 @@ func (c *controlPage) matches() []state.ControlRow {
 	return out
 }
 
-// followTurns reads the timeline of the agents at work near the top, which has what they do, and of those that failed, which has what to send again.
+// followTurns reads the timeline of the sessions at work near the top, which has what they do, and of those that failed, which has what to send again.
 func (c *controlPage) followTurns() {
 	c.cx.Effect(func() {
 		var ids []string
@@ -464,8 +464,8 @@ func (c *controlPage) followTurns() {
 			if len(ids) == controlFollowed {
 				break
 			}
-			if r.HostID == "" && r.Agent.ID != "" && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionFailed) {
-				ids = append(ids, r.Agent.ID)
+			if r.HostID == "" && r.Session.ID != "" && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionFailed) {
+				ids = append(ids, r.Session.ID)
 			}
 		}
 		c.cx.Untrack(func() {

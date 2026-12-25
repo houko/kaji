@@ -54,7 +54,7 @@ web:
 apple:
   info:
     NSCameraUsageDescription: Scan the code your computer shows to pair with it.
-    NSMicrophoneUsageDescription: Dictate messages and talk to your agents.
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).

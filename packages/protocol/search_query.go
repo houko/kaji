@@ -17,7 +17,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Agent search query language, shared by the command center, the CLI and the agents' MCP tools (Amp's thread search filters, Alma's in:/model:/before: fields). Free terms and "quoted phrases" must all appear in one indexed entry, -term excludes entries holding it, and field:value filters narrow the agents searched; a field repeated with different values matches any of them.
+// Session search query language, shared by the command center, the CLI and the sessions' MCP tools (Amp's thread search filters, Alma's in:/model:/before: fields). Free terms and "quoted phrases" must all appear in one indexed entry, -term excludes entries holding it, and field:value filters narrow the sessions searched; a field repeated with different values matches any of them.
 
 // Kinds of entry a ChatSearchMatch points at.
 const (
@@ -34,7 +34,7 @@ const (
 	SearchArchivedAny   = "any"
 )
 
-// Values of the status: field; attention matches agents waiting on the user whatever their run state.
+// Values of the status: field; attention matches sessions waiting on the user whatever their run state.
 const (
 	SearchStatusRunning   = "running"
 	SearchStatusIdle      = "idle"
@@ -91,7 +91,7 @@ func (w SearchWarning) String() string {
 	}
 }
 
-// SearchQuery is a parsed agent search query. Terms and Exclude are normalized with NormalizeSearchText; field values are kept as typed.
+// SearchQuery is a parsed session search query. Terms and Exclude are normalized with NormalizeSearchText; field values are kept as typed.
 type SearchQuery struct {
 	Terms   []string
 	Exclude []string
@@ -108,7 +108,7 @@ type SearchQuery struct {
 	Commits    []string
 	// Archived is SearchArchivedFalse unless archived: says otherwise.
 	Archived string
-	// Pinned is nil unless pinned: is given; it filters on the agent's workspace being pinned.
+	// Pinned is nil unless pinned: is given; it filters on the session's workspace being pinned.
 	Pinned *bool
 	// PR is "", "true", "false" or a change request number.
 	PR string
@@ -117,12 +117,12 @@ type SearchQuery struct {
 	Before time.Time
 }
 
-// HasText reports whether the query searches text rather than only filtering agents.
+// HasText reports whether the query searches text rather than only filtering sessions.
 func (q SearchQuery) HasText() bool {
 	return len(q.Terms) > 0 || len(q.Exclude) > 0
 }
 
-// ParseSearchQuery parses an agent search query; now anchors relative dates (today, 3d) in its location. Unknown fields stay as literal terms and every token the parser could not use is reported as a warning.
+// ParseSearchQuery parses a session search query; now anchors relative dates (today, 3d) in its location. Unknown fields stay as literal terms and every token the parser could not use is reported as a warning.
 func ParseSearchQuery(q string, now time.Time) (SearchQuery, []SearchWarning) {
 	out := SearchQuery{Archived: SearchArchivedFalse}
 	var warns []SearchWarning

@@ -93,7 +93,7 @@ func ScheduleRunnerReliabilityVisual(t *testing.T) {
 	create := func(sc protocol.Schedule) protocol.Schedule {
 		t.Helper()
 		sc.WorkspaceID, sc.Cwd = ws.ID, ws.Cwd
-		if !sc.TargetsAgent() {
+		if !sc.TargetsSession() {
 			sc.Provider = "demo"
 		}
 		call(func(ctx context.Context) (err error) { sc, err = cl.CreateSchedule(ctx, sc); return err })
@@ -115,8 +115,8 @@ func ScheduleRunnerReliabilityVisual(t *testing.T) {
 	waitScheduleRuntime(t, cl, func(s protocol.ScheduleRuntimeSnapshot) bool { return slices.Contains(s.Waiting, audit.ID) })
 	slow(audit)
 
-	// The check-in targets the busy build agent, so its due run is deferred instead of failing.
-	checkIn := create(protocol.Schedule{Name: "Build check-in", Prompt: "How is the build going?", TargetAgentID: run.AgentID, EveryMs: 1000})
+	// The check-in targets the busy build session, so its due run is deferred instead of failing.
+	checkIn := create(protocol.Schedule{Name: "Build check-in", Prompt: "How is the build going?", TargetSessionID: run.SessionID, EveryMs: 1000})
 	waitScheduleRuntime(t, cl, func(s protocol.ScheduleRuntimeSnapshot) bool { return slices.Contains(s.Deferred, checkIn.ID) })
 	slow(checkIn)
 	call(func(ctx context.Context) error {
@@ -130,7 +130,7 @@ func ScheduleRunnerReliabilityVisual(t *testing.T) {
 	fixture.OpenAutomationsTab(app, "schedules")
 	app.WaitFor(`text:"1/1 running · 1 waiting · 1 deferred"`, 5*time.Second)
 	app.WaitFor("id:schedule-card-"+checkIn.ID+" >> text:/Deferred ×\\d+/", 5*time.Second)
-	app.WaitFor("text:/Agent: .* · Agent busy, retry \\d\\d:\\d\\d · Next/", 5*time.Second)
+	app.WaitFor("text:/Session: .* · Session busy, retry \\d\\d:\\d\\d · Next/", 5*time.Second)
 	app.Settle()
 	app.Screenshot("schedule-runtime-deferred")
 

@@ -27,7 +27,7 @@ var phoneTools = []struct{ kind, key, ready string }{
 	{"design", "mod+alt+8", "id:design-brief"},
 }
 
-// openThread opens the workspace's conversation from Spaces and waits for the agent's reply.
+// openThread opens the workspace's conversation from Spaces and waits for the session's reply.
 func openThread(app *nsgotest.App, workspaceID string) {
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, workspaceID)
@@ -60,7 +60,7 @@ next:
 	return out
 }
 
-// AcceptPhoneThread follows a conversation on a phone: one line for what the agent did, which opens its steps and their output; a message's actions on a long press, with a question before a fork and a rewind; a draft that stands beside Stop while the agent works and survives a tool's page; an answered request that leaves a line behind; and the changes with a comment and the one button that sends it.
+// AcceptPhoneThread follows a conversation on a phone: one line for what the session did, which opens its steps and their output; a message's actions on a long press, with a question before a fork and a rewind; a draft that stands beside Stop while the session works and survives a tool's page; an answered request that leaves a line behind; and the changes with a comment and the one button that sends it.
 func AcceptPhoneThread(t *testing.T) {
 	app, cl, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -95,44 +95,44 @@ func AcceptPhoneThread(t *testing.T) {
 	app.WaitFor("id:thread-fork-cancel", 3*time.Second)
 	app.Press("id:thread-fork-cancel")
 	app.WaitForGone("id:thread-fork-cancel", 3*time.Second)
-	if agents, err := cl.ListAgents(ctx, "", false); err != nil || len(agents) != 1 {
-		t.Fatalf("a cancelled fork made an agent: %v, %d agents", err, len(agents))
+	if sessions, err := cl.ListSessions(ctx, "", false); err != nil || len(sessions) != 1 {
+		t.Fatalf("a cancelled fork made a session: %v, %d sessions", err, len(sessions))
 	}
 
-	// While the agent works, a draft leaves Stop where it is. The draft survives a tool's page.
-	app.Type("id:agent-composer-input", "Tail the log and hang forever")
-	app.Press("id:agent-composer >> label:Send")
-	app.WaitFor("id:agent-composer >> label:Stop", 5*time.Second)
+	// While the session works, a draft leaves Stop where it is. The draft survives a tool's page.
+	app.Type("id:session-composer-input", "Tail the log and hang forever")
+	app.Press("id:session-composer >> label:Send")
+	app.WaitFor("id:session-composer >> label:Stop", 5*time.Second)
 	app.WaitFor("id:thread-working", 5*time.Second)
-	app.Type("id:agent-composer-input", "Wait five seconds at most")
-	app.WaitFor("id:agent-composer >> label:Stop", 3*time.Second)
+	app.Type("id:session-composer-input", "Wait five seconds at most")
+	app.WaitFor("id:session-composer >> label:Stop", 3*time.Second)
 	app.Settle()
 	app.Screenshot("phone-thread/04-draft-while-running")
 	app.Press("id:thread-diff")
 	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
 	app.Back()
-	app.WaitFor("id:agent-composer-input", 3*time.Second)
-	if got := app.Find("id:agent-composer-input").Text; got != "Wait five seconds at most" {
+	app.WaitFor("id:session-composer-input", 3*time.Second)
+	if got := app.Find("id:session-composer-input").Text; got != "Wait five seconds at most" {
 		t.Fatalf("the draft after a tool's page is %q", got)
 	}
-	app.Press("id:agent-composer >> label:Stop")
-	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
+	app.Press("id:session-composer >> label:Stop")
+	sessionIdle(ctx, t, cl.GetSession, ws.Session.ID)
 
 	// A permission is answered in the conversation, and leaves a line while its turn goes on.
-	app.Clear("id:agent-composer-input")
-	app.Type("id:agent-composer-input", "Run shell verification with permission")
-	app.Press("id:agent-composer >> label:Send")
+	app.Clear("id:session-composer-input")
+	app.Type("id:session-composer-input", "Run shell verification with permission")
+	app.Press("id:session-composer >> label:Send")
 	app.WaitFor("id:request-card >> id:request-allow", 10*time.Second)
 	app.Settle()
 	app.Screenshot("phone-thread/05-request")
 	app.Advance(state.CardGuard)
 	app.Press("id:request-allow")
 	app.WaitForGone("id:request-allow", 5*time.Second)
-	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
+	sessionIdle(ctx, t, cl.GetSession, ws.Session.ID)
 	// The outcome stands in the dock's place for as long as it is held, and a target's clock only moves when told.
 	app.Advance(2 * state.AnswerHold)
 
-	// The changes: a comment on the first changed line, then the button that sends it to the agent.
+	// The changes: a comment on the first changed line, then the button that sends it to the session.
 	app.Press("id:thread-diff")
 	app.WaitFor("id:diff-files", 5*time.Second)
 	app.WaitFor("id:pane-diff >> text:README.md >> nth=0", 5*time.Second)
@@ -162,18 +162,18 @@ func AcceptPhoneThread(t *testing.T) {
 	app.Screenshot("phone-thread/07-comment")
 	app.Press("id:btn-send-review")
 	app.WaitForGone("id:btn-send-review", 5*time.Second)
-	agentIdle(ctx, t, cl.GetAgent, ws.Agent.ID)
+	sessionIdle(ctx, t, cl.GetSession, ws.Session.ID)
 }
 
-// agentIdle waits until the agent's turn has started and ended.
-func agentIdle(ctx context.Context, t *testing.T, get func(context.Context, string) (protocol.AgentSnapshot, error), id string) {
+// sessionIdle waits until the session's turn has started and ended.
+func sessionIdle(ctx context.Context, t *testing.T, get func(context.Context, string) (protocol.SessionSnapshot, error), id string) {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		if a, err := get(ctx, id); err == nil && a.Status != protocol.AgentStatusRunning && a.Status != protocol.AgentStatusInitializing && len(a.QueuedMessages) == 0 {
+		if a, err := get(ctx, id); err == nil && a.Status != protocol.SessionStatusRunning && a.Status != protocol.SessionStatusInitializing && len(a.QueuedMessages) == 0 {
 			return
 		}
 	}
-	t.Fatal("the agent kept running")
+	t.Fatal("the session kept running")
 }
 
 // AcceptPhoneTools opens every tool as a page of the narrowest phone, in each language with large text, and checks that nothing leaves the screen, that every target is big enough and that back returns to the conversation. The terminal must not bring the keyboard up by itself.
@@ -206,7 +206,7 @@ func AcceptPhoneTools(t *testing.T) {
 					t.Error("the terminal took the keyboard before it was tapped")
 				}
 				app.Back()
-				app.WaitFor("id:agent-composer", 5*time.Second)
+				app.WaitFor("id:session-composer", 5*time.Second)
 			}
 		})
 	}

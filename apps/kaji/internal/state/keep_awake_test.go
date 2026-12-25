@@ -32,39 +32,39 @@ func (d *fakeConfigDaemon) replyKeepAwake(req configSaveReq, st protocol.KeepAwa
 	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 }
 
-// The selector skips a choice equal to the mode it shows, so the chosen mode has to show before the daemon answers: picking Off and then While agents run again would otherwise leave the daemon on Off.
+// The selector skips a choice equal to the mode it shows, so the chosen mode has to show before the daemon answers: picking Off and then While sessions run again would otherwise leave the daemon on Off.
 func TestKeepAwakeChoiceShowsBeforeTheDaemonAnswers(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
-	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true})
+	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true})
 
 	h.s.SetKeepAwakeMode(protocol.KeepAwakeOff)
 	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeOff {
 		t.Fatalf("mode shown right after choosing Off = %q, want off", got)
 	}
 	first := h.daemon.nextKeepAwakeSet(t)
-	h.s.SetKeepAwakeMode(protocol.KeepAwakeAgent)
+	h.s.SetKeepAwakeMode(protocol.KeepAwakeSession)
 	second := h.daemon.nextKeepAwakeSet(t)
-	if first.cfg.KeepAwake != protocol.KeepAwakeOff || second.cfg.KeepAwake != protocol.KeepAwakeAgent {
-		t.Fatalf("sets sent = %q then %q, want off then agent", first.cfg.KeepAwake, second.cfg.KeepAwake)
+	if first.cfg.KeepAwake != protocol.KeepAwakeOff || second.cfg.KeepAwake != protocol.KeepAwakeSession {
+		t.Fatalf("sets sent = %q then %q, want off then session", first.cfg.KeepAwake, second.cfg.KeepAwake)
 	}
 
 	h.daemon.replyKeepAwake(first, protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeOff, Supported: true}, "")
 	h.runPost(t)
-	h.daemon.replyKeepAwake(second, protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true}, "")
+	h.daemon.replyKeepAwake(second, protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true}, "")
 	h.runPost(t)
-	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeAgent {
-		t.Fatalf("mode shown after both replies = %q, want agent", got)
+	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeSession {
+		t.Fatalf("mode shown after both replies = %q, want session", got)
 	}
 }
 
 func TestKeepAwakeChoiceTheDaemonRejectsIsUndone(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
-	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true})
+	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true})
 
 	h.s.SetKeepAwakeMode(protocol.KeepAwakeOn)
 	h.daemon.replyKeepAwake(h.daemon.nextKeepAwakeSet(t), protocol.KeepAwakeStatus{}, "no sleep assertion")
 	h.runPost(t)
-	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeAgent {
-		t.Fatalf("mode shown after the daemon rejected On = %q, want agent", got)
+	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeSession {
+		t.Fatalf("mode shown after the daemon rejected On = %q, want session", got)
 	}
 }

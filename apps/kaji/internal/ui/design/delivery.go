@@ -56,7 +56,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 				if d.Parent != "" {
 					desc += " · " + locales.DeliveryOriginal(cx) + " " + d.Parent
 				}
-				if a := app.Agent(d.Agent); a != nil {
+				if a := app.Session(d.Session); a != nil {
 					desc += " · " + a.Title
 				}
 				return desc
@@ -192,7 +192,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 						}
 						return
 					}
-					if d.Agent != app.SelectedAgentID.GetUntracked() || !app.SubmitDelivery(r, html()) {
+					if d.Session != app.SelectedSessionID.GetUntracked() || !app.SubmitDelivery(r, html()) {
 						app.NotifyError(locales.DeliveryStale(cx))
 						return
 					}

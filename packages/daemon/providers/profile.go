@@ -152,7 +152,7 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 	return snap
 }
 
-func hasMode(modes []protocol.AgentMode, id string) bool {
+func hasMode(modes []protocol.SessionMode, id string) bool {
 	for _, m := range modes {
 		if m.ID == id {
 			return true
@@ -353,12 +353,12 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	return res, err
 }
 
-func (p *profileProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *profileProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
 	if p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
 		return nil, nil
 	}
-	list, err := p.base.ListSessions(ctx, cwd)
+	list, err := p.base.ListProviderSessions(ctx, cwd)
 	for i := range list {
 		list[i].Provider = p.id
 	}
@@ -374,30 +374,30 @@ func (p *profileProvider) CheckConnection(ctx context.Context) (ok bool, err err
 	return true, c.CheckConnection(ctx)
 }
 
-// SupportsSteering forwards the base provider's mid-turn steering support; the agent manager checks it on the registered (wrapped) provider.
+// SupportsSteering forwards the base provider's mid-turn steering support; the session manager checks it on the registered (wrapped) provider.
 func (p *profileProvider) SupportsSteering() bool {
 	sp, ok := p.base.(SteeringProvider)
 	return ok && sp.SupportsSteering()
 }
 
-// StopBackgroundWork forwards a background work stop to the base provider; the agent manager checks for it on the registered (wrapped) provider.
-func (p *profileProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
+// StopBackgroundWork forwards a background work stop to the base provider; the session manager checks for it on the registered (wrapped) provider.
+func (p *profileProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
 	st, ok := p.turns.(BackgroundWorkStopper)
 	if !ok {
 		return fmt.Errorf("provider %q cannot stop background work", p.id)
 	}
-	return st.StopBackgroundWork(ctx, agentID, itemID)
+	return st.StopBackgroundWork(ctx, sessionID, itemID)
 }
 
 // CloseSession releases the base provider's long-lived per-agent session, if it keeps one.
-func (p *profileProvider) CloseSession(agentID string) {
+func (p *profileProvider) CloseSession(sessionID string) {
 	if c, ok := p.turns.(SessionCloser); ok {
-		c.CloseSession(agentID)
+		c.CloseSession(sessionID)
 	}
 }
 
 // RewindConversation forwards a native rewind to the base provider with this profile's launch override.
-func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
+func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error) {
 	rw, ok := p.base.(ConversationRewinder)
 	if !ok {
 		return nil, ErrRewindUnsupported
@@ -410,12 +410,12 @@ func (p *profileProvider) RewindConversation(ctx context.Context, req RewindRequ
 	return handle, err
 }
 
-func (p *profileProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
+func (p *profileProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
 	hr, ok := p.base.(HistoryReader)
 	if !ok {
 		return nil, fmt.Errorf("provider %q cannot read session history", p.id)
 	}
-	return hr.ReadSessionHistory(ctx, sessionID, cwd)
+	return hr.ReadSessionHistory(ctx, providerSessionID, cwd)
 }
 
 // ListCommands returns the provider's native commands, falling back to those seen during the last catalog probe.

@@ -285,9 +285,9 @@ type pendingTerminalLaunch struct {
 	at        time.Time
 }
 
-// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat agent (Paseo's new-workspace LaunchTarget).
+// CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat session (Paseo's new-workspace LaunchTarget).
 func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string) {
-	req.InitialAgent = nil
+	req.InitialSession = nil
 	req.InitialPrompt = ""
 	s.mu.Lock()
 	s.pendingTermLaunch = &pendingTerminalLaunch{profileID: profileID, at: time.Now()}

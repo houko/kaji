@@ -397,7 +397,7 @@ func writeStudioItem(w io.Writer, it protocol.BotItem) {
 		{"Lead", fmt.Sprintf("%s (%s)", m.Lead, model)},
 		{"Project", m.ProjectID},
 		{"Workspace", it.WorkspaceID},
-		{"Agent", it.AgentID},
+		{"Session", it.SessionID},
 		{"Usage", usage},
 		{"Check", cmdutil.FirstLine(check)},
 		{"Decision", strings.TrimSpace(m.Decision + "  " + cmdutil.FirstLine(m.DecisionReason))},
@@ -431,8 +431,8 @@ func writeStudioItem(w io.Writer, it protocol.BotItem) {
 		if status != "" {
 			fmt.Fprintf(&team, "  %s", status)
 		}
-		if h.AgentID != "" {
-			fmt.Fprintf(&team, "  %s", h.AgentID)
+		if h.SessionID != "" {
+			fmt.Fprintf(&team, "  %s", h.SessionID)
 		}
 		fmt.Fprintf(&team, "\n   %s\n", cmdutil.FirstLine(h.Task))
 		if i < len(m.Tasks) {

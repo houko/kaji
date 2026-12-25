@@ -29,7 +29,7 @@ func fitsPhone(t *testing.T, s phoneScene, width core.Points) {
 	}
 }
 
-// TestPhoneRuleSheet makes a rule of what the agent said: closing the sheet keeps it for later, and it is adopted once it says what applies where.
+// TestPhoneRuleSheet makes a rule of what the session said: closing the sheet keeps it for later, and it is adopted once it says what applies where.
 func TestPhoneRuleSheet(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
 		t.Run(lang, func(t *testing.T) {
@@ -92,23 +92,23 @@ func TestPhoneRuleSheet(t *testing.T) {
 // TestPhoneSideChat asks beside the conversation: the sheet shows the exchange as the conversation would, stops the answer and brings a finished one over.
 func TestPhoneSideChat(t *testing.T) {
 	s, h := startLive(t, loginTurn(), PhoneView)
-	side := protocol.AgentSnapshot{ID: "side", WorkspaceID: "w", Cwd: "/work", Title: "Which files did you read?", Provider: "claude", ParentAgentID: "a", SideChatOf: "a", Status: protocol.AgentStatusRunning}
-	put := func(status protocol.AgentStatus, rows ...protocol.TimelineItem) {
+	side := protocol.SessionSnapshot{ID: "side", WorkspaceID: "w", Cwd: "/work", Title: "Which files did you read?", Provider: "claude", ParentSessionID: "a", SideChatOf: "a", Status: protocol.SessionStatusRunning}
+	put := func(status protocol.SessionStatus, rows ...protocol.TimelineItem) {
 		s.Post(func() {
 			side.Status = status
-			s.state.Agents.Update(func(all []protocol.AgentSnapshot) []protocol.AgentSnapshot {
-				return append(slices.DeleteFunc(slices.Clone(all), func(a protocol.AgentSnapshot) bool { return a.ID == side.ID }), side)
+			s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
+				return append(slices.DeleteFunc(slices.Clone(all), func(a protocol.SessionSnapshot) bool { return a.ID == side.ID }), side)
 			})
 			out := make([]protocol.TimelineRow, len(rows))
 			for i, it := range rows {
 				it.TurnID = "s"
-				out[i] = protocol.TimelineRow{AgentID: side.ID, Sequence: int64(i + 1), Item: it}
+				out[i] = protocol.TimelineRow{SessionID: side.ID, Sequence: int64(i + 1), Item: it}
 			}
 			s.state.TimelineSignal(side.ID).Set(out)
 		})
 	}
 	asked := protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Which files did you read?"}
-	put(protocol.AgentStatusRunning, asked)
+	put(protocol.SessionStatusRunning, asked)
 	s.Post(func() { s.state.OpenSideChat(side.ID) })
 	const sheet = "id:compact-side-chat-sheet >> "
 	s.WaitFor(sheet+"id:side-chat-conversation >> text:Which files did you read?", 3*time.Second)
@@ -119,24 +119,24 @@ func TestPhoneSideChat(t *testing.T) {
 		t.Error("an unfinished answer can be added to the conversation")
 	}
 	s.Press("id:side-chat-stop")
-	s.WaitUntil(3*time.Second, func() bool { return h.count(protocol.MsgAbortAgentReq) == 1 })
+	s.WaitUntil(3*time.Second, func() bool { return h.count(protocol.MsgAbortSessionReq) == 1 })
 
-	put(protocol.AgentStatusIdle, asked, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "s1", Text: "Three: refresh.go, store.go and client.go."})
+	put(protocol.SessionStatusIdle, asked, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "s1", Text: "Three: refresh.go, store.go and client.go."})
 	s.WaitFor(sheet+"text:/refresh.go, store.go/", 3*time.Second)
 	s.WaitForGone("id:side-chat-stop", 3*time.Second)
 	s.Type("id:side-chat-composer", "And which tests?")
 	s.Press("id:side-chat-send")
-	s.WaitUntil(3*time.Second, func() bool { return h.count(protocol.MsgSendAgentMsgReq) == 1 })
-	var sent protocol.SendAgentMessageRequest
-	h.last(t, protocol.MsgSendAgentMsgReq, &sent)
-	if sent.AgentID != side.ID || sent.Text != "And which tests?" {
+	s.WaitUntil(3*time.Second, func() bool { return h.count(protocol.MsgSendSessionMsgReq) == 1 })
+	var sent protocol.SendSessionMessageRequest
+	h.last(t, protocol.MsgSendSessionMsgReq, &sent)
+	if sent.SessionID != side.ID || sent.Text != "And which tests?" {
 		t.Fatalf("the side chat sent %+v", sent)
 	}
 
 	s.Press("id:side-chat-add-to-chat")
 	s.WaitForGone("id:side-chat-conversation", 3*time.Second)
 	s.WaitUntil(3*time.Second, func() bool {
-		return slices.ContainsFunc(s.state.PendingAttachments.GetUntracked(), func(a protocol.AgentAttachment) bool { return a.Type == protocol.AttachmentSideChatResult })
+		return slices.ContainsFunc(s.state.PendingAttachments.GetUntracked(), func(a protocol.SessionAttachment) bool { return a.Type == protocol.AttachmentSideChatResult })
 	})
 }
 
@@ -169,7 +169,7 @@ func TestPhoneRestackCard(t *testing.T) {
 	}
 }
 
-// TestPhoneVisual shows a page an agent published, opens it in a sheet with its actions, and says so when its file is gone.
+// TestPhoneVisual shows a page a session published, opens it in a sheet with its actions, and says so when its file is gone.
 func TestPhoneVisual(t *testing.T) {
 	h := newRecordingHost(t)
 	h.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{Content: "<p>Test time by package</p>"})
@@ -178,9 +178,9 @@ func TestPhoneVisual(t *testing.T) {
 	show := func(seq int64, id string) {
 		s.Post(func() {
 			s.state.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work"}})
-			s.state.Agents.Set([]protocol.AgentSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.AgentStatusIdle}})
-			s.state.OpenAgent("a")
-			s.state.TimelineSignal("a").Set([]protocol.TimelineRow{{AgentID: "a", Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineVisual, VisualID: id, Title: "Test time by package", VisualHeight: 240, TurnID: "t"}}})
+			s.state.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle}})
+			s.state.OpenSession("a")
+			s.state.TimelineSignal("a").Set([]protocol.TimelineRow{{SessionID: "a", Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineVisual, VisualID: id, Title: "Test time by package", VisualHeight: 240, TurnID: "t"}}})
 		})
 	}
 	// What the app loads on connecting replaces what a test puts in its place.

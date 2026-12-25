@@ -14,81 +14,81 @@ import (
 const turnExtensionChunk = 100
 
 // FetchTimelineTail returns the latest active rows, oldest first. With wholeTurns the page extends back to the start of the oldest turn it touches, so a large run can exceed limit. hasOlder reports whether active rows exist before the page.
-func (s *Store) FetchTimelineTail(agentID string, limit int, wholeTurns bool) ([]protocol.TimelineRow, bool, error) {
-	return s.FetchTimelineBefore(agentID, math.MaxInt64, limit, wholeTurns)
+func (s *Store) FetchTimelineTail(sessionID string, limit int, wholeTurns bool) ([]protocol.TimelineRow, bool, error) {
+	return s.FetchTimelineBefore(sessionID, math.MaxInt64, limit, wholeTurns)
 }
 
 // FetchTimelineBefore returns up to limit active rows with seq < beforeSeq, oldest first, extended to whole turns when asked.
-func (s *Store) FetchTimelineBefore(agentID string, beforeSeq int64, limit int, wholeTurns bool) ([]protocol.TimelineRow, bool, error) {
+func (s *Store) FetchTimelineBefore(sessionID string, beforeSeq int64, limit int, wholeTurns bool) ([]protocol.TimelineRow, bool, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = protocol.DefaultTimelinePageSize
 	}
-	rows, err := s.activeRowsBefore(agentID, beforeSeq, limit)
+	rows, err := s.activeRowsBefore(sessionID, beforeSeq, limit)
 	if err != nil || len(rows) == 0 {
 		return rows, false, err
 	}
 	if wholeTurns {
-		if rows, err = s.extendToTurnStart(agentID, rows); err != nil {
+		if rows, err = s.extendToTurnStart(sessionID, rows); err != nil {
 			return nil, false, err
 		}
 	}
-	hasOlder, err := s.HasTimelineRowsBefore(agentID, rows[0].Sequence)
+	hasOlder, err := s.HasTimelineRowsBefore(sessionID, rows[0].Sequence)
 	return rows, hasOlder, err
 }
 
 // TimelineHeadSeq returns the newest active row sequence, or 0 for an empty timeline.
-func (s *Store) TimelineHeadSeq(agentID string) (int64, error) {
+func (s *Store) TimelineHeadSeq(sessionID string) (int64, error) {
 	var head int64
-	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ? AND retired = 0`, agentID).Scan(&head)
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`, sessionID).Scan(&head)
 	return head, err
 }
 
 // HasTimelineRowsAfter reports whether active rows exist with seq > afterSeq.
-func (s *Store) HasTimelineRowsAfter(agentID string, afterSeq int64) (bool, error) {
+func (s *Store) HasTimelineRowsAfter(sessionID string, afterSeq int64) (bool, error) {
 	var exists int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq > ?)`, agentID, afterSeq).Scan(&exists)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ?)`, sessionID, afterSeq).Scan(&exists)
 	return exists != 0, err
 }
 
 // ListTimelinePrompts returns the active user_message rows, oldest first.
-func (s *Store) ListTimelinePrompts(agentID string) ([]protocol.TimelineRow, error) {
-	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND json_extract(item_json, '$.type') = ? ORDER BY seq ASC`, agentID, string(protocol.TimelineUserMessage))
+func (s *Store) ListTimelinePrompts(sessionID string) ([]protocol.TimelineRow, error) {
+	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND json_extract(item_json, '$.type') = ? ORDER BY seq ASC`, sessionID, string(protocol.TimelineUserMessage))
 	if err != nil {
 		return nil, err
 	}
-	return scanTimelineRows(agentID, q)
+	return scanTimelineRows(sessionID, q)
 }
 
 // TurnRows returns the active rows of one turn, oldest first.
-func (s *Store) TurnRows(agentID, turnID string) ([]protocol.TimelineRow, error) {
-	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND json_extract(item_json, '$.turnId') = ? ORDER BY seq ASC`, agentID, turnID)
+func (s *Store) TurnRows(sessionID, turnID string) ([]protocol.TimelineRow, error) {
+	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND json_extract(item_json, '$.turnId') = ? ORDER BY seq ASC`, sessionID, turnID)
 	if err != nil {
 		return nil, err
 	}
-	return scanTimelineRows(agentID, q)
+	return scanTimelineRows(sessionID, q)
 }
 
-func (s *Store) activeRowsBefore(agentID string, beforeSeq int64, limit int) ([]protocol.TimelineRow, error) {
-	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ? ORDER BY seq DESC LIMIT ?`, agentID, beforeSeq, limit)
+func (s *Store) activeRowsBefore(sessionID string, beforeSeq int64, limit int) ([]protocol.TimelineRow, error) {
+	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ? ORDER BY seq DESC LIMIT ?`, sessionID, beforeSeq, limit)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := scanTimelineRows(agentID, q)
+	rows, err := scanTimelineRows(sessionID, q)
 	slices.Reverse(rows)
 	return rows, err
 }
 
 // HasTimelineRowsBefore reports whether active rows exist with seq < seq.
-func (s *Store) HasTimelineRowsBefore(agentID string, seq int64) (bool, error) {
+func (s *Store) HasTimelineRowsBefore(sessionID string, seq int64) (bool, error) {
 	var exists int
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ?)`, agentID, seq).Scan(&exists)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq < ?)`, sessionID, seq).Scan(&exists)
 	return exists != 0, err
 }
 
 // extendToTurnStart prepends the older rows of the turn the page's first row belongs to.
-func (s *Store) extendToTurnStart(agentID string, rows []protocol.TimelineRow) ([]protocol.TimelineRow, error) {
+func (s *Store) extendToTurnStart(sessionID string, rows []protocol.TimelineRow) ([]protocol.TimelineRow, error) {
 	for !startsTurn(rows[0]) {
-		older, err := s.activeRowsBefore(agentID, rows[0].Sequence, turnExtensionChunk)
+		older, err := s.activeRowsBefore(sessionID, rows[0].Sequence, turnExtensionChunk)
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +126,7 @@ func sameTurn(older, first protocol.TimelineRow) bool {
 	return older.Item.TurnID == ""
 }
 
-func scanTimelineRows(agentID string, q *sql.Rows) ([]protocol.TimelineRow, error) {
+func scanTimelineRows(sessionID string, q *sql.Rows) ([]protocol.TimelineRow, error) {
 	defer q.Close()
 	var out []protocol.TimelineRow
 	for q.Next() {
@@ -137,7 +137,7 @@ func scanTimelineRows(agentID string, q *sql.Rows) ([]protocol.TimelineRow, erro
 		if err := q.Scan(&r.Epoch, &r.Sequence, &retired, &tsNano, &itemJSON); err != nil {
 			return nil, err
 		}
-		r.AgentID = agentID
+		r.SessionID = sessionID
 		r.Retired = retired != 0
 		r.Timestamp = time.Unix(0, tsNano).UTC()
 		if err := json.Unmarshal([]byte(itemJSON), &r.Item); err != nil {

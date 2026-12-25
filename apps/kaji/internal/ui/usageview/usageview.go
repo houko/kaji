@@ -458,7 +458,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 	}
 }
 
-// AgentAccountUsage shows the account usage windows of the provider an agent runs under, for the context window details; nothing when its usage source reports no windows.
+// AgentAccountUsage shows the account usage windows of the provider a session runs under, for the context window details; nothing when its usage source reports no windows.
 func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	snap := func() protocol.UsageSnapshot {

@@ -68,13 +68,13 @@ func StudioTeam(t *testing.T) {
 	if result.Studio.Phase != "review" || result.Summary == "" || len(result.Studio.Hires) != 2 {
 		t.Fatalf("team failed: %+v %+v", result, result.Studio)
 	}
-	leader, err := cl.GetAgent(ctx, item.AgentID)
+	leader, err := cl.GetSession(ctx, item.SessionID)
 	if err != nil || leader.Cwd == repo || leader.WorkspaceID != item.WorkspaceID {
 		t.Fatal("lead is not in a product worktree", leader.Cwd, err)
 	}
 	for _, h := range result.Studio.Hires {
-		child, err := cl.GetAgent(ctx, h.AgentID)
-		if err != nil || child.ParentAgentID != leader.ID || child.Cwd != leader.Cwd || h.Report == "" || child.LastAssistantText == "" {
+		child, err := cl.GetSession(ctx, h.SessionID)
+		if err != nil || child.ParentSessionID != leader.ID || child.Cwd != leader.Cwd || h.Report == "" || child.LastAssistantText == "" {
 			t.Fatalf("missing worker output: %+v %v", h, err)
 		}
 	}
@@ -880,8 +880,8 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-npc-2", 5*time.Second)
 	app.Press("id:studio-npc-2")
 	app.Press("id:studio-talk")
-	app.WaitFor("id:agent-conversation", 6*time.Second)
-	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+	app.WaitFor("id:session-conversation", 6*time.Second)
+	app.WaitFor("id:session-conversation >> text:/Test cases/", 6*time.Second)
 }
 
 // StudioDecisions checks the cross-product inbox and the three independent detail views.
@@ -1030,12 +1030,12 @@ func JournalReturn(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 1280, 855, map[string]string{"kaji.home.pinTasks": `{"version":0,"value":false}`})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Star Gate", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Look around"})
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Star Gate", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Look around"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:home-surface", 8*time.Second)
-	// Finish the same demo turn as the modal flow before leaving Home. A pending question navigates to its agent.
+	// Finish the same demo turn as the modal flow before leaving Home. A pending question navigates to its session.
 	app.WaitFor("id:home-section-ready >> id:home-select-"+ws.Workspace.ID, 15*time.Second)
 	fixture.OpenSettingsSection(app, state.SettingsDaemon)
 	app.Settle()
@@ -1092,7 +1092,7 @@ func Campus(t *testing.T) {
 	app, host, repo := startHomeTestApp(t, 1440, 960, map[string]string{"kaji.campus.startInTools": `{"version":0,"value":false}`, "kaji.home.pinTasks": `{"version":0,"value":false}`})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Skyport tests", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Skyport tests", InitialSession: &protocol.SessionConfig{Provider: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := host.CreateBot(ctx, protocol.BotCreateRequest{Name: "River", Provider: "demo"}); err != nil {
@@ -1372,7 +1372,7 @@ func CampusEquipment(t *testing.T) {
 	host := fixture.DialTestDaemon(t, daemon)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Moonlight workshop", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Moonlight workshop", InitialSession: &protocol.SessionConfig{Provider: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
 	wait := func(id string) { t.Helper(); app.WaitFor("id:"+id, 8*time.Second) }
@@ -1432,7 +1432,7 @@ func CampusEquipment(t *testing.T) {
 	fixture.PressMobileTab(app, "tab-settings")
 	wait("more-surface")
 	shot("links")
-	app.Press("id:settings-group-agents")
+	app.Press("id:settings-group-sessions")
 	press("settings-nav-bots")
 	press("settings-bots-enabled-switch")
 	// Without bots the Team tab has only the staff.

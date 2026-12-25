@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// Idempotent creation lifecycle (Paseo creation.subscribe / workspace.create.update / agent.create.update).
+// Idempotent creation lifecycle (Paseo creation.subscribe / workspace.create.update / session.create.update).
 const (
 	MsgCreationSubscribeReq  = "creation.subscribe.request"
 	MsgCreationSubscribeResp = "creation.subscribe.response"
 	MsgWorkspaceCreateUpdate = "workspace.create.update"
-	MsgAgentCreateUpdate     = "agent.create.update"
+	MsgSessionCreateUpdate   = "session.create.update"
 )
 
 // MaxIdempotencyKeyLength bounds client-chosen creation keys, matching Paseo's protocol schema.
@@ -21,7 +21,7 @@ type CreationKind string
 
 const (
 	CreationKindWorkspace CreationKind = "workspace"
-	CreationKindAgent     CreationKind = "agent"
+	CreationKindSession   CreationKind = "session"
 )
 
 // CreationPhase is the committed milestone of a keyed creation.
@@ -30,7 +30,7 @@ type CreationPhase string
 const (
 	CreationAccepted       CreationPhase = "accepted"
 	CreationWorkspaceReady CreationPhase = "workspace_ready"
-	CreationAgentReady     CreationPhase = "agent_ready"
+	CreationSessionReady   CreationPhase = "session_ready"
 	CreationPromptStarted  CreationPhase = "prompt_started"
 	CreationCompleted      CreationPhase = "completed"
 	CreationFailed         CreationPhase = "failed"
@@ -46,23 +46,23 @@ type CreationStage string
 
 const (
 	CreationStageWorkspace CreationStage = "workspace"
-	CreationStageAgent     CreationStage = "agent"
+	CreationStageSession   CreationStage = "session"
 	CreationStagePrompt    CreationStage = "prompt"
 )
 
 // CreationSnapshot is the persisted, revisioned state of one keyed creation request.
 type CreationSnapshot struct {
-	Kind           CreationKind   `json:"kind"`
-	IdempotencyKey string         `json:"idempotencyKey"`
-	Revision       int            `json:"revision"`
-	Phase          CreationPhase  `json:"phase"`
-	WorkspaceID    string         `json:"workspaceId,omitempty"`
-	AgentID        string         `json:"agentId,omitempty"`
-	Workspace      *Workspace     `json:"workspace,omitempty"`
-	Agent          *AgentSnapshot `json:"agent,omitempty"`
-	Error          string         `json:"error,omitempty"`
-	FailedStage    CreationStage  `json:"failedStage,omitempty"`
-	OutcomeUnknown bool           `json:"outcomeUnknown,omitempty"`
+	Kind           CreationKind     `json:"kind"`
+	IdempotencyKey string           `json:"idempotencyKey"`
+	Revision       int              `json:"revision"`
+	Phase          CreationPhase    `json:"phase"`
+	WorkspaceID    string           `json:"workspaceId,omitempty"`
+	SessionID      string           `json:"sessionId,omitempty"`
+	Workspace      *Workspace       `json:"workspace,omitempty"`
+	Session        *SessionSnapshot `json:"session,omitempty"`
+	Error          string           `json:"error,omitempty"`
+	FailedStage    CreationStage    `json:"failedStage,omitempty"`
+	OutcomeUnknown bool             `json:"outcomeUnknown,omitempty"`
 }
 
 // CreationSubscribeRequest reads (and optionally follows) the creation registered under a key.

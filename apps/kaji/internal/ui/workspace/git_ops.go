@@ -33,7 +33,7 @@ type gitOps struct {
 	checkDetails *core.Signal[*protocol.CheckDetails]
 	showTimeline *core.Signal[bool]
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
-	// ship holds the agent-driven Ship and Restack actions (see git_ship.go).
+	// ship holds the session-driven Ship and Restack actions (see git_ship.go).
 	ship *shipOps
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
@@ -268,7 +268,7 @@ func shipStashOp(ctx context.Context, cl *client.Client, ws protocol.Workspace, 
 	return state.ShipResult{Stage: state.ShipStageStash}, err
 }
 
-// failedChecksPrompt asks the agent to fix the change request's failed checks.
+// failedChecksPrompt asks the session to fix the change request's failed checks.
 func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 	lines := []string{fmt.Sprintf("Please investigate and fix the failing CI checks on %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title)}
 	for _, c := range pr.Checks {
@@ -279,7 +279,7 @@ func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 	return strings.Join(lines, "\n")
 }
 
-// checkLogsPrompt asks the agent to fix one failed check, with the end of its jobs' logs.
+// checkLogsPrompt asks the session to fix one failed check, with the end of its jobs' logs.
 func checkLogsPrompt(d protocol.CheckDetails) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
@@ -450,7 +450,7 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 	}
 }
 
-// mergeMenu is the split of Paseo's git actions: the agent-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
+// mergeMenu is the split of Paseo's git actions: the session-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
 func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 	noOpenPR := func() bool { return g.openPR() == nil }
 	autoMergeOn := func() bool { pr := g.openPR(); return pr != nil && pr.AutoMerge }
@@ -679,7 +679,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 		Footer: []core.Node{
 			motion.Action{
 				TestID:   "git-check-send-logs",
-				TextFunc: func() string { return locales.GitSendLogsToAgent(cx) },
+				TextFunc: func() string { return locales.GitSendLogsToSession(cx) },
 				Icon:     lucide.Bot,
 				Variant:  ui.ButtonSecondary,
 				Disabled: func() bool { d := details(); return d == nil || len(d.FailedJobs) == 0 },

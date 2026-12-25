@@ -16,18 +16,18 @@ const (
 	// MsgClientHeartbeat is a fire-and-forget presence report; the daemon sends no response.
 	MsgClientHeartbeat = "client_heartbeat"
 
-	MsgClearAgentAttentionReq      = "clear_agent_attention"
-	MsgClearAgentAttentionResp     = "clear_agent_attention_response"
+	MsgClearSessionAttentionReq    = "clear_session_attention"
+	MsgClearSessionAttentionResp   = "clear_session_attention_response"
 	MsgWorkspaceClearAttentionReq  = "workspace.clear_attention.request"
 	MsgWorkspaceClearAttentionResp = "workspace.clear_attention.response"
 	MsgWorkspaceMarkUnreadReq      = "workspace.mark_unread.request"
 	MsgWorkspaceMarkUnreadResp     = "workspace.mark_unread.response"
 
-	MsgAgentAttentionEvent    = "agent_attention_required"
+	MsgSessionAttentionEvent  = "session_attention_required"
 	MsgTerminalAttentionEvent = "terminal_attention_required"
 )
 
-// Attention reasons carried by AgentSnapshot.AttentionReason. Permission and question prompts keep their historical "permission:<tool>" and "question:<kind>" forms; AttentionKind folds them into AttentionPermission.
+// Attention reasons carried by SessionSnapshot.AttentionReason. Permission and question prompts keep their historical "permission:<tool>" and "question:<kind>" forms; AttentionKind folds them into AttentionPermission.
 const (
 	AttentionFinished   = "finished"
 	AttentionError      = "error"
@@ -55,68 +55,68 @@ func AttentionKind(reason string) string {
 
 // ClientHeartbeat reports where a client's user is looking, so the daemon can route notifications to the right device and skip the ones the user is already watching.
 type ClientHeartbeat struct {
-	DeviceType     string `json:"deviceType"` // "web" | "mobile" | "desktop"
-	FocusedAgentID string `json:"focusedAgentId,omitempty"`
-	// SplitAgentID is a second agent on screen, in Kaji's split pane beside the focused one; it counts as watched too.
-	SplitAgentID           string     `json:"splitAgentId,omitempty"`
+	DeviceType       string `json:"deviceType"` // "web" | "mobile" | "desktop"
+	FocusedSessionID string `json:"focusedSessionId,omitempty"`
+	// SplitSessionID is a second session on screen, in Kaji's split pane beside the focused one; it counts as watched too.
+	SplitSessionID         string     `json:"splitSessionId,omitempty"`
 	FocusedTerminalID      string     `json:"focusedTerminalId,omitempty"`
 	LastActivityAt         time.Time  `json:"lastActivityAt"`
 	AppVisible             bool       `json:"appVisible"`
 	AppVisibilityChangedAt *time.Time `json:"appVisibilityChangedAt,omitempty"`
 }
 
-// AgentIDList decodes either a single agent ID string or an array of IDs, as Paseo's clear_agent_attention accepts both.
-type AgentIDList []string
+// SessionIDList decodes either a single session ID string or an array of IDs, as Paseo's clear_session_attention accepts both.
+type SessionIDList []string
 
-func (l *AgentIDList) UnmarshalJSON(b []byte) error {
+func (l *SessionIDList) UnmarshalJSON(b []byte) error {
 	var one string
 	if err := json.Unmarshal(b, &one); err == nil {
 		if one == "" {
 			*l = nil
 		} else {
-			*l = AgentIDList{one}
+			*l = SessionIDList{one}
 		}
 		return nil
 	}
 	var many []string
 	if err := json.Unmarshal(b, &many); err != nil {
-		return errors.New("agentId must be a string or an array of strings")
+		return errors.New("sessionId must be a string or an array of strings")
 	}
 	*l = many
 	return nil
 }
 
-// ClearAgentAttentionRequest acknowledges unread finish/error attention on one or more agents.
-type ClearAgentAttentionRequest struct {
-	AgentID AgentIDList `json:"agentId"`
+// ClearSessionAttentionRequest acknowledges unread finish/error attention on one or more sessions.
+type ClearSessionAttentionRequest struct {
+	SessionID SessionIDList `json:"sessionId"`
 }
 
-// ClearAgentAttentionResponse returns the agents after their attention was cleared.
-type ClearAgentAttentionResponse struct {
-	AgentID AgentIDList     `json:"agentId"`
-	Agents  []AgentSnapshot `json:"agents"`
+// ClearSessionAttentionResponse returns the sessions after their attention was cleared.
+type ClearSessionAttentionResponse struct {
+	SessionID SessionIDList     `json:"sessionId"`
+	Sessions  []SessionSnapshot `json:"sessions"`
 }
 
-// WorkspaceClearAttentionRequest marks every agent of the workspace as read.
+// WorkspaceClearAttentionRequest marks every session of the workspace as read.
 type WorkspaceClearAttentionRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 }
 
-// WorkspaceClearAttentionResponse lists the agents whose attention was cleared.
+// WorkspaceClearAttentionResponse lists the sessions whose attention was cleared.
 type WorkspaceClearAttentionResponse struct {
-	WorkspaceID     string   `json:"workspaceId"`
-	ClearedAgentIDs []string `json:"clearedAgentIds"`
+	WorkspaceID       string   `json:"workspaceId"`
+	ClearedSessionIDs []string `json:"clearedSessionIds"`
 }
 
-// WorkspaceMarkUnreadRequest restores unread attention on the workspace's most recently updated settled agent.
+// WorkspaceMarkUnreadRequest restores unread attention on the workspace's most recently updated settled session.
 type WorkspaceMarkUnreadRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 }
 
-// WorkspaceMarkUnreadResponse names the agent that was marked unread.
+// WorkspaceMarkUnreadResponse names the session that was marked unread.
 type WorkspaceMarkUnreadResponse struct {
-	WorkspaceID   string `json:"workspaceId"`
-	MarkedAgentID string `json:"markedAgentId"`
+	WorkspaceID     string `json:"workspaceId"`
+	MarkedSessionID string `json:"markedSessionId"`
 }
 
 // AttentionNotification is the title, body and routing data a client shows (or a push carries) for an attention event.
@@ -124,14 +124,14 @@ type AttentionNotification struct {
 	Title string         `json:"title"`
 	Body  string         `json:"body"`
 	Data  map[string]any `json:"data,omitempty"`
-	// Action, when set, is what the notification lets the user answer without opening the agent; the daemon sets it only where answering from a notification is safe (see NotificationAction).
+	// Action, when set, is what the notification lets the user answer without opening the session; the daemon sets it only where answering from a notification is safe (see NotificationAction).
 	Action *NotificationAction `json:"action,omitempty"`
 }
 
-// AgentNotificationID names an agent's attention notification on every client and push device, so a later notification replaces it and a dismissal retires it.
-func AgentNotificationID(agentID string) string { return "agent:" + agentID }
+// SessionNotificationID names a session's attention notification on every client and push device, so a later notification replaces it and a dismissal retires it.
+func SessionNotificationID(sessionID string) string { return "session:" + sessionID }
 
-// TerminalNotificationID names a terminal's attention notification, as AgentNotificationID does an agent's.
+// TerminalNotificationID names a terminal's attention notification, as SessionNotificationID does a session's.
 func TerminalNotificationID(workspaceID, terminalID string) string {
 	return "terminal:" + workspaceID + ":" + terminalID
 }
@@ -142,7 +142,7 @@ const (
 	NotificationActionPermission = "permission"
 	// NotificationActionQuestion offers the options of the one pending question, and a reply.
 	NotificationActionQuestion = "question"
-	// NotificationActionReply offers a reply to a finished agent.
+	// NotificationActionReply offers a reply to a finished session.
 	NotificationActionReply = "reply"
 )
 
@@ -164,28 +164,28 @@ type NotificationAction struct {
 func NotificationActionCategory(kind string) string {
 	switch kind {
 	case NotificationActionPermission, NotificationActionQuestion, NotificationActionReply:
-		return "agent-" + kind
+		return "session-" + kind
 	}
 	return ""
 }
 
 // PermissionOperationText is a permission request's operation as a notification shows it in full: the command, else the file path, else "" for a request only the app can show. The daemon writing a notification and a client checking a press use this one function, so they always agree.
-func PermissionOperationText(p AgentPermissionRequest) string {
+func PermissionOperationText(p SessionPermissionRequest) string {
 	if c := strings.TrimSpace(p.Command); c != "" {
 		return c
 	}
 	return strings.TrimSpace(p.FilePath)
 }
 
-// AgentAttentionEvent tells clients an agent finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.
-type AgentAttentionEvent struct {
-	AgentID      string                `json:"agentId"`
+// SessionAttentionEvent tells clients a session finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.
+type SessionAttentionEvent struct {
+	SessionID    string                `json:"sessionId"`
 	WorkspaceID  string                `json:"workspaceId,omitempty"`
 	Reason       string                `json:"reason"`
 	Timestamp    time.Time             `json:"timestamp"`
 	ShouldNotify bool                  `json:"shouldNotify"`
 	Notification AttentionNotification `json:"notification"`
-	// Muted is set when the agent or its workspace is muted: a client then shows the notification only for a prompt, and only while its MutedAllowUrgent preference is on.
+	// Muted is set when the session or its workspace is muted: a client then shows the notification only for a prompt, and only while its MutedAllowUrgent preference is on.
 	Muted bool `json:"muted,omitempty"`
 }
 
@@ -199,7 +199,7 @@ type TerminalAttentionEvent struct {
 	Title        string `json:"title"`
 	Body         string `json:"body"`
 	ShouldNotify bool   `json:"shouldNotify"`
-	// Muted is set when the terminal's workspace is muted, as AgentAttentionEvent.Muted.
+	// Muted is set when the terminal's workspace is muted, as SessionAttentionEvent.Muted.
 	Muted bool `json:"muted,omitempty"`
 }
 
@@ -207,9 +207,9 @@ type TerminalAttentionEvent struct {
 
 // NotificationEventPreferences toggles each notifying event.
 type NotificationEventPreferences struct {
-	AgentPermission    bool `json:"agentPermission"`
-	AgentError         bool `json:"agentError"`
-	AgentFinished      bool `json:"agentFinished"`
+	SessionPermission  bool `json:"sessionPermission"`
+	SessionError       bool `json:"sessionError"`
+	SessionFinished    bool `json:"sessionFinished"`
 	TerminalNeedsInput bool `json:"terminalNeedsInput"`
 	TerminalFinished   bool `json:"terminalFinished"`
 }
@@ -231,7 +231,7 @@ const (
 // DefaultNotificationVolume is the volume the app plays notification sounds at when it plays them itself.
 const DefaultNotificationVolume = 0.8
 
-// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only, Volume where the app plays the sound itself. MutedAllowUrgent lets permission and question prompts (and terminals asking for input) of a muted workspace or agent still notify.
+// NotificationPreferences says which events notify a device (per push device on the daemon, per app install locally). Sound and Volume apply to the app's own notifications only, Volume where the app plays the sound itself. MutedAllowUrgent lets permission and question prompts (and terminals asking for input) of a muted workspace or session still notify.
 type NotificationPreferences struct {
 	Enabled          bool                          `json:"enabled"`
 	Events           NotificationEventPreferences  `json:"events"`
@@ -255,9 +255,9 @@ func DefaultNotificationPreferences() NotificationPreferences {
 	return NotificationPreferences{
 		Enabled: true,
 		Events: NotificationEventPreferences{
-			AgentPermission:    true,
-			AgentError:         true,
-			AgentFinished:      false,
+			SessionPermission:  true,
+			SessionError:       true,
+			SessionFinished:    false,
 			TerminalNeedsInput: true,
 			TerminalFinished:   false,
 		},
@@ -274,9 +274,9 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 	var in struct {
 		Enabled *bool `json:"enabled"`
 		Events  *struct {
-			AgentPermission    *bool `json:"agentPermission"`
-			AgentError         *bool `json:"agentError"`
-			AgentFinished      *bool `json:"agentFinished"`
+			SessionPermission  *bool `json:"sessionPermission"`
+			SessionError       *bool `json:"sessionError"`
+			SessionFinished    *bool `json:"sessionFinished"`
 			TerminalNeedsInput *bool `json:"terminalNeedsInput"`
 			TerminalFinished   *bool `json:"terminalFinished"`
 		} `json:"events"`
@@ -299,9 +299,9 @@ func ParseNotificationPreferences(raw []byte) NotificationPreferences {
 	set(&out.Enabled, in.Enabled)
 	set(&out.MutedAllowUrgent, in.MutedAllowUrgent)
 	if e := in.Events; e != nil {
-		set(&out.Events.AgentPermission, e.AgentPermission)
-		set(&out.Events.AgentError, e.AgentError)
-		set(&out.Events.AgentFinished, e.AgentFinished)
+		set(&out.Events.SessionPermission, e.SessionPermission)
+		set(&out.Events.SessionError, e.SessionError)
+		set(&out.Events.SessionFinished, e.SessionFinished)
 		set(&out.Events.TerminalNeedsInput, e.TerminalNeedsInput)
 		set(&out.Events.TerminalFinished, e.TerminalFinished)
 	}
@@ -337,10 +337,10 @@ func normalizeMuted(in []string) []string {
 	return out
 }
 
-// NotificationKind identifies what a notification is about, for ShouldDeliver. Muted marks an event of a muted workspace or agent.
+// NotificationKind identifies what a notification is about, for ShouldDeliver. Muted marks an event of a muted workspace or session.
 type NotificationKind struct {
-	Kind     string // "agent" | "terminal" | "plugin"
-	Reason   string // agent: finished|error|permission; terminal: needs_input|finished
+	Kind     string // "session" | "terminal" | "plugin"
+	Reason   string // session: finished|error|permission; terminal: needs_input|finished
 	PluginID string
 	Muted    bool
 }
@@ -354,14 +354,14 @@ func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
 		return false
 	}
 	switch k.Kind {
-	case "agent":
+	case "session":
 		switch k.Reason {
 		case AttentionPermission:
-			return p.Events.AgentPermission
+			return p.Events.SessionPermission
 		case AttentionError:
-			return p.Events.AgentError
+			return p.Events.SessionError
 		case AttentionFinished:
-			return p.Events.AgentFinished
+			return p.Events.SessionFinished
 		}
 	case "terminal":
 		switch k.Reason {
@@ -442,21 +442,21 @@ func PlainMarkdown(text string) string {
 	return strings.Join(strings.Fields(t), " ")
 }
 
-// BuildAgentAttentionNotification renders the notification for an agent attention event: the agent title, the reason, and a preview of the last assistant message or the pending permission.
-func BuildAgentAttentionNotification(serverID string, agent AgentSnapshot, reason, assistantMessage string) AttentionNotification {
+// BuildSessionAttentionNotification renders the notification for a session attention event: the session title, the reason, and a preview of the last assistant message or the pending permission.
+func BuildSessionAttentionNotification(serverID string, session SessionSnapshot, reason, assistantMessage string) AttentionNotification {
 	var title, fallback, preview string
 	switch reason {
 	case AttentionPermission:
-		title, fallback = "Agent needs permission", "Permission requested."
-		preview = NotificationPreview(permissionDetails(agent))
+		title, fallback = "Session needs permission", "Permission requested."
+		preview = NotificationPreview(permissionDetails(session))
 	case AttentionError:
-		title, fallback = "Agent needs attention", "Encountered an error."
-		preview = NotificationPreview(agent.LastError)
+		title, fallback = "Session needs attention", "Encountered an error."
+		preview = NotificationPreview(session.LastError)
 	default:
-		title, fallback = "Agent finished", "Finished working."
+		title, fallback = "Session finished", "Finished working."
 		preview = NotificationPreview(assistantMessage)
 	}
-	if t := strings.TrimSpace(agent.Title); t != "" {
+	if t := strings.TrimSpace(session.Title); t != "" {
 		title += " · " + t
 	}
 	body := preview
@@ -465,19 +465,19 @@ func BuildAgentAttentionNotification(serverID string, agent AgentSnapshot, reaso
 	}
 	data := map[string]any{
 		"serverId":       serverID,
-		"agentId":        agent.ID,
+		"sessionId":      session.ID,
 		"reason":         reason,
-		"notificationId": AgentNotificationID(agent.ID),
+		"notificationId": SessionNotificationID(session.ID),
 	}
-	if agent.WorkspaceID != "" {
-		data["workspaceId"] = agent.WorkspaceID
+	if session.WorkspaceID != "" {
+		data["workspaceId"] = session.WorkspaceID
 	}
 	return AttentionNotification{Title: title, Body: body, Data: data}
 }
 
-func permissionDetails(agent AgentSnapshot) string {
-	if n := len(agent.PendingPermissions); n > 0 {
-		p := agent.PendingPermissions[n-1]
+func permissionDetails(session SessionSnapshot) string {
+	if n := len(session.PendingPermissions); n > 0 {
+		p := session.PendingPermissions[n-1]
 		parts := make([]string, 0, 2)
 		if p.ToolName != "" {
 			parts = append(parts, p.ToolName)
@@ -487,8 +487,8 @@ func permissionDetails(agent AgentSnapshot) string {
 		}
 		return strings.Join(parts, " - ")
 	}
-	if n := len(agent.PendingQuestions); n > 0 {
-		q := agent.PendingQuestions[n-1]
+	if n := len(session.PendingQuestions); n > 0 {
+		q := session.PendingQuestions[n-1]
 		parts := make([]string, 0, 2)
 		if t := strings.TrimSpace(q.Title); t != "" {
 			parts = append(parts, t)
@@ -509,9 +509,9 @@ func TerminalAttentionTitle(reason string) string {
 	return "Terminal finished"
 }
 
-// --- Agent state buckets (Paseo's agent-state-bucket) ---
+// --- Session state buckets (Paseo's session-state-bucket) ---
 
-// Agent state buckets, most urgent first in WorkspaceStateBucket's ranking.
+// Session state buckets, most urgent first in WorkspaceStateBucket's ranking.
 const (
 	BucketNeedsInput   = "needs_input" // a permission or question waits for the user
 	BucketFailed       = "failed"      // an unread error
@@ -521,17 +521,17 @@ const (
 	BucketDone         = "done"          // settled and read
 )
 
-// AgentNeedsInput reports whether a permission or question prompt waits for the user.
-func AgentNeedsInput(a AgentSnapshot) bool {
+// SessionNeedsInput reports whether a permission or question prompt waits for the user.
+func SessionNeedsInput(a SessionSnapshot) bool {
 	if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
 		return true
 	}
 	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
 }
 
-// AgentWorking reports whether an agent is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
-func AgentWorking(a AgentSnapshot) bool {
-	if a.Status == AgentStatusRunning || a.Status == AgentStatusInitializing || a.WaitingOn != nil {
+// SessionWorking reports whether a session is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
+func SessionWorking(a SessionSnapshot) bool {
+	if a.Status == SessionStatusRunning || a.Status == SessionStatusInitializing || a.WaitingOn != nil {
 		return true
 	}
 	return slices.ContainsFunc(a.ProviderSubagents, func(s ProviderSubagent) bool {
@@ -539,16 +539,16 @@ func AgentWorking(a AgentSnapshot) bool {
 	})
 }
 
-// AgentStateBucket classifies an agent the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the agent shows as done even though its status stays "error" until the next turn. A usage-limit error that continues at reset waits rather than fails.
-func AgentStateBucket(a AgentSnapshot) string {
+// SessionStateBucket classifies a session the way Paseo's sidebar does. An error counts as a notification like a finish: once read, the session shows as done even though its status stays "error" until the next turn. A usage-limit error that continues at reset waits rather than fails.
+func SessionStateBucket(a SessionSnapshot) string {
 	switch {
-	case AgentNeedsInput(a):
+	case SessionNeedsInput(a):
 		return BucketNeedsInput
-	case a.UsageLimit.WaitingForReset() && a.Status == AgentStatusError:
+	case a.UsageLimit.WaitingForReset() && a.Status == SessionStatusError:
 		return BucketWaitingReset
 	case a.AttentionRequired && a.AttentionReason == AttentionError:
 		return BucketFailed
-	case AgentWorking(a):
+	case SessionWorking(a):
 		return BucketRunning
 	case a.AttentionRequired:
 		return BucketAttention
@@ -565,14 +565,14 @@ var workspaceBucketRank = map[string]int{
 	BucketDone:         5,
 }
 
-// WorkspaceStateBucket collapses the buckets of a workspace's non-archived agents into the most urgent one; a working workspace keeps showing as running over an unread finish.
-func WorkspaceStateBucket(agents []AgentSnapshot, workspaceID string) string {
+// WorkspaceStateBucket collapses the buckets of a workspace's non-archived sessions into the most urgent one; a working workspace keeps showing as running over an unread finish.
+func WorkspaceStateBucket(sessions []SessionSnapshot, workspaceID string) string {
 	best := BucketDone
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID != workspaceID || a.Archived {
 			continue
 		}
-		if b := AgentStateBucket(a); workspaceBucketRank[b] < workspaceBucketRank[best] {
+		if b := SessionStateBucket(a); workspaceBucketRank[b] < workspaceBucketRank[best] {
 			best = b
 		}
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Commit and push failure classification, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts): the failures an agent can fix carry git's output so the client can hand them over.
+// Commit and push failure classification, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts): the failures a session can fix carry git's output so the client can hand them over.
 
 // commitHooks are the hooks `git commit -m` runs that can stop it.
 var commitHooks = []string{"pre-commit", "prepare-commit-msg", "commit-msg"}
@@ -24,7 +24,7 @@ var (
 	gitOwnCommitFailureRe = regexp.MustCompile(`(?i)nothing to commit|nothing added to commit|no changes added to commit|please tell me who you are|unable to auto-detect email|index\.lock|unmerged files|you have unmerged paths|aborting commit due to empty commit message|not a git repository`)
 	// commitHookOutputRe matches hook runners and hook names in commit output (Orca's HOOK_PATTERN), for hooks git cannot see in the hooks directory.
 	commitHookOutputRe = regexp.MustCompile(`(?i)\b(?:pre-commit|precommit|commit-msg|prepare-commit-msg|husky|lint-staged|lefthook)\b`)
-	// pushUnreachableRe matches push failures that are about reaching or authenticating with the remote, which an agent cannot fix in the worktree (Orca's REMOTE_PUSH_EXCLUSION_PATTERN, narrowed to connectivity).
+	// pushUnreachableRe matches push failures that are about reaching or authenticating with the remote, which a session cannot fix in the worktree (Orca's REMOTE_PUSH_EXCLUSION_PATTERN, narrowed to connectivity).
 	pushUnreachableRe = regexp.MustCompile(`(?i)authentication failed|repository not found|could not read from remote repository|does not appear to be a git repository|unable to access|could not resolve host|network is unreachable|connection timed out|failed to connect|rpc failed|remote end hung up|no configured push destination|permission denied \(publickey`)
 	// pushRejectedRe matches a rejected push: refs the remote refused, a remote pre-receive hook, or a local pre-push hook.
 	pushRejectedRe = regexp.MustCompile(`(?i)\[rejected\]|\[remote rejected\]|updates were rejected|non-fast-forward|fetch first|hook declined|pre-push|failed to push some refs`)

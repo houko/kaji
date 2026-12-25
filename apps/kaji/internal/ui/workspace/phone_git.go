@@ -437,7 +437,7 @@ func (g *phoneGit) sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// shipping asks before the agent delivers, with where to and by whom.
+// shipping asks before the session delivers, with where to and by whom.
 func (g *phoneGit) shipping(cx *core.Scope) core.Node {
 	s := g.ops.ship
 	return ui.AlertDialog{TestID: "git-ship-dialog", Open: func() bool { return s.preview.Get() != nil }, OnOpenChange: func(open bool, _ base.Reason) {
@@ -449,9 +449,9 @@ func (g *phoneGit) shipping(cx *core.Scope) core.Node {
 		if p == nil {
 			return ""
 		}
-		who := locales.GitShipNewAgent(cx)
-		if p.Agent != nil {
-			who = locales.GitShipAgent(cx, p.Agent.Title)
+		who := locales.GitShipNewSession(cx)
+		if p.Session != nil {
+			who = locales.GitShipSession(cx, p.Session.Title)
 		}
 		return shipTargetText(cx, p.Target) + "\n" + who
 	}, Actions: []ui.AlertAction{

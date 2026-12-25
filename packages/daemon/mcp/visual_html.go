@@ -37,7 +37,7 @@ type visualPage struct {
 	Images int
 }
 
-// buildVisualPage prepares an agent's HTML for storage: it drops <base> and meta refreshes, inlines <img> files under root as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative image paths resolve against cwd.
+// buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, inlines <img> files under root as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative image paths resolve against cwd.
 func buildVisualPage(src, root, cwd string) (visualPage, error) {
 	if strings.TrimSpace(src) == "" {
 		return visualPage{}, errors.New("html is required")

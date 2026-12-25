@@ -8,7 +8,7 @@ const (
 	MsgDaemonBusyResp = "daemon.busy.response"
 	// MsgDaemonBusyChanged pushes a DaemonBusy whenever the work that blocks a restart changes.
 	MsgDaemonBusyChanged = "daemon.busy.changed"
-	// MsgDaemonPrepareRestartReq holds new turns, schedule runs and agent moves and answers once the daemon is idle or the deadline passed.
+	// MsgDaemonPrepareRestartReq holds new turns, schedule runs and session moves and answers once the daemon is idle or the deadline passed.
 	MsgDaemonPrepareRestartReq  = "daemon.prepare_restart.request"
 	MsgDaemonPrepareRestartResp = "daemon.prepare_restart.response"
 	// MsgDaemonPrepareRestartCancelReq releases the hold and starts the work that waited for it.
@@ -26,7 +26,7 @@ const (
 	BusyWorkOAuth    = "oauth"
 )
 
-// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs, agent moves, Kiln jobs and OAuth flows block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
+// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs, session moves, Kiln jobs and OAuth flows block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
 type DaemonBusy struct {
 	Busy               bool `json:"busy"`
 	RunningTurns       int  `json:"runningTurns"`
@@ -39,7 +39,7 @@ type DaemonBusy struct {
 	Terminals          int  `json:"terminals"`
 	// DetachedTurns counts the running turns a restart does not interrupt.
 	DetachedTurns int `json:"detachedTurns,omitempty"`
-	// Reasons summarizes the blocking work in English for the CLI and logs, e.g. "2 running agent turns".
+	// Reasons summarizes the blocking work in English for the CLI and logs, e.g. "2 running session turns".
 	Reasons []string `json:"reasons,omitempty"`
 	// Work lists each blocking item, so a client can name what a forced restart stops.
 	Work []DaemonBusyWork `json:"work,omitempty"`

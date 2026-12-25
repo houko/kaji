@@ -55,7 +55,7 @@ func runFakePlugin() {
 				"type":            "ready",
 				"methods":         []string{"echo", "notify"},
 				"subscriptions":   []string{"ticks"},
-				"hooks":           []string{HookAgentOpenBefore, HookCommandRunBefore},
+				"hooks":           []string{HookSessionOpenBefore, HookCommandRunBefore},
 				"tools":           []map[string]any{{"name": "add", "description": "Add two numbers", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "number"}, "b": map[string]any{"type": "number"}}}}},
 				"usageSources":    []map[string]any{{"id": "fake-usage", "label": "Fake Usage"}},
 				"tunnelProviders": []map[string]any{{"id": "fake-tunnel", "label": "Fake Tunnel"}},
@@ -66,7 +66,7 @@ func runFakePlugin() {
 			case "echo":
 				send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"echo": msg["input"]}})
 			case "rehook":
-				send(map[string]any{"type": "hooks.changed", "hooks": []string{HookAgentOpenBefore, HookCommandRunBefore, HookTerminalCreateBefore}})
+				send(map[string]any{"type": "hooks.changed", "hooks": []string{HookSessionOpenBefore, HookCommandRunBefore, HookTerminalCreateBefore}})
 				send(map[string]any{"type": "tunnel_providers.changed", "tunnelProviders": []map[string]any{}})
 				send(map[string]any{"type": "worktree_manager.changed", "worktreeManager": map[string]any{"hasRemove": true, "hasRestore": false}})
 				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
@@ -74,7 +74,7 @@ func runFakePlugin() {
 				for i := 0; i < 2; i++ {
 					send(map[string]any{"type": "notification.send", "requestId": fmt.Sprintf("n%d", i), "notification": map[string]any{"title": "Build finished", "body": "ok", "key": "build-1"}})
 				}
-				send(map[string]any{"type": "timeline.append", "requestId": "t1", "item": map[string]any{"agentId": "ag-1", "title": "Deploy", "text": "Deployed preview"}})
+				send(map[string]any{"type": "timeline.append", "requestId": "t1", "item": map[string]any{"sessionId": "se-1", "title": "Deploy", "text": "Deployed preview"}})
 				send(map[string]any{"type": "result", "requestId": reqID, "output": true})
 			case "label":
 				send(map[string]any{"type": "workspace.labels.set", "requestId": "l1", "labels": map[string]any{"workspaceId": "ws-1", "add": []string{"Deploy"}, "remove": []string{"wip"}}})
@@ -93,7 +93,7 @@ func runFakePlugin() {
 			input, _ := msg["input"].(map[string]any)
 			req, _ := input["request"].(map[string]any)
 			switch msg["name"] {
-			case HookAgentOpenBefore:
+			case HookSessionOpenBefore:
 				req["env"] = map[string]any{"PLUGIN_ENV": "on"}
 				req["wrap"] = []string{"/usr/bin/env"}
 				req["tools"] = []string{"add"}
@@ -111,8 +111,8 @@ func runFakePlugin() {
 			in, _ := msg["input"].(map[string]any)
 			a, _ := in["a"].(float64)
 			b, _ := in["b"].(float64)
-			agent, _ := msg["agent"].(map[string]any)
-			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"text": fmt.Sprintf("%v (agent %v)", a+b, agent["id"])}})
+			session, _ := msg["session"].(map[string]any)
+			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"text": fmt.Sprintf("%v (session %v)", a+b, session["id"])}})
 		case "usage.fetch":
 			send(map[string]any{"type": "result", "requestId": reqID, "output": map[string]any{"status": "ok", "usedPercent": 42}})
 		case "tunnel.open":
@@ -128,7 +128,7 @@ type recordingHost struct {
 	notifications []protocol.PluginNotification
 	events        []protocol.PluginRPCEventPayload
 	closed        []protocol.PluginRPCClosedPayload
-	timeline      []protocol.AgentTimelineAppendRequest
+	timeline      []protocol.SessionTimelineAppendRequest
 	labels        []protocol.WorkspaceLabelsEditRequest
 	changes       int
 }
@@ -150,7 +150,7 @@ func (h *recordingHost) PluginRPCClosed(owner string, ev protocol.PluginRPCClose
 	defer h.mu.Unlock()
 	h.closed = append(h.closed, ev)
 }
-func (h *recordingHost) PluginTimelineAppend(req protocol.AgentTimelineAppendRequest) error {
+func (h *recordingHost) PluginTimelineAppend(req protocol.SessionTimelineAppendRequest) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.timeline = append(h.timeline, req)
@@ -257,7 +257,7 @@ func TestPluginProcessRuntime(t *testing.T) {
 		defer host.mu.Unlock()
 		return len(host.notifications) == 1 && len(host.timeline) == 1
 	})
-	// A plugin labels workspaces through the host, the daemon path agents and the CLI use.
+	// A plugin labels workspaces through the host, the daemon path sessions and the CLI use.
 	if _, err := mgr.InvokeContext(ctx, p.ID, "label", nil); err != nil {
 		t.Fatalf("label: %v", err)
 	}
@@ -310,13 +310,13 @@ func TestPluginProcessRuntime(t *testing.T) {
 		t.Fatalf("command.run.before env not applied: %q", b)
 	}
 
-	// agent.open.before: env, wrap, system prompt, and plugin tools served over MCP.
+	// session.open.before: env, wrap, system prompt, and plugin tools served over MCP.
 	srv := httptest.NewServer(mgr.ToolsHandler())
 	defer srv.Close()
 	mgr.SetToolsBaseURL(srv.URL)
-	launch, err := mgr.AgentOpenBefore(ctx, AgentOpenRequest{AgentID: "ag-1", Provider: "claude", Cwd: t.TempDir(), Reason: "create", Purpose: "interactive"})
+	launch, err := mgr.SessionOpenBefore(ctx, SessionOpenRequest{SessionID: "se-1", Provider: "claude", Cwd: t.TempDir(), Reason: "create", Purpose: "interactive"})
 	if err != nil {
-		t.Fatalf("agent.open.before: %v", err)
+		t.Fatalf("session.open.before: %v", err)
 	}
 	if launch.Env["PLUGIN_ENV"] != "on" || len(launch.Wrap) != 1 || launch.Wrap[0] != "/usr/bin/env" || len(launch.AppendSystemPrompt) != 1 {
 		t.Fatalf("unexpected launch: %+v", launch)
@@ -338,7 +338,7 @@ func TestPluginProcessRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("call tool: %v", err)
 	}
-	if text := callRes.Content[0].(*sdkmcp.TextContent).Text; text != "5 (agent ag-1)" {
+	if text := callRes.Content[0].(*sdkmcp.TextContent).Text; text != "5 (session se-1)" {
 		t.Fatalf("unexpected tool result %q", text)
 	}
 	_ = session.Close()
@@ -416,7 +416,7 @@ func TestPluginStartFailureIsReported(t *testing.T) {
 }
 
 func TestKeepSelectedWrap(t *testing.T) {
-	w, err := keepSelectedWrap(nil, []string{"/usr/bin/sandbox", "--profile", "agent"})
+	w, err := keepSelectedWrap(nil, []string{"/usr/bin/sandbox", "--profile", "session"})
 	if err != nil || len(w) != 3 {
 		t.Fatalf("first wrap: %v %v", w, err)
 	}
@@ -429,7 +429,7 @@ func TestKeepSelectedWrap(t *testing.T) {
 	if _, err := keepSelectedWrap(nil, []string{"sandbox"}); err == nil {
 		t.Fatal("expected a relative wrap executable to fail")
 	}
-	if got := ApplyLaunchWrap(w, []string{"claude", "-p"}); strings.Join(got, " ") != "/usr/bin/sandbox --profile agent claude -p" {
+	if got := ApplyLaunchWrap(w, []string{"claude", "-p"}); strings.Join(got, " ") != "/usr/bin/sandbox --profile session claude -p" {
 		t.Fatalf("unexpected wrapped argv %v", got)
 	}
 }

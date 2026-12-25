@@ -9,33 +9,33 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// wireTitleGenerator gives agents their generated titles: one-shot structured generations on the metadata generation models, falling back to the agent's own model. Config and provider reloads apply to the next title.
+// wireTitleGenerator gives sessions their generated titles: one-shot structured generations on the metadata generation models, falling back to the session's own model. Config and provider reloads apply to the next title.
 func (d *Daemon) wireTitleGenerator() {
-	d.agents.SetTitleGenerator(func(ctx context.Context, req agent.TitleRequest) (string, error) {
+	d.sessions.SetTitleGenerator(func(ctx context.Context, req session.TitleRequest) (string, error) {
 		var current *metadata.Candidate
 		if req.Provider != "" {
 			current = &metadata.Candidate{Provider: req.Provider, Model: req.Model, ThinkingOptionID: req.ThinkingOption}
 		}
-		return d.metadataService().GenerateAgentTitle(ctx, req.Cwd, req.Prompt, req.Reply, current)
+		return d.metadataService().GenerateSessionTitle(ctx, req.Cwd, req.Prompt, req.Reply, current)
 	})
 }
 
-// handleTitleRPC serves the agent and workspace Regenerate title requests.
+// handleTitleRPC serves the session and workspace Regenerate title requests.
 func (d *Daemon) handleTitleRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	case protocol.MsgAgentTitleRegenerateReq:
-		var req protocol.AgentTitleRegenerateRequest
+	case protocol.MsgSessionTitleRegenerateReq:
+		var req protocol.SessionTitleRegenerateRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentTitleRegenerateResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionTitleRegenerateResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.RegenerateTitle(ctx, req.AgentID, req.Force)
-		d.sendSessionReply(client, protocol.MsgAgentTitleRegenerateResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.RegenerateTitle(ctx, req.SessionID, req.Force)
+		d.sendSessionReply(client, protocol.MsgSessionTitleRegenerateResp, sm.RequestID, ag, err)
 		return true
 
 	case protocol.MsgWorkspaceTitleRegenerateReq:
@@ -51,7 +51,7 @@ func (d *Daemon) handleTitleRPC(ctx context.Context, client *wsClient, sm protoc
 	return false
 }
 
-// renameWorkspace sets a workspace title chosen by the user or an agent; an empty title clears it back to the branch or directory name, which Kaji owns again.
+// renameWorkspace sets a workspace title chosen by the user or a session; an empty title clears it back to the branch or directory name, which Kaji owns again.
 func (d *Daemon) renameWorkspace(workspaceID, title string) (protocol.Workspace, error) {
 	ws, ok, err := d.store.GetWorkspace(workspaceID)
 	if err != nil {
@@ -82,7 +82,7 @@ func (d *Daemon) regenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 		return protocol.Workspace{}, errors.New("workspace not found")
 	}
 	if ws.UserTitled() && !force {
-		return protocol.Workspace{}, agent.ErrUserTitle
+		return protocol.Workspace{}, session.ErrUserTitle
 	}
 	prompt, err := d.workspaceFirstPrompt(ws)
 	if err != nil {
@@ -102,9 +102,9 @@ func (d *Daemon) regenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 	case !ok:
 		return protocol.Workspace{}, errors.New("workspace not found")
 	case cur.Title != ws.Title:
-		return protocol.Workspace{}, agent.ErrTitleChanged
+		return protocol.Workspace{}, session.ErrTitleChanged
 	case cur.UserTitled() && !force:
-		return protocol.Workspace{}, agent.ErrUserTitle
+		return protocol.Workspace{}, session.ErrUserTitle
 	}
 	cur.Title, cur.TitleSource = name.Title, protocol.TitleSourceAuto
 	saved, err := d.store.SaveWorkspace(cur)
@@ -114,11 +114,11 @@ func (d *Daemon) regenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 	return saved, err
 }
 
-// workspaceFirstPrompt is the prompt a workspace was started with: the first prompt of its oldest agent that has one (side chats aside), else the arena prompt.
+// workspaceFirstPrompt is the prompt a workspace was started with: the first prompt of its oldest session that has one (side chats aside), else the arena prompt.
 func (d *Daemon) workspaceFirstPrompt(ws protocol.Workspace) (string, error) {
-	agents := d.agents.List(ws.ID, true)
-	slices.SortFunc(agents, func(a, b protocol.AgentSnapshot) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	for _, a := range agents {
+	sessions := d.sessions.List(ws.ID, true)
+	slices.SortFunc(sessions, func(a, b protocol.SessionSnapshot) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for _, a := range sessions {
 		if a.SideChatOf != "" {
 			continue
 		}

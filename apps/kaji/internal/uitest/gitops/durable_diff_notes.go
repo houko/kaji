@@ -38,7 +38,7 @@ func openDiffNotesWorkspace(app *nsgotest.App, wsID string) {
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 }
 
-// DurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, a note from another client shows up live in the diff and the comment column, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send to…" menu sends the rest to the chosen agent and marks them sent, and Clear all asks first.
+// DurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, a note from another client shows up live in the diff and the comment column, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send to…" menu sends the rest to the chosen session and marks them sent, and Clear all asks first.
 func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -71,16 +71,16 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           repo,
-		Title:         "Totals",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Reviewer"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            repo,
+		Title:          "Totals",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Reviewer"},
+		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	if _, err := cl.WaitForFinish(ctx, agentID, 20000); err != nil {
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
+	if _, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	notes := func() []protocol.ReviewNote {
@@ -136,17 +136,17 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	again.WaitFor("id:review-note-resolved-"+first.ID, 5*time.Second)
 	app.WaitFor("id:review-note-resolved-"+first.ID, 5*time.Second)
 
-	// The send menu lists the workspace's agent and a new one; the open note goes to the agent.
+	// The send menu lists the workspace's session and a new one; the open note goes to the session.
 	again.Press("id:btn-send-review-to")
-	again.WaitFor("id:review-send-agent-"+agentID, 3*time.Second)
-	again.WaitFor("id:review-send-new-agent", 3*time.Second)
+	again.WaitFor("id:review-send-session-"+sessionID, 3*time.Second)
+	again.WaitFor("id:review-send-new-session", 3*time.Second)
 	again.Settle()
 	again.Screenshot("durable-diff-notes/send-menu")
-	again.Press("id:review-send-agent-" + agentID)
+	again.Press("id:review-send-session-" + sessionID)
 	again.WaitFor("id:pane-chat", 3*time.Second)
 	var sent string
 	again.WaitUntil(10*time.Second, func() bool {
-		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Direction: protocol.TimelineDirectionTail, Limit: 50})
+		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: sessionID, Direction: protocol.TimelineDirectionTail, Limit: 50})
 		if err != nil {
 			return false
 		}

@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type fixture struct {
-	st     *store.Store
-	agents *agent.Manager
-	runner *Runner
+	st       *store.Store
+	sessions *session.Manager
+	runner   *Runner
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -32,7 +32,7 @@ func newFixtureWith(t *testing.T, reg *providers.Registry) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,14 +44,14 @@ func newFixtureWith(t *testing.T, reg *providers.Registry) *fixture {
 		r.Close()
 		_ = st.Close()
 	})
-	return &fixture{st: st, agents: am, runner: r}
+	return &fixture{st: st, sessions: am, runner: r}
 }
 
-func (f *fixture) idleAgent(t *testing.T) protocol.AgentSnapshot {
+func (f *fixture) idleSession(t *testing.T) protocol.SessionSnapshot {
 	t.Helper()
-	ag, err := f.agents.Create(protocol.CreateAgentRequest{
+	ag, err := f.sessions.Create(protocol.CreateSessionRequest{
 		Cwd:    t.TempDir(),
-		Config: protocol.AgentConfig{Provider: "demo"},
+		Config: protocol.SessionConfig{Provider: "demo"},
 		Prompt: "hello",
 	})
 	if err != nil {
@@ -59,7 +59,7 @@ func (f *fixture) idleAgent(t *testing.T) protocol.AgentSnapshot {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if _, err := f.agents.WaitForFinish(ctx, ag.ID); err != nil {
+	if _, err := f.sessions.WaitForFinish(ctx, ag.ID); err != nil {
 		t.Fatal(err)
 	}
 	return ag
@@ -83,30 +83,30 @@ func (f *fixture) waitSchedule(t *testing.T, id string, cond func(protocol.Sched
 	}
 }
 
-func TestHeartbeatPromptsExistingAgent(t *testing.T) {
+func TestHeartbeatPromptsExistingSession(t *testing.T) {
 	f := newFixture(t)
-	ag := f.idleAgent(t)
+	ag := f.idleSession(t)
 
-	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetAgentID: ag.ID})
+	sc, err := f.runner.Create(protocol.Schedule{Name: "Check in", Cron: "0 0 1 1 *", Prompt: "status?", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !sc.IsHeartbeat || sc.Cwd == "" {
-		t.Fatalf("heartbeat should inherit the agent context: %+v", sc)
+		t.Fatalf("heartbeat should inherit the session context: %+v", sc)
 	}
 	run, err := f.runner.RunOnce(sc.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.AgentID != ag.ID {
-		t.Fatalf("heartbeat started agent %q, want existing %q", run.AgentID, ag.ID)
+	if run.SessionID != ag.ID {
+		t.Fatalf("heartbeat started session %q, want existing %q", run.SessionID, ag.ID)
 	}
 	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
 	if got.LastStatus != protocol.ScheduleRunCompleted || got.Completed {
 		t.Fatalf("unexpected schedule after manual run: %+v", got)
 	}
-	if n := len(f.agents.List("", true)); n != 1 {
-		t.Fatalf("heartbeat must not create agents, have %d", n)
+	if n := len(f.sessions.List("", true)); n != 1 {
+		t.Fatalf("heartbeat must not create sessions, have %d", n)
 	}
 	rows, _, _, err := f.st.FetchTimeline(ag.ID, 0, 100, false)
 	if err != nil {
@@ -119,18 +119,18 @@ func TestHeartbeatPromptsExistingAgent(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("heartbeat prompt was not delivered to the agent timeline")
+		t.Fatal("heartbeat prompt was not delivered to the session timeline")
 	}
 }
 
 func TestHeartbeatCompletesWhenTargetArchived(t *testing.T) {
 	f := newFixture(t)
-	ag := f.idleAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "ping", TargetAgentID: ag.ID})
+	ag := f.idleSession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "ping", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.agents.Archive(ag.ID, true); err != nil {
+	if _, err := f.sessions.Archive(ag.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.runner.RunOnce(sc.ID); err != nil {
@@ -168,12 +168,12 @@ func TestIntervalScheduleCompletesAtMaxRunsAndArchives(t *testing.T) {
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs=%v err=%v", runs, err)
 	}
-	snap, ok := f.agents.Get(runs[0].AgentID)
+	snap, ok := f.sessions.Get(runs[0].SessionID)
 	if !ok || !snap.Archived {
-		t.Fatalf("run agent should be archived on finish: %+v", snap)
+		t.Fatalf("run session should be archived on finish: %+v", snap)
 	}
 	if snap.Labels["kaji.schedule-id"] != sc.ID {
-		t.Fatalf("run agent missing schedule label: %+v", snap.Labels)
+		t.Fatalf("run session missing schedule label: %+v", snap.Labels)
 	}
 }
 
@@ -229,16 +229,16 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	if len(ws.archived) != 1 || ws.archived[0] != run.WorkspaceID {
 		t.Fatalf("run workspace not archived: %+v", ws.archived)
 	}
-	if snap, _ := f.agents.Get(run.AgentID); snap.WorkspaceID != run.WorkspaceID {
-		t.Fatalf("agent ran in %q, want %q", snap.WorkspaceID, run.WorkspaceID)
+	if snap, _ := f.sessions.Get(run.SessionID); snap.WorkspaceID != run.WorkspaceID {
+		t.Fatalf("session ran in %q, want %q", snap.WorkspaceID, run.WorkspaceID)
 	}
 }
 
-// The runs of a schedule are not children of an agent: they take neither its provider nor its rules.
-func TestScheduleWithoutProviderKeepsRunningTheDemoAgent(t *testing.T) {
+// The runs of a schedule are not children of a session: they take neither its provider nor its rules.
+func TestScheduleWithoutProviderKeepsRunningTheDemoSession(t *testing.T) {
 	f := newFixture(t)
 	dir := t.TempDir()
-	if _, err := f.agents.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo", Rules: []protocol.AppliedRule{{ID: "r", Scope: "global", Body: "Write English.", Version: 1}}}}); err != nil {
+	if _, err := f.sessions.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Rules: []protocol.AppliedRule{{ID: "r", Scope: "global", Body: "Write English.", Version: 1}}}}); err != nil {
 		t.Fatal(err)
 	}
 	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "hello", WorkspaceID: "ws-1", Cwd: dir})
@@ -250,8 +250,8 @@ func TestScheduleWithoutProviderKeepsRunningTheDemoAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
-	if snap, ok := f.agents.Get(run.AgentID); !ok || snap.Provider != "demo" || len(snap.Rules) != 0 {
-		t.Fatalf("scheduled agent = %+v", snap)
+	if snap, ok := f.sessions.Get(run.SessionID); !ok || snap.Provider != "demo" || len(snap.Rules) != 0 {
+		t.Fatalf("scheduled session = %+v", snap)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestScheduleValidation(t *testing.T) {
 		{"sub-second interval", protocol.Schedule{Prompt: "x", EveryMs: 10}, "at least 1s"},
 		{"empty prompt", protocol.Schedule{Cron: "0 9 * * *"}, "prompt is required"},
 		{"expired", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", ExpiresAt: &past}, "future"},
-		{"unknown agent", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", TargetAgentID: "missing"}, "not found"},
+		{"unknown session", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", TargetSessionID: "missing"}, "not found"},
 		{"bad isolation", protocol.Schedule{Prompt: "x", Cron: "0 9 * * *", Isolation: "vm"}, "invalid isolation"},
 	}
 	for _, tc := range cases {
@@ -323,7 +323,7 @@ func TestUpdateKeepsDaemonOwnedFieldsAndRestartRecovery(t *testing.T) {
 		t.Fatalf("update overwrote daemon-owned fields: %+v", updated)
 	}
 
-	r2, err := NewRunner(f.st, f.agents, nil)
+	r2, err := NewRunner(f.st, f.sessions, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestAnchoredIntervalSurvivesRestart(t *testing.T) {
 		t.Fatal("interval schedule has no next run")
 	}
 	// A daemon restart must keep the next run on the same grid instead of restarting the interval.
-	r2, err := NewRunner(f.st, f.agents, nil)
+	r2, err := NewRunner(f.st, f.sessions, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,12 +373,12 @@ func TestAnchoredIntervalSurvivesRestart(t *testing.T) {
 
 func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
 	f := newFixture(t)
-	ag := f.idleAgent(t)
-	sc, err := f.runner.Create(protocol.Schedule{Name: "hb", Cron: "0 0 1 1 *", Prompt: "ping", TargetAgentID: ag.ID})
+	ag := f.idleSession(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "hb", Cron: "0 0 1 1 *", Prompt: "ping", TargetSessionID: ag.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.agents.Archive(ag.ID, true); err != nil {
+	if _, err := f.sessions.Archive(ag.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	paused, err := f.runner.SetPaused(sc.ID, true)
@@ -389,12 +389,12 @@ func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
 	if renamed, err := f.runner.Update(paused); err != nil || renamed.Name != "renamed" {
 		t.Fatalf("rename heartbeat with archived target: %+v, %v", renamed, err)
 	}
-	// Retargeting to an archived agent is still rejected.
-	other := f.idleAgent(t)
-	if _, err := f.agents.Archive(other.ID, true); err != nil {
+	// Retargeting to an archived session is still rejected.
+	other := f.idleSession(t)
+	if _, err := f.sessions.Archive(other.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	paused.TargetAgentID = other.ID
+	paused.TargetSessionID = other.ID
 	if _, err := f.runner.Update(paused); err == nil || !strings.Contains(err.Error(), "archived") {
 		t.Fatalf("expected archived retarget to fail, got %v", err)
 	}

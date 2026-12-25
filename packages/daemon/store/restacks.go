@@ -61,7 +61,7 @@ func (s *Store) GetRestack(id string) (protocol.Restack, bool, error) {
 	return r, true, json.Unmarshal([]byte(raw), &r)
 }
 
-// ListPendingRestacks returns the restacks still waiting for their agent's turn to end, oldest first.
+// ListPendingRestacks returns the restacks still waiting for their session's turn to end, oldest first.
 func (s *Store) ListPendingRestacks() ([]protocol.Restack, error) {
 	rows, err := s.db.Query(`SELECT data FROM restacks WHERE status = ? ORDER BY created_at ASC, rowid ASC`, string(protocol.RestackPending))
 	if err != nil {
@@ -91,13 +91,13 @@ func (s *Store) DeleteRestack(id string) error {
 	return err
 }
 
-// FindTimelineRowByItemID returns the active timeline row of agentID whose item has itemID, such as the user row of a prompt sent with a client message ID.
-func (s *Store) FindTimelineRowByItemID(agentID, itemID string) (protocol.TimelineRow, bool, error) {
-	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND json_extract(item_json, '$.id') = ? ORDER BY seq DESC LIMIT 1`, agentID, itemID)
+// FindTimelineRowByItemID returns the active timeline row of sessionID whose item has itemID, such as the user row of a prompt sent with a client message ID.
+func (s *Store) FindTimelineRowByItemID(sessionID, itemID string) (protocol.TimelineRow, bool, error) {
+	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND json_extract(item_json, '$.id') = ? ORDER BY seq DESC LIMIT 1`, sessionID, itemID)
 	if err != nil {
 		return protocol.TimelineRow{}, false, err
 	}
-	rows, err := scanTimelineRows(agentID, q)
+	rows, err := scanTimelineRows(sessionID, q)
 	if err != nil || len(rows) == 0 {
 		return protocol.TimelineRow{}, false, err
 	}

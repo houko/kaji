@@ -63,7 +63,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 			return nil
 		}
 		in := ControlInput{
-			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Agents: s.Agents.Get(), Remote: s.RemoteHosts(),
+			Origin: s.ActiveHostID.Get(), Workspaces: s.Workspaces.Get(), Sessions: s.Sessions.Get(), Remote: s.RemoteHosts(),
 			Bots: s.Bots.Bots.Get(), Completed: s.Shell.completedWorkspaces(), Clock: c.clock, Now: cx.Now(),
 		}
 		if studio := s.Shell.Studio.Get(); studio != nil {
@@ -276,7 +276,7 @@ func (c *ControlState) Open(r ControlRow) {
 	switch {
 	case r.HostID != "":
 		s.OpenRemoteAttention(r.HostID, r.Workspace.ID)
-	case r.Agent.ID != "" && s.OpenAgent(r.Agent.ID):
+	case r.Session.ID != "" && s.OpenSession(r.Session.ID):
 	case r.Workspace.ID != "":
 		s.SelectWorkspace(r.Workspace.ID)
 	case r.Owner == ControlMission:

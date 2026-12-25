@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to agents.
+// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to sessions.
 func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgForgeInfoReq:
@@ -87,17 +87,17 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 		d.sendSessionReply(client, protocol.MsgForgePRReviewSubmitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 		return true
 
-	case protocol.MsgAgentPRRefListReq:
+	case protocol.MsgSessionPRRefListReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if d.cr == nil {
-			d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, nil, errors.New("change request tracking is unavailable"))
+			d.sendSessionReply(client, protocol.MsgSessionPRRefListResp, sm.RequestID, nil, errors.New("change request tracking is unavailable"))
 			return true
 		}
-		refs, err := d.cr.listAgentPRRefs(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, refs, err)
+		refs, err := d.cr.listSessionPRRefs(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgSessionPRRefListResp, sm.RequestID, refs, err)
 		return true
 	}
 	return false

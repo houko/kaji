@@ -317,11 +317,11 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 	if s.store == nil {
 		return res
 	}
-	agents, err := s.store.ListAgents("", true)
+	sessions, err := s.store.ListSessions("", true)
 	if err != nil {
 		return res
 	}
-	for _, a := range agents {
+	for _, a := range sessions {
 		agg := res[a.Provider]
 		agg.sessions++
 		if a.Usage != nil {

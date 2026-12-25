@@ -23,8 +23,8 @@ func TestPressureMemoryHysteresis(t *testing.T) {
 	tr := newPressureTracker(DefaultThresholds())
 	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	usage := []protocol.ResourceUsage{
-		{Kind: protocol.ResourceKindAgent, ID: "small", MemoryBytes: 1 * gib},
-		{Kind: protocol.ResourceKindAgent, ID: "big", MemoryBytes: 6 * gib},
+		{Kind: protocol.ResourceKindSession, ID: "small", MemoryBytes: 1 * gib},
+		{Kind: protocol.ResourceKindSession, ID: "big", MemoryBytes: 6 * gib},
 		{Kind: protocol.ResourceKindTerminal, ID: "mid", MemoryBytes: 2 * gib},
 		{Kind: protocol.ResourceKindScript, ID: "tiny", MemoryBytes: 1},
 		{Kind: protocol.ResourceKindScript, ID: "idle"},
@@ -64,7 +64,7 @@ func TestPressureMemoryHysteresis(t *testing.T) {
 func TestPressureCPUNeedsConsecutiveSamples(t *testing.T) {
 	tr := newPressureTracker(DefaultThresholds())
 	t0 := time.Now()
-	usage := []protocol.ResourceUsage{{Kind: protocol.ResourceKindAgent, ID: "busy", CPUPercent: 350}, {Kind: protocol.ResourceKindAgent, ID: "quiet", CPUPercent: 5}}
+	usage := []protocol.ResourceUsage{{Kind: protocol.ResourceKindSession, ID: "busy", CPUPercent: 350}, {Kind: protocol.ResourceKindSession, ID: "quiet", CPUPercent: 5}}
 	if p := tr.observe(t0, machineWith(0.5, 100*gib, 8), usage); p != nil {
 		t.Fatalf("one overloaded sample must not raise CPU pressure: %+v", p)
 	}
@@ -74,7 +74,7 @@ func TestPressureCPUNeedsConsecutiveSamples(t *testing.T) {
 	tr.observe(t0.Add(2*time.Second), machineWith(0.5, 100*gib, 8), usage)
 	p := tr.observe(t0.Add(3*time.Second), machineWith(0.5, 100*gib, 8), usage)
 	if p == nil || p.Kind != protocol.PressureCPU || p.Heaviest[0].ID != "busy" {
-		t.Fatalf("pressure = %+v, want CPU pressure naming the busy agent", p)
+		t.Fatalf("pressure = %+v, want CPU pressure naming the busy session", p)
 	}
 	if p = tr.observe(t0.Add(4*time.Second), machineWith(0.5, 100*gib, 5), usage); p == nil {
 		t.Fatal("load 1.25 per core is inside the hysteresis band")

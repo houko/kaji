@@ -19,7 +19,7 @@ const (
 	metadataModelSep = "\x00"
 )
 
-// settingsMetadataGeneration edits agents' metadata generation config the way Paseo's Settings → Host → Workspaces page does: Automatic clears the provider list, choosing a model in Manual replaces only the first entry and keeps the rest of a hand-written fallback list.
+// settingsMetadataGeneration edits sessions' metadata generation config the way Paseo's Settings → Host → Workspaces page does: Automatic clears the provider list, choosing a model in Manual replaces only the first entry and keeps the rest of a hand-written fallback list.
 func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 	initial := app.DaemonConfig.GetUntracked().MetadataGeneration
 	mode := core.NewSignal(cx, metadataModeAutomatic)

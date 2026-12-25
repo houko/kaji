@@ -47,8 +47,8 @@ func TestClientFileObservationFlow(t *testing.T) {
 		t.Fatalf("subscribe = %+v, %v", sub, err)
 	}
 
-	// An outside edit (an agent writing the file) is pushed to the subscriber.
-	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte("# v2 from agent\n"), 0o644); err != nil {
+	// An outside edit (a session writing the file) is pushed to the subscriber.
+	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte("# v2 from session\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var pushed protocol.FileUpdatePayload

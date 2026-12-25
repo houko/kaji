@@ -16,11 +16,11 @@ import (
 // startResources creates the resource monitor and starts its pressure sampler when host pressure warnings are enabled.
 func (d *Daemon) startResources() {
 	d.resources = resources.New(resources.Sources{
-		WorkspaceDirs: d.resourceWorkspaceDirs,
-		Owners:        d.resourceOwners,
-		RunningAgents: d.runningAgentCount,
+		WorkspaceDirs:   d.resourceWorkspaceDirs,
+		Owners:          d.resourceOwners,
+		RunningSessions: d.runningSessionCount,
 		Forget: func(o resources.Owner) {
-			if o.Kind == protocol.ResourceKindAgent {
+			if o.Kind == protocol.ResourceKindSession {
 				providers.ForgetHarnessProcess(o.PID)
 			}
 		},
@@ -52,8 +52,8 @@ func (d *Daemon) resourceWorkspaceDirs() []string {
 func (d *Daemon) resourceOwners() []resources.Owner {
 	var out []resources.Owner
 	for _, hp := range providers.HarnessProcesses() {
-		// Harness processes are tracked per process, so another daemon in the same process (tests) or a deleted agent may have recorded some.
-		snap, ok := d.agents.Get(hp.AgentID)
+		// Harness processes are tracked per process, so another daemon in the same process (tests) or a deleted session may have recorded some.
+		snap, ok := d.sessions.Get(hp.SessionID)
 		if !ok {
 			continue
 		}
@@ -61,7 +61,7 @@ func (d *Daemon) resourceOwners() []resources.Owner {
 		if name == "" {
 			name = snap.Provider
 		}
-		out = append(out, resources.Owner{Kind: protocol.ResourceKindAgent, ID: snap.ID, Name: name, WorkspaceID: snap.WorkspaceID, Cwd: snap.Cwd, PID: hp.PID, StartedAt: hp.StartedAt})
+		out = append(out, resources.Owner{Kind: protocol.ResourceKindSession, ID: snap.ID, Name: name, WorkspaceID: snap.WorkspaceID, Cwd: snap.Cwd, PID: hp.PID, StartedAt: hp.StartedAt})
 	}
 	for _, tp := range d.terminals.Processes() {
 		name := tp.Info.Title
@@ -115,8 +115,8 @@ func (d *Daemon) endResource(ctx context.Context, req protocol.ResourcesEndReque
 		return fmt.Errorf("%s %q no longer runs process %d", req.Kind, req.ID, req.PID)
 	}
 	switch req.Kind {
-	case protocol.ResourceKindAgent:
-		return d.agents.StopRuntime(req.ID)
+	case protocol.ResourceKindSession:
+		return d.sessions.StopRuntime(req.ID)
 	case protocol.ResourceKindTerminal:
 		return d.terminals.Kill(req.ID)
 	case protocol.ResourceKindScript:

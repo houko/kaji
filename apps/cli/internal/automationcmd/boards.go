@@ -63,7 +63,7 @@ func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Boa
 
 // NewBoardCmd plans and dispatches work on a project's Kanban board (Alma's `alma board`).
 func NewBoardCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and agent"}
+	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and session"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
 	return cmd
 }
@@ -165,17 +165,17 @@ func newBoardAddCmd() *cobra.Command {
 	}
 	target.bind(cmd)
 	f := cmd.Flags()
-	f.StringVar(&card.Prompt, "prompt", "", "What the card's agent is asked to do (default: the title)")
+	f.StringVar(&card.Prompt, "prompt", "", "What the card's session is asked to do (default: the title)")
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
-	f.StringVar(&card.ModeID, "mode", "", "Agent mode for this card (default: the board's)")
+	f.StringVar(&card.ModeID, "mode", "", "Session mode for this card (default: the board's)")
 	return cmd
 }
 
 func newBoardStartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "start <card>",
-		Short: "Start a To do card in its own worktree workspace and agent",
+		Short: "Start a To do card in its own worktree workspace and session",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
@@ -194,7 +194,7 @@ func newBoardStartCmd() *cobra.Command {
 func newBoardSendBackCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "send-back <card> <message>",
-		Short: "Send a card's agent a message and return the card to in progress",
+		Short: "Send a card's session a message and return the card to in progress",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {

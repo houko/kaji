@@ -2,7 +2,7 @@ package protocol
 
 import "time"
 
-// TimelineItemType identifies the kind of entry stored in an agent timeline.
+// TimelineItemType identifies the kind of entry stored in a session timeline.
 type TimelineItemType string
 
 const (
@@ -19,14 +19,14 @@ const (
 	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
 	TimelineUsageResumed TimelineItemType = "usage_resumed"
 	TimelineVisual       TimelineItemType = "visual"
-	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the agent completes its goal.
+	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the session completes its goal.
 	TimelineGoalTurn     TimelineItemType = "goal_turn"
 	TimelineGoalAchieved TimelineItemType = "goal_achieved"
 	// TimelineAutoReview records a decision auto mode or a plugin's tool.permission.before made for a tool request without asking the user, or auto mode's once-per-session reviewer-unavailable notice.
 	TimelineAutoReview TimelineItemType = "auto_review"
-	// TimelinePromptCanceled records a prompt a plugin's agent.turn.before dropped before it reached the agent: PluginID names the plugin, Text and Attachments are the prompt, and Cancel holds the reason.
+	// TimelinePromptCanceled records a prompt a plugin's session.turn.before dropped before it reached the session: PluginID names the plugin, Text and Attachments are the prompt, and Cancel holds the reason.
 	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
-	// TimelineRestack records the verification of a restack when the agent's restack turn ends; Restack holds it.
+	// TimelineRestack records the verification of a restack when the session's restack turn ends; Restack holds it.
 	TimelineRestack TimelineItemType = "restack"
 )
 
@@ -75,21 +75,21 @@ type ToolCallDetail struct {
 	RawInput    map[string]any     `json:"rawInput,omitempty"`
 }
 
-// TodoItem is a single task entry emitted by an agent's todo/plan tool.
+// TodoItem is a single task entry emitted by a session's todo/plan tool.
 type TodoItem struct {
 	ID      string `json:"id"`
 	Content string `json:"content"`
 	Status  string `json:"status"` // "pending" | "in_progress" | "completed"
 }
 
-// TimelineItem is the payload of a single row in an agent's timeline.
+// TimelineItem is the payload of a single row in a session's timeline.
 type TimelineItem struct {
-	Type              TimelineItemType  `json:"type"`
-	ID                string            `json:"id,omitempty"`
-	TurnID            string            `json:"turnId,omitempty"`
-	ProviderMessageID string            `json:"providerMessageId,omitempty"`
-	Text              string            `json:"text,omitempty"`
-	Attachments       []AgentAttachment `json:"attachments,omitempty"`
+	Type              TimelineItemType    `json:"type"`
+	ID                string              `json:"id,omitempty"`
+	TurnID            string              `json:"turnId,omitempty"`
+	ProviderMessageID string              `json:"providerMessageId,omitempty"`
+	Text              string              `json:"text,omitempty"`
+	Attachments       []SessionAttachment `json:"attachments,omitempty"`
 	// Tool call fields
 	CallID     string          `json:"callId,omitempty"`
 	ToolName   string          `json:"toolName,omitempty"`
@@ -112,14 +112,14 @@ type TimelineItem struct {
 	TurnDiff         *TurnDiffStat `json:"turnDiff,omitempty"`
 	TurnDurationMs   int64         `json:"turnDurationMs,omitempty"`
 	TurnModel        string        `json:"turnModel,omitempty"`
-	TurnUsage        *AgentUsage   `json:"turnUsage,omitempty"`
+	TurnUsage        *SessionUsage `json:"turnUsage,omitempty"`
 	// Streaming flag
 	Streaming bool `json:"streaming,omitempty"`
 	// Plugin card fields (Type == TimelinePlugin)
 	PluginID   string         `json:"pluginId,omitempty"`
 	Title      string         `json:"title,omitempty"`
 	PluginData map[string]any `json:"pluginData,omitempty"`
-	// Visual fields (Type == TimelineVisual): the HTML visual an agent published with render_visual, stored at VisualPath(VisualID) in the workspace and titled by Title.
+	// Visual fields (Type == TimelineVisual): the HTML visual a session published with render_visual, stored at VisualPath(VisualID) in the workspace and titled by Title.
 	VisualID     string `json:"visualId,omitempty"`
 	VisualHeight int    `json:"visualHeight,omitempty"`
 	// Goal details a TimelineGoalTurn or TimelineGoalAchieved row.
@@ -134,18 +134,18 @@ type TimelineItem struct {
 	Restack *Restack `json:"restack,omitempty"`
 }
 
-// TurnDiffStat summarizes what one agent turn changed in its checkout, between its start and end checkpoints.
+// TurnDiffStat summarizes what one session turn changed in its checkout, between its start and end checkpoints.
 type TurnDiffStat struct {
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
 	Files     int `json:"files"`
-	// SharedWorktree reports that another agent ran in the same checkout during the turn, so the diff includes that agent's edits too.
+	// SharedWorktree reports that another session ran in the same checkout during the turn, so the diff includes that session's edits too.
 	SharedWorktree bool `json:"sharedWorktree,omitempty"`
 }
 
-// TimelineRow is a daemon-owned persisted row in an agent's append-only timeline.
+// TimelineRow is a daemon-owned persisted row in a session's append-only timeline.
 type TimelineRow struct {
-	AgentID   string       `json:"agentId"`
+	SessionID string       `json:"sessionId"`
 	Epoch     int          `json:"epoch"`
 	Sequence  int64        `json:"sequence"`
 	Retired   bool         `json:"retired,omitempty"`
@@ -153,36 +153,36 @@ type TimelineRow struct {
 	Item      TimelineItem `json:"item"`
 }
 
-// AgentStreamEventType classifies real-time events streamed from an agent.
-type AgentStreamEventType string
+// SessionStreamEventType classifies real-time events streamed from a session.
+type SessionStreamEventType string
 
 const (
-	StreamThreadStarted       AgentStreamEventType = "thread_started"
-	StreamTurnStarted         AgentStreamEventType = "turn_started"
-	StreamTurnCompleted       AgentStreamEventType = "turn_completed"
-	StreamTurnFailed          AgentStreamEventType = "turn_failed"
-	StreamTurnCanceled        AgentStreamEventType = "turn_canceled"
-	StreamTimeline            AgentStreamEventType = "timeline"
-	StreamPermissionRequested AgentStreamEventType = "permission_requested"
-	StreamPermissionResolved  AgentStreamEventType = "permission_resolved"
-	StreamQuestionRequested   AgentStreamEventType = "question_requested"
-	StreamQuestionResolved    AgentStreamEventType = "question_resolved"
-	StreamAttentionRequired   AgentStreamEventType = "attention_required"
+	StreamThreadStarted       SessionStreamEventType = "thread_started"
+	StreamTurnStarted         SessionStreamEventType = "turn_started"
+	StreamTurnCompleted       SessionStreamEventType = "turn_completed"
+	StreamTurnFailed          SessionStreamEventType = "turn_failed"
+	StreamTurnCanceled        SessionStreamEventType = "turn_canceled"
+	StreamTimeline            SessionStreamEventType = "timeline"
+	StreamPermissionRequested SessionStreamEventType = "permission_requested"
+	StreamPermissionResolved  SessionStreamEventType = "permission_resolved"
+	StreamQuestionRequested   SessionStreamEventType = "question_requested"
+	StreamQuestionResolved    SessionStreamEventType = "question_resolved"
+	StreamAttentionRequired   SessionStreamEventType = "attention_required"
 )
 
-// AgentStreamEvent is pushed over WebSocket to subscribers of an agent.
-type AgentStreamEvent struct {
-	Type       AgentStreamEventType    `json:"type"`
-	AgentID    string                  `json:"agentId"`
-	TurnID     string                  `json:"turnId,omitempty"`
-	Row        *TimelineRow            `json:"row,omitempty"`
-	Delta      string                  `json:"delta,omitempty"`
-	Permission *AgentPermissionRequest `json:"permission,omitempty"`
-	Question   *AgentQuestionRequest   `json:"question,omitempty"`
-	Usage      *AgentUsage             `json:"usage,omitempty"`
-	Error      string                  `json:"error,omitempty"`
-	Reason     string                  `json:"reason,omitempty"`
-	Timestamp  time.Time               `json:"timestamp"`
+// SessionStreamEvent is pushed over WebSocket to subscribers of a session.
+type SessionStreamEvent struct {
+	Type       SessionStreamEventType    `json:"type"`
+	SessionID  string                    `json:"sessionId"`
+	TurnID     string                    `json:"turnId,omitempty"`
+	Row        *TimelineRow              `json:"row,omitempty"`
+	Delta      string                    `json:"delta,omitempty"`
+	Permission *SessionPermissionRequest `json:"permission,omitempty"`
+	Question   *SessionQuestionRequest   `json:"question,omitempty"`
+	Usage      *SessionUsage             `json:"usage,omitempty"`
+	Error      string                    `json:"error,omitempty"`
+	Reason     string                    `json:"reason,omitempty"`
+	Timestamp  time.Time                 `json:"timestamp"`
 	// SubagentID routes a subagent_timeline row to a provider subagent's own timeline instead of the parent's.
 	SubagentID string `json:"subagentId,omitempty"`
 }

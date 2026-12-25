@@ -21,13 +21,13 @@ func TestNotificationSoundPreferences(t *testing.T) {
 }
 
 func TestNotificationIdentities(t *testing.T) {
-	if AgentNotificationID("a1") != "agent:a1" || TerminalNotificationID("w1", "t1") != "terminal:w1:t1" {
+	if SessionNotificationID("a1") != "session:a1" || TerminalNotificationID("w1", "t1") != "terminal:w1:t1" {
 		t.Fatal("notification IDs changed; clients and push devices match on them")
 	}
-	if NotificationActionCategory(NotificationActionPermission) != "agent-permission" || NotificationActionCategory("other") != "" {
+	if NotificationActionCategory(NotificationActionPermission) != "session-permission" || NotificationActionCategory("other") != "" {
 		t.Fatal("unexpected push category")
 	}
-	if PermissionOperationText(AgentPermissionRequest{Command: " ls -la ", FilePath: "x"}) != "ls -la" || PermissionOperationText(AgentPermissionRequest{FilePath: "main.go"}) != "main.go" {
+	if PermissionOperationText(SessionPermissionRequest{Command: " ls -la ", FilePath: "x"}) != "ls -la" || PermissionOperationText(SessionPermissionRequest{FilePath: "main.go"}) != "main.go" {
 		t.Fatal("operation text prefers the command, then the file path")
 	}
 	if AttachmentUploadPath(`..\..\evil.png`) != ".kaji/uploads/evil.png" || AttachmentUploadPath("shot.png") != ".kaji/uploads/shot.png" {

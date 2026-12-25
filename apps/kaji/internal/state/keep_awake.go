@@ -53,7 +53,7 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		st, err := cl.SetKeepAwake(ctx, mode)
-		// A push read before this reply, such as the one a changed mode sends, or an agent starting right after, is as new or newer; the reply's Post could otherwise land after the push's.
+		// A push read before this reply, such as the one a changed mode sends, or a session starting right after, is as new or newer; the reply's Post could otherwise land after the push's.
 		pushed := s.keepAwakePushMark() != mark
 		s.Scope.Post(func() {
 			// A later choice's reply, or a push, carries the status from here on.
@@ -94,8 +94,8 @@ func (s *AppState) applyKeepAwake(st protocol.KeepAwakeStatus) {
 	}
 }
 
-// AgentsStoppedByQuit counts the running agents that quitting the app would stop: those of the local daemon while it is managed by the app without keep-running. Agents are known only while the local host is the active one.
-func (s *AppState) AgentsStoppedByQuit() int {
+// SessionsStoppedByQuit counts the running sessions that quitting the app would stop: those of the local daemon while it is managed by the app without keep-running. Sessions are known only while the local host is the active one.
+func (s *AppState) SessionsStoppedByQuit() int {
 	lc := s.Lifecycle
 	if lc.Mode.GetUntracked() != string(localdaemon.ModeManaged) {
 		return 0
@@ -107,8 +107,8 @@ func (s *AppState) AgentsStoppedByQuit() int {
 		return 0
 	}
 	n := 0
-	for _, a := range s.Agents.GetUntracked() {
-		if !a.Archived && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
+	for _, a := range s.Sessions.GetUntracked() {
+		if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
 			n++
 		}
 	}

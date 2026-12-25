@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the agent's or an automation's move, Snoozed waits for its wake time, Done holds completed and archived workspaces.
+// Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the session's or an automation's move, Snoozed waits for its wake time, Done holds completed and archived workspaces.
 const (
 	InboxDrafts   = "drafts"
 	InboxPinned   = "pinned"
@@ -31,9 +31,9 @@ var inboxAttentionSections = []string{InboxNeedsYou, InboxFailed, InboxReady}
 // inboxCollapsedByDefault lists the sections that start collapsed: Working needs nothing from the user, Snoozed waits for later, and Done grows with every archive.
 var inboxCollapsedByDefault = map[string]bool{"inbox:" + InboxWorking: true, "inbox:" + InboxSnoozed: true, "inbox:" + InboxDone: true}
 
-// InboxAgentSection is one agent's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it through AgentAttention, so the two cannot disagree on who needs the user.
-func InboxAgentSection(a protocol.AgentSnapshot) string {
-	switch k := AgentAttention(a); {
+// InboxSessionSection is one session's inbox section: InboxNeedsYou while it waits on the user or has an unread finish or error, InboxWorking while it runs, "" once settled and read. Bots and the sidebar inbox share it through SessionAttention, so the two cannot disagree on who needs the user.
+func InboxSessionSection(a protocol.SessionSnapshot) string {
+	switch k := SessionAttention(a); {
 	case k.NeedsUser():
 		return InboxNeedsYou
 	case k == AttentionWorking:
@@ -42,27 +42,27 @@ func InboxAgentSection(a protocol.AgentSnapshot) string {
 	return ""
 }
 
-// InboxAgents splits agents into the Needs you and Working lists of the Bots screen, each most recently active first; agents of a workspace snoozed at now wait with it.
-func InboxAgents(agents []protocol.AgentSnapshot, workspaces []protocol.Workspace, now time.Time) (needs, working []protocol.AgentSnapshot) {
+// InboxSessions splits sessions into the Needs you and Working lists of the Bots screen, each most recently active first; sessions of a workspace snoozed at now wait with it.
+func InboxSessions(sessions []protocol.SessionSnapshot, workspaces []protocol.Workspace, now time.Time) (needs, working []protocol.SessionSnapshot) {
 	snoozed := map[string]bool{}
 	for _, w := range workspaces {
 		if w.IsSnoozed(now) {
 			snoozed[w.ID] = true
 		}
 	}
-	needs, working = []protocol.AgentSnapshot{}, []protocol.AgentSnapshot{}
-	for _, a := range agents {
+	needs, working = []protocol.SessionSnapshot{}, []protocol.SessionSnapshot{}
+	for _, a := range sessions {
 		if snoozed[a.WorkspaceID] {
 			continue
 		}
-		switch InboxAgentSection(a) {
+		switch InboxSessionSection(a) {
 		case InboxNeedsYou:
 			needs = append(needs, a)
 		case InboxWorking:
 			working = append(working, a)
 		}
 	}
-	newest := func(list []protocol.AgentSnapshot) {
+	newest := func(list []protocol.SessionSnapshot) {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].UpdatedAt.After(list[j].UpdatedAt) })
 	}
 	newest(needs)
@@ -70,12 +70,12 @@ func InboxAgents(agents []protocol.AgentSnapshot, workspaces []protocol.Workspac
 	return needs, working
 }
 
-// AutomatedWorkspaces returns the workspaces an active automation still works on: an unpaused, unfinished schedule that targets one of their agents or runs in them, or an agent's watch on an open PR. Done only marks these read, since archiving would recycle the worktree the automation's next round needs (Cindy task inbox).
-func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.ChangeRequestWatch, agents []protocol.AgentSnapshot) map[string]bool {
-	agentWS := make(map[string]string, len(agents))
-	for _, a := range agents {
+// AutomatedWorkspaces returns the workspaces an active automation still works on: an unpaused, unfinished schedule that targets one of their sessions or runs in them, or a session's watch on an open PR. Done only marks these read, since archiving would recycle the worktree the automation's next round needs (Cindy task inbox).
+func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.ChangeRequestWatch, sessions []protocol.SessionSnapshot) map[string]bool {
+	sessionWS := make(map[string]string, len(sessions))
+	for _, a := range sessions {
 		if !a.Archived {
-			agentWS[a.ID] = a.WorkspaceID
+			sessionWS[a.ID] = a.WorkspaceID
 		}
 	}
 	out := map[string]bool{}
@@ -83,8 +83,8 @@ func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.Chang
 		if sc.Paused || sc.Completed {
 			continue
 		}
-		if sc.TargetAgentID != "" {
-			if ws := agentWS[sc.TargetAgentID]; ws != "" {
+		if sc.TargetSessionID != "" {
+			if ws := sessionWS[sc.TargetSessionID]; ws != "" {
 				out[ws] = true
 			}
 			continue
@@ -97,26 +97,26 @@ func AutomatedWorkspaces(schedules []protocol.Schedule, watches []protocol.Chang
 		if w.State != "" && w.State != "open" {
 			continue
 		}
-		if ws := agentWS[w.AgentID]; ws != "" {
+		if ws := sessionWS[w.SessionID]; ws != "" {
 			out[ws] = true
 		}
 	}
 	return out
 }
 
-// InboxWorkspaceSection places a workspace in the status list from its attention kind (attentionInboxSection): a permission or a question is Needs you, an error or a usage limit Failed, finished work Ready; otherwise running agents or an active automation make it Working; an idle, read workspace stays in Ready until the user marks it Done, as Cindy's inbox keeps it. Drafts and Pinned are BuildInbox's, as they depend on the other workspaces' agents and the pin.
-func InboxWorkspaceSection(w protocol.Workspace, agents []protocol.AgentSnapshot, automated bool, now time.Time) string {
+// InboxWorkspaceSection places a workspace in the status list from its attention kind (attentionInboxSection): a permission or a question is Needs you, an error or a usage limit Failed, finished work Ready; otherwise running sessions or an active automation make it Working; an idle, read workspace stays in Ready until the user marks it Done, as Cindy's inbox keeps it. Drafts and Pinned are BuildInbox's, as they depend on the other workspaces' sessions and the pin.
+func InboxWorkspaceSection(w protocol.Workspace, sessions []protocol.SessionSnapshot, automated bool, now time.Time) string {
 	if w.Archived {
 		return InboxDone
 	}
-	kind, _, _ := WorkspaceAttention(w, agents, now)
+	kind, _, _ := WorkspaceAttention(w, sessions, now)
 	return attentionInboxSection(kind, automated)
 }
 
 // InboxInput is what the status list projection reads.
 type InboxInput struct {
 	Workspaces []protocol.Workspace
-	Agents     []protocol.AgentSnapshot
+	Sessions   []protocol.SessionSnapshot
 	Automated  map[string]bool
 	Completed  map[string]bool
 	Query      string
@@ -124,7 +124,7 @@ type InboxInput struct {
 	Now        time.Time
 }
 
-// BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without agents that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
+// BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without sessions that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	var listed []protocol.Workspace
@@ -132,18 +132,18 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+WorkspacePreview(in.Agents, w.ID)), query) {
+		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+WorkspacePreview(in.Sessions, w.ID)), query) {
 			continue
 		}
 		listed = append(listed, w)
 	}
 	started := map[string]bool{}
-	for _, a := range in.Agents {
+	for _, a := range in.Sessions {
 		started[a.WorkspaceID] = true
 	}
 	buckets := map[string][]protocol.Workspace{}
 	since := map[string]time.Time{}
-	for _, r := range RankWorkspaces(listed, in.Agents, in.Now) {
+	for _, r := range RankWorkspaces(listed, in.Sessions, in.Now) {
 		w := r.Workspace
 		automated := in.Automated[w.ID]
 		sec := InboxDone
@@ -186,12 +186,12 @@ func BuildInbox(in InboxInput) []SidebarSection {
 	return out
 }
 
-// WorkspacePreview is the inbox row's preview line: the last reply of the workspace's most recently active top-level agent that has one.
-func WorkspacePreview(agents []protocol.AgentSnapshot, wsID string) string {
+// WorkspacePreview is the inbox row's preview line: the last reply of the workspace's most recently active top-level session that has one.
+func WorkspacePreview(sessions []protocol.SessionSnapshot, wsID string) string {
 	var text string
 	var at time.Time
-	for _, a := range agents {
-		if a.WorkspaceID != wsID || a.ParentAgentID != "" || a.LastAssistantText == "" {
+	for _, a := range sessions {
+		if a.WorkspaceID != wsID || a.ParentSessionID != "" || a.LastAssistantText == "" {
 			continue
 		}
 		if text == "" || a.UpdatedAt.After(at) {
@@ -480,7 +480,7 @@ func (sh *ShellUIState) DoneAndNext() bool {
 	return true
 }
 
-// NavigateNextAttention opens the next workspace that needs the user, in the inbox's order, on the agent that waits there (workspace.navigate.next_attention).
+// NavigateNextAttention opens the next workspace that needs the user, in the inbox's order, on the session that waits there (workspace.navigate.next_attention).
 func (sh *ShellUIState) NavigateNextAttention() {
 	if next := NextAttention(sh.untrackedNeedsOrder(), sh.app.SelectedWorkspaceID.GetUntracked()); next != "" {
 		sh.app.OpenAttention(next)
@@ -493,26 +493,26 @@ func (sh *ShellUIState) untrackedNeedsOrder() []string {
 
 func (sh *ShellUIState) automatedUntracked() map[string]bool {
 	app := sh.app
-	return AutomatedWorkspaces(app.Schedules.GetUntracked(), sh.ChangeRequestWatches.GetUntracked(), app.Agents.GetUntracked())
+	return AutomatedWorkspaces(app.Schedules.GetUntracked(), sh.ChangeRequestWatches.GetUntracked(), app.Sessions.GetUntracked())
 }
 
 // InboxSections is the status list of the sidebar's workspaces, those the provenance filters hide left out (tracked); SidebarSections holds it in place while the sidebar is frozen.
 func (sh *ShellUIState) InboxSections() []SidebarSection {
 	app := sh.app
-	agents := app.Agents.Get()
+	sessions := app.Sessions.Get()
 	hidden := sh.HiddenProvenance.Get()
 	completed := map[string]bool{}
 	var shown []protocol.Workspace
 	for _, w := range app.Workspaces.Get() {
-		if !workspaceHiddenByProvenance(w, agents, hidden) {
+		if !workspaceHiddenByProvenance(w, sessions, hidden) {
 			shown = append(shown, w)
 			completed[w.ID] = sh.IsCompleted(w.ID)
 		}
 	}
 	return BuildInbox(InboxInput{
 		Workspaces: shown, Completed: completed,
-		Agents:    app.Agents.Get(),
-		Automated: AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
+		Sessions:  app.Sessions.Get(),
+		Automated: AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Sessions.Get()),
 		Query:     app.SidebarFilter.Get(),
 		LabelID:   app.SelectedLabelID.Get(),
 		Now:       time.Now(),

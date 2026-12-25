@@ -31,7 +31,7 @@ const (
 	requestInView core.Points = 60
 )
 
-// transcript is the scrolling conversation. It stays at its end while the agent writes, until the user scrolls up, and floats what leads back over its foot, so that showing it moves nothing.
+// transcript is the scrolling conversation. It stays at its end while the session writes, until the user scrolls up, and floats what leads back over its foot, so that showing it moves nothing.
 func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 	app, conv, colors := t.app, t.conv, t.colors
 	textview.ProvideSearch(cx, conv.Search())
@@ -53,12 +53,12 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			loaded = -1
 		case viewport > 0 && content.GetUntracked() != loaded && (content.GetUntracked() <= viewport || !following()):
 			loaded = content.GetUntracked()
-			app.LoadOlderTimeline(core.Untracked(cx, t.agentID))
+			app.LoadOlderTimeline(core.Untracked(cx, t.sessionID))
 		}
 	}
 	return core.View{TestID: "pane-chat", Style: phone.Fill, Children: []core.Node{
 		core.Scroll{
-			TestID: "agent-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
+			TestID: "session-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
 			Behavior: phone.Typing,
 			OnScroll: func(e core.ScrollEvent) {
 				switch {
@@ -98,7 +98,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					t.earlierWork(cx),
 					t.rules(cx),
 					core.Each(t.entries.Get, func(e chatview.PhoneEntry) string {
-						return app.ActiveHostID.Get() + "/" + t.agentID() + "/" + e.Key
+						return app.ActiveHostID.Get() + "/" + t.sessionID() + "/" + e.Key
 					}, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
 						return t.entry(cx, item)
 					}),
@@ -227,7 +227,7 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 						return locales.TimelineUpdating(cx)
 					}, phone.TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 2),
 					core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
-						return phone.TextAction(cx, "timeline-sync-retry", func() string { return locales.TimelineSyncRetry(cx) }, func() { app.RetryTimelineSync(core.Untracked(cx, t.agentID)) })
+						return phone.TextAction(cx, "timeline-sync-retry", func() string { return locales.TimelineSyncRetry(cx) }, func() { app.RetryTimelineSync(core.Untracked(cx, t.sessionID)) })
 					}},
 				}},
 		}}
@@ -334,18 +334,18 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineRestack:
 		return t.restack(cx, row)
 	case protocol.TimelinePlugin:
-		return timelineRowNode(cx, app, t.agentID, row, t.conv, t.promptRefs)
+		return timelineRowNode(cx, app, t.sessionID, row, t.conv, t.promptRefs)
 	}
 	return phoneNote(cx, lucide.Info, colors.Faint, func() string { return item().Text })
 }
 
-// event is something the daemon told the agent about, as another agent finishing. Pressing it opens the agent it came from.
+// event is something the daemon told the session about, as another session finishing. Pressing it opens the session it came from.
 func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	app, colors := t.app, t.colors
 	icon, tint := phone.Icon(lucide.Info), colors.Faint
 	if e, ok := chatview.EventOf(core.Untracked(cx, row)); ok {
 		icon = eventIcon(e.Name)
-		if e.Name == "agent_errored" {
+		if e.Name == "session_errored" {
 			tint = colors.Danger
 		}
 	}
@@ -368,7 +368,7 @@ func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) cor
 	})
 	return core.Show{When: func() bool { return app.EventSource(row()) != nil }, Then: func(cx *core.Scope) core.Node {
 		return base.Button{TestID: "thread-event", LabelFunc: func() string { return nonEmpty(said(), row().Item.ToolName) + ". " + locales.ShellOpen(cx) },
-			OnPress: func(core.PressEvent) { app.OpenEventSource(core.Untracked(cx, t.agentID), core.Untracked(cx, row)) },
+			OnPress: func(core.PressEvent) { app.OpenEventSource(core.Untracked(cx, t.sessionID), core.Untracked(cx, row)) },
 			Style:   core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter}, StyleFunc: phone.Pressed(cx), Children: []core.Node{note}}
 	}, Else: func(*core.Scope) core.Node { return note }}
 }
@@ -420,7 +420,7 @@ func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) co
 	}
 	return core.View{Ref: ref, Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		t.acting(cx, "user-message", core.Style{MaxWidth: core.Pt(bubbleWidth)}, row, phoneBubble(cx, func() string { return row().Item.Text }, func(cx *core.Scope) core.Node {
-			return core.Each(func() []protocol.AgentAttachment { return row().Item.Attachments }, func(a protocol.AgentAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+			return core.Each(func() []protocol.SessionAttachment { return row().Item.Attachments }, func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 				return sentAttachment(cx, t.app, core.Untracked(cx, item))
 			})
 		})),
@@ -445,7 +445,7 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 }
 
 // sentAttachment is what a sent message carries: a picture, or a line that opens it.
-func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment) core.Node {
+func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
 	if att.Type == "image" {
 		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
@@ -453,8 +453,8 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
 	switch {
-	case att.Type == protocol.AttachmentAgentRef:
-		icon, label, open = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), func() { app.OpenAgentDeepLink(app.AgentRefChipLink(att.Path)) }
+	case att.Type == protocol.AttachmentSessionRef:
+		icon, label, open = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), func() { app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path)) }
 	case protocol.IsContextAttachment(att):
 		icon, label, open = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), nil
 	case protocol.IsForgeAttachment(att):
@@ -471,7 +471,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.AgentAttac
 	return base.Button{TestID: "thread-attachment", LabelFunc: func() string { return label }, OnPress: func(core.PressEvent) { open() }, Style: line.Merge(core.Style{MinHeight: core.Pt(phone.Target)}), StyleFunc: phone.Pressed(cx), Children: body}
 }
 
-// reply is what the agent says: text on the page, without a bubble, a name or a portrait.
+// reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return readableReply(row().Item.Text) }, core.Untracked(cx, row).Item.Streaming, false, nil))
 }
@@ -551,7 +551,7 @@ func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) c
 		return !t.Running() && len(rows) > 0 && rows[len(rows)-1].Sequence == seq
 	}
 	return core.Show{When: latest, Then: func(cx *core.Scope) core.Node {
-		goOn := phone.Button{TestID: "thread-continue", Text: func() string { return locales.PhoneContinue(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedAgentMoved() }, OnPress: func() { app.SendRawPrompt(locales.PhoneContinue(cx)) }}
+		goOn := phone.Button{TestID: "thread-continue", Text: func() string { return locales.PhoneContinue(cx) }, Disabled: func() bool { return !phone.Online(app) || app.SelectedSessionMoved() }, OnPress: func() { app.SendRawPrompt(locales.PhoneContinue(cx)) }}
 		card := phone.FailedCard{TestID: "thread-failed", Reason: reason, Action: goOn}
 		if target := state.RepairSetting(reason(), ""); target != "" {
 			card.Action, card.Other = phone.Button{TestID: "chat-repair", Text: func() string { return locales.TaskRepair(cx) }, OnPress: func() { app.OpenSetting(target) }}, &goOn
@@ -560,7 +560,7 @@ func (t *phoneThread) failure(cx *core.Scope, row func() protocol.TimelineRow) c
 	}, Else: func(cx *core.Scope) core.Node { return phoneNote(cx, lucide.CircleX, t.colors.Danger, reason) }}
 }
 
-// work is everything the agent did in a turn, in one line that opens its steps, and while it works what it does right now.
+// work is everything the session did in a turn, in one line that opens its steps, and while it works what it does right now.
 func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core.Node {
 	colors := t.colors
 	open := func() {
@@ -576,7 +576,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}
 			return ""
 		}
-		said := func() string { return cmp.Or(title(), call().Item.ToolName, locales.AgentStatusRunning(cx)) }
+		said := func() string { return cmp.Or(title(), call().Item.ToolName, locales.SessionStatusRunning(cx)) }
 		now := everySecond(cx)
 		lastLine := func() string {
 			if d := call().Item.Detail; d != nil {
@@ -623,7 +623,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 	}}
 }
 
-// WorkLine is the row of an agent's work for a page that has no list of its steps: what they came to.
+// WorkLine is the row of a session's work for a page that has no list of its steps: what they came to.
 func WorkLine(cx *core.Scope, id string, steps func() []protocol.TimelineRow) core.Node {
 	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }}
 }
@@ -665,22 +665,22 @@ func (l threadLine) Render(cx *core.Scope) core.Node {
 		Children: append(kids, theme.Icon(lucide.ChevronRight, 17, colors.Faint))}
 }
 
-// rules leads to what the agent was told at its start.
+// rules leads to what the session was told at its start.
 func (t *phoneThread) rules(cx *core.Scope) core.Node {
 	count := func() int {
-		if a := t.Agent(); a != nil {
+		if a := t.Session(); a != nil {
 			return len(a.Rules)
 		}
 		return 0
 	}
-	return core.Show{When: func() bool { return count() > 0 || hasBrief(t.app, t.agentID()) }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return count() > 0 || hasBrief(t.app, t.sessionID()) }, Then: func(cx *core.Scope) core.Node {
 		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string {
 			if n := count(); n > 0 {
 				return fmt.Sprint(n)
 			}
 			return ""
 		},
-			OnPress: func() { t.app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.agentID)) }}
+			OnPress: func() { t.app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "rules:"+core.Untracked(cx, t.sessionID)) }}
 	}}
 }
 
@@ -695,7 +695,7 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 			return phone.Button{TestID: id, Text: text, Disabled: func() bool { return !phone.Online(app) }, OnPress: press}
 		}
 		demo := func() bool {
-			if a := app.SelectedAgent(); a != nil {
+			if a := app.SelectedSession(); a != nil {
 				return a.Provider == "demo"
 			}
 			return app.ComposerProvider.Get() == "demo"

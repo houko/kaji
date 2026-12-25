@@ -63,12 +63,12 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 		t.Fatalf("fresh daemon busy = %+v", b)
 	}
 
-	// A turn waiting at its permission prompt is running work; an idle agent is not.
-	idle, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Docs pass"}})
+	// A turn waiting at its permission prompt is running work; an idle session is not.
+	idle, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Docs pass"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	working, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Migrate storage"}, Prompt: "Run shell verification with permission"})
+	working, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Migrate storage"}, Prompt: "Run shell verification with permission"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	if len(b.Work) != 1 || b.Work[0].Kind != protocol.BusyWorkTurn || b.Work[0].ID != working.ID || b.Work[0].Title != "Migrate storage" {
 		t.Fatalf("busy work = %+v", b.Work)
 	}
-	if len(b.Reasons) != 1 || b.Reasons[0] != "1 running agent turn" {
+	if len(b.Reasons) != 1 || b.Reasons[0] != "1 running session turn" {
 		t.Fatalf("busy reasons = %v", b.Reasons)
 	}
 	waitGate(t, "daemon.busy.changed", func() bool {
@@ -111,11 +111,11 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 		done <- res
 	}()
 	waitGate(t, "the hold", func() bool { return busy().PreparingRestart })
-	snap, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: idle.ID, Text: "write the changelog"})
+	snap, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: idle.ID, Text: "write the changelog"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Status == protocol.AgentStatusRunning || len(snap.QueuedMessages) != 1 {
+	if snap.Status == protocol.SessionStatusRunning || len(snap.QueuedMessages) != 1 {
 		t.Fatalf("prompt during the hold: status %s, queue %d", snap.Status, len(snap.QueuedMessages))
 	}
 	select {
@@ -125,7 +125,7 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	}
 
 	// Once the running turn ends the daemon is idle and the prepare answers ready, still holding.
-	if err := cl.AbortAgent(ctx, working.ID); err != nil {
+	if err := cl.AbortSession(ctx, working.ID); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -136,7 +136,7 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("prepare did not answer once the daemon was idle")
 	}
-	if ag, err := cl.GetAgent(ctx, idle.ID); err != nil || len(ag.QueuedMessages) != 1 {
+	if ag, err := cl.GetSession(ctx, idle.ID); err != nil || len(ag.QueuedMessages) != 1 {
 		t.Fatalf("queued prompt after ready: %+v, %v", ag.QueuedMessages, err)
 	}
 	// A workflow run started now would be cut short by the restart, so the hold refuses it.
@@ -149,19 +149,19 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGate(t, "the held prompt to run after cancel", func() bool {
-		ag, err := cl.GetAgent(ctx, idle.ID)
+		ag, err := cl.GetSession(ctx, idle.ID)
 		return err == nil && len(ag.QueuedMessages) == 0 && ag.LastUserText == "write the changelog"
 	})
 	if b := busy(); b.PreparingRestart {
 		t.Fatal("the hold outlived cancel")
 	}
-	waitGate(t, "the agent to settle", func() bool { return !busy().Busy })
+	waitGate(t, "the session to settle", func() bool { return !busy().Busy })
 
 	// A prompt held when the daemon restarts runs on the next daemon.
 	if res, err := cl.PrepareRestart(ctx, time.Now().Add(10*time.Second)); err != nil || !res.Ready {
 		t.Fatalf("prepare on an idle daemon = %+v, %v", res, err)
 	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: idle.ID, Text: "tag the release"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: idle.ID, Text: "tag the release"}); err != nil {
 		t.Fatal(err)
 	}
 	d.Close()
@@ -171,7 +171,7 @@ func TestDaemonBusyAndPrepareRestart(t *testing.T) {
 	}
 	next := connectTestClient(t, ctx, d, client.EventHandlers{})
 	waitGate(t, "the held prompt to run on the next daemon", func() bool {
-		ag, err := next.GetAgent(ctx, idle.ID)
+		ag, err := next.GetSession(ctx, idle.ID)
 		return err == nil && len(ag.QueuedMessages) == 0 && ag.LastUserText == "tag the release"
 	})
 }

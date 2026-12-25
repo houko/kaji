@@ -86,7 +86,7 @@ func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 		FetchedAt:     nowISO(),
 		DefaultModeID: autoMode.ID,
 		// There is no plan mode: with a shell as its only tool, read-only could not be kept.
-		Modes: []protocol.AgentMode{
+		Modes: []protocol.SessionMode{
 			{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
 			autoMode,
 			{ID: "full-access", Label: "Full access", Description: "Run commands and tools without asking"},
@@ -94,8 +94,8 @@ func (p *KajiProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry 
 	}
 }
 
-// ListSessions lists nothing: every conversation of this agent belongs to an agent Kaji already shows, so there is none to import.
-func (p *KajiProvider) ListSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+// ListSessions lists nothing: every conversation of this agent belongs to a session Kaji already shows, so there is none to import.
+func (p *KajiProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 
@@ -241,7 +241,7 @@ func (p *KajiProvider) chooseModel(ctx context.Context, svc kajiService, asked s
 	if len(own) > 0 {
 		return own[0].ID, nil
 	}
-	return "", errors.New("the model service lists no models: choose one for this agent")
+	return "", errors.New("the model service lists no models: choose one for this session")
 }
 
 // sessionsDir is where the agent's conversations are kept.
@@ -270,7 +270,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if err != nil {
 		return TurnResult{}, err
 	}
-	// A turn without an agent, such as one that names a branch, leaves no conversation behind.
+	// A turn without a session, such as one that names a branch, leaves no conversation behind.
 	if req.Background == nil && req.Resume == nil {
 		if dir, err = os.MkdirTemp("", "kaji-agent-"); err != nil {
 			return TurnResult{}, err
@@ -282,13 +282,13 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		return TurnResult{}, err
 	}
 	cursor := ""
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		cursor = req.Resume.SessionID
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		cursor = req.Resume.ProviderSessionID
 		if !filepath.IsLocal(cursor) || filepath.Base(cursor) != cursor {
 			return TurnResult{}, fmt.Errorf("invalid session %q", cursor)
 		}
 		if _, err := os.Stat(filepath.Join(dir, cursor)); errors.Is(err, os.ErrNotExist) {
-			sink.OnNotice("warning", "Kaji: the earlier conversation is no longer on this host, so the agent starts without it")
+			sink.OnNotice("warning", "Kaji: the earlier conversation is no longer on this host, so the session starts without it")
 			cursor = ""
 		}
 	}
@@ -368,7 +368,7 @@ type kajiTurn struct {
 	lastText string
 	failure  string
 	changed  string // the tool and input an answer asked for in place of a call, allowed once without asking again
-	usage    protocol.AgentUsage
+	usage    protocol.SessionUsage
 	window   int
 }
 
@@ -420,7 +420,7 @@ func (t *kajiTurn) result(cursor string) TurnResult {
 	defer t.mu.Unlock()
 	usage := t.usage
 	return TurnResult{
-		Persistence: &protocol.AgentPersistenceHandle{Provider: protocol.KajiAgentProviderID, SessionID: cursor},
+		Persistence: &protocol.SessionPersistenceHandle{Provider: protocol.KajiAgentProviderID, ProviderSessionID: cursor},
 		Usage:       &usage,
 		LastText:    t.lastText,
 		Undelivered: t.undelivered,
@@ -518,8 +518,8 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	if t.req.AskPermission == nil && t.req.AskPermissionResponse == nil {
 		return errors.New("nobody can approve it here")
 	}
-	resp, err := t.req.AskPermissionDetailed(ctx, protocol.AgentPermissionRequest{
-		AgentID:     t.req.AgentID,
+	resp, err := t.req.AskPermissionDetailed(ctx, protocol.SessionPermissionRequest{
+		SessionID:   t.req.SessionID,
 		ToolName:    tool,
 		Title:       tool,
 		Description: detail.Description,
@@ -610,9 +610,9 @@ func kajiMcpServers(servers map[string]protocol.McpServerConfig, sink EventSink)
 	return out
 }
 
-func kajiPrompt(text string, attachments []protocol.AgentAttachment) agent.Prompt {
+func kajiPrompt(text string, attachments []protocol.SessionAttachment) agent.Prompt {
 	var p agent.Prompt
-	var rest []protocol.AgentAttachment
+	var rest []protocol.SessionAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			if b, err := os.ReadFile(a.Path); err == nil && len(b) <= 10<<20 {

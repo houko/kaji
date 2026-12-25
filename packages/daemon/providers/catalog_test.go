@@ -166,7 +166,7 @@ func TestACPFetchCatalogReadsSessionState(t *testing.T) {
 		t.Fatalf("FetchCatalog: %v", err)
 	}
 	// Kaji's auto mode follows the agent's default mode.
-	if len(cat.Modes) != 4 || cat.Modes[1].ID != protocol.AgentModeAuto || cat.Modes[3].ID != "yolo" {
+	if len(cat.Modes) != 4 || cat.Modes[1].ID != protocol.SessionModeAuto || cat.Modes[3].ID != "yolo" {
 		t.Fatalf("modes = %+v", cat.Modes)
 	}
 	if len(cat.Models) != 2 || !cat.Models[0].IsDefault || len(cat.Models[0].ThinkingOptions) != 3 || cat.Models[0].DefaultThinkingOptionID != "medium" {

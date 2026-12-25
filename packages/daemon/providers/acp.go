@@ -162,7 +162,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var (
@@ -170,7 +170,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		seenTools = make(map[string]bool)
 		stateMu   sync.Mutex
 		state     acpSessionState
-		usage     protocol.AgentUsage
+		usage     protocol.SessionUsage
 		toolCalls = make(map[string]*ACPToolCall)
 		mcpNames  = sortedKeys(req.McpServers)
 		terminals = newACPTerminals(req.Cwd, env)
@@ -246,19 +246,19 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 
 	// 2. Open or resume ACP session
-	sessionID := ""
-	if req.Resume != nil && req.Resume.SessionID != "" {
+	providerSessionID := ""
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
 			raw, err := call(method, map[string]any{
-				"sessionId":  req.Resume.SessionID,
+				"sessionId":  req.Resume.ProviderSessionID,
 				"cwd":        req.Cwd,
 				"mcpServers": mcpList,
 			})
 			if err != nil {
 				continue
 			}
-			sessionID = req.Resume.SessionID
+			providerSessionID = req.Resume.ProviderSessionID
 			stateMu.Lock()
 			state = parseACPSessionState(p.spec.ID, raw)
 			stateMu.Unlock()
@@ -266,7 +266,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		}
 		replaying.Store(false)
 	}
-	if sessionID == "" {
+	if providerSessionID == "" {
 		raw, err := call("session/new", map[string]any{
 			"cwd":        req.Cwd,
 			"mcpServers": mcpList,
@@ -279,21 +279,21 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(raw, &newResp)
-		sessionID = newResp.SessionID
+		providerSessionID = newResp.SessionID
 		stateMu.Lock()
 		state = parseACPSessionState(p.spec.ID, raw)
 		stateMu.Unlock()
 	}
-	if sessionID != "" {
-		result.Persistence = &protocol.AgentPersistenceHandle{Provider: p.spec.ID, SessionID: sessionID}
+	if providerSessionID != "" {
+		result.Persistence = &protocol.SessionPersistenceHandle{Provider: p.spec.ID, ProviderSessionID: providerSessionID}
 	}
 
 	// Apply mode, model and thinking level through the session's own modes, models and config options.
-	if sessionID != "" {
+	if providerSessionID != "" {
 		stateMu.Lock()
 		snapshot := state
 		stateMu.Unlock()
-		for _, step := range acpSelectionCalls(&snapshot, sessionID, req) {
+		for _, step := range acpSelectionCalls(&snapshot, providerSessionID, req) {
 			raw, err := call(step.method, step.params)
 			if err != nil {
 				if !step.bestEffort {
@@ -329,7 +329,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	promptBlocks := buildACPPromptBlocks(promptReq)
 	promptParams := map[string]any{
-		"sessionId": sessionID,
+		"sessionId": providerSessionID,
 		"prompt":    promptBlocks,
 	}
 	promptRaw, promptErr := call("session/prompt", promptParams)
@@ -343,8 +343,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			sink.OnUsage(merged)
 		}
 	}
-	if promptErr != nil && ctx.Err() != nil && sessionID != "" {
-		_ = conn.Notify("session/cancel", map[string]any{"sessionId": sessionID})
+	if promptErr != nil && ctx.Err() != nil && providerSessionID != "" {
+		_ = conn.Notify("session/cancel", map[string]any{"sessionId": providerSessionID})
 	}
 	_ = conn.Close()
 	<-conn.Drained()
@@ -647,7 +647,7 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 	_ = json.Unmarshal(r.Params, &params)
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil {
-		d, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
 			ToolName:    params.ToolCall.Title,
 			Description: params.ToolCall.Title,
 			Input:       params.ToolCall.RawInput,
@@ -707,7 +707,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var result TurnResult
@@ -747,6 +747,6 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	return result, nil
 }
 
-func (p *ACPProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *ACPProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }

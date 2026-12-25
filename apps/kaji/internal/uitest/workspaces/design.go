@@ -117,7 +117,7 @@ func Design(t *testing.T) {
 		app.Screenshot("design-review")
 	}
 	app.Press("id:design-confirm-implement")
-	app.WaitFor("id:agent-composer", 5*time.Second)
+	app.WaitFor("id:session-composer", 5*time.Second)
 	fixture.ShowDocument(app, "design")
 	app.WaitUntil(5*time.Second, func() bool {
 		return app.Exists("id:design-implement") && !app.Find("id:design-implement").Props.Disabled
@@ -213,7 +213,7 @@ func DesignNavigation(t *testing.T) {
 		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
 	}))
 	app.WaitFor("id:btn-branch-switcher", 5*time.Second)
-	fixture.NewAgentDraft(app)
+	fixture.NewSessionDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Settle()
 	if !fixture.Headless() {

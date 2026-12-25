@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// workText is what to do, one field for every recipient so that choosing another keeps the keyboard. An agent's has the completions of Home's dispatch bar: agents after "@" and skills after "$".
+// workText is what to do, one field for every recipient so that choosing another keeps the keyboard. A session's has the completions of Home's dispatch bar: sessions after "@" and skills after "$".
 func workText(cx *core.Scope, w *workCompose) core.Node {
 	app, h, colors := w.app, w.app.Home, phone.ColorsOf(cx)
 	mention, triggers := workspace.DispatchCompletions(cx, app)
@@ -162,7 +162,7 @@ func (w *workCompose) find(cx *core.Scope) core.Node {
 			}
 		}}
 	}
-	agents, people := rows(w.agents), rows(w.people)
+	sessions, people := rows(w.sessions), rows(w.people)
 	departments := rows(func() []workTo { return slices.Concat([]workTo{{Key: workAll}, {Key: workAuto}}, w.departments()) })
 	return core.View{TestID: "compose-finder", Style: phone.Fill, Children: []core.Node{
 		phone.FilterField(cx, "compose-find-field", query.Get, query.Set, func() string { return locales.PhWorkFind(cx) }, func() {
@@ -170,8 +170,8 @@ func (w *workCompose) find(cx *core.Scope) core.Node {
 			cx.Post(w.text.Focus)
 		}),
 		phone.Column("compose-found",
-			section(locales.PhWorkAgents, agents), section(locales.PhoneTeam, people), section(locales.PhoneDepartments, departments),
-			core.Show{When: func() bool { return len(agents())+len(people())+len(departments()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			section(locales.PhWorkSessions, sessions), section(locales.PhoneTeam, people), section(locales.PhoneDepartments, departments),
+			core.Show{When: func() bool { return len(sessions())+len(people())+len(departments()) == 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}},
 		),
@@ -258,13 +258,13 @@ func (w *workCompose) sheets(cx *core.Scope) core.Node {
 			}),
 		}},
 		phone.Sheet{TestID: "compose-options-sheet", Open: w.options.Get, OnClose: shut(w.options), Title: func() string { return locales.PhWorkOptions(cx) }, Children: []core.Node{
-			core.Show{When: func() bool { return w.to.Get().order() }, Then: func(cx *core.Scope) core.Node { return w.form.options(cx, w) }, Else: w.agentOptions},
+			core.Show{When: func() bool { return w.to.Get().order() }, Then: func(cx *core.Scope) core.Node { return w.form.options(cx, w) }, Else: w.sessionOptions},
 		}},
 	}
 }
 
-// agentOptions are what an agent's task may set besides its project and branch: the computer, the model and its mode, how many work on it side by side, and the project's own tools.
-func (w *workCompose) agentOptions(cx *core.Scope) core.Node {
+// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode, how many work on it side by side, and the project's own tools.
+func (w *workCompose) sessionOptions(cx *core.Scope) core.Node {
 	app, h, colors := w.app, w.app.Home, phone.ColorsOf(cx)
 	line := func(icon phone.Icon, label func(*core.Scope) string, value core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
@@ -281,8 +281,8 @@ func (w *workCompose) agentOptions(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
 		phone.Actions(cx,
-			line(lucide.Bot, locales.HomeAgentConfig, homeConfigPicker(cx, app, func(_ func() *core.SVG, agent, model func() string) core.Node {
-				return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), agent()) }, core.Style{MaxWidth: core.Pt(190)})
+			line(lucide.Bot, locales.HomeSessionConfig, homeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
+				return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
 			})),
 			line(lucide.Copy, locales.PhWorkCopies, homeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
 			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {

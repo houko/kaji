@@ -4,11 +4,11 @@ package main
 
 import (
 	"github.com/spf13/cobra"
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/automationcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/gitcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 )
 
@@ -23,11 +23,11 @@ func registerExtendedCommands(root *cobra.Command) {
 		projectcmd.NewOpenCmd(),
 		projectcmd.NewScriptCmd(),
 		toolcmd.NewSpeechCmd(),
-		agentcmd.NewUsageCmd(),
+		sessioncmd.NewUsageCmd(),
 		gitcmd.NewWorktreeCmd(),
 		automationcmd.NewWorkflowCmd(),
 		daemoncmd.NewTunnelCmd(),
-		agentcmd.NewSearchCmd(),
+		sessioncmd.NewSearchCmd(),
 		toolcmd.NewProfileCmd(),
 		automationcmd.NewSkillCmd(),
 		daemoncmd.NewTailnetCmd(),

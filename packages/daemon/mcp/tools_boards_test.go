@@ -17,10 +17,10 @@ func (boardToolOps) ProjectExists(string) bool { return true }
 func (boardToolOps) StartWorkspace(context.Context, protocol.Board, protocol.BoardCard) error {
 	return nil
 }
-func (boardToolOps) Agent(string) (protocol.AgentSnapshot, bool) {
-	return protocol.AgentSnapshot{}, false
+func (boardToolOps) Session(string) (protocol.SessionSnapshot, bool) {
+	return protocol.SessionSnapshot{}, false
 }
-func (boardToolOps) SendMessage(string, string, []protocol.AgentAttachment) error {
+func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) error {
 	return nil
 }
 func (boardToolOps) LastReply(string) string                                             { return "" }
@@ -29,7 +29,7 @@ func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoar
 func (boardToolOps) ScheduleCapReached() bool                                            { return false }
 func (boardToolOps) Changed(protocol.BoardChanged)                                       {}
 
-// TestBoardCardModeCeiling checks that a supervised client cannot plant a card whose agent would run above the client's mode ceiling once auto-run or a person starts it.
+// TestBoardCardModeCeiling checks that a supervised client cannot plant a card whose session would run above the client's mode ceiling once auto-run or a person starts it.
 func TestBoardCardModeCeiling(t *testing.T) {
 	srv, _, _ := newTestServer(t, protocol.DaemonConfig{})
 	bd := boards.New(srv.st, boardToolOps{})
@@ -42,12 +42,12 @@ func TestBoardCardModeCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if card.ModeID != protocol.AgentModeDefault {
+	if card.ModeID != protocol.SessionModeDefault {
 		t.Fatalf("a supervised client's card mode should clamp to default, got %q", card.ModeID)
 	}
 
 	call(t, cs, "update_board_card", map[string]any{"cardId": created.ID, "mode": "bypassPermissions"}, nil)
-	if card, _ = bd.Card(created.ID); card.ModeID != protocol.AgentModeDefault {
+	if card, _ = bd.Card(created.ID); card.ModeID != protocol.SessionModeDefault {
 		t.Fatalf("an edited card mode should clamp too, got %q", card.ModeID)
 	}
 
@@ -58,7 +58,7 @@ func TestBoardCardModeCeiling(t *testing.T) {
 
 	full := connectPrincipal(t, srv, presetPrincipal(t, protocol.MCPClientFull))
 	call(t, full, "create_board_card", map[string]any{"projectId": "proj-1", "title": "Trusted", "mode": "full-access"}, &created)
-	if card, _ = bd.Card(created.ID); card.ModeID != protocol.AgentModeFullAccess {
+	if card, _ = bd.Card(created.ID); card.ModeID != protocol.SessionModeFullAccess {
 		t.Fatalf("a full access client keeps full-access, got %q", card.ModeID)
 	}
 }

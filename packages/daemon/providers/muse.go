@@ -17,7 +17,7 @@ import (
 )
 
 // museModes are Muse's approval modes, which Kaji passes through as agent modes. Ported from Paseo plugins/muse-provider/server/catalog.ts.
-var museModes = []protocol.AgentMode{
+var museModes = []protocol.SessionMode{
 	{ID: "onRequest", Label: "Default", Description: "Ask when Muse's rules request approval", Icon: "ShieldCheck", ColorTier: "safe"},
 	{ID: "promptUnmatched", Label: "Ask", Description: "Ask for every tool no rule allows", Icon: "ShieldAlert", ColorTier: "moderate"},
 	{ID: "denyUnmatched", Label: "Strict", Description: "Deny every tool no rule allows", Icon: "ShieldCheck", ColorTier: "safe"},
@@ -215,7 +215,7 @@ func museActionableError(err error) error {
 	case me.Reason == "compaction_unavailable":
 		return errors.New("Muse cannot compact this session with its current model configuration. Ensure Muse has a context limit for the selected model (context_compaction.provider_context_limit_tokens).")
 	case me.Kind == "sessionNotFound":
-		return errors.New("This Muse session no longer exists. Create a new agent.")
+		return errors.New("This Muse session no longer exists. Create a new session.")
 	case me.Kind == "authRequired" || me.Kind == "credentials":
 		return errors.New("Run `muse login` or set META_API_KEY.")
 	case me.Kind == "internal" && strings.Contains(me.Message, "UnsafePath"):
@@ -245,7 +245,7 @@ type museTurn struct {
 	started  map[string]bool
 	asked    map[string]bool
 	lastText string
-	usage    protocol.AgentUsage
+	usage    protocol.SessionUsage
 	hasUsage bool
 	outcomes chan museTurnOutcome
 	// compactions hears compaction items that settled, and compaction records the one a requested compaction produced (see muse_compact.go).
@@ -294,10 +294,10 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 	if sess.Session.ModelID != nil && (model == "" || model == "default") {
 		model = *sess.Session.ModelID
 	}
-	result := TurnResult{Persistence: &protocol.AgentPersistenceHandle{
-		Provider:  "muse",
-		SessionID: t.nativeID,
-		Metadata:  map[string]any{"model": model, "thinkingOption": req.ThinkingOption},
+	result := TurnResult{Persistence: &protocol.SessionPersistenceHandle{
+		Provider:          "muse",
+		ProviderSessionID: t.nativeID,
+		Metadata:          map[string]any{"model": model, "thinkingOption": req.ThinkingOption},
 	}}
 
 	go t.consume()
@@ -383,8 +383,8 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 func (t *museTurn) open() (msp.SessionResult, bool, error) {
 	var res msp.SessionResult
 	config := map[string]any{"mcpServers": museMCPServers(t.req.McpServers)}
-	if t.req.Resume != nil && t.req.Resume.SessionID != "" {
-		err := t.conn.Command(t.ctx, "session/resume", map[string]any{"sessionId": t.req.Resume.SessionID, "config": config}, &res)
+	if t.req.Resume != nil && t.req.Resume.ProviderSessionID != "" {
+		err := t.conn.Command(t.ctx, "session/resume", map[string]any{"sessionId": t.req.Resume.ProviderSessionID, "config": config}, &res)
 		return res, true, err
 	}
 	params := map[string]any{"workspaceRoot": t.req.Cwd, "approvalMode": t.mode, "config": config}
@@ -446,7 +446,7 @@ func (t *museTurn) restorePending(sess msp.SessionResult) {
 }
 
 // startTurn submits a prompt; a session-initial turn carries the system prompt first. A prompt naming a Muse skill ("/selector args") runs it as a skill part.
-func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []protocol.AgentAttachment, first bool, ifBusy string) (string, error) {
+func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []protocol.SessionAttachment, first bool, ifBusy string) (string, error) {
 	var input []map[string]any
 	if first && t.req.SystemPrompt != "" {
 		input = append(input, map[string]any{"type": "text", "text": "<system_instructions>\n" + t.req.SystemPrompt + "\n</system_instructions>"})
@@ -454,7 +454,7 @@ func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []p
 	if part, ok := t.skillPart(ctx, prompt); ok {
 		input = append(input, part)
 	} else {
-		var other []protocol.AgentAttachment
+		var other []protocol.SessionAttachment
 		for _, a := range attachments {
 			if a.Type == "image" && a.Data != "" {
 				input = append(input, map[string]any{"type": "image", "base64Data": a.Data, "mediaType": a.MimeType})
@@ -864,9 +864,9 @@ func (t *museTurn) permission(a msp.Approval) {
 
 	decision := protocol.PermissionAllowOnce
 	if t.mode != "allowAll" && t.req.AskPermission != nil {
-		pr := protocol.AgentPermissionRequest{
+		pr := protocol.SessionPermissionRequest{
 			ID:        "permission-" + key,
-			AgentID:   t.req.AgentID,
+			SessionID: t.req.SessionID,
 			ToolName:  a.ToolName,
 			Title:     a.ToolName,
 			CreatedAt: time.Now().UTC(),
@@ -943,11 +943,11 @@ func (t *museTurn) question(q msp.Question) {
 		_ = t.conn.Command(t.ctx, "userInput/cancel", map[string]any{"sessionId": t.nativeID, "userInputId": q.UserInputID, "reason": "No one can answer questions for this agent"}, nil)
 		return
 	}
-	qr := protocol.AgentQuestionRequest{ID: "question-" + q.UserInputID, AgentID: t.req.AgentID, Kind: "question", Title: q.ToolName, CreatedAt: time.Now().UTC()}
+	qr := protocol.SessionQuestionRequest{ID: "question-" + q.UserInputID, SessionID: t.req.SessionID, Kind: "question", Title: q.ToolName, CreatedAt: time.Now().UTC()}
 	for _, item := range q.Questions {
-		qi := protocol.AgentQuestionItem{Header: item.Header, Question: item.Question, MultiSelect: item.Selection.Mode == "multiple"}
+		qi := protocol.SessionQuestionItem{Header: item.Header, Question: item.Question, MultiSelect: item.Selection.Mode == "multiple"}
 		for _, o := range item.Options {
-			qi.Options = append(qi.Options, protocol.AgentQuestionOption{Label: o.Label, Description: o.Description})
+			qi.Options = append(qi.Options, protocol.SessionQuestionOption{Label: o.Label, Description: o.Description})
 		}
 		qr.Questions = append(qr.Questions, qi)
 	}
@@ -1011,7 +1011,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // ListSessions pages Muse's sessions for a workspace.
-func (p *MuseProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *MuseProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	bin, ok := lookupBinary(p.conf.BinaryPath, "muse")
 	if !ok {
 		return nil, nil
@@ -1041,7 +1041,7 @@ func (p *MuseProvider) ListSessions(ctx context.Context, cwd string) ([]protocol
 				continue
 			}
 			updated, _ := time.Parse(time.RFC3339, s.UpdatedAt)
-			out = append(out, protocol.ProviderSessionSummary{Provider: "muse", SessionID: s.SessionID, Cwd: *s.WorkspaceRoot, Title: s.Title, UpdatedAt: updated})
+			out = append(out, protocol.ProviderSessionSummary{Provider: "muse", ProviderSessionID: s.SessionID, Cwd: *s.WorkspaceRoot, Title: s.Title, UpdatedAt: updated})
 			if len(out) >= 200 {
 				return out, nil
 			}

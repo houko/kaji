@@ -61,7 +61,7 @@ func defaultLanguage(cx *core.Scope) string {
 
 // The dedicated company launcher takes priority over a saved map or dialog.
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
-	if opts.LaunchStudio && opts.LaunchAgent == nil {
+	if opts.LaunchStudio && opts.LaunchSession == nil {
 		return NavStudio, nil
 	}
 	return LandingNav(saved)
@@ -181,9 +181,9 @@ func HomeSections(ranked []RankedWorkspace) []SidebarSection {
 	return out
 }
 
-// HomeRow is one row of Home's list: a workspace, with the most urgent card it waits on, or, as a sub-row under it, another of its agents that waits on the user.
+// HomeRow is one row of Home's list: a workspace, with the most urgent card it waits on, or, as a sub-row under it, another of its sessions that waits on the user.
 type HomeRow struct {
-	// Key identifies the row: the workspace's ID (a remote host's under its RemoteHostKey), or that and the agent's for a sub-row.
+	// Key identifies the row: the workspace's ID (a remote host's under its RemoteHostKey), or that and the session's for a sub-row.
 	Key     string
 	Section string
 	// HostID is the remote host the workspace belongs to, "" for the active host's; Offline marks a remote host the app cannot reach, whose row answers nothing.
@@ -191,11 +191,11 @@ type HomeRow struct {
 	Offline   bool
 	Workspace protocol.Workspace
 	Kind      AttentionKind
-	// Agent is the agent the row speaks for: its card's, else the ranking's top-level agent.
-	Agent   protocol.AgentSnapshot
+	// Session is the session the row speaks for: its card's, else the ranking's top-level session.
+	Session protocol.SessionSnapshot
 	Card    SlotCard
 	HasCard bool
-	// Subs are the other agents' cards, one per agent, which expand into sub-rows; Sub marks a sub-row.
+	// Subs are the other sessions' cards, one per session, which expand into sub-rows; Sub marks a sub-row.
 	Subs  []SlotCard
 	Sub   bool
 	Since time.Time
@@ -217,13 +217,13 @@ const HomeSectionRows = 50
 // HomeMoreKey is the toggle key that shows all of section key's rows.
 func HomeMoreKey(key string) string { return "more:" + key }
 
-// homeSubKey is the key of agent agentID's sub-row in workspace wsID.
-func homeSubKey(wsID, agentID string) string { return wsID + "/" + agentID }
+// homeSubKey is the key of session sessionID's sub-row in workspace wsID.
+func homeSubKey(wsID, sessionID string) string { return wsID + "/" + sessionID }
 
-// decisionCards are the permission and question cards of workspace wsID and its agents' trees, most urgent first (slotCards).
-func decisionCards(wsID string, agents []protocol.AgentSnapshot) []SlotCard {
+// decisionCards are the permission and question cards of workspace wsID and its sessions' trees, most urgent first (slotCards).
+func decisionCards(wsID string, sessions []protocol.SessionSnapshot) []SlotCard {
 	var out []SlotCard
-	for _, c := range slotCards(wsID, "", agents, nil, "") {
+	for _, c := range slotCards(wsID, "", sessions, nil, "") {
 		if c.Kind == SlotPermission || c.Kind == SlotQuestion {
 			out = append(out, c)
 		}
@@ -249,28 +249,28 @@ func (c SlotCard) Summary() string {
 	return ""
 }
 
-// Summary is what row r says under its title: the question or permission it waits on, else its agent's last error, reply or prompt.
+// Summary is what row r says under its title: the question or permission it waits on, else its session's last error, reply or prompt.
 func (r HomeRow) Summary() string {
 	if r.HasCard {
 		return r.Card.Summary()
 	}
-	if r.Kind == AttentionFailed && r.Agent.LastError != "" {
-		return r.Agent.LastError
+	if r.Kind == AttentionFailed && r.Session.LastError != "" {
+		return r.Session.LastError
 	}
-	return nonEmptyString(r.Agent.LastAssistantText, r.Agent.LastUserText)
+	return nonEmptyString(r.Session.LastAssistantText, r.Session.LastUserText)
 }
 
-// WaitSummary is what ranked workspace r waits on the user for, in the one line its row in Home's Needs you says (HomeRow.Summary): its most urgent decision's ask, else its agent's last error, reply or prompt.
-func WaitSummary(r RankedWorkspace, agents []protocol.AgentSnapshot) string {
-	row := HomeRow{Workspace: r.Workspace, Kind: r.Kind, Agent: r.Top}
-	if cards := decisionCards(r.Workspace.ID, agents); len(cards) > 0 {
-		row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
+// WaitSummary is what ranked workspace r waits on the user for, in the one line its row in Home's Needs you says (HomeRow.Summary): its most urgent decision's ask, else its session's last error, reply or prompt.
+func WaitSummary(r RankedWorkspace, sessions []protocol.SessionSnapshot) string {
+	row := HomeRow{Workspace: r.Workspace, Kind: r.Kind, Session: r.Top}
+	if cards := decisionCards(r.Workspace.ID, sessions); len(cards) > 0 {
+		row.Card, row.HasCard, row.Session = cards[0], true, cards[0].Session
 	}
 	return row.Summary()
 }
 
-// HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's agents and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
-func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []protocol.AgentSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
+// HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
+func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
 	ranked := map[string]RankedWorkspace{}
 	for _, r := range ranking {
 		key := r.Workspace.ID
@@ -299,14 +299,14 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []pro
 			shown++
 			key := w.ID
 			r, ok := ranked[key]
-			hostAgents := agents
-			row := HomeRow{Key: key, Section: sec.Key, Workspace: w, Kind: r.Kind, Agent: r.Top, Since: r.Since}
+			hostSessions := sessions
+			row := HomeRow{Key: key, Section: sec.Key, Workspace: w, Kind: r.Kind, Session: r.Top, Since: r.Since}
 			if ok && r.HostID != "" {
 				h := remote[r.HostID]
-				row.HostID, row.Offline, row.Workspace, hostAgents = r.HostID, h.Status == RemoteOffline, r.Workspace, h.Agents
+				row.HostID, row.Offline, row.Workspace, hostSessions = r.HostID, h.Status == RemoteOffline, r.Workspace, h.Sessions
 			}
 			wsID := row.Workspace.ID
-			cards := decisionCards(wsID, hostAgents)
+			cards := decisionCards(wsID, hostSessions)
 			for i := range cards {
 				cards[i].HostID = row.HostID
 				if row.HostID != "" {
@@ -315,11 +315,11 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []pro
 				}
 			}
 			if len(cards) > 0 && sec.Key == HomeNeedsYou {
-				row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
-				seen := map[string]bool{cards[0].Agent.ID: true}
+				row.Card, row.HasCard, row.Session = cards[0], true, cards[0].Session
+				seen := map[string]bool{cards[0].Session.ID: true}
 				for _, c := range cards[1:] {
-					if !seen[c.Agent.ID] {
-						seen[c.Agent.ID] = true
+					if !seen[c.Session.ID] {
+						seen[c.Session.ID] = true
 						row.Subs = append(row.Subs, c)
 					}
 				}
@@ -333,7 +333,7 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []pro
 				if c.Kind == SlotQuestion {
 					kind = AttentionQuestion
 				}
-				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(key, c.Agent.ID), Section: sec.Key, HostID: row.HostID, Offline: row.Offline, Workspace: row.Workspace, Kind: kind, Agent: c.Agent, Card: c, HasCard: true, Sub: true, Since: c.Since})
+				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(key, c.Session.ID), Section: sec.Key, HostID: row.HostID, Offline: row.Offline, Workspace: row.Workspace, Kind: kind, Session: c.Session, Card: c, HasCard: true, Sub: true, Since: c.Since})
 			}
 		}
 		out = append(out, v)
@@ -400,10 +400,10 @@ type HomeState struct {
 	// Worktree is whether a dispatched task gets its own worktree; it follows the project's last choice until the user flips it.
 	Worktree       *core.Signal[bool]
 	worktreeChosen bool
-	// Count is how many agents a dispatched task starts: more than one launches an arena of that many lanes.
+	// Count is how many sessions a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
-	// Config is the new agent's provider, model and mode; it follows the create-agent preferences until the user picks.
-	Config       *core.Signal[protocol.AgentConfig]
+	// Config is the new session's provider, model and mode; it follows the create-session preferences until the user picks.
+	Config       *core.Signal[protocol.SessionConfig]
 	configChosen bool
 
 	// Sections are the list's rows by section (tracked), held in place while the list is frozen.
@@ -451,7 +451,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
 		Count:          core.NewSignal(cx, 1),
-		Config:         core.NewSignalFunc(cx, protocol.AgentConfig{}, nil),
+		Config:         core.NewSignalFunc(cx, protocol.SessionConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
 		expanded:       core.NewSignalFunc(cx, []string(nil), nil),
 		Marked:         core.NewSignalFunc(cx, []string(nil), nil),
@@ -483,7 +483,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		})
 	})
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
-		return RankAllWorkspaces(true, s.Workspaces.Get(), s.Agents.Get(), s.RemoteHosts(), time.Now())
+		return RankAllWorkspaces(true, s.Workspaces.Get(), s.Sessions.Get(), s.RemoteHosts(), time.Now())
 	}, nil)
 	h.shown = core.NewMemoFunc(cx, func() []RankedWorkspace {
 		all := h.ranking.Get()
@@ -503,7 +503,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		if s.CompactLayout.Get() {
 			sections, expanded = PhoneHomeSections(sections, expanded)
 		}
-		view := HomeView(sections, h.shown.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
+		view := HomeView(sections, h.shown.Get(), s.Sessions.Get(), s.RemoteSessions.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
 			for i := range sec.Rows {
@@ -524,13 +524,13 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 		return out
 	}, nil)
-	// The new agent follows the create-agent preferences, and the worktree switch the project's last choice, until the user picks otherwise.
+	// The new session follows the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
 	cx.Effect(func() {
 		s.Providers.Get()
 		s.Chat.Preferences.Get()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.NewAgentConfig(s.DefaultNewAgentProvider()))
+				h.Config.Set(s.NewSessionConfig(s.DefaultNewSessionProvider()))
 			}
 		})
 	})
@@ -642,7 +642,7 @@ func (h *HomeState) HostScope() string {
 
 // Waiting are the workspaces of every host that wait on the user to act (tracked), whatever host Home's list is narrowed to, most urgent first: those up to a usage limit, as BadgeCount counts them, on a host the app reaches. The command center's Needs you lists them, and the Dock badge, the sidebar's Home row and the phone's Home tab count them.
 func (h *HomeState) Waiting() []RankedWorkspace {
-	remote := h.app.RemoteAgents.Get()
+	remote := h.app.RemoteSessions.Get()
 	var out []RankedWorkspace
 	for _, r := range h.ranking.Get() {
 		if r.Kind > AttentionUsageLimited {
@@ -669,12 +669,12 @@ func (h *HomeState) HostWaits(id string) (AttentionKind, bool) {
 	return AttentionIdle, false
 }
 
-// HostAgents are the agents of host hostID (tracked): the active host's for "", else the remote host's.
-func (s *AppState) HostAgents(hostID string) []protocol.AgentSnapshot {
+// HostSessions are the sessions of host hostID (tracked): the active host's for "", else the remote host's.
+func (s *AppState) HostSessions(hostID string) []protocol.SessionSnapshot {
 	if hostID == "" {
-		return s.Agents.Get()
+		return s.Sessions.Get()
 	}
-	return s.RemoteAgents.Get()[hostID].Agents
+	return s.RemoteSessions.Get()[hostID].Sessions
 }
 
 // Freeze turns reason on or off, as the sidebar's freeze does: the first reason on holds the list's layout, so rows do not move under the pointer or the keyboard; the last one off lets it go and has the screen reader say how many rows came in meanwhile.
@@ -776,7 +776,7 @@ func (h *HomeState) Move(delta int) bool {
 	return true
 }
 
-// Open opens the selected row where it waits (OpenAttention), a sub-row on its agent.
+// Open opens the selected row where it waits (OpenAttention), a sub-row on its session.
 func (h *HomeState) Open() bool {
 	r, ok := h.selectedUntracked()
 	if !ok {
@@ -786,7 +786,7 @@ func (h *HomeState) Open() bool {
 	return true
 }
 
-// OpenRow opens row r: a sub-row on its agent, a workspace row where it waits; a remote host's row switches to that host first, and an offline host's row opens nothing.
+// OpenRow opens row r: a sub-row on its session, a workspace row where it waits; a remote host's row switches to that host first, and an offline host's row opens nothing.
 func (h *HomeState) OpenRow(r HomeRow) {
 	if r.HostID != "" {
 		if !r.Offline {
@@ -795,7 +795,7 @@ func (h *HomeState) OpenRow(r HomeRow) {
 		return
 	}
 	if r.Sub {
-		if h.app.OpenAgent(r.Agent.ID) {
+		if h.app.OpenSession(r.Session.ID) {
 			h.app.Shell.FocusAttentionSlot.Set(true)
 		}
 		return
@@ -803,7 +803,7 @@ func (h *HomeState) OpenRow(r HomeRow) {
 	h.app.OpenAttention(r.Workspace.ID)
 }
 
-// Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace; a remote host's agent hears it through that host (routeToRemote).
+// Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace; a remote host's session hears it through that host (routeToRemote).
 func (h *HomeState) Approve(always bool) bool {
 	r, ok := h.selectedUntracked()
 	return ok && r.Answers() && h.app.ApproveCard(r.Card, always)
@@ -898,19 +898,19 @@ func (h *HomeState) ToggleMark() bool {
 // IsMarked reports whether workspace wsID is marked (tracked).
 func (h *HomeState) IsMarked(wsID string) bool { return slices.Contains(h.Marked.Get(), wsID) }
 
-// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's agent as a message. A remote host's row takes only the denial (RepliesTo).
+// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's session as a message. A remote host's row takes only the denial (RepliesTo).
 func (h *HomeState) Reply(text string) bool {
 	app := h.app
 	text = strings.TrimSpace(text)
 	r, ok := h.selectedUntracked()
-	if !ok || text == "" || r.Agent.ID == "" || !r.RepliesTo() {
+	if !ok || text == "" || r.Session.ID == "" || !r.RepliesTo() {
 		return false
 	}
 	if r.HasCard && r.Card.Kind == SlotPermission {
 		return app.DecidePermission(r.Card, protocol.PermissionDeny, text)
 	}
-	agentID := r.Agent.ID
-	go app.sendAgentMessage(agentID, text, nil, newClientMessageID(), func(err error) {
+	sessionID := r.Session.ID
+	go app.sendSessionMessage(sessionID, text, nil, newClientMessageID(), func(err error) {
 		app.Scope.Post(func() { app.NotifyError(err.Error()) })
 	})
 	return true
@@ -1021,7 +1021,7 @@ func (h *HomeState) SetDefaultProvider(id string) {
 	}
 	h.configChosen = false
 	h.app.Chat.remember(id, "", "", "")
-	h.Config.Set(h.app.NewAgentConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
@@ -1030,32 +1030,32 @@ func (h *HomeState) SetDefaultModel(model string) {
 	if id == "" {
 		return
 	}
-	h.app.Chat.changePreferences(protocol.AgentPreferenceChange{Provider: id, Model: &model})
-	h.Config.Set(h.app.NewAgentConfig(id))
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
+	h.Config.Set(h.app.NewSessionConfig(id))
 }
 
-// SetProvider picks the new agent's provider with the model and mode last used with it.
+// SetProvider picks the new session's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
-	h.Config.Set(h.app.NewAgentConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id))
 }
 
-// ConfigChosen reports whether the user picked the new agent's settings, so that they no longer follow the host's defaults.
+// ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
 func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 
-// SetModel picks the new agent's model.
+// SetModel picks the new session's model.
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
-	h.Config.Update(func(c protocol.AgentConfig) protocol.AgentConfig {
+	h.Config.Update(func(c protocol.SessionConfig) protocol.SessionConfig {
 		c.Model = id
 		return c
 	})
 }
 
-// SetMode picks the new agent's mode.
+// SetMode picks the new session's mode.
 func (h *HomeState) SetMode(id string) {
 	h.configChosen = true
-	h.Config.Update(func(c protocol.AgentConfig) protocol.AgentConfig {
+	h.Config.Update(func(c protocol.SessionConfig) protocol.SessionConfig {
 		c.Mode = id
 		return c
 	})

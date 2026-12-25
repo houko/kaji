@@ -11,7 +11,7 @@ import (
 )
 
 // BuildBotSystemPrompt composes the persistent system instructions for a bot's
-// backing agent (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
+// backing session (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
 func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Kaji Bot Context: %s (@%s) | id=%s | permission=%s]\n\n", bot.Name, bot.Handle, bot.ID, bot.PermissionMode)

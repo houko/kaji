@@ -19,8 +19,8 @@ var highRiskCommand = regexp.MustCompile(`(?i)(\brm\s+-\S*[rf]|\brm\b.*--(recurs
 
 func isHighRiskCommand(op string) bool { return highRiskCommand.MatchString(op) }
 
-// buildNotificationAction ports Cindy's notification action rules: a finished agent's notification offers a reply; a waiting agent's offers Allow once / Deny, or a question's options, only while exactly one request waits, so a press cannot answer a different one. A permission also needs a plain operation (a command or a file path) short enough to show in full and not high-risk; a question needs to be a single, single-choice one, and its options show as buttons only within the button limits, else it offers only a reply. Errors and plan reviews offer nothing.
-func buildNotificationAction(a protocol.AgentSnapshot, reason string) *protocol.NotificationAction {
+// buildNotificationAction ports Cindy's notification action rules: a finished session's notification offers a reply; a waiting session's offers Allow once / Deny, or a question's options, only while exactly one request waits, so a press cannot answer a different one. A permission also needs a plain operation (a command or a file path) short enough to show in full and not high-risk; a question needs to be a single, single-choice one, and its options show as buttons only within the button limits, else it offers only a reply. Errors and plan reviews offer nothing.
+func buildNotificationAction(a protocol.SessionSnapshot, reason string) *protocol.NotificationAction {
 	switch reason {
 	case protocol.AttentionFinished:
 		return &protocol.NotificationAction{Kind: protocol.NotificationActionReply}
@@ -59,8 +59,8 @@ func buildNotificationAction(a protocol.AgentSnapshot, reason string) *protocol.
 	return act
 }
 
-// withNotificationAction attaches the action an agent's notification may carry. A permission's body becomes the tool and its full operation, verbatim, so what the user reads is exactly what Allow once allows.
-func withNotificationAction(n protocol.AttentionNotification, a protocol.AgentSnapshot, reason string) protocol.AttentionNotification {
+// withNotificationAction attaches the action a session's notification may carry. A permission's body becomes the tool and its full operation, verbatim, so what the user reads is exactly what Allow once allows.
+func withNotificationAction(n protocol.AttentionNotification, a protocol.SessionSnapshot, reason string) protocol.AttentionNotification {
 	act := buildNotificationAction(a, reason)
 	if act == nil {
 		return n
@@ -77,7 +77,7 @@ func withNotificationAction(n protocol.AttentionNotification, a protocol.AgentSn
 
 // --- Push retirement ---
 
-// notePushed remembers that a push went out for target ("agent:<id>" or "terminal:<id>") under notificationID, so the push can be retired once the attention clears.
+// notePushed remembers that a push went out for target ("session:<id>" or "terminal:<id>") under notificationID, so the push can be retired once the attention clears.
 func (r *attentionRouter) notePushed(target, notificationID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -96,17 +96,17 @@ func (r *attentionRouter) takePushed(target string) (string, bool) {
 	return id, ok
 }
 
-// retireAgentPush sends push devices a dismissal for the agent's pushed notification once the agent no longer needs attention: its finish was read or its permission or question answered, on any client.
-func (d *Daemon) retireAgentPush(snap protocol.AgentSnapshot) {
+// retireSessionPush sends push devices a dismissal for the session's pushed notification once the session no longer needs attention: its finish was read or its permission or question answered, on any client.
+func (d *Daemon) retireSessionPush(snap protocol.SessionSnapshot) {
 	if snap.AttentionRequired {
 		return
 	}
-	if id, ok := d.attn.takePushed("agent:" + snap.ID); ok {
+	if id, ok := d.attn.takePushed("session:" + snap.ID); ok {
 		d.sendDismissPush(id)
 	}
 }
 
-// retireTerminalPush is retireAgentPush for a terminal whose attention cleared.
+// retireTerminalPush is retireSessionPush for a terminal whose attention cleared.
 func (d *Daemon) retireTerminalPush(terminalID string) {
 	if id, ok := d.attn.takePushed("terminal:" + terminalID); ok {
 		d.sendDismissPush(id)

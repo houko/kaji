@@ -52,20 +52,20 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 		ActiveHostID:        core.NewSignal(cx, "local"),
 		ActiveNav:           core.NewSignal(cx, NavWorkspace),
 		ActivePane:          core.NewSignal(cx, PaneChat),
-		SelectedAgentID:     core.NewSignal(cx, ""),
+		SelectedSessionID:   core.NewSignal(cx, ""),
 		SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 		ComposerDraft:       core.NewSignal(cx, ""),
-		PendingAttachments:  core.NewSignalFunc(cx, []protocol.AgentAttachment(nil), nil),
+		PendingAttachments:  core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
 		ComposerProvider:    core.NewSignal(cx, "demo"),
 		ComposerModel:       core.NewSignal(cx, ""),
 		ComposerMode:        core.NewSignal(cx, ""),
 		ComposerThinking:    core.NewSignal(cx, ""),
 		ComposerOptions:     core.NewSignalFunc(cx, map[string]any(nil), nil),
-		Profiles:            core.NewSignalFunc(cx, []protocol.AgentProfile(nil), nil),
+		Profiles:            core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:   core.NewSignal(cx, ""),
-		Agents: core.NewSignalFunc(cx, []protocol.AgentSnapshot{
-			{ID: "ag-1", WorkspaceID: "ws-1", Title: "Fix the login flow", Cwd: "/repo"},
-			{ID: "ag-2", WorkspaceID: "ws-1", Title: "Write release notes", Cwd: "/repo", AttentionRequired: true},
+		Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot{
+			{ID: "se-1", WorkspaceID: "ws-1", Title: "Fix the login flow", Cwd: "/repo"},
+			{ID: "se-2", WorkspaceID: "ws-1", Title: "Write release notes", Cwd: "/repo", AttentionRequired: true},
 		}, nil),
 		Workspaces: core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws-1", Title: "kaji", Cwd: "/repo"}}, nil),
 		Providers:  core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
@@ -163,8 +163,8 @@ func TestShareSendWaitsInTheOutboxOfItsHost(t *testing.T) {
 	})
 	d := s.Shares.Current()
 
-	// The user keeps the PDF, drops the screenshot and sends to an existing agent while the host is unreachable.
-	s.Shares.Send(d.ID, ShareTarget{HostID: "local", AgentID: "ag-1"}, "Compare the spec with the login flow", d.Files[:1])
+	// The user keeps the PDF, drops the screenshot and sends to an existing session while the host is unreachable.
+	s.Shares.Send(d.ID, ShareTarget{HostID: "local", SessionID: "se-1"}, "Compare the spec with the login flow", d.Files[:1])
 	if s.Shares.Current() != nil {
 		t.Fatal("the share is still waiting in the sheet")
 	}
@@ -176,40 +176,40 @@ func TestShareSendWaitsInTheOutboxOfItsHost(t *testing.T) {
 		t.Fatalf("outbox = %v", entries)
 	}
 	e := entries[0]
-	if e.AgentID != "ag-1" || e.Text != "Compare the spec with the login flow" || len(e.Files) != 1 || e.Files[0].Name != "notes.pdf" || !strings.HasPrefix(e.ID, "cm-") {
+	if e.SessionID != "se-1" || e.Text != "Compare the spec with the login flow" || len(e.Files) != 1 || e.Files[0].Name != "notes.pdf" || !strings.HasPrefix(e.ID, "cm-") {
 		t.Fatalf("entry = %+v", e)
 	}
-	if got := s.SelectedAgentID.GetUntracked(); got != "ag-1" {
-		t.Fatalf("selected agent = %q, want the chat the share went to", got)
+	if got := s.SelectedSessionID.GetUntracked(); got != "se-1" {
+		t.Fatalf("selected session = %q, want the chat the share went to", got)
 	}
 	if got := core.Untracked(s.Scope, s.Shares.LastHost.Get); got != "local" {
 		t.Fatalf("last host = %q", got)
 	}
 	if got := core.Untracked(s.Scope, s.Outbox.ForComposer); len(got) != 1 {
-		t.Fatalf("the agent's chat shows %v waiting", got)
+		t.Fatalf("the session's chat shows %v waiting", got)
 	}
 
-	// A new agent gets an idempotency key and the provider's remembered setup.
+	// A new session gets an idempotency key and the provider's remembered setup.
 	s.Shares.Receive([]core.SharedItem{{Text: "Triage this report", MIME: "text/plain"}})
 	d = s.Shares.Current()
 	s.Shares.Send(d.ID, ShareTarget{HostID: "local", WorkspaceID: "ws-1", Provider: "demo"}, d.Text, nil)
 	entries = core.Untracked(s.Scope, s.Outbox.Entries)
-	if len(entries) != 2 || entries[1].WorkspaceID != "ws-1" || entries[1].Config == nil || entries[1].Config.Provider != "demo" || !strings.HasPrefix(entries[1].ID, string(protocol.CreationKindAgent)+"-") {
-		t.Fatalf("new agent entry = %+v", entries)
+	if len(entries) != 2 || entries[1].WorkspaceID != "ws-1" || entries[1].Config == nil || entries[1].Config.Provider != "demo" || !strings.HasPrefix(entries[1].ID, string(protocol.CreationKindSession)+"-") {
+		t.Fatalf("new session entry = %+v", entries)
 	}
-	if s.SelectedAgentID.GetUntracked() != "" || s.SelectedWorkspaceID.GetUntracked() != "ws-1" {
-		t.Fatal("a share to a new agent should open the workspace's new-agent draft")
+	if s.SelectedSessionID.GetUntracked() != "" || s.SelectedWorkspaceID.GetUntracked() != "ws-1" {
+		t.Fatal("a share to a new session should open the workspace's new-session draft")
 	}
 }
 
-func TestShareAgentsPutsAttentionFirstAndSearches(t *testing.T) {
+func TestShareSessionsPutsAttentionFirstAndSearches(t *testing.T) {
 	s, _ := newShareTestState(t, mapBackend{}, t.TempDir())
-	got := core.Untracked(s.Scope, func() []protocol.AgentSnapshot { return s.Shares.ShareAgents("") })
-	if len(got) != 2 || got[0].ID != "ag-2" {
-		t.Fatalf("agents = %+v, want the one needing attention first", got)
+	got := core.Untracked(s.Scope, func() []protocol.SessionSnapshot { return s.Shares.ShareSessions("") })
+	if len(got) != 2 || got[0].ID != "se-2" {
+		t.Fatalf("sessions = %+v, want the one needing attention first", got)
 	}
-	got = core.Untracked(s.Scope, func() []protocol.AgentSnapshot { return s.Shares.ShareAgents("LOGIN") })
-	if len(got) != 1 || got[0].ID != "ag-1" {
+	got = core.Untracked(s.Scope, func() []protocol.SessionSnapshot { return s.Shares.ShareSessions("LOGIN") })
+	if len(got) != 1 || got[0].ID != "se-1" {
 		t.Fatalf("search = %+v", got)
 	}
 	s.Shares.LastHost.Set("studio")
@@ -223,7 +223,7 @@ func TestOutboxKeepsOfflineMessagesAcrossRestarts(t *testing.T) {
 	backend := mapBackend{}
 	dir := t.TempDir()
 	s, _ := newShareTestState(t, backend, dir)
-	s.SelectedAgentID.Set("ag-1")
+	s.SelectedSessionID.Set("se-1")
 	s.SendPrompt("First: run the tests")
 	s.SendPrompt("Second: fix what fails")
 	if got := s.ComposerDraft.GetUntracked(); got != "" {
@@ -247,8 +247,8 @@ func TestOutboxKeepsOfflineMessagesAcrossRestarts(t *testing.T) {
 	}
 	again.ActiveHostID.Set("local")
 
-	// Cancel takes a message out and puts its text back into the agent's composer.
-	again.SelectedAgentID.Set("ag-1")
+	// Cancel takes a message out and puts its text back into the session's composer.
+	again.SelectedSessionID.Set("se-1")
 	again.Outbox.Cancel(entries[1].ID)
 	if got := again.ComposerDraft.GetUntracked(); got != "Second: fix what fails" {
 		t.Fatalf("composer after cancel = %q", got)
@@ -259,14 +259,14 @@ func TestOutboxKeepsOfflineMessagesAcrossRestarts(t *testing.T) {
 }
 
 func TestComposerDraftsAreKeptPerHost(t *testing.T) {
-	// A draft stored before drafts were kept per host belongs to the first host that shows its agent.
-	backend := mapBackend{"kaji.composerDrafts": `{"version":0,"value":{"agent:ag-1":{"text":"Draft from before"}}}`}
+	// A draft stored before drafts were kept per host belongs to the first host that shows its session.
+	backend := mapBackend{"kaji.composerDrafts": `{"version":0,"value":{"session:se-1":{"text":"Draft from before"}}}`}
 	s, _ := newShareTestState(t, backend, t.TempDir())
-	s.SelectedAgentID.Set("ag-1")
+	s.SelectedSessionID.Set("se-1")
 	if got := s.ComposerDraft.GetUntracked(); got != "Draft from before" {
 		t.Fatalf("composer = %q, want the earlier draft", got)
 	}
-	// The same agent ID on another host has a draft of its own.
+	// The same session ID on another host has a draft of its own.
 	s.ActiveHostID.Set("studio")
 	if got := s.ComposerDraft.GetUntracked(); got != "" {
 		t.Fatalf("studio composer = %q, want empty", got)
@@ -276,10 +276,10 @@ func TestComposerDraftsAreKeptPerHost(t *testing.T) {
 	if got := s.ComposerDraft.GetUntracked(); got != "Draft from before" {
 		t.Fatalf("local composer = %q", got)
 	}
-	if got := s.Chat.Draft(hostDraftKey("studio", "agent:ag-1")).Text; got != "Studio draft" {
+	if got := s.Chat.Draft(hostDraftKey("studio", "session:se-1")).Text; got != "Studio draft" {
 		t.Fatalf("studio draft = %q", got)
 	}
-	if _, ok := s.Chat.legacy["agent:ag-1"]; ok {
+	if _, ok := s.Chat.legacy["session:se-1"]; ok {
 		t.Fatal("the earlier draft was not claimed")
 	}
 }

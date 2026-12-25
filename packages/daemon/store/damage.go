@@ -8,12 +8,12 @@ import (
 	"log"
 )
 
-// UnreadableRow is a project, workspace or agent whose record does not parse. The lists leave it out and the database keeps it as it is. Its columns still say what it belongs to, so that cleanup does not take it for one that does not exist.
+// UnreadableRow is a project, workspace or session whose record does not parse. The lists leave it out and the database keeps it as it is. Its columns still say what it belongs to, so that cleanup does not take it for one that does not exist.
 type UnreadableRow struct {
 	ID string
-	// ParentID is the project of a workspace or the workspace of an agent.
+	// ParentID is the project of a workspace or the workspace of a session.
 	ParentID string
-	// Cwd is the directory of the project, workspace or agent.
+	// Cwd is the directory of the project, workspace or session.
 	Cwd string
 }
 

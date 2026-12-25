@@ -44,7 +44,7 @@ var (
 	errNSGoBotRestarted       = errors.New("NSGo Bot was restarted while it worked on this message")
 )
 
-// NSGoBotProvider chats with an NSGo Bot: a personal bot with a computer of its own. The bot has one continuous conversation, so every Kaji agent of one bot takes part in the same one, and each shows the turns it asked for itself.
+// NSGoBotProvider chats with an NSGo Bot: a personal bot with a computer of its own. The bot has one continuous conversation, so every Kaji session of one bot takes part in the same one, and each shows the turns it asked for itself.
 type NSGoBotProvider struct {
 	conf protocol.ProviderUserConf
 }
@@ -80,7 +80,7 @@ func (p *NSGoBotProvider) Snapshot(context.Context) protocol.ProviderSnapshotEnt
 		FetchedAt:     nowISO(),
 		DefaultModeID: "full-access",
 		// The bot never asks: it has full use of its own computer and none of this one.
-		Modes: []protocol.AgentMode{{ID: "full-access", Label: "Full access", Description: "The bot has full use of its own computer and does not ask"}},
+		Modes: []protocol.SessionMode{{ID: "full-access", Label: "Full access", Description: "The bot has full use of its own computer and does not ask"}},
 	}
 	switch _, err := newNSGoBotEndpoint(p.conf.Env, p.conf.Options); {
 	case errors.Is(err, errNSGoBotNotConfigured):
@@ -120,7 +120,7 @@ func (p *NSGoBotProvider) connect(ctx context.Context, env map[string]string, op
 }
 
 // ListSessions lists the bot's one conversation, whatever cwd is: the bot does not work in the user's directories.
-func (p *NSGoBotProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *NSGoBotProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, nsgoBotListTimeout)
 	defer cancel()
 	link, err := p.connect(ctx, p.conf.Env, p.conf.Options)
@@ -140,12 +140,12 @@ func (p *NSGoBotProvider) ListSessions(ctx context.Context, cwd string) ([]proto
 	if updated.IsZero() {
 		updated = last.Started
 	}
-	return []protocol.ProviderSessionSummary{{Provider: p.ID(), SessionID: nsgoBotConversation, Cwd: cwd, Title: agent.FirstLine(last.Prompt), MessageCount: len(conv.Turns), UpdatedAt: updated}}, nil
+	return []protocol.ProviderSessionSummary{{Provider: p.ID(), ProviderSessionID: nsgoBotConversation, Cwd: cwd, Title: agent.FirstLine(last.Prompt), MessageCount: len(conv.Turns), UpdatedAt: updated}}, nil
 }
 
 // ReadSessionHistory returns the settled turns the bot still hands out, which are its latest ones.
-func (p *NSGoBotProvider) ReadSessionHistory(ctx context.Context, sessionID, _ string) ([]protocol.TimelineItem, error) {
-	if sessionID != nsgoBotConversation {
+func (p *NSGoBotProvider) ReadSessionHistory(ctx context.Context, providerSessionID, _ string) ([]protocol.TimelineItem, error) {
+	if providerSessionID != nsgoBotConversation {
 		return nil, nil
 	}
 	link, err := p.connect(ctx, p.conf.Env, p.conf.Options)
@@ -180,7 +180,7 @@ func (p *NSGoBotProvider) ReadSessionHistory(ctx context.Context, sessionID, _ s
 }
 
 func (p *NSGoBotProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	// Only a turn of an agent has a reporter; Kaji's own requests, such as for a title, have none.
+	// Only a turn of a session has a reporter; Kaji's own requests, such as for a title, have none.
 	if req.Background == nil {
 		return TurnResult{}, errNSGoBotOwnConversation
 	}
@@ -203,7 +203,7 @@ func (p *NSGoBotProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	t.link.Close()
 	t.cancelTools()
 	return TurnResult{
-		Persistence: &protocol.AgentPersistenceHandle{Provider: p.ID(), SessionID: nsgoBotConversation},
+		Persistence: &protocol.SessionPersistenceHandle{Provider: p.ID(), ProviderSessionID: nsgoBotConversation},
 		Usage:       &t.usage,
 		LastText:    t.lastText,
 		Model:       model.Name,
@@ -228,7 +228,7 @@ type nsgoBotTurn struct {
 	latest string
 	// shown is what the sink has of each segment.
 	shown    map[string]transcript.Segment
-	usage    protocol.AgentUsage
+	usage    protocol.SessionUsage
 	lastText string
 }
 
@@ -307,7 +307,7 @@ func (t *nsgoBotTurn) observe(conv *agio.Conversation) (done bool, err error) {
 		return false, nil
 	}
 	var last *transcript.Turn
-	usage := protocol.AgentUsage{ContextWindowUsed: int(conv.ContextTokens), ContextWindowMaxTokens: int(conv.ContextWindow)}
+	usage := protocol.SessionUsage{ContextWindowUsed: int(conv.ContextTokens), ContextWindowMaxTokens: int(conv.ContextWindow)}
 	running := false
 	for _, turn := range conv.Turns {
 		t.latest = turn.ID

@@ -9,7 +9,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// Outside agents (Claude Code, Codex CLI or any MCP client) reach the daemon's /mcp/agents endpoint with a bearer credential bound to an access principal, ported from T3 Code's docs/user/outside-agents.md. The principal's permissions decide which MCP tools it sees and calls, and its agent mode ceiling caps the modes of agents it starts.
+// Outside agents (Claude Code, Codex CLI or any MCP client) reach the daemon's /mcp/sessions endpoint with a bearer credential bound to an access principal, ported from T3 Code's docs/user/outside-agents.md. The principal's permissions decide which MCP tools it sees and calls, and its session mode ceiling caps the modes of sessions it starts.
 
 const (
 	MsgAccessMCPClientCreateReq  = "access.mcp_client.create.request"
@@ -19,11 +19,11 @@ const (
 // PrincipalKindMCPClient marks a principal created for an outside MCP client rather than by redeeming a pairing invitation.
 const PrincipalKindMCPClient = "mcp_client"
 
-// Generic agent session modes every provider maps onto its own permission modes.
+// Generic session modes every provider maps onto its own permission modes.
 const (
-	AgentModePlan       = "plan"
-	AgentModeDefault    = "default"
-	AgentModeFullAccess = "full-access"
+	SessionModePlan       = "plan"
+	SessionModeDefault    = "default"
+	SessionModeFullAccess = "full-access"
 )
 
 // MCPClientPreset is the access level offered when connecting an outside agent (T3 Code's read only, supervised and full access).
@@ -45,15 +45,15 @@ const (
 	MaxMCPClientDays = 365
 )
 
-// MCPClientPresetGrant expands a preset into its permissions and agent mode ceiling. Read only can inspect; supervised can also start and message agents that ask before risky tools; full access adds workspace management, automation and approval-skipping modes.
+// MCPClientPresetGrant expands a preset into its permissions and session mode ceiling. Read only can inspect; supervised can also start and message sessions that ask before risky tools; full access adds workspace management, automation and approval-skipping modes.
 func MCPClientPresetGrant(p MCPClientPreset) ([]DaemonPermission, string, error) {
 	switch p {
 	case MCPClientRead:
-		return []DaemonPermission{PermWorkspaceRead}, AgentModePlan, nil
+		return []DaemonPermission{PermWorkspaceRead}, SessionModePlan, nil
 	case MCPClientSupervised:
-		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite}, AgentModeDefault, nil
+		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite}, SessionModeDefault, nil
 	case MCPClientFull:
-		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite, PermWorkspaceManage, PermAutomationManage}, AgentModeFullAccess, nil
+		return []DaemonPermission{PermWorkspaceRead, PermWorkspaceWrite, PermWorkspaceManage, PermAutomationManage}, SessionModeFullAccess, nil
 	}
 	return nil, "", fmt.Errorf("unknown MCP client preset %q (want read, supervised or full)", p)
 }
@@ -75,38 +75,38 @@ func (p AccessPrincipal) Expired(now time.Time) bool {
 	return p.ExpiresAt != nil && !now.Before(*p.ExpiresAt)
 }
 
-// AgentModeCeiling is the most permissive generic mode the principal may start or switch agents into. Approval-skipping full access always requires workspace.manage; a principal without an explicit ceiling gets full access only with workspace.manage.
-func (p AccessPrincipal) AgentModeCeiling() string {
+// SessionModeCeiling is the most permissive generic mode the principal may start or switch sessions into. Approval-skipping full access always requires workspace.manage; a principal without an explicit ceiling gets full access only with workspace.manage.
+func (p AccessPrincipal) SessionModeCeiling() string {
 	manage := slices.Contains(p.Permissions, PermWorkspaceManage)
-	switch p.MaxAgentMode {
-	case AgentModePlan:
-		return AgentModePlan
-	case AgentModeDefault:
-		return AgentModeDefault
+	switch p.MaxSessionMode {
+	case SessionModePlan:
+		return SessionModePlan
+	case SessionModeDefault:
+		return SessionModeDefault
 	}
 	if manage {
-		return AgentModeFullAccess
+		return SessionModeFullAccess
 	}
-	return AgentModeDefault
+	return SessionModeDefault
 }
 
-// agentModeRank orders modes by authority: read-only planning, approval-asking default, then anything else (full access and provider modes such as bypassPermissions, yolo or acceptEdits), which is treated as approval-skipping.
-func agentModeRank(mode string) int {
+// sessionModeRank orders modes by authority: read-only planning, approval-asking default, then anything else (full access and provider modes such as bypassPermissions, yolo or acceptEdits), which is treated as approval-skipping.
+func sessionModeRank(mode string) int {
 	switch mode {
-	case AgentModePlan, "read-only", "readonly":
+	case SessionModePlan, "read-only", "readonly":
 		return 0
-	case AgentModeDefault:
+	case SessionModeDefault:
 		return 1
 	}
 	return 2
 }
 
-// ClampAgentMode limits mode to ceiling. An empty mode (the provider or profile default, which may be full access) is pinned to the ceiling unless the ceiling is full access.
-func ClampAgentMode(mode, ceiling string) string {
-	if agentModeRank(ceiling) >= 2 {
+// ClampSessionMode limits mode to ceiling. An empty mode (the provider or profile default, which may be full access) is pinned to the ceiling unless the ceiling is full access.
+func ClampSessionMode(mode, ceiling string) string {
+	if sessionModeRank(ceiling) >= 2 {
 		return mode
 	}
-	if mode == "" || agentModeRank(mode) > agentModeRank(ceiling) {
+	if mode == "" || sessionModeRank(mode) > sessionModeRank(ceiling) {
 		return ceiling
 	}
 	return mode

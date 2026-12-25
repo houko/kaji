@@ -83,7 +83,7 @@ func FindWorkspace(ctx context.Context, cl *client.Client, id string) (protocol.
 	return protocol.Workspace{}, fmt.Errorf("workspace not found: %s", id)
 }
 
-// ResolveCurrentWorkspace finds the workspace a command acts on: the explicit ID, else $KAJI_WORKSPACE_ID of the agent running it, else the active workspace whose directory holds the current directory (the deepest one, so a worktree wins over its repository).
+// ResolveCurrentWorkspace finds the workspace a command acts on: the explicit ID, else $KAJI_WORKSPACE_ID of the session running it, else the active workspace whose directory holds the current directory (the deepest one, so a worktree wins over its repository).
 func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit string) (protocol.Workspace, error) {
 	if explicit = strings.TrimSpace(explicit); explicit != "" {
 		return FindWorkspace(ctx, cl, explicit)

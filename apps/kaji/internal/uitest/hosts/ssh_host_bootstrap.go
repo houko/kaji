@@ -68,7 +68,7 @@ Host locked-box
 Host *.corp
   User ops
 Match host *.corp
-  ForwardAgent yes
+  ForwardSession yes
 Host *
   User admin
 `)

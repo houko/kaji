@@ -42,10 +42,10 @@ const (
 // errClaudeSessionGone reports that a session closed or exited before a turn could start on it.
 var errClaudeSessionGone = errors.New("claude session is no longer running")
 
-// claudeSessionStore keeps one interactive stream-json Claude process per agent so the harness, its background shells and its backgrounded subagents survive across turns.
+// claudeSessionStore keeps one interactive stream-json Claude process per session so the harness, its background shells and its backgrounded subagents survive across turns.
 type claudeSessionStore struct {
-	mu      sync.Mutex
-	byAgent map[string]*claudeSession
+	mu        sync.Mutex
+	bySession map[string]*claudeSession
 }
 
 type claudeTurn struct {
@@ -90,9 +90,9 @@ type claudeSubagentState struct {
 }
 
 type claudeSession struct {
-	provider *ClaudeProvider
-	agentID  string
-	key      string
+	provider  *ClaudeProvider
+	sessionID string
+	key       string
 
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
@@ -102,14 +102,14 @@ type claudeSession struct {
 	exited  chan struct{}
 	tmpMCP  string
 
-	mu             sync.Mutex
-	sessionID      string
-	turn           *claudeTurn
-	lastReq        TurnRequest
-	reporter       BackgroundReporter
-	idleTimer      *time.Timer
-	closing        bool
-	controlWaiters map[string]chan map[string]any
+	mu                sync.Mutex
+	providerSessionID string
+	turn              *claudeTurn
+	lastReq           TurnRequest
+	reporter          BackgroundReporter
+	idleTimer         *time.Timer
+	closing           bool
+	controlWaiters    map[string]chan map[string]any
 	// rejectedLimits holds the reset time of each rate-limit window a rate_limit_event rejected. It lives on the session rather than the turn: once Claude Code knows a window is rejected it refuses later turns locally without another event.
 	rejectedLimits map[string]time.Time
 
@@ -177,8 +177,8 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest) []string {
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 	}
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		args = append(args, "--resume", req.Resume.SessionID)
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		args = append(args, "--resume", req.Resume.ProviderSessionID)
 	}
 	// Auto passes no --permission-mode: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
 	switch req.Mode {
@@ -190,18 +190,18 @@ func claudeInteractiveArgs(prefix []string, req TurnRequest) []string {
 	return args
 }
 
-// acquire returns the agent's live session when it matches the turn, replacing it otherwise.
+// acquire returns the session's live process when it matches the turn, replacing it otherwise.
 func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnRequest) (*claudeSession, error) {
 	key := claudeSessionKey(bin, prefix, req)
 	store := &c.sessions
 	store.mu.Lock()
-	existing := store.byAgent[req.AgentID]
+	existing := store.bySession[req.SessionID]
 	if existing != nil && !existing.reusableFor(key, req) {
-		delete(store.byAgent, req.AgentID)
+		delete(store.bySession, req.SessionID)
 		store.mu.Unlock()
 		existing.close()
 		store.mu.Lock()
-		existing = store.byAgent[req.AgentID]
+		existing = store.bySession[req.SessionID]
 	}
 	if existing != nil {
 		store.mu.Unlock()
@@ -212,10 +212,10 @@ func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnReq
 		store.mu.Unlock()
 		return nil, err
 	}
-	if store.byAgent == nil {
-		store.byAgent = make(map[string]*claudeSession)
+	if store.bySession == nil {
+		store.bySession = make(map[string]*claudeSession)
 	}
-	store.byAgent[req.AgentID] = sess
+	store.bySession[req.SessionID] = sess
 	store.mu.Unlock()
 	return sess, nil
 }
@@ -233,9 +233,9 @@ func (s *claudeSession) reusableFor(key string, req TurnRequest) bool {
 	}
 	want := ""
 	if req.Resume != nil {
-		want = req.Resume.SessionID
+		want = req.Resume.ProviderSessionID
 	}
-	return want == s.sessionID
+	return want == s.providerSessionID
 }
 
 func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, req TurnRequest) (*claudeSession, error) {
@@ -272,10 +272,10 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		}
 		return nil, fmt.Errorf("start claude interactive: %w", err)
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	s := &claudeSession{
 		provider:       c,
-		agentID:        req.AgentID,
+		sessionID:      req.SessionID,
 		key:            key,
 		cmd:            cmd,
 		cancel:         cancel,
@@ -293,7 +293,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		parentInputs:   make(map[string]map[string]any),
 	}
 	if req.Resume != nil {
-		s.sessionID = req.Resume.SessionID
+		s.providerSessionID = req.Resume.ProviderSessionID
 	}
 	go s.readLoop(stdout)
 	return s, nil
@@ -301,34 +301,34 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 
 func (c *ClaudeProvider) dropSession(s *claudeSession) {
 	c.sessions.mu.Lock()
-	if c.sessions.byAgent[s.agentID] == s {
-		delete(c.sessions.byAgent, s.agentID)
+	if c.sessions.bySession[s.sessionID] == s {
+		delete(c.sessions.bySession, s.sessionID)
 	}
 	c.sessions.mu.Unlock()
 	s.close()
 }
 
-// CloseSession releases an agent's Claude process together with its background shells and subagents.
-func (c *ClaudeProvider) CloseSession(agentID string) {
+// CloseSession releases a session's Claude process together with its background shells and subagents.
+func (c *ClaudeProvider) CloseSession(sessionID string) {
 	c.sessions.mu.Lock()
-	s := c.sessions.byAgent[agentID]
-	delete(c.sessions.byAgent, agentID)
+	s := c.sessions.bySession[sessionID]
+	delete(c.sessions.bySession, sessionID)
 	c.sessions.mu.Unlock()
 	if s != nil {
 		s.close()
 	}
 }
 
-// stopHelpers closes every agent's Claude process on daemon shutdown. A replaced registry (force false) leaves them alone: a turn may still be running on one, and idle sessions expire on their own.
+// stopHelpers closes every session's Claude process on daemon shutdown. A replaced registry (force false) leaves them alone: a turn may still be running on one, and idle sessions expire on their own.
 func (c *ClaudeProvider) stopHelpers(force bool) {
 	if !force {
 		return
 	}
 	c.sessions.mu.Lock()
-	sessions := make([]*claudeSession, 0, len(c.sessions.byAgent))
-	for id, s := range c.sessions.byAgent {
+	sessions := make([]*claudeSession, 0, len(c.sessions.bySession))
+	for id, s := range c.sessions.bySession {
 		sessions = append(sessions, s)
-		delete(c.sessions.byAgent, id)
+		delete(c.sessions.bySession, id)
 	}
 	c.sessions.mu.Unlock()
 	for _, s := range sessions {
@@ -337,9 +337,9 @@ func (c *ClaudeProvider) stopHelpers(force bool) {
 }
 
 // StopBackgroundWork asks Claude to stop one background task (stop_task) and waits until it leaves the inventory.
-func (c *ClaudeProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
+func (c *ClaudeProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
 	c.sessions.mu.Lock()
-	s := c.sessions.byAgent[agentID]
+	s := c.sessions.bySession[sessionID]
 	c.sessions.mu.Unlock()
 	if s == nil || !s.canStop(itemID) {
 		return errors.New("background work is no longer available")
@@ -588,8 +588,8 @@ func (s *claudeSession) terminate(waitErr error) {
 
 func (c *ClaudeProvider) sessionsForget(s *claudeSession) {
 	c.sessions.mu.Lock()
-	if c.sessions.byAgent[s.agentID] == s {
-		delete(c.sessions.byAgent, s.agentID)
+	if c.sessions.bySession[s.sessionID] == s {
+		delete(c.sessions.bySession, s.sessionID)
 	}
 	c.sessions.mu.Unlock()
 }
@@ -599,8 +599,8 @@ func (s *claudeSession) finishTurn(turn *claudeTurn, err error) {
 	if s.turn == turn {
 		s.turn = nil
 	}
-	if s.sessionID != "" {
-		turn.result.Persistence = &protocol.AgentPersistenceHandle{Provider: "claude", SessionID: s.sessionID}
+	if s.providerSessionID != "" {
+		turn.result.Persistence = &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: s.providerSessionID}
 	}
 	turn.err = err
 	s.armIdleLocked()
@@ -702,7 +702,7 @@ func (s *claudeSession) currentTurn() *claudeTurn {
 func (s *claudeSession) handle(ev map[string]any) {
 	if sid, _ := ev["session_id"].(string); sid != "" {
 		s.mu.Lock()
-		s.sessionID = sid
+		s.providerSessionID = sid
 		s.mu.Unlock()
 	}
 	typ, _ := ev["type"].(string)
@@ -758,7 +758,7 @@ func (s *claudeSession) handle(ev map[string]any) {
 			return
 		}
 		if cost, ok := ev["total_cost_usd"].(float64); ok {
-			u := protocol.AgentUsage{TotalCostUSD: cost}
+			u := protocol.SessionUsage{TotalCostUSD: cost}
 			if usageMap, ok := ev["usage"].(map[string]any); ok {
 				if v, ok := usageMap["input_tokens"].(float64); ok {
 					u.InputTokens = int(v)

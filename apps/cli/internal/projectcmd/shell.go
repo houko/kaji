@@ -21,7 +21,7 @@ func addProjectShellCommands(project *cobra.Command) {
 	var limit int
 	suggest := &cobra.Command{
 		Use:   "suggest",
-		Short: "List folders you already ran agents in that are not projects yet",
+		Short: "List folders you already ran sessions in that are not projects yet",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()

@@ -49,8 +49,8 @@ func ProviderLogos(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:composer-provider-claude", 2*time.Second)
 
-	// A fresh agent shows the chat's empty state behind the dialog.
-	fixture.NewAgentDraft(app)
+	// A fresh session shows the chat's empty state behind the dialog.
+	fixture.NewSessionDraft(app)
 	app.WaitFor("text:Start a conversation", 5*time.Second)
 
 	openOnboardingProviders(app)

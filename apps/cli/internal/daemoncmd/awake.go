@@ -14,19 +14,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// newDaemonAwakeCmd shows or sets whether the daemon keeps its host awake (Orca's computer-awake mode): off, on, or agent while agents and runs work.
+// newDaemonAwakeCmd shows or sets whether the daemon keeps its host awake (Orca's computer-awake mode): off, on, or session while sessions and runs work.
 func newDaemonAwakeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:       "awake [off|on|agent]",
-		Short:     "Show or set whether the daemon keeps its computer awake (agent: only while agents work)",
+		Use:       "awake [off|on|session]",
+		Short:     "Show or set whether the daemon keeps its computer awake (session: only while sessions work)",
 		Args:      cobra.MaximumNArgs(1),
-		ValidArgs: []string{string(protocol.KeepAwakeOff), string(protocol.KeepAwakeOn), string(protocol.KeepAwakeAgent)},
+		ValidArgs: []string{string(protocol.KeepAwakeOff), string(protocol.KeepAwakeOn), string(protocol.KeepAwakeSession)},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var mode protocol.KeepAwakeMode
 			if len(args) == 1 {
 				m, ok := protocol.ParseKeepAwakeMode(args[0])
 				if !ok {
-					return fmt.Errorf("unknown mode %q (want off, on or agent)", args[0])
+					return fmt.Errorf("unknown mode %q (want off, on or session)", args[0])
 				}
 				mode = m
 			}

@@ -83,7 +83,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
-		KeepAwake:            protocol.KeepAwakeAgent,
+		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
@@ -287,6 +287,9 @@ func (m *Manager) loadOrInitConfig() error {
 	if err := yaml.Unmarshal(b, &cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
+	if err := refuseAgentKeys(b); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
@@ -298,6 +301,32 @@ func (m *Manager) loadOrInitConfig() error {
 	}
 	m.config = cfg
 	return nil
+}
+
+// renamedKeys are the settings of versions that called sessions agents, with their names now.
+var renamedKeys = [][2]string{
+	{"agent_computer_use", "session_computer_use"},
+	{"agent_max_cost_usd", "session_max_cost_usd"},
+	{"child_agent_default_budget", "child_session_default_budget"},
+	{"child_agent_model", "child_session_model"},
+}
+
+// refuseAgentKeys rejects a config of a version that called sessions agents. Read as it is, it would silently lose its cost limits.
+func refuseAgentKeys(raw []byte) error {
+	var top map[string]any
+	if err := yaml.Unmarshal(raw, &top); err != nil {
+		return err
+	}
+	var old []string
+	for _, k := range renamedKeys {
+		if _, ok := top[k[0]]; ok {
+			old = append(old, k[0]+" is now "+k[1])
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	return fmt.Errorf("it was written by an earlier version of Kaji (%s): go back to that version, or start with a new Kaji folder", strings.Join(old, ", "))
 }
 
 // validateConfig rejects setting values the daemon cannot run with.

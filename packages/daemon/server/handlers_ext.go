@@ -20,50 +20,50 @@ import (
 // tunnels, hub hosts, directory sync, push notifications, speech/voice, browser results).
 func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	// --- Agent Search & Queue ---
-	case protocol.MsgAgentSearchReq:
-		var req protocol.SearchAgentsRequest
+	// --- Session Search & Queue ---
+	case protocol.MsgSessionSearchReq:
+		var req protocol.SearchSessionsRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.agents.SearchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgAgentSearchResp, sm.RequestID, res, err)
+		res, err := d.sessions.SearchTimeline(req)
+		d.sendSessionReply(client, protocol.MsgSessionSearchResp, sm.RequestID, res, err)
 		return true
 
-	case protocol.MsgAgentFindByFileReq:
-		var req protocol.FindAgentsRequest
+	case protocol.MsgSessionFindByFileReq:
+		var req protocol.FindSessionsRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.agents.FindAgents(req)
-		d.sendSessionReply(client, protocol.MsgAgentFindByFileResp, sm.RequestID, res, err)
+		res, err := d.sessions.FindSessions(req)
+		d.sendSessionReply(client, protocol.MsgSessionFindByFileResp, sm.RequestID, res, err)
 		return true
 
-	case protocol.MsgAgentQueueRemoveReq:
+	case protocol.MsgSessionQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.RemoveQueuedMessage(req.AgentID, req.MessageID)
-		d.sendSessionReply(client, protocol.MsgAgentQueueRemoveResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.RemoveQueuedMessage(req.SessionID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgSessionQueueRemoveResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQueueReorderReq:
+	case protocol.MsgSessionQueueReorderReq:
 		var req protocol.QueueReorderRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.ReorderQueue(req)
-		d.sendSessionReply(client, protocol.MsgAgentQueueReorderResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.ReorderQueue(req)
+		d.sendSessionReply(client, protocol.MsgSessionQueueReorderResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQueueSendNowReq:
+	case protocol.MsgSessionQueueSendNowReq:
 		var req protocol.QueueSendNowRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.PromoteQueuedMessageNow(req.AgentID, req.MessageID)
-		d.sendSessionReply(client, protocol.MsgAgentQueueSendNowResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.PromoteQueuedMessageNow(req.SessionID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgSessionQueueSendNowResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQuestionAnswerReq:
+	case protocol.MsgSessionQuestionAnswerReq:
 		var req protocol.QuestionAnswerRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		req, err := d.saveQuestionAttachments(req)
 		if err == nil {
-			err = d.agents.ResolveQuestion(req)
+			err = d.sessions.ResolveQuestion(req)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgSessionQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
 		return true
 
 	// --- Profiles & Skills ---
@@ -73,7 +73,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		return true
 
 	case protocol.MsgProfileSaveReq:
-		var req protocol.AgentProfile
+		var req protocol.SessionProfile
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProfileSaveResp, sm.RequestID, nil, err)
 			return true
@@ -492,7 +492,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDictationStartReq, protocol.MsgDictationChunk, protocol.MsgDictationFinishReq, protocol.MsgDictationCancel,
 		protocol.MsgSpeechLocalModelsListReq, protocol.MsgSpeechLocalModelsDownloadReq, protocol.MsgSpeechLocalModelsDeleteReq,
-		protocol.MsgVoiceAgentEnsureReq:
+		protocol.MsgVoiceSessionEnsureReq:
 		return d.handleSpeechStreamRPC(ctx, client, sm)
 
 	// --- Browser Automation Result from UI WebView ---
@@ -514,15 +514,15 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, res, err)
 		return true
 
-	// --- Mid-Turn Agent Steer ---
-	case protocol.MsgAgentSteerReq:
-		var req protocol.SteerAgentRequest
+	// --- Mid-Turn Session Steer ---
+	case protocol.MsgSessionSteerReq:
+		var req protocol.SteerSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.Steer(req.AgentID, req.Text)
-		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Steer(req.SessionID, req.Text)
+		d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, ag, err)
 		d.wakeOnUserInput(ag, err, req.Text)
 		return true
 	}
@@ -604,7 +604,7 @@ func (d *Daemon) resolveBrowserCommand(res protocol.BrowserCommandResult) {
 	}
 }
 
-// handleHookActivity receives terminal/agent activity notifications from `kaji hooks <agent> <event>`.
+// handleHookActivity receives terminal/session activity notifications from `kaji hooks <session> <event>`.
 func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/plugins"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,8 +33,8 @@ func (h pluginHost) PluginNotification(n protocol.PluginNotification) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			data := map[string]any{"kind": "plugin", "pluginId": n.PluginID, "notificationId": n.NotificationID}
-			if n.Open != nil && n.Open.Type == "agent" {
-				data["agentId"] = n.Open.AgentID
+			if n.Open != nil && n.Open.Type == "session" {
+				data["sessionId"] = n.Open.SessionID
 			}
 			_, _ = h.d.hub.SendPushNotification(ctx, n.Title, n.Body, data)
 		}()
@@ -49,11 +49,11 @@ func (h pluginHost) PluginRPCClosed(owner string, ev protocol.PluginRPCClosedPay
 	h.d.sendSessionEventTo(owner, protocol.MsgPluginRPCClosedEvent, ev)
 }
 
-func (h pluginHost) PluginTimelineAppend(req protocol.AgentTimelineAppendRequest) error {
-	if h.d.agents == nil {
-		return errors.New("agents are unavailable")
+func (h pluginHost) PluginTimelineAppend(req protocol.SessionTimelineAppendRequest) error {
+	if h.d.sessions == nil {
+		return errors.New("sessions are unavailable")
 	}
-	_, err := h.d.agents.AppendPluginTimeline(req)
+	_, err := h.d.sessions.AppendPluginTimeline(req)
 	return err
 }
 
@@ -62,7 +62,7 @@ func (h pluginHost) PluginSetWorkspaceLabels(req protocol.WorkspaceLabelsEditReq
 }
 
 func (h pluginHost) PluginContributionsChanged() {
-	if h.d.providers != nil && h.d.agents != nil {
+	if h.d.providers != nil && h.d.sessions != nil {
 		h.d.plugins.SyncProviders(h.d.providers, h.d.cfgMgr.Config())
 	}
 	if list, err := h.d.plugins.List(); err == nil {
@@ -70,20 +70,20 @@ func (h pluginHost) PluginContributionsChanged() {
 	}
 }
 
-// agentPluginHooks adapts agent lifecycle positions to plugin hooks.
-type agentPluginHooks struct{ d *Daemon }
+// sessionPluginHooks adapts session lifecycle positions to plugin hooks.
+type sessionPluginHooks struct{ d *Daemon }
 
-func hookAgent(snap protocol.AgentSnapshot) map[string]any {
+func hookSession(snap protocol.SessionSnapshot) map[string]any {
 	return map[string]any{
-		"id":            snap.ID,
-		"workspaceId":   nullable(snap.WorkspaceID),
-		"parentAgentId": nullable(snap.ParentAgentID),
-		"provider":      snap.Provider,
-		"cwd":           snap.Cwd,
-		"title":         nullable(snap.Title),
-		"background":    false,
-		"labels":        snap.Labels,
-		"metadata":      map[string]any{},
+		"id":              snap.ID,
+		"workspaceId":     nullable(snap.WorkspaceID),
+		"parentSessionId": nullable(snap.ParentSessionID),
+		"provider":        snap.Provider,
+		"cwd":             snap.Cwd,
+		"title":           nullable(snap.Title),
+		"background":      false,
+		"labels":          snap.Labels,
+		"metadata":        map[string]any{},
 	}
 }
 
@@ -94,8 +94,8 @@ func nullable(s string) any {
 	return s
 }
 
-func (h agentPluginHooks) BeforeCreate(ctx context.Context, req *protocol.CreateAgentRequest) (map[string]string, error) {
-	out, err := h.d.plugins.AgentCreateBefore(ctx, plugins.AgentCreateHookRequest{
+func (h sessionPluginHooks) BeforeCreate(ctx context.Context, req *protocol.CreateSessionRequest) (map[string]string, error) {
+	out, err := h.d.plugins.SessionCreateBefore(ctx, plugins.SessionCreateHookRequest{
 		Config:      req.Config,
 		Cwd:         req.Cwd,
 		WorkspaceID: req.WorkspaceID,
@@ -107,89 +107,89 @@ func (h agentPluginHooks) BeforeCreate(ctx context.Context, req *protocol.Create
 	return out.Env, nil
 }
 
-func (h agentPluginHooks) AfterCreate(snap protocol.AgentSnapshot) {
-	h.d.plugins.Notify(plugins.HookAgentCreateAfter, snap.Cwd, map[string]any{"agent": hookAgent(snap)})
+func (h sessionPluginHooks) AfterCreate(snap protocol.SessionSnapshot) {
+	h.d.plugins.Notify(plugins.HookSessionCreateAfter, snap.Cwd, map[string]any{"session": hookSession(snap)})
 }
 
-func (h agentPluginHooks) BeforeOpen(ctx context.Context, snap protocol.AgentSnapshot, reason string, env map[string]string) (agent.OpenLaunch, error) {
-	launch, err := h.d.plugins.AgentOpenBefore(ctx, plugins.AgentOpenRequest{
-		AgentID:       snap.ID,
-		WorkspaceID:   snap.WorkspaceID,
-		ParentAgentID: snap.ParentAgentID,
-		Provider:      snap.Provider,
-		Cwd:           snap.Cwd,
-		Title:         snap.Title,
-		Labels:        snap.Labels,
-		Reason:        reason,
-		Purpose:       "interactive",
-		Env:           env,
+func (h sessionPluginHooks) BeforeOpen(ctx context.Context, snap protocol.SessionSnapshot, reason string, env map[string]string) (session.OpenLaunch, error) {
+	launch, err := h.d.plugins.SessionOpenBefore(ctx, plugins.SessionOpenRequest{
+		SessionID:       snap.ID,
+		WorkspaceID:     snap.WorkspaceID,
+		ParentSessionID: snap.ParentSessionID,
+		Provider:        snap.Provider,
+		Cwd:             snap.Cwd,
+		Title:           snap.Title,
+		Labels:          snap.Labels,
+		Reason:          reason,
+		Purpose:         "interactive",
+		Env:             env,
 	})
 	if err != nil {
-		return agent.OpenLaunch{}, err
+		return session.OpenLaunch{}, err
 	}
-	return agent.OpenLaunch{Env: launch.Env, Wrap: launch.Wrap, AppendSystemPrompt: launch.AppendSystemPrompt, McpServers: launch.McpServers}, nil
+	return session.OpenLaunch{Env: launch.Env, Wrap: launch.Wrap, AppendSystemPrompt: launch.AppendSystemPrompt, McpServers: launch.McpServers}, nil
 }
 
-func (h agentPluginHooks) BeforeTurn(ctx context.Context, snap protocol.AgentSnapshot, turnID string, prompt agent.TurnPrompt) agent.TurnPromptResult {
+func (h sessionPluginHooks) BeforeTurn(ctx context.Context, snap protocol.SessionSnapshot, turnID string, prompt session.TurnPrompt) session.TurnPromptResult {
 	attachments := prompt.Attachments
 	if attachments == nil {
-		attachments = []protocol.AgentAttachment{}
+		attachments = []protocol.SessionAttachment{}
 	}
-	res := h.d.plugins.AgentTurnBefore(ctx, plugins.TurnBeforeRequest{
-		Agent:   hookAgent(snap),
-		TurnID:  turnID,
-		Prompt:  plugins.TurnPrompt{Text: prompt.Text, Attachments: attachments},
-		Source:  prompt.Source,
-		AgentID: snap.ID,
-		Cwd:     snap.Cwd,
+	res := h.d.plugins.SessionTurnBefore(ctx, plugins.TurnBeforeRequest{
+		Session:   hookSession(snap),
+		TurnID:    turnID,
+		Prompt:    plugins.TurnPrompt{Text: prompt.Text, Attachments: attachments},
+		Source:    prompt.Source,
+		SessionID: snap.ID,
+		Cwd:       snap.Cwd,
 	})
-	return agent.TurnPromptResult{Text: res.Text, CanceledBy: res.CanceledBy, Reason: res.Reason}
+	return session.TurnPromptResult{Text: res.Text, CanceledBy: res.CanceledBy, Reason: res.Reason}
 }
 
-// TurnFinished runs agent.turn.after off the agent's path and hands the first continue request back to the agent manager, which refuses it when the agent took other work, has a goal or input waiting, or the plugin's loop guard tripped.
-func (h agentPluginHooks) TurnFinished(snap protocol.AgentSnapshot, turnID string, outcome map[string]any) {
+// TurnFinished runs session.turn.after off the session's path and hands the first continue request back to the session manager, which refuses it when the session took other work, has a goal or input waiting, or the plugin's loop guard tripped.
+func (h sessionPluginHooks) TurnFinished(snap protocol.SessionSnapshot, turnID string, outcome map[string]any) {
 	go func() {
-		next, ok := h.d.plugins.AgentTurnAfter(context.Background(), plugins.TurnAfterRequest{Agent: hookAgent(snap), TurnID: turnID, Outcome: outcome, AgentID: snap.ID, Cwd: snap.Cwd})
+		next, ok := h.d.plugins.SessionTurnAfter(context.Background(), plugins.TurnAfterRequest{Session: hookSession(snap), TurnID: turnID, Outcome: outcome, SessionID: snap.ID, Cwd: snap.Cwd})
 		if !ok {
 			return
 		}
 		if outcome["kind"] != "completed" {
-			h.d.plugins.LogHookNote(next.PluginID, "agent.turn.after continue ignored: the turn did not complete")
+			h.d.plugins.LogHookNote(next.PluginID, "session.turn.after continue ignored: the turn did not complete")
 			return
 		}
-		if err := h.d.agents.ContinueFromPlugin(snap.ID, turnID, next.PluginID, next.Text); err != nil {
+		if err := h.d.sessions.ContinueFromPlugin(snap.ID, turnID, next.PluginID, next.Text); err != nil {
 			h.d.plugins.LogHookNote(next.PluginID, err.Error())
 		}
 	}()
 }
 
-func (h agentPluginHooks) BeforePermission(ctx context.Context, snap protocol.AgentSnapshot, req protocol.AgentPermissionRequest, action agent.PermissionAction) (agent.PermissionVerdict, bool) {
+func (h sessionPluginHooks) BeforePermission(ctx context.Context, snap protocol.SessionSnapshot, req protocol.SessionPermissionRequest, action session.PermissionAction) (session.PermissionVerdict, bool) {
 	paths := action.Paths
 	if paths == nil {
 		paths = []string{}
 	}
 	res, ok := h.d.plugins.ToolPermissionBefore(ctx, plugins.PermissionBeforeRequest{
-		Agent:   hookAgent(snap),
-		Request: req,
-		Action:  plugins.PermissionAction{Kind: action.Kind, Tool: action.Tool, Paths: paths, Command: action.Command, Cwd: action.Cwd},
-		AgentID: snap.ID,
-		Cwd:     snap.Cwd,
+		Session:   hookSession(snap),
+		Request:   req,
+		Action:    plugins.PermissionAction{Kind: action.Kind, Tool: action.Tool, Paths: paths, Command: action.Command, Cwd: action.Cwd},
+		SessionID: snap.ID,
+		Cwd:       snap.Cwd,
 	})
 	if !ok {
-		return agent.PermissionVerdict{}, false
+		return session.PermissionVerdict{}, false
 	}
-	return agent.PermissionVerdict{PluginID: res.PluginID, Decision: res.Decision, Reason: res.Reason, UpdatedInput: res.UpdatedInput}, true
+	return session.PermissionVerdict{PluginID: res.PluginID, Decision: res.Decision, Reason: res.Reason, UpdatedInput: res.UpdatedInput}, true
 }
 
-func (h agentPluginHooks) Archived(snap protocol.AgentSnapshot) {
-	h.d.plugins.Notify(plugins.HookAgentArchiveAfter, snap.Cwd, map[string]any{"agent": hookAgent(snap), "archivedAt": time.Now().UTC().Format(time.RFC3339)})
+func (h sessionPluginHooks) Archived(snap protocol.SessionSnapshot) {
+	h.d.plugins.Notify(plugins.HookSessionArchiveAfter, snap.Cwd, map[string]any{"session": hookSession(snap), "archivedAt": time.Now().UTC().Format(time.RFC3339)})
 }
 
 // initPluginRuntime wires the plugin manager into the daemon before any client connects.
 func (d *Daemon) initPluginRuntime() {
 	d.plugins.Configure(d.cfgMgr.HomeDir(), pluginHost{d: d})
 	d.plugins.InitGlobalEnabled(d.cfgMgr.Config().PluginsEnabled)
-	d.agents.SetLifecycleHooks(agentPluginHooks{d: d})
+	d.sessions.SetLifecycleHooks(sessionPluginHooks{d: d})
 	d.usage.SetExternalSources(d.plugins.UsageSnapshots)
 	d.tunnels.SetExternalProviders(func() []tunnels.ExternalProvider {
 		var out []tunnels.ExternalProvider
@@ -200,7 +200,7 @@ func (d *Daemon) initPluginRuntime() {
 	})
 }
 
-// startPluginRuntime starts plugin processes once the HTTP listener (which serves plugin agent tools) is bound.
+// startPluginRuntime starts plugin processes once the HTTP listener (which serves plugin session tools) is bound.
 func (d *Daemon) startPluginRuntime() {
 	d.plugins.SetToolsBaseURL("http://" + d.listenAddr)
 	go d.plugins.StartAll()
@@ -464,18 +464,18 @@ func (d *Daemon) handlePluginRuntimeRPC(ctx context.Context, client *wsClient, s
 		d.sendSessionReply(client, protocol.MsgPluginGlobalSetResp, sm.RequestID, map[string]bool{"pluginsEnabled": saved.PluginsEnabled}, err)
 		return true
 
-	case protocol.MsgAgentTimelineAppendReq:
-		var req protocol.AgentTimelineAppendRequest
+	case protocol.MsgSessionTimelineAppendReq:
+		var req protocol.SessionTimelineAppendRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentTimelineAppendResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionTimelineAppendResp, sm.RequestID, nil, err)
 			return true
 		}
 		if _, ok := d.plugins.Get(req.PluginID); !ok {
-			d.sendSessionReply(client, protocol.MsgAgentTimelineAppendResp, sm.RequestID, nil, errors.New("plugin "+req.PluginID+" is not installed"))
+			d.sendSessionReply(client, protocol.MsgSessionTimelineAppendResp, sm.RequestID, nil, errors.New("plugin "+req.PluginID+" is not installed"))
 			return true
 		}
-		row, err := d.agents.AppendPluginTimeline(req)
-		d.sendSessionReply(client, protocol.MsgAgentTimelineAppendResp, sm.RequestID, row, err)
+		row, err := d.sessions.AppendPluginTimeline(req)
+		d.sendSessionReply(client, protocol.MsgSessionTimelineAppendResp, sm.RequestID, row, err)
 		return true
 	}
 	return false

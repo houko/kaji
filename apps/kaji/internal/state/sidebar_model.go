@@ -130,7 +130,7 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	}
 	app := sh.app
 	all := app.Workspaces.Get()
-	agents := app.Agents.Get()
+	sessions := app.Sessions.Get()
 	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
 	labelID := app.SelectedLabelID.Get()
 	showArch := app.ShowArchived.Get()
@@ -139,7 +139,7 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	hidden := sh.HiddenProvenance.Get()
 
 	urgency := func(wsID string) int {
-		switch sh.WorkspaceStatusBucket(wsID, agents) {
+		switch sh.WorkspaceStatusBucket(wsID, sessions) {
 		case "attention":
 			return 0
 		case "running":
@@ -159,7 +159,7 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query) {
 			continue
 		}
-		if workspaceHiddenByProvenance(w, agents, hidden) {
+		if workspaceHiddenByProvenance(w, sessions, hidden) {
 			continue
 		}
 		if w.Pinned {

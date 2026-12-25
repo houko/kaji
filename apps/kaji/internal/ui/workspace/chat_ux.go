@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// overviewLabel says in one sentence what a stretch of agent work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
+// overviewLabel says in one sentence what a stretch of session work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
 func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 	var parts []string
 	for _, p := range []struct {
@@ -95,9 +95,9 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 	}
 }
 
-// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the agent works on it, and afterwards while held keeps the rows between two sequences in place.
-func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
-	key := func() string { return app.ActiveHostID.Get() + "/" + agentID() + "/" + item().Key }
+// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the session works on it, and afterwards while held keeps the rows between two sequences in place.
+func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
+	key := func() string { return app.ActiveHostID.Get() + "/" + sessionID() + "/" + item().Key }
 	open := func() bool {
 		if on, ok := app.Chat.Disclosure.Get()[key()]; ok {
 			return on
@@ -109,7 +109,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 		next := !open()
 		setDisclosure(app, key(), next)
 		if next && len(item().Calls) > 0 {
-			pinTurn(app, agentID(), item().Calls[0].Sequence)
+			pinTurn(app, sessionID(), item().Calls[0].Sequence)
 			conv.StopFollowing()
 		}
 	}
@@ -136,7 +136,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 						Children: []core.Node{
 							core.Each(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence },
 								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
-									return timelineRowNode(cx, app, agentID, row, conv, refs)
+									return timelineRowNode(cx, app, sessionID, row, conv, refs)
 								}),
 						},
 					})

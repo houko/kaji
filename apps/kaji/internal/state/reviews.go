@@ -11,7 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ReviewsState holds the review agent runs of the workspaces the app opened (Amp's code review): a separate reviewer agent applies the repository's checks to an agent's changes, writes its findings as review notes, and a card on the reviewed agent's chat sends them to it.
+// ReviewsState holds the review session runs of the workspaces the app opened (Amp's code review): a separate reviewer session applies the repository's checks to a session's changes, writes its findings as review notes, and a card on the reviewed session's chat sends them to it.
 type ReviewsState struct {
 	app *AppState
 	// byID maps run ID to the run as the daemon last listed or pushed it.
@@ -49,11 +49,11 @@ func (r *ReviewsState) apply(runs ...protocol.ReviewRun) {
 	r.byID.Set(next)
 }
 
-// ForAgent returns the newest review of agentID whose card is still open, nil when there is none (tracked).
-func (r *ReviewsState) ForAgent(agentID string) *protocol.ReviewRun {
+// ForSession returns the newest review of sessionID whose card is still open, nil when there is none (tracked).
+func (r *ReviewsState) ForSession(sessionID string) *protocol.ReviewRun {
 	var best *protocol.ReviewRun
 	for _, run := range r.byID.Get() {
-		if run.AgentID != agentID || run.Acknowledged || agentID == "" {
+		if run.SessionID != sessionID || run.Acknowledged || sessionID == "" {
 			continue
 		}
 		if best == nil || run.CreatedAt.After(best.CreatedAt) {
@@ -92,15 +92,15 @@ func (r *ReviewsState) call(op func(ctx context.Context, cl *client.Client) (pro
 	}()
 }
 
-// Start asks for a review of agentID's changes in scope with the checks named (all that apply when none) and focus; a review of the agent still running takes the request instead of a second reviewer.
-func (r *ReviewsState) Start(agentID string, scope protocol.ReviewScope, checks []string, focus string) {
-	if agentID == "" {
-		r.app.NotifyError(locales.ReviewNeedsAgent(r.app.Scope))
+// Start asks for a review of sessionID's changes in scope with the checks named (all that apply when none) and focus; a review of the session still running takes the request instead of a second reviewer.
+func (r *ReviewsState) Start(sessionID string, scope protocol.ReviewScope, checks []string, focus string) {
+	if sessionID == "" {
+		r.app.NotifyError(locales.ReviewNeedsSession(r.app.Scope))
 		return
 	}
 	attached := false
 	r.call(func(ctx context.Context, cl *client.Client) (protocol.ReviewRun, error) {
-		res, err := cl.RunReview(ctx, protocol.ReviewRunRequest{AgentID: agentID, Scope: scope, Checks: checks, Focus: focus})
+		res, err := cl.RunReview(ctx, protocol.ReviewRunRequest{SessionID: sessionID, Scope: scope, Checks: checks, Focus: focus})
 		attached = res.Attached
 		return res.Run, err
 	}, func(protocol.ReviewRun) {
@@ -110,13 +110,13 @@ func (r *ReviewsState) Start(agentID string, scope protocol.ReviewScope, checks 
 	})
 }
 
-// StartFromDiff reviews the selected agent's changes in the scope the diff pane shows, with the checks picked in its Review menu.
+// StartFromDiff reviews the selected session's changes in the scope the diff pane shows, with the checks picked in its Review menu.
 func (r *ReviewsState) StartFromDiff() {
-	agentID := ""
-	if a := r.app.SelectedAgent(); a != nil && a.SideChatOf == "" && !protocol.IsReviewAgent(*a) {
-		agentID = a.ID
+	sessionID := ""
+	if a := r.app.SelectedSession(); a != nil && a.SideChatOf == "" && !protocol.IsReviewSession(*a) {
+		sessionID = a.ID
 	}
-	r.Start(agentID, r.DiffScope(), r.Picked.GetUntracked(), "")
+	r.Start(sessionID, r.DiffScope(), r.Picked.GetUntracked(), "")
 }
 
 // DiffScope is the review scope of what the diff pane shows: a turn's changes, the uncommitted ones, or the whole branch.
@@ -134,8 +134,8 @@ func (r *ReviewsState) DiffScope() protocol.ReviewScope {
 	}
 }
 
-// SendToAgent sends a finished review's findings to the agent it reviewed and closes its card.
-func (r *ReviewsState) SendToAgent(id string) {
+// SendToSession sends a finished review's findings to the session it reviewed and closes its card.
+func (r *ReviewsState) SendToSession(id string) {
 	r.call(func(ctx context.Context, cl *client.Client) (protocol.ReviewRun, error) {
 		if _, err := cl.SendReview(ctx, id); err != nil {
 			return protocol.ReviewRun{}, err
@@ -155,8 +155,8 @@ func (r *ReviewsState) Dismiss(id string) {
 func (r *ReviewsState) OpenInDiff(run protocol.ReviewRun) {
 	app := r.app
 	if turnID, ok := run.Scope.TurnID(); ok {
-		if run.AgentID != app.SelectedAgentID.GetUntracked() {
-			app.SelectAgent(run.AgentID)
+		if run.SessionID != app.SelectedSessionID.GetUntracked() {
+			app.SelectSession(run.SessionID)
 		}
 		app.DiffReview.OpenTurn(turnID)
 		return
@@ -172,10 +172,10 @@ func (r *ReviewsState) OpenInDiff(run protocol.ReviewRun) {
 	}
 }
 
-// OpenReviewer opens a review's reviewer agent.
+// OpenReviewer opens a review's reviewer session.
 func (r *ReviewsState) OpenReviewer(run protocol.ReviewRun) {
 	r.app.ActivePane.Set(PaneChat)
-	r.app.SelectAgent(run.ReviewerAgentID)
+	r.app.SelectSession(run.ReviewerSessionID)
 }
 
 // LoadChecks lists the selected workspace's checks for the Review menu.

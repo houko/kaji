@@ -17,18 +17,18 @@ import (
 // handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	case protocol.MsgAgentPreferencesGetReq:
-		prefs, err := d.agentPreferences(nil)
-		d.sendSessionReply(client, protocol.MsgAgentPreferencesGetResp, sm.RequestID, prefs, err)
+	case protocol.MsgSessionPreferencesGetReq:
+		prefs, err := d.sessionPreferences(nil)
+		d.sendSessionReply(client, protocol.MsgSessionPreferencesGetResp, sm.RequestID, prefs, err)
 		return true
-	case protocol.MsgAgentPreferencesUpdateReq:
-		var change protocol.AgentPreferenceChange
+	case protocol.MsgSessionPreferencesUpdateReq:
+		var change protocol.SessionPreferenceChange
 		if err := json.Unmarshal(sm.Data, &change); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, nil, err)
 			return true
 		}
-		prefs, err := d.agentPreferences(&change)
-		d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, prefs, err)
+		prefs, err := d.sessionPreferences(&change)
+		d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, prefs, err)
 		return true
 	case protocol.MsgProviderVerifyReq:
 		var req protocol.ProviderVerifyRequest
@@ -179,7 +179,7 @@ func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	d.providers = d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(d.providers, cfg)
 	d.registerOptionProviders(d.providers)
-	d.agents.SetProviders(d.providers)
+	d.sessions.SetProviders(d.providers)
 	if old != nil {
 		old.Retire()
 	}

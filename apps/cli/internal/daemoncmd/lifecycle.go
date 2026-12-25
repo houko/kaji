@@ -237,7 +237,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				fmt.Printf("Endpoint: %s\n", out["endpoint"])
 				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · %s · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
@@ -334,7 +334,7 @@ func newDaemonStopCmd() *cobra.Command {
 	cmd.Flags().IntVar(&timeoutSec, "timeout", 15, "Graceful exit deadline in seconds")
 	cmd.Flags().BoolVar(&force, "force", false, "Kill the daemon process if it does not exit in time")
 	cmd.Flags().IntVar(&killTimeoutSec, "kill-timeout", 3, "Forced exit deadline in seconds")
-	cmd.Flags().BoolVar(&whenIdle, "when-idle", false, "Stop only when that interrupts no agent work; turns in worker processes go on and do not count")
+	cmd.Flags().BoolVar(&whenIdle, "when-idle", false, "Stop only when that interrupts no session work; turns in worker processes go on and do not count")
 	cmd.Flags().BoolVar(&keepTerminals, "keep-terminals", false, "Leave terminals running; the next daemon for this home takes them back")
 	return cmd
 }

@@ -14,10 +14,10 @@ func TestLimitSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := mgr.Config()
-	if cfg.TurnMaxMinutes != 0 || cfg.TurnMaxCostUSD != 0 || cfg.AgentMaxCostUSD != 0 || !cfg.ChildAgentDefaultBudget.IsZero() {
+	if cfg.TurnMaxMinutes != 0 || cfg.TurnMaxCostUSD != 0 || cfg.SessionMaxCostUSD != 0 || !cfg.ChildSessionDefaultBudget.IsZero() {
 		t.Fatalf("limits are on by default: %+v", cfg)
 	}
-	for key, value := range map[string]string{"turn_max_minutes": "30", "turn_max_cost_usd": "2.5", "agent_max_cost_usd": "20", "child_agent_default_budget.turns": "10"} {
+	for key, value := range map[string]string{"turn_max_minutes": "30", "turn_max_cost_usd": "2.5", "session_max_cost_usd": "20", "child_session_default_budget.turns": "10"} {
 		if _, err := mgr.SetConfigValue(key, ParseConfigScalar(value)); err != nil {
 			t.Fatalf("set %s: %v", key, err)
 		}
@@ -26,15 +26,15 @@ func TestLimitSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TurnMaxMinutes != 30 || cfg.TurnMaxCostUSD != 2.5 || cfg.AgentMaxCostUSD != 20 || cfg.ChildAgentDefaultBudget.Turns != 10 {
-		t.Fatalf("reloaded limits = %d %v %v %+v", cfg.TurnMaxMinutes, cfg.TurnMaxCostUSD, cfg.AgentMaxCostUSD, cfg.ChildAgentDefaultBudget)
+	if cfg.TurnMaxMinutes != 30 || cfg.TurnMaxCostUSD != 2.5 || cfg.SessionMaxCostUSD != 20 || cfg.ChildSessionDefaultBudget.Turns != 10 {
+		t.Fatalf("reloaded limits = %d %v %v %+v", cfg.TurnMaxMinutes, cfg.TurnMaxCostUSD, cfg.SessionMaxCostUSD, cfg.ChildSessionDefaultBudget)
 	}
-	for key, bad := range map[string]string{"turn_max_minutes": "1441", "turn_max_cost_usd": "-1", "child_agent_default_budget.tokens": "-5"} {
+	for key, bad := range map[string]string{"turn_max_minutes": "1441", "turn_max_cost_usd": "-1", "child_session_default_budget.tokens": "-5"} {
 		if _, err := mgr.SetConfigValue(key, ParseConfigScalar(bad)); err == nil {
 			t.Fatalf("accepted %s %s", key, bad)
 		}
 	}
-	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = -1 }); err == nil {
+	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = -1 }); err == nil {
 		t.Fatal("UpdateConfig accepted a negative cost cap")
 	}
 }

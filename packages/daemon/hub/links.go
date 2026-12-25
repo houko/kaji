@@ -33,7 +33,7 @@ const (
 // ErrHostNotConnected is returned when a call targets a host whose link is not online.
 var ErrHostNotConnected = errors.New("connected host is not online")
 
-// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and agent delegation.
+// LinkManager keeps one persistent daemon link per enabled connected host (Paseo server/connected-hosts): it reconnects with capped backoff, pins the destination serverId on first contact, refuses self, duplicate and changed identities until the host is updated, and forwards calls for routed APIs and session delegation.
 type LinkManager struct {
 	store         *store.Store
 	localServerID string

@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package review runs the review agent (Amp's code review): a reviewer agent separate from the one that made the changes reads them against the repository's checks, writes its findings as durable diff review notes through the add_review_note tool and ends with a verdict through finish_review; the findings then go back to the reviewed agent.
+// Package review runs the review session (Amp's code review): a reviewer session separate from the one that made the changes reads them against the repository's checks, writes its findings as durable diff review notes through the add_review_note tool and ends with a verdict through finish_review; the findings then go back to the reviewed session.
 package review
 
 import (
@@ -22,8 +22,8 @@ import (
 
 // Check directories relative to the checkout root, in precedence order: Amp's, then Kaji's own.
 const (
-	AgentsChecksDir = ".agents/checks"
-	KajiChecksDir   = ".kaji/checks"
+	SessionsChecksDir = ".agents/checks"
+	KajiChecksDir     = ".kaji/checks"
 )
 
 // maxCheckFileBytes caps one check file read from a checkout.
@@ -142,7 +142,7 @@ func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
 	byName := map[string]protocol.ReviewCheck{protocol.ReviewDefaultCheck: DefaultCheck()}
 	var errs []error
 	if dir != "" {
-		for _, sub := range []string{AgentsChecksDir, KajiChecksDir} {
+		for _, sub := range []string{SessionsChecksDir, KajiChecksDir} {
 			checks, err := readCheckDir(dir, sub)
 			if err != nil {
 				errs = append(errs, err)

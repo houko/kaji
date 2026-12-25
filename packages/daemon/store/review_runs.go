@@ -15,14 +15,14 @@ const reviewRunsSchema = `
 CREATE TABLE IF NOT EXISTS review_runs (
 	id TEXT PRIMARY KEY,
 	workspace_id TEXT NOT NULL,
-	agent_id TEXT NOT NULL,
-	reviewer_agent_id TEXT NOT NULL,
+	session_id TEXT NOT NULL,
+	reviewer_session_id TEXT NOT NULL,
 	status TEXT NOT NULL,
 	data TEXT NOT NULL,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_review_runs_ws ON review_runs(workspace_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_review_runs_reviewer ON review_runs(reviewer_agent_id);
+CREATE INDEX IF NOT EXISTS idx_review_runs_reviewer ON review_runs(reviewer_session_id);
 `
 
 func (s *Store) migrateReviewRuns() error {
@@ -44,9 +44,9 @@ func (s *Store) SaveReviewRun(r protocol.ReviewRun) (protocol.ReviewRun, error) 
 		return r, err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO review_runs(id, workspace_id, agent_id, reviewer_agent_id, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, agent_id=excluded.agent_id, reviewer_agent_id=excluded.reviewer_agent_id, status=excluded.status, data=excluded.data
-	`, r.ID, r.WorkspaceID, r.AgentID, r.ReviewerAgentID, string(r.Status), string(b), r.CreatedAt.UnixNano())
+		INSERT INTO review_runs(id, workspace_id, session_id, reviewer_session_id, status, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, session_id=excluded.session_id, reviewer_session_id=excluded.reviewer_session_id, status=excluded.status, data=excluded.data
+	`, r.ID, r.WorkspaceID, r.SessionID, r.ReviewerSessionID, string(r.Status), string(b), r.CreatedAt.UnixNano())
 	return r, err
 }
 
@@ -55,9 +55,9 @@ func (s *Store) GetReviewRun(id string) (protocol.ReviewRun, bool, error) {
 	return s.reviewRunWhere(`id = ?`, id)
 }
 
-// ReviewRunByReviewer returns the run whose reviewer agent is agentID.
-func (s *Store) ReviewRunByReviewer(agentID string) (protocol.ReviewRun, bool, error) {
-	return s.reviewRunWhere(`reviewer_agent_id = ?`, agentID)
+// ReviewRunByReviewer returns the run whose reviewer session is sessionID.
+func (s *Store) ReviewRunByReviewer(sessionID string) (protocol.ReviewRun, bool, error) {
+	return s.reviewRunWhere(`reviewer_session_id = ?`, sessionID)
 }
 
 func (s *Store) reviewRunWhere(cond string, arg string) (protocol.ReviewRun, bool, error) {
@@ -83,7 +83,7 @@ func (s *Store) ListRunningReviewRuns() ([]protocol.ReviewRun, error) {
 	return s.queryReviewRuns(`SELECT data FROM review_runs WHERE status = ? ORDER BY created_at ASC`, string(protocol.ReviewStatusRunning))
 }
 
-// ListPendingReviewSends returns the done runs waiting to send their findings to an idle agent, oldest first.
+// ListPendingReviewSends returns the done runs waiting to send their findings to an idle session, oldest first.
 func (s *Store) ListPendingReviewSends() ([]protocol.ReviewRun, error) {
 	return s.queryReviewRuns(`SELECT data FROM review_runs WHERE status = ? AND json_extract(data, '$.sendPending') = 1 ORDER BY created_at ASC`, string(protocol.ReviewStatusDone))
 }

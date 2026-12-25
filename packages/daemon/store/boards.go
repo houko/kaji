@@ -23,12 +23,12 @@ CREATE INDEX IF NOT EXISTS idx_boards_project ON boards(project_id, created_at);
 CREATE TABLE IF NOT EXISTS board_cards (
 	id TEXT PRIMARY KEY,
 	board_id TEXT NOT NULL,
-	agent_id TEXT NOT NULL DEFAULT '',
+	session_id TEXT NOT NULL DEFAULT '',
 	data TEXT NOT NULL,
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_board_cards_board ON board_cards(board_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_board_cards_agent ON board_cards(agent_id);
+CREATE INDEX IF NOT EXISTS idx_board_cards_session ON board_cards(session_id);
 `
 
 func (s *Store) migrateBoards() error {
@@ -97,16 +97,16 @@ func (s *Store) SaveBoardCard(c protocol.BoardCard) (protocol.BoardCard, error) 
 		c.CreatedAt = now
 	}
 	c.UpdatedAt = now
-	// NeedsYou is derived from the card's agent on every read, never stored.
+	// NeedsYou is derived from the card's session on every read, never stored.
 	c.NeedsYou = false
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return c, err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO board_cards(id, board_id, agent_id, data, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, agent_id=excluded.agent_id, data=excluded.data
-	`, c.ID, c.BoardID, c.AgentID, string(raw), c.CreatedAt.UnixNano())
+		INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data
+	`, c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
 	return c, err
 }
 
@@ -129,12 +129,12 @@ func (s *Store) ListBoardCards(boardID string) ([]protocol.BoardCard, error) {
 	return queryJSON[protocol.BoardCard](s, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`, boardID)
 }
 
-// BoardCardsForAgent returns the cards an agent runs.
-func (s *Store) BoardCardsForAgent(agentID string) ([]protocol.BoardCard, error) {
-	if agentID == "" {
+// BoardCardsForSession returns the cards a session runs.
+func (s *Store) BoardCardsForSession(sessionID string) ([]protocol.BoardCard, error) {
+	if sessionID == "" {
 		return nil, nil
 	}
-	return queryJSON[protocol.BoardCard](s, `SELECT data FROM board_cards WHERE agent_id = ? ORDER BY created_at ASC, rowid ASC`, agentID)
+	return queryJSON[protocol.BoardCard](s, `SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`, sessionID)
 }
 
 // DeleteBoardCard deletes one card.

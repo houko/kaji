@@ -19,7 +19,7 @@ var errBudget = errors.New("reported spending reached the assignment budget")
 func (r *studioRun) runSwarm(brief string) error {
 	m := r.item.Studio
 	if len(m.Hires) == 0 {
-		m.Phase, m.ActiveID = "planning", r.item.AgentID
+		m.Phase, m.ActiveID = "planning", r.item.SessionID
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -30,7 +30,7 @@ func (r *studioRun) runSwarm(brief string) error {
 		if m.Quotas != "" {
 			mode += "\nExact team sizes: " + m.Quotas
 		}
-		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in %s.", m.Room, m.Seats, brief, mode, m.Seats, workLanguage(m, "CEO")))
+		plan, err := r.turn(r.item.SessionID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in %s.", m.Room, m.Seats, brief, mode, m.Seats, workLanguage(m, "CEO")))
 		if err != nil {
 			return err
 		}
@@ -98,11 +98,11 @@ func (r *studioRun) runSwarm(brief string) error {
 	if err := r.integrateTasks(ready, nil); err != nil {
 		return err
 	}
-	m.Phase, m.ActiveID = "reviewing", r.item.AgentID
+	m.Phase, m.ActiveID = "reviewing", r.item.SessionID
 	if err := r.save(); err != nil {
 		return err
 	}
-	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\n"+swarmBoard(m)+"\nResolve the reviewers' findings. Complete requested changes in this checkout, using the proposals if the members had scratch folders. Verify the final result and cite checks and unresolved issues in "+workLanguage(m, "CEO")+". Do not delegate, commit, merge, push or deploy.")
+	report, err := r.turn(r.item.SessionID, "[Studio review]\n"+brief+"\n"+swarmBoard(m)+"\nResolve the reviewers' findings. Complete requested changes in this checkout, using the proposals if the members had scratch folders. Verify the final result and cite checks and unresolved issues in "+workLanguage(m, "CEO")+". Do not delegate, commit, merge, push or deploy.")
 	return r.finishReport(report, err)
 }
 
@@ -197,7 +197,7 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 		instruction += fmt.Sprintf(" Your group is %q. Group lead #%d. Flag handoff risks to the lead. Report in %s.", h.Group, t.Lead, workLanguage(m, "CEO"))
 		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, contextBoard, instruction)
 		go func() {
-			report, err := worker.turn(t.AgentID, prompt)
+			report, err := worker.turn(t.SessionID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}
 		}()
 		return nil
@@ -457,11 +457,11 @@ func (r *studioRun) kickoff(brief string) error {
 			if err := r.prepareTask(i, h); err != nil {
 				return err
 			}
-			m.ActiveID = t.AgentID
+			m.ActiveID = t.SessionID
 			if err := r.save(); err != nil {
 				return err
 			}
-			response, err := r.turn(t.AgentID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use "+workLanguage(m, "CEO")+".")
+			response, err := r.turn(t.SessionID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use "+workLanguage(m, "CEO")+".")
 			if err != nil {
 				return err
 			}
@@ -476,7 +476,7 @@ func (r *studioRun) kickoff(brief string) error {
 		}
 		fmt.Fprintf(&notes, "#%d %s: %s\n", i+1, group, excerptRunes(t.Proposal, max(300, 12000/len(m.Tasks))))
 	}
-	m.ActiveID = r.item.AgentID
+	m.ActiveID = r.item.SessionID
 	if err := r.save(); err != nil {
 		return err
 	}

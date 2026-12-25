@@ -53,8 +53,8 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 		html:  core.NewSignal(cx, ""), problem: core.NewSignal(cx, ""),
 		refresh: func() { busy.Set(true); reload.Set(reload.GetUntracked() + 1) },
 	}
-	status := core.NewMemo(cx, func() protocol.AgentStatus {
-		if a := app.SelectedAgent(); a != nil {
+	status := core.NewMemo(cx, func() protocol.SessionStatus {
+		if a := app.SelectedSession(); a != nil {
 			return a.Status
 		}
 		return ""

@@ -22,7 +22,7 @@ const (
 
 // rowOf follows the row that request r belongs to, and keeps its last one when it leaves.
 func (c *controlPage) rowOf(cx *core.Scope, r state.ControlRequest) func() state.ControlRow {
-	kept := state.ControlRow{Key: r.Row, Mission: r.Mission, Agent: r.Card.Agent}
+	kept := state.ControlRow{Key: r.Row, Mission: r.Mission, Session: r.Card.Session}
 	return core.NewMemoFunc(cx, func() state.ControlRow {
 		if row, ok := c.app.Control.Row(r.Row); ok {
 			kept = row

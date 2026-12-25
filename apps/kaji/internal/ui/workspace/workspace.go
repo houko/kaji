@@ -79,7 +79,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return nil
 	}, slices.Equal)
 
-	// Only a change in dock visibility should reflow the window, not every pane or agent switch.
+	// Only a change in dock visibility should reflow the window, not every pane or session switch.
 	dockVisible := core.NewMemo(cx, app.DockVisible)
 	motion.Reflow(cx, func() {
 		app.ExplorerOpen.Get()
@@ -96,14 +96,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 	rowWidth := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
-	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, conv)
+	conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
 		case state.PaneSideChat:
 			return sideChatPane(cx, app)
-		case state.PaneAgentChat:
-			return agentSplitPane(cx, app)
+		case state.PaneSessionChat:
+			return sessionSplitPane(cx, app)
 		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
 			return toolPane(cx, app, kind)
 		default:
@@ -261,7 +261,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Visible: func() bool { return app.SplitPane.Get() != "" },
 											Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
 												app.SplitPane.Get()
-												app.SplitAgentID.Get()
+												app.SplitSessionID.Get()
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
@@ -343,7 +343,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneScripts,
 		state.PaneDesign,
 		state.PaneSideChat,
-		state.PaneAgentChat,
+		state.PaneSessionChat,
 	}
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {

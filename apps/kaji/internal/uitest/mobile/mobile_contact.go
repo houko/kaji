@@ -41,8 +41,8 @@ func MobileContactOrganizeAcceptance(t *testing.T) {
 	onPhone := fixture.Headless() || runtime.GOOS != "darwin" // a Mac window that is as narrow as a phone is still a Mac's
 	// The answer arrived while its conversation was open, so it is read once the user goes back.
 	unread := func() bool {
-		agents, err := cl.ListAgents(t.Context(), "", false)
-		return err != nil || slices.ContainsFunc(agents, func(a protocol.AgentSnapshot) bool { return a.AttentionRequired })
+		sessions, err := cl.ListSessions(t.Context(), "", false)
+		return err != nil || slices.ContainsFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.AttentionRequired })
 	}
 	app.WaitUntil(6*time.Second, unread)
 	app.Press("id:btn-mobile-back")

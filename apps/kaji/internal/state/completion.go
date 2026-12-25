@@ -12,35 +12,35 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A completion belongs to the settled agent tree. Reading, pinning and renaming do not change its timeline.
-func completionStamp(id string, agents []protocol.AgentSnapshot) (string, bool) {
+// A completion belongs to the settled session tree. Reading, pinning and renaming do not change its timeline.
+func completionStamp(id string, sessions []protocol.SessionSnapshot) (string, bool) {
 	type position struct {
 		Epoch    int
 		Sequence int64
-		Status   protocol.AgentStatus
+		Status   protocol.SessionStatus
 		Failure  string
 	}
 	tree := map[string]position{}
 	inScope := map[string]bool{}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID == id {
 			inScope[a.ID] = true
 		}
 	}
 	for grew := true; grew; {
 		grew = false
-		for _, a := range agents {
-			if a.ParentAgentID != "" && inScope[a.ParentAgentID] && !inScope[a.ID] {
+		for _, a := range sessions {
+			if a.ParentSessionID != "" && inScope[a.ParentSessionID] && !inScope[a.ID] {
 				inScope[a.ID] = true
 				grew = true
 			}
 		}
 	}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.Archived || !inScope[a.ID] {
 			continue
 		}
-		if protocol.AgentWorking(a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		if protocol.SessionWorking(a) || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
 			return "", false
 		}
 		tree[a.ID] = position{a.Epoch, a.LastSequence, a.Status, a.LastError}
@@ -59,12 +59,12 @@ func (sh *ShellUIState) IsCompleted(id string) bool {
 	if mark == "" {
 		return false
 	}
-	stamp, ok := completionStamp(id, sh.app.Agents.Get())
+	stamp, ok := completionStamp(id, sh.app.Sessions.Get())
 	return ok && stamp == mark
 }
 
 func (sh *ShellUIState) CanComplete(id string) bool {
-	_, ok := completionStamp(id, sh.app.Agents.Get())
+	_, ok := completionStamp(id, sh.app.Sessions.Get())
 	return ok && !sh.IsCompleted(id)
 }
 
@@ -87,19 +87,19 @@ func (sh *ShellUIState) DoneWorkspaces(ids []string) {
 	}
 	completed := map[string]string{}
 	unread := map[string]bool{}
-	agents := app.Agents.GetUntracked()
+	sessions := app.Sessions.GetUntracked()
 	for _, w := range app.Workspaces.GetUntracked() {
 		if w.Archived || !slices.Contains(ids, w.ID) {
 			continue
 		}
-		stamp, ok := completionStamp(w.ID, agents)
+		stamp, ok := completionStamp(w.ID, sessions)
 		key := hostDraftKey(host, w.ID)
 		if !ok || marks[key] == stamp {
 			continue
 		}
 		completed[w.ID] = stamp
 		marks[key] = stamp
-		for _, a := range agents {
+		for _, a := range sessions {
 			if a.WorkspaceID == w.ID && !a.Archived && a.AttentionRequired {
 				unread[w.ID] = true
 			}

@@ -13,10 +13,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TurnDiff is one agent turn the diff pane can scope to: the checkpoints taken when it started and ended (t3code's turn diff summaries).
+// TurnDiff is one session turn the diff pane can scope to: the checkpoints taken when it started and ended (t3code's turn diff summaries).
 type TurnDiff struct {
 	TurnID string
-	// Number counts the agent's turns with a checkpoint from 1, oldest first, among the rows loaded.
+	// Number counts the session's turns with a checkpoint from 1, oldest first, among the rows loaded.
 	Number int
 	// PromptSeq is the sequence of the row that opened the turn and holds its checkpoints.
 	PromptSeq int64
@@ -30,7 +30,7 @@ type TurnDiff struct {
 // Running reports that the turn has no end checkpoint yet.
 func (t TurnDiff) Running() bool { return t.ToRef == "" }
 
-// TurnDiffs lists the turns of an agent's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
+// TurnDiffs lists the turns of a session's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
 func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
 	var out []TurnDiff
 	for _, r := range rows {
@@ -57,7 +57,7 @@ func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
 	return kept
 }
 
-// ReconcileTurnSelection keeps a selected turn while the agent still has it and falls back to the latest turn ("") once it is gone, such as after a rewind (t3code diffPanelStore reconcileTurnSelection).
+// ReconcileTurnSelection keeps a selected turn while the session still has it and falls back to the latest turn ("") once it is gone, such as after a rewind (t3code diffPanelStore reconcileTurnSelection).
 func ReconcileTurnSelection(selected string, turns []TurnDiff) string {
 	if selected == "" {
 		return ""
@@ -122,7 +122,7 @@ type DiffReviewState struct {
 	Error *core.Signal[*protocol.CheckoutError]
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
-	// Turns are the selected agent's turns with checkpoints, newest first.
+	// Turns are the selected session's turns with checkpoints, newest first.
 	Turns *core.Memo[[]TurnDiff]
 	// Order is how the pane stacks the files: DiffOrderTree or DiffOrderImportance.
 	Order *core.Persisted[string]
@@ -166,13 +166,13 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		})
 	})
 	d.Turns = core.NewMemoFunc(cx, func() []TurnDiff {
-		agentID := s.SelectedAgentID.Get()
-		if agentID == "" {
+		sessionID := s.SelectedSessionID.Get()
+		if sessionID == "" {
 			return nil
 		}
-		return TurnDiffs(s.TimelineSignal(agentID).Get())
+		return TurnDiffs(s.TimelineSignal(sessionID).Get())
 	}, nil)
-	// A turn that disappears, by a rewind or a switch to another agent, hands the scope back to the latest turn.
+	// A turn that disappears, by a rewind or a switch to another session, hands the scope back to the latest turn.
 	cx.Effect(func() {
 		turns := d.Turns.Get()
 		cur := core.Untracked(cx, d.TurnID.Get)
@@ -183,7 +183,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 	return d
 }
 
-// SelectedTurn is the turn the diff pane's turn scope shows: TurnID's, else the latest; nil when the agent has no turn with a checkpoint.
+// SelectedTurn is the turn the diff pane's turn scope shows: TurnID's, else the latest; nil when the session has no turn with a checkpoint.
 func (d *DiffReviewState) SelectedTurn() *TurnDiff {
 	turns := d.Turns.Get()
 	if len(turns) == 0 {
@@ -200,7 +200,7 @@ func (d *DiffReviewState) SelectedTurn() *TurnDiff {
 	return &t
 }
 
-// TurnByID finds one of the selected agent's turns.
+// TurnByID finds one of the selected session's turns.
 func (d *DiffReviewState) TurnByID(turnID string) *TurnDiff {
 	for _, t := range d.Turns.Get() {
 		if t.TurnID == turnID {

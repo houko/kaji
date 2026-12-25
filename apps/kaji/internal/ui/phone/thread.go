@@ -37,7 +37,7 @@ type ThreadRow struct {
 	TestID    string
 	LabelFunc func() string
 	Avatar    core.Node
-	// Name is a person's name, with what they work on in Work, or an agent's task without Work, with its project in Project.
+	// Name is a person's name, with what they work on in Work, or a session's task without Work, with its project in Project.
 	Name, Work, Project func() string
 	Time                func() string
 	Tone                func() Tone

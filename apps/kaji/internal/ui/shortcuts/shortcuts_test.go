@@ -70,7 +70,7 @@ func TestHistoryBindingsFollowAvailability(t *testing.T) {
 func TestEscapeInterruptsOnlyOnWideDesktop(t *testing.T) {
 	ui, _, ran := startBindings(t, core.IdiomDesktop, false)
 	ui.Back()
-	if !slices.Equal(*ran, []string{"agent.interrupt"}) {
+	if !slices.Equal(*ran, []string{"session.interrupt"}) {
 		t.Fatalf("desktop back ran %v, want the interrupt", *ran)
 	}
 }
@@ -99,7 +99,7 @@ func TestBackFollowsTheCompactLayout(t *testing.T) {
 	ui.Post(func() { app.CompactLayout.Set(false) })
 	ui.Settle()
 	ui.Back()
-	if !slices.Equal(*ran, []string{"agent.interrupt"}) {
+	if !slices.Equal(*ran, []string{"session.interrupt"}) {
 		t.Fatalf("widened back ran %v, want the interrupt", *ran)
 	}
 }

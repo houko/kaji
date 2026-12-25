@@ -9,7 +9,7 @@ import (
 )
 
 func TestSelectPermissions(t *testing.T) {
-	pending := []protocol.AgentPermissionRequest{{ID: "perm-aaaa"}, {ID: "perm-bbbb"}}
+	pending := []protocol.SessionPermissionRequest{{ID: "perm-aaaa"}, {ID: "perm-bbbb"}}
 	if got, _ := selectPermissions(pending, "", false); len(got) != 2 {
 		t.Fatal("no id should select all")
 	}

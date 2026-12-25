@@ -9,10 +9,10 @@ import (
 )
 
 // The phone's Control list has one row for everything that works for the user. Three things can own a row, and what one owns shows nowhere else:
-//   - a mission owns its workspace, the workspaces under it, and the agents in its seats and tasks;
-//   - a bot owns the workspace of its home agent;
-//   - any other workspace is a row by itself, with its agents, their sub-agents and their side chats.
-// A row follows its owner and not an agent, so it stays the same row while another agent of the workspace takes over.
+//   - a mission owns its workspace, the workspaces under it, and the sessions in its seats and tasks;
+//   - a bot owns the workspace of its home session;
+//   - any other workspace is a row by itself, with its sessions, their sub-agents and their side chats.
+// A row follows its owner and not a session, so it stays the same row while another session of the workspace takes over.
 
 // ControlOwner is what a row stands for.
 type ControlOwner int
@@ -33,18 +33,18 @@ type ControlRow struct {
 	Offline bool
 	// Workspace is the zero one for a mission still waiting for its own.
 	Workspace protocol.Workspace
-	// Agent carries the row's Kind: the top-level agent that waits, failed, works or finished, else the one that was active last.
-	Agent   protocol.AgentSnapshot
+	// Session carries the row's Kind: the top-level session that waits, failed, works or finished, else the one that was active last.
+	Session protocol.SessionSnapshot
 	Mission protocol.BotItem
 	Bot     protocol.Bot
 	// Staff is the person who does the work, the zero one when it is nobody of the company.
 	Staff protocol.StudioEmployee
 	Kind  AttentionKind
-	// Requests are what the row asks, the oldest first. A row can wait without one: a mission stopped for its owner, or an agent whose request has not arrived. A snoozed row keeps them, as its conversation can still answer, but neither waits nor has a card in the deck.
+	// Requests are what the row asks, the oldest first. A row can wait without one: a mission stopped for its owner, or a session whose request has not arrived. A snoozed row keeps them, as its conversation can still answer, but neither waits nor has a card in the deck.
 	Requests []ControlRequest
 	// At is when the row's last turn event was: it asked, finished, failed or started, or the user wrote.
 	At time.Time
-	// Queued is how many messages wait for the row's agents to finish.
+	// Queued is how many messages wait for the row's sessions to finish.
 	Queued int
 	// workspaces are the IDs of the workspaces the row stands for.
 	workspaces []string
@@ -81,7 +81,7 @@ func (r ControlRow) Waits() bool { return r.Kind == AttentionPermission || r.Kin
 type ControlInput struct {
 	Origin     string // the active host's ID, which answers are tied to
 	Workspaces []protocol.Workspace
-	Agents     []protocol.AgentSnapshot
+	Sessions   []protocol.SessionSnapshot
 	Remote     []RemoteHost
 	Missions   []protocol.BotItem
 	Staff      []protocol.StudioEmployee
@@ -94,7 +94,7 @@ type ControlInput struct {
 
 // BuildControlList builds the rows of every host, the last turn event first.
 func BuildControlList(in ControlInput) []ControlRow {
-	rows := controlHost(in, RemoteHost{Workspaces: in.Workspaces, Agents: in.Agents})
+	rows := controlHost(in, RemoteHost{Workspaces: in.Workspaces, Sessions: in.Sessions})
 	in.Missions, in.Staff, in.Bots, in.Completed = nil, nil, nil, nil
 	for _, h := range in.Remote {
 		rows = append(rows, controlHost(in, h)...)
@@ -121,23 +121,23 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 			children[w.ParentWorkspaceID] = append(children[w.ParentWorkspaceID], w.ID)
 		}
 	}
-	live := map[string]protocol.AgentSnapshot{}
-	for _, a := range h.Agents {
+	live := map[string]protocol.SessionSnapshot{}
+	for _, a := range h.Sessions {
 		if !a.Archived {
 			live[a.ID] = a
 		}
 	}
-	// top is the top-level agent of a, whose row it folds into.
-	top := func(a protocol.AgentSnapshot) protocol.AgentSnapshot {
+	// top is the top-level session of a, whose row it folds into.
+	top := func(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		for seen := map[string]bool{a.ID: true}; ; seen[a.ID] = true {
-			parent, ok := live[a.ParentAgentID]
+			parent, ok := live[a.ParentSessionID]
 			if !ok || seen[parent.ID] {
 				return a
 			}
 			a = parent
 		}
 	}
-	taken, seated := map[string]string{}, map[string]string{} // the workspaces and agents a mission or a bot owns, by row key
+	taken, seated := map[string]string{}, map[string]string{} // the workspaces and sessions a mission or a bot owns, by row key
 	var claim func(ws, row string)
 	claim = func(ws, row string) {
 		if _, ok := taken[ws]; ws == "" || ok {
@@ -156,12 +156,12 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		}
 		claim(it.WorkspaceID, row.Key)
 		m := it.Studio
-		seats := []string{it.AgentID, m.ActiveID}
+		seats := []string{it.SessionID, m.ActiveID}
 		for _, hire := range m.Hires {
-			seats = append(seats, hire.AgentID)
+			seats = append(seats, hire.SessionID)
 		}
 		for _, task := range m.Tasks {
-			seats = append(seats, task.AgentID)
+			seats = append(seats, task.SessionID)
 			claim(task.WorkspaceID, row.Key)
 		}
 		for _, id := range seats {
@@ -172,7 +172,7 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		rows = append(rows, row)
 	}
 	for _, b := range in.Bots {
-		a, ok := live[b.HomeAgentID]
+		a, ok := live[b.HomeSessionID]
 		if !ok || seated[a.ID] != "" || taken[a.WorkspaceID] != "" {
 			continue
 		}
@@ -184,9 +184,9 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		seated[a.ID] = row.Key
 		rows = append(rows, row)
 	}
-	// Every agent is counted once, in the row that owns it, its top-level agent or that one's workspace.
-	agents := map[string][]protocol.AgentSnapshot{}
-	for _, a := range h.Agents {
+	// Every session is counted once, in the row that owns it, its top-level session or that one's workspace.
+	sessions := map[string][]protocol.SessionSnapshot{}
+	for _, a := range h.Sessions {
 		if a.Archived {
 			continue
 		}
@@ -198,11 +198,11 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 				continue
 			}
 		}
-		agents[row] = append(agents[row], a)
+		sessions[row] = append(sessions[row], a)
 	}
 	for _, w := range h.Workspaces {
 		k := key("workspace", w.ID)
-		if w.Archived || taken[w.ID] != "" || len(agents[k]) == 0 || in.Completed[w.ID] {
+		if w.Archived || taken[w.ID] != "" || len(sessions[k]) == 0 || in.Completed[w.ID] {
 			continue
 		}
 		rows = append(rows, ControlRow{Key: k, Workspace: w})
@@ -212,10 +212,10 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 		row := cmp.Or(taken[w.ID], key("workspace", w.ID))
 		owned[row] = append(owned[row], w.ID)
 	}
-	for row, list := range agents {
+	for row, list := range sessions {
 		for _, a := range list {
-			// A worktree whose agents all answer to one elsewhere is part of that one's row.
-			if taken[a.WorkspaceID] == "" && len(agents[key("workspace", a.WorkspaceID)]) == 0 && !slices.Contains(owned[row], a.WorkspaceID) {
+			// A worktree whose sessions all answer to one elsewhere is part of that one's row.
+			if taken[a.WorkspaceID] == "" && len(sessions[key("workspace", a.WorkspaceID)]) == 0 && !slices.Contains(owned[row], a.WorkspaceID) {
 				owned[row] = append(owned[row], a.WorkspaceID)
 			}
 		}
@@ -224,15 +224,15 @@ func controlHost(in ControlInput, h RemoteHost) []ControlRow {
 	for _, r := range rows {
 		r.workspaces = owned[r.Key]
 		r.HostID, r.Offline = h.ID, h.Status == RemoteOffline
-		if r.settle(in, h, agents[r.Key], top) {
+		if r.settle(in, h, sessions[r.Key], top) {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-// settle works out what row r is doing from its agents and its mission, and reports whether it belongs in the list.
-func (r *ControlRow) settle(in ControlInput, h RemoteHost, agents []protocol.AgentSnapshot, top func(protocol.AgentSnapshot) protocol.AgentSnapshot) bool {
+// settle works out what row r is doing from its sessions and its mission, and reports whether it belongs in the list.
+func (r *ControlRow) settle(in ControlInput, h RemoteHost, sessions []protocol.SessionSnapshot, top func(protocol.SessionSnapshot) protocol.SessionSnapshot) bool {
 	open := r.Owner == ControlMission && r.Mission.Status != protocol.BotItemClosed
 	if !open && in.Completed[r.Workspace.ID] {
 		return false
@@ -241,12 +241,12 @@ func (r *ControlRow) settle(in ControlInput, h RemoteHost, agents []protocol.Age
 	if r.Owner == ControlMission {
 		r.At = in.Clock.mission(r.Mission)
 	}
-	var carrier protocol.AgentSnapshot
-	for _, a := range agents {
-		at := in.Clock.agent(h.ID, a)
-		k := AgentAttention(a)
+	var carrier protocol.SessionSnapshot
+	for _, a := range sessions {
+		at := in.Clock.session(h.ID, a)
+		k := SessionAttention(a)
 		if r.Owner == ControlMission && k > AttentionQuestion {
-			// The mission says how its own work goes. Once it is closed its agents count again, from what they do after that.
+			// The mission says how its own work goes. Once it is closed its sessions count again, from what they do after that.
 			if open || !at.After(r.Mission.UpdatedAt) {
 				k = AttentionIdle
 			}
@@ -261,23 +261,23 @@ func (r *ControlRow) settle(in ControlInput, h RemoteHost, agents []protocol.Age
 		}
 		r.Queued += len(a.QueuedMessages)
 		for _, p := range a.PendingPermissions {
-			r.Requests = append(r.Requests, ControlRequest{Kind: ControlPermission, Since: p.CreatedAt, Card: SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Agent: a, Permission: p, Since: p.CreatedAt}})
+			r.Requests = append(r.Requests, ControlRequest{Kind: ControlPermission, Since: p.CreatedAt, Card: SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: a, Permission: p, Since: p.CreatedAt}})
 		}
 		for _, q := range a.PendingQuestions {
 			kind := ControlQuestion
 			if q.Kind == QuestionKindPlan {
 				kind = ControlPlan
 			}
-			r.Requests = append(r.Requests, ControlRequest{Kind: kind, Since: q.CreatedAt, Card: SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Agent: a, Question: q, Since: q.CreatedAt}})
+			r.Requests = append(r.Requests, ControlRequest{Kind: kind, Since: q.CreatedAt, Card: SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: a, Question: q, Since: q.CreatedAt}})
 		}
 	}
 	if carrier.ID != "" {
-		r.Agent = top(carrier)
+		r.Session = top(carrier)
 	}
 	if open && !r.Waits() {
 		// The seat whose turn it is speaks for the mission.
-		if i := slices.IndexFunc(agents, func(a protocol.AgentSnapshot) bool { return a.ID == r.Mission.Studio.ActiveID }); i >= 0 {
-			r.Agent = agents[i]
+		if i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.ID == r.Mission.Studio.ActiveID }); i >= 0 {
+			r.Session = sessions[i]
 		}
 	}
 	for i := range r.Requests {
@@ -348,8 +348,8 @@ func missionLead(it protocol.BotItem, staff []protocol.StudioEmployee) protocol.
 	return protocol.StudioEmployee{ID: it.BotID, Name: m.Lead, Room: m.Room, Level: m.Level, Provider: m.Provider, Model: m.Model, Look: protocol.DefaultStudioLeadLook(m.Room, m.Lead)}
 }
 
-// MissionOfAgent is the mission agent id works on, the latest of several, and who of staff the agent is there. It is false for an agent of no mission.
-func MissionOfAgent(missions []protocol.BotItem, id string, staff []protocol.StudioEmployee) (protocol.BotItem, protocol.StudioEmployee, bool) {
+// MissionOfSession is the mission session id works on, the latest of several, and who of staff the session is there. It is false for a session of no mission.
+func MissionOfSession(missions []protocol.BotItem, id string, staff []protocol.StudioEmployee) (protocol.BotItem, protocol.StudioEmployee, bool) {
 	var found protocol.BotItem
 	who := ""
 	for _, it := range missions {
@@ -357,14 +357,14 @@ func MissionOfAgent(missions []protocol.BotItem, id string, staff []protocol.Stu
 		if m == nil || id == "" || found.ID != "" && !it.UpdatedAt.After(found.UpdatedAt) {
 			continue
 		}
-		seat := slices.IndexFunc(m.Hires, func(h protocol.StudioHire) bool { return h.AgentID == id })
-		task := slices.IndexFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.AgentID == id && t.EmployeeID != "" })
+		seat := slices.IndexFunc(m.Hires, func(h protocol.StudioHire) bool { return h.SessionID == id })
+		task := slices.IndexFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.SessionID == id && t.EmployeeID != "" })
 		switch {
 		case task >= 0:
 			who = m.Tasks[task].EmployeeID
 		case seat >= 0:
 			who = it.StudioEmployeeID(seat + 1)
-		case it.AgentID == id:
+		case it.SessionID == id:
 			who = it.BotID
 		default:
 			continue

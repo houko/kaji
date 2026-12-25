@@ -56,8 +56,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
-	// ChildAgentModel means the daemon follows DaemonConfig.ChildAgentModel.
-	ChildAgentModel     bool `json:"childAgentModel,omitempty"`
+	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
+	ChildSessionModel   bool `json:"childSessionModel,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -71,10 +71,10 @@ type ServerFeatures struct {
 	Plugins             bool `json:"plugins"`
 	Voice               bool `json:"voice"`
 	MCPTools            bool `json:"mcpTools"`
-	// Timeline sync: selective agent_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
-	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
-	TimelineFreshnessCheck bool `json:"timelineFreshnessCheck,omitempty"`
-	WholeTurnTimeline      bool `json:"wholeTurnTimeline,omitempty"`
+	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
+	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
+	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
+	WholeTurnTimeline        bool `json:"wholeTurnTimeline,omitempty"`
 	// StudioProfile advertises bot.studio.profile.request and the profile in Studio operations.
 	StudioProfile bool `json:"studioProfile,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
@@ -95,8 +95,8 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
-	// AgentBrief advertises agent.brief.request.
-	AgentBrief bool `json:"agentBrief,omitempty"`
+	// SessionBrief advertises session.brief.request.
+	SessionBrief bool `json:"sessionBrief,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

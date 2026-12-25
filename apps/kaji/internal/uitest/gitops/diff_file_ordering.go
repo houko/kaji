@@ -163,29 +163,29 @@ func DiffFileOrdering(t *testing.T) {
 	app.Screenshot("diff-file-ordering/04-applied-order")
 }
 
-// newTurn runs one more turn of the only agent, making edits while it waits on its permission prompt, and waits for it to finish. The diff pane covers the chat, so the turn is driven through the daemon.
+// newTurn runs one more turn of the only session, making edits while it waits on its permission prompt, and waits for it to finish. The diff pane covers the chat, so the turn is driven through the daemon.
 func newTurn(t *testing.T, d *server.Daemon, edit func()) {
 	t.Helper()
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("agents = %v, %v", agents, err)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %v, %v", sessions, err)
 	}
-	id := agents[0].ID
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: id, Text: "Run shell verification with permission again"}); err != nil {
+	id := sessions[0].ID
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: id, Text: "Run shell verification with permission again"}); err != nil {
 		t.Fatal(err)
 	}
-	var pending []protocol.AgentPermissionRequest
+	var pending []protocol.SessionPermissionRequest
 	for deadline := time.Now().Add(10 * time.Second); len(pending) == 0; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the turn never asked for permission")
 		}
-		pending = fixture.AgentAttention(t, cl, id).PendingPermissions
+		pending = fixture.SessionAttention(t, cl, id).PendingPermissions
 	}
 	edit()
-	if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{AgentID: id, PermissionID: pending[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+	if err := cl.ResolvePermission(ctx, protocol.PermissionResponseRequest{SessionID: id, PermissionID: pending[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cl.WaitForFinish(ctx, id, 10000); err != nil {

@@ -58,7 +58,7 @@ type WorkflowStateFields struct {
 	Duration    string                        `json:"duration,omitempty" yaml:"duration,omitempty"`
 	Until       string                        `json:"until,omitempty" yaml:"until,omitempty"`
 	MaxRuntime  string                        `json:"maxRuntime,omitempty" yaml:"max_runtime,omitempty"`
-	Target      *WorkflowAgentTarget          `json:"target,omitempty" yaml:"target,omitempty"`
+	Target      *WorkflowSessionTarget        `json:"target,omitempty" yaml:"target,omitempty"`
 	AutoArchive bool                          `json:"autoArchive,omitempty" yaml:"auto_archive,omitempty"`
 	Outputs     []string                      `json:"outputs,omitempty" yaml:"outputs,omitempty"`
 }
@@ -156,8 +156,8 @@ type WorkflowSubject struct {
 	OnConflict string `json:"onConflict,omitempty" yaml:"on_conflict,omitempty"`
 }
 
-// WorkflowAgentTarget places an agent step in a directory or a git worktree created for it.
-type WorkflowAgentTarget struct {
+// WorkflowSessionTarget places a session step in a directory or a git worktree created for it.
+type WorkflowSessionTarget struct {
 	Cwd      string                  `json:"cwd,omitempty" yaml:"cwd,omitempty"`
 	Worktree *WorkflowWorktreeTarget `json:"worktree,omitempty" yaml:"worktree,omitempty"`
 }

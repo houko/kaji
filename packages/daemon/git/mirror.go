@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Workspace mirrors recreate a workspace of another host in a local checkout with the agent-move parts (see agent_move.go): the source fingerprints its working state so an unchanged workspace is not packed again, and the target applies the parts on a kaji-mirror/<branch> branch after checking that the user has not edited the checkout since the last apply.
+// Workspace mirrors recreate a workspace of another host in a local checkout with the session-move parts (see session_move.go): the source fingerprints its working state so an unchanged workspace is not packed again, and the target applies the parts on a kaji-mirror/<branch> branch after checking that the user has not edited the checkout since the last apply.
 
 // Reasons a checkout cannot take a mirror.
 var (
@@ -94,8 +94,8 @@ func streamGit(ctx context.Context, cwd string, w io.Writer, args ...string) err
 }
 
 // MirrorSourceInfo reads the git state a mirror of the checkout containing cwd follows, without packing anything.
-func (s *Service) MirrorSourceInfo(ctx context.Context, cwd string) (protocol.AgentMoveGit, error) {
-	var g protocol.AgentMoveGit
+func (s *Service) MirrorSourceInfo(ctx context.Context, cwd string) (protocol.SessionMoveGit, error) {
+	var g protocol.SessionMoveGit
 	topOut, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return g, ErrMirrorNotCheckout
@@ -183,7 +183,7 @@ func (s *Service) MirrorBranchName(ctx context.Context, repo, sourceBranch strin
 }
 
 // ApplyMirror makes the checkout at top equal the mirrored workspace: it brings in the commits (from bundle, or the remote when bundle is ""), discards what the previous apply left in the working tree, points the mirror branch at the source HEAD and checks it out, then applies the tracked changes (patchFile) and untracked files (tarFile), either of which may be "". The caller has checked that the working tree holds nothing but the previous apply; ignored files are kept. It returns the branch and the untracked entries it left out.
-func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.AgentMoveGit, bundle, patchFile, tarFile string) (string, []protocol.AgentMoveSkipped, error) {
+func (s *Service) ApplyMirror(ctx context.Context, top string, g protocol.SessionMoveGit, bundle, patchFile, tarFile string) (string, []protocol.SessionMoveSkipped, error) {
 	if _, err := s.fetchMoveCommits(ctx, top, g, bundle); err != nil {
 		return "", nil, err
 	}

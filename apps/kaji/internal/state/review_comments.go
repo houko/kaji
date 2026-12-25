@@ -96,7 +96,7 @@ func (c ReviewComment) Body() string {
 }
 
 // Attachment is the comment as a composer chip that carries it into the next prompt: its location, and its text, a thread's replies following its first comment with their authors.
-func (c ReviewComment) Attachment() protocol.AgentAttachment {
+func (c ReviewComment) Attachment() protocol.SessionAttachment {
 	var lines []string
 	if th := c.Thread; th != nil {
 		for _, m := range th.Comments {
@@ -113,7 +113,7 @@ func (c ReviewComment) Attachment() protocol.AgentAttachment {
 		lines = append(lines, c.Body())
 	}
 	text, _ := protocol.ClipResponseQuote(strings.Join(lines, "\n"))
-	return protocol.AgentAttachment{Type: protocol.AttachmentReviewComment, Name: c.Location(), Path: c.ID(), MimeType: "application/kaji-review-comment", Data: text}
+	return protocol.SessionAttachment{Type: protocol.AttachmentReviewComment, Name: c.Location(), Path: c.ID(), MimeType: "application/kaji-review-comment", Data: text}
 }
 
 // MergeReviewComments lists notes and threads in one order, by file and then by first line, so a file's notes and pull request threads interleave. On the same line notes come before threads, each in the order given.
@@ -366,11 +366,11 @@ func (r *ReviewNotesState) SetThreadResolved(id string, resolved bool) {
 	})
 }
 
-// SendThread hands one pull request thread to the agent on screen, a new one when none is.
+// SendThread hands one pull request thread to the session on screen, a new one when none is.
 func (r *ReviewNotesState) SendThread(id string) {
 	for _, c := range core.Untracked(r.app.Scope, r.Comments) {
 		if c.Thread != nil && c.Thread.ID == id {
-			r.send(r.app.SelectedAgentID.GetUntracked(), []ReviewComment{c})
+			r.send(r.app.SelectedSessionID.GetUntracked(), []ReviewComment{c})
 			return
 		}
 	}

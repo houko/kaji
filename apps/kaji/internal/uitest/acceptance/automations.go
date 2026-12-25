@@ -182,18 +182,18 @@ func AcceptAutomations(t *testing.T) {
 	})
 	app.WaitFor(card+" >> text:Nightly triage v2", 3*time.Second)
 
-	// ---- Heartbeat target: an existing agent must be chosen ----
+	// ---- Heartbeat target: an existing session must be chosen ----
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Heartbeat")
-	pickSelectOption(t, app, "sched-target", "Existing agent (heartbeat)")
-	app.WaitFor("id:sched-agent", 3*time.Second)
+	pickSelectOption(t, app, "sched-target", "Existing session (heartbeat)")
+	app.WaitFor("id:sched-session", 3*time.Second)
 	app.WaitForGone("id:sched-provider", 2*time.Second)
 	app.Type("id:sched-prompt", "Check in")
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Choose the agent to send the prompt to", 3*time.Second)
+	app.WaitFor("text:Choose the session to send the prompt to", 3*time.Second)
 	fixture.ExpireToasts(app)
-	app.Press("id:sched-agent")
-	app.Press("id:sched-agent-0")
+	app.Press("id:sched-session")
+	app.Press("id:sched-session-0")
 	app.Press("id:sched-create-submit")
 	app.WaitForGone("id:sched-name", 5*time.Second)
 	var hb protocol.Schedule
@@ -206,10 +206,10 @@ func AcceptAutomations(t *testing.T) {
 		}
 		return false
 	})
-	if !hb.TargetsAgent() {
+	if !hb.TargetsSession() {
 		t.Fatalf("heartbeat: %+v", hb)
 	}
-	app.WaitFor("id:schedule-card-"+hb.ID+" >> text:/Agent: /", 3*time.Second)
+	app.WaitFor("id:schedule-card-"+hb.ID+" >> text:/Session: /", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-automations-06-schedules-list")
 
@@ -256,7 +256,7 @@ func AcceptAutomations(t *testing.T) {
 	app.Press("id:wf-run-" + pipeline.ID)
 	app.WaitFor("text:Execution History", 5*time.Second)
 	// A step's multi-line output reads as one line.
-	app.WaitFor("text:/^Agent Summary \\(agent\\): ### Analysis for \\S+ Received prompt/", 15*time.Second)
+	app.WaitFor("text:/^Session Summary \\(session\\): ### Analysis for \\S+ Received prompt/", 15*time.Second)
 	app.WaitFor("text:/^completed$/", 15*time.Second)
 	// A run shows when it started on this machine's clock.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

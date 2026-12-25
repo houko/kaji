@@ -35,8 +35,8 @@ func (c *CodexProvider) Compact(ctx context.Context, req CompactRequest, sink Ev
 	if !ok {
 		return TurnResult{}, errors.New("codex CLI not found on PATH; install Codex or choose another provider")
 	}
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no Codex thread to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no Codex thread to compact yet")
 	}
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) == "exec" {
 		return TurnResult{}, ErrCompactionUnsupported

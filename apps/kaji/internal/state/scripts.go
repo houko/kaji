@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// configureScriptsPrompt asks an agent to write the workspace's run commands. It spells the format out, as the agent may not have the kaji skill.
+// configureScriptsPrompt asks a session to write the workspace's run commands. It spells the format out, as the session may not have the kaji skill.
 const configureScriptsPrompt = `Set up this workspace's run commands: the scripts list in kaji.yaml at the root of the workspace.
 
 - Find out from the repository how the project is installed, run, built and tested. Keep everything else that is already in kaji.yaml.
@@ -20,7 +20,7 @@ const configureScriptsPrompt = `Set up this workspace's run commands: the script
 
 When you are done, check the file with the list_workspace_scripts tool or kaji script ls, and fix the error if it reports one.`
 
-// ConfigureScripts asks the agent on screen, or a new one, to write the selected workspace's run commands, and shows the conversation.
+// ConfigureScripts asks the session on screen, or a new one, to write the selected workspace's run commands, and shows the conversation.
 func (s *AppState) ConfigureScripts() {
 	s.ActivePane.Set(PaneChat)
 	s.dispatchPrompt(configureScriptsPrompt, nil, false, sendForeground)

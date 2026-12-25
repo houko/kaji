@@ -102,7 +102,7 @@ func TestFailedReadingKeepsTheAccountsWindows(t *testing.T) {
 		t.Fatalf("Windows = %+v, want the kept ones", w)
 	}
 
-	// A running agent still reports its account while the endpoint refuses.
+	// A running session still reports its account while the endpoint refuses.
 	observed, ok := a.Observe(Observation{Provider: "codex", Windows: []protocol.UsageMetric{{ID: "five_hour", UsedPercent: 55}}})
 	if !ok || observed.Metrics[0].UsedPercent != 55 {
 		t.Fatalf("an observation did not merge into kept windows: ok=%v %+v", ok, observed)

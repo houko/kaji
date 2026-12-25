@@ -82,7 +82,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					Disabled: func() bool { return review.Get() != nil || !ready() || d.Pending.Get() != "" }, OnPress: func() {
 						rec := app.NewDelivery(source, g.html.GetUntracked())
 						if !rec.Submitted {
-							rec.Agent = app.SelectedAgentID.GetUntracked()
+							rec.Session = app.SelectedSessionID.GetUntracked()
 						}
 						review.Set(&rec)
 					}},

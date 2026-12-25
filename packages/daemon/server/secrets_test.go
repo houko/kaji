@@ -117,14 +117,14 @@ func TestSecretsInjectedButNeverReturned(t *testing.T) {
 	}
 
 	// The demo agent prints the injected value in a shell call and its streamed reply; the timeline keeps only the marker.
-	ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: ws.ID, Cwd: cwd, Config: protocol.AgentConfig{Provider: "demo"}, Prompt: "echo $WS_KEY"})
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.ID, Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "echo $WS_KEY"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cl.WaitForFinish(ctx, ag.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
-	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: ag.ID, Limit: 200})
+	tl, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: ag.ID, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestSecretsInjectedButNeverReturned(t *testing.T) {
 	if strings.Count(string(b), protocol.RedactedMarker("WS_KEY")) < 2 {
 		t.Fatalf("timeline lacks the marker in the tool output and the reply: %s", b)
 	}
-	if last := d.agents.LastAssistantText(ag.ID); strings.Contains(last, testWorkspaceSecret) {
+	if last := d.sessions.LastAssistantText(ag.ID); strings.Contains(last, testWorkspaceSecret) {
 		t.Fatalf("last reply carries the value: %q", last)
 	}
 }

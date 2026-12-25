@@ -54,7 +54,7 @@ func SettingsRegroup(t *testing.T) {
 	// Common destinations stay visible while the other three groups start folded.
 	app.Key("mod+,")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	for _, g := range []string{"agents", "code", "connections"} {
+	for _, g := range []string{"sessions", "code", "connections"} {
 		app.WaitFor("id:settings-group-"+g, 3*time.Second)
 	}
 	for _, sec := range state.SettingsSections {
@@ -95,7 +95,7 @@ func SettingsRegroup(t *testing.T) {
 	app.WaitFor("id:settings-page-models >> text:Reviewer model", 3*time.Second)
 	app.WaitFor("id:settings-page-models >> id:settings-limits", 3*time.Second)
 	app.Settle()
-	app.Screenshot("settings/after-agents-models")
+	app.Screenshot("settings/after-sessions-models")
 	fixture.SelectSettingsSection(app, "providers")
 	app.WaitFor("id:settings-page-providers", 3*time.Second)
 	for _, moved := range []string{"settings-auto-review", "settings-limits", "settings-metadata-generation", "settings-auto-compact-switch"} {
@@ -233,7 +233,7 @@ func SettingsDisclosure(t *testing.T) {
 			t.Errorf("%s is visible before expansion", id)
 		}
 	}
-	app.Press("id:settings-group-agents")
+	app.Press("id:settings-group-sessions")
 	app.WaitFor("id:settings-nav-models", 3*time.Second)
 	app.Press("id:settings-group-code")
 	app.WaitForGone("id:settings-nav-models", 3*time.Second)
@@ -242,7 +242,7 @@ func SettingsDisclosure(t *testing.T) {
 	app.WaitForGone("id:settings-nav-secrets", 3*time.Second)
 	app.Post(func() { st.OpenSetting("auto-review.model") })
 	app.WaitFor("id:settings-nav-models", 3*time.Second)
-	for _, id := range []string{"general.agent-computer-use", "general.review-auto-send"} {
+	for _, id := range []string{"general.session-computer-use", "general.review-auto-send"} {
 		app.Post(func() { st.OpenSetting(id) })
 		sel := "id:settings-item-" + id
 		app.WaitFor(sel, 3*time.Second)

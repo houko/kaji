@@ -382,13 +382,13 @@ func newBotChatCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(res, func() {
-					fmt.Printf("Sent to @%s -> agent %s (status=%s)\n", res.Bot.Handle, res.Agent.ID, res.Agent.Status)
+					fmt.Printf("Sent to @%s -> session %s (status=%s)\n", res.Bot.Handle, res.Session.ID, res.Session.Status)
 				})
 				return nil
 			})
 		},
 	}
-	cmd.Flags().BoolVar(&newChat, "new", false, "Start a fresh agent session instead of continuing the bot's home session")
+	cmd.Flags().BoolVar(&newChat, "new", false, "Start a fresh session instead of continuing the bot's home session")
 	cmd.Flags().StringVar(&itemID, "item", "", "Attach chat turn to an existing bot work item ID")
 	cmd.Flags().StringVar(&askedBy, "asked-by", "", "Optional attribution name (recorded as 'asked by <name> via <bot>')")
 	return cmd
@@ -398,7 +398,7 @@ func newBotWorkerCmd() *cobra.Command {
 	var projectID, cwd, title, branch, prompt, itemID, provider, model string
 	cmd := &cobra.Command{
 		Use:   "worker <bot-id-or-handle>",
-		Short: "Spawn an isolated git worktree worker agent linked back to the bot",
+		Short: "Spawn an isolated git worktree worker session linked back to the bot",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(prompt) == "" {
@@ -420,7 +420,7 @@ func newBotWorkerCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(res, func() {
-					fmt.Printf("Spawned worker agent %s in workspace %s (%s)\n", res.Agent.ID, res.Workspace.ID, res.Workspace.Cwd)
+					fmt.Printf("Spawned worker session %s in workspace %s (%s)\n", res.Session.ID, res.Workspace.ID, res.Workspace.Cwd)
 				})
 				return nil
 			})
@@ -1055,7 +1055,7 @@ func newBotGroupCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(res, func() { fmt.Printf("Continued with @%s -> agent %s\n", res.Bot.Handle, res.Agent.ID) })
+				cmdutil.PrintOutput(res, func() { fmt.Printf("Continued with @%s -> session %s\n", res.Bot.Handle, res.Session.ID) })
 				return nil
 			})
 		},

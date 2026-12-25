@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// CalmTranscript covers what a conversation shows between its replies: a sent picture as a thumbnail that opens in full, other agents' news as one line that opens them, and a reply's actions in its menu. A phone words the same news the same way.
+// CalmTranscript covers what a conversation shows between its replies: a sent picture as a thumbnail that opens in full, other sessions' news as one line that opens them, and a reply's actions in its menu. A phone words the same news the same way.
 func CalmTranscript(t *testing.T) {
 	t.Run("desktop", func(t *testing.T) {
 		app, d := fixture.StartTestApp(t, 1280, 900)
@@ -52,9 +52,9 @@ func CalmTranscript(t *testing.T) {
 		app.WaitForGone("id:attachment-lightbox-dialog", 3*time.Second)
 
 		app.Press("label:Show message >> nth=0")
-		app.WaitFor("text:/agent-response/ >> nth=0", 3*time.Second)
+		app.WaitFor("text:/session-response/ >> nth=0", 3*time.Second)
 		app.Press("label:/^Check the links finished/")
-		app.WaitFor("id:pane-agent-split", 5*time.Second)
+		app.WaitFor("id:pane-session-split", 5*time.Second)
 	})
 	t.Run("phone", func(t *testing.T) {
 		app, cl, _ := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
@@ -69,7 +69,7 @@ func CalmTranscript(t *testing.T) {
 	})
 }
 
-// calmConversation makes a conversation that got a picture and heard from two agents it started, one that finished and one that was stopped. It returns its workspace.
+// calmConversation makes a conversation that got a picture and heard from two sessions it started, one that finished and one that was stopped. It returns its workspace.
 func calmConversation(t *testing.T, cl *client.Client) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -87,29 +87,29 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	idle := func(id string) {
 		t.Helper()
 		for {
-			a, err := cl.GetAgent(ctx, id)
+			a, err := cl.GetSession(ctx, id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if a.Status == protocol.AgentStatusIdle {
+			if a.Status == protocol.SessionStatusIdle {
 				return
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Release notes"}})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Release notes"}})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	lead := res.Agent.ID
-	picture := protocol.AgentAttachment{Type: "image", Name: "chart.png", MimeType: "image/png", Data: harborPicture(t)}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: lead, Text: "Draft the release notes from this", Attachments: []protocol.AgentAttachment{picture}}); err != nil {
+	lead := res.Session.ID
+	picture := protocol.SessionAttachment{Type: "image", Name: "chart.png", MimeType: "image/png", Data: harborPicture(t)}
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: lead, Text: "Draft the release notes from this", Attachments: []protocol.SessionAttachment{picture}}); err != nil {
 		t.Fatal(err)
 	}
 	idle(lead)
 	start := func(title, prompt string) string {
 		t.Helper()
-		a, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{Config: protocol.AgentConfig{Provider: "demo", Title: title}, Prompt: prompt, CallerAgentID: lead, NotifyOnFinish: true})
+		a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo", Title: title}, Prompt: prompt, CallerSessionID: lead, NotifyOnFinish: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	idle(lead)
 	stopped := start("Publish the draft", "Upload it, hang forever")
 	time.Sleep(500 * time.Millisecond)
-	if err := cl.AbortAgent(ctx, stopped); err != nil {
+	if err := cl.AbortSession(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}
 	return res.Workspace.ID

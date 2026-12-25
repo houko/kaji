@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// Agent-to-agent orchestration types: active-turn delivery behaviors, marked message sources, and the policy that decides which Kaji MCP tools an agent receives.
+// Session-to-session orchestration types: active-turn delivery behaviors, marked message sources, and the policy that decides which Kaji MCP tools a session receives.
 
-// Active-turn behaviors for a message sent to an agent that is already running a turn.
+// Active-turn behaviors for a message sent to a session that is already running a turn.
 const (
 	// ActiveTurnQueue waits until the running turn ends.
 	ActiveTurnQueue = "queue"
@@ -18,48 +18,48 @@ const (
 	ActiveTurnInterrupt = "interrupt"
 )
 
-// Kinds of marked agent message sources.
+// Kinds of marked session message sources.
 const (
-	AgentMessageKindMessage      = "agent-message"
-	AgentMessageKindNotification = "agent-notification"
-	// AgentMessageKindUsageResume is the daemon continuing a turn once its account usage limit reset; it is recorded as a TimelineUsageResumed row, not as a user message.
-	AgentMessageKindUsageResume = "usage-resume"
-	// AgentMessageKindQuestion carries a child's ask_parent question to its parent; the parent answers with reply.
-	AgentMessageKindQuestion = "agent-question"
-	// AgentMessageKindReply carries the parent's answer (or the ask timeout) back to the asking child.
-	AgentMessageKindReply = "agent-reply"
-	// AgentMessageKindGoal is the daemon starting the next turn of the agent's goal; it is recorded as a TimelineGoalTurn row, not as a user message.
-	AgentMessageKindGoal = "goal"
-	// AgentMessageKindPlugin is a plugin's agent.turn.after asking the agent to continue; Title is the plugin ID and the prompt is recorded as a plugin_continue row.
-	AgentMessageKindPlugin = "plugin"
-	// AgentMessageKindCompaction queues a compaction of the agent's provider context behind its running turn; the queued text is the /compact command, and it is recorded as a TimelineCompaction row, not as a user message.
-	AgentMessageKindCompaction = "compaction"
-	// AgentMessageKindCompactRetry is the daemon sending a prompt again after compacting the context window that prompt's turn overflowed.
-	AgentMessageKindCompactRetry = "compact-retry"
-	// AgentMessageKindLock tells an agent that a lock became its own or was taken from it; Title is the name of the lock, and no agent is the source.
-	AgentMessageKindLock = "lock"
+	SessionMessageKindMessage      = "session-message"
+	SessionMessageKindNotification = "session-notification"
+	// SessionMessageKindUsageResume is the daemon continuing a turn once its account usage limit reset; it is recorded as a TimelineUsageResumed row, not as a user message.
+	SessionMessageKindUsageResume = "usage-resume"
+	// SessionMessageKindQuestion carries a child's ask_parent question to its parent; the parent answers with reply.
+	SessionMessageKindQuestion = "session-question"
+	// SessionMessageKindReply carries the parent's answer (or the ask timeout) back to the asking child.
+	SessionMessageKindReply = "session-reply"
+	// SessionMessageKindGoal is the daemon starting the next turn of the session's goal; it is recorded as a TimelineGoalTurn row, not as a user message.
+	SessionMessageKindGoal = "goal"
+	// SessionMessageKindPlugin is a plugin's session.turn.after asking the session to continue; Title is the plugin ID and the prompt is recorded as a plugin_continue row.
+	SessionMessageKindPlugin = "plugin"
+	// SessionMessageKindCompaction queues a compaction of the session's provider context behind its running turn; the queued text is the /compact command, and it is recorded as a TimelineCompaction row, not as a user message.
+	SessionMessageKindCompaction = "compaction"
+	// SessionMessageKindCompactRetry is the daemon sending a prompt again after compacting the context window that prompt's turn overflowed.
+	SessionMessageKindCompactRetry = "compact-retry"
+	// SessionMessageKindLock tells a session that a lock became its own or was taken from it; Title is the name of the lock, and no session is the source.
+	SessionMessageKindLock = "lock"
 )
 
-// Events carried by an agent-notification source.
+// Events carried by a session-notification source.
 const (
-	AgentNotificationFinished           = "finished"
-	AgentNotificationErrored            = "errored"
-	AgentNotificationPermissionRequired = "permission-required"
-	AgentNotificationClosed             = "closed"
-	// AgentNotificationQuestionTimedOut marks the reply a child receives when its parent did not answer within the ask timeout.
-	AgentNotificationQuestionTimedOut = "question-timed-out"
-	// AgentNotificationLockGranted and AgentNotificationLockLost are the events of a lock source.
-	AgentNotificationLockGranted = "lock-granted"
-	AgentNotificationLockLost    = "lock-lost"
+	SessionNotificationFinished           = "finished"
+	SessionNotificationErrored            = "errored"
+	SessionNotificationPermissionRequired = "permission-required"
+	SessionNotificationClosed             = "closed"
+	// SessionNotificationQuestionTimedOut marks the reply a child receives when its parent did not answer within the ask timeout.
+	SessionNotificationQuestionTimedOut = "question-timed-out"
+	// SessionNotificationLockGranted and SessionNotificationLockLost are the events of a lock source.
+	SessionNotificationLockGranted = "lock-granted"
+	SessionNotificationLockLost    = "lock-lost"
 )
 
-// AgentMessageSource marks a prompt that was sent by another agent or by the daemon on an agent's behalf (for example a child agent's finish notification).
-type AgentMessageSource struct {
-	Kind    string `json:"kind"`
-	AgentID string `json:"agentId"`
-	Title   string `json:"title,omitempty"`
-	Event   string `json:"event,omitempty"`
-	// TurnID is the turn of AgentID whose end a finish notice reports. A queued notice whose text was edited loses it.
+// SessionMessageSource marks a prompt that was sent by another session or by the daemon on a session's behalf (for example a child session's finish notification).
+type SessionMessageSource struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"sessionId"`
+	Title     string `json:"title,omitempty"`
+	Event     string `json:"event,omitempty"`
+	// TurnID is the turn of SessionID whose end a finish notice reports. A queued notice whose text was edited loses it.
 	TurnID string `json:"turnId,omitempty"`
 }
 
@@ -71,7 +71,7 @@ const (
 	KajiToolGroupWorkspace     = "workspace"
 	KajiToolGroupPullRequests  = "pull_requests"
 	KajiToolGroupVisuals       = "visuals"
-	// KajiToolGroupComputer is the computer_* tools, which also need DaemonConfig.AgentComputerUse.
+	// KajiToolGroupComputer is the computer_* tools, which also need DaemonConfig.SessionComputerUse.
 	KajiToolGroupComputer = "computer"
 )
 
@@ -122,7 +122,7 @@ func ValidateKajiToolsModes(c DaemonConfig) error {
 	return nil
 }
 
-// KajiToolsPolicy limits the Kaji MCP tool catalog presented to agents of one provider. Omitting it enables the complete catalog.
+// KajiToolsPolicy limits the Kaji MCP tool catalog presented to sessions of one provider. Omitting it enables the complete catalog.
 type KajiToolsPolicy struct {
 	Enabled       *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	DisabledTools []string `json:"disabledTools,omitempty" yaml:"disabled_tools,omitempty"`

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -22,8 +22,8 @@ const presenceThreshold = 180 * time.Second
 type clientPresence struct {
 	appVisible        bool
 	lastActivityAt    time.Time // zero when the client never reported activity
-	focusedAgentID    string
-	splitAgentID      string
+	focusedSessionID  string
+	splitSessionID    string
 	focusedTerminalID string
 }
 
@@ -34,15 +34,15 @@ func presenceFromHeartbeat(hb *protocol.ClientHeartbeat) clientPresence {
 	return clientPresence{
 		appVisible:        hb.AppVisible,
 		lastActivityAt:    hb.LastActivityAt,
-		focusedAgentID:    hb.FocusedAgentID,
-		splitAgentID:      hb.SplitAgentID,
+		focusedSessionID:  hb.FocusedSessionID,
+		splitSessionID:    hb.SplitSessionID,
 		focusedTerminalID: hb.FocusedTerminalID,
 	}
 }
 
-// attentionTarget is what an attention event is about: an agent or a terminal.
+// attentionTarget is what an attention event is about: a session or a terminal.
 type attentionTarget struct {
-	kind string // "agent" | "terminal"
+	kind string // "session" | "terminal"
 	id   string
 }
 
@@ -50,8 +50,8 @@ func (p clientPresence) focusedOn(t *attentionTarget) bool {
 	if t == nil {
 		return false
 	}
-	if t.kind == "agent" {
-		return p.focusedAgentID == t.id || (p.splitAgentID != "" && p.splitAgentID == t.id)
+	if t.kind == "session" {
+		return p.focusedSessionID == t.id || (p.splitSessionID != "" && p.splitSessionID == t.id)
 	}
 	return p.focusedTerminalID == t.id
 }
@@ -62,7 +62,7 @@ type notificationPlan struct {
 	shouldPush     bool
 }
 
-// computeNotificationPlan ports Paseo's agent-attention-policy: a present client (active within presenceThreshold) that has the app visible and is focused on the target suppresses the notification entirely; otherwise the most recently active present client gets it in-app, and a push goes out only when no client is present.
+// computeNotificationPlan ports Paseo's session-attention-policy: a present client (active within presenceThreshold) that has the app visible and is focused on the target suppresses the notification entirely; otherwise the most recently active present client gets it in-app, and a push goes out only when no client is present.
 func computeNotificationPlan(states []clientPresence, target *attentionTarget, pushEligible bool, now time.Time) notificationPlan {
 	recent := -1
 	var recentAt time.Time
@@ -104,7 +104,7 @@ func mostRecentlyActive(states []clientPresence) int {
 	return best
 }
 
-// withInAppFallback hands a push that would reach no device to the most recently active client instead. Paseo leaves the notification to push when nobody is present, but many setups register no push device at all, and a desktop whose system gives no idle time (Wayland compositors other than GNOME and KDE, the web) looks absent while its user works in another app. Without this they would never hear about the agent.
+// withInAppFallback hands a push that would reach no device to the most recently active client instead. Paseo leaves the notification to push when nobody is present, but many setups register no push device at all, and a desktop whose system gives no idle time (Wayland compositors other than GNOME and KDE, the web) looks absent while its user works in another app. Without this they would never hear about the session.
 func withInAppFallback(plan notificationPlan, states []clientPresence, hasPushTarget func() bool) notificationPlan {
 	if !plan.shouldPush || hasPushTarget() {
 		return plan
@@ -115,7 +115,7 @@ func withInAppFallback(plan notificationPlan, states []clientPresence, hasPushTa
 	return plan
 }
 
-// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced, each terminal's agent activity, and which notifications went out as pushes (target to notification ID) so they can be retired.
+// attentionRouter holds the daemon's notification bookkeeping: which unread finish was already announced, each terminal's session activity, and which notifications went out as pushes (target to notification ID) so they can be retired.
 type attentionRouter struct {
 	mu                   sync.Mutex
 	notifiedUnreadFinish map[string]time.Time
@@ -123,8 +123,8 @@ type attentionRouter struct {
 	pushed               map[string]string
 }
 
-// oncePerUnreadFinish lets an agent's unread finish notify once. An agent can finish many times while its first finish is unread (each reaction to background output, for instance); a finish nobody was told about, because the user had the agent on screen, does not count.
-func (r *attentionRouter) oncePerUnreadFinish(agentID, reason string, unreadSince *time.Time, plan notificationPlan) notificationPlan {
+// oncePerUnreadFinish lets a session's unread finish notify once. A session can finish many times while its first finish is unread (each reaction to background output, for instance); a finish nobody was told about, because the user had the session on screen, does not count.
+func (r *attentionRouter) oncePerUnreadFinish(sessionID, reason string, unreadSince *time.Time, plan notificationPlan) notificationPlan {
 	if reason != protocol.AttentionFinished || unreadSince == nil {
 		return plan
 	}
@@ -133,29 +133,29 @@ func (r *attentionRouter) oncePerUnreadFinish(agentID, reason string, unreadSinc
 	if r.notifiedUnreadFinish == nil {
 		r.notifiedUnreadFinish = make(map[string]time.Time)
 	}
-	if last, ok := r.notifiedUnreadFinish[agentID]; ok && last.Equal(*unreadSince) {
+	if last, ok := r.notifiedUnreadFinish[sessionID]; ok && last.Equal(*unreadSince) {
 		return notificationPlan{inAppRecipient: -1}
 	}
 	if plan.shouldPush || plan.inAppRecipient >= 0 {
-		r.notifiedUnreadFinish[agentID] = *unreadSince
+		r.notifiedUnreadFinish[sessionID] = *unreadSince
 	}
 	return plan
 }
 
-func (r *attentionRouter) forgetAgent(agentID string) {
+func (r *attentionRouter) forgetSession(sessionID string) {
 	r.mu.Lock()
-	delete(r.notifiedUnreadFinish, agentID)
+	delete(r.notifiedUnreadFinish, sessionID)
 	r.mu.Unlock()
 }
 
-// --- Terminal agent activity (ported from Paseo's TerminalActivityTracker) ---
+// --- Terminal session activity (ported from Paseo's TerminalActivityTracker) ---
 
 type terminalActivity struct {
 	state  string // "" (unknown) | "working" | "idle"
 	reason string // "" | protocol.TerminalAttentionNeedsInput | protocol.TerminalAttentionFinished
 }
 
-// hookEventStates maps provider hook events to activity, as Paseo's agent-hooks providers do.
+// hookEventStates maps provider hook events to activity, as Paseo's session-hooks providers do.
 var hookEventStates = map[string]map[string]string{
 	"claude": {
 		"UserPromptSubmit": "running",
@@ -243,8 +243,8 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		if err := json.Unmarshal(sm.Data, &hb); err != nil {
 			return true
 		}
-		hb.FocusedAgentID = strings.TrimSpace(hb.FocusedAgentID)
-		hb.SplitAgentID = strings.TrimSpace(hb.SplitAgentID)
+		hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
+		hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
 		hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
 		client.mu.Lock()
 		client.presence = &hb
@@ -254,15 +254,15 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		}
 		return true
 
-	case protocol.MsgClearAgentAttentionReq:
-		var req protocol.ClearAgentAttentionRequest
+	case protocol.MsgClearSessionAttentionReq:
+		var req protocol.ClearSessionAttentionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.replyIfRequested(client, protocol.MsgClearAgentAttentionResp, sm.RequestID, nil, err)
+			d.replyIfRequested(client, protocol.MsgClearSessionAttentionResp, sm.RequestID, nil, err)
 			return true
 		}
-		res, err := d.clearAgentAttention(req.AgentID)
-		res.AgentID = req.AgentID
-		d.replyIfRequested(client, protocol.MsgClearAgentAttentionResp, sm.RequestID, res, err)
+		res, err := d.clearSessionAttention(req.SessionID)
+		res.SessionID = req.SessionID
+		d.replyIfRequested(client, protocol.MsgClearSessionAttentionResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgWorkspaceClearAttentionReq:
@@ -298,7 +298,7 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 	return false
 }
 
-// replyIfRequested answers only correlated requests, as clear_agent_attention may be sent fire-and-forget.
+// replyIfRequested answers only correlated requests, as clear_session_attention may be sent fire-and-forget.
 func (d *Daemon) replyIfRequested(client *wsClient, respType, reqID string, data any, err error) {
 	if reqID == "" {
 		return
@@ -306,22 +306,22 @@ func (d *Daemon) replyIfRequested(client *wsClient, respType, reqID string, data
 	d.sendSessionReply(client, respType, reqID, data, err)
 }
 
-func (d *Daemon) clearAgentAttention(ids []string) (protocol.ClearAgentAttentionResponse, error) {
+func (d *Daemon) clearSessionAttention(ids []string) (protocol.ClearSessionAttentionResponse, error) {
 	if len(ids) == 0 {
-		return protocol.ClearAgentAttentionResponse{}, errors.New("agentId is required")
+		return protocol.ClearSessionAttentionResponse{}, errors.New("sessionId is required")
 	}
 	for _, id := range ids {
-		if _, ok := d.agents.Get(id); !ok {
-			return protocol.ClearAgentAttentionResponse{}, fmt.Errorf("agent not found: %s", id)
+		if _, ok := d.sessions.Get(id); !ok {
+			return protocol.ClearSessionAttentionResponse{}, fmt.Errorf("session not found: %s", id)
 		}
 	}
-	out := protocol.ClearAgentAttentionResponse{Agents: make([]protocol.AgentSnapshot, 0, len(ids))}
+	out := protocol.ClearSessionAttentionResponse{Sessions: make([]protocol.SessionSnapshot, 0, len(ids))}
 	for _, id := range ids {
-		snap, err := d.agents.ClearAttention(id)
+		snap, err := d.sessions.ClearAttention(id)
 		if err != nil {
 			return out, err
 		}
-		out.Agents = append(out.Agents, snap)
+		out.Sessions = append(out.Sessions, snap)
 	}
 	return out, nil
 }
@@ -345,7 +345,7 @@ func (d *Daemon) clearWorkspaceAttention(workspaceID string) (protocol.Workspace
 	if err != nil {
 		return protocol.WorkspaceClearAttentionResponse{WorkspaceID: workspaceID}, err
 	}
-	cleared := d.agents.ClearWorkspaceAttention(ws.ID)
+	cleared := d.sessions.ClearWorkspaceAttention(ws.ID)
 	if cleared == nil {
 		cleared = []string{}
 	}
@@ -354,7 +354,7 @@ func (d *Daemon) clearWorkspaceAttention(workspaceID string) (protocol.Workspace
 			d.retireTerminalPush(t.ID)
 		}
 	}
-	return protocol.WorkspaceClearAttentionResponse{WorkspaceID: ws.ID, ClearedAgentIDs: cleared}, nil
+	return protocol.WorkspaceClearAttentionResponse{WorkspaceID: ws.ID, ClearedSessionIDs: cleared}, nil
 }
 
 func (d *Daemon) markWorkspaceUnread(workspaceID string) (protocol.WorkspaceMarkUnreadResponse, error) {
@@ -362,11 +362,11 @@ func (d *Daemon) markWorkspaceUnread(workspaceID string) (protocol.WorkspaceMark
 	if err != nil {
 		return protocol.WorkspaceMarkUnreadResponse{WorkspaceID: workspaceID}, err
 	}
-	id, err := d.agents.MarkWorkspaceUnread(ws.ID)
+	id, err := d.sessions.MarkWorkspaceUnread(ws.ID)
 	if err != nil {
 		return protocol.WorkspaceMarkUnreadResponse{WorkspaceID: ws.ID}, err
 	}
-	return protocol.WorkspaceMarkUnreadResponse{WorkspaceID: ws.ID, MarkedAgentID: id}, nil
+	return protocol.WorkspaceMarkUnreadResponse{WorkspaceID: ws.ID, MarkedSessionID: id}, nil
 }
 
 // --- Attention fan-out ---
@@ -420,42 +420,42 @@ func audienceStates(aud []presentClient) []clientPresence {
 	return states
 }
 
-// dispatchAgentAttention routes an agent attention signal: every client hears agent_attention_required, the one client the plan picks is told to notify, and a push goes to devices whose preferences accept it when nobody is present.
-func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
-	aud := d.attentionAudience(protocol.MsgAgentAttentionEvent)
+// dispatchSessionAttention routes a session attention signal: every client hears session_attention_required, the one client the plan picks is told to notify, and a push goes to devices whose preferences accept it when nobody is present.
+func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
+	aud := d.attentionAudience(protocol.MsgSessionAttentionEvent)
 	states := audienceStates(aud)
-	muted := d.agentAttentionMuted(sig.Agent)
-	kind := protocol.NotificationKind{Kind: "agent", Reason: sig.Reason, Muted: muted}
-	plan := computeNotificationPlan(states, &attentionTarget{kind: "agent", id: sig.Agent.ID}, true, time.Now())
+	muted := d.sessionAttentionMuted(sig.Session)
+	kind := protocol.NotificationKind{Kind: "session", Reason: sig.Reason, Muted: muted}
+	plan := computeNotificationPlan(states, &attentionTarget{kind: "session", id: sig.Session.ID}, true, time.Now())
 	plan = withInAppFallback(plan, states, func() bool { return d.hub.HasAttentionPushTarget(kind) })
 	if wakesSnooze(sig.Reason) {
-		d.wakeWorkspace(sig.Agent.WorkspaceID)
-	} else if d.workspaceSnoozed(sig.Agent.WorkspaceID) {
+		d.wakeWorkspace(sig.Session.WorkspaceID)
+	} else if d.workspaceSnoozed(sig.Session.WorkspaceID) {
 		// A snoozed workspace finishes quietly: no push and no in-app notification; it shows the unread finish when it wakes.
 		plan = notificationPlan{inAppRecipient: -1}
 	}
 	if muted && !kind.NotificationUrgent() {
-		// A muted workspace or agent stays listed and keeps its unread badge, but finishes and fails silently. Its prompts still go out marked muted, and each device's MutedAllowUrgent decides (the push devices' preferences here, the app's in handleAgentAttention).
+		// A muted workspace or session stays listed and keeps its unread badge, but finishes and fails silently. Its prompts still go out marked muted, and each device's MutedAllowUrgent decides (the push devices' preferences here, the app's in handleSessionAttention).
 		plan = notificationPlan{inAppRecipient: -1}
 	}
-	plan = d.attn.oncePerUnreadFinish(sig.Agent.ID, sig.Reason, sig.UnreadSince, plan)
+	plan = d.attn.oncePerUnreadFinish(sig.Session.ID, sig.Reason, sig.UnreadSince, plan)
 
 	var assistant string
 	if sig.Reason == protocol.AttentionFinished && sig.Message == "" {
-		assistant, _ = d.agents.LastAssistantMessage(sig.Agent.ID)
+		assistant, _ = d.sessions.LastAssistantMessage(sig.Session.ID)
 	}
-	n := protocol.BuildAgentAttentionNotification(d.cfgMgr.ServerID(), sig.Agent, sig.Reason, assistant)
+	n := protocol.BuildSessionAttentionNotification(d.cfgMgr.ServerID(), sig.Session, sig.Reason, assistant)
 	if sig.Reason == protocol.AttentionFinished {
-		d.finishedNotificationText(&n, sig.Agent, assistant)
+		d.finishedNotificationText(&n, sig.Session, assistant)
 	}
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview
 	}
-	n = withNotificationAction(n, sig.Agent, sig.Reason)
-	n = d.redactNotification(sig.Agent.WorkspaceID, n)
+	n = withNotificationAction(n, sig.Session, sig.Reason)
+	n = d.redactNotification(sig.Session.WorkspaceID, n)
 
 	if plan.shouldPush {
-		d.attn.notePushed("agent:"+sig.Agent.ID, protocol.AgentNotificationID(sig.Agent.ID))
+		d.attn.notePushed("session:"+sig.Session.ID, protocol.SessionNotificationID(sig.Session.ID))
 		d.goAttention(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -465,9 +465,9 @@ func (d *Daemon) dispatchAgentAttention(sig agent.AttentionSignal) {
 
 	now := time.Now().UTC()
 	for i, a := range aud {
-		d.sendSessionReply(a.client, protocol.MsgAgentAttentionEvent, "", protocol.AgentAttentionEvent{
-			AgentID:      sig.Agent.ID,
-			WorkspaceID:  sig.Agent.WorkspaceID,
+		d.sendSessionReply(a.client, protocol.MsgSessionAttentionEvent, "", protocol.SessionAttentionEvent{
+			SessionID:    sig.Session.ID,
+			WorkspaceID:  sig.Session.WorkspaceID,
 			Reason:       sig.Reason,
 			Timestamp:    now,
 			ShouldNotify: plan.inAppRecipient == i,

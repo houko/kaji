@@ -458,9 +458,9 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		trigger = treeRow(cx, app, item, nest, trigger)
 	}
 	trigger = withLabelChips(cx, app, item, nest, trigger)
-	// The row's agent can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent agent in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
+	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
 	if lv.onDismiss == nil {
-		trigger = agentDragSource(cx, app, item, trigger)
+		trigger = sessionDragSource(cx, app, item, trigger)
 	}
 	return ui.ContextMenu{
 		Trigger:  trigger,
@@ -575,7 +575,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	}
 }
 
-// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
+// rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
@@ -593,7 +593,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-// rowStatusText names what a workspace waits on while it waits on the user, on other agents or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+// rowStatusText names what a workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
 func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
@@ -610,12 +610,12 @@ func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, ki
 	case state.AttentionSnoozed:
 		return shellkit.SnoozedLabel(cx, w)
 	}
-	ranked := state.RankWorkspace(w, app.Agents.Get(), now)
+	ranked := state.RankWorkspace(w, app.Sessions.Get(), now)
 	if kind == state.AttentionWorking {
 		if waits := theme.WaitingLabel(cx, ranked.Top); waits != "" {
 			return waits
 		}
-		if since := state.WorkingSince(app.Agents.Get(), w.ID); !since.IsZero() {
+		if since := state.WorkingSince(app.Sessions.Get(), w.ID); !since.IsZero() {
 			return age(app.HostTime(now).Sub(since))
 		}
 	}
@@ -692,13 +692,13 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:   "ws-menu-archive-" + item().ID,
-					TextFunc: func() string { return locales.AgentArchive(cx) },
+					TextFunc: func() string { return locales.SessionArchive(cx) },
 					Icon:     lucide.Archive,
 					OnSelect: func() { sh.ConfirmArchiveWorkspace(item(), false) },
 				}
 			},
 		},
-		agentRefMenuItems(cx, app, item),
+		sessionRefMenuItems(cx, app, item),
 		core.Show{
 			When: func() bool {
 				return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
@@ -706,7 +706,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:   "ws-menu-split-" + item().ID,
-					TextFunc: func() string { return locales.AgentSplitOpen(cx) },
+					TextFunc: func() string { return locales.SessionSplitOpen(cx) },
 					Icon:     lucide.Columns2,
 					OnSelect: func() { app.OpenWorkspaceInSplit(item().ID) },
 				}
@@ -741,7 +741,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			},
 		},
 		core.Show{
-			When: func() bool { return bucket() == protocol.BucketDone && hasSettledAgent(app, item().ID) },
+			When: func() bool { return bucket() == protocol.BucketDone && hasSettledSession(app, item().ID) },
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:   "ws-mark-unread-" + item().ID,
@@ -835,14 +835,14 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 	}
 }
 
-// hasSettledAgent reports whether the workspace has a root agent that finished or failed, which Mark as unread can bring back.
-func hasSettledAgent(app *state.AppState, wsID string) bool {
-	for _, a := range app.Agents.Get() {
-		if a.WorkspaceID != wsID || a.Archived || a.ParentAgentID != "" {
+// hasSettledSession reports whether the workspace has a root session that finished or failed, which Mark as unread can bring back.
+func hasSettledSession(app *state.AppState, wsID string) bool {
+	for _, a := range app.Sessions.Get() {
+		if a.WorkspaceID != wsID || a.Archived || a.ParentSessionID != "" {
 			continue
 		}
 		switch a.Status {
-		case protocol.AgentStatusIdle, protocol.AgentStatusClosed, protocol.AgentStatusError:
+		case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
 			return true
 		}
 	}
@@ -1013,7 +1013,7 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 	}
 }
 
-// splitDragPreview follows the pointer while a sidebar row is dragged towards the agent split.
+// splitDragPreview follows the pointer while a sidebar row is dragged towards the session split.
 func splitDragPreview(cx *core.Scope, title string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{

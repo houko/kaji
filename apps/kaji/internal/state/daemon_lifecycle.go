@@ -20,11 +20,11 @@ import (
 
 // DaemonLifecycle holds the desktop app's control over its local daemon (Paseo desktop daemon-manager and quit-lifecycle), daemon logs, and the command-line tool install.
 type DaemonLifecycle struct {
-	// KeepRunning leaves an app-managed daemon (and its agents) running after the app quits.
+	// KeepRunning leaves an app-managed daemon (and its sessions) running after the app quits.
 	KeepRunning *core.Persisted[bool]
 	// ManageBuiltIn lets the app start and stop its own daemon; off, it only connects to one already running.
 	ManageBuiltIn *core.Persisted[bool]
-	// QuitGuard asks for a second quit request when quitting would stop agents running on the local daemon.
+	// QuitGuard asks for a second quit request when quitting would stop sessions running on the local daemon.
 	QuitGuard *core.Persisted[bool]
 	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
@@ -46,8 +46,8 @@ type DaemonLifecycle struct {
 
 	CLI *core.Signal[cliinstall.Status]
 
-	// pendingAgentLink is an agent deep link waiting for its agent to appear.
-	pendingAgentLink *core.Signal[*AgentDeepLink]
+	// pendingSessionLink is a session deep link waiting for its session to appear.
+	pendingSessionLink *core.Signal[*SessionDeepLink]
 
 	// prefMu guards copies of the preferences that launch code reads off the engine goroutine.
 	prefMu sync.Mutex
@@ -63,21 +63,21 @@ func (lc *DaemonLifecycle) prefs() (keep, manage bool) {
 
 func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	lc := &DaemonLifecycle{
-		KeepRunning:      core.NewPersisted(cx, "kaji.daemon.keepRunningAfterQuit", false, core.PersistOptions{}),
-		ManageBuiltIn:    core.NewPersisted(cx, "kaji.daemon.manageBuiltIn", true, core.PersistOptions{}),
-		QuitGuard:        core.NewPersisted(cx, "kaji.daemon.quitGuard", true, core.PersistOptions{}),
-		KeepAwake:        core.NewSignal(cx, protocol.KeepAwakeStatus{}),
-		Updates:          newDaemonUpdates(cx),
-		Mode:             core.NewSignal(cx, ""),
-		PID:              core.NewSignal(cx, 0),
-		Status:           core.NewSignalFunc(cx, map[string]any(nil), nil),
-		Busy:             core.NewSignal(cx, ""),
-		Service:          core.NewSignalFunc(cx, DaemonServiceStatus{}, nil),
-		LogsOpen:         core.NewSignal(cx, false),
-		LogLines:         core.NewSignalFunc(cx, []string(nil), nil),
-		LogPath:          core.NewSignal(cx, ""),
-		CLI:              core.NewSignalFunc(cx, cliinstall.Status{}, nil),
-		pendingAgentLink: core.NewSignal[*AgentDeepLink](cx, nil),
+		KeepRunning:        core.NewPersisted(cx, "kaji.daemon.keepRunningAfterQuit", false, core.PersistOptions{}),
+		ManageBuiltIn:      core.NewPersisted(cx, "kaji.daemon.manageBuiltIn", true, core.PersistOptions{}),
+		QuitGuard:          core.NewPersisted(cx, "kaji.daemon.quitGuard", true, core.PersistOptions{}),
+		KeepAwake:          core.NewSignal(cx, protocol.KeepAwakeStatus{}),
+		Updates:            newDaemonUpdates(cx),
+		Mode:               core.NewSignal(cx, ""),
+		PID:                core.NewSignal(cx, 0),
+		Status:             core.NewSignalFunc(cx, map[string]any(nil), nil),
+		Busy:               core.NewSignal(cx, ""),
+		Service:            core.NewSignalFunc(cx, DaemonServiceStatus{}, nil),
+		LogsOpen:           core.NewSignal(cx, false),
+		LogLines:           core.NewSignalFunc(cx, []string(nil), nil),
+		LogPath:            core.NewSignal(cx, ""),
+		CLI:                core.NewSignalFunc(cx, cliinstall.Status{}, nil),
+		pendingSessionLink: core.NewSignal[*SessionDeepLink](cx, nil),
 	}
 	lc.keep, lc.manage = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get()
 	return lc
@@ -337,16 +337,16 @@ func (s *AppState) UninstallCLI() {
 	}()
 }
 
-// --- Agent deep links (kaji://h/<serverId>/agent/<agentId>, paseo://...) ---
+// --- Session deep links (kaji://h/<serverId>/session/<sessionId>, paseo://...) ---
 
-// AgentDeepLink targets an agent on a daemon, as Paseo's agent-deep-link does.
-type AgentDeepLink struct {
-	ServerID string
-	AgentID  string
+// SessionDeepLink targets a session on a daemon, as Paseo's session-deep-link does.
+type SessionDeepLink struct {
+	ServerID  string
+	SessionID string
 }
 
-// ParseAgentDeepLink parses kaji://h/<serverId>/agent/<agentId> (or the paseo:// form); it returns nil for any other link.
-func ParseAgentDeepLink(raw string) *AgentDeepLink {
+// ParseSessionDeepLink parses kaji://h/<serverId>/session/<sessionId> (or the paseo:// form); it returns nil for any other link.
+func ParseSessionDeepLink(raw string) *SessionDeepLink {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return nil
@@ -360,25 +360,25 @@ func ParseAgentDeepLink(raw string) *AgentDeepLink {
 			segs = append(segs, seg)
 		}
 	}
-	if len(segs) != 3 || segs[1] != "agent" {
+	if len(segs) != 3 || segs[1] != "session" {
 		return nil
 	}
 	serverID, err1 := url.PathUnescape(segs[0])
-	agentID, err2 := url.PathUnescape(segs[2])
-	serverID, agentID = strings.TrimSpace(serverID), strings.TrimSpace(agentID)
-	if err1 != nil || err2 != nil || serverID == "" || agentID == "" {
+	sessionID, err2 := url.PathUnescape(segs[2])
+	serverID, sessionID = strings.TrimSpace(serverID), strings.TrimSpace(sessionID)
+	if err1 != nil || err2 != nil || serverID == "" || sessionID == "" {
 		return nil
 	}
-	return &AgentDeepLink{ServerID: serverID, AgentID: agentID}
+	return &SessionDeepLink{ServerID: serverID, SessionID: sessionID}
 }
 
-// BuildAgentDeepLink returns kaji://h/<serverId>/agent/<agentId>.
-func BuildAgentDeepLink(serverID, agentID string) string {
-	return "kaji://h/" + url.PathEscape(serverID) + "/agent/" + url.PathEscape(agentID)
+// BuildSessionDeepLink returns kaji://h/<serverId>/session/<sessionId>.
+func BuildSessionDeepLink(serverID, sessionID string) string {
+	return "kaji://h/" + url.PathEscape(serverID) + "/session/" + url.PathEscape(sessionID)
 }
 
-// OpenAgentDeepLink switches to the link's host when it is a known remote one and opens the agent, queuing the link until that agent has loaded.
-func (s *AppState) OpenAgentDeepLink(link AgentDeepLink) {
+// OpenSessionDeepLink switches to the link's host when it is a known remote one and opens the session, queuing the link until that session has loaded.
+func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
 	if s.ServerInfo.GetUntracked().ServerID != link.ServerID {
 		for _, h := range s.Hosts.GetUntracked() {
 			if h.ID == link.ServerID && h.ID != s.ActiveHostID.GetUntracked() {
@@ -388,38 +388,38 @@ func (s *AppState) OpenAgentDeepLink(link AgentDeepLink) {
 		}
 	}
 	l := link
-	s.Lifecycle.pendingAgentLink.Set(&l)
-	s.resolvePendingAgentLink()
+	s.Lifecycle.pendingSessionLink.Set(&l)
+	s.resolvePendingSessionLink()
 }
 
-// resolvePendingAgentLink opens the queued agent once its daemon is connected and the agent is known; call it whenever agents or the server change.
-func (s *AppState) resolvePendingAgentLink() {
-	link := s.Lifecycle.pendingAgentLink.GetUntracked()
+// resolvePendingSessionLink opens the queued session once its daemon is connected and the session is known; call it whenever sessions or the server change.
+func (s *AppState) resolvePendingSessionLink() {
+	link := s.Lifecycle.pendingSessionLink.GetUntracked()
 	if link == nil || s.ServerInfo.GetUntracked().ServerID != link.ServerID {
 		return
 	}
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == link.AgentID {
-			s.Lifecycle.pendingAgentLink.Set(nil)
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == link.SessionID {
+			s.Lifecycle.pendingSessionLink.Set(nil)
 			s.SelectWorkspace(a.WorkspaceID)
-			s.SelectAgent(a.ID)
+			s.SelectSession(a.ID)
 			s.ActivePane.Set(PaneChat)
 			return
 		}
 	}
 }
 
-// WatchPendingAgentLinks resolves a queued agent deep link as soon as its agent arrives.
-func (s *AppState) WatchPendingAgentLinks(cx *core.Scope) {
-	if target := s.opts.LaunchAgent; target != nil {
-		s.opts.LaunchAgent = nil
-		s.watchLaunchAgent(cx, *target)
+// WatchPendingSessionLinks resolves a queued session deep link as soon as its session arrives.
+func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
+	if target := s.opts.LaunchSession; target != nil {
+		s.opts.LaunchSession = nil
+		s.watchLaunchSession(cx, *target)
 	}
 	cx.Effect(func() {
-		_ = s.Agents.Get()
+		_ = s.Sessions.Get()
 		_ = s.ServerInfo.Get()
-		_ = s.Lifecycle.pendingAgentLink.Get()
-		cx.Untrack(s.resolvePendingAgentLink)
+		_ = s.Lifecycle.pendingSessionLink.Get()
+		cx.Untrack(s.resolvePendingSessionLink)
 	})
 }
 
@@ -450,29 +450,29 @@ func sameDir(a, b string) bool {
 }
 
 // A launch target is a one-shot hint. A newer choice or draft wins over delayed daemon hydration.
-func (s *AppState) watchLaunchAgent(cx *core.Scope, target AgentDeepLink) {
-	nav, host, ws, agent := s.ActiveNav.GetUntracked(), s.ActiveHostID.GetUntracked(), s.SelectedWorkspaceID.GetUntracked(), s.SelectedAgentID.GetUntracked()
+func (s *AppState) watchLaunchSession(cx *core.Scope, target SessionDeepLink) {
+	nav, host, ws, session := s.ActiveNav.GetUntracked(), s.ActiveHostID.GetUntracked(), s.SelectedWorkspaceID.GetUntracked(), s.SelectedSessionID.GetUntracked()
 	text, interaction := s.ComposerDraft.GetUntracked(), s.Home.interaction
 	pending := true
 	cx.Effect(func() {
 		if !pending {
 			return
 		}
-		if s.ActiveNav.Get() != nav || s.ActiveHostID.Get() != host || s.SelectedWorkspaceID.Get() != ws || s.SelectedAgentID.Get() != agent || s.ComposerDraft.Get() != text || s.Home.interaction != interaction || s.Lifecycle.pendingAgentLink.Get() != nil {
+		if s.ActiveNav.Get() != nav || s.ActiveHostID.Get() != host || s.SelectedWorkspaceID.Get() != ws || s.SelectedSessionID.Get() != session || s.ComposerDraft.Get() != text || s.Home.interaction != interaction || s.Lifecycle.pendingSessionLink.Get() != nil {
 			pending = false
 			return
 		}
 		if s.ServerInfo.Get().ServerID != target.ServerID {
 			return
 		}
-		a := s.Agent(target.AgentID)
+		a := s.Session(target.SessionID)
 		if a == nil || a.Archived {
 			return
 		}
 		for _, w := range s.Workspaces.Get() {
 			if w.ID == a.WorkspaceID && !w.Archived {
 				pending = false
-				cx.Untrack(func() { s.OpenAgentDeepLink(target) })
+				cx.Untrack(func() { s.OpenSessionDeepLink(target) })
 				return
 			}
 		}
