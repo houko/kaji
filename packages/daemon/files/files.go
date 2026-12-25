@@ -4,6 +4,7 @@ package files
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -219,15 +220,23 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	return os.ReadFile(full)
 }
 
+// Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
 func (s *Service) Delete(root, rel string) error {
 	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return err
 	}
+	if absRoot, _ := filepath.Abs(root); full == absRoot {
+		return errors.New("cannot delete the workspace root")
+	}
+	if _, err := os.Lstat(full); err != nil {
+		return err
+	}
 	return os.RemoveAll(full)
 }
 
+// Rename moves an entry within root. It never replaces another entry, which os.Rename would do silently; a change of case alone is allowed where the file system ignores case.
 func (s *Service) Rename(root, oldRel, newRel string) error {
 	defer s.InvalidateGitStatus(root)
 	oldFull, err := resolveSafe(root, oldRel)
@@ -237,6 +246,16 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	newFull, err := resolveSafe(root, newRel)
 	if err != nil {
 		return err
+	}
+	if absRoot, _ := filepath.Abs(root); oldFull == absRoot || newFull == absRoot {
+		return errors.New("cannot rename the workspace root")
+	}
+	old, err := os.Lstat(oldFull)
+	if err != nil {
+		return err
+	}
+	if cur, err := os.Lstat(newFull); err == nil && !os.SameFile(old, cur) {
+		return fmt.Errorf("%q already exists", filepath.ToSlash(newRel))
 	}
 	return os.Rename(oldFull, newFull)
 }
