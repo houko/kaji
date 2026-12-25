@@ -354,22 +354,31 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 }
 
 func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
-	nSteps := len(run.Steps)
+	finished := 0
+	for i := range run.Steps {
+		if run.Steps[i].FinishedAt != nil {
+			finished++
+		}
+	}
+	var outputs map[string]string
+	if finished > 0 {
+		outputs = make(map[string]string, finished)
+		for i := range run.Steps {
+			a := &run.Steps[i]
+			if a.FinishedAt == nil {
+				continue
+			}
+			outputs[a.StepID] = a.Output
+		}
+	}
 	c := &evalContext{
 		vars:     run.Variables,
 		values:   run.Values,
-		outputs:  make(map[string]string, nSteps),
+		outputs:  outputs,
 		attempts: run.LoopCounts,
 		runSteps: run.Steps,
 		runID:    run.ID,
 		subject:  run.SubjectKey,
-	}
-	for i := range run.Steps {
-		a := &run.Steps[i]
-		if a.FinishedAt == nil {
-			continue
-		}
-		c.outputs[a.StepID] = a.Output
 	}
 	if g := run.Gate; g != nil {
 		c.gate = map[string]string{"choice": g.Choice, "note": g.Note, "actor": g.Actor}
@@ -934,6 +943,159 @@ func outcomeOf(outputs map[string]any) string {
 	return protocol.WorkflowOutcomeOK
 }
 
+// parseFlatJSONObject fast-paths flat RFC 8259 JSON objects with unescaped string, number,
+// boolean, or null values without allocating a []byte copy or running encoding/json reflection.
+// Any nested object/array, backslash escape, or syntax edge case returns (nil, false) for json.Unmarshal fallback.
+func parseFlatJSONObject(s string) (map[string]any, bool) {
+	n := len(s)
+	i := 1
+	skipWS := func() {
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			i++
+		}
+	}
+	skipWS()
+	if i < n && s[i] == '}' {
+		i++
+		skipWS()
+		if i == n {
+			return map[string]any{}, true
+		}
+		return nil, false
+	}
+	out := make(map[string]any, 4)
+	for {
+		if i >= n || s[i] != '"' {
+			return nil, false
+		}
+		i++
+		kStart := i
+		for i < n && s[i] != '"' {
+			if s[i] == '\\' || s[i] < 0x20 {
+				return nil, false
+			}
+			i++
+		}
+		if i >= n {
+			return nil, false
+		}
+		key := s[kStart:i]
+		i++ // closing '"'
+		skipWS()
+		if i >= n || s[i] != ':' {
+			return nil, false
+		}
+		i++
+		skipWS()
+		if i >= n {
+			return nil, false
+		}
+		var val any
+		switch s[i] {
+		case '"':
+			i++
+			vStart := i
+			for i < n && s[i] != '"' {
+				if s[i] == '\\' || s[i] < 0x20 {
+					return nil, false
+				}
+				i++
+			}
+			if i >= n {
+				return nil, false
+			}
+			val = s[vStart:i]
+			i++
+		case 't':
+			if i+4 <= n && s[i:i+4] == "true" {
+				val = true
+				i += 4
+			} else {
+				return nil, false
+			}
+		case 'f':
+			if i+5 <= n && s[i:i+5] == "false" {
+				val = false
+				i += 5
+			} else {
+				return nil, false
+			}
+		case 'n':
+			if i+4 <= n && s[i:i+4] == "null" {
+				val = nil
+				i += 4
+			} else {
+				return nil, false
+			}
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			numStart := i
+			if s[i] == '-' {
+				i++
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+			}
+			if s[i] == '0' {
+				i++
+				if i < n && s[i] >= '0' && s[i] <= '9' {
+					return nil, false
+				}
+			} else {
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			if i < n && s[i] == '.' {
+				i++
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			if i < n && (s[i] == 'e' || s[i] == 'E') {
+				i++
+				if i < n && (s[i] == '+' || s[i] == '-') {
+					i++
+				}
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			f, err := strconv.ParseFloat(s[numStart:i], 64)
+			if err != nil {
+				return nil, false
+			}
+			val = f
+		default:
+			return nil, false
+		}
+		out[key] = val
+		skipWS()
+		if i >= n {
+			return nil, false
+		}
+		if s[i] == ',' {
+			i++
+			skipWS()
+			continue
+		}
+		if s[i] == '}' {
+			i++
+			skipWS()
+			if i == n {
+				return out, true
+			}
+			return nil, false
+		}
+		return nil, false
+	}
+}
+
 // extractJSONObject finds the structured result in a step's text output: the whole text, the last ```json fenced block, or the last balanced {...} object.
 func extractJSONObject(text string) map[string]any {
 	text = strings.TrimSpace(text)
@@ -953,6 +1115,9 @@ func extractJSONObject(text string) map[string]any {
 		if k >= len(s) || (s[k] != '"' && s[k] != '}') {
 			return nil
 		}
+		if m, ok := parseFlatJSONObject(s); ok {
+			return m
+		}
 		var m map[string]any
 		if json.Unmarshal([]byte(s), &m) == nil {
 			return m
@@ -962,13 +1127,22 @@ func extractJSONObject(text string) map[string]any {
 	if m := try(text); m != nil {
 		return m
 	}
-	if strings.Contains(text, "```json") {
-		if i := strings.LastIndex(text, "```json"); i >= 0 {
-			rest := text[i+len("```json"):]
-			if j := strings.Index(rest, "```"); j >= 0 {
-				if m := try(rest[:j]); m != nil {
-					return m
-				}
+	const fence = "```json"
+	fenceIdx := -1
+	if len(text) > 4096 {
+		tailStart := len(text) - 4096
+		if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
+			fenceIdx = tailStart + rel
+		}
+	}
+	if fenceIdx < 0 && strings.Index(text, fence) >= 0 {
+		fenceIdx = strings.LastIndex(text, fence)
+	}
+	if fenceIdx >= 0 {
+		rest := text[fenceIdx+len(fence):]
+		if j := strings.Index(rest, "```"); j >= 0 {
+			if m := try(rest[:j]); m != nil {
+				return m
 			}
 		}
 	}

@@ -425,7 +425,7 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 		}
 		entry.files = append(entry.files, fp)
 		content := ""
-		if fp.info.Size() <= 32*1024 {
+		if fp.fileSize() <= 32*1024 {
 			if raw, rErr := os.ReadFile(full); rErr == nil {
 				content = string(raw)
 			}
@@ -434,8 +434,8 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 			Name:      de.Name(),
 			RelPath:   de.Name(),
 			Content:   content,
-			SizeBytes: fp.info.Size(),
-			UpdatedAt: fp.info.ModTime().UTC(),
+			SizeBytes: fp.fileSize(),
+			UpdatedAt: fp.modTimeUTC(),
 		})
 	}
 	sort.Slice(files, func(i, j int) bool {
