@@ -559,14 +559,15 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices uint64
-	closed           bool
-	tsync            *timelineSync
+	keepAwakeChoices  uint64
+	closed            bool
+	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
 	badgeWS           badgeWSIndex
 	lastSessionUpsert sessionUpsertDelta
 	wsSessionSummary  *core.Memo[*wsSessionSummaryIndex]
+	sessionTree       *core.Memo[*sessionTreeIndex]
 	timelineMeta      map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent session and subagent id; created lazily.
 	subagentTimelines map[SubagentRef]*core.Signal[[]protocol.TimelineRow]
@@ -793,6 +794,35 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.wsSessionSummary = core.NewMemoFunc(cx, func() *wsSessionSummaryIndex {
 		return buildWSAgentSummaryIndex(s.Sessions.Get())
 	}, nil)
+	{
+		var (
+			tree          sessionTreeIndex
+			treePtr       uintptr
+			treeLen       int
+			treeUpsertSeq uint64
+			treeBuilt     bool
+		)
+		s.sessionTree = core.NewMemoFunc(cx, func() *sessionTreeIndex {
+			sessions := s.Sessions.Get()
+			sPtr := sliceDataPtr(sessions)
+			delta := &s.lastSessionUpsert
+			if treeBuilt &&
+				delta.seq == treeUpsertSeq+1 &&
+				sPtr == treePtr && len(sessions) == treeLen &&
+				sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+				delta.prevWSID == delta.newWSID && delta.prevParentID == delta.newParentID {
+				treeUpsertSeq = delta.seq
+				tree.sessions = sessions
+				return &tree
+			}
+			tree.reset(sessions)
+			treePtr = sPtr
+			treeLen = len(sessions)
+			treeUpsertSeq = delta.seq
+			treeBuilt = true
+			return &tree
+		}, nil)
+	}
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
 	s.Outbox = newOutboxState(cx, s)
@@ -3341,6 +3371,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newRetire = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
 		}
 		prevWSID := prev.WorkspaceID
+		prevParentID := prev.ParentSessionID
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3350,6 +3381,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			id:             a.ID,
 			prevWSID:       prevWSID,
 			newWSID:        a.WorkspaceID,
+			prevParentID:   prevParentID,
+			newParentID:    a.ParentSessionID,
 			prevBadge:      prevBadge,
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,

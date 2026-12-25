@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -74,14 +75,18 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		status   protocol.SessionStatus
 	}
 	var (
-		hasPrev    bool
-		prevWSID   string
-		prevSelID  string
-		prevHost   string
-		prevHand   string
-		prevFail   *GitFailure
-		prevStamps []sessionStamp
-		prevCards  []SlotCard
+		hasPrev       bool
+		prevWSID      string
+		prevSelID     string
+		prevHost      string
+		prevHand      string
+		prevFail      *GitFailure
+		prevSessPtr   uintptr
+		prevSessLen   int
+		prevUpsertSeq uint64
+		prevIndices   []int
+		prevStamps    []sessionStamp
+		prevCards     []SlotCard
 	)
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard {
 		var failure *GitFailure
@@ -94,8 +99,29 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
 
+		sPtr := sliceDataPtr(sessions)
+		delta := &s.lastSessionUpsert
+		// O(1) fast path when a single session upserts in place outside the selected workspace's scope.
+		if hasPrev &&
+			wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail &&
+			delta.seq == prevUpsertSeq+1 &&
+			sPtr == prevSessPtr && len(sessions) == prevSessLen &&
+			sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+			delta.prevWSID != wsID && delta.newWSID != wsID && delta.prevParentID == delta.newParentID &&
+			!slices.Contains(prevIndices, delta.idx) {
+			prevUpsertSeq = delta.seq
+			return prevCards
+		}
+
 		var idxBuf [16]int
-		indices := collectSlotIndices(wsID, sessions, idxBuf[:0])
+		var indices []int
+		if wsID != "" && len(sessions) > 0 {
+			if s.sessionTree != nil {
+				indices = s.sessionTree.Get().scopeIndices(wsID, idxBuf[:0])
+			} else {
+				indices = collectSlotIndices(wsID, sessions, idxBuf[:0])
+			}
+		}
 		if hasPrev && wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
 			same := true
 			for i, ai := range indices {
@@ -108,6 +134,9 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 				}
 			}
 			if same {
+				prevSessPtr = sPtr
+				prevSessLen = len(sessions)
+				prevUpsertSeq = delta.seq
 				return prevCards
 			}
 		}
@@ -118,6 +147,13 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		}
 		hasPrev = true
 		prevWSID, prevSelID, prevHost, prevHand, prevFail = wsID, selectedID, host, handoff, failure
+		prevSessPtr, prevSessLen, prevUpsertSeq = sPtr, len(sessions), delta.seq
+		if cap(prevIndices) < len(indices) {
+			prevIndices = make([]int, len(indices))
+		} else {
+			prevIndices = prevIndices[:len(indices)]
+		}
+		copy(prevIndices, indices)
 		if cap(prevStamps) < len(indices) {
 			prevStamps = make([]sessionStamp, len(indices))
 		} else {
@@ -138,6 +174,12 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		prevCards = cards
 		return cards
 	}, func(a, b []SlotCard) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+			return true
+		}
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
 			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
 		})

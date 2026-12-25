@@ -901,21 +901,25 @@ func isValidFileLinkToken(tok string) bool {
 		return false
 	}
 	end := len(tok)
-	// Strip up to two optional :<digits> suffixes.
-	for range 2 {
-		colon := strings.LastIndexByte(tok[:end], ':')
-		if colon < 0 {
-			break
-		}
-		if colon == end-1 {
-			return false
-		}
-		for i := colon + 1; i < end; i++ {
-			if tok[i] < '0' || tok[i] > '9' {
+	// Strip up to two optional :<digits> suffixes; skip scanning if the trailing byte is not a digit.
+	if last := tok[end-1]; last >= '0' && last <= '9' {
+		for range 2 {
+			colon := strings.LastIndexByte(tok[:end], ':')
+			if colon < 0 {
+				break
+			}
+			if colon == end-1 {
 				return false
 			}
+			for i := colon + 1; i < end; i++ {
+				if tok[i] < '0' || tok[i] > '9' {
+					return false
+				}
+			}
+			end = colon
 		}
-		end = colon
+	} else if last == ':' {
+		return false
 	}
 	dot := strings.LastIndexByte(tok[:end], '.')
 	if dot <= 0 || !isFileLinkExt(tok[dot+1:end]) {
@@ -930,6 +934,9 @@ func isValidFileLinkToken(tok string) bool {
 }
 
 func extractFileLinkTokens(text string) []string {
+	if len(text) < 6 {
+		return nil
+	}
 	pos := strings.IndexByte(text, '`')
 	if pos < 0 {
 		return nil
