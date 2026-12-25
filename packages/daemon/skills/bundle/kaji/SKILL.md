@@ -121,6 +121,8 @@ After every change call `list_workspace_scripts` `{ workspaceId }` or run `kaji 
 
 Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the agent will edit files in parallel with you or other agents. Use the current directory only for read-only analysis or when the user asks for it.
 
+Every worktree has a port of its own in `KAJI_WORKTREE_PORT`. When you start a server in a worktree yourself, use that port instead of the project's default one, which another worktree may hold.
+
 Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches that branch and starts the new one from what origin has, without moving the local branch. It starts from the local branch when that has unpushed commits or origin cannot be reached.
 
 ## Checkpoints
