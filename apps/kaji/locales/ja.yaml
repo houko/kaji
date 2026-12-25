@@ -8007,6 +8007,18 @@ forgeAccountSignedOut:
   message: "未サインイン"
 forgeAccountUnknown:
   message: "サインインの状態を確認できません"
+paneCanvas:
+  message: "キャンバス"
+canvasPainting:
+  message: "{count, plural, other {#人が描画中}}"
+canvasLeft:
+  message: "{count, plural, other {#人が完了}}"
+canvasNames:
+  message: "名前を表示"
+canvasNone:
+  message: "このワークスペースで描いているスウォームはありません。"
+canvasFailed:
+  message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
 nodeActive:

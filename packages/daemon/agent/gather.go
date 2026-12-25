@@ -106,6 +106,9 @@ func (m *Manager) joinFinishGroup(callerID string, agentIDs []string) (groupID s
 
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
 func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice, turnID string) {
+	if n.work == "" && sub.Branch != "" {
+		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
+	}
 	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
@@ -133,6 +136,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.A
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.tellSwarm(cur.GroupID, cur.ChildAgentID)
 	if tellNow {
 		m.deliverNotice(cur, child, n)
 	}
@@ -158,15 +162,29 @@ func (m *Manager) deliverGathered(groupID string) {
 	}
 	m.orch.mu.Unlock()
 	if len(group) == 0 {
+		m.forgetSwarm(groupID)
 		return
 	}
 	slices.SortFunc(group, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	reports := []string{fmt.Sprintf("All %d agents you gathered are done.", len(group))}
+	var reports []string
+	if len(group) > 1 {
+		reports = append(reports, fmt.Sprintf("All %d agents you gathered are done.", len(group)))
+	}
 	titles := make([]string, len(group))
+	// The reports of a large group share the space of a dozen full ones.
+	limit := max(600, 12*finishNotificationMessageLimit/len(group))
 	for i, sub := range group {
+		if r := []rune(sub.Report); len(group) > 12 && len(r) > limit {
+			sub.Report = string(r[:limit]) + "\n[shortened; use get_agent_activity for the full response]"
+		}
 		reports = append(reports, sub.Report)
 		child, _ := m.Get(sub.ChildAgentID)
 		titles[i] = child.Title
+		if sub.Remote != nil {
+			titles[i] = sub.Remote.Title
+		} else if sub.Queued != nil {
+			titles[i] = sub.Queued.Title
+		}
 		if titles[i] == "" {
 			titles[i] = sub.ChildAgentID
 		}
@@ -183,4 +201,5 @@ func (m *Manager) deliverGathered(groupID string) {
 	for _, sub := range group {
 		_ = m.store.DeleteFinishSubscription(sub.ID)
 	}
+	m.forgetSwarm(groupID)
 }

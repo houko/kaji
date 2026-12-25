@@ -106,7 +106,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return sideChatPane(cx, app)
 		case state.PaneAgentChat:
 			return agentSplitPane(cx, app)
-		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign:
+		case state.PaneTerminal, state.PaneEditor, state.PaneDiff, state.PaneGit, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneCanvas:
 			return toolPane(cx, app, kind)
 		case state.PaneRepository:
 			return repository.node(cx)
@@ -333,6 +333,8 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 		return browserPane(cx, app)
 	case state.PaneScripts:
 		return scriptsPane(cx, app)
+	case state.PaneCanvas:
+		return canvasPane(cx, app)
 	}
 	return design.Pane(cx, app)
 }
@@ -349,6 +351,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneScripts,
 		state.PaneDesign,
 		state.PaneRepository,
+		state.PaneCanvas,
 		state.PaneSideChat,
 		state.PaneAgentChat,
 	}

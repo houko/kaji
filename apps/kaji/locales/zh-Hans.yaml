@@ -8007,6 +8007,18 @@ forgeAccountSignedOut:
   message: "未登录"
 forgeAccountUnknown:
   message: "无法确认登录状态"
+paneCanvas:
+  message: "画布"
+canvasPainting:
+  message: "{count, plural, other {# 位画师正在绘制}}"
+canvasLeft:
+  message: "{count, plural, other {# 位已完成}}"
+canvasNames:
+  message: "显示名称"
+canvasNone:
+  message: "此工作区中没有正在绘画的集群。"
+canvasFailed:
+  message: "无法加载画布。"
 nodesTitle:
   message: "节点"
 nodeActive:

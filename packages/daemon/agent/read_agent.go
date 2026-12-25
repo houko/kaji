@@ -123,7 +123,10 @@ type agentReading struct {
 func (m *Manager) SetAgentReader(gen AgentReadGenerator) { m.reading.generator.Store(&gen) }
 
 // SetRemoteAgents registers the daemon's host links, through which references to agents on connected hosts are resolved and read.
-func (m *Manager) SetRemoteAgents(r RemoteAgents) { m.reading.remote.Store(&r) }
+func (m *Manager) SetRemoteAgents(r RemoteAgents) {
+	m.reading.remote.Store(&r)
+	m.followRemotes()
+}
 
 func (m *Manager) remoteAgents() RemoteAgents {
 	if p := m.reading.remote.Load(); p != nil {
