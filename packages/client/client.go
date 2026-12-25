@@ -484,43 +484,44 @@ func parseIncomingSessionEnvelope(data []byte) (sm protocol.SessionMessage, rpcI
 	}
 }
 
-func isSimpleJSONString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
+const jsonHexDigits = "0123456789abcdef"
 
-func isSimpleJSONBytes(b []byte) bool {
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x80 {
-			return false
-		}
+// jsonSafeASCIITable marks ASCII bytes that require no JSON or HTML escaping.
+var jsonSafeASCIITable = func() [256]bool {
+	var t [256]bool
+	for c := 0x20; c < 0x80; c++ {
+		t[c] = true
 	}
-	return true
-}
+	t['"'] = false
+	t['\\'] = false
+	t['<'] = false
+	t['>'] = false
+	t['&'] = false
+	return t
+}()
 
 func (pe *pooledClientEncoder) writeJSONBytesAsString(b []byte) error {
-	if isSimpleJSONBytes(b) {
-		pe.buf.WriteByte('"')
-		pe.buf.Write(b)
-		pe.buf.WriteByte('"')
-		return nil
-	}
 	return pe.writeJSONString(unsafe.String(unsafe.SliceData(b), len(b)))
 }
 
 func (pe *pooledClientEncoder) writeJSONString(s string) error {
-	if isSimpleJSONString(s) {
-		pe.buf.WriteByte('"')
-		pe.buf.WriteString(s)
-		pe.buf.WriteByte('"')
-		return nil
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if jsonSafeASCIITable[c] {
+			continue
+		}
+		if c >= 0x80 {
+			return pe.writeJSONStringFallback(s)
+		}
+		return pe.writeJSONStringEscapedASCII(s, i)
 	}
+	pe.buf.WriteByte('"')
+	pe.buf.WriteString(s)
+	pe.buf.WriteByte('"')
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeJSONStringFallback(s string) error {
 	if err := pe.enc.Encode(s); err != nil {
 		return err
 	}
@@ -528,6 +529,64 @@ func (pe *pooledClientEncoder) writeJSONString(s string) error {
 	if len(b) > 0 && b[len(b)-1] == '\n' {
 		pe.buf.Truncate(len(b) - 1)
 	}
+	return nil
+}
+
+func (pe *pooledClientEncoder) writeJSONStringEscapedASCII(s string, firstSpecial int) error {
+	baseLen := pe.buf.Len()
+	pe.buf.Grow(len(s) + 16)
+	pe.buf.WriteByte('"')
+	pe.buf.WriteString(s[:firstSpecial])
+	mark := firstSpecial
+	for i := firstSpecial; i < len(s); i++ {
+		c := s[i]
+		if jsonSafeASCIITable[c] {
+			continue
+		}
+		if c >= 0x80 {
+			pe.buf.Truncate(baseLen)
+			return pe.writeJSONStringFallback(s)
+		}
+		if mark < i {
+			pe.buf.WriteString(s[mark:i])
+		}
+		switch c {
+		case '"':
+			pe.buf.WriteString(`\"`)
+		case '\\':
+			pe.buf.WriteString(`\\`)
+		case '\n':
+			pe.buf.WriteString(`\n`)
+		case '\r':
+			pe.buf.WriteString(`\r`)
+		case '\t':
+			pe.buf.WriteString(`\t`)
+		case '\b':
+			pe.buf.WriteString(`\b`)
+		case '\f':
+			pe.buf.WriteString(`\f`)
+		case '<':
+			pe.buf.WriteString(`\u003c`)
+		case '>':
+			pe.buf.WriteString(`\u003e`)
+		case '&':
+			pe.buf.WriteString(`\u0026`)
+		default:
+			var esc [6]byte
+			esc[0] = '\\'
+			esc[1] = 'u'
+			esc[2] = '0'
+			esc[3] = '0'
+			esc[4] = jsonHexDigits[c>>4]
+			esc[5] = jsonHexDigits[c&0x0f]
+			pe.buf.Write(esc[:])
+		}
+		mark = i + 1
+	}
+	if mark < len(s) {
+		pe.buf.WriteString(s[mark:])
+	}
+	pe.buf.WriteByte('"')
 	return nil
 }
 
@@ -882,12 +941,12 @@ type Client struct {
 	lost            bool // the read loop ended, so nothing would ever answer a request
 	lostAtomic      atomic.Bool
 	cancel          context.CancelFunc
-	pendingMu    sync.Mutex
-	pending      map[uint64]*pendingRPC
-	rpcTimers    []*time.Timer
-	nextReqID    atomic.Uint64
-	termSlots    map[uint8]*TerminalConn
-	termEarlyBuf map[uint8][][]byte
+	pendingMu       sync.Mutex
+	pending         map[uint64]*pendingRPC
+	rpcTimers       []*time.Timer
+	nextReqID       atomic.Uint64
+	termSlots       map[uint8]*TerminalConn
+	termEarlyBuf    map[uint8][][]byte
 	// termSlotOf is the slot of each terminal attached since the last connection, by terminal ID.
 	termSlotOf   map[string]uint8
 	fileStreams  map[uint32]*pendingFileStream

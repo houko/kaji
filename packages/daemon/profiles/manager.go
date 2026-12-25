@@ -55,8 +55,10 @@ type cachedSkillFile struct {
 type Manager struct {
 	store *store.Store
 
-	profMu            sync.RWMutex
-	profValid         bool
+	profMu    sync.RWMutex
+	profValid bool
+	// profChanges is the store's ProfileChanges the list was read at. The daemon has several managers of one store, and each has to see what another one saved.
+	profChanges       uint64
 	profList          []protocol.SessionProfile
 	profByID          map[string]int
 	profCustomByName  map[string][]int
@@ -190,7 +192,7 @@ func builtinProfileIndex(id string) int {
 
 func (m *Manager) ensureProfilesLoaded() error {
 	m.profMu.RLock()
-	if m.profValid {
+	if m.profValid && m.profChanges == m.store.ProfileChanges() {
 		m.profMu.RUnlock()
 		return nil
 	}
@@ -198,9 +200,10 @@ func (m *Manager) ensureProfilesLoaded() error {
 
 	m.profMu.Lock()
 	defer m.profMu.Unlock()
-	if m.profValid {
+	if m.profValid && m.profChanges == m.store.ProfileChanges() {
 		return nil
 	}
+	changes := m.store.ProfileChanges()
 	custom, err := m.store.ListProfiles()
 	if err != nil {
 		return err
@@ -243,7 +246,7 @@ func (m *Manager) ensureProfilesLoaded() error {
 	m.profByID = byID
 	m.profCustomByName = customByName
 	m.profBuiltinByName = builtinByName
-	m.profValid = true
+	m.profValid, m.profChanges = true, changes
 	return nil
 }
 
@@ -332,23 +335,11 @@ func (m *Manager) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfil
 		p.ID = "prof-" + uuid.NewString()[:8]
 	}
 	p.Builtin = false
-	saved, err := m.store.SaveProfile(p)
-	if err == nil {
-		m.profMu.Lock()
-		m.profValid = false
-		m.profMu.Unlock()
-	}
-	return saved, err
+	return m.store.SaveProfile(p)
 }
 
 func (m *Manager) DeleteProfile(id string) error {
-	err := m.store.DeleteProfile(id)
-	if err == nil {
-		m.profMu.Lock()
-		m.profValid = false
-		m.profMu.Unlock()
-	}
-	return err
+	return m.store.DeleteProfile(id)
 }
 
 // DiscoverSkills scans workspace and user skill folders (*.md / SKILL.md) and includes built-in orchestration skills.

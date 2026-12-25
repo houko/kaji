@@ -100,6 +100,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		ServeWebUI:           true,
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
+		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
@@ -408,6 +409,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
 		return err
 	}
+	if err := protocol.ValidateTurnRetries(cfg.TurnRetries); err != nil {
+		return err
+	}
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
@@ -424,6 +428,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.EventWebhook.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)
