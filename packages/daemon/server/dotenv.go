@@ -23,6 +23,16 @@ import (
 func writeDotEnvFile(path string, env map[string]string) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
+	} else if target, linkErr := os.Readlink(path); linkErr == nil && errors.Is(err, os.ErrNotExist) {
+		// The file the link names does not exist yet.
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		return writeDotEnvFile(target, env)
+	}
+	// Writing the file would create the folder, which is not what was asked for.
+	if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		return err
 	}
 	src, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -46,8 +56,7 @@ func editDotEnv(src []byte, env map[string]string) ([]byte, error) {
 		return nil, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(have)) {
-		// godotenv reads a last line without a separator as a variable without a name.
-		if _, keep := env[name]; !keep && name != "" {
+		if _, keep := env[name]; !keep {
 			if src, err = unsetDotEnvVar(src, name); err != nil {
 				return nil, err
 			}

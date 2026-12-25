@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -228,5 +229,160 @@ func TestArenaAdoptMergesWhatIsCheckedOut(t *testing.T) {
 	merged(moved, "feature/x", "first.txt", true)
 	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 1 || list[0].ID != moved.ID {
 		t.Fatalf("workspaces after adopting = %+v, %v", list, err)
+	}
+}
+
+func TestArenaAdoptAfterTheMergeSettlesTheRest(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo", "demo"))
+	winner, byHand := lanes[0], lanes[1]
+	commitFile(t, winner.Cwd, "work.txt")
+	if res, err := cl.AdoptArenaWinner(t.Context(), winner.ID, false); err != nil || len(res.ArchivedIDs) != 0 {
+		t.Fatalf("adopt and keep the others: %+v, %v", res, err)
+	}
+	commitFile(t, byHand.Cwd, "other.txt")
+	lifecycleGit(t, repo, "merge", "-q", "--no-edit", byHand.Branch)
+	if res, err := cl.AdoptArenaWinner(t.Context(), byHand.ID, false); err != nil || res.MergedBranch != byHand.Branch || !strings.Contains(res.Message, "already merged") {
+		t.Fatalf("adopt a lane merged by hand: %+v, %v", res, err)
+	}
+	if _, err := cl.AdoptArenaWinner(t.Context(), lanes[2].ID, true); err == nil || !strings.Contains(err.Error(), "nothing to merge") {
+		t.Fatalf("adopt a lane without a commit: %v", err)
+	}
+	res, err := cl.AdoptArenaWinner(t.Context(), winner.ID, true)
+	if err != nil || len(res.ArchivedIDs) != 2 {
+		t.Fatalf("adopt again and archive the others: %+v, %v", res, err)
+	}
+}
+
+// Two creations for one branch may run at once. The one that comes second must leave the worktree of the first alone.
+func TestLosingCreationLeavesTheOthersWorktree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script in place of git")
+	}
+	cl, repo := arenaDaemon(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The other creation gets there first just as this one runs git worktree add.
+	bin := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1 $2\" = \"worktree add\" ] && mkdir '" + bin + "/first' 2>/dev/null; then '" + git + "' \"$@\" >/dev/null 2>&1; fi\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if res, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: repo, CreateWorktree: true, BranchName: "feat/x"}); err == nil {
+		t.Fatalf("created %+v over the other worktree", res.Workspace)
+	}
+	list, err := cl.ListWorktrees(t.Context(), repo)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("worktrees = %+v, %v, want the checkout and the other creation's", list, err)
+	}
+	for _, w := range list {
+		if _, err := os.Stat(filepath.Join(w.Path, ".git")); err != nil {
+			t.Errorf("%s was emptied: %v", w.Path, err)
+		}
+	}
+}
+
+func TestArenaAdoptWithATagOfTheSameName(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))
+	lifecycleGit(t, lanes[0].Cwd, "switch", "-q", "-c", "rel-1")
+	lifecycleGit(t, repo, "tag", "rel-1")
+	commitFile(t, lanes[0].Cwd, "work.txt")
+	res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, false)
+	if err != nil || res.MergedBranch != "rel-1" {
+		t.Fatalf("adopt = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "work.txt")); err != nil {
+		t.Fatalf("the work was not merged: %v", err)
+	}
+}
+
+func TestArenaAdoptNeedsABranchInTheRepository(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))
+	commitFile(t, lanes[0].Cwd, "work.txt")
+	lifecycleGit(t, repo, "switch", "-q", "--detach")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err == nil || !strings.Contains(err.Error(), "no branch checked out") {
+		t.Fatalf("adopt into a detached HEAD = %+v, %v", res, err)
+	}
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != len(lanes) {
+		t.Fatalf("the refused adoption left %+v, %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "work.txt")); err == nil {
+		t.Fatal("the work was merged into no branch")
+	}
+
+	// Merged there by hand it is in no branch either.
+	lifecycleGit(t, repo, "merge", "-q", lanes[0].Branch)
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err == nil || !strings.Contains(err.Error(), "no branch checked out") {
+		t.Fatalf("adopt what a detached HEAD has = %+v, %v", res, err)
+	}
+	lifecycleGit(t, repo, "switch", "-q", "main")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err != nil || len(res.ArchivedIDs) != 1 {
+		t.Fatalf("adopt into main = %+v, %v", res, err)
+	}
+}
+
+// A lane that fast-forwards to the target has left its start without any work of its own.
+func TestArenaAdoptTellsTakenOverCommitsFromWork(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lane := launchArena(t, cl, arenaRequest(repo, "demo", "demo", "demo"))[0]
+	commitFile(t, repo, "target.txt")
+	lifecycleGit(t, lane.Cwd, "merge", "-q", "main")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err == nil || !strings.Contains(err.Error(), "nothing to merge") {
+		t.Fatalf("adopt a lane that only took over commits: %+v, %v", res, err)
+	}
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != 3 {
+		t.Fatalf("the refused adoption left %+v, %v", list, err)
+	}
+	commitFile(t, lane.Cwd, "work.txt")
+	lifecycleGit(t, repo, "merge", "-q", "--ff-only", lane.Branch)
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err != nil || !strings.Contains(res.Message, "already merged") || len(res.ArchivedIDs) != 2 {
+		t.Fatalf("adopt a lane merged by hand: %+v, %v", res, err)
+	}
+}
+
+// What the base workspace adds to a launch may change before the rerun, which still means the same arena.
+func TestArenaRerunAfterTheBaseWorkspaceChanged(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	req := arenaRequest(repo, "demo", "demo")
+	first := launchArena(t, cl, req)
+	same := func(when string) {
+		t.Helper()
+		for i, ws := range launchArena(t, cl, req) {
+			if ws.ID != first[i].ID {
+				t.Fatalf("a rerun %s started lane %d again", when, i+1)
+			}
+		}
+	}
+	base, err := cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Cwd, req.BaseWorkspaceID = "", base.Workspace.ID
+	same("after the folder was opened")
+	if _, err := cl.RenameWorkspace(t.Context(), base.Workspace.ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	same("after a rename")
+
+	req.Prompt = "something else"
+	if res, err := cl.LaunchArena(t.Context(), req); err == nil || !strings.Contains(err.Error(), "belongs to an arena") {
+		t.Fatalf("another prompt under the same key: %+v, %v", res, err)
+	}
+}
+
+func TestArenaAdoptWithoutTheFolder(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lane := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))[0]
+	commitFile(t, lane.Cwd, "work.txt")
+	if err := os.RemoveAll(lane.Cwd); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := cl.AdoptArenaWinner(t.Context(), lane.ID, true); err == nil || !strings.Contains(err.Error(), "kaji workspace restore "+lane.ID) {
+		t.Fatalf("adopt = %+v, %v", res, err)
 	}
 }

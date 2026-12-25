@@ -68,6 +68,9 @@ func (f *sshTargetFlags) target(raw string) (sshtunnel.Target, error) {
 
 // runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates or the official release. A newer kaji on the host stays unless downgrade is set.
 func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error {
+	if err := cmdutil.ValidateStreamFormat("installing kaji on a host"); err != nil {
+		return err
+	}
 	mgr, err := config.Open(cmdutil.FlagHome)
 	if err != nil {
 		return err

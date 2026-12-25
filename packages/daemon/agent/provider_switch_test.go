@@ -261,3 +261,21 @@ func TestActivityRangePagesBySequence(t *testing.T) {
 		t.Fatalf("unexpected bounded page: %+v", act)
 	}
 }
+
+func TestProviderSwitchLeavesTheOldProvidersModel(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "alpha"}, &windowProvider{recordingProvider: recordingProvider{id: "beta"}, window: 1000})
+	ag, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "alpha", Model: "opus", ThinkingOption: "max", Mode: "plan"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap := switchProvider(t, mgr, ag.ID, "alpha"); snap.Model != "opus" || snap.ThinkingOption != "max" {
+		t.Fatalf("naming the same provider changed %q, %q", snap.Model, snap.ThinkingOption)
+	}
+	if snap := switchProvider(t, mgr, ag.ID, "beta"); snap.Model != "" || snap.ThinkingOption != "" || snap.Mode != "plan" {
+		t.Fatalf("on the new provider: model %q, thinking %q, mode %q", snap.Model, snap.ThinkingOption, snap.Mode)
+	}
+	snap, err := mgr.Update(protocol.UpdateAgentRequest{AgentID: ag.ID, Provider: "alpha", Model: "sonnet", ThinkingOption: "low"})
+	if err != nil || snap.Model != "sonnet" || snap.ThinkingOption != "low" {
+		t.Fatalf("a switch with a model of its own: %q, %q, %v", snap.Model, snap.ThinkingOption, err)
+	}
+}

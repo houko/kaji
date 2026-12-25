@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"cmp"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -73,6 +75,34 @@ func WaitingLabel(cx *core.Scope, a protocol.AgentSnapshot) string {
 		return locales.AttentionWaitingLock(cx, w.Lock)
 	}
 	return locales.AttentionWaitingAgents(cx, len(w.AgentIDs)+w.Subagents)
+}
+
+// ActivityLabel names what an agent does, "" when that says no more than that it works or is idle.
+func ActivityLabel(cx *core.Scope, k protocol.ActivityKind) string {
+	switch k {
+	case protocol.ActivityWriting:
+		return locales.ActivityWriting(cx)
+	case protocol.ActivityTesting:
+		return locales.ActivityTesting(cx)
+	case protocol.ActivityBuilding:
+		return locales.ActivityBuilding(cx)
+	case protocol.ActivityReading:
+		return locales.ActivityReading(cx)
+	case protocol.ActivityCommand:
+		return locales.ActivityCommand(cx)
+	case protocol.ActivityWaiting:
+		return locales.ActivityWaiting(cx)
+	}
+	return ""
+}
+
+// WorkingLabel says what the working agents of workspace wsID do, or else what top, the agent that carries the workspace, waits for; "" when neither is known.
+func WorkingLabel(cx *core.Scope, agents []protocol.AgentSnapshot, wsID string, top protocol.AgentSnapshot) string {
+	kind := state.WorkspaceActivity(agents, wsID)
+	if kind == protocol.ActivityWaiting {
+		return cmp.Or(WaitingLabel(cx, top), ActivityLabel(cx, kind))
+	}
+	return cmp.Or(ActivityLabel(cx, kind), WaitingLabel(cx, top))
 }
 
 // AttentionLabel names an attention kind for assistive technology.

@@ -138,7 +138,7 @@ func (st *Stream) Write(piece string) string {
 		return piece
 	}
 	pending := st.carry + piece
-	cut := st.r.safeCut(pending)
+	cut := st.r.SafeCut(pending)
 	st.carry = pending[cut:]
 	return st.r.Redact(pending[:cut])
 }
@@ -153,9 +153,12 @@ func (st *Stream) Flush() string {
 	return st.r.Redact(rest)
 }
 
-// safeCut is the length of the prefix of s that redacts the same whatever follows s: it ends before any tail of s that could begin a value still arriving, and before any whole value that would cross it.
-func (r *Redactor) safeCut(s string) int {
+// SafeCut is the length of the prefix of s that redacts the same whatever follows s: it ends before any tail of s that could begin a value still arriving, and before any whole value that would cross it.
+func (r *Redactor) SafeCut(s string) int {
 	cut := len(s)
+	if r == nil {
+		return cut
+	}
 	for _, p := range r.patterns {
 		for i := max(0, len(s)-len(p)+1); i < cut; i++ {
 			j := strings.IndexByte(s[i:cut], p[0])
@@ -184,4 +187,42 @@ func (r *Redactor) safeCut(s string) int {
 		}
 	}
 	return cut
+}
+
+// ValueStart is where the secret value begins that i lies inside of in s, and i when it lies in none.
+func (r *Redactor) ValueStart(s string, i int) int {
+	if r == nil {
+		return i
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, p := range r.patterns {
+			lo, hi := max(0, i-len(p)+1), min(len(s), i+len(p)-1)
+			if lo >= hi {
+				continue
+			}
+			// Any occurrence inside s[lo:hi] starts before i and ends after it.
+			if idx := strings.Index(s[lo:hi], p); idx >= 0 {
+				i = lo + idx
+				moved = true
+			}
+		}
+	}
+	return i
+}
+
+// CutTail is the length of the longest beginning of s that could be the end of a value whose first part was dropped.
+func (r *Redactor) CutTail(s string) int {
+	if r == nil {
+		return 0
+	}
+	longest := 0
+	for _, p := range r.patterns {
+		for n := min(len(p)-1, len(s)); n > longest; n-- {
+			if strings.HasSuffix(p, s[:n]) {
+				longest = n
+			}
+		}
+	}
+	return longest
 }

@@ -557,6 +557,9 @@ type AppState struct {
 	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
 	cfgSave    daemonConfigSave
 	cfgSaveSeq uint64
+	// providerReads counts the providers read one at a time, and providerReadAt holds the count at each one's last read (UI goroutine only).
+	providerReads  uint64
+	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost string
 	cfgWaiting  []waitingConfigEdit
@@ -1427,7 +1430,7 @@ func (s *AppState) refreshAll(done func()) {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
-	providersSince := s.providerPushes
+	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadAgentPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
@@ -1502,7 +1505,7 @@ func (s *AppState) refreshAll(done func()) {
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
 				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
-					s.Providers.Set(provs)
+					s.setProviders(provs, providerReads)
 				}
 				if cmdErr == nil {
 					s.Commands.Set(cmds)
@@ -2132,6 +2135,12 @@ func (s *AppState) SteerActiveAgent(text string) {
 	}()
 }
 
+// Limits for requests that have git change a checkout. They are longer than the daemon's own, so its answer arrives.
+const (
+	GitChangeTimeout = 3 * time.Minute
+	GitSwitchTimeout = 35 * time.Minute
+)
+
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
@@ -2141,7 +2150,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
 		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -2580,6 +2589,19 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 			s.RefreshAll()
 		}
 	}()
+}
+
+// WorkspacePath is where the selected workspace has a file of a diff, which names it from the repository root: the workspace can be a folder below that.
+func (s *AppState) WorkspacePath(file string) string {
+	st, ws := s.CheckoutStatus.GetUntracked(), s.SelectedWorkspace()
+	if st == nil || ws == nil || st.Cwd != ws.Cwd || st.Dir == "" {
+		return file
+	}
+	rel, err := filepath.Rel(filepath.FromSlash(st.Dir), filepath.FromSlash(file))
+	if err != nil {
+		return file
+	}
+	return filepath.ToSlash(rel)
 }
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).

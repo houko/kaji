@@ -679,6 +679,7 @@ func (c *phoneChanges) onFile(op func(*client.Client, context.Context, string, [
 	if cl == nil || file == "" {
 		return
 	}
+	file = c.app.WorkspacePath(file)
 	c.gitOp(func(ctx context.Context, cwd string) error { return op(cl, ctx, cwd, []string{file}) }, "")
 }
 
@@ -710,7 +711,7 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 						cx.SetClipboard(c.about.GetUntracked())
 						cx.PlayHaptic(core.HapticLight)
 					}}),
-					closing(c.menu, phone.ActionRow{TestID: "diff-file-open", Icon: lucide.FileText, Text: saying(cx, locales.DiffOpenInEditor), Push: true, OnPress: func() { app.OpenFile(c.about.GetUntracked()) }}),
+					closing(c.menu, phone.ActionRow{TestID: "diff-file-open", Icon: lucide.FileText, Text: saying(cx, locales.DiffOpenInEditor), Push: true, OnPress: func() { app.OpenFile(app.WorkspacePath(c.about.GetUntracked())) }}),
 				),
 				phone.Hairline(cx, 50),
 				core.Show{When: func() bool { return c.asked().Staged }, Then: func(cx *core.Scope) core.Node {

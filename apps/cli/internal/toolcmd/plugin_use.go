@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,10 +130,10 @@ func newPluginSettingsCmd() *cobra.Command {
 					return err
 				}
 				changes := map[string]any{}
-				for _, raw := range args[1:] {
+				for i, raw := range args[1:] {
 					key, value, ok := strings.Cut(raw, "=")
 					if !ok || key == "" {
-						return fmt.Errorf("want key=value, not %q", raw)
+						return fmt.Errorf("setting %d is not key=value", i+1)
 					}
 					if changes[key], err = pluginSettingValue(p, key, value); err != nil {
 						return err
@@ -149,7 +148,7 @@ func newPluginSettingsCmd() *cobra.Command {
 					if _, err := pluginSettingField(p, secretKey); err != nil {
 						return err
 					}
-					value, err := readSecretValue(os.Stdin, os.Stderr, secretKey)
+					value, err := ReadSecretValue(os.Stdin, os.Stderr, secretKey)
 					if err != nil {
 						return err
 					}
@@ -174,13 +173,13 @@ func newPluginSettingsCmd() *cobra.Command {
 				if err := cl.SavePluginSettings(ctx, p.ID, values); err != nil {
 					return err
 				}
-				printPluginSettings(p, values, false)
+				printPluginSettings(p, values, false, secretKey)
 				return nil
 			})
 		},
 	}
 	set.Flags().StringArrayVar(&unset, "unset", nil, "Go back to this setting's default (repeatable)")
-	set.Flags().StringVar(&secretKey, "secret", "", "Read this setting's value from standard input or a prompt that does not echo")
+	cmdutil.NamedVar(set.Flags(), &secretKey, "secret", "Read this setting's value from standard input or a prompt that does not echo")
 	cmd.AddCommand(show, set)
 	return cmd
 }
@@ -197,6 +196,8 @@ func pluginSettingField(p protocol.PluginManifest, key string) (protocol.PluginS
 		}
 		keys[i] = f.Key
 	}
+	// --unset and --secret take a key alone; what follows a = there may be the value.
+	key, _, _ = strings.Cut(key, "=")
 	return protocol.PluginSettingField{}, fmt.Errorf("plugin %s has no setting %q (it has %s)", p.ID, key, strings.Join(keys, ", "))
 }
 
@@ -227,7 +228,8 @@ func pluginSettingValue(p protocol.PluginManifest, key, raw string) (any, error)
 	return raw, nil
 }
 
-func printPluginSettings(p protocol.PluginManifest, values map[string]any, showSecrets bool) {
+// printPluginSettings masks the settings declared as secret unless showSecrets is set, and always those named by hidden, which the plugin may not declare as such.
+func printPluginSettings(p protocol.PluginManifest, values map[string]any, showSecrets bool, hidden ...string) {
 	shown := maps.Clone(values)
 	if shown == nil {
 		shown = map[string]any{}
@@ -235,8 +237,13 @@ func printPluginSettings(p protocol.PluginManifest, values map[string]any, showS
 	keys := []string{}
 	for _, f := range p.Settings {
 		keys = append(keys, f.Key)
-		if v, ok := shown[f.Key]; ok && f.Type == "secret" && !showSecrets && v != "" {
-			shown[f.Key] = "********"
+		if f.Type == "secret" && !showSecrets {
+			hidden = append(hidden, f.Key)
+		}
+	}
+	for _, key := range hidden {
+		if v, ok := shown[key]; ok && v != "" {
+			shown[key] = "********"
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(shown)) {
@@ -278,10 +285,10 @@ func newPluginCallCmd() *cobra.Command {
 					return fmt.Errorf("--params must be a JSON object, not %s", cmdutil.OneLine(paramsJSON, 60))
 				}
 			}
-			for _, raw := range args[2:] {
+			for i, raw := range args[2:] {
 				key, value, ok := strings.Cut(raw, "=")
 				if !ok || key == "" {
-					return fmt.Errorf("want key=value, not %q", raw)
+					return fmt.Errorf("parameter %d is not key=value", i+1)
 				}
 				params[key] = value
 			}
@@ -334,7 +341,7 @@ func newPluginRunCmd() *cobra.Command {
 		Long:  "Run a slash command an enabled plugin adds. It prints what the command wrote, or the prompt it would put in the chat; nothing is sent to an agent. A script that is still running after " + plugins.ScriptTimeout.String() + " is stopped.",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir, err := filepath.Abs(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}

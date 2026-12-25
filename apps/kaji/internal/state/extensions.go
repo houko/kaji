@@ -710,8 +710,8 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
 	}
 	go func() {
-		// A native provider rewind starts the provider's own tooling, so it gets longer than a plain request.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		// A native provider rewind starts the provider's own tooling and git may have many files to write, so it gets longer than a plain request.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if _, err := cl.RewindAgent(ctx, protocol.RewindAgentRequest{
 			AgentID:     agentID,

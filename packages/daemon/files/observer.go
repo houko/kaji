@@ -6,10 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -41,6 +43,11 @@ type observedFile struct {
 	watchedDir  string
 	timer       *time.Timer
 	pollStop    chan struct{}
+}
+
+// WatchOpensDatabase reports whether a watch on dir would open Kaji's own database (see store.OwnFile): kqueue, which fsnotify uses on macOS and the BSDs, opens every file of a watched folder, and closes them with the watch.
+func WatchOpensDatabase(dir string) bool {
+	return runtime.GOOS != "linux" && runtime.GOOS != "windows" && store.OwnFile(filepath.Join(dir, "kaji.db"))
 }
 
 // NewObserver creates a file observer; Close releases its watcher and timers.
@@ -126,7 +133,7 @@ func (o *Observer) Count() int {
 
 func (o *Observer) startWatchingLocked(obs *observedFile) {
 	dir := filepath.Dir(obs.target)
-	if o.watcher != nil {
+	if o.watcher != nil && !WatchOpensDatabase(dir) {
 		if o.dirs[dir] > 0 {
 			o.dirs[dir]++
 			obs.watchedDir = dir

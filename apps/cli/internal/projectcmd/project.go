@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -166,7 +167,25 @@ func printWorkspaces(list []protocol.Workspace) {
 			rows[i] = []string{w.ID, w.Title, cmdutil.OrDash(w.Branch), w.Cwd}
 		}
 		cmdutil.PrintTable([]string{"WORKSPACE ID", "TITLE", "BRANCH", "CWD"}, rows)
+		for _, w := range list {
+			if w.WorktreeRemovalError != nil {
+				fmt.Fprintf(os.Stderr, "\n%s: %s\n", w.ID, worktreeRemovalNote(w.ID, *w.WorktreeRemovalError))
+			}
+		}
 	})
+}
+
+// worktreeRemovalNote says why the worktree of an archived workspace is still on disk and how to try again.
+func worktreeRemovalNote(workspaceID string, e protocol.WorktreeRemovalError) string {
+	what := "the worktree could not be deleted"
+	if e.Partial {
+		what = "the worktree could not be deleted completely, some of its files may be gone"
+	}
+	retry := "kaji workspace archive " + workspaceID + cmdutil.OnArg() + " --remove-worktree"
+	if e.Force {
+		retry += " --force"
+	}
+	return fmt.Sprintf("%s: %s\nTry again with: %s", what, strings.TrimSpace(e.Message), retry)
 }
 
 func NewWorkspaceCmd() *cobra.Command {
@@ -200,6 +219,9 @@ func NewWorkspaceCmd() *cobra.Command {
 			if err := issue.check(); err != nil {
 				return err
 			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
+				return err
+			}
 			cwd := path
 			if cwd != "" || project == "" {
 				abs, err := cmdutil.WorkingDir(cwd)
@@ -211,7 +233,7 @@ func NewWorkspaceCmd() *cobra.Command {
 			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
 				isolation = "worktree"
 			}
-			req, err := cmdutil.WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
+			req, err := cmdutil.WorkspaceRequest("--isolation", "--mode", cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
 			if err != nil {
 				return err
 			}
@@ -229,6 +251,8 @@ func NewWorkspaceCmd() *cobra.Command {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
+				cmdutil.NoteOtherBranch(req, resp.Workspace)
+				cmdutil.WarnUntrusted(resp.Workspace)
 				return issue.report(resp)
 			})
 		},
@@ -240,7 +264,7 @@ func NewWorkspaceCmd() *cobra.Command {
 	cf.StringVar(&isolation, "isolation", "", "local or worktree (implied by worktree options)")
 	cf.StringVar(&mode, "mode", "", "Worktree mode: branch-off, checkout-branch or checkout-pr")
 	cf.StringVar(&slug, "worktree-slug", "", "Managed worktree directory slug")
-	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off)")
+	cf.StringVar(&newBranch, "new-branch", "", "New branch name (branch-off), or a name for the checked-out branch (checkout-pr)")
 	cf.StringVar(&base, "base", "", "Base ref (branch-off)")
 	cf.StringVar(&branch, "branch", "", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
