@@ -224,7 +224,12 @@ type SessionQuestionItem struct {
 	Question    string                  `json:"question"`
 	MultiSelect bool                    `json:"multiSelect,omitempty"`
 	Options     []SessionQuestionOption `json:"options,omitempty"`
+	// OptionsOnly means the session takes one of Options and no answer in the user's own words. A daemon that does not know it leaves it out.
+	OptionsOnly bool `json:"optionsOnly,omitempty"`
 }
+
+// QuestionNotes is the key in QuestionAnswerRequest.Answers for text typed beside a form's questions instead of as the answer to one of them.
+const QuestionNotes = "Notes"
 
 // SessionQuestionRequest represents a pending structured question or plan approval card.
 type SessionQuestionRequest struct {
