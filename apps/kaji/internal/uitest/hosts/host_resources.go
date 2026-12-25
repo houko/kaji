@@ -5,6 +5,7 @@ package hosts
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,11 +132,21 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 
-	// Settings > Hosts shows each host's machine status under its address.
+	// Settings > Hosts lists each daemon with its state, version, uptime and the load of its machine.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitFor("text:/Load [0-9.]+ · .* free/", 10*time.Second)
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:settings-node-local >> text:Active")
+	})
+	app.WaitFor("id:settings-node-local >> text:/Up /", 10*time.Second)
+	for _, metric := range []string{"cpu", "memory", "load"} {
+		app.WaitUntil(10*time.Second, func() bool {
+			app.Advance(time.Second)
+			return strings.ContainsAny(app.Find("id:settings-node-local-"+metric+"-value").Text, "0123456789")
+		})
+	}
 	app.Settle()
 	app.Screenshot("host-resources/settings-hosts")
 

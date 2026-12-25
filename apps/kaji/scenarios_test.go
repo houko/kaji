@@ -149,6 +149,8 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 }
 func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel(t) }
 func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
+func TestKajiNodesDesktop(t *testing.T)                    { hosts.NodesDesktop(t) }
+func TestKajiNodesPhone(t *testing.T)                      { hosts.NodesPhone(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)          { hosts.QuitAsksAboutSubagents(t) }

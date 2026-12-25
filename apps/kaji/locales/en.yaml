@@ -8043,3 +8043,39 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+nodesTitle:
+  message: "Nodes"
+nodeActive:
+  message: "Active"
+nodeDraining:
+  message: "Draining"
+nodeUpdating:
+  message: "Updating"
+nodeFailed:
+  message: "Failed"
+nodeChecking:
+  message: "Checking…"
+nodeUptime:
+  message: "Up {duration}"
+nodeSessions:
+  message: "{count, plural, one {# session} other {# sessions}}"
+nodeWorkers:
+  message: "{count, plural, one {# worker} other {# workers}}"
+nodesActive:
+  message: "{active} of {total} active"
+nodeCPU:
+  message: "CPU"
+nodeMemory:
+  message: "Memory"
+nodeLoad:
+  message: "Load"
+nodeCores:
+  message: "{count, plural, one {# core} other {# cores}}"
+nodeMemoryOf:
+  message: "{used} of {total}"
+nodeRunning:
+  message: "{count} running"
+nodeTerminals:
+  message: "{count, plural, one {# terminal} other {# terminals}}"
+nodeLoadMinute:
+  message: "1 min avg"
