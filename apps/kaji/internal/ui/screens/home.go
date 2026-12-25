@@ -265,7 +265,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-									return workspace.ComposerAttachmentChip(cx, item(), func() { h.RemoveAttachment(item()) })
+									return workspace.ComposerAttachmentChip(cx, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
 								}),
 								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
 							}}

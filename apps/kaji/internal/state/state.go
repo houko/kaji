@@ -408,6 +408,7 @@ type AppState struct {
 	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
 	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
 	LightboxAttachment        *core.Signal[*protocol.SessionAttachment]
+	Markup                    *core.Signal[*PictureMarkup]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
 	// ImportSessionInto is the workspace the list of sessions was opened for from a page that stays, "" for the selected one. Choosing a session leads there, and closing the list clears it.
@@ -726,6 +727,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
 		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
 		LightboxAttachment:   core.NewSignal[*protocol.SessionAttachment](cx, nil),
+		Markup:               core.NewSignal[*PictureMarkup](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),
 		ImportSessionInto:    core.NewSignal(cx, ""),

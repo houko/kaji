@@ -1465,6 +1465,28 @@ providerInstallOutput:
   message: Installation Output
 lightboxTitle:
   message: Attachment Preview
+markupTitle:
+  message: Mark up picture
+markupBox:
+  message: Box
+markupArrow:
+  message: Arrow
+markupPen:
+  message: Pen
+markupNote:
+  message: Numbered note
+markupUndo:
+  message: Undo
+markupRedo:
+  message: Redo
+markupNoteText:
+  message: "Note {number}"
+markupNoteRemove:
+  message: "Remove note {number}"
+markupSave:
+  message: Add to message
+markupUnreadable:
+  message: The picture could not be opened.
 browserDevtoolsTitle:
   message: DevTools Console
 browserInspectDom:

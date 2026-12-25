@@ -53,6 +53,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		toolCallDetailsDialog(cx, r.App),
 		rewindModalDialog(cx, r.App),
 		attachmentLightboxDialog(cx, r.App),
+		pictureMarkupDialog(cx, r.App),
 		modelBrowserDialog(cx, r.App),
 		importSessionDialog(cx, r.App),
 		realtimeVoiceOverlay(cx, r.App),

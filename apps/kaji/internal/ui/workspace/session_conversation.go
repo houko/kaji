@@ -464,8 +464,8 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 }
 
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-// ComposerAttachmentChip displays a removable reference in any prompt editor.
-func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRemove func()) core.Node {
+// ComposerAttachmentChip displays a removable reference in any prompt editor. Pressing a picture's calls onMarkUp, which opens it to draw on.
+func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMarkUp, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
 	if protocol.IsForgeAttachment(att) {
@@ -477,6 +477,17 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 	}
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
+	}
+	name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+	face := []core.Node{theme.Icon(icon, 11, colors.Muted), name}
+	if IsPicture(att) && cx.Env().CanRenderDrawings() {
+		face = []core.Node{motion.Button{
+			TestID:    "composer-picture",
+			LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
+			OnPress:   func(core.PressEvent) { onMarkUp() },
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			Children:  []core.Node{theme.Icon(lucide.Image, 11, colors.Muted), name},
+		}}
 	}
 	return core.View{
 		TestID: testID,
@@ -491,16 +502,12 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
-		Children: []core.Node{
-			theme.Icon(icon, 11, colors.Muted),
-			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-			motion.IconButton{
-				Icon:      lucide.X,
-				Size:      16,
-				LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
-				OnPress:   onRemove,
-			},
-		},
+		Children: append(face, motion.IconButton{
+			Icon:      lucide.X,
+			Size:      16,
+			LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
+			OnPress:   onRemove,
+		}),
 	}
 }
 
