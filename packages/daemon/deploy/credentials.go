@@ -202,6 +202,9 @@ func (s *Service) credentials(ctx context.Context, t project.Target, all sources
 			creds.RegistryPassword, creds.RegistryServer = deployer.NewSecret(password), from.valueOf(registryServer)
 		}
 	case t.DockerHost != nil:
+		if _, _, from := all.find(sshKeyFile, sshPassword); from == nil {
+			return creds, fmt.Errorf("no SSH login for %s: add the secret %s in Kaji, the path of a private key on the computer of Kaji's daemon, or %s together with %s", t.DockerHost.Host, sshKeyFile, sshPassword, sshPasswordHost)
+		}
 		if _, path, from := all.find(sshKeyFile); from != nil {
 			key, err := os.ReadFile(path)
 			if err != nil {
