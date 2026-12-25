@@ -758,13 +758,24 @@ type healthResponse struct {
 	UptimeSec int    `json:"uptimeSec"`
 }
 
+var (
+	contentTypeJSONHeaderVal = []string{"application/json"}[:1:1]
+	healthBufPool            = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 256)
+			return &b
+		},
+	}
+)
+
 func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header()["Content-Type"] = contentTypeJSONHeaderVal
 	serverID := d.cfgMgr.ServerID()
 	uptime := int(time.Since(d.startedAt).Seconds())
 	if isPlainJSONString(serverID) && isPlainJSONString(Version) {
-		var stack [256]byte
-		b := append(stack[:0], `{"status":"ok","serverId":"`...)
+		bp := healthBufPool.Get().(*[]byte)
+		b := (*bp)[:0]
+		b = append(b, `{"status":"ok","serverId":"`...)
 		b = append(b, serverID...)
 		b = append(b, `","version":"`...)
 		b = append(b, Version...)
@@ -772,6 +783,10 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 		b = strconv.AppendInt(b, int64(uptime), 10)
 		b = append(b, '}')
 		_, _ = w.Write(b)
+		if cap(b) <= 4096 {
+			*bp = b[:0]
+			healthBufPool.Put(bp)
+		}
 		return
 	}
 	b, _ := json.Marshal(healthResponse{
@@ -1119,8 +1134,10 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 }
 
 type pooledSessionEncoder struct {
-	buf bytes.Buffer
-	enc *json.Encoder
+	buf      bytes.Buffer
+	enc      *json.Encoder
+	snap     protocol.AgentSnapshot
+	streamEv protocol.AgentStreamEvent
 }
 
 var sessionEncoderPool = sync.Pool{
@@ -1174,12 +1191,38 @@ func (pe *pooledSessionEncoder) writeString(s string) error {
 }
 
 func (pe *pooledSessionEncoder) writeValue(v any) error {
-	if raw, ok := v.(json.RawMessage); ok {
-		if len(raw) == 0 {
+	switch x := v.(type) {
+	case json.RawMessage:
+		if len(x) == 0 {
 			pe.buf.WriteString("null")
 			return nil
 		}
-		pe.buf.Write(raw)
+		pe.buf.Write(x)
+		return nil
+	case protocol.AgentSnapshot:
+		// Encode via addressable scratch pointer to avoid encoding/json's reflect.New copy of the value struct.
+		pe.snap = x
+		err := pe.enc.Encode(&pe.snap)
+		pe.snap = protocol.AgentSnapshot{}
+		if err != nil {
+			return err
+		}
+		b := pe.buf.Bytes()
+		if len(b) > 0 && b[len(b)-1] == '\n' {
+			pe.buf.Truncate(len(b) - 1)
+		}
+		return nil
+	case protocol.AgentStreamEvent:
+		pe.streamEv = x
+		err := pe.enc.Encode(&pe.streamEv)
+		pe.streamEv = protocol.AgentStreamEvent{}
+		if err != nil {
+			return err
+		}
+		b := pe.buf.Bytes()
+		if len(b) > 0 && b[len(b)-1] == '\n' {
+			pe.buf.Truncate(len(b) - 1)
+		}
 		return nil
 	}
 	if err := pe.enc.Encode(v); err != nil {

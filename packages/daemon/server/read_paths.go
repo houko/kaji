@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -142,6 +143,178 @@ func (d *Daemon) resolveRootRealPath(dir string) (string, bool) {
 	return real, ok
 }
 
+func (d *Daemon) lookupRootRealPath(dir string) (string, bool, bool) {
+	now := time.Now()
+	d.rootRealMu.RLock()
+	entry, found := d.rootRealCache[dir]
+	d.rootRealMu.RUnlock()
+	if found && now.Before(entry.expiresAt) {
+		return entry.real, entry.ok, true
+	}
+	return "", false, false
+}
+
+// decodeRequestPaths fast-parses flat JSON objects with plain string values for requestPaths fields,
+// matching encoding/json's case-insensitive key matching. Returns ok=false to fall back to json.Unmarshal
+// whenever escapes, nested structures, or "paths" arrays are present.
+func decodeRequestPaths(data []byte) (requestPaths, bool) {
+	var req requestPaths
+	i := 0
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+		i++
+	}
+	if i >= len(data) || data[i] != '{' {
+		return req, false
+	}
+	i++
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+		i++
+	}
+	if i < len(data) && data[i] == '}' {
+		i++
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		return req, i == len(data)
+	}
+	for {
+		if i >= len(data) || data[i] != '"' {
+			return req, false
+		}
+		i++
+		kStart := i
+		for i < len(data) && data[i] != '"' {
+			if data[i] == '\\' || data[i] < 0x20 {
+				return req, false
+			}
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+		key := data[kStart:i]
+		i++ // skip '"'
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) || data[i] != ':' {
+			return req, false
+		}
+		i++
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+
+		// Identify target field (case-insensitive to match encoding/json).
+		// Bail out on "paths" so json.Unmarshal handles slice decoding identically.
+		var target *string
+		switch len(key) {
+		case 3:
+			if strings.EqualFold(string(key), "cwd") {
+				target = &req.Cwd
+			} else if strings.EqualFold(string(key), "dir") {
+				target = &req.Dir
+			}
+		case 4:
+			if strings.EqualFold(string(key), "path") {
+				target = &req.Path
+			}
+		case 5:
+			if strings.EqualFold(string(key), "paths") {
+				return req, false
+			}
+		case 8:
+			if strings.EqualFold(string(key), "repoRoot") {
+				target = &req.RepoRoot
+			}
+		case 9:
+			if strings.EqualFold(string(key), "sourceDir") {
+				target = &req.SourceDir
+			}
+		}
+
+		if data[i] == '"' {
+			i++
+			vStart := i
+			for i < len(data) && data[i] != '"' {
+				if data[i] == '\\' || data[i] < 0x20 {
+					return req, false
+				}
+				i++
+			}
+			if i >= len(data) {
+				return req, false
+			}
+			if target != nil {
+				*target = string(data[vStart:i])
+			}
+			i++ // skip '"'
+		} else if target != nil {
+			// Non-string value (e.g. null or type error) on a path field: let json.Unmarshal handle it.
+			return req, false
+		} else {
+			// Skip simple scalar (number, bool, null) for unrelated fields; bail out on nested objects/arrays.
+			switch data[i] {
+			case '{', '[':
+				return req, false
+			case 't':
+				if i+4 > len(data) || string(data[i:i+4]) != "true" {
+					return req, false
+				}
+				i += 4
+			case 'f':
+				if i+5 > len(data) || string(data[i:i+5]) != "false" {
+					return req, false
+				}
+				i += 5
+			case 'n':
+				if i+4 > len(data) || string(data[i:i+4]) != "null" {
+					return req, false
+				}
+				i += 4
+			default:
+				start := i
+				for i < len(data) {
+					c := data[i]
+					if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+						i++
+						continue
+					}
+					break
+				}
+				if i == start {
+					return req, false
+				}
+			}
+		}
+
+		for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+			i++
+		}
+		if i >= len(data) {
+			return req, false
+		}
+		if data[i] == ',' {
+			i++
+			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+				i++
+			}
+			continue
+		}
+		if data[i] == '}' {
+			i++
+			for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n') {
+				i++
+			}
+			return req, i == len(data)
+		}
+		return req, false
+	}
+}
+
 // checkReadPaths refuses a request of a session without workspace.write that names a path outside the registered workspaces. Sessions that can write already run agents and terminals on the host, so nothing changes for them.
 func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protocol.SessionMessage) error {
 	if client.permissions().has(protocol.PermWorkspaceWrite) {
@@ -160,7 +333,9 @@ func (d *Daemon) checkReadPaths(ctx context.Context, client *wsClient, sm protoc
 	}
 	var req requestPaths
 	if len(sm.Data) > 0 {
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if parsed, fastOK := decodeRequestPaths(sm.Data); fastOK {
+			req = parsed
+		} else if err := json.Unmarshal(sm.Data, &req); err != nil {
 			return err
 		}
 	}
@@ -207,18 +382,92 @@ func checkAbsoluteDir(sm protocol.SessionMessage) error {
 	return nil
 }
 
+type readRootsScratch struct {
+	seenRaw  map[string]struct{}
+	seenReal map[string]struct{}
+	roots    []string
+}
+
+var readRootsScratchPool = sync.Pool{
+	New: func() any {
+		return &readRootsScratch{
+			seenRaw:  make(map[string]struct{}, 64),
+			seenReal: make(map[string]struct{}, 64),
+			roots:    make([]string, 0, 64),
+		}
+	},
+}
+
+// checkReadableInWorkspaces is the zero-SQLite fast path when dir matches an active registered workspace root
+// and every rel is either empty or a plain single-component non-symlink entry inside it.
+func (d *Daemon) checkReadableInWorkspaces(dir string, rels []string, workspaces []protocol.Workspace) bool {
+	exactRoot := false
+	for i := range workspaces {
+		if workspaces[i].Cwd == dir || workspaces[i].OriginalWorkDir == dir {
+			exactRoot = true
+			break
+		}
+	}
+	if !exactRoot {
+		return false
+	}
+	realDir, ok := d.resolveRootRealPath(dir)
+	if !ok {
+		return false
+	}
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		if strings.ContainsAny(rel, `/\`) || rel == "." || rel == ".." {
+			return false
+		}
+		candidate := realDir + string(filepath.Separator) + rel
+		info, lerr := os.Lstat(candidate)
+		if lerr != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // checkReadable requires dir, and each of rels inside it, to lie in a registered workspace or project, or in another checkout of the same repository, once symbolic links are resolved.
 func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) error {
 	if !plainAbsPath(dir) {
 		return errReadOutside
 	}
-	roots, err := d.readRoots()
+	workspaces, err := d.store.ListWorkspaces(false)
 	if err != nil {
 		return err
 	}
-	realDir, err := realReadPath(dir)
+	if d.checkReadableInWorkspaces(dir, rels, workspaces) {
+		return nil
+	}
+	sc := readRootsScratchPool.Get().(*readRootsScratch)
+	defer func() {
+		clear(sc.seenRaw)
+		clear(sc.seenReal)
+		clear(sc.roots)
+		sc.roots = sc.roots[:0]
+		if cap(sc.roots) <= 2048 {
+			readRootsScratchPool.Put(sc)
+		}
+	}()
+	roots, err := d.fillReadRoots(sc, workspaces)
 	if err != nil {
-		return errReadOutside
+		return err
+	}
+	var realDir string
+	if cachedReal, cachedOK, hit := d.lookupRootRealPath(dir); hit {
+		if !cachedOK {
+			return errReadOutside
+		}
+		realDir = cachedReal
+	} else {
+		realDir, err = realReadPath(dir)
+		if err != nil {
+			return errReadOutside
+		}
 	}
 	if !withinAny(roots, realDir) {
 		checkouts := d.registeredRepoCheckouts(ctx, roots, realDir)
@@ -273,21 +522,20 @@ func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) 
 	return nil
 }
 
-// readRoots lists the registered directories with links resolved: every project, and every workspace that is not archived with the checkout its worktree came from.
-func (d *Daemon) readRoots() ([]string, error) {
+// fillReadRoots populates sc.roots with registered directories (projects + non-archived workspaces) with links resolved.
+func (d *Daemon) fillReadRoots(sc *readRootsScratch, workspaces []protocol.Workspace) ([]string, error) {
 	projects, err := d.store.ListProjects()
 	if err != nil {
 		return nil, err
 	}
-	workspaces, err := d.store.ListWorkspaces(false)
-	if err != nil {
-		return nil, err
-	}
-	capHint := len(projects) + len(workspaces)
-	seenRaw := make(map[string]struct{}, capHint)
-	seenReal := make(map[string]struct{}, capHint)
-	roots := make([]string, 0, capHint)
-	addDir := func(dir string) {
+	now := time.Now()
+	seenRaw := sc.seenRaw
+	seenReal := sc.seenReal
+	roots := sc.roots[:0]
+	var misses []string
+
+	d.rootRealMu.RLock()
+	collectCached := func(dir string) {
 		if !filepath.IsAbs(dir) {
 			return
 		}
@@ -295,6 +543,27 @@ func (d *Daemon) readRoots() ([]string, error) {
 			return
 		}
 		seenRaw[dir] = struct{}{}
+		if entry, found := d.rootRealCache[dir]; found && now.Before(entry.expiresAt) {
+			if entry.ok {
+				if _, dup := seenReal[entry.real]; !dup {
+					seenReal[entry.real] = struct{}{}
+					roots = append(roots, entry.real)
+				}
+			}
+			return
+		}
+		misses = append(misses, dir)
+	}
+	for i := range projects {
+		collectCached(projects[i].Path)
+	}
+	for i := range workspaces {
+		collectCached(workspaces[i].Cwd)
+		collectCached(workspaces[i].OriginalWorkDir)
+	}
+	d.rootRealMu.RUnlock()
+
+	for _, dir := range misses {
 		if real, ok := d.resolveRootRealPath(dir); ok {
 			if _, dup := seenReal[real]; !dup {
 				seenReal[real] = struct{}{}
@@ -302,13 +571,7 @@ func (d *Daemon) readRoots() ([]string, error) {
 			}
 		}
 	}
-	for _, p := range projects {
-		addDir(p.Path)
-	}
-	for _, ws := range workspaces {
-		addDir(ws.Cwd)
-		addDir(ws.OriginalWorkDir)
-	}
+	sc.roots = roots
 	return roots, nil
 }
 
