@@ -42,6 +42,12 @@ func repositoriesIncomplete(cx *core.Scope, app *state.AppState, text func(func(
 	}}
 }
 
+// searchRepositories is the list's Refresh: it looks for the repositories anew and reads the folder again, which may be a repository itself by now.
+func searchRepositories(app *state.AppState) {
+	app.SearchRepositories()
+	refreshCheckout(app)
+}
+
 func eachRepository(app *state.AppState, row func(cx *core.Scope, id string, item func() protocol.FolderRepository) core.Node) core.Node {
 	return core.EachFunc(func() []protocol.FolderRepository { return app.FolderRepositories.Get().Repositories }, func(r protocol.FolderRepository) string { return r.Path }, equalFolderRepository, func(cx *core.Scope, item func() protocol.FolderRepository, _ func() int) core.Node {
 		return row(cx, "folder-repository-"+core.Untracked(cx, item).Path, item)
@@ -91,7 +97,7 @@ func repositoriesPane(cx *core.Scope, app *state.AppState, testID string) core.N
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
 				theme.Textf(repositoriesCount(cx, app), 12, ui.Medium, colors.Muted),
-				motion.IconButton{TestID: "folder-repositories-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: func() { refreshCheckout(app) }},
+				motion.IconButton{TestID: "folder-repositories-refresh", Icon: lucide.RefreshCw, Size: 26, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: func() { searchRepositories(app) }},
 			},
 		},
 		core.Scroll{TestID: "folder-repositories", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
@@ -123,7 +129,7 @@ func repositoriesPane(cx *core.Scope, app *state.AppState, testID string) core.N
 func phoneRepositoriesOr(cx *core.Scope, app *state.AppState, kind state.PaneKind, page func(*core.Scope) core.Node) core.Node {
 	return core.Show{When: app.HoldsRepositories, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
-			toolHeader(cx, app, kind, phone.IconButton{TestID: "folder-repositories-refresh", Icon: lucide.RefreshCw, Label: saying(cx, locales.ExplorerRefresh), Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { refreshCheckout(app) }}),
+			toolHeader(cx, app, kind, phone.IconButton{TestID: "folder-repositories-refresh", Icon: lucide.RefreshCw, Label: saying(cx, locales.ExplorerRefresh), Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { searchRepositories(app) }}),
 			phone.OfflineBar(cx, app),
 			phone.Column("folder-repositories", eachRepository(app, func(cx *core.Scope, id string, item func() protocol.FolderRepository) core.Node {
 				colors := phone.ColorsOf(cx)

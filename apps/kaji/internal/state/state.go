@@ -327,6 +327,10 @@ type AppState struct {
 	FolderRepositories *core.Signal[protocol.FolderRepositories]
 	// chosenRepositories maps a workspace ID to the repository the app works with in its folder (see folder_repositories.go).
 	chosenRepositories *core.Persisted[map[string]chosenRepository]
+	// repositoriesAt is when that list was last read, repositoriesDue whether a read waits for its pause to pass, and repositoriesRead numbers the reads, of which only the last shows.
+	repositoriesAt   time.Time
+	repositoriesDue  bool
+	repositoriesRead int
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
 	MergeMethod       *core.Persisted[string]
 	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
@@ -1813,7 +1817,7 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if s.CheckoutStatus.GetUntracked() != nil {
 		s.CheckoutStatus.Set(nil)
 	}
-	if len(s.FolderRepositories.GetUntracked().Repositories) > 0 {
+	if s.FolderRepositories.GetUntracked().Cwd != "" {
 		s.FolderRepositories.Set(protocol.FolderRepositories{})
 	}
 	if len(s.GitBranches.GetUntracked()) > 0 {
@@ -1924,16 +1928,16 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 		}
 	})
-	listKnown := len(s.FolderRepositories.GetUntracked().Repositories) > 0
+	repositoriesKnown := s.FolderRepositories.GetUntracked().Cwd == cwd
 	readGit(func(ctx context.Context) func() {
 		var st protocol.CheckoutStatus
 		var repositories protocol.FolderRepositories
 		var listed, gone bool
 		var err error
 		if repository == "" {
-			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch)
+			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, repositoriesKnown)
 		} else {
-			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, listKnown)
+			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, repositoriesKnown)
 		}
 		return func() {
 			if err != nil {
@@ -1941,7 +1945,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			if gone {
 				if listed {
-					s.FolderRepositories.Set(repositories)
+					s.showRepositories(repositories)
 				}
 				if ws := s.SelectedWorkspace(); ws != nil {
 					s.repositoryGone(*ws, repository)
@@ -1952,8 +1956,13 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			if repository != "" {
 				s.noteFolderRepository(gitCwd, st)
 			}
-			if listed && (len(repositories.Repositories) > 0 || len(s.FolderRepositories.GetUntracked().Repositories) > 0) {
-				s.FolderRepositories.Set(repositories)
+			switch {
+			case listed:
+				s.showRepositories(repositories)
+			case repository == "" && st.IsGitRepo && repositoriesKnown:
+				s.FolderRepositories.Set(protocol.FolderRepositories{})
+			case repositoriesKnown:
+				s.refreshRepositories()
 			}
 		}
 	})
@@ -3563,6 +3572,8 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			// The turn may have cloned one.
+			s.SearchRepositories()
 		}
 		if s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
 			rows := s.TimelineSignal(ev.SessionID).GetUntracked()

@@ -9,6 +9,8 @@ const (
 // FolderRepositoriesRequest asks for the repositories below Cwd.
 type FolderRepositoriesRequest struct {
 	Cwd string `json:"cwd"`
+	// Fresh looks for them anew. Without it the daemon may answer from where it found them within the last minute; how each of them stands is always read.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // FolderRepository is one repository below a folder.
@@ -19,7 +21,7 @@ type FolderRepository struct {
 	Status CheckoutStatus `json:"status"`
 }
 
-// FolderRepositories lists the repositories below Cwd by path, and none for a folder inside a repository.
+// FolderRepositories lists the repositories below Cwd by path, and none for a folder inside a repository, for the user's home folder and for the folders around that.
 type FolderRepositories struct {
 	Cwd          string             `json:"cwd"`
 	Repositories []FolderRepository `json:"repositories"`

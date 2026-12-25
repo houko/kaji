@@ -2128,7 +2128,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgFolderRepositoriesReq:
 		var req protocol.FolderRepositoriesRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		repositories, err := d.git.FolderRepositories(ctx, req.Cwd)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
 		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
