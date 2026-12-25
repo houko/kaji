@@ -172,7 +172,7 @@ func (o daemonOps) StartScript(workspaceID, cwd, scriptID string) (protocol.Scri
 }
 
 func (o daemonOps) StopScript(workspaceID, scriptID string) error {
-	return o.d.scripts.Stop(workspaceID, scriptID)
+	return o.d.scripts.Stop(workspaceID, "", scriptID)
 }
 
 func (o daemonOps) ListSchedules() ([]protocol.Schedule, error) { return o.d.schedules.List() }

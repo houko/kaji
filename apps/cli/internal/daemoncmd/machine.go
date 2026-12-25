@@ -79,13 +79,17 @@ func newMachineUsageCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(snap, func() {
+				ids := make([]string, len(snap.Usage))
+				for i, u := range snap.Usage {
+					ids[i] = u.ID
+				}
+				cmdutil.PrintOutputIDs(snap, ids, func() {
 					if p := snap.Pressure; p != nil {
 						fmt.Printf("%s pressure on %s since %s\n", p.Severity, p.Kind, p.Since.Local().Format(time.TimeOnly))
 					}
 					rows := make([][]string, len(snap.Usage))
 					for i, u := range snap.Usage {
-						rows[i] = []string{u.Kind, u.ID, cmdutil.OrDash(u.WorkspaceID), protocol.FormatBytes(u.MemoryBytes), fmt.Sprintf("%.0f%%", u.CPUPercent), fmt.Sprint(u.Processes), fmt.Sprint(u.PID), cmdutil.OneLine(u.Name, 40)}
+						rows[i] = []string{u.Kind, u.ID, cmdutil.OrDash(resourcePlace(u)), protocol.FormatBytes(u.MemoryBytes), fmt.Sprintf("%.0f%%", u.CPUPercent), fmt.Sprint(u.Processes), fmt.Sprint(u.PID), cmdutil.OneLine(u.Name, 40)}
 					}
 					cmdutil.PrintTable([]string{"KIND", "ID", "WORKSPACE", "MEMORY", "CPU", "PROCESSES", "PID", "NAME"}, rows)
 				})
@@ -93,6 +97,14 @@ func newMachineUsageCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+// resourcePlace names where a resource runs: its workspace, or its directory when a script runs in one that is no workspace.
+func resourcePlace(u protocol.ResourceUsage) string {
+	if u.WorkspaceID == "" && u.Kind == protocol.ResourceKindScript {
+		return u.Cwd
+	}
+	return u.WorkspaceID
 }
 
 func newMachineEndCmd() *cobra.Command {
@@ -117,9 +129,9 @@ func newMachineEndCmd() *cobra.Command {
 				var found []protocol.ResourceUsage
 				var owners []string
 				for _, u := range snap.Usage {
-					if u.Kind == kind && u.ID == id && (workspaceID == "" || u.WorkspaceID == workspaceID) {
+					if u.Kind == kind && u.ID == id && (workspaceID == "" || resourcePlace(u) == workspaceID) {
 						found = append(found, u)
-						owners = append(owners, cmdutil.OrDash(u.WorkspaceID))
+						owners = append(owners, cmdutil.OrDash(resourcePlace(u)))
 					}
 				}
 				switch len(found) {
@@ -138,7 +150,7 @@ func newMachineEndCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Workspace of the script, when several run one with this ID")
+	cmdutil.NamedVar(cmd.Flags(), &workspaceID, "workspace", "Workspace of the script, or its directory when that is no workspace, when several run one with this ID")
 	return cmd
 }
 
@@ -165,7 +177,11 @@ func newMachinePortsCmd() *cobra.Command {
 						list = append(list, p)
 					}
 				}
-				cmdutil.PrintOutput(list, func() {
+				ports := make([]string, len(list))
+				for i, p := range list {
+					ports[i] = fmt.Sprint(p.Port)
+				}
+				cmdutil.PrintOutputIDs(list, ports, func() {
 					rows := make([][]string, len(list))
 					for i, p := range list {
 						rows[i] = []string{fmt.Sprint(p.Port), p.Address, fmt.Sprint(p.PID), p.Process, cmdutil.OrDash(p.WorkspaceID), cmdutil.OrDash(p.Cwd)}
@@ -176,6 +192,6 @@ func newMachinePortsCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Only the ports of this workspace's programs")
+	cmdutil.NamedVar(cmd.Flags(), &workspaceID, "workspace", "Only the ports of this workspace's programs")
 	return cmd
 }

@@ -74,13 +74,13 @@ func TestStopRunRejectsStaleInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.StopRun("ws", "dev", *one.StartedAt); err == nil {
+	if err := m.StopRun("ws", "", "dev", *one.StartedAt); err == nil {
 		t.Fatal("stale stop accepted")
 	}
 	if now := statuses(t, m, "ws", dir)[0]; !now.Running || now.PID != two.PID {
 		t.Fatal("stale stop affected new process")
 	}
-	if err := m.StopRun("ws", "dev", *two.StartedAt); err != nil {
+	if err := m.StopRun("ws", "", "dev", *two.StartedAt); err != nil {
 		t.Fatal(err)
 	}
 }

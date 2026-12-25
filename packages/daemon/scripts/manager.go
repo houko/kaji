@@ -52,10 +52,10 @@ type runningScript struct {
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
 	mu       sync.RWMutex
-	running  map[string]*runningScript // key: workspaceID + ":" + scriptID
+	running  map[string]*runningScript // key: scopeOf(workspace, directory) + ":" + scriptID
 	ports    map[string]int            // reserved service ports, stable across restarts; same key as running
 	onUpdate func(protocol.ScriptStatus)
-	// servicePlans holds each workspace's planned service ports (workspaceID -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
+	// servicePlans holds each scope's planned service ports (scope -> scriptID -> port), so peers see stable PASEO_SERVICE_* values.
 	servicePlans map[string]map[string]int
 	bindHost     string
 	listenHost   string
@@ -78,6 +78,17 @@ func (m *Manager) outputTail(rs *runningScript) string {
 		out = m.redact(rs.status.WorkspaceID, out)
 	}
 	return tailString(out, 4000)
+}
+
+// scopeOf is what a script ID is unique in: the workspace, or the directory for one that is no workspace.
+func scopeOf(workspaceID, cwd string) string {
+	if workspaceID != "" || cwd == "" {
+		return workspaceID
+	}
+	if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		return real
+	}
+	return filepath.Clean(cwd)
 }
 
 func NewManager(onUpdate func(protocol.ScriptStatus)) *Manager {
@@ -229,6 +240,7 @@ func IsService(sc protocol.ScriptConfig) bool {
 // ListStatuses lists the workspace's scripts with their state. When they cannot be read it returns the error along with the scripts still running, so those can be watched and stopped while the file is broken.
 func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus, error) {
 	configs, err := m.Discover(cwd)
+	scope := scopeOf(workspaceID, cwd)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	status := func(rs *runningScript) protocol.ScriptStatus {
@@ -240,11 +252,8 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 	}
 	out := make([]protocol.ScriptStatus, 0, len(configs))
 	if err != nil {
-		for key, rs := range m.running {
-			if !strings.HasPrefix(key, workspaceID+":") {
-				continue
-			}
-			if st := status(rs); st.Running {
+		for _, rs := range m.running {
+			if st := status(rs); st.Running && scopeOf(st.WorkspaceID, st.Cwd) == scope {
 				out = append(out, st)
 			}
 		}
@@ -252,7 +261,7 @@ func (m *Manager) ListStatuses(workspaceID, cwd string) ([]protocol.ScriptStatus
 		return out, err
 	}
 	for _, sc := range configs {
-		key := workspaceID + ":" + sc.ID
+		key := scope + ":" + sc.ID
 		if rs, ok := m.running[key]; ok {
 			out = append(out, status(rs))
 			continue
@@ -288,7 +297,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		return protocol.ScriptStatus{}, fmt.Errorf("script %q not found", scriptID)
 	}
 	// A restart must release the old process group (and its port) before the new one binds.
-	<-m.stop(workspaceID, scriptID)
+	scope := scopeOf(workspaceID, cwd)
+	<-m.stop(scope, scriptID)
 
 	// Typed services get Paseo's planned ports and PASEO_* peer env first, so the generic port plan below reuses those ports.
 	var paseoEnv map[string]string
@@ -299,7 +309,7 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 		}
 	}
 	m.mu.Lock()
-	ports := m.planPortsLocked(workspaceID, configs)
+	ports := m.planPortsLocked(scope, configs)
 	listenHost := m.listenHost
 	m.mu.Unlock()
 	port := ports[target.ID]
@@ -367,7 +377,10 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	}
 	rs.status.PID = cmd.Process.Pid
 
-	key := workspaceID + ":" + scriptID
+	if workspaceID == "" {
+		rs.status.Cwd = scope
+	}
+	key := scope + ":" + scriptID
 	m.mu.Lock()
 	m.running[key] = rs
 	m.mu.Unlock()
@@ -408,8 +421,8 @@ func (m *Manager) StartWithEnv(workspaceID, cwd, scriptID string, extraEnv map[s
 	return st, nil
 }
 
-// planPortsLocked assigns every service of the workspace a port before any of them starts, so each one can be told its peers' ports (Paseo's planned service ports).
-func (m *Manager) planPortsLocked(workspaceID string, configs []protocol.ScriptConfig) map[string]int {
+// planPortsLocked assigns every service of the scope a port before any of them starts, so each one can be told its peers' ports (Paseo's planned service ports).
+func (m *Manager) planPortsLocked(scope string, configs []protocol.ScriptConfig) map[string]int {
 	out := make(map[string]int, len(configs))
 	used := make(map[int]bool)
 	for _, sc := range configs {
@@ -418,12 +431,12 @@ func (m *Manager) planPortsLocked(workspaceID string, configs []protocol.ScriptC
 			used[sc.ServicePort] = true
 		}
 	}
-	plan := m.servicePlans[workspaceID]
+	plan := m.servicePlans[scope]
 	for _, sc := range configs {
 		if _, ok := out[sc.ID]; ok {
 			continue
 		}
-		key := workspaceID + ":" + sc.ID
+		key := scope + ":" + sc.ID
 		if p := plan[sc.ID]; p > 0 && !used[p] {
 			m.ports[key] = p
 			out[sc.ID] = p
@@ -506,21 +519,22 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // Stop requests graceful termination (SIGTERM to the process group, SIGKILL after a grace period) and returns without waiting.
-func (m *Manager) Stop(workspaceID, scriptID string) error {
+func (m *Manager) Stop(workspaceID, cwd, scriptID string) error {
+	scope := scopeOf(workspaceID, cwd)
 	m.mu.RLock()
-	_, ok := m.running[workspaceID+":"+scriptID]
+	_, ok := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("script %q has not been started in this workspace", scriptID)
 	}
-	m.stop(workspaceID, scriptID)
+	m.stop(scope, scriptID)
 	return nil
 }
 
 // StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
-func (m *Manager) StopRun(workspaceID, scriptID string, started time.Time) error {
+func (m *Manager) StopRun(workspaceID, cwd, scriptID string, started time.Time) error {
 	m.mu.RLock()
-	rs := m.running[workspaceID+":"+scriptID]
+	rs := m.running[scopeOf(workspaceID, cwd)+":"+scriptID]
 	m.mu.RUnlock()
 	if rs == nil {
 		return fmt.Errorf("script %q is no longer running", scriptID)
@@ -536,9 +550,9 @@ func (m *Manager) StopRun(workspaceID, scriptID string, started time.Time) error
 }
 
 // stop begins terminating a script and returns a channel closed once its process group is gone.
-func (m *Manager) stop(workspaceID, scriptID string) <-chan struct{} {
+func (m *Manager) stop(scope, scriptID string) <-chan struct{} {
 	m.mu.RLock()
-	rs, ok := m.running[workspaceID+":"+scriptID]
+	rs, ok := m.running[scope+":"+scriptID]
 	m.mu.RUnlock()
 	if !ok {
 		done := make(chan struct{})
@@ -630,10 +644,11 @@ func (m *Manager) planServicePort(workspaceID, cwd, scriptID string, configs []p
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	plan := m.servicePlans[workspaceID]
+	scope := scopeOf(workspaceID, cwd)
+	plan := m.servicePlans[scope]
 	if plan == nil {
 		plan = make(map[string]int)
-		m.servicePlans[workspaceID] = plan
+		m.servicePlans[scope] = plan
 	}
 	reserved := func(except string) map[int]bool {
 		out := make(map[int]bool, len(plan))

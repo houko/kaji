@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// scriptWorkspace finds the workspace ID and directory a script command acts on. The daemon keeps scripts by workspace, so a script started without the ID of the workspace that owns the directory would not show in the app. The ID is empty for a directory that is no workspace.
+// scriptWorkspace finds the workspace ID and directory a script command acts on. The daemon keeps scripts by workspace, or by directory for one that is no workspace, so a script started without the ID of the workspace that owns the directory would not show in the app. The ID is empty for a directory that is no workspace.
 func scriptWorkspace(ctx context.Context, cl *client.Client, workspaceID, cwd string) (id, dir string, err error) {
 	if workspaceID != "" {
 		ws, err := cmdutil.FindWorkspace(ctx, cl, workspaceID)
@@ -148,7 +148,7 @@ func newScriptStartCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&cwd, "cwd", "", "Workspace directory")
-	f.StringVar(&wsID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(f, &wsID, "workspace", "Workspace ID")
 	f.BoolVar(&wait, "wait", false, "Wait until a service answers or another script ends, and print its output")
 	f.DurationVar(&timeout, "timeout", 5*time.Minute, "With --wait, give up after this long; the script keeps running")
 	return cmd
@@ -200,20 +200,25 @@ func newScriptLogsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(st, func() { fmt.Print(st.OutputTail) })
+				if cmdutil.StructuredOutput() {
+					cmdutil.PrintOutput(st, nil)
+				} else {
+					// The text is what was asked for, with --quiet too.
+					fmt.Print(st.OutputTail)
+				}
 				return nil
 			})
 		},
 	}
 	cmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
-	cmd.Flags().StringVar(&wsID, "workspace", "", "Workspace ID")
+	cmdutil.NamedVar(cmd.Flags(), &wsID, "workspace", "Workspace ID")
 	return cmd
 }
 
 func newScriptRunningCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "running",
-		Short: "List the scripts that run now in every workspace",
+		Short: "List the scripts that run now, with their workspace or else their directory",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -231,7 +236,7 @@ func newScriptRunningCmd() *cobra.Command {
 						if s.StartedAt != nil {
 							started = s.StartedAt.Format(time.RFC3339Nano)
 						}
-						rows[i] = []string{cmdutil.OrDash(s.WorkspaceID), s.ScriptID, scriptState(s), started, cmdutil.OneLine(s.Command, 60)}
+						rows[i] = []string{cmdutil.OrDash(cmdutil.FirstNonEmpty(s.WorkspaceID, s.Cwd)), s.ScriptID, scriptState(s), started, cmdutil.OneLine(s.Command, 60)}
 					}
 					cmdutil.PrintTable([]string{"WORKSPACE", "SCRIPT", "STATE", "STARTED AT", "COMMAND"}, rows)
 				})

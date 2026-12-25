@@ -5,6 +5,7 @@ package automationcmd
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -33,7 +34,12 @@ func newScheduleRuntimeCmd() *cobra.Command {
 						names[sc.ID], deferred[sc.ID] = sc.Name, deferredLabel(sc.Deferred)
 					}
 				}
-				cmdutil.PrintOutput(snap, func() {
+				var ids []string
+				for _, r := range snap.InFlight {
+					ids = append(ids, r.ScheduleID)
+				}
+				ids = slices.Concat(ids, snap.Waiting, snap.Deferred)
+				cmdutil.PrintOutputIDs(snap, ids, func() {
 					fmt.Printf("Slots: %d of %d in use\n", snap.SlotsInUse, snap.MaxConcurrentRuns)
 					var rows [][]string
 					for _, r := range snap.InFlight {

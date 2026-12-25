@@ -7,9 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/coder/websocket"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -19,7 +21,26 @@ var FlagOn string
 
 // AddOnFlag gives a command group --on. Only a group whose every command goes through DialClient may have it: a command that acts on this computer would ignore it.
 func AddOnFlag(cmd *cobra.Command) {
-	cmd.PersistentFlags().StringVar(&FlagOn, "on", "", "Act on this connected host (ID or name, see kaji host ls) through the daemon")
+	NamedVar(cmd.PersistentFlags(), &FlagOn, "on", "Act on this connected host (ID or name, see kaji host ls) through the daemon")
+}
+
+// NamedVar adds a flag that names what a command acts on. It refuses a blank value, as an unset shell variable gives, which would otherwise pass for leaving the flag out and make the command act on something else.
+func NamedVar(fs *pflag.FlagSet, p *string, name, usage string) {
+	*p = ""
+	fs.Var((*namedValue)(p), name, usage)
+}
+
+type namedValue string
+
+func (v *namedValue) String() string { return string(*v) }
+func (v *namedValue) Type() string   { return "string" }
+
+func (v *namedValue) Set(s string) error {
+	if s = strings.TrimSpace(s); s == "" {
+		return errors.New("the value is empty")
+	}
+	*v = namedValue(s)
+	return nil
 }
 
 // WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written, because this computer's directories mean nothing there.

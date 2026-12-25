@@ -1982,14 +1982,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			StartedAt   *time.Time `json:"startedAt,omitempty"`
 			WorkspaceID string     `json:"workspaceId"`
+			Cwd         string     `json:"cwd"`
 			ScriptID    string     `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		var err error
 		if req.StartedAt != nil {
-			err = d.scripts.StopRun(req.WorkspaceID, req.ScriptID, *req.StartedAt)
+			err = d.scripts.StopRun(req.WorkspaceID, req.Cwd, req.ScriptID, *req.StartedAt)
 		} else {
-			err = d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+			err = d.scripts.Stop(req.WorkspaceID, req.Cwd, req.ScriptID)
 		}
 		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
 
