@@ -2885,6 +2885,38 @@ notifyActionNotDelivered:
   message: "デーモンに接続できません。エージェントを開いて対応してください。"
 notifyActionStale:
   message: "このリクエストはすでに処理されたか、変更されています。"
+widgetAgentsName:
+  message: "エージェント"
+widgetAgentsDescription:
+  message: "実行中または対応待ちのエージェントを表示します。"
+liveActivity:
+  message: "ライブアクティビティ"
+liveActivityDetail:
+  message: "実行中のエージェントのタイトルをロック画面に表示します"
+liveApprovals:
+  message: "ロック画面で承認"
+liveApprovalsDetail:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
+liveApprovalsDetailUnlocked:
+  message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+liveWaitingApproval:
+  message: "承認待ち"
+liveWaitingAnswer:
+  message: "回答待ち"
+liveFinished:
+  message: "完了"
+liveSending:
+  message: "送信中…"
+liveUnconfirmed:
+  message: "確認できませんでした。Kaji を開いて対応してください。"
+liveMore:
+  message: "ほか {count} 件が実行中"
+liveAsOf:
+  message: "{time} 時点"
+liveWhileRunning:
+  message: "Kaji 実行中のみ"
+liveNone:
+  message: "実行中のエージェントはありません"
 settingsAgentTools:
   message: エージェントツール
 settingsKajiTools:
