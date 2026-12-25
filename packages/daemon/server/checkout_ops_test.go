@@ -111,7 +111,7 @@ func TestCheckoutOpsRPCs(t *testing.T) {
 	if err != nil || len(cd.Files) != 1 || cd.Files[0].Path != "app.txt" || cd.Patch == "" {
 		t.Fatalf("commit diff: %+v %v", cd, err)
 	}
-	if _, err := cl.CommitFileDiff(ctx, repo, head, ""); err == nil {
+	if _, err := cl.CommitFileDiff(ctx, repo, head, "", ""); err == nil {
 		t.Fatal("file diff without path should fail")
 	}
 

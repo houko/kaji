@@ -97,7 +97,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 				return true
 			}
 		}
-		resp, err := d.git.CommitDiff(ctx, req.Cwd, req.Sha, req.Path)
+		resp, err := d.git.CommitDiff(ctx, req.Cwd, req.Sha, req.Path, req.OldPath)
 		d.sendSessionReply(client, respType, sm.RequestID, resp, err)
 		return true
 
@@ -250,7 +250,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.agents.HasUnreadable(ws.ID) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL

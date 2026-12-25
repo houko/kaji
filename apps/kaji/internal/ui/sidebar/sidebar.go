@@ -586,7 +586,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
 		StyleFunc: func() core.Style {
 			if kind().NeedsUser() && kind() != state.AttentionReady {
-				return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
+				return core.Style{FontWeight: core.FontWeightMedium, Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
 			}
 			return core.Style{Color: colors.Faint()}
 		},

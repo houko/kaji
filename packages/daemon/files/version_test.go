@@ -3,6 +3,7 @@
 package files
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -167,6 +168,72 @@ func TestCreateAndDuplicateEntries(t *testing.T) {
 	}
 	if _, err := svc.Duplicate(root, "."); err == nil {
 		t.Fatal("duplicated the workspace root")
+	}
+}
+
+func TestRenameNeverOverwrites(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	writeFile(t, filepath.Join(root, "a.go"), "a")
+	writeFile(t, filepath.Join(root, "b.go"), "b")
+	writeFile(t, filepath.Join(root, "docs", "one.md"), "one")
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	taken := []string{"b.go", "docs", "empty"}
+	if err := os.Symlink("nowhere", filepath.Join(root, "dangling")); err == nil {
+		taken = append(taken, "dangling")
+	}
+	// Another name of the same file is still a name in use: the system would report a rename that did nothing.
+	if err := os.Link(filepath.Join(root, "a.go"), filepath.Join(root, "linked.go")); err == nil {
+		taken = append(taken, "linked.go")
+	}
+	for _, to := range taken {
+		if err := svc.Rename(root, "a.go", to); err == nil || err.Error() != fmt.Sprintf("%q already exists", to) {
+			t.Fatalf("rename a.go to %s = %v", to, err)
+		}
+	}
+	for _, to := range []string{"b.go", "empty"} {
+		if err := svc.Rename(root, "docs", to); err == nil {
+			t.Fatalf("renamed docs over %s", to)
+		}
+	}
+	if read("a.go") != "a" || read("b.go") != "b" || read("docs/one.md") != "one" {
+		t.Fatal("a refused rename changed a file")
+	}
+	for _, rel := range taken {
+		if _, err := os.Lstat(filepath.Join(root, rel)); err != nil {
+			t.Fatalf("a refused rename removed %s: %v", rel, err)
+		}
+	}
+
+	if err := svc.Rename(root, "a.go", "docs/c.go"); err != nil || read("docs/c.go") != "a" {
+		t.Fatalf("rename to a free name = %v", err)
+	}
+	// Only the case changes, which a case-insensitive disk finds as an existing file.
+	for _, r := range [][2]string{{"b.go", "B.go"}, {"docs", "Docs"}} {
+		if err := svc.Rename(root, r[0], r[1]); err != nil {
+			t.Fatalf("rename %s to %s = %v", r[0], r[1], err)
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
+	if !names["B.go"] || !names["Docs"] || names["b.go"] || names["docs"] {
+		t.Fatalf("after changing case the folder holds %v", names)
 	}
 }
 

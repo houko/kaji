@@ -328,32 +328,36 @@ func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {
 	return m.writeConfig(b)
 }
 
+// loadOrInitServerID makes a server ID only when there is none. The paired devices know the daemon by it and by its key pair, so either file is an error when it cannot be read and stays as it is: a new identity would lock all of them out, and the old one could not be brought back.
 func (m *Manager) loadOrInitServerID() error {
 	path := filepath.Join(m.homeDir, "server-id")
 	b, err := os.ReadFile(path)
-	if err == nil && strings.TrimSpace(string(b)) != "" {
+	if err == nil {
 		m.serverID = strings.TrimSpace(string(b))
+		if m.serverID == "" {
+			return fmt.Errorf("read the server ID: %s is empty; put back a copy of it, or remove it to make a new one", path)
+		}
 		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the server ID: %w", err)
 	}
 	m.serverID = "kaji-" + uuid.NewString()[:8]
 	return WriteFileAtomic(path, []byte(m.serverID+"\n"), 0o600)
 }
 
+// loadOrInitKeypair makes a key pair only when there is none, like loadOrInitServerID.
 func (m *Manager) loadOrInitKeypair() error {
 	path := filepath.Join(m.homeDir, "daemon-keypair.json")
 	b, err := os.ReadFile(path)
 	if err == nil {
-		var kf KeypairFile
-		if err := json.Unmarshal(b, &kf); err == nil {
-			sec, errSec := relay.DecodeKeyBase64(kf.SecretKey)
-			if errSec == nil {
-				kp, errKP := relay.KeyPairFromSecret(sec[:])
-				if errKP == nil {
-					m.keypair = kp
-					return nil
-				}
-			}
+		if m.keypair, err = parseKeypair(b); err != nil {
+			return fmt.Errorf("read the daemon's key: %s is damaged (%w); put back a copy of it, or remove it to make a new key and pair every device again", path, err)
 		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the daemon's key: %w", err)
 	}
 	kp, err := relay.GenerateKeyPair()
 	if err != nil {
@@ -368,6 +372,18 @@ func (m *Manager) loadOrInitKeypair() error {
 		return err
 	}
 	return WriteFileAtomic(path, out, 0o600)
+}
+
+func parseKeypair(b []byte) (relay.KeyPair, error) {
+	var kf KeypairFile
+	if err := json.Unmarshal(b, &kf); err != nil {
+		return relay.KeyPair{}, err
+	}
+	sec, err := relay.DecodeKeyBase64(kf.SecretKey)
+	if err != nil {
+		return relay.KeyPair{}, err
+	}
+	return relay.KeyPairFromSecret(sec[:])
 }
 
 // WriteFileAtomic writes data to a temporary sibling file and atomically renames it into place.

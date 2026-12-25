@@ -380,7 +380,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 							Children: []core.Node{
 								core.Text{
 									ContentFunc: func() string { return strconv.Itoa(badgeFn()) },
-									Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+									Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.OnAccent),
 								},
 							},
 						}
@@ -1152,7 +1152,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													ag := item()
 													if ag.WorkspaceID != "" {
 														app.SelectWorkspace(ag.WorkspaceID)
-														app.SelectedAgentID.Set(ag.ID)
+														app.SelectAgent(ag.ID)
 													}
 												},
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},

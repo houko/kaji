@@ -176,7 +176,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 								Children: []core.Node{
 									core.Text{
 										ContentFunc: func() string { return strconv.Itoa(item().NeedsYouCount) },
-										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(colors.OnAccent),
 									},
 								},
 							}
