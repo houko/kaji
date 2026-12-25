@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -48,18 +47,28 @@ func (s *Service) Close() {
 
 // resolveSafe is locate for an entry that is to be used, which a file of Kaji's own database must not be.
 func resolveSafe(root, rel string) (string, error) {
-	full, err := locate(root, rel)
-	if err == nil && store.OwnFile(full) {
-		return "", store.ErrOwnFile
-	}
+	_, full, err := resolveSafeWithRoot(root, rel)
 	return full, err
+}
+
+func resolveSafeWithRoot(root, rel string) (string, string, error) {
+	absRoot, full, err := locateWithRoot(root, rel)
+	if err == nil && store.OwnFile(full) {
+		return "", "", store.ErrOwnFile
+	}
+	return absRoot, full, err
 }
 
 // locate finds the entry rel names in root. An absolute path names itself, so it must lie in root.
 func locate(root, rel string) (string, error) {
+	_, full, err := locateWithRoot(root, rel)
+	return full, err
+}
+
+func locateWithRoot(root, rel string) (string, string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	cleanRel := filepath.Clean(rel)
 	if filepath.IsAbs(cleanRel) {
@@ -68,18 +77,18 @@ func locate(root, rel string) (string, error) {
 			inside, ok = relativeInside(real, cleanRel)
 		}
 		if !ok {
-			return "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
+			return "", "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
 		}
 		cleanRel = inside
 	}
 	if cleanRel == "." || cleanRel == "" {
-		return absRoot, nil
+		return absRoot, absRoot, nil
 	}
 	full := filepath.Join(absRoot, cleanRel)
 	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
-		return "", errors.New("path escapes workspace root")
+		return "", "", errors.New("path escapes workspace root")
 	}
-	return full, nil
+	return absRoot, full, nil
 }
 
 // InWorkspace is how the workspace at root names the entry name: relative to root, in slashes. An absolute name must lie in root.
@@ -101,55 +110,18 @@ var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo":
 
 // List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
-	dir, err := resolveSafe(root, rel)
+	absRoot, dir, err := resolveSafeWithRoot(root, rel)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	absRoot, _ := filepath.Abs(root)
 	dirRel := relativeToAbs(absRoot, dir)
 	if dirRel == "." {
 		dirRel = ""
 	}
 	states := s.gitStates(absRoot)
-	out := make([]protocol.FileEntry, 0, len(entries))
-	for _, e := range entries {
-		name := e.Name()
-		if hiddenEntries[name] {
-			continue
-		}
-		full := joinChildPath(dir, name)
-		childRel := name
-		if dirRel != "" {
-			childRel = dirRel + "/" + name
-		}
-		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-		state := states.of(childRel, e.IsDir())
-		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
-			e = inner
-			innerName := e.Name()
-			name += "/" + innerName
-			if childRel == "" {
-				childRel = innerName
-			} else {
-				childRel += "/" + innerName
-			}
-			full = joinChildPath(full, innerName)
-		}
-		fe := protocol.FileEntry{
-			Name:     name,
-			Path:     childRel,
-			IsDir:    e.IsDir(),
-			GitState: state,
-		}
-		if meta := fastLstat(full); meta.exists {
-			fe.Size = meta.size
-			fe.ModTime = time.Unix(0, meta.modNano).UTC()
-		}
-		out = append(out, fe)
+	out, err := listDirEntries(dir, dirRel, states)
+	if err != nil {
+		return nil, err
 	}
 	slices.SortFunc(out, func(a, b protocol.FileEntry) int {
 		if a.IsDir != b.IsDir {
@@ -192,14 +164,11 @@ func compareLowerASCII(a, b string) int {
 	return 0
 }
 
-// onlyFolder returns the folder that is all the tree would show inside e, found at full, or nil.
-func onlyFolder(e os.DirEntry, full string) os.DirEntry {
-	if !e.IsDir() {
-		return nil
-	}
+// onlyFolderDir returns the name of the single visible subdirectory inside full, or ("", false).
+func onlyFolderDir(full string) (string, bool) {
 	f, err := os.Open(full)
 	if err != nil {
-		return nil
+		return "", false
 	}
 	defer f.Close()
 	// Enough entries to meet a second one past every hidden one, however many the folder holds.
@@ -210,11 +179,14 @@ func onlyFolder(e os.DirEntry, full string) os.DirEntry {
 			continue
 		}
 		if only != nil || !inner.IsDir() {
-			return nil
+			return "", false
 		}
 		only = inner
 	}
-	return only
+	if only == nil {
+		return "", false
+	}
+	return only.Name(), true
 }
 
 // Read reads a file within root and detects language + binary content.

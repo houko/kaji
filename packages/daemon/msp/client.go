@@ -72,6 +72,7 @@ type Conn struct {
 	notify    chan Notification
 	exited    chan struct{}
 	stderrMu  sync.Mutex
+	stderrRaw []byte
 	stderrBuf []byte
 }
 
@@ -132,18 +133,32 @@ type stderrTail struct{ c *Conn }
 func (s stderrTail) Write(p []byte) (int, error) {
 	s.c.stderrMu.Lock()
 	const maxStderr = 8192
+	const compactLimit = maxStderr * 2
 	if len(p) >= maxStderr {
-		if cap(s.c.stderrBuf) < maxStderr {
-			s.c.stderrBuf = make([]byte, maxStderr)
+		if cap(s.c.stderrRaw) < compactLimit {
+			s.c.stderrRaw = make([]byte, maxStderr, compactLimit)
 		} else {
-			s.c.stderrBuf = s.c.stderrBuf[:maxStderr]
+			s.c.stderrRaw = s.c.stderrRaw[:maxStderr]
 		}
-		copy(s.c.stderrBuf, p[len(p)-maxStderr:])
+		copy(s.c.stderrRaw, p[len(p)-maxStderr:])
+		s.c.stderrBuf = s.c.stderrRaw
 	} else {
-		s.c.stderrBuf = append(s.c.stderrBuf, p...)
-		if len(s.c.stderrBuf) > maxStderr {
-			copy(s.c.stderrBuf, s.c.stderrBuf[len(s.c.stderrBuf)-maxStderr:])
-			s.c.stderrBuf = s.c.stderrBuf[:maxStderr]
+		if cap(s.c.stderrRaw) < compactLimit {
+			raw := make([]byte, len(s.c.stderrBuf), compactLimit)
+			copy(raw, s.c.stderrBuf)
+			s.c.stderrRaw = raw
+		}
+		if len(s.c.stderrRaw)+len(p) > compactLimit {
+			// Compact once per maxStderr bytes written instead of shifting on every Write.
+			tail := s.c.stderrRaw[len(s.c.stderrRaw)-maxStderr:]
+			copy(s.c.stderrRaw[:maxStderr], tail)
+			s.c.stderrRaw = s.c.stderrRaw[:maxStderr]
+		}
+		s.c.stderrRaw = append(s.c.stderrRaw, p...)
+		if len(s.c.stderrRaw) > maxStderr {
+			s.c.stderrBuf = s.c.stderrRaw[len(s.c.stderrRaw)-maxStderr:]
+		} else {
+			s.c.stderrBuf = s.c.stderrRaw
 		}
 	}
 	s.c.stderrMu.Unlock()

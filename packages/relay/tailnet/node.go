@@ -98,6 +98,78 @@ func validControl(raw string) bool {
 	if raw == "" {
 		return true
 	}
+	isHTTPS := false
+	var rest string
+	if strings.HasPrefix(raw, "https://") {
+		isHTTPS = true
+		rest = raw[len("https://"):]
+	} else if strings.HasPrefix(raw, "http://") {
+		rest = raw[len("http://"):]
+	} else {
+		return false
+	}
+	// Fast path for clean ASCII URLs with no userinfo, query, fragment, escapes, or control bytes.
+	authEnd := len(rest)
+	fallback := false
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c <= 0x20 || c >= 0x7f || c == '\\' || c == '%' {
+			fallback = true
+			break
+		}
+		if c == '?' || c == '#' {
+			return false
+		}
+		if authEnd == len(rest) {
+			if c == '/' {
+				authEnd = i
+				continue
+			}
+			if c == '@' {
+				return false
+			}
+		}
+	}
+	if !fallback {
+		authority := rest[:authEnd]
+		var host string
+		if len(authority) > 0 && authority[0] == '[' {
+			closeIdx := strings.IndexByte(authority, ']')
+			if closeIdx < 0 {
+				return false
+			}
+			host = authority[1:closeIdx]
+			tail := authority[closeIdx+1:]
+			if tail != "" {
+				if tail[0] != ':' || !allDigits(tail[1:]) {
+					return false
+				}
+			}
+		} else if colon := strings.IndexByte(authority, ':'); colon >= 0 {
+			host = authority[:colon]
+			if !allDigits(authority[colon+1:]) {
+				return false
+			}
+		} else {
+			host = authority
+		}
+		if host == "" {
+			return false
+		}
+		if isHTTPS {
+			return true
+		}
+		if host == "localhost" || host == "::1" {
+			return true
+		}
+		// Only IP literals (127.x.x.x or IPv6 with ':') can be loopback; skip netip.ParseAddr
+		// for ordinary hostnames to avoid allocating a parseAddrError on rejection.
+		if !strings.HasPrefix(host, "127.") && strings.IndexByte(host, ':') < 0 {
+			return false
+		}
+		addr, err := netip.ParseAddr(host)
+		return err == nil && addr.IsLoopback()
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return false
@@ -117,6 +189,15 @@ func validControl(raw string) bool {
 	}
 	addr, err := netip.ParseAddr(host)
 	return err == nil && addr.IsLoopback()
+}
+
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (n *Node) startLocked() error {
@@ -277,11 +358,65 @@ func ValidEndpoint(raw string) bool {
 }
 
 func parseValidAddress(address string) (netip.AddrPort, bool) {
+	if !strings.HasSuffix(address, ":6767") {
+		return netip.AddrPort{}, false
+	}
+	host := address[:len(address)-len(":6767")]
+	if len(host) >= 7 && len(host) <= 15 && host[0] != '[' {
+		// Fast path for canonical Tailscale IPv4 CGNAT (100.64.0.0/10 minus ChromeOSVM 100.115.92.0/23).
+		if !strings.HasPrefix(host, "100.") {
+			return netip.AddrPort{}, false
+		}
+		if o1, o2, o3, ok := parseThreeOctets(host[4:]); ok {
+			if o1 >= 64 && o1 <= 127 && !(o1 == 115 && (o2 == 92 || o2 == 93)) {
+				return netip.AddrPortFrom(netip.AddrFrom4([4]byte{100, o1, o2, o3}), 6767), true
+			}
+			return netip.AddrPort{}, false
+		}
+		return netip.AddrPort{}, false
+	}
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil || ap.Port() != 6767 || ap.Addr().Zone() != "" || !tsaddr.IsTailscaleIP(ap.Addr()) {
 		return netip.AddrPort{}, false
 	}
 	return ap, true
+}
+
+func parseThreeOctets(s string) (byte, byte, byte, bool) {
+	var octets [3]byte
+	idx := 0
+	for k := range 3 {
+		if idx >= len(s) {
+			return 0, 0, 0, false
+		}
+		start := idx
+		v := 0
+		for idx < len(s) && s[idx] != '.' {
+			c := s[idx]
+			if c < '0' || c > '9' {
+				return 0, 0, 0, false
+			}
+			v = v*10 + int(c-'0')
+			if v > 255 {
+				return 0, 0, 0, false
+			}
+			idx++
+		}
+		digits := idx - start
+		if digits == 0 || (digits > 1 && s[start] == '0') {
+			return 0, 0, 0, false
+		}
+		octets[k] = byte(v)
+		if k < 2 {
+			if idx >= len(s) || s[idx] != '.' {
+				return 0, 0, 0, false
+			}
+			idx++
+		} else if idx != len(s) {
+			return 0, 0, 0, false
+		}
+	}
+	return octets[0], octets[1], octets[2], true
 }
 
 // Dial is never allowed to escape to an ordinary system connection.

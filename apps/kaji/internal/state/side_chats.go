@@ -61,8 +61,7 @@ func (s *AppState) sessionUntracked(id string) *protocol.SessionSnapshot {
 	}
 	list := s.Sessions.GetUntracked()
 	if idx := s.sessionIdx.findSession(list, id); idx >= 0 {
-		cp := list[idx]
-		return &cp
+		return &list[idx]
 	}
 	return nil
 }

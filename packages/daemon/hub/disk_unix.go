@@ -22,14 +22,6 @@ func sameDisk(a, b string) bool {
 	return one.Dev == two.Dev
 }
 
-func diskDeviceID(path string) (uint64, bool) {
-	var st syscall.Stat_t
-	if err := syscall.Stat(path, &st); err != nil {
-		return 0, false
-	}
-	return uint64(st.Dev), true
-}
-
 // hashRegularFileFast opens path via raw syscall.Open, stats via syscall.Fstat, and hashes using buf to avoid *os.File / finalizer / poll.FD allocations per file.
 func hashRegularFileFast(path string, h hash.Hash, buf []byte, arena *stringArena) (size int64, mode uint32, modTime int64, sum string, isReg bool, usedFast bool, err error) {
 	var fd int

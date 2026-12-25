@@ -193,3 +193,36 @@ func TestNormalizeServiceEnvNameAndPortRange(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessCarriageReturnsMixedASCIIAndUTF8Lines(t *testing.T) {
+	cases := []string{
+		"1234567890abcdef\r日本語\nplain ascii\n",
+		"日本語1234567890\r12345678\rXY\n",
+		"0123456\r78901234\r01234567890123456789\rshort\n",
+		"prefix-0123456789-αβγ\rshort\n",
+		"ascii-only-line-with-many-frames\rframe1\rframe2\rframe3\rfinal",
+		"a\rb\rc\rd\re\rf\rg\rh\ri\rj\rk\n",
+	}
+	for _, tc := range cases {
+		got := ProcessCarriageReturns(tc)
+		want := referenceProcessCR(tc)
+		if got != want {
+			t.Fatalf("input=%q: got=%q want=%q", tc, got, want)
+		}
+	}
+}
+
+func TestAccumulatorInPlaceSplitBoundary(t *testing.T) {
+	// Fill to exactly MaxCommandOutputBytes (not truncated), then append 1 byte to trigger in-place split.
+	var a Accumulator
+	full := strings.Repeat("a", MaxCommandOutputBytes-10) + "0123456789"
+	a.Append(full)
+	if a.Truncated() || a.String() != full {
+		t.Fatalf("exact max: truncated=%v len=%d", a.Truncated(), len(a.String()))
+	}
+	a.Append("Z")
+	out := a.String()
+	if !a.Truncated() || len(out) > MaxCommandOutputBytes || !strings.HasPrefix(out, "aaaa") || !strings.HasSuffix(out, "0123456789Z") {
+		t.Fatalf("after +1 byte: truncated=%v len=%d suffix=%q", a.Truncated(), len(out), out[max(0, len(out)-16):])
+	}
+}
