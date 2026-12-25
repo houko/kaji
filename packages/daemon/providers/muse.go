@@ -946,7 +946,7 @@ func (t *museTurn) permission(a msp.Approval) {
 	}
 }
 
-// museChoice picks the Muse action for a Kaji decision: allow once, allow for the session (or persistently), or deny, falling back to abort.
+// museChoice picks the Muse action for a Kaji decision. Both approvals take the single grant, since Kaji itself remembers "always" for the session, then a grant for the session; a wider one is left to "always" with nothing narrower on offer. A denial falls back to abort.
 func museChoice(choices []msp.Choice, d protocol.PermissionDecision) (string, bool) {
 	find := func(match func(msp.Choice) bool) (string, bool) {
 		for _, c := range choices {
@@ -956,14 +956,17 @@ func museChoice(choices []msp.Choice, d protocol.PermissionDecision) (string, bo
 		}
 		return "", false
 	}
-	switch d {
-	case protocol.PermissionAllowAlways:
-		if id, ok := find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") && c.Scope != "once" }); ok {
+	if d == protocol.PermissionAllowOnce || d == protocol.PermissionAllowAlways {
+		if id, ok := find(func(c msp.Choice) bool { return c.Decision == "approved" && c.Scope == "once" }); ok {
 			return id, true
 		}
-		fallthrough
-	case protocol.PermissionAllowOnce:
-		return find(func(c msp.Choice) bool { return c.Decision == "approved" && c.Scope == "once" })
+		if id, ok := find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") && c.Scope == "session" }); ok {
+			return id, true
+		}
+		if d == protocol.PermissionAllowAlways {
+			return find(func(c msp.Choice) bool { return strings.HasPrefix(c.Decision, "approved") })
+		}
+		return "", false
 	}
 	if id, ok := find(func(c msp.Choice) bool { return c.Decision == "denied" && c.Scope == "once" }); ok {
 		return id, true
