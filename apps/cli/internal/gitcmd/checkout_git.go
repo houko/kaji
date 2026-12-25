@@ -346,6 +346,9 @@ func newCheckoutCommitCmd(cwd *string) *cobra.Command {
 					if err != nil {
 						return err
 					}
+					if staged.Problem != "" {
+						return errors.New(staged.Problem)
+					}
 					if len(staged.Files) == 0 {
 						return errors.New("nothing staged to commit")
 					}

@@ -768,6 +768,9 @@ func (r *Runner) newContents(run protocol.ReviewRun, notes []protocol.ReviewNote
 	if reviewed, ok := r.agents.Get(run.AgentID); ok && reviewed.Cwd != "" {
 		cwd = reviewed.Cwd
 	}
+	if root, err := r.git.RepoRoot(context.Background(), cwd); err == nil {
+		cwd = root
+	}
 	out := map[string]string{}
 	for _, n := range notes {
 		if _, seen := out[n.File]; seen || n.OnOldSide() {

@@ -67,6 +67,15 @@ func resolveSafe(root, rel string) (string, error) {
 	return full, nil
 }
 
+// InWorkspace is how the workspace at root names the entry name: relative to root, in slashes. An absolute name must lie in root.
+func InWorkspace(root, name string) (string, error) {
+	full, err := resolveSafe(root, name)
+	if err != nil {
+		return "", err
+	}
+	return relativeTo(root, full), nil
+}
+
 func relativeInside(dir, path string) (string, bool) {
 	rel, err := filepath.Rel(dir, path)
 	return rel, err == nil && filepath.IsLocal(rel)

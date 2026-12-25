@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -94,7 +95,7 @@ func (b *diffBudget) give(n int) {
 	b.remaining += n
 }
 
-// DiffWithOptions returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
+// DiffWithOptions names files from the repository root, wherever cwd is in it. It returns per-file diffs (old/new contents and unified patch) for the requested compare mode, honoring ignore-whitespace, binary detection, and per-file and total size caps.
 func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOptions) (protocol.CheckoutDiffResponse, error) {
 	mode := opts.Mode
 	if mode == "" {
@@ -104,6 +105,14 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	if !s.IsGitRepo(ctx, cwd) {
 		resp.Problem = cwd + " is not a git repository"
 		return resp, nil
+	}
+	cwd, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return resp, err
+	}
+	opts.Paths = slices.Clone(opts.Paths)
+	for i, p := range opts.Paths {
+		opts.Paths[i] = rootName(p)
 	}
 	budget := newDiffBudget(opts.Paths, opts.LoadGenerated)
 	ws := opts.IgnoreWhitespace
@@ -185,6 +194,10 @@ func (s *Service) missingPaths(ctx context.Context, cwd string, paths []string, 
 		if slices.ContainsFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == p || f.OldPath == p }) {
 			continue
 		}
+		if p != "" && !filepath.IsLocal(filepath.FromSlash(p)) {
+			missing = append(missing, p)
+			continue
+		}
 		if _, err := os.Lstat(filepath.Join(cwd, p)); err == nil {
 			continue
 		}
@@ -201,6 +214,14 @@ func (s *Service) missingPaths(ctx context.Context, cwd string, paths []string, 
 // rootPath is the pathspec of one file named from the repository root, as diffs name them.
 func rootPath(p string) string { return ":(top,literal)" + p }
 
+// rootName is p the way git names files, "" for the root itself. git does not clean the paths given to rootPath, such as ./main.go.
+func rootName(p string) string {
+	if p = path.Clean(filepath.ToSlash(p)); p == "." {
+		return ""
+	}
+	return p
+}
+
 // comparisonBase resolves the commit the branch comparisons start from: the branch point from baseRef (default branch when empty), or baseRef itself, the local branch before origin's, without a common history. A base that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing; found is then false.
 func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base string, found bool) {
 	if strings.TrimSpace(baseRef) == "" {
@@ -209,7 +230,7 @@ func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
 		return point, true
 	}
-	for _, ref := range []string{baseRef, "origin/" + baseRef} {
+	for _, ref := range []string{s.branchRef(ctx, cwd, baseRef), "refs/remotes/origin/" + baseRef} {
 		if s.resolvesToCommit(ctx, cwd, ref) {
 			return ref, true
 		}
@@ -219,7 +240,7 @@ func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base
 
 // branchPoint returns the commit where HEAD left base: its merge base with the local base or with origin's copy of it, whichever is newer. The local base is often behind origin, and the commits HEAD took from origin in the meantime are not its own.
 func (s *Service) branchPoint(ctx context.Context, cwd, base string) (string, error) {
-	local, err := mergeBase(ctx, cwd, base)
+	local, err := mergeBase(ctx, cwd, s.branchRef(ctx, cwd, base))
 	remote, remoteErr := mergeBase(ctx, cwd, "refs/remotes/origin/"+base)
 	if remoteErr != nil || (err == nil && !s.IsAncestor(ctx, cwd, local, remote)) {
 		return local, err
@@ -388,7 +409,7 @@ func (s *Service) BlobText(ctx context.Context, cwd, id string) (string, error) 
 	return runGit(ctx, cwd, "cat-file", "blob", id)
 }
 
-// FileVersion reads the version of path with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
+// FileVersion reads the version of path, named from the repository root as in a diff, with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
 func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit int64) ([]byte, error) {
 	if !blobIDPattern.MatchString(blob) {
 		return nil, errors.New("invalid blob id")
@@ -403,6 +424,13 @@ func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit
 			return nil, errors.New("this version is in Git LFS")
 		}
 		return []byte(content), err
+	}
+	cwd, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return nil, err
+	}
+	if s.ownFile(cwd, filepath.Join(cwd, path)) {
+		return nil, errOwnFile
 	}
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
@@ -444,16 +472,15 @@ func blobID(content []byte) string {
 
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
 func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptions, budget *diffBudget) []protocol.CheckoutDiffFile {
-	out, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
+	args := []string{"ls-files", "--others", "--exclude-standard", "-z", "--"}
+	for _, p := range opts.Paths {
+		args = append(args, rootPath(p))
+	}
+	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
 		return nil
 	}
-	var paths []string
-	for _, rel := range strings.Split(out, "\x00") {
-		if rel != "" && (len(opts.Paths) == 0 || slices.Contains(opts.Paths, rel)) {
-			paths = append(paths, rel)
-		}
-	}
+	paths := nulList(out)
 	listed := make([]protocol.CheckoutDiffFile, len(paths))
 	for i, rel := range paths {
 		listed[i] = protocol.CheckoutDiffFile{Path: rel, Status: diffStatusUntracked}
@@ -462,7 +489,7 @@ func (s *Service) untrackedFiles(ctx context.Context, cwd string, opts DiffOptio
 	var files []protocol.CheckoutDiffFile
 	for _, f := range listed {
 		gen.markByPath(&f)
-		raw, err := readWorkingFile(filepath.Join(cwd, f.Path))
+		raw, err := s.readUntracked(cwd, f.Path)
 		if err != nil {
 			files = append(files, f)
 			continue
