@@ -171,6 +171,20 @@ func TestCoveredPeopleHaveNoClickPoint(t *testing.T) {
 	if _, _, ok := w.clickPoint(people, 0, 800, 600); ok {
 		t.Fatal("the sign covers the person")
 	}
+	// Overflow (>16 overlapping signs) must still preserve exact signAt fallback behavior.
+	manySigns := make([]signHit, 20)
+	for i := range manySigns {
+		manySigns[i] = signHit{room: "other", seat: -1, x0: 90, y0: 90, x1: 150, y1: 190}
+	}
+	w.signs = manySigns
+	if _, _, ok := w.clickPoint(people, 0, 800, 600); ok {
+		t.Fatal("overflow signs cover the person")
+	}
+	// Topmost sign belonging to the same person allows clicking.
+	w.signs = append(w.signs, signHit{room: "lobby", seat: 1, x0: 90, y0: 90, x1: 150, y1: 190})
+	if _, _, ok := w.clickPoint(people, 0, 800, 600); !ok {
+		t.Fatal("same-person topmost sign should allow click")
+	}
 }
 
 // At eye level the wall behind reception hides the people on its far side.

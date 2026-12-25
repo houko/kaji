@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -78,6 +79,31 @@ func TestPaletteFilterMatchesBaseFilterCommands(t *testing.T) {
 	}
 	if got, want := idsOf(pf.Filter(items2, "auth")), idsOf(base.FilterCommands(items2, "auth")); !slices.Equal(got, want) {
 		t.Fatalf("after slice swap: got %v, want %v", got, want)
+	}
+	// Exercise single-char, punctuation, digit, and non-ASCII char masks.
+	for _, q := range []string{"x", "z", "d", "4", "/", "-", "ü", "日", "auth!", "deploy prod"} {
+		got := idsOf(pf.Filter(items, q))
+		want := idsOf(base.FilterCommands(items, q))
+		if !slices.Equal(got, want) {
+			t.Fatalf("mask query %q: got %v, want %v", q, got, want)
+		}
+	}
+}
+
+func TestPaneIconAndLabelParity(t *testing.T) {
+	var cx *core.Scope
+	nsgotest.Start(t, func(sc *core.Scope) core.Node {
+		cx = sc
+		return core.Group{}
+	}, nsgotest.Idiom(core.IdiomDesktop))
+	allPanes := append(slices.Clone(shellkit.WorkspacePanes),
+		state.PaneRepository, state.PaneCanvas, state.PaneSideChat, state.PaneSessionChat, state.PaneKind("unknown"))
+	for _, k := range allPanes {
+		iconFn, labelFn := shellkit.PaneMeta(cx, k)
+		gotIcon, gotLabel := shellkit.PaneIconAndLabel(cx, k)
+		if gotLabel != labelFn() || gotIcon != iconFn() {
+			t.Errorf("PaneIconAndLabel(%q) mismatch: got (%v, %q), want (%v, %q)", k, gotIcon, gotLabel, iconFn(), labelFn())
+		}
 	}
 }
 

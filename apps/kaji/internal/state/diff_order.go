@@ -30,16 +30,67 @@ type DiffRankedOrder struct {
 
 // DiffOrderHash identifies a diff's set of changed files and their stats, so a ranking is only offered for the diff it was made from.
 func DiffOrderHash(files []protocol.CheckoutDiffFile) string {
-	lines := make([]string, 0, len(files))
-	for _, f := range files {
-		lines = append(lines, f.Path+"\x00"+f.Status+"\x00"+strconv.Itoa(f.Additions)+"\x00"+strconv.Itoa(f.Deletions))
+	n := len(files)
+	if n == 0 {
+		sum := sha1.Sum(nil)
+		return hex.EncodeToString(sum[:])
 	}
-	sort.Strings(lines)
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
+	}
+	slices.SortFunc(idx, func(i, j int) int {
+		a, b := &files[i], &files[j]
+		if a.Path != b.Path {
+			if a.Path < b.Path {
+				return -1
+			}
+			return 1
+		}
+		if a.Status != b.Status {
+			if a.Status < b.Status {
+				return -1
+			}
+			return 1
+		}
+		// Match lexicographical ordering of strconv.Itoa(Additions)+"\x00"+strconv.Itoa(Deletions).
+		if a.Additions != b.Additions {
+			var ba, bb [24]byte
+			sa := string(strconv.AppendInt(ba[:0], int64(a.Additions), 10))
+			sb := string(strconv.AppendInt(bb[:0], int64(b.Additions), 10))
+			if sa < sb {
+				return -1
+			}
+			return 1
+		}
+		if a.Deletions != b.Deletions {
+			var ba, bb [24]byte
+			sa := string(strconv.AppendInt(ba[:0], int64(a.Deletions), 10))
+			sb := string(strconv.AppendInt(bb[:0], int64(b.Deletions), 10))
+			if sa < sb {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
 	h := sha1.New()
-	for _, l := range lines {
-		h.Write([]byte(l + "\n"))
+	var buf [128]byte
+	for _, i := range idx {
+		f := &files[i]
+		b := buf[:0]
+		b = append(b, f.Path...)
+		b = append(b, 0)
+		b = append(b, f.Status...)
+		b = append(b, 0)
+		b = strconv.AppendInt(b, int64(f.Additions), 10)
+		b = append(b, 0)
+		b = strconv.AppendInt(b, int64(f.Deletions), 10)
+		b = append(b, '\n')
+		h.Write(b)
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	var sum [sha1.Size]byte
+	return hex.EncodeToString(h.Sum(sum[:0]))
 }
 
 // DiffRankFiles is the ranking request's view of a diff: each path once with its stats, a path's staged and unstaged entries summed.
@@ -144,12 +195,22 @@ func withEntry(m map[string]DiffRankedOrder, key string, v DiffRankedOrder) map[
 
 // OrderedPaths lists the distinct paths of files in the order the pane stacks them: the paths order names first, in its order, then the rest in file tree order, and generated files after all the others.
 func OrderedPaths(files []protocol.CheckoutDiffFile, order []string) []string {
-	generated := map[string]bool{}
-	for _, f := range files {
-		generated[f.Path] = generated[f.Path] || f.Generated
+	if len(files) == 0 {
+		return nil
+	}
+	generated := make(map[string]bool, len(files))
+	hasGenerated := false
+	for i := range files {
+		f := &files[i]
+		if f.Generated {
+			hasGenerated = true
+			generated[f.Path] = true
+		} else if _, ok := generated[f.Path]; !ok {
+			generated[f.Path] = false
+		}
 	}
 	out := make([]string, 0, len(generated))
-	listed := map[string]bool{}
+	listed := make(map[string]bool, len(generated))
 	add := func(p string) {
 		if _, ok := generated[p]; ok && !listed[p] {
 			listed[p] = true
@@ -162,6 +223,8 @@ func OrderedPaths(files []protocol.CheckoutDiffFile, order []string) []string {
 	for _, p := range DiffTreeFiles(BuildDiffTree(files)) {
 		add(p)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return !generated[out[i]] && generated[out[j]] })
+	if hasGenerated {
+		sort.SliceStable(out, func(i, j int) bool { return !generated[out[i]] && generated[out[j]] })
+	}
 	return out
 }

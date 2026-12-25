@@ -677,6 +677,20 @@ func TestDiagnosticRunsACPProbe(t *testing.T) {
 	}
 }
 
+func TestSnapshotsSayWhichProvidersSteer(t *testing.T) {
+	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"mine": {Extends: "codex", Label: "My Codex"}}})
+	defer r.Close()
+	got := make(map[string]bool)
+	for _, s := range r.Snapshots(context.Background()) {
+		got[s.Provider] = s.Steers
+	}
+	for id, want := range map[string]bool{"codex": true, "mine": true, protocol.KajiAgentProviderID: true, "claude": false, "gemini": false, "demo": false} {
+		if steers, ok := got[id]; !ok || steers != want {
+			t.Errorf("%s: steers %v (listed %v), want %v", id, steers, ok, want)
+		}
+	}
+}
+
 func TestSnapshotSaysWhatItsModelListIsWorth(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	command := []string{writeHelperWrapper(t, "acp-rich"), "--acp"}

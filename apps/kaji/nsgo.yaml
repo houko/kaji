@@ -57,6 +57,9 @@ apple:
     NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
     NSLocalNetworkUsageDescription: Connect to your computer on the same network.
+    # The browser shows a paired computer's web servers over plain HTTP, from a port the app forwards on this device's loopback address.
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
   # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 
@@ -77,6 +80,8 @@ android:
     - RECORD_AUDIO
     - POST_NOTIFICATIONS
   share_types: [text/*, image/*, application/pdf, "*/*"]
+  # For the browser's forwarded ports, as NSAllowsLocalNetworking above.
+  loopback_cleartext: true
 
 licenses:
   allow:
