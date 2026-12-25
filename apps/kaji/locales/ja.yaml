@@ -854,6 +854,8 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+settingsEnterToSendOffDetail:
+  message: "Return で改行、{key} で送信します"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:

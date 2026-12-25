@@ -146,6 +146,7 @@ var Parameters = map[string][]string{
 	"SidebarScriptsRunning":             {"names"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
+	"SettingsEnterToSendOffDetail":      {"key"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsProviderPathSaved":         {"name"},
 	"PairDeviceHost":                    {"host"},
@@ -691,6 +692,7 @@ type Translation struct {
 	SidebarScriptsRunning             func(names string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
+	SettingsEnterToSendOffDetail      func(key string) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsProviderPathSaved         func(name string) string
 	PairDeviceHost                    func(host string) string
@@ -9322,6 +9324,7 @@ func init() {
 		i18n.MessageSpec{Key: "sidebarScriptsRunning", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderCustomInvalid", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProviderPathSaved", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pairDeviceHost", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -10063,6 +10066,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TerminalImportFailed != nil {
 		s.TerminalImportFailed = t.TerminalImportFailed
+	}
+	if t.SettingsEnterToSendOffDetail != nil {
+		s.SettingsEnterToSendOffDetail = t.SettingsEnterToSendOffDetail
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
@@ -18389,6 +18395,53 @@ func SettingsEnterToSendDetail(cx *core.Scope) string {
 // SettingsEnterToSendDetail is the package's SettingsEnterToSendDetail in the language of msgs.
 func (msgs Messages) SettingsEnterToSendDetail() string {
 	return msgs.text(textSettingsEnterToSendDetail)
+}
+
+// SettingsEnterToSendOffDetail says "Return starts a new line; {key} sends"
+// in the language the app shows under cx.
+func SettingsEnterToSendOffDetail(cx *core.Scope, key string) string {
+	return For(cx).SettingsEnterToSendOffDetail(key)
+}
+
+// SettingsEnterToSendOffDetail is the package's SettingsEnterToSendOffDetail in the language of msgs.
+func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsEnterToSendOffDetail(key))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsEnterToSendOffDetail", key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsEnterToSendOffDetail; f != nil {
+					return f(key)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsEnterToSendOffDetail", key); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsEnterToSendOffDetail; f != nil {
+					return f(key)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Return starts a new line; " + msgs.arg(key) + " sends"
+		case "ja":
+			return "Return で改行、" + key + " で送信します"
+		case "zh-Hans":
+			return "回车换行，" + key + " 发送"
+		}
+	}
 }
 
 // SettingsPrivacy says "Privacy"

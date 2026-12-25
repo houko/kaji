@@ -875,6 +875,8 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+settingsEnterToSendOffDetail:
+  message: "Return starts a new line; {key} sends"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
