@@ -562,6 +562,7 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	if baseBranch == "" || baseBranch == "HEAD" || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
 		return baseBranch
 	}
+	s.fetchMissingCommit(ctx, repoRoot, baseBranch)
 	local, remote := "refs/heads/"+baseBranch, "refs/remotes/origin/"+baseBranch
 	hasLocal := s.refExists(ctx, repoRoot, local)
 	if !hasLocal && !s.refExists(ctx, repoRoot, remote) && s.resolvesToCommit(ctx, repoRoot, baseBranch) {

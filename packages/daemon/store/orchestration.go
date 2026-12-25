@@ -32,6 +32,22 @@ type FinishSubscription struct {
 	Done      bool      `json:"done,omitempty"`
 	Report    string    `json:"report,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Branch is the branch a swarm worker commits its work to; the report about its end names it.
+	Branch string `json:"branch,omitempty"`
+	// Remote is set for a child on a connected host, whose ChildAgentID is then the reference <serverId>/<agentId>. The daemon asks that host how the child is doing.
+	Remote *RemoteChild `json:"remote,omitempty"`
+}
+
+// RemoteChild locates a swarm worker on a connected host and the checkout its commits are brought back to.
+type RemoteChild struct {
+	ServerID    string `json:"serverId"`
+	HostName    string `json:"hostName"`
+	AgentID     string `json:"agentId"`
+	WorkspaceID string `json:"workspaceId"`
+	Title       string `json:"title,omitempty"`
+	// RepoDir is the caller's checkout and BaseSHA the commit the worker started from.
+	RepoDir string `json:"repoDir"`
+	BaseSHA string `json:"baseSha"`
 }
 
 // ParentQuestion is a child agent's open ask_parent question; the child awaits the parent's reply until the question is answered, times out or either agent goes away.

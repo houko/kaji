@@ -101,6 +101,9 @@ func (m *Manager) GatherFinish(callerID string, agentIDs []string) ([]string, er
 
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
 func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.AgentSnapshot, n finishNotice, turnID string) {
+	if n.work == "" && sub.Branch != "" {
+		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
+	}
 	report := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
@@ -156,12 +159,18 @@ func (m *Manager) deliverGathered(groupID string) {
 		return
 	}
 	slices.SortFunc(group, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
-	reports := []string{fmt.Sprintf("All %d agents you gathered are done.", len(group))}
+	var reports []string
+	if len(group) > 1 {
+		reports = append(reports, fmt.Sprintf("All %d agents you gathered are done.", len(group)))
+	}
 	titles := make([]string, len(group))
 	for i, sub := range group {
 		reports = append(reports, sub.Report)
 		child, _ := m.Get(sub.ChildAgentID)
 		titles[i] = child.Title
+		if sub.Remote != nil {
+			titles[i] = sub.Remote.Title
+		}
 		if titles[i] == "" {
 			titles[i] = sub.ChildAgentID
 		}

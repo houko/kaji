@@ -68,11 +68,15 @@ type DeliveryReceipt struct {
 }
 
 type orchestration struct {
-	mu          sync.Mutex
-	secret      []byte
-	tools       RuntimeTools
-	launch      map[string]store.AgentLaunchConfig
-	subs        map[string]store.FinishSubscription
+	mu     sync.Mutex
+	secret []byte
+	tools  RuntimeTools
+	launch map[string]store.AgentLaunchConfig
+	subs   map[string]store.FinishSubscription
+	// following holds the subscriptions whose remote child is being followed (see swarm.go); remotePoll is the constant remotePollInterval, shorter in tests.
+	following   map[string]bool
+	remotePoll  time.Duration
+	fetchBranch BranchFetcher
 	timers      map[string]*time.Timer
 	followLimit time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
@@ -97,6 +101,8 @@ func newOrchestration() *orchestration {
 		subs:        make(map[string]store.FinishSubscription),
 		timers:      make(map[string]*time.Timer),
 		followLimit: FollowLimit,
+		following:   make(map[string]bool),
+		remotePoll:  remotePollInterval,
 
 		ownTurnGrace:      ownTurnGrace,
 		waitCheckInterval: waitCheckInterval,
@@ -138,14 +144,14 @@ func (m *Manager) loadOrchestration() error {
 	}
 	groups := make(map[string]bool)
 	for _, sub := range subs {
-		if m.Gone(sub.CallerAgentID) || m.Gone(sub.ChildAgentID) {
+		if m.Gone(sub.CallerAgentID) || (sub.Remote == nil && m.Gone(sub.ChildAgentID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
 			continue
 		}
 		if _, ok := m.Get(sub.CallerAgentID); !ok {
 			continue
 		}
-		if _, ok := m.Get(sub.ChildAgentID); !ok {
+		if _, ok := m.Get(sub.ChildAgentID); !ok && sub.Remote == nil {
 			continue
 		}
 		m.orch.mu.Lock()
@@ -797,6 +803,10 @@ type finishNotice struct {
 	permission  *protocol.AgentPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
+	// lastReply is the last response of a child on another host, whose timeline is not here.
+	lastReply string
+	// work says where the commits of a swarm worker are.
+	work string
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes.
@@ -995,6 +1005,7 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Age
 }
 
 func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, lastAssistant string) string {
+	lastAssistant = cmp.Or(n.lastReply, lastAssistant)
 	sections := []string{fmt.Sprintf("Agent %s (%s) %s.", child.ID, child.Title, n.reason)}
 	if n.reason == "errored" && child.LastError != "" {
 		sections = append(sections, "Error: "+child.LastError)
@@ -1007,6 +1018,9 @@ func formatFinishNotificationBody(child protocol.AgentSnapshot, n finishNotice, 
 	}
 	if n.held != nil {
 		sections = append(sections, n.held.Text()+". Messages sent to it wait until its limit is raised with `set_agent_limits`.")
+	}
+	if n.work != "" {
+		sections = append(sections, n.work)
 	}
 	if n.permission != nil {
 		payload := fmt.Sprintf("{\n  \"agentId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)

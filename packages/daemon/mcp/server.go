@@ -33,6 +33,8 @@ type ExtendedDeps struct {
 	Computer ComputerTools
 	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
 	Ops DaemonOps
+	// MachineStatus reads this host's live load for placing swarm workers; nil counts as idle.
+	MachineStatus func(ctx context.Context) protocol.MachineStatus
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
@@ -237,6 +239,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerPromptTools(c)
 	s.registerReviewTools(c)
 	s.registerLeadTools(c)
+	s.registerSwarmTool(c)
 	s.registerLockTools(c)
 	registerRemoteHostTools(c, s.remote)
 	registerMoveTools(c, s)
