@@ -24,7 +24,7 @@ func newCheckoutRepositoriesCmd(cwd *string) *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withCheckoutClient(cwd, time.Minute, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.FolderRepositories(ctx, *cwd)
+				res, err := cl.FolderRepositories(ctx, protocol.FolderRepositoriesRequest{Cwd: *cwd, Fresh: true})
 				if protocol.IsUnsupportedRPCError(err) {
 					return errors.New("the daemon runs an older Kaji that cannot list repositories; update it")
 				}

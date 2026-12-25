@@ -28,6 +28,7 @@ type surfaceDaemon struct {
 	fails map[string]string
 	held  map[string]chan struct{}
 	asked map[string]int
+	fresh int // requests that asked to look anew
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -69,7 +70,8 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		return nil
 	}
 	var req struct {
-		Cwd string `json:"cwd"`
+		Cwd   string `json:"cwd"`
+		Fresh bool   `json:"fresh"`
 	}
 	_ = json.Unmarshal(sm.Data, &req)
 	name := req.Cwd[min(1, len(req.Cwd)):]
@@ -108,6 +110,9 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	}
 	d.mu.Lock()
 	d.asked[sm.Type]++
+	if req.Fresh {
+		d.fresh++
+	}
 	if why := d.fails[sm.Type]; why != "" {
 		reply.Type, reply.Error, reply.Data = protocol.MsgRPCError, why, nil
 	}
@@ -158,6 +163,12 @@ func (d *surfaceDaemon) times(kind string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.asked[kind]
+}
+
+func (d *surfaceDaemon) searches() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.fresh
 }
 
 var surfaceReads = []string{protocol.MsgFileListReq, protocol.MsgCheckoutStatusReq, protocol.MsgCheckoutDiffReq, protocol.MsgCheckoutCommitsReq, protocol.MsgCheckoutBranchesReq}

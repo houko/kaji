@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // folderRepo makes a repository with one commit at path below root.
@@ -35,7 +37,7 @@ func writeFolderFile(t *testing.T, dir, name, text string) {
 
 func folderPaths(t *testing.T, s *Service, dir string) ([]string, bool) {
 	t.Helper()
-	res, err := s.FolderRepositories(context.Background(), dir)
+	res, err := s.FolderRepositories(context.Background(), dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +75,7 @@ func TestFolderRepositories(t *testing.T) {
 	writeFolderFile(t, web, "new.txt", "new\n")
 
 	s := NewService()
-	res, err := s.FolderRepositories(context.Background(), root)
+	res, err := s.FolderRepositories(context.Background(), root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +110,7 @@ func TestFolderRepositoriesCountsUpstream(t *testing.T) {
 	writeFolderFile(t, origin, "b.txt", "theirs again\n")
 	mustGit(t, origin, "commit", "-qam", "theirs again")
 	mustGit(t, app, "fetch", "-q")
-	res, err := NewService().FolderRepositories(context.Background(), root)
+	res, err := NewService().FolderRepositories(context.Background(), root, true)
 	if err != nil || len(res.Repositories) != 1 {
 		t.Fatalf("%+v, %v", res, err)
 	}
@@ -136,19 +138,108 @@ func TestFolderRepositoriesLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	found, incomplete, err := foldersWithGit(context.Background(), root)
+	found, incomplete, err := foldersWithGit(context.Background(), root, time.Minute, os.ReadDir)
 	if err != nil || len(found) != folderRepositoriesMax || !incomplete {
 		t.Fatalf("%d found, incomplete %v, %v", len(found), incomplete, err)
 	}
 	if paths, _ := folderPaths(t, NewService(), t.TempDir()); len(paths) != 0 {
 		t.Fatalf("an empty folder lists %v", paths)
 	}
-	if _, err := NewService().FolderRepositories(context.Background(), filepath.Join(root, "gone")); err == nil {
+	if _, err := NewService().FolderRepositories(context.Background(), filepath.Join(root, "gone"), true); err == nil {
 		t.Fatal("a folder that is not there gave no error")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := NewService().FolderRepositories(ctx, root); err == nil {
+	if _, err := NewService().FolderRepositories(ctx, root, true); err == nil {
 		t.Fatal("a search that was called off gave no error")
+	}
+}
+
+// Reading the home folder or one around it would ask for the user's documents and for the data of other apps.
+func TestFolderRepositoriesNotAroundHome(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "users", "ann")
+	folderRepo(t, home, "work/web")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, dir := range []string{home, home + string(filepath.Separator), filepath.Dir(home), root} {
+		if paths, incomplete := folderPaths(t, NewService(), dir); len(paths) != 0 || incomplete {
+			t.Errorf("%s lists %v (incomplete %v)", dir, paths, incomplete)
+		}
+	}
+	if paths, _ := folderPaths(t, NewService(), filepath.Join(home, "work")); !slices.Equal(paths, []string{"web"}) {
+		t.Errorf("a folder below home lists %v", paths)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(home, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	if paths, _ := folderPaths(t, NewService(), link); len(paths) != 0 {
+		t.Errorf("a link to the home folder lists %v", paths)
+	}
+	t.Setenv("HOME", link)
+	t.Setenv("USERPROFILE", link)
+	if paths, _ := folderPaths(t, NewService(), filepath.Dir(home)); len(paths) != 0 {
+		t.Errorf("the folder around a linked home lists %v", paths)
+	}
+}
+
+func TestFolderRepositoriesRemembersWhereTheyAre(t *testing.T) {
+	root := t.TempDir()
+	web := folderRepo(t, root, "web")
+	s := NewService()
+	list := func(fresh bool) (out []string) {
+		t.Helper()
+		res, err := s.FolderRepositories(context.Background(), root, fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range res.Repositories {
+			out = append(out, fmt.Sprintf("%s %d", r.Path, r.Status.ChangedFiles))
+		}
+		return out
+	}
+	list(false)
+	folderRepo(t, root, "api")
+	writeFolderFile(t, web, "a.txt", "two\n")
+	if got := list(false); !slices.Equal(got, []string{"web 1"}) {
+		t.Fatalf("soon after the search: %v, want where they were with how they are now", got)
+	}
+	if got := list(true); !slices.Equal(got, []string{"api 0", "web 1"}) {
+		t.Fatalf("a new search: %v", got)
+	}
+	if err := os.RemoveAll(web); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(false); !slices.Equal(got, []string{"api 0"}) {
+		t.Fatalf("after one was deleted: %v", got)
+	}
+	last := s.folderSearches.done[root]
+	last.at = last.at.Add(-folderSearchKept)
+	s.folderSearches.put(root, last)
+	folderRepo(t, root, "docs")
+	if got := list(false); !slices.Equal(got, []string{"api 0", "docs 0"}) {
+		t.Fatalf("a minute later: %v", got)
+	}
+}
+
+// A folder of a network drive that does not answer must not hold up what was found before it.
+func TestFolderSearchEndsInTime(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"api/.git", "slow", "web/.git"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer := make(chan struct{})
+	defer close(answer)
+	found, incomplete, err := foldersWithGit(context.Background(), root, 200*time.Millisecond, func(dir string) ([]os.DirEntry, error) {
+		if strings.HasSuffix(dir, "slow") {
+			<-answer
+		}
+		return os.ReadDir(dir)
+	})
+	if err != nil || !slices.Equal(found, []string{"api"}) || !incomplete {
+		t.Fatalf("found %v, incomplete %v, %v", found, incomplete, err)
 	}
 }

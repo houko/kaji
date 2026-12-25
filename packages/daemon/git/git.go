@@ -56,6 +56,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+
+	folderSearches folderSearches
 }
 
 type foundPR struct {
