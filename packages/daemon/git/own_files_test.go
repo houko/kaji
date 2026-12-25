@@ -3,6 +3,7 @@
 package git
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -80,5 +81,101 @@ func TestCheckoutInsideTheHomeIsRead(t *testing.T) {
 	}
 	if st := r.svc.LocalStatus(r.ctx, r.dir, ""); st.Additions != 1 {
 		t.Fatalf("status = %+v, want +1", st)
+	}
+}
+
+// TestOwnHomeIsNotRemoved has the daemon's home below the checkout, untracked but for one file, under a name that is a pattern to git and by a link.
+func TestOwnHomeIsNotRemoved(t *testing.T) {
+	const secret = "row of the database\n"
+	r := newTestRepo(t)
+	r.git("config", "core.excludesFile", filepath.Join(r.root, "none"))
+	home := filepath.Join(r.dir, "tools", "[k] aji")
+	r.svc.Home = home
+	r.write("tools/[k] aji/config.json", "{}\n")
+	r.commitAll("config")
+	dirty := func() {
+		r.write("tools/[k] aji/config.json", "changed\n")
+		r.write("tools/[k] aji/run/kaji.db", secret)
+		r.write("tools/k aji/mine.txt", "mine\n")
+		r.write("tools/mine.txt", "mine\n")
+		r.write("app.txt", "edited\n")
+	}
+	intact := func(what string) {
+		t.Helper()
+		db, _ := os.ReadFile(filepath.Join(home, "run", "kaji.db"))
+		config, _ := os.ReadFile(filepath.Join(home, "config.json"))
+		if string(db) != secret || string(config) != "changed\n" {
+			t.Fatalf("after %s the database is %q and the settings are %q", what, db, config)
+		}
+	}
+	const own = `M "tools/[k] aji/config.json"` + "\n" + `?? "tools/[k] aji/run/"`
+
+	dirty()
+	for _, dir := range []string{r.dir, home} {
+		for _, name := range []string{filepath.Join(home, "run"), home} {
+			if err := r.svc.Discard(r.ctx, dir, []string{name}); err == nil || !strings.Contains(err.Error(), "belongs to Kaji") {
+				t.Fatalf("discarding %s = %v, want it refused", name, err)
+			}
+		}
+	}
+	if err := r.svc.Discard(r.ctx, home, nil); err == nil || !strings.Contains(err.Error(), "belongs to Kaji") {
+		t.Fatalf("discarding everything in the home = %v, want it refused", err)
+	}
+	for _, paths := range [][]string{{"tools"}, nil} {
+		dirty()
+		if err := r.svc.Discard(r.ctx, r.dir, paths); err != nil {
+			t.Fatal(err)
+		}
+		intact("discard")
+		want := own
+		if paths != nil {
+			want = "M app.txt\n " + own
+		}
+		if got := r.git("status", "--porcelain"); got != want {
+			t.Fatalf("status after discarding %q = %q, want %q", paths, got, want)
+		}
+	}
+
+	dirty()
+	if _, err := r.svc.Stash(r.ctx, r.dir, "push", "aside"); err != nil {
+		t.Fatal(err)
+	}
+	intact("stash push")
+	if got := r.git("status", "--porcelain"); got != own {
+		t.Fatalf("status after the stash = %q, want %q", got, own)
+	}
+	if _, err := r.svc.Stash(r.ctx, r.dir, "pop", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.dir, "tools", "mine.txt")); string(got) != "mine\n" {
+		t.Fatalf("the stash brought back %q", got)
+	}
+
+	// The checkout is the home itself.
+	r.svc.Home = r.dir
+	before := r.git("status", "--porcelain")
+	if err := r.svc.Discard(r.ctx, r.dir, nil); err == nil || !strings.Contains(err.Error(), "belongs to Kaji") {
+		t.Fatalf("discard = %v, want it refused", err)
+	}
+	if _, err := r.svc.Stash(r.ctx, r.dir, "push", ""); err == nil || !strings.Contains(err.Error(), "belongs to Kaji") {
+		t.Fatalf("stash push = %v, want it refused", err)
+	}
+	if got := r.git("status", "--porcelain"); got != before {
+		t.Fatalf("status = %q, want %q", got, before)
+	}
+
+	// The home goes by the name of a link in the checkout.
+	r = newTestRepo(t)
+	real := t.TempDir()
+	r.svc.Home = filepath.Join(r.dir, ".kaji")
+	if err := os.Symlink(real, r.svc.Home); err != nil {
+		t.Skip(err)
+	}
+	r.write("mine.txt", "mine\n")
+	if err := r.svc.Discard(r.ctx, r.dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("status", "--porcelain"); got != "?? .kaji" {
+		t.Fatalf("status = %q, want only the link", got)
 	}
 }

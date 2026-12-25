@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,8 +44,34 @@ type Service struct {
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
 
-// gitTimeout bounds a git command whose caller set no deadline.
-var gitTimeout = 20 * time.Second
+var (
+	// gitTimeout bounds a git command whose caller set no deadline.
+	gitTimeout = 20 * time.Second
+	// gitGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
+	gitGrace = 5 * time.Second
+)
+
+// execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
+func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = cwd
+	cmd.Env = env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = gitGrace
+	stopWithChildren(cmd)
+	err := cmd.Run()
+	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return stdout.String(), nil
+	}
+	if ctx.Err() != nil {
+		killChildren(cmd)
+		err = ctx.Err()
+	}
+	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
+}
 
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
@@ -53,25 +80,19 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 		defer cancel()
 	}
 	for attempt := 1; ; attempt++ {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = cwd
-		cmd.Env = gitEnv()
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout = &stdout
-		cmd.Stderr = &stderr
-		err := cmd.Run()
+		out, err := execGit(ctx, cwd, gitEnv(), args...)
 		if err == nil {
-			return stdout.String(), nil
+			return out, nil
 		}
 		// Another git process holds the index lock for a moment, such as a diff refreshing the index, which git does whenever it can take the lock. git exits before changing anything or running hooks when it cannot take the lock, so the command can run again.
-		if attempt < indexLockAttempts && strings.Contains(stderr.String(), "index.lock") && ctx.Err() == nil {
+		if attempt < indexLockAttempts && strings.Contains(err.stderr, "index.lock") && ctx.Err() == nil {
 			select {
 			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
 				continue
 			case <-ctx.Done():
 			}
 		}
-		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
+		return out, err
 	}
 }
 
@@ -94,6 +115,9 @@ func (e *gitCmdError) Error() string {
 	msg := strings.TrimSpace(e.stderr)
 	if msg == "" {
 		msg = strings.TrimSpace(e.stdout)
+	}
+	if errors.Is(e.err, context.DeadlineExceeded) {
+		msg = strings.TrimSuffix("it took too long and was stopped: "+msg, ": ")
 	}
 	if msg == "" {
 		msg = e.err.Error()
@@ -374,6 +398,41 @@ func (s *Service) readUntracked(root, rel string) ([]byte, error) {
 
 var errOwnFile = errors.New("the file belongs to Kaji itself")
 
+// homeIn lists the daemon's home relative to the checkout at root, "." when it is the root itself: by the name it goes by and, where that is a link, by the one it leads to. The list is empty when the home lies elsewhere.
+func (s *Service) homeIn(root string) []string {
+	top, err := os.Stat(root)
+	if err != nil || s.Home == "" {
+		return nil
+	}
+	var names []string
+	for _, home := range []string{filepath.Clean(s.Home), realPath(s.Home)} {
+		for dir := home; ; dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil && os.SameFile(info, top) {
+				if rel, err := filepath.Rel(dir, home); err == nil && !slices.Contains(names, filepath.ToSlash(rel)) {
+					names = append(names, filepath.ToSlash(rel))
+				}
+				break
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+	}
+	return names
+}
+
+// exceptPaths are the pathspecs that leave out names, which are relative to the root of the checkout.
+func exceptPaths(names []string) []string {
+	specs := make([]string, len(names))
+	for i, name := range names {
+		specs[i] = ":(exclude,top,literal,icase)" + name
+	}
+	return specs
+}
+
+// ignorePattern escapes a path for a gitignore pattern.
+var ignorePattern = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
+
 func readWorktreeFile(absPath string) string {
 	b, err := readWorkingFile(absPath)
 	if err != nil {
@@ -493,8 +552,11 @@ func (s *Service) Branches(ctx context.Context, cwd string) ([]string, error) {
 	return branches, nil
 }
 
-// SwitchBranch switches to an existing branch or creates a new branch.
+// SwitchBranch switches to an existing branch or creates a new branch. A name that only a remote branch has makes the local branch that tracks it.
 func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create bool) error {
+	// The files, LFS downloads and hook of a large repository take as long here as for a new worktree. A client that goes away does not stop git halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeAddTimeout)
+	defer cancel()
 	if create {
 		_, err := runGit(ctx, cwd, "checkout", "-b", branch)
 		return err
@@ -502,8 +564,14 @@ func (s *Service) SwitchBranch(ctx context.Context, cwd, branch string, create b
 	if strings.HasPrefix(branch, "-") && branch != "-" {
 		return fmt.Errorf("invalid branch name %q", branch)
 	}
-	// Without the separator git takes a name that is no branch as a file and throws away its changes.
-	_, err := runGit(ctx, cwd, "checkout", branch, "--")
+	// Not checkout, which takes a name that is no branch as a file and throws away its changes, and leaves the branch for a tag, a commit or a remote branch.
+	_, err := runGit(ctx, cwd, "switch", branch)
+	if err != nil && strings.Contains(err.Error(), "a branch is expected") {
+		if _, name, ok := strings.Cut(branch, "/"); ok && s.refExists(ctx, cwd, "refs/remotes/"+branch) {
+			return fmt.Errorf("%s is the remote's branch: switch to %s, which follows it", branch, name)
+		}
+		return fmt.Errorf("%s is a tag or a commit, not a branch", branch)
+	}
 	return err
 }
 
@@ -517,42 +585,67 @@ func literalPaths(paths []string) []string {
 }
 
 func (s *Service) Stage(ctx context.Context, cwd string, paths []string) error {
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "add", "-A")
+		_, err := runGit(mctx, cwd, "add", "-A")
 		return err
 	}
 	args := append([]string{"add", "--"}, literalPaths(paths)...)
-	_, err := runGit(ctx, cwd, args...)
+	_, err := runGit(mctx, cwd, args...)
 	return err
 }
 
 func (s *Service) Unstage(ctx context.Context, cwd string, paths []string) error {
-	if len(paths) == 0 {
-		_, err := runGit(ctx, cwd, "reset")
-		return err
+	mctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
+	// Everything is named too, because a reset without a path also ends a merge or cherry-pick in progress.
+	specs := []string{":/"}
+	if len(paths) > 0 {
+		specs = literalPaths(paths)
 	}
 	// HEAD is left out because it does not resolve before the first commit.
-	args := append([]string{"reset", "--"}, literalPaths(paths)...)
-	_, err := runGit(ctx, cwd, args...)
+	_, err := runGit(mctx, cwd, append([]string{"reset", "--"}, specs...)...)
 	return err
 }
 
-// Discard throws away the unstaged changes of the named files and folders and deletes the untracked ones, everything below cwd when none is named. A name that matches nothing fails before anything is touched.
+// Discard throws away the unstaged changes of the named files and folders and deletes the untracked ones, everything below cwd when none is named. A name that matches nothing fails before anything is touched. The daemon's own home stays as it is, and naming it fails.
 func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error {
+	ctx, cancel := withMutationTimeout(ctx)
+	defer cancel()
 	all := len(paths) == 0
 	if all {
 		paths = []string{"."}
 	}
+	root, err := s.RepoRoot(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	home := s.homeIn(root)
+	except := exceptPaths(home)
+	var ignore []string
+	for _, name := range home {
+		ignore = append(ignore, "-e", "/"+ignorePattern.Replace(name))
+	}
+	for _, p := range paths {
+		path := realPath(p)
+		if !filepath.IsAbs(p) {
+			path = filepath.Join(realPath(cwd), p)
+		}
+		if len(home) > 0 && s.ownFile(root, filepath.Join(path, "file")) {
+			return fmt.Errorf("%s belongs to Kaji itself, which is using it; nothing was discarded", path)
+		}
+	}
 	var tracked, untracked []string
 	for _, spec := range literalPaths(paths) {
-		known, err := runGit(ctx, cwd, "ls-files", "-z", "--", spec)
+		known, err := runGit(ctx, cwd, append([]string{"ls-files", "-z", "--", spec}, except...)...)
 		if err != nil {
 			return err
 		}
 		if known != "" {
 			tracked = append(tracked, spec)
 		}
-		would, err := runGit(ctx, cwd, "clean", "-nd", "--", spec)
+		would, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-nd"}, ignore, []string{"--", spec})...)
 		if err != nil {
 			return err
 		}
@@ -563,12 +656,12 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 		}
 	}
 	if len(tracked) > 0 {
-		if _, err := runGit(ctx, cwd, append([]string{"checkout", "--"}, tracked...)...); err != nil {
+		if _, err := runGit(ctx, cwd, slices.Concat([]string{"checkout", "--"}, tracked, except)...); err != nil {
 			return err
 		}
 	}
 	if len(untracked) > 0 {
-		if _, err := runGit(ctx, cwd, append([]string{"clean", "-fd", "--"}, untracked...)...); err != nil {
+		if _, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-fd"}, ignore, []string{"--"}, untracked)...); err != nil {
 			return err
 		}
 	}
@@ -625,23 +718,70 @@ func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	return err
 }
 
-// Stash runs git stash push / pop / list.
+// branchStash is the newest stash made on the branch that cwd has checked out, or "" when there are no stashes at all. All worktrees of a repository share their stashes, so the newest one can be the work of another.
+func branchStash(ctx context.Context, cwd string) (string, error) {
+	out, err := runGit(ctx, cwd, "stash", "list", "--format=%gs")
+	if err != nil || out == "" {
+		return "", err
+	}
+	branch := currentBranch(ctx, cwd)
+	if branch == "" {
+		branch = "(no branch)"
+	}
+	stashes := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	for i, subject := range stashes {
+		made, ok := strings.CutPrefix(subject, "WIP on ")
+		if !ok {
+			if made, ok = strings.CutPrefix(subject, "On "); !ok {
+				continue
+			}
+		}
+		made, _, _ = strings.Cut(made, ": ")
+		// git before 2.36 writes only what follows the last slash.
+		if made == branch || strings.HasSuffix(branch, "/"+made) && !localBranchExists(ctx, cwd, made) {
+			return fmt.Sprintf("stash@{%d}", i), nil
+		}
+	}
+	return "", fmt.Errorf("no stash was made on the current branch. The newest is %q; `git stash pop stash@{0}` applies it here anyway", stashes[0])
+}
+
+// Stash runs git stash push / pop / list. Push leaves the daemon's own home out, and pop takes the newest stash of the current branch.
 func (s *Service) Stash(ctx context.Context, cwd, action, message string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "pop":
-		before := unmergedFiles(ctx, cwd)
-		out, err := runGit(ctx, cwd, "stash", "pop")
-		if files := unmergedFiles(ctx, cwd); err != nil && len(before) == 0 && len(files) > 0 {
+		mctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
+		before := unmergedFiles(mctx, cwd)
+		args := []string{"stash", "pop"}
+		if entry, err := branchStash(mctx, cwd); err != nil {
+			return "", err
+		} else if entry != "" {
+			args = append(args, entry)
+		}
+		out, err := runGit(mctx, cwd, args...)
+		if files := unmergedFiles(context.WithoutCancel(ctx), cwd); err != nil && len(before) == 0 && len(files) > 0 {
 			return out, &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: "The stash conflicts with the current files, which now hold conflict markers. The stash entry is kept", ConflictFiles: files}
 		}
 		return out, err
 	case "list":
 		return runGit(ctx, cwd, "stash", "list")
 	default:
+		mctx, cancel := withMutationTimeout(ctx)
+		defer cancel()
+		args := []string{"stash", "push", "-u"}
 		if strings.TrimSpace(message) != "" {
-			return runGit(ctx, cwd, "stash", "push", "-u", "-m", message)
+			args = append(args, "-m", message)
 		}
-		return runGit(ctx, cwd, "stash", "push", "-u")
+		root, err := s.RepoRoot(mctx, cwd)
+		if err != nil {
+			return "", err
+		}
+		if home := s.homeIn(root); slices.Contains(home, ".") {
+			return "", fmt.Errorf("%s belongs to Kaji itself, which is using it; nothing was stashed", root)
+		} else if len(home) > 0 {
+			args = append(append(args, "--", ":/"), exceptPaths(home)...)
+		}
+		return runGit(mctx, cwd, args...)
 	}
 }
 
@@ -944,12 +1084,12 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 	if s.CurrentBranch(ctx, cwd) == "" {
 		return "", fmt.Errorf("%s has no branch checked out, so no branch would get the work: check out the one to merge into first", cwd)
 	}
-	head := headCommit(ctx, cwd)
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
+	head := headCommit(mctx, cwd)
 	out, err := runGit(mctx, cwd, "merge", "--no-edit", mergeName(mctx, cwd, "refs/heads/"+branch))
 	if err != nil {
-		err = s.undoMerge(ctx, cwd, head, true, err, "merge conflict")
+		err = s.undoMerge(ctx, cwd, head, "refs/heads/"+branch, true, err, "merge conflict")
 		var conflict *protocol.CheckoutError
 		if errors.As(err, &conflict) && len(conflict.ConflictFiles) > 0 {
 			conflict.Message += " in " + strings.Join(conflict.ConflictFiles, ", ")

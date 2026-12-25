@@ -123,7 +123,7 @@ func diffGitOp(app *state.AppState) gitOp {
 			return
 		}
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), state.GitChangeTimeout)
 			defer cancel()
 			if err := op(ctx, ws.Cwd); err != nil {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })

@@ -2063,6 +2063,12 @@ func (s *AppState) SteerActiveAgent(text string) {
 	}()
 }
 
+// Limits for requests that have git change a checkout. They are longer than the daemon's own, so its answer arrives.
+const (
+	GitChangeTimeout = 3 * time.Minute
+	GitSwitchTimeout = 35 * time.Minute
+)
+
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
@@ -2072,7 +2078,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), GitSwitchTimeout)
 		defer cancel()
 		if err := cl.SwitchBranch(ctx, ws.Cwd, branch, create); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })

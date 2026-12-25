@@ -16,6 +16,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// changeTimeout bounds a command that has git change the checkout. The daemon gives git two minutes, and its answer has to arrive.
+const changeTimeout = 3 * time.Minute
+
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
 	dir, err := checkoutDir(*cwd)
@@ -70,9 +73,9 @@ func NewCheckoutCmd() *cobra.Command {
 	mergeCmd := &cobra.Command{
 		Use:   "merge",
 		Short: "Merge the current branch into its base branch locally",
-		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone.",
+		Long:  "Merge the current branch into its base branch locally, in the worktree that has the base branch checked out, or in this one, which then returns to its branch. It is refused while a merge, rebase or cherry-pick is unfinished there or tracked files have uncommitted changes, and a merge that fails is undone; what was edited in its files meanwhile is kept. A merge that has begun ends in the daemon, also when this command is interrupted.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.MergeToBaseRequest{Cwd: cwd, BaseRef: base, RequireCleanTarget: requireClean, Strategy: protocol.MergeMethodMerge}
 				if squash {
 					req.Strategy = protocol.MergeMethodSquash
@@ -96,7 +99,7 @@ func NewCheckoutCmd() *cobra.Command {
 		Use:   "merge-from-base",
 		Short: "Merge the base branch into the current branch",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withCheckoutClient(&cwd, 3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withCheckoutClient(&cwd, changeTimeout, func(ctx context.Context, cl *client.Client) error {
 				clean := !allowDirty
 				if err := cl.MergeFromBase(ctx, protocol.MergeFromBaseRequest{Cwd: cwd, BaseRef: fromBase, RequireCleanTarget: &clean}); err != nil {
 					return describeCheckoutError(err)

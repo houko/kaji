@@ -96,6 +96,7 @@ What changed since the first release.
 
 ### Everything else
 
+- Staging, stashing and switching branches in a large repository get the time they need, and closing Kaji or losing the connection meanwhile no longer leaves the repository locked or half changed.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
