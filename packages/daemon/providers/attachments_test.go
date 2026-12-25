@@ -3,6 +3,8 @@
 package providers
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,5 +23,38 @@ func TestAppendAttachmentsRendersForgeItemsInline(t *testing.T) {
 	}
 	if only := appendAttachmentsToPrompt("Fix it", []protocol.AgentAttachment{issue}); strings.Contains(only, "<attachments>") {
 		t.Fatalf("empty file list rendered:\n%s", only)
+	}
+}
+
+func TestAttachmentsAloneSendNoEmptyText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(path, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shot := protocol.AgentAttachment{Type: "image", Name: "shot.png", Path: path, MimeType: "image/png", Data: "cG5n"}
+	req := TurnRequest{Attachments: []protocol.AgentAttachment{shot}}
+	for provider, blocks := range map[string][]map[string]any{
+		"acp":   buildACPPromptBlocks(req),
+		"codex": codexTurnInput(req),
+		"muse":  (&museTurn{}).turnInput(t.Context(), req.Prompt, req.Attachments, true),
+	} {
+		if len(blocks) != 1 || blocks[0]["type"] == "text" {
+			t.Errorf("%s sends %v, want the picture alone", provider, blocks)
+		}
+	}
+	if text, images := buildPiPromptAndImages("", req.Attachments); len(images) != 1 || !strings.Contains(text, "shot.png") {
+		t.Errorf("pi sends %q with %d pictures", text, len(images))
+	}
+	// Claude takes one text, which names the files.
+	if text := appendAttachmentsToPrompt("", req.Attachments); !strings.Contains(text, "shot.png") {
+		t.Errorf("claude sends %q", text)
+	}
+
+	// A prompt without attachments goes as it is, empty or not.
+	if blocks := buildACPPromptBlocks(TurnRequest{}); len(blocks) != 1 {
+		t.Errorf("acp sends %v for an empty prompt", blocks)
+	}
+	if blocks := codexTurnInput(TurnRequest{Prompt: "Why?", Attachments: req.Attachments}); len(blocks) != 2 || blocks[0]["text"] != "Why?" {
+		t.Errorf("codex sends %v", blocks)
 	}
 }

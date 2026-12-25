@@ -4,6 +4,7 @@ package workspaces
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,4 +122,61 @@ func WorktreeLifecycleVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:explorer-file-paseo.json", 5*time.Second)
 	app.Settle()
 	app.Screenshot("after-05-worktree-restored")
+}
+
+// WorktreeRemovalTold archives a worktree whose teardown fails: the app says why the worktree is still there, and Retry deletes it once the teardown works.
+func WorktreeRemovalTold(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	repo := filepath.Join(t.TempDir(), "acme-shop")
+	stopped := filepath.Join(repo, ".git", "database-stopped")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config, err := json.Marshal(map[string]any{"worktree": map[string]any{"teardown": `test -f "$(git rev-parse --git-common-dir)/database-stopped" || { echo The demo database is still running; exit 1; }`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "paseo.json"), config, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, repo, "init", "-b", "main")
+	fixture.RunGitT(t, repo, "add", "-A")
+	fixture.RunGitT(t, repo, "commit", "-m", "chore: bootstrap acme shop")
+	cl := dialTestClient(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "checkout-flow", CreateWorktree: true, BranchName: "feat/checkout-flow"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := created.Workspace
+	if _, err := cl.RunWorkspaceSetup(ctx, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	row := "id:ws-row-" + ws.ID
+	app.WaitFor(row, 5*time.Second)
+	app.RightClick(row)
+	app.Press("id:ws-menu-archive-" + ws.ID)
+	app.WaitFor("text:Undo", 10*time.Second)
+	// The undo window is the archive toast's lifetime, which runs on the app's clock.
+	fixture.ExpireToasts(app)
+	app.WaitFor("text:Couldn't delete the worktree of checkout-flow", 10*time.Second)
+	app.WaitFor("text:/The demo database is still running/", 3*time.Second)
+	app.WaitFor("text:Retry", 3*time.Second)
+	// The toast slides in, and in a real window the clock moves only as the test moves it.
+	app.Advance(time.Second)
+	app.Screenshot("worktree-removal-01-failed")
+	if _, err := os.Stat(filepath.Join(ws.Cwd, "paseo.json")); err != nil {
+		t.Fatalf("a failed teardown lost files: %v", err)
+	}
+
+	if err := os.WriteFile(stopped, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("text:Retry")
+	app.WaitUntil(10*time.Second, func() bool { _, err := os.Stat(ws.Cwd); return os.IsNotExist(err) })
+	// The toast slides out.
+	app.Advance(time.Second)
+	app.WaitForGone("text:Couldn't delete the worktree of checkout-flow", 5*time.Second)
 }

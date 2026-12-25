@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -619,6 +620,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 }
 
 // RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal.
+// Once git had begun to delete files it fails with a *PartialRemovalError.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
 	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
 	if err != nil {
@@ -629,11 +631,97 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 		args = append(args, "--force")
 	}
 	args = append(args, worktreeDir)
+	record := worktreeRecord(worktreeDir)
 	if _, err := runGit(ctx, repoRoot, args...); err != nil {
 		restoreSharedLinks(links)
+		if ctx.Err() != nil {
+			return &PartialRemovalError{Err: fmt.Errorf("git worktree remove did not finish: %w", ctx.Err())}
+		}
+		// git refuses before it touches anything. When a file will not go it still drops its record of the worktree at the end.
+		if _, statErr := os.Stat(record); record != "" && errors.Is(statErr, fs.ErrNotExist) {
+			return &PartialRemovalError{Err: err}
+		}
 		return err
 	}
 	return nil
+}
+
+// PartialRemovalError is a removal of a worktree that failed after files of it may have been deleted. git no longer removes what is left, FinishWorktreeRemoval does.
+type PartialRemovalError struct{ Err error }
+
+func (e *PartialRemovalError) Error() string { return e.Err.Error() }
+func (e *PartialRemovalError) Unwrap() error { return e.Err }
+
+// worktreeRecord is the directory in the main repository that makes worktreeDir a worktree of it, "" when worktreeDir is none.
+func worktreeRecord(worktreeDir string) string {
+	b, err := os.ReadFile(filepath.Join(worktreeDir, ".git"))
+	record, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if err != nil || !ok {
+		return ""
+	}
+	if !filepath.IsAbs(record) {
+		record = filepath.Join(worktreeDir, record)
+	}
+	return record
+}
+
+// FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays. Without force it refuses while git still finds changed or new files.
+func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	// Only a checkout of its own has a directory there. git refuses to remove one, but a removal that ran out of time does not tell why it ended.
+	if fi, err := os.Lstat(filepath.Join(worktreeDir, ".git")); err == nil && fi.IsDir() {
+		return fmt.Errorf("%s is a repository, not a worktree", worktreeDir)
+	}
+	// git may have been stopped while it was still looking for work that would be lost, and files may have changed since. Without its record git has been through the files.
+	if record := worktreeRecord(worktreeDir); !force && record != "" {
+		if _, err := os.Stat(record); err == nil {
+			if err := s.refuseLosingWork(ctx, worktreeDir); err != nil {
+				return &PartialRemovalError{Err: err}
+			}
+		}
+	}
+	entries, err := os.ReadDir(worktreeDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return &PartialRemovalError{Err: err}
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return &PartialRemovalError{Err: fmt.Errorf("deleting the worktree did not finish: %w", err)}
+		}
+		if err := os.RemoveAll(filepath.Join(worktreeDir, e.Name())); err != nil {
+			return &PartialRemovalError{Err: err}
+		}
+	}
+	if err := os.Remove(worktreeDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return &PartialRemovalError{Err: err}
+	}
+	return s.PruneWorktrees(ctx, repoRoot)
+}
+
+// refuseLosingWork fails when worktreeDir, whose removal was cut short, has changed or new files. A tracked file that is missing went with the removal, which git begins only once it has found no such files; a .gitignore may be gone too then, so new files say nothing any more.
+func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) error {
+	links, err := s.unlinkSharedDirectories(ctx, worktreeDir)
+	if err != nil {
+		return err
+	}
+	out, err := runGit(ctx, worktreeDir, "status", "--porcelain")
+	var begun, changed, untracked bool
+	for line := range strings.Lines(out) {
+		switch {
+		case strings.HasPrefix(line, " D "):
+			begun = true
+		case strings.HasPrefix(line, "?? "):
+			untracked = true
+		default:
+			changed = true
+		}
+	}
+	if err == nil && (changed || untracked && !begun) {
+		err = errors.New("the worktree has modified or untracked files")
+	}
+	if err != nil {
+		restoreSharedLinks(links)
+	}
+	return err
 }
 
 var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
