@@ -10,6 +10,8 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- A workspace keeps its pull request while GitHub does not answer.
+- The automatic cleanup keeps a worktree with unsolved conflicts, and one whose changes git cannot read.
 
 ## 0.1.1 - 2026-12-25
 
@@ -76,8 +78,6 @@ What changed since the first release.
 - Cloning a private GitHub repository uses the account of `gh`, a clone that fails says why and leaves nothing behind, and a cloned or new project is ready for its first task.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
-- A workspace keeps its pull request while GitHub does not answer.
-- The automatic cleanup keeps a worktree with unsolved conflicts, and one whose changes git cannot read.
 - A file on another computer can be saved to this one.
 - Excel, Word and PowerPoint files (.xlsx, .docx and .pptx) open in the editor, where you can change their cells and text and save them.
 - A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
