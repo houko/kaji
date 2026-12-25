@@ -87,6 +87,11 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 		if err == nil || ctx.Err() != nil || attempt >= retries || total >= retries*turnRetryTotal || !m.passingFailure(la, err) {
 			return res, err
 		}
+		if attempt >= backupAfterRetries {
+			if next := m.planBackup(la, req.TurnID, err); next != nil && !next.back {
+				return res, err
+			}
+		}
 		if res.Persistence != nil {
 			req.Resume = res.Persistence
 		}

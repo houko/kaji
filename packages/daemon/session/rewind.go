@@ -297,6 +297,8 @@ func planConversationCut(rows []protocol.TimelineRow, cutSeq int64) conversation
 		switch r.Item.Type {
 		case protocol.TimelineProviderSwitch:
 			plan.crossesSwitch = true
+		case protocol.TimelineModelBackup:
+			plan.crossesSwitch = plan.crossesSwitch || r.Item.FromProvider != r.Item.ToProvider
 		case protocol.TimelineUserMessage:
 			if !isSteerRow(r.Item) {
 				if firstDropped < 0 {
@@ -321,7 +323,7 @@ func isSteerRow(item protocol.TimelineItem) bool {
 // isTurnContent reports rows a provider produced or received within a turn, as opposed to Kaji's own notices.
 func isTurnContent(t protocol.TimelineItemType) bool {
 	switch t {
-	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return true
 	}
 	return false
@@ -330,7 +332,7 @@ func isTurnContent(t protocol.TimelineItemType) bool {
 // opensTurn reports whether a row is the prompt that started a turn, which carries the turn's start checkpoint when there is one.
 func opensTurn(item protocol.TimelineItem) bool {
 	switch item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return !isSteerRow(item)
 	case protocol.TimelineToolCall:
 		return strings.HasPrefix(item.CallID, sessionMessageCallPrefix) && !isSteerRow(item)

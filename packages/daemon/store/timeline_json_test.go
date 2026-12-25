@@ -17,7 +17,7 @@ import (
 
 func TestTimelineItemStructFieldCountGuard(t *testing.T) {
 	// Guard against silent drift if fields are added to protocol.TimelineItem or protocol.ToolCallDetail.
-	if got := reflect.TypeOf(protocol.TimelineItem{}).NumField(); got != 35 {
+	if got := reflect.TypeOf(protocol.TimelineItem{}).NumField(); got != 36 {
 		t.Fatalf("protocol.TimelineItem has %d fields (expected 35); update timeline_json.go fast codec", got)
 	}
 	if got := reflect.TypeOf(protocol.ToolCallDetail{}).NumField(); got != 14 {

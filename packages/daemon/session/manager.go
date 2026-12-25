@@ -65,6 +65,8 @@ type liveSession struct {
 	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// backup tracks the models that failed on the running work (see backup_model.go).
+	backup backupState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
 	goal goalRun
 	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
@@ -672,6 +674,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.compact.retryTurnID = turnID
 		la.compact.resendPending = false
 	}
+	if src == nil || src.Kind != protocol.SessionMessageKindModelBackup {
+		la.backup = backupState{}
+	}
 	budgetNote, waive := la.beginTurnLimitsLocked()
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -713,6 +718,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		in = goalTurnInput(in, req.Text)
 	case src != nil && src.Kind == protocol.SessionMessageKindPlugin:
 		item = sourcedMessageItem(item, src)
+	case src != nil && src.Kind == protocol.SessionMessageKindModelBackup && src.Handover != nil:
+		item = handoverItem(item, src, currentModel(&snap))
+		if goalRow != nil {
+			in = goalTurnInput(in, req.Text)
+		}
 	case src != nil && src.Kind == protocol.SessionMessageKindCompactRetry:
 		// The prompt whose turn overflowed the context window is sent again as it was.
 	case src != nil:
@@ -958,7 +968,7 @@ type steeredMessage struct {
 func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
 	q := la.snap.QueuedMessages
 	at := 0
-	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry) {
+	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry || q[at].Source.Kind == protocol.SessionMessageKindModelBackup) {
 		at++
 	}
 	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
@@ -1373,6 +1383,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	// The end checkpoint is taken before the session reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
 	waits := m.turnWaits(la, turnErr)
+	backup := m.planBackup(la, turnID, turnErr)
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -1432,7 +1443,15 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
 		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
 		turnErr = nil
+		backup = nil
 	}
+	backupFrom, handedOver := "", false
+	if backup != nil && !backup.back {
+		if backupFrom, handedOver = m.handOverLocked(la, backup, limitInputs, turnID, turnErr); handedOver {
+			turnErr = nil
+		}
+	}
+	la.backup.goingOn = handedOver
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
@@ -1450,7 +1469,11 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.Status = protocol.SessionStatusError
 		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
 		la.dispatchAfterCancel = false
-		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		if backup != nil && backup.back {
+			backupFrom = m.goBackLocked(la, backup)
+		} else {
+			la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		}
 		if la.snap.UsageLimit.WaitingForReset() {
 			m.armUsageResumeLocked(la)
 		}
@@ -1479,7 +1502,11 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
-	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
+	if !handedOver {
+		// A goal turn another model goes on with is not over yet.
+		goalFires, goalAchieved = m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	}
 	if limitHeld {
 		goalFires = false
 	}
@@ -1504,9 +1531,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
-	handedOver := func() {}
+	delivered := func() {}
 	if nextQueued != nil {
-		handedOver = la.beginHandoverLocked()
+		delivered = la.beginHandoverLocked()
 	}
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
@@ -1565,6 +1592,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
 	}
+	if backupFrom != "" {
+		m.releaseProviderSession(saved.ID, backupFrom)
+	}
 	if goalAchieved != nil {
 		m.recordGoalAchieved(saved, turnID, goalAchieved)
 	}
@@ -1598,7 +1628,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
-		handedOver()
+		delivered()
 	}
 }
 
@@ -1695,6 +1725,7 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	if la.snap.Provider != oldProvider || la.snap.Model != oldModel {
 		// The limit belonged to the previous model's account window.
 		la.snap.UsageLimit = nil
+		la.backup = backupState{}
 		la.usage.settle(false)
 	}
 	if req.Mode != "" {
@@ -1838,7 +1869,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 	}
 }
 
-// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered.
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, and one whose model failed ends with the backup model that goes on.
 func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -1870,7 +1901,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 			}
 		}
 		la.mu.Lock()
-		if running && la.compact.resending(la.snap.ActiveTurnID) {
+		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn) {
 			la.mu.Unlock()
 			continue
 		}
