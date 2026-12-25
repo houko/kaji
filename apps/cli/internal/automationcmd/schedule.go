@@ -225,10 +225,13 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model = cmdutil.SplitProviderModel(provider)
-			if cwd == "" && cmdutil.FlagHost != "" {
-				return errors.New("--cwd is required with --host (the local directory does not exist on the remote daemon)")
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
 			}
-			var err error
+			if cwd == "" && host != "" {
+				return errors.New("--cwd is required with --host or $KAJI_HOST (the local directory does not exist on the remote daemon)")
+			}
 			if sc.Cwd, err = cmdutil.WorkingDir(cwd); err != nil {
 				return err
 			}

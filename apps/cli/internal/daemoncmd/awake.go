@@ -49,7 +49,16 @@ func newDaemonAwakeCmd() *cobra.Command {
 				if _, serr := mgr.SetConfigValue("keep_awake", string(mode)); serr != nil {
 					return serr
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "saved", "applied": false, "mode": mode}, func() {
+				// The daemon may run and only have been too busy to answer above.
+				applied, _, aerr := ApplyConfig(mgr.HomeDir())
+				if aerr != nil {
+					return aerr
+				}
+				cmdutil.PrintOutput(map[string]any{"action": "saved", "applied": applied, "mode": mode}, func() {
+					if applied {
+						fmt.Printf("Keep awake: %s\n", mode)
+						return
+					}
 					fmt.Printf("Keep awake: %s (saved; applies when the daemon starts)\n", mode)
 				})
 				return nil
