@@ -345,3 +345,47 @@ func TestWorkspaceCreationRetriesAfterTheWorktreeFailed(t *testing.T) {
 		t.Fatalf("workspace = %+v", resp.Workspace)
 	}
 }
+
+func TestWorkspaceNeedsItsDirectoryAndForAWorktreeARepository(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	ctx := t.Context()
+	plain := t.TempDir()
+	missing := filepath.Join(plain, "nosuch")
+	refused := func(want string, req protocol.CreateWorkspaceRequest) {
+		t.Helper()
+		if resp, err := cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("creating %+v = %+v, %v, want %q", req, resp.Workspace, err, want)
+		}
+	}
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{Cwd: plain, CreateWorktree: true, BranchName: "feat/zz"})
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{Cwd: plain, CreateWorktree: true, WorktreeAction: protocol.WorktreeActionCheckout, RefName: "nosuch"})
+	refused("does not exist", protocol.CreateWorkspaceRequest{Cwd: missing})
+	refused("does not exist", protocol.CreateWorkspaceRequest{Cwd: missing, CreateWorktree: true, BranchName: "feat/zz"})
+	if projects, err := cl.ListProjects(ctx); err != nil || len(projects) != 0 {
+		t.Fatalf("refused workspaces left the projects %+v, %v", projects, err)
+	}
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: plain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("not a Git repository", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true})
+	refused("does not exist", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: missing})
+	if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
+		t.Fatalf("refused workspaces left %+v, %v", list, err)
+	}
+
+	// The checkout that asks may be a worktree which is gone by now; the new one is made from the project's.
+	if proj, err = cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: missing, CreateWorktree: true, BranchName: "feat/zz"})
+	if err != nil || resp.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatalf("worktree of the project = %+v, %v", resp.Workspace, err)
+	}
+	if err := os.RemoveAll(resp.Workspace.Cwd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: resp.Workspace.ID, Cwd: resp.Workspace.Cwd, Config: protocol.AgentConfig{Provider: "demo"}}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("an agent in a removed directory: %v", err)
+	}
+}

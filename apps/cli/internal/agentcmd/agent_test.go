@@ -54,9 +54,6 @@ func TestSelectRowsAndFilters(t *testing.T) {
 	if got := selectRows(rows, time.Time{}, "errors", 0); len(got) != 0 {
 		t.Fatalf("tail 0 = %v", got)
 	}
-	if lastAssistantMessage(rows) != "done" {
-		t.Fatal("lastAssistantMessage")
-	}
 }
 
 func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
@@ -80,6 +77,27 @@ func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
 	want := "Hello\n[Tool: Bash] running\n[Tool: Bash] completed\n[Permission Required] Edit (perm-1)\n"
 	if buf.String() != want {
 		t.Fatalf("got %q\nwant %q", buf.String(), want)
+	}
+
+	// The prompt comes again with its checkpoints when the turn ends; a compaction comes again because it is done.
+	for _, jsonLines := range []bool{false, true} {
+		var out bytes.Buffer
+		w := newTimelineWriter(&out, "", jsonLines, true)
+		prompt := protocol.TimelineRow{Sequence: 7, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Fix it", CheckpointRef: "a"}}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &prompt})
+		ended := prompt
+		ended.Item.EndCheckpointRef, ended.Item.TurnDiff = "b", &protocol.TurnDiffStat{}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &ended})
+		if n := strings.Count(out.String(), "Fix it"); n != 1 {
+			t.Fatalf("the prompt was printed %d times (json %v): %q", n, jsonLines, out.String())
+		}
+		compaction := protocol.TimelineRow{Sequence: 8, Item: protocol.TimelineItem{Type: protocol.TimelineCompaction, Streaming: true, Compaction: &protocol.CompactionDetail{}}}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &compaction})
+		compaction.Item.Streaming = false
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &compaction})
+		if n := len(strings.Split(strings.TrimSpace(out.String()), "\n")); n != 3 {
+			t.Fatalf("a compaction must be printed when it starts and ends (json %v): %q", jsonLines, out.String())
+		}
 	}
 
 	var js bytes.Buffer
@@ -124,4 +142,22 @@ func ids(list []protocol.AgentSnapshot) []string {
 		out[i] = a.ID
 	}
 	return out
+}
+
+func TestIsSameOrDescendant(t *testing.T) {
+	for _, c := range []struct {
+		root, path string
+		want       bool
+	}{
+		{"/src/app", "/src/app/", true},
+		{"/src/app", "/src/app/sub", true},
+		{"/src/app", "/src/application", false},
+		// A connected host may run Windows whatever this computer runs.
+		{`C:\src\app`, `C:\src\app\sub`, true},
+		{`C:\src\app`, `C:\src\application`, false},
+	} {
+		if got := isSameOrDescendant(c.root, c.path); got != c.want {
+			t.Errorf("isSameOrDescendant(%q, %q) = %v", c.root, c.path, got)
+		}
+	}
 }

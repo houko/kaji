@@ -14,6 +14,7 @@ func TestAppHome(t *testing.T) {
 	main := uicmd.App{Name: "Kaji", Channel: "release", PID: 1}
 	studio := uicmd.App{Name: "Kaji Studio", Home: "/studio", Channel: "dev", PID: 2}
 	local := uicmd.App{Name: "Kaji", Channel: "dev", PID: 3}
+	lab := uicmd.App{Name: "Kaji", Home: "/lab", Channel: "dev", Daemon: "ws://127.0.0.1:9/ws", PID: 4}
 	for _, tc := range []struct {
 		name, channel, home, err string
 		apps                     []uicmd.App
@@ -27,6 +28,9 @@ func TestAppHome(t *testing.T) {
 		{name: "no match", channel: "release", apps: []uicmd.App{studio}, err: "no release build"},
 		{name: "shared home", apps: []uicmd.App{main, local}, home: "/default"},
 		{name: "shared home by channel", channel: "dev", apps: []uicmd.App{main, local}, err: "share a home"},
+		{name: "own daemon", apps: []uicmd.App{lab}, err: "--host ws://127.0.0.1:9/ws"},
+		{name: "own daemon beside another", apps: []uicmd.App{main, lab}, err: "several Kaji apps"},
+		{name: "own daemon of the other channel", channel: "release", apps: []uicmd.App{main, lab}, home: "/default"},
 	} {
 		home, err := appHome(tc.apps, tc.channel, "/default", false)
 		if home != tc.home || (err == nil) != (tc.err == "") || err != nil && !strings.Contains(err.Error(), tc.err) {
@@ -83,6 +87,7 @@ func TestAppCLI(t *testing.T) {
 	main := uicmd.App{Channel: "release", CLI: "/main/kaji-cli"}
 	studio := uicmd.App{Home: "/studio/", Channel: "dev", CLI: "/studio/kaji-cli"}
 	local := uicmd.App{Channel: "dev", CLI: "/local/kaji-cli"}
+	lab := uicmd.App{Home: "/default", Daemon: "ws://127.0.0.1:9/ws", CLI: "/lab/kaji-cli"}
 	for _, tc := range []struct {
 		name, channel, home string
 		apps                []uicmd.App
@@ -92,6 +97,7 @@ func TestAppCLI(t *testing.T) {
 		{name: "own home", home: "/studio", apps: []uicmd.App{main, studio}, cli: "/studio/kaji-cli"},
 		{name: "not running", home: "/other", apps: []uicmd.App{main, studio}, err: "--app"},
 		{name: "same app twice", home: "/default", apps: []uicmd.App{main, main}, cli: "/main/kaji-cli"},
+		{name: "another daemon", home: "/default", apps: []uicmd.App{main, lab}, cli: "/main/kaji-cli"},
 		{name: "shared home", home: "/default", apps: []uicmd.App{main, local}, err: "/local/kaji-cli"},
 		{name: "shared home by channel", channel: "dev", home: "/default", apps: []uicmd.App{main, local}, cli: "/local/kaji-cli"},
 	} {

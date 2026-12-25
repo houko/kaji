@@ -281,7 +281,7 @@ func (sh *ShipState) FetchUpstream() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if moved, err := cl.FetchUpstream(ctx, w.Cwd); err == nil && moved {
+		if res, err := cl.FetchUpstream(ctx, w.Cwd); err == nil && res.Moved {
 			sh.app.RefreshWorkspaceSurface(w.ID, w.Cwd, w.BaseBranch)
 		}
 	}()

@@ -102,6 +102,7 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	}
 	resp := protocol.CheckoutDiffResponse{Cwd: cwd, Mode: mode}
 	if !s.IsGitRepo(ctx, cwd) {
+		resp.Problem = cwd + " is not a git repository"
 		return resp, nil
 	}
 	budget := newDiffBudget(opts.Paths, opts.LoadGenerated)
@@ -110,6 +111,15 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	narrow := func(spec diffSpec) diffSpec {
 		spec.paths, spec.loadGenerated = opts.Paths, opts.LoadGenerated
 		return spec
+	}
+
+	// branchBase is where a branch comparison starts, noting a base that does not exist.
+	branchBase := func() string {
+		base, found := s.comparisonBase(ctx, cwd, opts.BaseRef)
+		if !found && strings.TrimSpace(opts.BaseRef) != "" {
+			resp.Problem = "base branch not found: " + opts.BaseRef
+		}
+		return base
 	}
 
 	var files []protocol.CheckoutDiffFile
@@ -122,7 +132,7 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		files = staged
 
 	case protocol.DiffModeBranchBase:
-		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
+		base := branchBase()
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base, "HEAD"}, oldRef: base, newRef: "HEAD"}), ws, budget)
 		if err != nil {
 			if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
@@ -142,7 +152,7 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		files = turn
 
 	case protocol.DiffModeAll:
-		base := s.comparisonBase(ctx, cwd, opts.BaseRef)
+		base := branchBase()
 		tracked, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", base}, oldRef: base, newRef: diffRefWorktree}), ws, budget)
 		if err != nil {
 			return resp, err
@@ -150,7 +160,10 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		untracked := s.untrackedFiles(ctx, cwd, opts, budget)
 		files = mergeUntrackedIntoAll(tracked, untracked)
 
-	default: // working tree: staged + unstaged + untracked
+	default:
+		return resp, fmt.Errorf("unknown diff mode %q: want %s, %s, %s, %s or %s", mode, protocol.DiffModeWorkingTree, protocol.DiffModeStaged, protocol.DiffModeBranchBase, protocol.DiffModeAll, protocol.DiffModeTurn)
+
+	case protocol.DiffModeWorkingTree: // staged + unstaged + untracked
 		head := s.headOrEmptyTree(ctx, cwd)
 		if staged, err := s.trackedDiff(ctx, cwd, narrow(diffSpec{args: []string{"diff", "--cached"}, oldRef: head, newRef: diffRefIndex, staged: true}), ws, budget); err == nil {
 			files = append(files, staged...)
@@ -163,23 +176,49 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 	}
 	resp.Files = files
 	resp.Truncated = budget.exhausted
+	if missing := s.missingPaths(ctx, cwd, opts.Paths, files); len(missing) > 0 && resp.Problem == "" {
+		resp.Problem = "no such file: " + strings.Join(missing, ", ")
+	}
 	return resp, nil
 }
 
-// comparisonBase resolves the commit the branch comparisons start from: the branch point from baseRef (default branch when empty), or baseRef itself, the local branch before origin's, without a common history. A base that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing.
-func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) string {
+// missingPaths are the paths that neither the diff, the checkout nor its last commit has, as a mistyped one.
+func (s *Service) missingPaths(ctx context.Context, cwd string, paths []string, files []protocol.CheckoutDiffFile) []string {
+	var missing []string
+	for _, p := range paths {
+		if slices.ContainsFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == p || f.OldPath == p }) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(cwd, p)); err == nil {
+			continue
+		}
+		if runGitOut(ctx, cwd, "ls-files", "-z", "--", rootPath(p)) != "" {
+			continue
+		}
+		if _, err := runGit(ctx, cwd, "cat-file", "-e", "HEAD:"+p); err != nil {
+			missing = append(missing, p)
+		}
+	}
+	return missing
+}
+
+// rootPath is the pathspec of one file named from the repository root, as diffs name them.
+func rootPath(p string) string { return ":(top,literal)" + p }
+
+// comparisonBase resolves the commit the branch comparisons start from: the branch point from baseRef (default branch when empty), or baseRef itself, the local branch before origin's, without a common history. A base that resolves nowhere, as a renamed or deleted base branch, compares against HEAD, so the branch comparisons still show the uncommitted changes instead of failing; found is then false.
+func (s *Service) comparisonBase(ctx context.Context, cwd, baseRef string) (base string, found bool) {
 	if strings.TrimSpace(baseRef) == "" {
 		baseRef = s.DefaultBranch(ctx, cwd)
 	}
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
-		return point
+		return point, true
 	}
 	for _, ref := range []string{baseRef, "origin/" + baseRef} {
 		if s.resolvesToCommit(ctx, cwd, ref) {
-			return ref
+			return ref, true
 		}
 	}
-	return s.headOrEmptyTree(ctx, cwd)
+	return s.headOrEmptyTree(ctx, cwd), false
 }
 
 // branchPoint returns the commit where HEAD left base: its merge base with the local base or with origin's copy of it, whichever is newer. The local base is often behind origin, and the commits HEAD took from origin in the meantime are not its own.
@@ -219,7 +258,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		}
 		args = append(args, "--")
 		for _, p := range spec.paths {
-			args = append(args, ":(literal)"+p)
+			args = append(args, rootPath(p))
 		}
 		return args
 	}
@@ -296,9 +335,9 @@ func (s *Service) populateDiffContents(ctx context.Context, cwd string, f *proto
 	}
 	patchArgs = append(patchArgs, "-M", "--")
 	if f.OldPath != "" {
-		patchArgs = append(patchArgs, ":(literal)"+f.OldPath)
+		patchArgs = append(patchArgs, rootPath(f.OldPath))
 	}
-	patchArgs = append(patchArgs, ":(literal)"+f.Path)
+	patchArgs = append(patchArgs, rootPath(f.Path))
 	patch, _ := runGit(ctx, cwd, patchArgs...)
 	if len(patch) > perFileDiffMaxBytes {
 		f.TooLarge = true

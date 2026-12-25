@@ -46,11 +46,15 @@ What changed since the first release.
 - A worktree of a large repository has the time it needs, and one that cannot be created says why.
 - The commit graph goes back to the first commit and can show all branches.
 - A commit lists its files as a tree, with the changes and the whole text of each.
+- Merging into the base branch refuses while that branch's folder has uncommitted changes or an unfinished operation, and a merge that fails is undone in full.
+- Discarding a file whose name has brackets, such as `[id].tsx`, no longer touches other files.
+- An arena keeps its other entries when the chosen one has nothing to merge, and starts only in a Git repository.
 - Pull says how many commits it brings, checked when the Git pane opens.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - The changes shown beside each workspace are current, and an archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
-- Kaji says when a worktree could not be deleted, and tries again when you ask.
+- A workspace whose worktree could not be removed says why and tries again when you ask, and the worktree's uncommitted changes are never deleted unasked.
+- Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
 
 ### Hosts
 
@@ -62,8 +66,27 @@ What changed since the first release.
 - Linux runs the daemon and the command line; the desktop app is for macOS and Windows.
 - Files sent to a remote computer show their progress, where they arrived, or why they failed.
 - Asking for screen recording or accessibility opens the right list in System Settings, and Kaji notices when you allow it.
+- `--home` reaches only the daemon of that Kaji home, and says so when none is running.
 - `kaji demo` starts a host with sample work, for a look around from a phone or this computer.
 - A phone says why a computer does not answer.
+
+### Command line
+
+- `kaji checkout`, `kaji pr` and `kaji review` do what the Git pane does: stage, discard, commit, stash, pull, push, and open, answer and review pull requests.
+- `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
+- `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
+- `--on <host>` lets `kaji run`, `send`, `permit`, `question`, `checkout`, `pr` and most other commands act on a connected computer, also one with a password, and `kaji host waiting` prints the command that answers each agent.
+- `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
+- `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
+- `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.
+- `kaji usage` shows every limit with the time it resets, and why and when a reading failed.
+- `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
+- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
+- `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
+- `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
+- A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
+- Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
+- Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
 
 ### Everything else
 

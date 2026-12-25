@@ -74,13 +74,13 @@ func TestStopRunRejectsStaleInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.StopRun("ws", "dev", *one.StartedAt); err == nil {
+	if err := m.StopRun("ws", "", "dev", *one.StartedAt); err == nil {
 		t.Fatal("stale stop accepted")
 	}
 	if now := statuses(t, m, "ws", dir)[0]; !now.Running || now.PID != two.PID {
 		t.Fatal("stale stop affected new process")
 	}
-	if err := m.StopRun("ws", "dev", *two.StartedAt); err != nil {
+	if err := m.StopRun("ws", "", "dev", *two.StartedAt); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -346,5 +346,82 @@ func TestRunningScriptIsListedWhileKajiYAMLIsBroken(t *testing.T) {
 	}
 	if other, err := m.ListStatuses("ws-2", dir); err == nil || len(other) != 0 {
 		t.Fatalf("another workspace lists %+v, %v", other, err)
+	}
+}
+
+// Directories that are no workspace have no ID to tell their scripts apart.
+func TestScriptsOfPlainDirectoriesAreApart(t *testing.T) {
+	m := NewManager(nil)
+	t.Cleanup(m.Close)
+	one, two := t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, two} {
+		if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: sleep 30\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := m.Start("", one, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Cwd == "" || first.WorkspaceID != "" {
+		t.Fatalf("status = %+v", first)
+	}
+	if list, err := m.ListStatuses("", two); err != nil || len(list) != 1 || list[0].Running {
+		t.Fatalf("the other directory lists %+v %v", list, err)
+	}
+	if err := m.Stop("", two, "dev"); err == nil {
+		t.Error("stopped a script that never ran there")
+	}
+	if _, err := m.Start("", two, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if running := m.Running(); len(running) != 2 {
+		t.Fatalf("running = %+v", running)
+	}
+	if err := m.StopRun("", one, "dev", *first.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+	<-m.stop(scopeOf("", one), "dev")
+	if running := m.Running(); len(running) != 1 || running[0].Cwd != scopeOf("", two) {
+		t.Fatalf("running after stopping one = %+v", running)
+	}
+}
+
+func TestScriptsFollowADirectoryThatBecomesAWorkspace(t *testing.T) {
+	m := NewManager(nil)
+	t.Cleanup(m.Close)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte("scripts:\n  - id: dev\n    command: sleep 30\n  - id: api\n    command: sleep 30\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := m.Start("", dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Start("", dir, "api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopRun("ws-1", dir, "dev", *dev.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+	<-m.stop("ws-1", "dev")
+	list, err := m.ListStatuses("ws-1", dir)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list = %+v %v", list, err)
+	}
+	for _, st := range list {
+		if st.WorkspaceID != "ws-1" || st.Cwd != "" || st.PID == 0 || st.Running != (st.ScriptID == "api") {
+			t.Errorf("status = %+v", st)
+		}
+	}
+	// A restart replaces the process of the directory instead of leaving it behind.
+	if _, err := m.Start("ws-1", dir, "api"); err != nil {
+		t.Fatal(err)
+	}
+	if running := m.Running(); len(running) != 1 || running[0].WorkspaceID != "ws-1" {
+		t.Fatalf("running = %+v", running)
+	}
+	if err := m.Stop("ws-1", dir, "api"); err != nil {
+		t.Fatal(err)
 	}
 }

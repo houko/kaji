@@ -69,11 +69,8 @@ func newRootCmd() *cobra.Command {
 	}
 	cmdutil.RootFlagChanged = func(name string) bool { return root.PersistentFlags().Changed(name) }
 
-	// Top-level Docker-style shortcuts
-	root.AddCommand(
-		lab.Command(),
-		uicmd.Command(),
-		newStudioCmd(),
+	// Top-level Docker-style shortcuts, which reach a connected host as the agent group does
+	for _, cmd := range []*cobra.Command{
 		agentcmd.NewRunCmd(),
 		agentcmd.NewListAgentsCmd("ls"),
 		agentcmd.NewSendCmd(),
@@ -85,6 +82,14 @@ func newRootCmd() *cobra.Command {
 		agentcmd.NewDeleteAgentCmd(),
 		agentcmd.NewArchiveAgentCmd(),
 		agentcmd.NewLogsCmd(),
+	} {
+		cmdutil.AddOnFlag(cmd)
+		root.AddCommand(cmd)
+	}
+	root.AddCommand(
+		lab.Command(),
+		uicmd.Command(),
+		newStudioCmd(),
 		newDaemonCmd(),
 		daemoncmd.NewDemoCmd(),
 		agentcmd.NewAgentCmd(),
@@ -194,24 +199,34 @@ func appHome(apps []uicmd.App, channel, defaultHome string, sharedHome bool) (st
 	if len(apps) == 0 {
 		return "", errors.New("no Kaji desktop app is running")
 	}
-	var list, homes, others []string
+	var list, homes, others, hosts []string
 	for _, app := range apps {
 		if app.Home == "" {
 			app.Home = defaultHome
 		}
-		list = append(list, fmt.Sprintf("\n  %s (%s, PID %d) --home %q", app.Name, app.Channel, app.PID, app.Home))
+		target := fmt.Sprintf("--home %q", app.Home)
+		if app.Daemon != "" {
+			target = "--host " + app.Daemon
+		}
+		list = append(list, fmt.Sprintf("\n  %s (%s, PID %d) %s", app.Name, app.Channel, app.PID, target))
 		if channel != "" && app.Channel != channel {
-			others = append(others, app.Home)
+			if app.Daemon == "" {
+				others = append(others, app.Home)
+			}
+		} else if app.Daemon != "" {
+			hosts = append(hosts, app.Daemon)
 		} else if !slices.Contains(homes, app.Home) {
 			homes = append(homes, app.Home)
 		}
 	}
 	running := strings.Join(list, "")
 	switch {
+	case len(homes) == 0 && len(hosts) > 0:
+		return "", fmt.Errorf("the running Kaji app was started with a daemon of its own, choose it with --host:%s", running)
 	case len(homes) == 0:
 		return "", fmt.Errorf("no %s build of the Kaji desktop app is running, only:%s", channel, running)
-	case len(homes) > 1:
-		return "", fmt.Errorf("several Kaji apps are running, choose one with --channel or --home:%s", running)
+	case len(homes)+len(hosts) > 1:
+		return "", fmt.Errorf("several Kaji apps are running, choose one with --channel, --home or --host:%s", running)
 	case !sharedHome && slices.Contains(others, homes[0]):
 		// A home has one daemon, which either app may have started.
 		return "", fmt.Errorf("--channel cannot tell apart apps that share a home and its daemon, use --app alone:%s", running)
@@ -235,7 +250,7 @@ func bundledCLI(home string) (string, error) {
 func appCLI(apps []uicmd.App, channel, home, defaultHome string) (string, error) {
 	var found, list []string
 	for _, app := range apps {
-		if channel != "" && app.Channel != channel {
+		if app.Daemon != "" || channel != "" && app.Channel != channel {
 			continue
 		}
 		if app.Home == "" {

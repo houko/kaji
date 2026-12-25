@@ -5,7 +5,6 @@ package gitcmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 	"time"
 
@@ -20,11 +19,12 @@ func NewForgeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "forge", Short: "Inspect pull/merge requests and issues on the repository's forge"}
 	var cwd string
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Repository path (default: current directory)")
+	cmdutil.AddOnFlag(cmd)
 
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client, dir string) error) error {
-		dir := cwd
-		if dir == "" {
-			dir, _ = os.Getwd()
+		dir, err := checkoutDir(cwd)
+		if err != nil {
+			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
@@ -87,10 +87,14 @@ func NewForgeCmd() *cobra.Command {
 	}
 	prsCmd.Flags().StringVar(&state, "state", "open", "open | closed | merged | all")
 
+	var tracker string
 	issuesCmd := &cobra.Command{
 		Use:   "issues",
-		Short: "List issues",
+		Short: "List the repository's issues, or Linear's or Jira's with --tracker",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if tracker != "" {
+				return listTrackerIssues(tracker, state, issueLimit)
+			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
 				issues, err := cl.ListForgeIssues(ctx, dir, state, issueLimit)
 				if err != nil {
@@ -106,7 +110,8 @@ func NewForgeCmd() *cobra.Command {
 		},
 	}
 	issuesCmd.Flags().StringVar(&state, "state", "open", "open | closed | all")
-	issuesCmd.Flags().IntVar(&issueLimit, "limit", 30, "Maximum issues to list")
+	issuesCmd.Flags().StringVar(&tracker, "tracker", "", "linear or jira: list the issues of the account set in the daemon's environment instead (LINEAR_API_TOKEN, or JIRA_BASE_URL, JIRA_USER and JIRA_API_TOKEN)")
+	issuesCmd.Flags().IntVar(&issueLimit, "limit", 30, "Maximum issues to list (up to 100)")
 
 	searchCmd := &cobra.Command{
 		Use:   "search [query]",
@@ -131,7 +136,7 @@ func NewForgeCmd() *cobra.Command {
 			})
 		},
 	}
-	searchCmd.Flags().IntVar(&searchLimit, "limit", 20, "Maximum results")
+	searchCmd.Flags().IntVar(&searchLimit, "limit", 20, "Maximum results (up to 50)")
 
 	checksCmd := &cobra.Command{
 		Use:   "checks [number]",
@@ -173,7 +178,14 @@ func NewForgeCmd() *cobra.Command {
 				return err
 			}
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
-				return cl.MergeChangeRequest(ctx, dir, n, method)
+				if err := forgeReady(ctx, cl, dir); err != nil {
+					return err
+				}
+				if err := cl.MergeChangeRequest(ctx, dir, n, method); err != nil {
+					return err
+				}
+				cmdutil.PrintDone("merged", "", fmt.Sprintf("Merged #%d", n))
+				return nil
 			})
 		},
 	}
@@ -190,7 +202,14 @@ func NewForgeCmd() *cobra.Command {
 				return err
 			}
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client, dir string) error {
-				return cl.SetChangeRequestAutoMerge(ctx, protocol.ForgeAutoMergeRequest{Cwd: dir, Number: n, Method: method, Enabled: !disable})
+				if err := forgeReady(ctx, cl, dir); err != nil {
+					return err
+				}
+				if err := cl.SetChangeRequestAutoMerge(ctx, protocol.ForgeAutoMergeRequest{Cwd: dir, Number: n, Method: method, Enabled: !disable}); err != nil {
+					return err
+				}
+				printAutoMerge(!disable)
+				return nil
 			})
 		},
 	}
@@ -198,6 +217,7 @@ func NewForgeCmd() *cobra.Command {
 	autoMergeCmd.Flags().BoolVar(&disable, "disable", false, "Disable auto-merge instead of enabling it")
 
 	cmd.AddCommand(infoCmd, prsCmd, issuesCmd, searchCmd, checksCmd, mergeCmd, autoMergeCmd)
+	cmd.AddCommand(newForgeShowCmd(&cwd), newForgeAccountsCmd(), newForgeReposCmd())
 	return cmd
 }
 
