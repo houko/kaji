@@ -854,6 +854,8 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsEnterToSendOffDetail:
+  message: "回车换行，{key} 发送"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
