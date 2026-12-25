@@ -4573,6 +4573,8 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "已将 {location} 添加到消息"
 composerQuoteClipped:
   message: "引用已截短至 {limit} 个字符"
 composerReferenceSession:

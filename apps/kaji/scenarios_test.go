@@ -321,6 +321,7 @@ func TestKajiPhoneOfficeDocument(t *testing.T)           { workspaces.PhoneOffic
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
+func TestKajiFileQuotes(t *testing.T)                    { workspaces.FileQuotes(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
 func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }

@@ -90,7 +90,9 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Extensions:      []textview.Extension{redactedExtension},
 						RenderCustom:    redactedChip,
 					},
-					quoteSelectionButton(cx, app, sessionID, itemFn, selection),
+					quoteSelectionButton(cx, selection, func(text string) {
+						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
+					}),
 				},
 			},
 			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)

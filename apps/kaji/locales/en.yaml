@@ -4647,6 +4647,8 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 composerQuote:
   message: Quote
+composerQuoteAdded:
+  message: "{location} added to your message"
 composerQuoteClipped:
   message: "Quote shortened to {limit} characters"
 composerReferenceSession:

@@ -113,6 +113,8 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
+	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
+	FileQuotes bool `json:"fileQuotes,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

@@ -34,6 +34,7 @@ Agents you manage are now called sessions.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
+- Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
 
 ### Connected computers
 
