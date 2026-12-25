@@ -17,7 +17,7 @@ func makeBenchmarkSessions(n int) []protocol.SessionSnapshot {
 	out := make([]protocol.SessionSnapshot, n)
 	for i := range out {
 		out[i] = protocol.SessionSnapshot{
-			ID:             fmt.Sprintf("ag-%06d", i),
+			ID:             fmt.Sprintf("se-%06d", i),
 			WorkspaceID:    fmt.Sprintf("ws-%04d", i%20),
 			Provider:       "claude",
 			Model:          "claude-sonnet-4-5",
@@ -57,11 +57,11 @@ func BenchmarkQuietIDsSingleStruct(b *testing.B) {
 }
 
 func BenchmarkWriteTable(b *testing.B) {
-	headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "WORKSPACE", "TITLE"}
+	headers := []string{"SESSION ID", "STATUS", "PROVIDER", "MODEL", "WORKSPACE", "TITLE"}
 	rows := make([][]string, 200)
 	for i := range rows {
 		rows[i] = []string{
-			fmt.Sprintf("ag-%06d", i),
+			fmt.Sprintf("se-%06d", i),
 			"idle",
 			"claude",
 			"claude-sonnet-4-5",

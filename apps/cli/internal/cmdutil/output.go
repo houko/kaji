@@ -320,7 +320,7 @@ func buildQuietStructPlan(t reflect.Type) *quietStructPlan {
 			p.primary = append(p.primary, makeQuietField(f))
 		}
 	}
-	for _, k := range []string{"agent", "workspace", "project"} {
+	for _, k := range []string{"session", "workspace", "project"} {
 		if f, ok := fields[k]; ok {
 			nf := quietNestedField{index: f.index, omitEmpty: f.omitEmpty}
 			nt := f.typ
@@ -604,7 +604,7 @@ func pickQuietFromMap(m map[string]any, isListElem bool) (string, bool) {
 		return "", false
 	}
 	if id == "" {
-		for _, nested := range []string{"agent", "workspace", "project"} {
+		for _, nested := range []string{"session", "workspace", "project"} {
 			inner, ok := m[nested]
 			if !ok || inner == nil {
 				continue
@@ -632,7 +632,7 @@ func pickQuietFromMap(m map[string]any, isListElem bool) (string, bool) {
 					if plan.fallback {
 						return "", false
 					}
-					// Only "id" is checked inside nested agent/workspace/project.
+					// Only "id" is checked inside nested session/workspace/project.
 					fields, _ := collectJSONFields(rv.Type())
 					if idf, has := fields["id"]; has {
 						if idv, exists := fieldByIndexSafe(rv, idf.index); exists && (!idf.omitEmpty || !isJSONEmpty(idv)) {
