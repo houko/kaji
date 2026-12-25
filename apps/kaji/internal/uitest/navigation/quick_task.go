@@ -39,7 +39,7 @@ func panelShows(s *nsgotest.Surface) bool {
 	return shown
 }
 
-// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it starts the task, hides the panel and leaves the window on the page it was.
+// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it, by its button or by key, starts the task, hides the panel and leaves the window on the page it was.
 func QuickTask(t *testing.T) {
 	view, opts, cl, _ := homeTestApp(t, 1440, 900, nil)
 	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
@@ -109,4 +109,24 @@ func QuickTask(t *testing.T) {
 	if panelShows(panel) {
 		t.Fatal("the panel came back although the task started")
 	}
+
+	// With "Press Enter to send" off, only the key of the dispatch bar sends, which has to do in the panel what its button does.
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-item-general.enter-to-send", 3*time.Second)
+	app.Press("id:settings-item-general.enter-to-send >> role:switch")
+	app.WaitFor("id:settings-item-general.enter-to-send >> text:/starts a new line/", 3*time.Second)
+	press()
+	panel.WaitFor("id:quick-task >> id:home-dispatch-input", 3*time.Second)
+	panel.Type("id:home-dispatch", "hello by key")
+	panel.Key("mod+enter")
+	if panelShows(panel) {
+		t.Fatal("the panel still shows after sending by key")
+	}
+	if !fixture.Poll(20*time.Second, func() bool {
+		started, _ = cl.ListWorkspaces(ctx, false)
+		return len(started) == 2
+	}) {
+		t.Fatalf("workspaces after sending by key = %+v, want two", started)
+	}
+	app.WaitFor("id:settings-item-general.enter-to-send", 3*time.Second)
 }

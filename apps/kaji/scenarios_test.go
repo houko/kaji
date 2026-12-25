@@ -296,6 +296,7 @@ func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
+func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }

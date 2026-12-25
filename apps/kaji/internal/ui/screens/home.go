@@ -249,26 +249,32 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus b
 						When: focused.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return shortcuts.ScopedBindings(app, state.ScopeDispatch, func(id string) {
-								if id == "dispatch.send.stay" {
+								switch id {
+								case "dispatch.send":
+									dispatch(false)
+								case "dispatch.send.stay":
 									dispatch(true)
-								} else if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
-									a.Run(app)
+								default:
+									if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+										a.Run(app)
+									}
 								}
 							})
 						},
 					},
 					chat.Composer{
-						TestID:          "home-dispatch",
-						Ref:             ref,
-						AutoFocus:       autoFocus,
-						Draft:           h.Draft,
-						OnDraftChange:   h.SetDraft,
-						Label:           locales.HomeDispatchPlaceholder(cx),
-						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) },
-						SendLabel:       locales.HomeDispatch(cx),
-						OnSend:          func() { dispatch(false) },
-						SendDisabled:    func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
-						OnPaste:         h.Paste, OnDropFiles: h.DropFiles,
+						TestID:             "home-dispatch",
+						Ref:                ref,
+						AutoFocus:          autoFocus,
+						Draft:              h.Draft,
+						OnDraftChange:      h.SetDraft,
+						SubmitBehaviorFunc: workspace.ReturnKey(cx, app),
+						Label:              locales.HomeDispatchPlaceholder(cx),
+						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
+						SendLabel:          locales.HomeDispatch(cx),
+						OnSend:             func() { dispatch(false) },
+						SendDisabled:       func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
+						OnPaste:            h.Paste, OnDropFiles: h.DropFiles,
 						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{

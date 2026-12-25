@@ -33,6 +33,13 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 			// The space around the bar is see-through, so a press there is one outside the panel.
 			OnPress: func(core.PressEvent) { panel.Hide() },
 			Style:   core.Style{FlexGrow: 1, Padding: core.All(16)},
+			StyleFunc: func() core.Style {
+				if desktop.Transparent(pcx) {
+					return core.Style{}
+				}
+				// A Linux desktop without a compositor shows nothing through a window, and white where it has no background.
+				return core.Style{Background: colors.Surface()}
+			},
 			Children: []core.Node{
 				core.View{
 					Role: core.RoleGroup, LabelFunc: func() string { return locales.QuickTask(pcx) },

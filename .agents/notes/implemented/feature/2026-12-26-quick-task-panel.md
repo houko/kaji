@@ -24,8 +24,8 @@ A task often comes to mind in another app. Starting it meant bringing the window
 ## Consequences
 
 - A system key conflicts with every other binding, since it is live inside the app too.
-- The panel has a fixed size, larger than the bar, so that the bar's menus fit. The rest of it is transparent, and a press there closes it.
+- The panel has a fixed size, larger than the bar, so that the bar's menus fit. The rest of it is transparent, and a press there closes it. A Linux desktop without a compositor cannot show a transparent window, so the rest has the color of a surface there.
 
 ## Verification
 
-`TestKajiQuickTask` records the key, opens and closes the panel with it, checks the shared draft and sends a task from it. `TestKajiShortcutScopes` and the state tests cover what the scope refuses and what it conflicts with.
+`TestKajiQuickTask` records the key, opens and closes the panel with it, checks the shared draft and sends a task from it by its button, and another by key with "Press Enter to send" off. `TestKajiShortcutScopes` and the state tests cover what the scope refuses and what it conflicts with.

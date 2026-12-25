@@ -117,6 +117,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellRename(cx)
 	case "list.archive":
 		return locales.SessionArchive(cx)
+	case "dispatch.send":
+		return locales.HomeDispatch(cx)
 	case "dispatch.send.stay":
 		return locales.HomeDispatchStay(cx)
 	case state.ActionQuickTask:
