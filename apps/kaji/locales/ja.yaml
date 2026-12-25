@@ -5348,6 +5348,20 @@ gitPRBodyLabel:
   message: PR 説明
 gitPRDraftLabel:
   message: ドラフト PR
+diffReadFailed:
+  message: "変更を読み込めませんでした: {reason}"
+diffLoading:
+  message: "変更を読み込み中"
+gitCommitsReadFailed:
+  message: "コミットを読み込めませんでした: {reason}"
+gitCommitsLoading:
+  message: "コミットを読み込み中"
+gitReadRetry:
+  message: "再試行"
+agentStopFailed:
+  message: "エージェントを停止できませんでした: {reason}"
+hostAnswerTimeout:
+  message: "時間内に応答がありませんでした"
 gitNoCommits:
   message: このワークスペースに Git コミットはありません
 headerOpenInEditor:
