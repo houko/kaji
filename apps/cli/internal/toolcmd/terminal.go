@@ -97,7 +97,7 @@ func resolveTerminalID(ctx context.Context, cl *client.Client, arg string) (stri
 			return "", fmt.Errorf("%q matches %d terminals: %s", arg, len(matches), strings.Join(matches, ", "))
 		}
 	}
-	return "", fmt.Errorf("no terminal found matching %q (see `kaji terminal ls`)", arg)
+	return "", fmt.Errorf("no terminal found matching %q (see `kaji terminal ls%s`)", arg, cmdutil.OnArg())
 }
 
 func newTerminalCreateCmd() *cobra.Command {

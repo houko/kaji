@@ -39,7 +39,7 @@ func newStudioOrderCmd() *cobra.Command {
 			if o.Heads, err = protocol.ParseStudioHeads(strings.Join(heads, ",")); err != nil {
 				return err
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := cl.GetBot(ctx, bot)
 				if err != nil {
 					return err
@@ -47,6 +47,13 @@ func newStudioOrderCmd() *cobra.Command {
 				o.BotID = b.ID
 				if o.ProjectID, err = studioProject(ctx, cl, project); err != nil {
 					return err
+				}
+				for room, head := range o.Heads {
+					head.Provider = strings.ToLower(head.Provider)
+					if err := cmdutil.CheckProviderAndModel(ctx, cl, head.Provider, head.Model, ""); err != nil {
+						return err
+					}
+					o.Heads[room] = head
 				}
 				item, err := cl.StudioOrder(ctx, o)
 				if err != nil {

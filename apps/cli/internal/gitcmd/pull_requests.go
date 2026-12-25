@@ -18,9 +18,6 @@ import (
 func worktreeCreateRequest(cwd, mode, branch, newBranch, base string, prNumber int) (protocol.WorktreeCreateRequest, error) {
 	req := protocol.WorktreeCreateRequest{RepoRoot: cwd}
 	var prSource *protocol.ChangeRequestCheckoutSource
-	if prNumber < 0 {
-		return req, errors.New("--pr-number must be positive")
-	}
 	if prNumber > 0 {
 		prSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Forge: "github", Number: prNumber}
 	}
@@ -29,22 +26,37 @@ func worktreeCreateRequest(cwd, mode, branch, newBranch, base string, prNumber i
 		if prSource != nil {
 			return req, errors.New("--pr-number needs --mode checkout-pr or branch-off")
 		}
+		if newBranch != "" {
+			return req, errors.New("--new-branch needs --mode branch-off or checkout-pr; without --mode, --branch names the branch to create")
+		}
 		req.Branch, req.BaseBranch = branch, base
 	case "branch-off":
 		if newBranch == "" {
 			return req, errors.New("--new-branch is required for --mode branch-off")
+		}
+		if branch != "" {
+			return req, errors.New("--branch is not used with --mode branch-off")
+		}
+		if base != "" && prSource != nil {
+			return req, errors.New("--base is not used with --pr-number, whose head the branch starts from")
 		}
 		req.Action, req.Branch, req.RefName, req.CheckoutSource = protocol.WorktreeActionBranchOff, newBranch, base, prSource
 	case "checkout-branch":
 		if branch == "" {
 			return req, errors.New("--branch is required for --mode checkout-branch")
 		}
+		if newBranch != "" || base != "" || prSource != nil {
+			return req, errors.New("--new-branch, --base and --pr-number are not used with --mode checkout-branch")
+		}
 		req.Action, req.RefName = protocol.WorktreeActionCheckout, branch
 	case "checkout-pr":
 		if prSource == nil {
 			return req, errors.New("--pr-number is required for --mode checkout-pr")
 		}
-		req.Action, req.CheckoutSource = protocol.WorktreeActionCheckout, prSource
+		if branch != "" || base != "" {
+			return req, errors.New("--branch and --base are not used with --mode checkout-pr; --new-branch names its local branch")
+		}
+		req.Action, req.Branch, req.CheckoutSource = protocol.WorktreeActionCheckout, newBranch, prSource
 	default:
 		return req, fmt.Errorf("invalid --mode %q: expected branch-off, checkout-branch, or checkout-pr", mode)
 	}
@@ -76,7 +88,7 @@ func NewPRCmd() *cobra.Command {
 			if err != nil || n <= 0 {
 				return fmt.Errorf("invalid pull request number %q", args[0])
 			}
-			dir, err := checkoutDir(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}
@@ -110,13 +122,11 @@ func NewPRCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				ws := resp.Workspace
 				cmdutil.PrintOutput(resp, func() {
-					ws := resp.Workspace
 					fmt.Printf("Workspace %s on %s at %s\n", ws.ID, ws.Branch, ws.Cwd)
-					if ws.UntrustedSource != nil {
-						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID+cmdutil.OnArg())
-					}
 				})
+				cmdutil.WarnUntrusted(ws)
 				return nil
 			})
 		},
@@ -155,7 +165,7 @@ func NewPRCmd() *cobra.Command {
 				}
 				n = v
 			}
-			dir, err := checkoutDir(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}

@@ -172,6 +172,9 @@ const (
 	// MsgScriptRunningReq lists the scripts that run in every workspace, without their output.
 	MsgScriptRunningReq  = "script.running.request"
 	MsgScriptRunningResp = "script.running.response"
+	// MsgScriptOutputReq reads a script's output from an offset on, to follow it.
+	MsgScriptOutputReq  = "script.output.request"
+	MsgScriptOutputResp = "script.output.response"
 
 	// Schedules
 	MsgScheduleListReq     = "schedule.list.request"
@@ -243,7 +246,7 @@ type CreateWorkspaceRequest struct {
 	WorktreeAction string                       `json:"worktreeAction,omitempty"`
 	RefName        string                       `json:"refName,omitempty"`
 	CheckoutSource *ChangeRequestCheckoutSource `json:"checkoutSource,omitempty"`
-	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree).
+	// PRNumber checks out the head of this pull request into the new worktree (requires CreateWorktree), like a CheckoutSource without a forge.
 	PRNumber int `json:"prNumber,omitempty"`
 	// WorktreeSlug overrides the managed worktree directory slug (requires CreateWorktree).
 	WorktreeSlug string `json:"worktreeSlug,omitempty"`
@@ -374,6 +377,8 @@ type ForkAgentRequest struct {
 type WaitForFinishRequest struct {
 	AgentID   string `json:"agentId"`
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
+	// QueuedMessageID is the message in the agent's queue whose sender waits. Once it is withdrawn the wait ends with Withdrawn, because no turn will answer it.
+	QueuedMessageID string `json:"queuedMessageId,omitempty"`
 }
 
 type WaitForFinishResponse struct {
@@ -382,6 +387,8 @@ type WaitForFinishResponse struct {
 	TimedOut    bool          `json:"timedOut,omitempty"`
 	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
 	Canceled bool `json:"canceled,omitempty"`
+	// Withdrawn is set when the message named by QueuedMessageID was taken out of the queue without being run.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 }
 
 type CheckoutDiffRequest struct {

@@ -143,6 +143,9 @@ func newDaemonStartCmd() *cobra.Command {
 		Use:   "start",
 		Short: "Start the local daemon in the background",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRemoteHost("daemon start"); err != nil {
+				return err
+			}
 			exe, err := os.Executable()
 			if err != nil {
 				return err
@@ -184,10 +187,14 @@ func NewDaemonStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show daemon process, endpoint and RPC status",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
+			}
 			cli := cliBuild()
 			out := map[string]any{"endpoint": cmdutil.ResolveWSURL(), "cli": cli}
 			var local control.Instance
-			if cmdutil.FlagHost == "" {
+			if host == "" {
 				inst, running, err := control.Find(cmdutil.FlagHome)
 				if err != nil {
 					return err
@@ -209,7 +216,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 					out["rpc"] = st
 					mismatch := cli.Differs(DaemonBuild(st))
 					out["buildMismatch"] = mismatch
-					// $KAJI_HOST may name another daemon than the one of this home.
+					// Another daemon may answer on the port of a home whose own does not run.
 					if mismatch && st["serverId"] == local.ServerID {
 						if binary := pinnedBinary(cmdutil.FlagHome, local); binary != "" {
 							out["pinnedBinary"] = binary
@@ -222,6 +229,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("CLI:      %s\n", cli)
+				endpointNote := ""
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
 						kind := "standalone"
@@ -233,9 +241,10 @@ func NewDaemonStatusCmd() *cobra.Command {
 						fmt.Printf("Process:  running, PID %v (%s), health %s\n", p["pid"], kind, map[bool]string{true: "ok", false: "unreachable"}[p["healthy"] == true])
 					} else {
 						fmt.Println("Process:  not running")
+						endpointNote = " (configured; the daemon of this home does not run)"
 					}
 				}
-				fmt.Printf("Endpoint: %s\n", out["endpoint"])
+				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if st, ok := out["rpc"].(map[string]any); ok {
 					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
 				} else {
@@ -270,7 +279,11 @@ func newDaemonStopCmd() *cobra.Command {
 			if force && keepTerminals {
 				return errors.New("--force kills terminals; it cannot be combined with --keep-terminals")
 			}
-			if whenIdle && (force || cmdutil.FlagHost != "") {
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
+			}
+			if whenIdle && (force || host != "") {
 				return errors.New("--when-idle works on a local daemon and without --force")
 			}
 			timeout := time.Duration(timeoutSec) * time.Second
@@ -281,28 +294,28 @@ func newDaemonStopCmd() *cobra.Command {
 				}
 				defer release()
 			}
-			requestShutdown := func(ctx context.Context) error {
-				cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
-				if err != nil {
-					return err
-				}
+			requestShutdown := func(ctx context.Context, cl *client.Client) error {
 				defer cl.Close()
 				if keepTerminals && !cl.ServerInfo().Features.TerminalsSurviveRestart {
 					return errors.New("this daemon cannot keep terminals running after it stops")
 				}
-				_, err = cl.ShutdownServer(ctx, keepTerminals)
+				_, err := cl.ShutdownServer(ctx, keepTerminals)
 				return err
 			}
-			if cmdutil.FlagHost != "" {
+			if host != "" {
 				if force {
-					return errors.New("--force requires a local daemon; --host gives no process authority")
+					return errors.New("--force requires a local daemon; --host and $KAJI_HOST give no process authority")
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
 				defer cancel()
-				if err := requestShutdown(ctx); err != nil {
+				cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(map[string]any{"action": "shutdown_requested", "host": cmdutil.FlagHost}, func() {
+				if err := requestShutdown(ctx, cl); err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(map[string]any{"action": "shutdown_requested", "host": host}, func() {
 					fmt.Println("Shutdown requested; remote process exit was not verified.")
 				})
 				return nil
@@ -311,8 +324,12 @@ func newDaemonStopCmd() *cobra.Command {
 				Timeout:     timeout,
 				Force:       force,
 				KillTimeout: time.Duration(killTimeoutSec) * time.Second,
-				RequestShutdown: func(ctx context.Context, _ control.Instance) error {
-					return requestShutdown(ctx)
+				RequestShutdown: func(ctx context.Context, inst control.Instance) error {
+					cl, err := dialInstance(ctx, inst)
+					if err != nil {
+						return err
+					}
+					return requestShutdown(ctx, cl)
 				},
 			})
 			if err != nil {
@@ -339,6 +356,16 @@ func newDaemonStopCmd() *cobra.Command {
 	return cmd
 }
 
+// dialInstance connects to the daemon that control found for this home. DialClient would reach another one when $KAJI_HOST names it.
+func dialInstance(ctx context.Context, inst control.Instance) (*client.Client, error) {
+	wsURL := "ws://" + inst.ListenAddr + "/ws"
+	cl := client.New(client.Options{URL: wsURL, ClientType: protocol.ClientCLI, AuthToken: cmdutil.LocalAuthToken(wsURL)}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		return nil, err
+	}
+	return cl, nil
+}
+
 // holdForStop makes the local daemon hold new work for a stop, or fails while it runs work the stop would cut short. release lets the daemon take work again if it is still there. A daemon that is not running needs no hold.
 func holdForStop() (release func(), err error) {
 	inst, ok, err := control.Find(cmdutil.FlagHome)
@@ -350,7 +377,7 @@ func holdForStop() (release func(), err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+	cl, err := dialInstance(ctx, inst)
 	if err != nil {
 		return nil, err
 	}
@@ -503,7 +530,11 @@ func newDaemonLogsCmd() *cobra.Command {
 		Use:   "logs",
 		Short: "Print the tail of the daemon log",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmdutil.FlagHost == "" {
+			host, err := cmdutil.RemoteHost()
+			if err != nil {
+				return err
+			}
+			if host == "" {
 				mgr, err := config.Open(cmdutil.FlagHome)
 				if err != nil {
 					return err
@@ -622,7 +653,7 @@ func newDaemonConfigCmd() *cobra.Command {
 		Short: "Print a config value, or the whole config",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := openLocalConfig()
+			mgr, err := OpenLocalConfig("daemon config")
 			if err != nil {
 				return err
 			}
@@ -688,41 +719,72 @@ func newDaemonConfigCmd() *cobra.Command {
 	return cmd
 }
 
-// openLocalConfig opens config.yaml of --home. With --host it would read or change a file the other daemon never sees and still report success.
-func openLocalConfig() (*config.Manager, error) {
-	if cmdutil.FlagHost != "" {
-		return nil, errors.New("daemon config only works on the config.yaml of a local daemon (choose it with --home instead of --host)")
+// OpenLocalConfig opens config.yaml of this computer's home for the named command. With --host or $KAJI_HOST it would read or change a file the other daemon never sees and still report success.
+func OpenLocalConfig(command string) (*config.Manager, error) {
+	if err := refuseRemoteHost(command); err != nil {
+		return nil, err
 	}
 	return config.Open(cmdutil.FlagHome)
 }
 
+// refuseRemoteHost rejects the named command, which acts on this computer, when --host or $KAJI_HOST names the daemon to use.
+func refuseRemoteHost(command string) error {
+	host, err := cmdutil.RemoteHost()
+	if err != nil {
+		return err
+	}
+	if host != "" {
+		return fmt.Errorf("%s only works on a local daemon (choose it with --home instead of --host or $KAJI_HOST)", command)
+	}
+	return nil
+}
+
+// ApplyConfig reloads the edited config.yaml of a home into the daemon that runs for it. applied is false when none answers, and restart lists the changed keys that a daemon only reads when it starts.
+func ApplyConfig(home string) (applied bool, restart []string, err error) {
+	inst, ok, err := control.Find(home)
+	if err != nil {
+		return false, nil, err
+	}
+	// The record outlives a crash, and a busy daemon needs longer than Find gives it.
+	if !ok || !inst.Healthy && !inst.Answers(10*time.Second) {
+		return false, nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
+	defer cancel()
+	cl, err := dialInstance(ctx, inst)
+	if err != nil {
+		return false, nil, fmt.Errorf("saved, but the running daemon could not be reached to apply it: %w", err)
+	}
+	defer cl.Close()
+	before, gerr := cl.GetDaemonConfig(ctx)
+	after, rerr := cl.ReloadDaemonConfig(ctx)
+	if err := errors.Join(gerr, rerr); err != nil {
+		return false, nil, fmt.Errorf("saved; reload failed: %w", err)
+	}
+	_, restart = diffConfigPaths(before, after)
+	return true, restart, nil
+}
+
 // editConfigAndApply edits config.yaml for --home and then reloads it into the daemon when one is running.
 func editConfigAndApply(edit func(*config.Manager) error) error {
-	mgr, err := openLocalConfig()
+	mgr, err := OpenLocalConfig("daemon config")
 	if err != nil {
 		return err
 	}
 	if err := edit(mgr); err != nil {
 		return err
 	}
-	res := map[string]any{"action": "saved", "applied": false}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	var restart []string
-	if cl, derr := cmdutil.DialClient(ctx, client.EventHandlers{}); derr == nil {
-		defer cl.Close()
-		before, gerr := cl.GetDaemonConfig(ctx)
-		after, rerr := cl.ReloadDaemonConfig(ctx)
-		if err := errors.Join(gerr, rerr); err != nil {
-			return fmt.Errorf("saved; reload failed: %w", err)
-		}
-		_, restart = diffConfigPaths(before, after)
-		res["applied"] = true
+	applied, restart, err := ApplyConfig(mgr.HomeDir())
+	if err != nil {
+		return err
+	}
+	res := map[string]any{"action": "saved", "applied": applied}
+	if applied {
 		res["restartRequiredPaths"] = restart
 	}
 	cmdutil.PrintOutput(res, func() {
 		switch {
-		case res["applied"] != true:
+		case !applied:
 			fmt.Println("Saved; not applied to a running daemon.")
 		case len(restart) > 0:
 			fmt.Printf("Saved and reloaded; restart required for: %s (run: kaji daemon restart)\n", strings.Join(restart, ", "))

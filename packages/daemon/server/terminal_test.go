@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -152,5 +153,16 @@ func TestTerminalOfAnUnknownWorkspace(t *testing.T) {
 	cl, _ := arenaDaemon(t)
 	if info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{WorkspaceID: "nope"}); err == nil || !strings.Contains(err.Error(), "workspace not found: nope") {
 		t.Fatalf("terminal = %+v %v", info, err)
+	}
+}
+
+func TestTerminalOfAnUnknownProfileOrFolder(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	if info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{Cwd: repo, ProfileID: "nosuch"}); err == nil || !strings.Contains(err.Error(), "terminal profile not found: nosuch") {
+		t.Errorf("unknown profile: %+v %v", info, err)
+	}
+	gone := filepath.Join(repo, "gone")
+	if info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{Cwd: gone}); err == nil || !strings.Contains(err.Error(), "the folder "+gone+" does not exist") {
+		t.Errorf("missing folder: %+v %v", info, err)
 	}
 }

@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -408,16 +409,13 @@ func (s *Service) CreateChangeRequest(ctx context.Context, cwd, title, body, bas
 	if err != nil {
 		return nil, err
 	}
-	head, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
-		return nil, err
-	}
+	head := cmp.Or(s.CurrentBranch(ctx, cwd), "HEAD")
 	if strings.TrimSpace(body) == "" {
 		if root, err := s.RepoRoot(ctx, cwd); err == nil {
 			body = findPRTemplate(root, f.ID())
 		}
 	}
-	pr, err := f.CreatePR(ctx, cwd, CreatePRInput{Title: title, Body: body, Base: base, Head: strings.TrimSpace(head), Draft: draft})
+	pr, err := f.CreatePR(ctx, cwd, CreatePRInput{Title: title, Body: body, Base: base, Head: head, Draft: draft})
 	return stampPR(pr, f.ID()), err
 }
 
@@ -620,12 +618,11 @@ func assertSafePositional(v string) error {
 }
 
 func currentBranchAndHead(ctx context.Context, cwd string) (string, string, error) {
-	branch, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD")
+	head, err := runGit(ctx, cwd, "rev-parse", "HEAD")
 	if err != nil {
 		return "", "", err
 	}
-	head, _ := runGit(ctx, cwd, "rev-parse", "HEAD")
-	return strings.TrimSpace(branch), strings.TrimSpace(head), nil
+	return cmp.Or(currentBranch(ctx, cwd), "HEAD"), strings.TrimSpace(head), nil
 }
 
 func parseForgeTime(v string) time.Time {

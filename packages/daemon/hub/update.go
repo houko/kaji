@@ -31,16 +31,15 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 		}
 	}
 	if req.URL != nil {
-		h.URL = strings.TrimSpace(*req.URL)
+		if h.URL, err = hostURL(*req.URL); err != nil {
+			return protocol.ConnectedHost{}, err
+		}
 	}
 	if req.AuthToken != nil {
 		h.AuthToken = *req.AuthToken
 	}
 	if req.Disabled != nil {
 		h.Disabled = *req.Disabled
-	}
-	if strings.TrimSpace(h.URL) == "" {
-		return protocol.ConnectedHost{}, fmt.Errorf("host url is required")
 	}
 	if req.ReplaceIdentity {
 		h.ServerID = ""

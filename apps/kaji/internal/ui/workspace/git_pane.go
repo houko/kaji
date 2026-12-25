@@ -172,7 +172,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 										defer cancel()
 										if err := cl.SwitchBranch(ctx, ws.Cwd, branch, false); err != nil {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -219,7 +219,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+										ctx, cancel := context.WithTimeout(context.Background(), state.GitChangeTimeout)
 										defer cancel()
 										if _, err := cl.Stash(ctx, ws.Cwd, "push", ""); err != nil {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -277,7 +277,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						newBranchName.Set("")
 						showNewBranch.Set(false)
 						go func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							ctx, cancel := context.WithTimeout(context.Background(), state.GitSwitchTimeout)
 							defer cancel()
 							if err := cl.SwitchBranch(ctx, ws.Cwd, name, true); err != nil {
 								app.Scope.Post(func() { app.NotifyError(err.Error()) })

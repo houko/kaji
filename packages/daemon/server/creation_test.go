@@ -346,6 +346,48 @@ func TestWorkspaceCreationRetriesAfterTheWorktreeFailed(t *testing.T) {
 	}
 }
 
+func TestWorktreeNeedsARepository(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	plain := t.TempDir()
+	for _, req := range []protocol.WorktreeCreateRequest{
+		{Branch: "q1"},
+		{Action: protocol.WorktreeActionBranchOff, Branch: "q1"},
+		{Action: protocol.WorktreeActionCheckout, RefName: "q1"},
+	} {
+		for dir, want := range map[string]string{plain: "is not a Git repository, which a worktree needs", filepath.Join(plain, "nosuch"): "does not exist"} {
+			req.RepoRoot = dir
+			if res, err := cl.CreateWorktreeWithOptions(t.Context(), req); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "may be left") {
+				t.Errorf("creating %+v = %+v, %v, want %q", req, res, err, want)
+			}
+		}
+	}
+	bare := filepath.Join(t.TempDir(), "app.git")
+	lifecycleGit(t, repo, "clone", "-q", "--bare", repo, bare)
+	if res, err := cl.CreateWorktreeWithOptions(t.Context(), protocol.WorktreeCreateRequest{RepoRoot: bare, Branch: "q1"}); err != nil || res.Branch != "q1" {
+		t.Errorf("worktree of a bare repository = %+v, %v", res, err)
+	}
+}
+
+// git would look for a relative directory below the one the daemon was started in.
+func TestGitRequestsRefuseARelativeDirectory(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	t.Chdir(filepath.Dir(repo))
+	name := filepath.Base(repo)
+	ctx := t.Context()
+	_, status := cl.CheckoutStatus(ctx, name, "")
+	_, list := cl.ListWorktrees(ctx, name)
+	_, create := cl.CreateWorktreeWithOptions(ctx, protocol.WorktreeCreateRequest{RepoRoot: name, Branch: "stray"})
+	_, archive := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: name, Name: "x"})
+	for what, err := range map[string]error{"status": status, "list": list, "create": create, "archive": archive} {
+		if err == nil || !strings.Contains(err.Error(), "is not an absolute path") {
+			t.Errorf("%s of a relative directory: %v", what, err)
+		}
+	}
+	if st, err := cl.CheckoutStatus(ctx, repo, ""); err != nil || !st.IsGitRepo {
+		t.Errorf("status of %s = %+v, %v", repo, st, err)
+	}
+}
+
 func TestWorkspaceNeedsItsDirectoryAndForAWorktreeARepository(t *testing.T) {
 	cl, repo := arenaDaemon(t)
 	ctx := t.Context()
@@ -370,6 +412,11 @@ func TestWorkspaceNeedsItsDirectoryAndForAWorktreeARepository(t *testing.T) {
 	}
 	refused("not a Git repository", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true})
 	refused("does not exist", protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Cwd: missing})
+	file := filepath.Join(plain, "notes.txt")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused("is not a directory", protocol.CreateWorkspaceRequest{Cwd: file})
 	if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
 		t.Fatalf("refused workspaces left %+v, %v", list, err)
 	}

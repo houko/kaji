@@ -2739,6 +2739,18 @@ attentionWaitingAgents:
   message: "等 {count} 个智能体"
 attentionWaitingLock:
   message: "等锁 {name}"
+activityWriting:
+  message: "正在写代码"
+activityTesting:
+  message: "正在跑测试"
+activityBuilding:
+  message: "正在编译"
+activityReading:
+  message: "正在阅读"
+activityCommand:
+  message: "正在执行命令"
+activityWaiting:
+  message: "等待中"
 attentionSnoozed:
   message: "已推迟"
 attentionIdle:
