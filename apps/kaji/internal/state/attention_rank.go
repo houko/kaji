@@ -350,13 +350,17 @@ func liveTopSession(sessions []protocol.SessionSnapshot, i int) *protocol.Sessio
 		if a.ParentSessionID == "" {
 			break
 		}
-		p := slices.IndexFunc(sessions, func(p protocol.SessionSnapshot) bool {
-			return p.ID == a.ParentSessionID && !p.Archived && p.WorkspaceID == a.WorkspaceID
-		})
-		if p < 0 {
+		var parent *protocol.SessionSnapshot
+		for j := range sessions {
+			if p := &sessions[j]; p.ID == a.ParentSessionID && !p.Archived && p.WorkspaceID == a.WorkspaceID {
+				parent = p
+				break
+			}
+		}
+		if parent == nil {
 			break
 		}
-		a = &sessions[p]
+		a = parent
 	}
 	return a
 }

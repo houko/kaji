@@ -814,6 +814,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ScriptRuns = core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return scriptRuns(s.WorkspaceScripts.Get()) }, func(a, b []protocol.ScriptStatus) bool { return reflect.DeepEqual(a, b) })
 	s.Home = newHomeState(cx, s)
 	s.initRemoteSessions(cx)
+	// Work that ends while no list shows it still ends, so the workspace's next turn does not take the place of the one before.
+	cx.Effect(func() { s.Home.workStarts.Get() })
 
 	// Hydrate persisted remote hosts beside the local host.
 	if opts.InitialAppearance != "" {

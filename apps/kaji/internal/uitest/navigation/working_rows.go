@@ -3,6 +3,7 @@
 package navigation
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"testing"
@@ -46,7 +47,9 @@ func WorkingRowsHoldStill(t *testing.T) {
 		t.Helper()
 		for _, row := range []string{"id:sidebar-group-inbox:working >> id:ws-row-", "id:home-section-working >> id:home-row-"} {
 			got := slices.Clone(started)
-			slices.SortFunc(got, func(a, b string) int { return int(app.Find(row+a).Frame.Origin.Y - app.Find(row+b).Frame.Origin.Y) })
+			slices.SortFunc(got, func(a, b string) int {
+				return cmp.Compare(app.Find(row+a).WindowFrame().Origin.Y, app.Find(row+b).WindowFrame().Origin.Y)
+			})
 			if !slices.Equal(got, want) {
 				t.Fatalf("%s: %s shows %v, want %v", when, row, got, want)
 			}

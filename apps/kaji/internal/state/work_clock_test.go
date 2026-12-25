@@ -48,3 +48,33 @@ func TestWorkingRowKeepsItsPlaceBetweenTurns(t *testing.T) {
 	check("nothing at work", idle, "last", "first")
 	check("new work", running("lead", at(-1)), "lead", "last", "first")
 }
+
+// Work that ended while neither the status list nor Home showed, as on a phone that groups by project, does not lend its place to the workspace's next turn.
+func TestWorkThatEndedUnseenBeginsAnew(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(m int) *time.Time { v := now.Add(time.Duration(m) * time.Minute); return &v }
+	running := func(ws string, started *time.Time) protocol.SessionSnapshot {
+		return protocol.SessionSnapshot{ID: "session-" + ws, WorkspaceID: ws, Status: protocol.SessionStatusRunning, CreatedAt: *at(-600), UpdatedAt: now, TurnStartedAt: started}
+	}
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Idiom(core.IdiomDesktop))
+	s.Workspaces.Set([]protocol.Workspace{{ID: "again", CreatedAt: *at(-800)}, {ID: "other", CreatedAt: *at(-900)}})
+	set := func(again protocol.SessionSnapshot) {
+		s.Sessions.Set([]protocol.SessionSnapshot{again, running("other", at(-10))})
+		app.Settle()
+	}
+	set(running("again", at(-20)))
+	if got := sectionIDs(s.Shell.InboxSections())[InboxWorking]; !slices.Equal(got, []string{"other", "again"}) {
+		t.Fatalf("at first the sidebar shows %v", got)
+	}
+	idle := running("again", nil)
+	idle.Status = protocol.SessionStatusIdle
+	set(idle)
+	set(running("again", at(-1)))
+	if got := sectionIDs(s.Shell.InboxSections())[InboxWorking]; !slices.Equal(got, []string{"again", "other"}) {
+		t.Errorf("after an end that no list showed the sidebar shows %v, want the new turn on top", got)
+	}
+}
