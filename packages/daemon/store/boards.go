@@ -43,17 +43,18 @@ func (s *Store) SaveBoard(b protocol.Board) (protocol.Board, error) {
 	if b.CreatedAt.IsZero() {
 		b.CreatedAt = time.Now().UTC()
 	}
-	raw, err := json.Marshal(b)
+	pb, raw, err := encodePooledJSON(&b)
 	if err != nil {
 		return b, err
 	}
+	defer putPooledJSON(pb)
 	if s.stmts != nil && s.stmts.upsertBoard != nil {
-		_, err = s.stmts.upsertBoard.Exec(b.ID, b.ProjectID, string(raw), b.CreatedAt.UnixNano())
+		_, err = s.stmts.upsertBoard.Exec(b.ID, b.ProjectID, bytesToString(raw), b.CreatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
 			INSERT INTO boards(id, project_id, data, created_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data
-		`, b.ID, b.ProjectID, string(raw), b.CreatedAt.UnixNano())
+		`, b.ID, b.ProjectID, bytesToString(raw), b.CreatedAt.UnixNano())
 	}
 	if err == nil && s.cache != nil {
 		s.cache.setBoard(b)
@@ -168,17 +169,18 @@ func (s *Store) SaveBoardCard(c protocol.BoardCard) (protocol.BoardCard, error) 
 	c.UpdatedAt = now
 	// NeedsYou is derived from the card's session on every read, never stored.
 	c.NeedsYou = false
-	raw, err := json.Marshal(c)
+	pb, raw, err := encodePooledJSON(&c)
 	if err != nil {
 		return c, err
 	}
+	defer putPooledJSON(pb)
 	if s.stmts != nil && s.stmts.upsertBoardCard != nil {
-		_, err = s.stmts.upsertBoardCard.Exec(c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
+		_, err = s.stmts.upsertBoardCard.Exec(c.ID, c.BoardID, c.SessionID, bytesToString(raw), c.CreatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
 			INSERT INTO board_cards(id, board_id, session_id, data, created_at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET board_id=excluded.board_id, session_id=excluded.session_id, data=excluded.data
-		`, c.ID, c.BoardID, c.SessionID, string(raw), c.CreatedAt.UnixNano())
+		`, c.ID, c.BoardID, c.SessionID, bytesToString(raw), c.CreatedAt.UnixNano())
 	}
 	if err == nil && s.cache != nil {
 		s.cache.setBoardCard(c)

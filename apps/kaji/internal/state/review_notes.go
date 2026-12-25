@@ -72,9 +72,21 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		if len(anchored) == 0 {
 			return nil
 		}
-		m := make(map[string][]protocol.ReviewNote, len(anchored))
-		for _, n := range anchored {
-			m[n.File] = append(m[n.File], n)
+		counts := make(map[string]int, len(anchored))
+		for i := range anchored {
+			counts[anchored[i].File]++
+		}
+		slab := make([]protocol.ReviewNote, len(anchored))
+		m := make(map[string][]protocol.ReviewNote, len(counts))
+		off := 0
+		for i := range anchored {
+			f := anchored[i].File
+			if _, ok := m[f]; !ok {
+				cnt := counts[f]
+				m[f] = slab[off : off : off+cnt]
+				off += cnt
+			}
+			m[f] = append(m[f], anchored[i])
 		}
 		return m
 	}, nil)

@@ -56,6 +56,8 @@ type cachedWalkEntry struct {
 	absPath   string
 	lowerRel  string
 	name      string
+	baseStart int
+	depth     int
 	isDir     bool
 	isRegular bool
 }
@@ -119,7 +121,10 @@ func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 		}
 	}
 	if len(c.dirStamps) >= 64 {
-		workers := min(max(runtime.GOMAXPROCS(0), 2), 4)
+		workers := 4
+		if len(c.dirStamps) >= 256 {
+			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
+		}
 		var invalid atomic.Bool
 		var wg sync.WaitGroup
 		chunk := (len(c.dirStamps) + workers - 1) / workers
@@ -277,11 +282,22 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 	regularFiles := make([]cachedRegularFile, 0, total)
 	for _, b := range buckets {
 		for _, item := range b {
+			lower := asciiLowerString(item.rel)
+			baseStart := 0
+			depth := 1
+			for i := 0; i < len(lower); i++ {
+				if lower[i] == '/' {
+					depth++
+					baseStart = i + 1
+				}
+			}
 			entries = append(entries, cachedWalkEntry{
 				rel:       item.rel,
 				absPath:   item.absPath,
-				lowerRel:  asciiLowerString(item.rel),
+				lowerRel:  lower,
 				name:      item.name,
+				baseStart: baseStart,
+				depth:     depth,
 				isDir:     item.isDir,
 				isRegular: item.isRegular,
 			})
@@ -351,9 +367,14 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 			i = worst
 		}
 	}
+	qHasSlash := strings.IndexByte(q, '/') >= 0
 	for i := range walk.entries {
 		item := &walk.entries[i]
-		r, ok := rankPathLower(q, item.lowerRel)
+		var bound rankedEntry
+		if heapBuilt {
+			bound = ranked[0]
+		}
+		r, ok := rankCachedEntry(q, qHasSlash, item, heapBuilt, bound)
 		if !ok {
 			continue
 		}
@@ -363,13 +384,13 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		r.isDir = item.isDir
 		if len(ranked) < limit {
 			ranked = append(ranked, r)
-			continue
-		}
-		if !heapBuilt {
-			for j := len(ranked)/2 - 1; j >= 0; j-- {
-				siftDownWorst(j)
+			if len(ranked) == limit {
+				for j := len(ranked)/2 - 1; j >= 0; j-- {
+					siftDownWorst(j)
+				}
+				heapBuilt = true
 			}
-			heapBuilt = true
+			continue
 		}
 		if lessRank(r, ranked[0]) {
 			ranked[0] = r
@@ -637,6 +658,113 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 }
 
 const noMatch = 1 << 30
+
+func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound bool, bound rankedEntry) (rankedEntry, bool) {
+	lower := item.lowerRel
+	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch, depth: item.depth}
+	offset := strings.Index(lower, q)
+	if offset < 0 {
+		// Cannot match tiers 0..3; only tier 4 (fuzzy basename subsequence) is possible.
+		if hasBound && bound.tier < 4 {
+			return r, false
+		}
+		base := lower[item.baseStart:]
+		if strings.IndexByte(base, q[0]) < 0 {
+			return r, false
+		}
+		f, ok := fuzzySubsequence(q, base)
+		if !ok {
+			return r, false
+		}
+		r.tier = 4
+		r.fuzzy = f
+		return r, true
+	}
+	r.offset = offset
+
+	if qHasSlash {
+		r.tier = 3
+		if hasBound && (3 > bound.tier || (3 == bound.tier && (noMatch > bound.segmentIndex || (noMatch == bound.segmentIndex && offset > bound.offset)))) {
+			return r, false
+		}
+		if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
+			r.fuzzy = f
+		}
+		return r, true
+	}
+
+	// Scan only segments that actually contain q by jumping between occurrences via SIMD strings.Index.
+	t0Idx, t1Idx, t2Idx := noMatch, noMatch, noMatch
+	pos := offset
+	segStart := strings.LastIndexByte(lower[:pos], '/') + 1
+	segIdx := 0
+	if segStart > 0 {
+		segIdx = strings.Count(lower[:segStart], "/")
+	}
+	for {
+		segEnd := len(lower)
+		if sl := strings.IndexByte(lower[segStart:], '/'); sl >= 0 {
+			segEnd = segStart + sl
+		}
+		seg := lower[segStart:segEnd]
+		if len(seg) == len(q) {
+			t0Idx = segIdx
+			break
+		}
+		if t1Idx == noMatch && strings.HasPrefix(seg, q) {
+			t1Idx = segIdx
+		} else if t2Idx == noMatch {
+			t2Idx = segIdx
+		}
+		if segEnd >= len(lower) {
+			break
+		}
+		next := strings.Index(lower[segEnd+1:], q)
+		if next < 0 {
+			break
+		}
+		nextPos := segEnd + 1 + next
+		nextSegStart := segEnd + 1
+		if sl := strings.LastIndexByte(lower[segEnd+1:nextPos], '/'); sl >= 0 {
+			nextSegStart = segEnd + 1 + sl + 1
+		}
+		segIdx += 1 + strings.Count(lower[segEnd+1:nextSegStart], "/")
+		segStart = nextSegStart
+	}
+
+	switch {
+	case t0Idx != noMatch:
+		r.tier = 0
+		r.segmentIndex = t0Idx
+	case t1Idx != noMatch:
+		r.tier = 1
+		r.segmentIndex = t1Idx
+	case t2Idx != noMatch:
+		r.tier = 2
+		r.segmentIndex = t2Idx
+	default:
+		r.tier = 3
+	}
+
+	// If top-K heap is full and this entry already loses on (tier, segmentIndex, offset), skip fuzzySubsequence.
+	if hasBound {
+		if r.tier > bound.tier {
+			return r, false
+		}
+		if r.tier == bound.tier {
+			if r.segmentIndex > bound.segmentIndex {
+				return r, false
+			}
+			if r.segmentIndex == bound.segmentIndex && r.offset > bound.offset {
+				return r, false
+			}
+		}
+	}
+	if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
+		r.fuzzy = f
+	}
+	return r, true
+}
 
 func rankPath(q, rel string) (rankedEntry, bool) {
 	return rankPathLower(q, asciiLowerString(rel))

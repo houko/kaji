@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -127,5 +128,26 @@ func (d *Daemon) inspectWorkspaceArchive(ctx context.Context, workspaceID string
 	if !ok {
 		return protocol.WorkspaceArchiveInspection{}, fmt.Errorf("workspace not found: %s", workspaceID)
 	}
-	return protocol.WorkspaceArchiveInspection{WorkspaceID: ws.ID, LocalFiles: d.workspaceLocalFilesAtRisk(ctx, ws), UncommittedChanges: d.workspaceUncommitted(ctx, ws)}, nil
+	main, removable := d.removableWorktree(ctx, ws)
+	if !removable {
+		return protocol.WorkspaceArchiveInspection{WorkspaceID: ws.ID}, nil
+	}
+	var (
+		localFiles protocol.AtRiskLocalFiles
+		dirty      bool
+		dirtyErr   error
+		wg         sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		dirty, dirtyErr = d.git.WorktreeDirty(ctx, ws.Cwd, main)
+	}()
+	localFiles = d.git.AtRiskLocalFiles(ctx, ws.Cwd, main)
+	wg.Wait()
+	return protocol.WorkspaceArchiveInspection{
+		WorkspaceID:        ws.ID,
+		LocalFiles:         localFiles,
+		UncommittedChanges: dirtyErr == nil && dirty,
+	}, nil
 }

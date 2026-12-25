@@ -331,3 +331,61 @@ func TestContentSearchRegexPrefilterParity(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkListWarmGitStatus(b *testing.B) {
+	root := b.TempDir()
+	cmd := exec.Command("git", "init", "-b", "main")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		b.Fatalf("git init: %v\n%s", err, out)
+	}
+	for i := range 100 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("File_%03d.go", i)), []byte("package p\n"), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	svc := NewService()
+	if _, err := svc.List(root, ""); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		entries, err := svc.List(root, "")
+		if err != nil || len(entries) != 100 {
+			b.Fatalf("entries=%d err=%v", len(entries), err)
+		}
+	}
+}
+
+func TestRankCachedEntryParity(t *testing.T) {
+	paths := []string{
+		"handler.go",
+		"foo/bar_baz/bar/qux.go",
+		"packages/service05/internal/mod02/handler_0500.go",
+		"packages/web/src/components/Button.tsx",
+		"a/b/c/d/e",
+		"my_bar_dir/sub/my_bar.go",
+	}
+	queries := []string{"handler", "bar", "mod02/handler", "btn", "xyz", "a", "go", "b/c"}
+	for _, q := range queries {
+		qHasSlash := strings.IndexByte(q, '/') >= 0
+		for _, p := range paths {
+			lower := asciiLowerString(p)
+			baseStart := 0
+			depth := 1
+			for i := 0; i < len(lower); i++ {
+				if lower[i] == '/' {
+					depth++
+					baseStart = i + 1
+				}
+			}
+			item := cachedWalkEntry{rel: p, lowerRel: lower, baseStart: baseStart, depth: depth}
+			want, wantOK := rankPathLower(q, lower)
+			got, gotOK := rankCachedEntry(q, qHasSlash, &item, false, rankedEntry{})
+			if gotOK != wantOK || (wantOK && got != want) {
+				t.Fatalf("q=%q path=%q: got (%+v,%v) want (%+v,%v)", q, p, got, gotOK, want, wantOK)
+			}
+		}
+	}
+}

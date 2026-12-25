@@ -20,7 +20,25 @@ type turnMark struct {
 	running bool
 	turn    string
 	wrote   string
+	ask0    string // inline fast-path when a session has exactly 1 pending permission/question
 	asks    []string
+}
+
+func (m *turnMark) askCount() int {
+	if len(m.asks) > 0 {
+		return len(m.asks)
+	}
+	if m.ask0 != "" {
+		return 1
+	}
+	return 0
+}
+
+func (m *turnMark) hasAsk(id string) bool {
+	if len(m.asks) > 0 {
+		return slices.Contains(m.asks, id)
+	}
+	return m.ask0 != "" && m.ask0 == id
 }
 
 // NewTurnClock returns a clock that has seen nothing.
@@ -42,8 +60,16 @@ func (c *TurnClock) sessionPtr(hostID string, a *protocol.SessionSnapshot) time.
 		}
 	}
 	totalAsks := len(a.PendingPermissions) + len(a.PendingQuestions)
-	sameAsks := totalAsks == len(was.asks)
-	if sameAsks && totalAsks > 0 {
+	sameAsks := totalAsks == was.askCount()
+	if sameAsks && totalAsks == 1 {
+		var curID string
+		if len(a.PendingPermissions) == 1 {
+			curID = a.PendingPermissions[0].ID
+		} else {
+			curID = a.PendingQuestions[0].ID
+		}
+		sameAsks = was.hasAsk(curID)
+	} else if sameAsks && totalAsks > 1 {
 		idx := 0
 		for i := range a.PendingPermissions {
 			if was.asks[idx] != a.PendingPermissions[i].ID {
@@ -63,20 +89,34 @@ func (c *TurnClock) sessionPtr(hostID string, a *protocol.SessionSnapshot) time.
 		}
 	}
 	if sameAsks {
-		m.asks = was.asks
-	} else if totalAsks > 0 {
+		m.ask0, m.asks = was.ask0, was.asks
+	} else if totalAsks == 1 {
+		if len(a.PendingPermissions) == 1 {
+			p := &a.PendingPermissions[0]
+			m.ask0 = p.ID
+			if !was.hasAsk(p.ID) {
+				later(p.CreatedAt)
+			}
+		} else {
+			q := &a.PendingQuestions[0]
+			m.ask0 = q.ID
+			if !was.hasAsk(q.ID) {
+				later(q.CreatedAt)
+			}
+		}
+	} else if totalAsks > 1 {
 		m.asks = make([]string, 0, totalAsks)
 		for i := range a.PendingPermissions {
 			p := &a.PendingPermissions[i]
 			m.asks = append(m.asks, p.ID)
-			if !slices.Contains(was.asks, p.ID) {
+			if !was.hasAsk(p.ID) {
 				later(p.CreatedAt)
 			}
 		}
 		for i := range a.PendingQuestions {
 			q := &a.PendingQuestions[i]
 			m.asks = append(m.asks, q.ID)
-			if !slices.Contains(was.asks, q.ID) {
+			if !was.hasAsk(q.ID) {
 				later(q.CreatedAt)
 			}
 		}

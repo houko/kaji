@@ -102,9 +102,12 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 	// A finished run's result is about the branch it ran on, so checking out another branch clears it; a rebase passing through a detached HEAD while it runs does not count.
 	lastBranch := map[string]string{}
 	cx.Effect(func() {
-		ws := s.SelectedWorkspace()
 		st := s.CheckoutStatus.Get()
-		if ws == nil || st == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+		if st == nil {
+			return
+		}
+		ws := s.selectedWorkspaceRef()
+		if ws == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
 			return
 		}
 		prev, seen := lastBranch[ws.ID]

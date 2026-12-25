@@ -260,5 +260,47 @@ func TestNormalizeLoopbackTargetEdgeCases(t *testing.T) {
 		if got := normalizeLoopbackTarget(in); got != want {
 			t.Errorf("normalizeLoopbackTarget(%q) = %q, want %q", in, got, want)
 		}
+		if want != "" && !matchesLoopbackTarget(want, in) {
+			t.Errorf("matchesLoopbackTarget(%q, %q) = false, want true", want, in)
+		}
+		if matchesLoopbackTarget("localhost:9999", in) {
+			t.Errorf("matchesLoopbackTarget(localhost:9999, %q) = true, want false", in)
+		}
+	}
+}
+
+func TestAgentSettingsEqual(t *testing.T) {
+	a := DefaultConfig()
+	a.Providers = map[string]protocol.ProviderUserConf{
+		"claude": {BinaryPath: "/usr/bin/claude", Env: map[string]string{"K": "V"}, Models: []protocol.ProviderProfileModel{{ID: "m1"}}},
+	}
+	b := a
+	b.Providers = map[string]protocol.ProviderUserConf{
+		"claude": {BinaryPath: "/usr/bin/claude", Env: map[string]string{"K": "V"}, Models: []protocol.ProviderProfileModel{{ID: "m1"}}},
+	}
+	if !agentSettingsEqual(a, b) {
+		t.Fatal("expected equal agent settings")
+	}
+	b.Providers["claude"] = protocol.ProviderUserConf{BinaryPath: "/usr/bin/claude", Env: map[string]string{"K": "V2"}, Models: []protocol.ProviderProfileModel{{ID: "m1"}}}
+	if agentSettingsEqual(a, b) {
+		t.Fatal("expected unequal agent settings when env differs")
+	}
+}
+
+func BenchmarkHostnamePolicy(b *testing.B) {
+	m := newBenchConfigManager(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, _ = m.HostnamePolicy()
+	}
+}
+
+func BenchmarkPasswordConfigured(b *testing.B) {
+	m := newBenchConfigManager(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_ = m.PasswordConfigured()
 	}
 }
