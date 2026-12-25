@@ -3,7 +3,6 @@
 package scripts
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -38,18 +37,71 @@ const (
 	stopForceTimeout     = 2 * time.Second
 )
 
+const (
+	maxScriptOutputBytes = 32 * 1024
+	maxScriptTailBytes   = 4000
+)
+
 type runningScript struct {
-	mu        sync.Mutex
-	status    protocol.ScriptStatus
-	config    protocol.ScriptConfig
-	output    bytes.Buffer
-	written   int64 // bytes written so far, of which output holds the last
-	plain     bool  // started in a directory without naming a workspace
-	exited    chan struct{}
-	stopOnce  sync.Once
-	stopped   chan struct{} // closed once the process group is gone
-	failures  int
-	startedAt time.Time
+	mu             sync.Mutex
+	status         protocol.ScriptStatus
+	config         protocol.ScriptConfig
+	output         []byte
+	written        int64 // bytes written so far, of which output holds the last
+	tailRedactor   *secrets.Redactor
+	tailStream     *secrets.Stream
+	redactedTail   []byte
+	plain          bool // started in a directory without naming a workspace
+	exited         chan struct{}
+	stopOnce       sync.Once
+	stopped        chan struct{} // closed once the process group is gone
+	failures       int
+	startedAt      time.Time
+}
+
+func (rs *runningScript) appendOutputLocked(p []byte) {
+	rs.written += int64(len(p))
+	if len(p) >= maxScriptOutputBytes {
+		if cap(rs.output) < maxScriptOutputBytes {
+			rs.output = make([]byte, maxScriptOutputBytes)
+		} else {
+			rs.output = rs.output[:maxScriptOutputBytes]
+		}
+		copy(rs.output, p[len(p)-maxScriptOutputBytes:])
+		return
+	}
+	total := len(rs.output) + len(p)
+	if total <= maxScriptOutputBytes {
+		rs.output = append(rs.output, p...)
+		return
+	}
+	drop := total - maxScriptOutputBytes
+	keep := len(rs.output) - drop
+	copy(rs.output, rs.output[drop:])
+	rs.output = append(rs.output[:keep], p...)
+}
+
+func appendCappedBytes(dst []byte, src string, maxLen int) []byte {
+	if len(src) == 0 {
+		return dst
+	}
+	if len(src) >= maxLen {
+		if cap(dst) < maxLen {
+			dst = make([]byte, maxLen)
+		} else {
+			dst = dst[:maxLen]
+		}
+		copy(dst, src[len(src)-maxLen:])
+		return dst
+	}
+	total := len(dst) + len(src)
+	if total <= maxLen {
+		return append(dst, src...)
+	}
+	drop := total - maxLen
+	keep := len(dst) - drop
+	copy(dst, dst[drop:])
+	return append(dst[:keep], src...)
 }
 
 // Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
@@ -91,7 +143,43 @@ func (m *Manager) secretsOf(rs *runningScript) *secrets.Redactor {
 
 // outputTail is the end of a script's output as clients see it, secrets masked. The caller holds rs.mu.
 func (m *Manager) outputTail(rs *runningScript) string {
-	return tailString(m.secretsOf(rs).Redact(rs.output.String()), 4000)
+	red := m.secretsOf(rs)
+	if red == nil {
+		b := rs.output
+		if len(b) > maxScriptTailBytes {
+			b = b[len(b)-maxScriptTailBytes:]
+		}
+		return string(b)
+	}
+	return strings.Clone(tailString(red.Redact(string(rs.output)), maxScriptTailBytes))
+}
+
+// outputTailIncremental updates the cached redacted tail with the newly written chunk p instead of re-redacting the entire 32 KiB ring on every Write. The caller holds rs.mu.
+func (m *Manager) outputTailIncremental(rs *runningScript, p []byte) string {
+	red := m.secretsOf(rs)
+	if red == nil {
+		rs.tailRedactor = nil
+		rs.tailStream = nil
+		rs.redactedTail = nil
+		b := rs.output
+		if len(b) > maxScriptTailBytes {
+			b = b[len(b)-maxScriptTailBytes:]
+		}
+		return string(b)
+	}
+	if rs.tailRedactor != red || rs.tailStream == nil {
+		rs.tailRedactor = red
+		rs.tailStream = red.NewStream()
+		rs.redactedTail = rs.redactedTail[:0]
+		if len(rs.output) > 0 {
+			rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(rs.output)), maxScriptTailBytes)
+		}
+		return string(rs.redactedTail)
+	}
+	if len(p) > 0 {
+		rs.redactedTail = appendCappedBytes(rs.redactedTail, rs.tailStream.Write(string(p)), maxScriptTailBytes)
+	}
+	return string(rs.redactedTail)
 }
 
 // scopeOf is what a script ID is unique in: the workspace, or the directory for one that is no workspace.
@@ -912,12 +1000,8 @@ type scriptLogWriter struct {
 
 func (w *scriptLogWriter) Write(p []byte) (int, error) {
 	w.rs.mu.Lock()
-	w.rs.output.Write(p)
-	w.rs.written += int64(len(p))
-	if w.rs.output.Len() > 32*1024 {
-		w.rs.output.Next(w.rs.output.Len() - 32*1024)
-	}
-	w.rs.status.OutputTail = w.m.outputTail(w.rs)
+	w.rs.appendOutputLocked(p)
+	w.rs.status.OutputTail = w.m.outputTailIncremental(w.rs, p)
 	st := w.rs.status
 	w.rs.mu.Unlock()
 	if w.onUpdate != nil {

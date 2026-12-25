@@ -563,3 +563,50 @@ func TestOutputFromAnOffset(t *testing.T) {
 		t.Fatal("read a script that never ran")
 	}
 }
+
+func BenchmarkScriptLogWriter(b *testing.B) {
+	m := NewManager(nil)
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	// Pre-fill the 32 KiB ring so every write exercises steady-state full-buffer behavior.
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkScriptLogWriterWithSecrets(b *testing.B) {
+	m := NewManager(nil)
+	red := secrets.NewRedactor(map[string]string{
+		"API_KEY":  "sk-live-secret-token-value-1234567890",
+		"DB_PASS":  "super-secret-database-password-987654",
+		"JWT_SIGN": "jwt-signing-key-material-abcdef123456",
+	})
+	m.SetOutputRedactor(func(string) *secrets.Redactor { return red })
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
