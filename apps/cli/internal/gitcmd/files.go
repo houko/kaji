@@ -24,11 +24,7 @@ func NewFileCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "file", Aliases: []string{"files"}, Short: "Workspace file commands"}
 	cmd.PersistentFlags().StringVar(&cwd, "cwd", "", "Workspace root (default: current directory)")
 	root := func() string {
-		if cwd != "" {
-			return cwd
-		}
-		wd, _ := os.Getwd()
-		return wd
+		return checkoutDir(cwd)
 	}
 	withClient := func(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

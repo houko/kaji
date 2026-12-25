@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -68,10 +67,7 @@ func NewPRCmd() *cobra.Command {
 		return fn(ctx, cl)
 	}
 	resolveCwd := func() string {
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		return cwd
+		return checkoutDir(cwd)
 	}
 
 	checkoutCmd := &cobra.Command{
@@ -233,6 +229,7 @@ func NewPRCmd() *cobra.Command {
 	watchesCmd.Flags().StringVar(&agentID, "agent", "", "Only this agent's watches")
 
 	cmd.AddCommand(checkoutCmd, trustCmd, timelineCmd, watchCmd, unwatchCmd, watchesCmd)
+	cmd.AddCommand(newPRCreateCmd(), newPRReplyCmd(), newPRResolveCmd(), newPRReviewCmd(), newPRRefsCmd())
 	return cmd
 }
 
@@ -263,7 +260,10 @@ func printPRTimeline(tl protocol.PRTimeline) {
 		if th.IsResolved {
 			state = "resolved"
 		}
-		fmt.Printf("%s%s [%s]\n", indent, loc, state)
+		if th.IsOutdated {
+			state += ", outdated"
+		}
+		fmt.Printf("%s%s [%s] thread %s\n", indent, loc, state, th.ID)
 		for _, c := range th.Comments {
 			printItem(indent+"  ", c)
 		}

@@ -5,7 +5,6 @@ package gitcmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,9 +23,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Use:   "ls",
 		Short: "List git worktrees",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
+			cwd = checkoutDir(cwd)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -53,9 +50,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Short: "Create a new git worktree (honoring .worktreeinclude)",
 		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
+			cwd = checkoutDir(cwd)
 			req, err := worktreeCreateRequest(cwd, mode, branch, newBranch, base, prNumber)
 			if err != nil {
 				return err
@@ -93,9 +88,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, or with gitignored files the main checkout has no copy of (an edited .env), is refused unless --force. Workspaces on the worktree are archived too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
+			cwd = checkoutDir(cwd)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -121,9 +114,7 @@ func NewWorktreeCmd() *cobra.Command {
 		Short: "Remove a git worktree",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
+			cwd = checkoutDir(cwd)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
