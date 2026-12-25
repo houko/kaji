@@ -303,7 +303,7 @@ func Start(opts Options) (*Daemon, error) {
 		instanceLock:     lock,
 	}
 	d.openLog()
-	d.git.Log = d.log
+	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())

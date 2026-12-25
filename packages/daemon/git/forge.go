@@ -87,6 +87,9 @@ func (s *Service) ApplyWorktreeInclude(ctx context.Context, repoRoot, worktreeDi
 		}
 		src := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		dst := filepath.Join(worktreeDir, filepath.FromSlash(rel))
+		if s.ownFile(repoRoot, src) {
+			continue
+		}
 		if err := copyFileRegular(src, dst); err == nil {
 			copied = append(copied, rel)
 		}

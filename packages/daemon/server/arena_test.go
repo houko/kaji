@@ -230,3 +230,34 @@ func TestArenaAdoptMergesWhatIsCheckedOut(t *testing.T) {
 		t.Fatalf("workspaces after adopting = %+v, %v", list, err)
 	}
 }
+
+func TestArenaAdoptWithATagOfTheSameName(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))
+	lifecycleGit(t, lanes[0].Cwd, "switch", "-q", "-c", "rel-1")
+	lifecycleGit(t, repo, "tag", "rel-1")
+	commitFile(t, lanes[0].Cwd, "work.txt")
+	res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, false)
+	if err != nil || res.MergedBranch != "rel-1" {
+		t.Fatalf("adopt = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "work.txt")); err != nil {
+		t.Fatalf("the work was not merged: %v", err)
+	}
+}
+
+func TestArenaAdoptNeedsABranchInTheRepository(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	lanes := launchArena(t, cl, arenaRequest(repo, "demo", "demo"))
+	commitFile(t, lanes[0].Cwd, "work.txt")
+	lifecycleGit(t, repo, "switch", "-q", "--detach")
+	if res, err := cl.AdoptArenaWinner(t.Context(), lanes[0].ID, true); err == nil || !strings.Contains(err.Error(), "no branch checked out") {
+		t.Fatalf("adopt into a detached HEAD = %+v, %v", res, err)
+	}
+	if list, err := cl.ListWorkspaces(t.Context(), false); err != nil || len(list) != len(lanes) {
+		t.Fatalf("the refused adoption left %+v, %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "work.txt")); err == nil {
+		t.Fatal("the work was merged into no branch")
+	}
+}

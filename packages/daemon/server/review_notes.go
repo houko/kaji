@@ -3,14 +3,17 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -112,6 +115,12 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 		ft, seen := texts[n.File]
 		if !seen {
 			res, err := d.files.Read(ws.Cwd, n.File)
+			if err != nil {
+				// A diff names files from the repository root, which can be above the workspace.
+				if root, rootErr := d.git.RepoRoot(context.Background(), ws.Cwd); rootErr == nil {
+					res, err = d.files.Read(root, n.File)
+				}
+			}
 			switch {
 			case err != nil:
 				ft.missing = true
@@ -152,7 +161,8 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 	}
 	d.reviewNotesMu.Lock()
 	defer d.reviewNotesMu.Unlock()
-	if _, ok, err := d.store.GetWorkspace(req.WorkspaceID); err != nil || !ok {
+	ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+	if err != nil || !ok {
 		if err == nil {
 			err = errors.New("workspace not found")
 		}
@@ -163,6 +173,11 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 		// The diff finds a file's notes by its name in git.
 		if n.File = strings.TrimSpace(n.File); n.File != "" {
 			n.File = path.Clean(n.File)
+		}
+		if filepath.IsAbs(n.File) {
+			if rel, err := files.InWorkspace(ws.Cwd, n.File); err == nil {
+				n.File = rel
+			}
 		}
 		n.Body = strings.TrimSpace(n.Body)
 		if n.File == "" || n.Body == "" {

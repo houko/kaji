@@ -248,7 +248,7 @@ func TestAtRiskLocalFilesClassification(t *testing.T) {
 	}
 
 	// Without a main checkout every ignored file is at risk.
-	if none := atRiskLocalFiles(ctx, f.wt, "", defaultAtRiskBudget); none.Total != 4 {
+	if none := NewService().atRiskLocalFiles(ctx, f.wt, "", defaultAtRiskBudget); none.Total != 4 {
 		t.Fatalf("expected every ignored file at risk without a main checkout, got %+v", none)
 	}
 }
@@ -269,12 +269,12 @@ func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
 		"deadline":  {Deadline: time.Nanosecond, MaxPaths: 5000, MaxEntries: 1000, MaxBytes: 32 << 20, MaxFileBytes: 4 << 20},
 	}
 	for name, budget := range cases {
-		got := atRiskLocalFiles(ctx, f.wt, f.main, budget)
+		got := NewService().atRiskLocalFiles(ctx, f.wt, f.main, budget)
 		if !got.Unknown || !got.Risky() {
 			t.Errorf("%s budget: expected an unknown result, got %+v", name, got)
 		}
 	}
-	full := atRiskLocalFiles(ctx, f.wt, f.main, defaultAtRiskBudget)
+	full := NewService().atRiskLocalFiles(ctx, f.wt, f.main, defaultAtRiskBudget)
 	if full.Unknown || full.Total != 1 || full.Unsaved[0] != "dumps/" {
 		t.Fatalf("expected the dumps directory at risk and big.db saved, got %+v", full)
 	}

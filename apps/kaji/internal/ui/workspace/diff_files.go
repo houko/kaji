@@ -602,7 +602,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 				if cl == nil {
 					return
 				}
-				p := file().Path
+				p := app.WorkspacePath(file().Path)
 				runGitOp(func(ctx context.Context, cwd string) error { return op(cl, ctx, cwd, []string{p}) }, "")
 			},
 		}
@@ -703,7 +703,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 											Size:      24,
 											LabelFunc: func() string { return locales.DiffOpenInEditor(cx) },
 											Disabled:  func() bool { return file().Status == "deleted" },
-											OnPress:   func() { app.OpenFile(file().Path) },
+											OnPress:   func() { app.OpenFile(app.WorkspacePath(file().Path)) },
 										},
 										core.Show{
 											When: func() bool { return file().Staged },

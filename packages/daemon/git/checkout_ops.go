@@ -65,15 +65,33 @@ func withMutationTimeout(ctx context.Context) (context.Context, context.CancelFu
 
 // CurrentBranch returns the checked-out branch, or "" when HEAD is detached.
 func (s *Service) CurrentBranch(ctx context.Context, cwd string) string {
-	out, err := runGit(ctx, cwd, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
+	return currentBranch(ctx, cwd)
+}
+
+// currentBranch reads the full ref, because git shortens a branch that shares its name with a tag to heads/<name>.
+func currentBranch(ctx context.Context, cwd string) string {
+	branch, ok := strings.CutPrefix(strings.TrimSpace(runGitOut(ctx, cwd, "symbolic-ref", "--quiet", "HEAD")), "refs/heads/")
+	if !ok {
 		return ""
 	}
-	b := strings.TrimSpace(out)
-	if b == "HEAD" {
-		return ""
+	return branch
+}
+
+// branchRef is the full ref of the local branch name, or name itself when there is no such branch, as for a tag, a commit or origin/main. git would take a tag before the branch of the same name.
+func (s *Service) branchRef(ctx context.Context, cwd, name string) string {
+	if ref := "refs/heads/" + name; s.refExists(ctx, cwd, ref) {
+		return ref
 	}
-	return b
+	return name
+}
+
+// mergeName is how git is told to merge ref: by its short name, which it writes into the commit message, unless that name also means something else.
+func mergeName(ctx context.Context, cwd, ref string) string {
+	short := strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")
+	if strings.TrimSpace(runGitOut(ctx, cwd, "rev-parse", "--symbolic-full-name", short)) == ref {
+		return short
+	}
+	return ref
 }
 
 func (s *Service) isDirty(ctx context.Context, cwd string) (bool, error) {
@@ -201,18 +219,42 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
+	// putBack returns the checkout to the branch it was on. The branch that git ends up on counts, not its exit status: when a post-checkout hook fails, git fails after it has switched.
+	putBack := func(failed bool) error {
+		rctx, cancel := cleanupContext(ctx)
+		defer cancel()
+		if _, err := runGit(rctx, operationCwd, "checkout", current, "--"); err != nil && s.CurrentBranch(rctx, operationCwd) != current {
+			return err
+		}
+		if failed && !hasLocal {
+			// The checkout made the local branch from origin's.
+			_, _ = runGit(rctx, operationCwd, "branch", "-D", "--", base)
+		}
+		return nil
+	}
 	if switching {
-		if _, err := runGit(mctx, operationCwd, "checkout", base, "--"); err != nil {
+		args := []string{"checkout", base, "--"}
+		if !hasLocal {
+			args = []string{"checkout", "-b", base, "--track", "refs/remotes/origin/" + base}
+		}
+		if _, err := runGit(mctx, operationCwd, args...); err != nil {
+			if s.CurrentBranch(ctx, operationCwd) == current {
+				return "", err
+			}
+			err = fmt.Errorf("nothing was merged, because switching to %s failed: %w", base, err)
+			if backErr := putBack(true); backErr != nil {
+				return "", fmt.Errorf("%w; %s is no longer on %s: %w", err, operationCwd, current, backErr)
+			}
 			return "", err
 		}
 	}
 	head := headCommit(ctx, operationCwd)
 	mergeErr := func() error {
 		if req.Strategy != protocol.MergeMethodSquash {
-			_, err := runGit(mctx, operationCwd, "merge", "--no-edit", current)
+			_, err := runGit(mctx, operationCwd, "merge", "--no-edit", mergeName(mctx, operationCwd, "refs/heads/"+current))
 			return err
 		}
-		if _, err := runGit(mctx, operationCwd, "merge", "--squash", current); err != nil {
+		if _, err := runGit(mctx, operationCwd, "merge", "--squash", "refs/heads/"+current); err != nil {
 			return err
 		}
 		if !s.HasStagedChanges(mctx, operationCwd) {
@@ -226,20 +268,14 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		return err
 	}()
 	if mergeErr != nil {
-		mergeErr = undoMerge(ctx, operationCwd, head, true, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base))
+		mergeErr = s.undoMerge(ctx, operationCwd, head, true, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base))
 	}
 	if switching {
-		rctx, cancel := cleanupContext(ctx)
-		defer cancel()
-		if _, err := runGit(rctx, operationCwd, "checkout", current, "--"); err != nil {
+		if err := putBack(mergeErr != nil); err != nil {
 			if mergeErr == nil {
 				return "", fmt.Errorf("merged %s into %s, but %s is still on %s: %w", current, base, operationCwd, base, err)
 			}
 			return "", fmt.Errorf("%w; %s is still on %s: %w", mergeErr, operationCwd, base, err)
-		}
-		if mergeErr != nil && !hasLocal {
-			// The checkout made the local branch from origin's.
-			_, _ = runGit(rctx, operationCwd, "branch", "-D", "--", base)
 		}
 	}
 	if mergeErr != nil {
@@ -284,19 +320,20 @@ func (s *Service) MergeFromBase(ctx context.Context, req protocol.MergeFromBaseR
 	if err != nil {
 		return err
 	}
-	if best == current {
+	if best == "refs/heads/"+current {
 		return nil
 	}
+	best = mergeName(ctx, cwd, best)
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
 	head := headCommit(ctx, cwd)
 	if _, err := runGit(mctx, cwd, "merge", "--no-edit", best); err != nil {
-		return undoMerge(ctx, cwd, head, !dirty, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current))
+		return s.undoMerge(ctx, cwd, head, !dirty, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current))
 	}
 	return nil
 }
 
-// mostAheadBaseRef ports Paseo's resolveMostAheadBaseRef: prefer origin/<base> when it has more commits of its own than the local branch.
+// mostAheadBaseRef ports Paseo's resolveMostAheadBaseRef, returning the full ref of a branch: prefer origin/<base> when it has more commits of its own than the local branch.
 func (s *Service) mostAheadBaseRef(ctx context.Context, cwd, baseRef string) (string, error) {
 	if strings.HasPrefix(baseRef, "refs/") {
 		if s.refExists(ctx, cwd, baseRef) {
@@ -305,33 +342,33 @@ func (s *Service) mostAheadBaseRef(ctx context.Context, cwd, baseRef string) (st
 		return "", NewCheckoutError(protocol.CheckoutErrUnknown, "Base ref not found: "+baseRef)
 	}
 	name := strings.TrimPrefix(baseRef, "origin/")
-	hasLocal := s.refExists(ctx, cwd, "refs/heads/"+name)
-	hasOrigin := s.refExists(ctx, cwd, "refs/remotes/origin/"+name)
+	local, origin := "refs/heads/"+name, "refs/remotes/origin/"+name
+	hasLocal, hasOrigin := s.refExists(ctx, cwd, local), s.refExists(ctx, cwd, origin)
 	switch {
 	case hasLocal && !hasOrigin:
-		return name, nil
+		return local, nil
 	case !hasLocal && hasOrigin:
-		return "origin/" + name, nil
+		return origin, nil
 	case !hasLocal && !hasOrigin:
 		if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", baseRef+"^{commit}"); err != nil {
 			return "", NewCheckoutError(protocol.CheckoutErrUnknown, "Base ref not found: "+baseRef)
 		}
 		return baseRef, nil
 	}
-	out, err := runGit(ctx, cwd, "rev-list", "--left-right", "--count", name+"...origin/"+name)
+	out, err := runGit(ctx, cwd, "rev-list", "--left-right", "--count", local+"..."+origin)
 	if err != nil {
-		return name, nil
+		return local, nil
 	}
 	fields := strings.Fields(out)
 	if len(fields) < 2 {
-		return name, nil
+		return local, nil
 	}
 	localOnly, err1 := strconv.Atoi(fields[0])
 	originOnly, err2 := strconv.Atoi(fields[1])
 	if err1 == nil && err2 == nil && originOnly > localOnly {
-		return "origin/" + name, nil
+		return origin, nil
 	}
-	return name, nil
+	return local, nil
 }
 
 // cleanupContext is for putting a checkout back after a command failed, which the end of ctx may have caused.
@@ -340,7 +377,7 @@ func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // undoMerge puts cwd back to how it was before the merge that failed with mergeErr, and returns the error to report: MERGE_CONFLICT with message when files conflicted, else mergeErr. The caller has checked that no other operation was in progress. head is the commit cwd was on, and clean says that its tracked files had no changes; otherwise only a merge that git did start is aborted, which keeps the changes.
-func undoMerge(ctx context.Context, cwd, head string, clean bool, mergeErr error, message string) error {
+func (s *Service) undoMerge(ctx context.Context, cwd, head string, clean bool, mergeErr error, message string) error {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
 	files := unmergedFiles(ctx, cwd)
@@ -367,10 +404,34 @@ func undoMerge(ctx context.Context, cwd, head string, clean bool, mergeErr error
 	if len(files) > 0 {
 		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message + left, ConflictFiles: files, Operation: protocol.GitOperationMerge}
 	}
+	if said, refused := s.mergeHookOutput(ctx, cwd, mergeErr); refused {
+		text := "a commit hook refused the merge"
+		if left == "" {
+			text += ", which was undone"
+		}
+		if said != "" {
+			text += ": " + said
+		}
+		return errors.New(text + left)
+	}
 	if left != "" {
 		return errors.New(mergeErr.Error() + left)
 	}
 	return mergeErr
+}
+
+// mergeHookOutput reports whether a commit hook stopped the merge that failed with err, and what was printed. git itself names no hook, and asks to finish the merge, which is undone by then.
+func (s *Service) mergeHookOutput(ctx context.Context, cwd string, err error) (string, bool) {
+	const unfinished = "Not committing merge; use 'git commit' to complete the merge."
+	var ge *gitCmdError
+	if !errors.As(err, &ge) {
+		return "", false
+	}
+	if strings.Contains(ge.stderr, unfinished) {
+		return strings.TrimSpace(strings.Replace(ge.stderr, unfinished, "", 1)), true
+	}
+	// A squash merge is committed by git commit.
+	return ge.output(), ge.args[0] == "commit" && classifyCommitOutput(ge.output(), s.hasCommitHook(ctx, cwd)) != nil
 }
 
 // ValidateBranchSlug ports Paseo's validateBranchSlug (protocol/src/branch-slug.ts).
@@ -461,6 +522,7 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 		parent = strings.TrimSpace(p)
 	}
 	spec := diffSpec{args: []string{"diff", parent, full}, oldRef: parent, newRef: full}
+	path, oldPath = rootName(path), rootName(oldPath)
 	// A single file asked for by path loads in full, even a large generated one.
 	if path != "" {
 		spec.paths = []string{path}

@@ -287,7 +287,7 @@ func ensureLocalBranch(ctx context.Context, cwd, branch string) error {
 		return nil
 	}
 	fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	_, err := runGit(fctx, cwd, "fetch", "origin", branch+":"+branch)
+	_, err := runGit(fctx, cwd, "fetch", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
 	cancel()
 	if err == nil {
 		return nil
@@ -375,8 +375,8 @@ func (s *Service) CreateWorktreeFromRequest(ctx context.Context, req protocol.Wo
 			return protocol.WorktreeCreateResult{}, err
 		}
 		branch := req.Branch
-		if out, err := runGit(ctx, path, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-			branch = strings.TrimSpace(out)
+		if b := s.CurrentBranch(ctx, path); b != "" {
+			branch = b
 		}
 		return protocol.WorktreeCreateResult{Path: path, Branch: branch, BaseBranch: base}, nil
 	default:
@@ -410,7 +410,7 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 		return protocol.WorktreeCreateResult{}, err
 	}
 	if local != branch {
-		args = append(args, "-b", local, "--no-track", dir, branch)
+		args = append(args, "-b", local, "--no-track", dir, "refs/heads/"+branch)
 	} else {
 		args = append(args, dir, branch)
 	}
