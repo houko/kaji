@@ -45,7 +45,7 @@ func start(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery)
 		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height); compact.Set(b.Size.Width < 550) },
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Padding: core.Symmetric(6, 12), Gap: 4}, Children: []core.Node{
-				agentIdentity(cx, app), core.View{Style: core.Style{FlexGrow: 1}}, galleryMenu(cx, d, g), refreshButton(cx, g),
+				agentIdentity(cx, app), core.View{Style: core.Style{FlexGrow: 1}}, galleryMenu(cx, app, d, g), refreshButton(cx, g),
 			}},
 			core.Scroll{Style: fill, Children: []core.Node{
 				core.View{

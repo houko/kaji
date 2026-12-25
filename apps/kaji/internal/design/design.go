@@ -51,13 +51,45 @@ func KindOf(name string) string {
 	return ""
 }
 
+// subject is the start of a file name that says what text is about: its first words of three letters or more, followed by a dash, or "" when it has none in Latin letters.
+func subject(text string) string {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
+	name, count := "", 0
+	for _, w := range words {
+		if len(w) < 3 || w == "the" || w == "and" || w == "for" || w == "with" || len(name)+len(w) > 32 {
+			continue
+		}
+		name += w + "-"
+		if count++; count == 4 {
+			break
+		}
+	}
+	return name
+}
+
+// sourceSubject is what a design's file name says besides the kind and the random end that Generate adds.
+func sourceSubject(source string) string {
+	name := strings.TrimSuffix(path.Base(source), path.Ext(source))
+	if KindOf(source) == "" {
+		return name
+	}
+	parts := strings.Split(name, "-")
+	return strings.Join(parts[1:max(1, len(parts)-1)], "-")
+}
+
 func (b Brief) Generate() Request {
 	// A revision keeps the format of its source, whatever the composer was last set to.
 	if kind := KindOf(b.Source); kind != "" {
 		b.Kind = kind
 	}
-	target := "designs/" + b.Kind + "-" + strings.ToLower(rand.Text()[:12]) + ".html"
+	name := subject(b.Text)
+	if b.Source != "" {
+		name = subject(sourceSubject(b.Source))
+	}
+	target := "designs/" + b.Kind + "-" + name + strings.ToLower(rand.Text()[:6]) + ".html"
 	var p strings.Builder
+	// First, so that an agent's preview of the prompt says which file its turn is for.
+	fmt.Fprintf(&p, "Create only %q as a new file. Never overwrite an existing file.\n", target)
 	if ValidPath(b.Source) {
 		fmt.Fprintf(&p, "Revise the existing design %q. Preserve its format, styling and interactions except where requested.\n", b.Source)
 		if b.Element != "" {
@@ -73,7 +105,7 @@ func (b Brief) Generate() Request {
 			p.WriteString("Design a responsive webpage with working interactions and mobile layout.\n")
 		}
 	}
-	fmt.Fprintf(&p, "Brief: %s\nCreate only %q as a new file. Never overwrite an existing file. Use self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n", strings.TrimSpace(b.Text), target)
+	fmt.Fprintf(&p, "Brief: %s\nUse self-contained HTML with inline CSS, JavaScript and SVG, no remote dependencies. Check the result at desktop and phone widths and report its path.\n", strings.TrimSpace(b.Text))
 	if b.Style == "" {
 		if b.Source == "" {
 			p.WriteString("Follow the workspace DESIGN.md if present, otherwise use the project's visual language.")

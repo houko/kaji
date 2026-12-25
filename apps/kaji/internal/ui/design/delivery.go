@@ -31,7 +31,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 		}
 		field := func(id string, label func(*core.Scope) string, get func(state.DesignDelivery) string, set func(*state.DesignDelivery, string)) core.Node {
 			text := func() string { return label(cx) }
-			return core.View{Style: core.Style{Gap: 3}, Children: []core.Node{theme.Textf(text, 12, ui.Medium, colors.Muted), motion.Input{TestID: "delivery-" + id, PlaceholderFunc: text, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}}}
+			return core.View{Style: core.Style{Gap: 3}, Children: []core.Node{theme.Textf(text, 12, ui.Medium, colors.Muted), motion.Input{TestID: "delivery-" + id, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}}}
 		}
 		close := func() {
 			if d.Submitted || app.SaveDelivery(rec.GetUntracked()) {
@@ -151,7 +151,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 					checkField("target", locales.DeliveryTarget, func(c *state.DesignCheck) *string { return &c.Target }),
 					checkField("step", locales.DeliveryStep, func(c *state.DesignCheck) *string { return &c.Step }))
 				if i > 0 {
-					fields = append(fields, motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ShellDiscard(cx) }, OnPress: func() {
+					fields = append(fields, motion.Action{TestID: "delivery-discard", Style: core.Style{AlignSelf: core.AlignStart}, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ShellDiscard(cx) }, OnPress: func() {
 						active.Set(0)
 						update(func(r *state.DesignDelivery) { r.Checks = append(r.Checks[:i], r.Checks[i+1:]...) })
 					}})
