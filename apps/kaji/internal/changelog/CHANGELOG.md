@@ -21,6 +21,7 @@ What changed since the first release.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - Codex keeps its own instructions beside Kaji's.
+- A conversation that is still loading no longer looks empty.
 
 ### Files, review and Git
 
