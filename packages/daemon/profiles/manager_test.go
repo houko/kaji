@@ -3,6 +3,8 @@
 package profiles
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -62,5 +64,47 @@ func TestFind(t *testing.T) {
 	}
 	if _, err := m.Find("  "); err == nil {
 		t.Fatal("found a profile without a name")
+	}
+	if _, err := m.Find("does-not-exist"); err == nil || !strings.Contains(err.Error(), "available:") {
+		t.Fatalf("missing profile error should list available profiles: %v", err)
+	}
+}
+
+func TestDiscoverSkillsPrecedence(t *testing.T) {
+	ws := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	writeSkill := func(base, dir, content string) {
+		t.Helper()
+		p := filepath.Join(base, dir)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "SKILL.md"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSkill(filepath.Join(ws, ".agents", "skills"), "shared", "---\nname: shared\ndescription: from agents\n---\nbody")
+	writeSkill(filepath.Join(ws, ".claude", "skills"), "shared", "---\nname: shared\ndescription: from claude\n---\nbody")
+	writeSkill(filepath.Join(ws, ".claude", "skills"), "diff-review", "---\nname: diff-review\ndescription: workspace override\n---\nbody")
+	writeSkill(filepath.Join(home, ".kaji", "skills"), "user-only", "# Fallback lead line\nmore text")
+
+	skills := (&Manager{}).DiscoverSkills(ws)
+	byID := map[string]protocol.AgentSkill{}
+	for _, s := range skills {
+		byID[s.ID] = s
+	}
+	if s, ok := byID["workspace:shared"]; !ok || s.Description != "from agents" {
+		t.Fatalf("workspace .agents/skills must win over .claude/skills: %+v", s)
+	}
+	if s, ok := byID["workspace:diff-review"]; !ok || s.Description != "workspace override" {
+		t.Fatalf("workspace skill must override builtin: %+v", s)
+	}
+	if _, dup := byID["builtin:diff-review"]; dup {
+		t.Fatal("builtin diff-review should not appear when overridden by workspace")
+	}
+	if s, ok := byID["user:user-only"]; !ok || s.Name != "user-only" || s.Description == "" {
+		t.Fatalf("user skill fallback failed: %+v", s)
 	}
 }

@@ -39,7 +39,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 			return true
 		}
 		err := d.prompts.Delete(req.Name)
-		d.sendSessionReply(client, protocol.MsgPromptDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPromptDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgPromptsChangedEvent, struct{}{})
 		}

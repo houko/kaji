@@ -124,9 +124,12 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 	}
 	app := sh.app
 	tabs := app.OpenFiles.GetUntracked()
-	paths := make([]string, 0, len(tabs))
-	for _, t := range tabs {
-		paths = append(paths, t.Path)
+	var paths []string
+	if len(tabs) > 0 {
+		paths = make([]string, len(tabs))
+		for i, t := range tabs {
+			paths[i] = t.Path
+		}
 	}
 	layout := WorkspaceLayout{
 		ActivePane:   app.ActivePane.GetUntracked(),
@@ -139,16 +142,30 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		ToolPanes:    app.OpenToolPanes.GetUntracked(),
 		Terminals:    app.TerminalLayout.GetUntracked(),
 	}
-	sh.sessions[wsID] = &workspaceLayoutState{
+	var openFilesCopy []OpenFileTab
+	if len(tabs) > 0 {
+		openFilesCopy = append([]OpenFileTab(nil), tabs...)
+	}
+	att := app.PendingAttachments.GetUntracked()
+	var attCopy []protocol.SessionAttachment
+	if len(att) > 0 {
+		attCopy = append([]protocol.SessionAttachment(nil), att...)
+	}
+	sess := sh.sessions[wsID]
+	if sess == nil {
+		sess = &workspaceLayoutState{}
+		sh.sessions[wsID] = sess
+	}
+	*sess = workspaceLayoutState{
 		layout:          layout,
-		openFiles:       append([]OpenFileTab(nil), tabs...),
+		openFiles:       openFilesCopy,
 		openFilePath:    app.OpenFilePath.GetUntracked(),
 		openFileLang:    app.OpenFileLang.GetUntracked(),
 		openFileContent: app.OpenFileContent.GetUntracked(),
 		openFileOrig:    app.OpenFileOriginal.GetUntracked(),
 		selectedDiff:    app.SelectedDiffPath.GetUntracked(),
 		activeTerminal:  app.ActiveTerminalID.GetUntracked(),
-		attachments:     append([]protocol.SessionAttachment(nil), app.PendingAttachments.GetUntracked()...),
+		attachments:     attCopy,
 		draft:           app.ComposerDraft.GetUntracked(),
 		sessionID:       app.SelectedSessionID.GetUntracked(),
 	}
@@ -164,14 +181,18 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	app.ComposerDraft.Set("")
 	app.TaskDrawer.Set("")
 	if sess, ok := sh.sessions[wsID]; ok {
-		app.OpenFiles.Set(sess.openFiles)
+		if len(sess.openFiles) > 0 || len(app.OpenFiles.GetUntracked()) > 0 {
+			app.OpenFiles.Set(sess.openFiles)
+		}
 		app.OpenFilePath.Set(sess.openFilePath)
 		app.OpenFileLang.Set(sess.openFileLang)
 		app.OpenFileContent.Set(sess.openFileContent)
 		app.OpenFileOriginal.Set(sess.openFileOrig)
 		app.SelectedDiffPath.Set(sess.selectedDiff)
 		app.ActiveTerminalID.Set(sess.activeTerminal)
-		app.PendingAttachments.Set(sess.attachments)
+		if len(sess.attachments) > 0 || len(app.PendingAttachments.GetUntracked()) > 0 {
+			app.PendingAttachments.Set(sess.attachments)
+		}
 		app.ComposerDraft.Set(sess.draft)
 		sh.applyPanes(sess.layout)
 		if sess.sessionID != "" {
@@ -210,7 +231,9 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	if split == PaneSessionChat && !splitCandidate(sh.app.sessionUntracked(l.SplitSession)) {
 		split = ""
 	}
-	sh.app.TerminalLayout.Set(l.Terminals)
+	if !sameTerminalLayout(sh.app.TerminalLayout.GetUntracked(), l.Terminals) {
+		sh.app.TerminalLayout.Set(l.Terminals)
+	}
 	sh.app.SplitRatio.Set(l.SplitRatio)
 	if split == PaneSessionChat {
 		sh.app.SplitSessionID.Set(l.SplitSession)
@@ -218,11 +241,14 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	} else {
 		sh.app.SplitSessionID.Set("")
 	}
+	nextTools := withShownToolPanes(tools, active, split)
 	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
 	sh.app.Scope.Batch(func() {
 		sh.app.ActivePane.Set(active)
 		sh.app.SplitPane.Set(split)
-		sh.app.OpenToolPanes.Set(withShownToolPanes(tools, active, split))
+		if !slices.Equal(sh.app.OpenToolPanes.GetUntracked(), nextTools) {
+			sh.app.OpenToolPanes.Set(nextTools)
+		}
 	})
 	if split == PaneSideChat {
 		sh.app.SideChatID.Set(l.SideChat)

@@ -20,7 +20,7 @@ jobs:
     if: github.repository == 'yldm-ai/kaji'
     permissions:
       contents: write
-    runs-on: macos-latest
+    runs-on: depot-macos-latest
     timeout-minutes: 90
     env:
       DESKTOP_TARGETS: ${{ vars.KAJI_DESKTOP_TARGETS }}
@@ -203,7 +203,7 @@ jobs:
     if: always() && github.repository == 'yldm-ai/kaji' && needs.publish.result != 'success'
     permissions:
       actions: write
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:

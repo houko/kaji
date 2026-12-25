@@ -5,11 +5,35 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type inboxPrevEntry struct {
+	text string
+	at   time.Time
+}
+
+type inboxScratch struct {
+	wsSpan      map[string]idxSpan
+	nextIdx     []int
+	previewBest map[string]inboxPrevEntry
+	metas       []rankMeta
+	bucketOf    []uint8
+	idxSlab     []int
+}
+
+var inboxScratchPool = sync.Pool{
+	New: func() any {
+		return &inboxScratch{
+			wsSpan:      make(map[string]idxSpan, 64),
+			previewBest: make(map[string]inboxPrevEntry, 64),
+		}
+	},
+}
 
 // Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the session's or an automation's move, Snoozed waits for its wake time, Done holds completed and archived workspaces.
 const (
@@ -129,17 +153,25 @@ func BuildInbox(in InboxInput) []SidebarSection {
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	queryHasSpace := strings.IndexByte(query, ' ') >= 0
 
+	sc := inboxScratchPool.Get().(*inboxScratch)
+	defer func() {
+		clear(sc.wsSpan)
+		if len(sc.previewBest) > 0 {
+			clear(sc.previewBest)
+		}
+		sc.metas = sc.metas[:0]
+		inboxScratchPool.Put(sc)
+	}()
+
 	// Single pass over Sessions builds workspace session linked list and (when querying) latest preview text per workspace.
-	type prevEntry struct {
-		text string
-		at   time.Time
+	wsSpan := sc.wsSpan
+	if cap(sc.nextIdx) < len(in.Sessions) {
+		sc.nextIdx = make([]int, len(in.Sessions))
+	} else {
+		sc.nextIdx = sc.nextIdx[:len(in.Sessions)]
 	}
-	wsSpan := make(map[string]idxSpan, len(in.Workspaces))
-	nextIdx := make([]int, len(in.Sessions))
-	var previewBest map[string]prevEntry
-	if query != "" {
-		previewBest = make(map[string]prevEntry, len(in.Workspaces))
-	}
+	nextIdx := sc.nextIdx
+	previewBest := sc.previewBest
 	for i := range in.Sessions {
 		nextIdx[i] = -1
 		a := &in.Sessions[i]
@@ -154,13 +186,18 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if query != "" && a.ParentSessionID == "" && a.LastAssistantText != "" {
 			cur, ok := previewBest[wsID]
 			if !ok || a.UpdatedAt.After(cur.at) {
-				previewBest[wsID] = prevEntry{text: a.LastAssistantText, at: a.UpdatedAt}
+				previewBest[wsID] = inboxPrevEntry{text: a.LastAssistantText, at: a.UpdatedAt}
 			}
 		}
 	}
 
 	// Filter and rank lightweight rankMeta directly (zero Top SessionSnapshot copies, zero intermediate []protocol.Workspace copy).
-	metas := make([]rankMeta, 0, len(in.Workspaces))
+	if cap(sc.metas) < len(in.Workspaces) {
+		sc.metas = make([]rankMeta, 0, len(in.Workspaces))
+	} else {
+		sc.metas = sc.metas[:0]
+	}
+	metas := sc.metas
 	for wi := range in.Workspaces {
 		w := &in.Workspaces[wi]
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
@@ -178,6 +215,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		}
 		metas = append(metas, rankWorkspaceMeta(0, wi, w, in.Sessions, wsSpan, nextIdx, nil, in.Now, false))
 	}
+	sc.metas = metas
 	sortRankMetas(metas)
 
 	// Map each ranked workspace to its inbox bucket index [0..7] without copying protocol.Workspace structs yet.
@@ -193,7 +231,12 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		bCount
 	)
 	var counts [bCount]int
-	bucketOf := make([]uint8, len(metas))
+	if cap(sc.bucketOf) < len(metas) {
+		sc.bucketOf = make([]uint8, len(metas))
+	} else {
+		sc.bucketOf = sc.bucketOf[:len(metas)]
+	}
+	bucketOf := sc.bucketOf
 	for i := range metas {
 		m := &metas[i]
 		w := &in.Workspaces[m.wsIdx]
@@ -225,8 +268,13 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		bucketOf[i] = b
 		counts[b]++
 	}
-	// Allocate one flat index slab for per-bucket meta indices and one flat workspace slab for output sections.
-	idxSlab := make([]int, len(metas))
+	// Partition pooled index slab for per-bucket meta indices and allocate one flat workspace slab for output sections.
+	if cap(sc.idxSlab) < len(metas) {
+		sc.idxSlab = make([]int, len(metas))
+	} else {
+		sc.idxSlab = sc.idxSlab[:len(metas)]
+	}
+	idxSlab := sc.idxSlab
 	var bIdx [bCount][]int
 	off := 0
 	for b := 0; b < bCount; b++ {
@@ -238,14 +286,14 @@ func BuildInbox(in InboxInput) []SidebarSection {
 	for i, b := range bucketOf {
 		bIdx[b] = append(bIdx[b], i)
 	}
-	for _, b := range []int{bDrafts, bWorking} {
+	for _, b := range [2]int{bDrafts, bWorking} {
 		if rows := bIdx[b]; len(rows) > 1 {
-			sort.SliceStable(rows, func(i, j int) bool { return metas[rows[i]].since.After(metas[rows[j]].since) })
+			slices.SortStableFunc(rows, func(a, b int) int { return metas[b].since.Compare(metas[a].since) })
 		}
 	}
 	if rows := bIdx[bSnoozed]; len(rows) > 1 {
-		sort.SliceStable(rows, func(i, j int) bool {
-			return in.Workspaces[metas[rows[i]].wsIdx].SnoozedUntil.Before(*in.Workspaces[metas[rows[j]].wsIdx].SnoozedUntil)
+		slices.SortStableFunc(rows, func(a, b int) int {
+			return in.Workspaces[metas[a].wsIdx].SnoozedUntil.Compare(*in.Workspaces[metas[b].wsIdx].SnoozedUntil)
 		})
 	}
 	if rows := bIdx[bDone]; len(rows) > 1 {
@@ -256,7 +304,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 			}
 			return metas[mi].since
 		}
-		sort.SliceStable(rows, func(i, j int) bool { return archivedAt(rows[i]).After(archivedAt(rows[j])) })
+		slices.SortStableFunc(rows, func(a, b int) int { return archivedAt(b).Compare(archivedAt(a)) })
 	}
 
 	wsSlab := make([]protocol.Workspace, len(metas))

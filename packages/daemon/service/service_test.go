@@ -3,9 +3,12 @@
 package service
 
 import (
+	"bytes"
+	"encoding/xml"
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -73,6 +76,61 @@ func TestSystemdQuote(t *testing.T) {
 	for in, want := range cases {
 		if got := systemdQuote(in); got != want {
 			t.Fatalf("%q: got %s want %s", in, got, want)
+		}
+	}
+}
+
+func TestRenderUnitEdgeCases(t *testing.T) {
+	spec := Spec{
+		Binary:  "/usr/bin/kaji",
+		Home:    "/home/user/.kaji",
+		Listen:  "127.0.0.1:6767",
+		LogPath: "/home/user/.kaji/daemon.log",
+		PathEnv: "",
+	}
+	got := RenderUnit(spec)
+	if !containsLine(got, "Environment=PATH=") {
+		t.Fatalf("empty PathEnv should not be quoted:\n%s", got)
+	}
+	if !containsLine(got, "ExecStart=/usr/bin/kaji daemon run --home /home/user/.kaji --listen 127.0.0.1:6767 --service-managed") {
+		t.Fatalf("unexpected ExecStart:\n%s", got)
+	}
+	spec.PathEnv = `/usr/bin:/my dir/$HOME/100%`
+	got = RenderUnit(spec)
+	if !containsLine(got, `Environment="PATH=/usr/bin:/my dir/$$HOME/100%%"`) {
+		t.Fatalf("special PathEnv quoting mismatch:\n%s", got)
+	}
+}
+
+func containsLine(doc, line string) bool {
+	for start := 0; start < len(doc); {
+		end := start
+		for end < len(doc) && doc[end] != '\n' {
+			end++
+		}
+		if doc[start:end] == line {
+			return true
+		}
+		start = end + 1
+	}
+	return false
+}
+
+func TestWriteXMLTextParity(t *testing.T) {
+	inputs := []string{
+		"",
+		"/usr/bin/kaji",
+		`a & b < c > d "e" 'f'`,
+		"tab\tnewline\ncr\r",
+		"prefix & 日本語 <tag> \x01 end",
+	}
+	for _, in := range inputs {
+		var want bytes.Buffer
+		_ = xml.EscapeText(&want, []byte(in))
+		var got strings.Builder
+		writeXMLText(&got, in)
+		if got.String() != want.String() {
+			t.Errorf("writeXMLText(%q) = %q, want %q", in, got.String(), want.String())
 		}
 	}
 }

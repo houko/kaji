@@ -697,8 +697,9 @@ var (
 	updateCacheGen  atomic.Uint64
 	catalogCacheGen atomic.Uint64
 
-	batchStampMu  sync.RWMutex
-	batchStampMap = make(map[string]string)
+	batchStampMu    sync.RWMutex
+	batchStampMap   = make(map[string]string)
+	batchStampDirty atomic.Bool
 )
 
 func scanPathDirStamps(pathEnv string) []pathDirStamp {
@@ -761,13 +762,13 @@ func validatePathCache(pathEnv string) uint64 {
 // beginPathLookupBatch validates PATH directory timestamps once for a batch of provider lookups (such as Registry.Snapshots).
 func beginPathLookupBatch() (uint64, func()) {
 	gen := validatePathCache(os.Getenv("PATH"))
-	if pathBatchDepth.Add(1) == 1 {
+	if pathBatchDepth.Add(1) == 1 && batchStampDirty.Swap(false) {
 		batchStampMu.Lock()
 		clear(batchStampMap)
 		batchStampMu.Unlock()
 	}
 	return gen, func() {
-		if pathBatchDepth.Add(-1) == 0 {
+		if pathBatchDepth.Add(-1) == 0 && batchStampDirty.Swap(false) {
 			batchStampMu.Lock()
 			clear(batchStampMap)
 			batchStampMu.Unlock()
@@ -879,6 +880,7 @@ func binaryStamp(bin string) string {
 		if inBatch {
 			batchStampMu.Lock()
 			batchStampMap[bin] = cached.stamp
+			batchStampDirty.Store(true)
 			batchStampMu.Unlock()
 		}
 		return cached.stamp
@@ -904,6 +906,7 @@ func binaryStamp(bin string) string {
 	if inBatch {
 		batchStampMu.Lock()
 		batchStampMap[bin] = stamp
+		batchStampDirty.Store(true)
 		batchStampMu.Unlock()
 	}
 	return stamp

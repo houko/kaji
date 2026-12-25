@@ -169,10 +169,12 @@ func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 	}
 	nodes := []core.Node{
 		core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
+			d.SetFillColor(core.RGBA(0xffda90, .65)).BeginPath()
 			for i := 0; i < 240; i++ {
 				x, y := point(float64(i) * math.Pi / 120)
-				d.SetFillColor(core.RGBA(0xffda90, .65)).FillRect(x*float32(s.Width), y*float32(s.Height), 2, 2)
+				d.Rect(x*float32(s.Width), y*float32(s.Height), 2, 2)
 			}
+			d.Fill()
 		}},
 		motion.Miniature("relay", 300, 194),
 		theme.Textf(func() string { return locales.CampusRelay(cx) }, 21, ui.Semibold, motion.Gilt),
