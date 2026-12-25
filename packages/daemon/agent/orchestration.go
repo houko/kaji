@@ -464,6 +464,10 @@ func (m *Manager) Deliver(req protocol.SendAgentMessageRequest) (DeliveryReceipt
 		for _, q := range snap.QueuedMessages {
 			if q.Source == src {
 				receipt.QueuedMessageID = q.ID
+				if behavior == protocol.ActiveTurnSteer && canSteer {
+					// The running turn had no room for the message or was just ending.
+					receipt.Guidance = describeAgentMessage(protocol.ActiveTurnQueue, running, canSteer)
+				}
 				break
 			}
 		}

@@ -3088,7 +3088,10 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 				break
 			}
 		}
-		if !replaced {
+		switch {
+		case ev.Row.Retired:
+			rows = slices.DeleteFunc(rows, func(r protocol.TimelineRow) bool { return r.Sequence == ev.Row.Sequence })
+		case !replaced:
 			rows = s.placeLiveTimelineRow(rows, *ev.Row)
 			s.restoreCanceledPrompt(ev.AgentID, *ev.Row)
 		}
