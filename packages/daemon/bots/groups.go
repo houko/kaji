@@ -284,7 +284,8 @@ func (s *Service) appendGroupSystemNotice(groupID, content string, isError bool)
 	}
 }
 
-func sanitizeGroupFileName(raw string) (string, error) {
+// groupFileName returns the name of the file in dir that a request means by raw: the file of exactly that name, else the trimmed name, which gets .md when it has no extension.
+func groupFileName(dir, raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
 		return "", errors.New("file name is required")
@@ -292,11 +293,36 @@ func sanitizeGroupFileName(raw string) (string, error) {
 	if strings.Contains(name, "/") || strings.Contains(name, `\`) || strings.Contains(name, "..") || strings.HasPrefix(name, ".") {
 		return "", errors.New("file name must not contain path separators or start with '.'")
 	}
-	if !strings.Contains(name, ".") {
+	exists := func(name string) bool {
+		fi, err := os.Lstat(filepath.Join(dir, name))
+		return err == nil && !fi.IsDir()
+	}
+	if exists(raw) {
+		name = raw
+	} else if !strings.Contains(name, ".") && !exists(name) {
 		name += ".md"
 	}
 	if strings.EqualFold(name, groupMetaFileName) || strings.EqualFold(name, groupMemoryFileName) {
 		return "", fmt.Errorf("%q is reserved for group metadata/memory", name)
+	}
+	// On a disk that ignores case this name would reach a file of another spelling.
+	if exists(name) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", err
+		}
+		other := ""
+		for _, e := range entries {
+			if e.Name() == name {
+				return name, nil
+			}
+			if strings.EqualFold(e.Name(), name) {
+				other = e.Name()
+			}
+		}
+		if other != "" {
+			return "", fmt.Errorf("the group already has this file as %q: use that name", other)
+		}
 	}
 	return name, nil
 }
@@ -431,10 +457,6 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	if !ok {
 		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
 	}
-	name, err := sanitizeGroupFileName(req.Name)
-	if err != nil {
-		return protocol.BotGroupMemorySnapshot{}, err
-	}
 	if g.Dir == "" {
 		members := s.loadGroupMembers(g)
 		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
@@ -444,6 +466,10 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	}
 	if g.Dir == "" {
 		return protocol.BotGroupMemorySnapshot{}, errors.New("group workspace directory is unavailable")
+	}
+	name, err := groupFileName(g.Dir, req.Name)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
 	}
 	if err := os.MkdirAll(g.Dir, 0o755); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
@@ -464,12 +490,14 @@ func (s *Service) DeleteGroupFile(req protocol.BotGroupFileDeleteRequest) (proto
 	if !ok {
 		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
 	}
-	name, err := sanitizeGroupFileName(req.Name)
-	if err != nil {
-		return protocol.BotGroupMemorySnapshot{}, err
-	}
 	if g.Dir != "" {
-		_ = os.Remove(filepath.Join(g.Dir, name))
+		name, err := groupFileName(g.Dir, req.Name)
+		if err != nil {
+			return protocol.BotGroupMemorySnapshot{}, err
+		}
+		if err := os.Remove(filepath.Join(g.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return protocol.BotGroupMemorySnapshot{}, err
+		}
 	}
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil

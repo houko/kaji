@@ -31,30 +31,30 @@ const (
 	MsgProjectUpdateEvent = "project_update"
 
 	// Workspaces & Labels
-	MsgFetchWorkspacesReq   = "fetch_workspaces_request"
-	MsgFetchWorkspacesResp  = "fetch_workspaces_response"
-	MsgCreateWorkspaceReq     = "workspace.create.request"
-	MsgCreateWorkspaceResp    = "workspace.create.response"
+	MsgFetchWorkspacesReq      = "fetch_workspaces_request"
+	MsgFetchWorkspacesResp     = "fetch_workspaces_response"
+	MsgCreateWorkspaceReq      = "workspace.create.request"
+	MsgCreateWorkspaceResp     = "workspace.create.response"
 	MsgCreateDemoWorkspaceReq  = "workspace.create_demo.request"
 	MsgCreateDemoWorkspaceResp = "workspace.create_demo.response"
-	MsgRenameWorkspaceReq   = "workspace.title.set.request"
-	MsgRenameWorkspaceResp  = "workspace.title.set.response"
-	MsgPinWorkspaceReq      = "workspace.pin.set.request"
-	MsgPinWorkspaceResp     = "workspace.pin.set.response"
-	MsgArchiveWorkspaceReq  = "workspace.archive.request"
-	MsgArchiveWorkspaceResp = "workspace.archive.response"
-	MsgUndoArchiveReq       = "workspace.archive.undo.request"
-	MsgUndoArchiveResp      = "workspace.archive.undo.response"
-	MsgWorkspaceUpdateEvent = "workspace_update"
-	MsgLabelListReq         = "workspace.label.list.request"
-	MsgLabelListResp        = "workspace.label.list.response"
-	MsgLabelAssignReq       = "workspace.label.assignment.set.request"
-	MsgLabelAssignResp      = "workspace.label.assignment.set.response"
-	MsgLabelUpdateReq       = "workspace.label.update.request"
-	MsgLabelUpdateResp      = "workspace.label.update.response"
-	MsgLabelDeleteReq       = "workspace.label.delete.request"
-	MsgLabelDeleteResp      = "workspace.label.delete.response"
-	MsgLabelUpdateEvent     = "workspace_label_update"
+	MsgRenameWorkspaceReq      = "workspace.title.set.request"
+	MsgRenameWorkspaceResp     = "workspace.title.set.response"
+	MsgPinWorkspaceReq         = "workspace.pin.set.request"
+	MsgPinWorkspaceResp        = "workspace.pin.set.response"
+	MsgArchiveWorkspaceReq     = "workspace.archive.request"
+	MsgArchiveWorkspaceResp    = "workspace.archive.response"
+	MsgUndoArchiveReq          = "workspace.archive.undo.request"
+	MsgUndoArchiveResp         = "workspace.archive.undo.response"
+	MsgWorkspaceUpdateEvent    = "workspace_update"
+	MsgLabelListReq            = "workspace.label.list.request"
+	MsgLabelListResp           = "workspace.label.list.response"
+	MsgLabelAssignReq          = "workspace.label.assignment.set.request"
+	MsgLabelAssignResp         = "workspace.label.assignment.set.response"
+	MsgLabelUpdateReq          = "workspace.label.update.request"
+	MsgLabelUpdateResp         = "workspace.label.update.response"
+	MsgLabelDeleteReq          = "workspace.label.delete.request"
+	MsgLabelDeleteResp         = "workspace.label.delete.response"
+	MsgLabelUpdateEvent        = "workspace_label_update"
 
 	// Agents & Timeline
 	MsgFetchAgentsReq     = "fetch_agents_request"
@@ -126,13 +126,13 @@ const (
 	// MsgCheckoutFetchUpstreamReq brings what the checked-out branch pulls from up to date, unless that was done in the last minutes.
 	MsgCheckoutFetchUpstreamReq  = "checkout.fetch_upstream.request"
 	MsgCheckoutFetchUpstreamResp = "checkout.fetch_upstream.response"
-	MsgCheckoutStashReq     = "checkout.stash.request"
-	MsgCheckoutStashResp    = "checkout.stash.response"
-	MsgCheckoutPRCreateReq  = "checkout.forge.pr.create.request"
-	MsgCheckoutPRCreateResp = "checkout.forge.pr.create.response"
-	MsgCheckoutPRMergeReq   = "checkout.forge.pr.merge.request"
-	MsgCheckoutPRMergeResp  = "checkout.forge.pr.merge.response"
-	MsgCheckoutStatusEvent  = "checkout_status_update"
+	MsgCheckoutStashReq          = "checkout.stash.request"
+	MsgCheckoutStashResp         = "checkout.stash.response"
+	MsgCheckoutPRCreateReq       = "checkout.forge.pr.create.request"
+	MsgCheckoutPRCreateResp      = "checkout.forge.pr.create.response"
+	MsgCheckoutPRMergeReq        = "checkout.forge.pr.merge.request"
+	MsgCheckoutPRMergeResp       = "checkout.forge.pr.merge.response"
+	MsgCheckoutStatusEvent       = "checkout_status_update"
 
 	// Files
 	MsgFileListReq    = "file.list.request"
@@ -380,6 +380,8 @@ type WaitForFinishResponse struct {
 	Agent       AgentSnapshot `json:"agent"`
 	LastMessage string        `json:"lastMessage,omitempty"`
 	TimedOut    bool          `json:"timedOut,omitempty"`
+	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 type CheckoutDiffRequest struct {
@@ -404,6 +406,8 @@ type CheckoutDiffResponse struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// Error is a typed failure of the comparison itself, such as CHECKPOINT_MISSING for a turn diff.
 	Error *CheckoutError `json:"error,omitempty"`
+	// Problem says which part of the request could not be followed: a directory outside git, a base branch that does not exist, which compares with HEAD instead, or paths nothing has. Files still hold what there is to show.
+	Problem string `json:"problem,omitempty"`
 }
 
 type FileReadResponse struct {

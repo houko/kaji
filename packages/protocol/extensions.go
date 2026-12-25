@@ -475,6 +475,8 @@ type DirectorySyncResult struct {
 	DryRun   bool     `json:"dryRun,omitempty"`
 	Remote   bool     `json:"remote,omitempty"`
 	HostName string   `json:"hostName,omitempty"`
+	// LeftOut names the source's files that the target has no place for: at or behind a link or special file, or beside a file whose name its disk does not tell from theirs.
+	LeftOut []string `json:"leftOut,omitempty"`
 }
 
 type DirSyncFileMeta struct {
@@ -492,6 +494,14 @@ type DirSyncManifestRequest struct {
 
 type DirSyncManifestResponse struct {
 	Files []DirSyncFileMeta `json:"files,omitempty"`
+	// Found tells an empty directory from one that does not exist. Older daemons never set it.
+	Found bool `json:"found,omitempty"`
+	// LeftOut names the links, special files and excluded entries that are not in Files.
+	LeftOut []string `json:"leftOut,omitempty"`
+	// FoldsCase tells that the disk takes names that differ only in case for the same file.
+	FoldsCase bool `json:"foldsCase,omitempty"`
+	// ReadError is the first part of the directory that could not be read, so Files is incomplete.
+	ReadError string `json:"readError,omitempty"`
 }
 
 type DirSyncReadRequest struct {
@@ -635,6 +645,8 @@ type WorkspaceEnvResponse struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env"`
 	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
+	// DotEnvError says why Env lacks the variables of a .env file that is there but could not be read.
+	DotEnvError string `json:"dotEnvError,omitempty"`
 	// Secrets names the secrets in effect for the workspace, which processes get over Env; never their values.
 	Secrets []SecretInfo `json:"secrets,omitempty"`
 }
@@ -683,6 +695,8 @@ type ArenaLaneFailure struct {
 	Index int    `json:"index"`
 	Label string `json:"label"`
 	Error string `json:"error"`
+	// Final marks a failure that launching again with the same key only repeats.
+	Final bool `json:"final,omitempty"`
 }
 
 type ArenaLaunchResponse struct {
