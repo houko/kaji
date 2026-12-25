@@ -54,9 +54,6 @@ func TestSelectRowsAndFilters(t *testing.T) {
 	if got := selectRows(rows, time.Time{}, "errors", 0); len(got) != 0 {
 		t.Fatalf("tail 0 = %v", got)
 	}
-	if lastAssistantMessage(rows) != "done" {
-		t.Fatal("lastAssistantMessage")
-	}
 }
 
 func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
@@ -79,6 +76,27 @@ func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
 	want := "Hello\n[Tool: Bash] running\n[Tool: Bash] completed\n[Permission Required] Edit (perm-1)\n"
 	if buf.String() != want {
 		t.Fatalf("got %q\nwant %q", buf.String(), want)
+	}
+
+	// The prompt comes again with its checkpoints when the turn ends; a compaction comes again because it is done.
+	for _, jsonLines := range []bool{false, true} {
+		var out bytes.Buffer
+		w := newTimelineWriter(&out, "", jsonLines, true)
+		prompt := protocol.TimelineRow{Sequence: 7, Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "Fix it", CheckpointRef: "a"}}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &prompt})
+		ended := prompt
+		ended.Item.EndCheckpointRef, ended.Item.TurnDiff = "b", &protocol.TurnDiffStat{}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &ended})
+		if n := strings.Count(out.String(), "Fix it"); n != 1 {
+			t.Fatalf("the prompt was printed %d times (json %v): %q", n, jsonLines, out.String())
+		}
+		compaction := protocol.TimelineRow{Sequence: 8, Item: protocol.TimelineItem{Type: protocol.TimelineCompaction, Streaming: true, Compaction: &protocol.CompactionDetail{}}}
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &compaction})
+		compaction.Item.Streaming = false
+		w.handle(protocol.AgentStreamEvent{Type: protocol.StreamTimeline, Row: &compaction})
+		if n := len(strings.Split(strings.TrimSpace(out.String()), "\n")); n != 3 {
+			t.Fatalf("a compaction must be printed when it starts and ends (json %v): %q", jsonLines, out.String())
+		}
 	}
 
 	var js bytes.Buffer

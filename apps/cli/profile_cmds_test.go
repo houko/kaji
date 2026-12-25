@@ -58,6 +58,10 @@ func TestCLIProfileEditAndBrief(t *testing.T) {
 		t.Fatalf("updated profile = %+v", s)
 	}
 	f.fails("has no mode", "profile", "update", "Quick", "--mode", "nosuch")
+	f.fails("has no thinking option", "profile", "create", "Other", "--provider", "demo", "--thinking", "nosuch")
+	f.ok(nil, "profile", "create", "Other", "--provider", "demo")
+	f.fails("exists", "profile", "update", "Other", "--name", "quick")
+	f.ok(nil, "profile", "update", "Other", "--name", "other")
 	var shown protocol.AgentProfile
 	f.ok(&shown, "profile", "show", "Quick")
 	if shown.ID != p.ID || shown.Mode != "default" {

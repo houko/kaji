@@ -15,7 +15,7 @@ func TestWorkspaceRequestModes(t *testing.T) {
 		t.Fatalf("branch-off: %+v %v", req, err)
 	}
 	req, err = WorkspaceRequest("/repo", "", "worktree", "", "", "", "", "release", 0)
-	if err != nil || req.BranchName != "release" {
+	if err != nil || req.BranchName != "release" || req.WorktreeAction != protocol.WorktreeActionCheckout {
 		t.Fatalf("checkout-branch inferred: %+v %v", req, err)
 	}
 	req, err = WorkspaceRequest("/repo", "", "worktree", "checkout-pr", "pr-slug", "", "", "", 42)

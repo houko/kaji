@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -463,5 +465,90 @@ func TestRewindFilesWithoutCheckpointChangesNothing(t *testing.T) {
 	}
 	if after := activeRows(t, mgr, ag.ID); len(after) != len(before) || len(prov.rewinds) != 0 {
 		t.Fatalf("a refused rewind changed the conversation: %d rows, had %d; %d provider rewinds", len(after), len(before), len(prov.rewinds))
+	}
+}
+
+func gitInit(t *testing.T, dir string) {
+	t.Helper()
+	if out, err := exec.Command("git", "init", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s (%v)", out, err)
+	}
+}
+
+// A rewind that cannot be done must not cost the running turn or send the queue.
+func TestRefusedRewindLeavesTheRunningTurnAlone(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	ag := runTurns(t, mgr, "scripted", "first")
+	first := userRow(t, activeRows(t, mgr, ag.ID), "first")
+	waitStarted(t, sp, ag.ID)
+	sp.gate(ag.ID)
+	for _, text := range []string{"long work", "queued"} {
+		if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitStarted(t, sp, ag.ID)
+	before, _ := mgr.Get(ag.ID)
+	for _, req := range []protocol.RewindAgentRequest{
+		{AgentID: ag.ID, ToSequence: 9999, Mode: "conversation"},
+		{AgentID: ag.ID, ToSequence: first.Sequence, Mode: "files"},
+	} {
+		if _, err := mgr.Rewind(req); err == nil {
+			t.Fatalf("rewind %+v must be refused", req)
+		}
+		after, _ := mgr.Get(ag.ID)
+		if after.Status != protocol.AgentStatusRunning || after.ActiveTurnID != before.ActiveTurnID || len(after.QueuedMessages) != 1 {
+			t.Fatalf("a refused rewind left status %s, turn %s (was %s) and %d queued messages", after.Status, after.ActiveTurnID, before.ActiveTurnID, len(after.QueuedMessages))
+		}
+	}
+	sp.release(ag.ID)
+	waitSettled(t, mgr, ag.ID)
+}
+
+func TestMovedAgentCannotBeRewoundOrGivenAGoal(t *testing.T) {
+	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "native", "one", "two")
+	if _, err := mgr.EndMove(ag.ID, protocol.AgentMoveLink("s1", "a1"), "Build Server"); err != nil {
+		t.Fatal(err)
+	}
+	before := activeRows(t, mgr, ag.ID)
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: before[0].Sequence}); !errors.Is(err, ErrAgentMoved) {
+		t.Fatalf("rewind of a moved agent: %v", err)
+	}
+	if _, err := mgr.SetGoal(protocol.AgentGoalSetRequest{AgentID: ag.ID, Objective: "finish"}); !errors.Is(err, ErrAgentMoved) {
+		t.Fatalf("goal for a moved agent: %v", err)
+	}
+	if after := activeRows(t, mgr, ag.ID); len(after) != len(before) {
+		t.Fatalf("the history was cut from %d to %d rows", len(before), len(after))
+	}
+}
+
+// The checkpoint of a later turn holds that turn's files, not those of the turn that was asked for.
+func TestRewindFilesRefusesATurnWithoutItsOwnCheckpoint(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
+	ag := runTurns(t, mgr, "plain", "one")
+	gitInit(t, ag.Cwd)
+	file := filepath.Join(ag.Cwd, "f.txt")
+	if err := os.WriteFile(file, []byte("v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	if err := os.WriteFile(file, []byte("v3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rows := activeRows(t, mgr, ag.ID)
+	_, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: userRow(t, rows, "one").Sequence, Mode: "files"})
+	if b, _ := os.ReadFile(file); err == nil || !strings.Contains(err.Error(), "no file checkpoint") || string(b) != "v3" {
+		t.Fatalf("rewind to the turn without a checkpoint: %v, the file holds %q", err, b)
+	}
+	if _, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: userRow(t, rows, "two").Sequence, Mode: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "v2" {
+		t.Fatalf("the file holds %q, want the files of the second turn", b)
 	}
 }

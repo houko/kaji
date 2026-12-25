@@ -380,6 +380,8 @@ type WaitForFinishResponse struct {
 	Agent       AgentSnapshot `json:"agent"`
 	LastMessage string        `json:"lastMessage,omitempty"`
 	TimedOut    bool          `json:"timedOut,omitempty"`
+	// Canceled is set when the turn was stopped before it finished; LastMessage is then what it said until then.
+	Canceled bool `json:"canceled,omitempty"`
 }
 
 type CheckoutDiffRequest struct {

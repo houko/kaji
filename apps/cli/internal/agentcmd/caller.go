@@ -4,6 +4,7 @@ package agentcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -38,6 +39,67 @@ func resolveRunTarget(ctx context.Context, cl *client.Client) (runTarget, bool) 
 		}
 	}
 	return runTarget{}, false
+}
+
+// checkRunConfig refuses a run the daemon would refuse, or start with a model, mode or thinking option its provider does not have. Only what the flags name is checked against the catalog.
+func checkRunConfig(ctx context.Context, cl *client.Client, cfg protocol.AgentConfig, callerAgentID string, modeGiven bool) error {
+	provider, model := cfg.Provider, cfg.Model
+	if cfg.ProfileID != "" {
+		p, err := cmdutil.FindProfile(ctx, cl, cfg.ProfileID)
+		if err != nil {
+			return err
+		}
+		provider = cmdutil.FirstNonEmpty(provider, p.Provider)
+		if provider == p.Provider {
+			model = cmdutil.FirstNonEmpty(model, p.Model)
+		}
+	}
+	if provider == "" {
+		if callerAgentID == "" {
+			return errors.New("no provider given: pass --provider or a --profile that names one")
+		}
+		if cfg.Model == "" && cfg.ThinkingOption == "" && !modeGiven {
+			return nil
+		}
+		var err error
+		if provider, model, err = inheritedModel(ctx, cl, callerAgentID, model); err != nil {
+			return err
+		}
+	}
+	p, err := cmdutil.FindProvider(ctx, cl, provider)
+	if err != nil {
+		return err
+	}
+	if modeGiven {
+		if err := cmdutil.CheckProviderMode(p, cfg.Mode); err != nil {
+			return err
+		}
+	}
+	if cfg.Model == "" && cfg.ThinkingOption == "" {
+		return nil
+	}
+	return cmdutil.CheckProviderChoice(p, model, cfg.ThinkingOption)
+}
+
+// inheritedModel is the provider and model the daemon gives a subagent whose run names no provider: the caller's, or the model chosen for subagents while its provider is ready and the run names no model either.
+func inheritedModel(ctx context.Context, cl *client.Client, callerAgentID, model string) (string, string, error) {
+	caller, err := cl.GetAgent(ctx, callerAgentID)
+	if err != nil {
+		return "", "", err
+	}
+	if model != "" {
+		return caller.Provider, model, nil
+	}
+	conf, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if chosen := conf.ChildAgentModel; chosen.Provider != "" {
+		if p, err := cmdutil.FindProvider(ctx, cl, chosen.Provider); err == nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
+			return chosen.Provider, chosen.Model, nil
+		}
+	}
+	return caller.Provider, caller.Model, nil
 }
 
 // finishRun prints the created agent, or waits for its turn when --wait is set.
