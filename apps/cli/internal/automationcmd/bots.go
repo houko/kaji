@@ -1109,7 +1109,7 @@ func newBotGroupCmd() *cobra.Command {
 	memoryCmd.Flags().StringVar(&memSet, "set", "", "Replace SHARED_MEMORY.md with the given text")
 	memoryCmd.Flags().StringVar(&memAppend, "append", "", "Append a shared note to SHARED_MEMORY.md")
 
-	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd)
+	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd, newBotGroupFileCmd())
 	return cmd
 }
 

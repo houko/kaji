@@ -761,8 +761,20 @@ func (s *Service) MergeBranch(ctx context.Context, cwd, branch string) (string, 
 	if strings.TrimSpace(branch) == "" {
 		return "", errors.New("branch is required")
 	}
+	// An unfinished merge is the user's to finish: aborting after a failure would drop it.
+	unmerged, err := runGit(ctx, cwd, "ls-files", "--unmerged")
+	if err != nil {
+		return "", err
+	}
+	if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); err == nil || strings.TrimSpace(unmerged) != "" {
+		return "", errors.New("another merge is not finished there")
+	}
 	out, err := runGit(ctx, cwd, "merge", "--no-edit", branch)
 	if err != nil {
+		if conflict := s.detectMergeConflict(ctx, cwd, err, "merge conflict"); conflict != nil {
+			conflict.Message = "merge conflict in " + strings.Join(conflict.ConflictFiles, ", ")
+			return "", conflict
+		}
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
@@ -832,6 +844,9 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	return res, nil
 }
 
+// linearAPIURL is replaced by tests.
+var linearAPIURL = "https://api.linear.app/graphql"
+
 // ListLinearIssues reads the host's Linear task feed through the official GraphQL API.
 // The token is kept in the daemon environment so it never crosses the client RPC.
 func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int) ([]protocol.ForgeIssue, error) {
@@ -847,11 +862,12 @@ func (s *Service) ListLinearIssues(ctx context.Context, state string, limit int)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.linear.app/graphql", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, linearAPIURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(strings.ToLower(token), "bearer ") {
+	// Linear takes OAuth tokens as bearer tokens and refuses its personal API keys written that way.
+	if !strings.HasPrefix(token, "lin_api_") && !strings.HasPrefix(strings.ToLower(token), "bearer ") {
 		token = "Bearer " + token
 	}
 	req.Header.Set("Authorization", token)
@@ -939,7 +955,11 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 		limit = 30
 	}
 	query := `project is not EMPTY ORDER BY updated DESC`
-	endpoint := baseURL + "/rest/api/3/search?jql=" + url.QueryEscape(query) + "&maxResults=" + strconv.Itoa(limit)
+	if state == "open" {
+		query = `project is not EMPTY AND statusCategory != Done ORDER BY updated DESC`
+	}
+	// Atlassian removed /rest/api/3/search; its replacement returns only issue IDs unless fields are named.
+	endpoint := baseURL + "/rest/api/3/search/jql?fields=summary,status,updated&jql=" + url.QueryEscape(query) + "&maxResults=" + strconv.Itoa(limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -958,10 +978,9 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 		Issues []struct {
 			Key    string `json:"key"`
 			Fields struct {
-				Summary     string    `json:"summary"`
-				Description any       `json:"description"`
-				Updated     time.Time `json:"updated"`
-				Status      struct {
+				Summary string `json:"summary"`
+				Updated string `json:"updated"`
+				Status  struct {
 					Name string `json:"name"`
 				} `json:"status"`
 			} `json:"fields"`
@@ -973,10 +992,9 @@ func (s *Service) ListJiraIssues(ctx context.Context, state string, limit int) (
 	out := make([]protocol.ForgeIssue, 0, len(payload.Issues))
 	for _, issue := range payload.Issues {
 		status := strings.ToLower(issue.Fields.Status.Name)
-		if state == "open" && (strings.Contains(status, "done") || strings.Contains(status, "closed")) {
-			continue
-		}
-		out = append(out, protocol.ForgeIssue{Provider: "jira", Identifier: issue.Key, Title: issue.Fields.Summary, State: status, URL: baseURL + "/browse/" + issue.Key, UpdatedAt: issue.Fields.Updated})
+		// Jira writes the zone as +0900, which RFC 3339 does not allow.
+		updated, _ := time.Parse("2006-01-02T15:04:05.999-0700", issue.Fields.Updated)
+		out = append(out, protocol.ForgeIssue{Provider: "jira", Identifier: issue.Key, Title: issue.Fields.Summary, State: status, URL: baseURL + "/browse/" + issue.Key, UpdatedAt: updated})
 	}
 	return out, nil
 }

@@ -114,6 +114,8 @@ type window struct {
 	Window  int    `json:"window"`
 	Title   string `json:"title"`
 	Bounds  bounds `json:"bounds"`
+	// Panel marks a window that floats above the others without becoming the key window, such as the desktop pet.
+	Panel bool `json:"panel,omitempty"`
 	// Build is the app's, and Daemon that of the daemon of its home, nil when none answers.
 	Build          daemoncmd.Build  `json:"build"`
 	Daemon         *daemoncmd.Build `json:"daemon"`
@@ -186,6 +188,9 @@ func Apps() ([]App, error) {
 	return apps, nil
 }
 
+// panelLayer is NSStatusWindowLevel, the level NSGo opens its panels at.
+const panelLayer = 25
+
 // Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
 func (a *api) windows(o options) ([]window, error) {
 	owners := a.apps()
@@ -198,7 +203,11 @@ func (a *api) windows(o options) ([]window, error) {
 	for i := 0; i < a.count(list); i++ {
 		d := a.index(list, i)
 		pid := number(d, "kCGWindowOwnerPID")
-		if owners[pid] == 0 || o.pid != 0 && o.pid != pid || number(d, "kCGWindowLayer") != 0 {
+		if owners[pid] == 0 || o.pid != 0 && o.pid != pid {
+			continue
+		}
+		layer := number(d, "kCGWindowLayer")
+		if layer != 0 && layer != panelLayer {
 			continue
 		}
 		frame := field(d, "kCGWindowBounds")
@@ -206,12 +215,16 @@ func (a *api) windows(o options) ([]window, error) {
 		if b.Width <= 1 || b.Height <= 1 {
 			continue
 		}
-		w := window{App: appName(owners[pid]), PID: pid, Window: number(d, "kCGWindowNumber"), Title: text(field(d, "kCGWindowName")), Bounds: b, app: owners[pid]}
+		w := window{App: appName(owners[pid]), PID: pid, Window: number(d, "kCGWindowNumber"), Title: text(field(d, "kCGWindowName")), Bounds: b, app: owners[pid], Panel: layer == panelLayer}
 		if o.window != 0 && o.window != w.Window {
 			continue
 		}
+		// The menu bar icon is at the panels' level too, and only the accessibility tree tells them apart.
+		if w.Panel && (!a.trusted() || number(d, "kCGWindowIsOnscreen") == 0) {
+			continue
+		}
 		// WindowServer also reports off-screen menu bars, drag proxies and dismissed panels. Match real AX windows when available.
-		if w.Title == "" && a.trusted() {
+		if (w.Title == "" || w.Panel) && a.trusted() {
 			app := a.application(int32(pid))
 			if app == 0 {
 				continue
@@ -281,7 +294,11 @@ func appDaemon(w window) *daemoncmd.Build {
 }
 
 func (w window) String() string {
-	line := fmt.Sprintf("pid=%d window=%d %.0fx%.0f %s (%s, %s)", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App, w.Channel)
+	title := w.Title
+	if w.Panel {
+		title = strings.TrimSpace(title + " [panel]")
+	}
+	line := fmt.Sprintf("pid=%d window=%d %.0fx%.0f %s (%s, %s)", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, title, w.App, w.Channel)
 	switch {
 	case w.Daemon == nil:
 		return line + " daemon not reachable"
@@ -294,6 +311,10 @@ func (w window) String() string {
 func selectWindow(wins []window, o options) (window, error) {
 	var selected window
 	for _, w := range wins {
+		// A floating panel must not make the main window ambiguous, so it is taken only when named.
+		if w.Panel && o.window != w.Window {
+			continue
+		}
 		if o.pid != 0 && o.pid != w.PID || o.window != 0 && o.window != w.Window {
 			continue
 		}

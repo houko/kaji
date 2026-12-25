@@ -65,6 +65,7 @@ func (t boardTarget) board(ctx context.Context, cl *client.Client) (protocol.Boa
 func NewBoardCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "board", Short: "Plan work as Kanban cards that start their own worktree and agent"}
 	cmd.AddCommand(newBoardLsCmd(), newBoardCardsCmd(), newBoardAddCmd(), newBoardStartCmd(), newBoardSendBackCmd(), newBoardAcceptCmd(), newBoardAutoRunCmd())
+	cmd.AddCommand(boardEditCmds()...)
 	return cmd
 }
 
@@ -173,14 +174,23 @@ func newBoardAddCmd() *cobra.Command {
 }
 
 func newBoardStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var agentRef string
+	cmd := &cobra.Command{
 		Use:   "start <card>",
-		Short: "Start a To do card in its own worktree workspace and agent",
+		Short: "Start a To do card in its own worktree workspace and agent, or in an existing agent's chat",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
 			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				saved, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: args[0]})
+				req := protocol.BoardCardStartRequest{CardID: args[0]}
+				if agentRef != "" {
+					ag, err := cmdutil.ResolveAgent(ctx, cl, agentRef)
+					if err != nil {
+						return err
+					}
+					req.AgentID, req.Send = ag.ID, true
+				}
+				saved, err := cl.StartBoardCard(ctx, req)
 				if err != nil {
 					return err
 				}
@@ -189,6 +199,8 @@ func newBoardStartCmd() *cobra.Command {
 			})
 		},
 	}
+	cmd.Flags().StringVar(&agentRef, "agent", "", "Run the card in this existing agent's chat instead of a new worktree and agent")
+	return cmd
 }
 
 func newBoardSendBackCmd() *cobra.Command {

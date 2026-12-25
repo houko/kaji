@@ -285,16 +285,14 @@ func newStudioOperationsCmd() *cobra.Command {
 					today := op.Ledger.Days[op.Today]
 					month, daily := studioLimitText(op.Limits)
 					fmt.Printf("Today:  %d turns (limit: %s)\n", today, daily)
-					fmt.Printf("Month:  $%.2f, %d turns (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, month)
-					if len(op.Attention) == 0 {
-						return
-					}
-					rows := make([][]string, 0, len(op.Attention))
-					for _, f := range op.Attention {
-						rows = append(rows, []string{f.ItemID, f.Kind, cmdutil.FirstLine(f.Title), cmdutil.FirstLine(f.Detail)})
-					}
-					fmt.Println()
-					cmdutil.PrintTable([]string{"ITEM", "KIND", "TITLE", "DETAIL"}, rows)
+					fmt.Printf("Month:  $%.2f, %d turns%s (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, studioUnpriced(op.Ledger.Total), month)
+					printStudioDepartments(op)
+					printStudioFindings("", op.Attention)
+					// Minutes lists all open work; what needs the owner is already above.
+					printStudioFindings("Under way", slices.DeleteFunc(slices.Clone(op.Minutes), func(f protocol.StudioFinding) bool {
+						return slices.ContainsFunc(op.Attention, func(a protocol.StudioFinding) bool { return a.ItemID == f.ItemID })
+					}))
+					printStudioFindings("Knowledge", op.Knowledge)
 				})
 				return nil
 			})
