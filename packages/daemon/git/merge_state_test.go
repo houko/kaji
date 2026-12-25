@@ -271,3 +271,157 @@ func TestStashPopConflictNamesTheFiles(t *testing.T) {
 		t.Fatal("the stash entry is gone")
 	}
 }
+
+// TestBranchNamedLikeATag gives both branches of a merge a tag of the same name on an older commit, which git resolves first.
+func TestBranchNamedLikeATag(t *testing.T) {
+	for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
+		r := divergedRepo(t, "feat", false)
+		r.git("tag", "feat", "main~1")
+		r.git("tag", "main", "main~1")
+		if got := r.svc.CurrentBranch(r.ctx, r.dir); got != "feat" {
+			t.Fatalf("current branch = %q", got)
+		}
+		if _, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main", Strategy: strategy}); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.git("symbolic-ref", "HEAD"); got != "refs/heads/feat" {
+			t.Fatalf("%s left the checkout on %s", strategy, got)
+		}
+		if got := r.git("show", "refs/heads/main:feat.txt"); got != "feat" {
+			t.Fatalf("%s put feat.txt = %q on main", strategy, got)
+		}
+	}
+
+	r := divergedRepo(t, "feat", false)
+	r.git("tag", "main", "main~1")
+	if err := r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.svc.IsAncestor(r.ctx, r.dir, "refs/heads/main", "HEAD") {
+		t.Fatal("merge from base did not merge the branch main")
+	}
+
+	r = divergedRepo(t, "feat", false)
+	r.git("tag", "feat", "main~1")
+	r.git("checkout", "-q", "main")
+	if _, err := r.svc.MergeBranch(r.ctx, r.dir, "feat"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.svc.IsAncestor(r.ctx, r.dir, "refs/heads/feat", "HEAD") {
+		t.Fatal("merge branch did not merge the branch feat")
+	}
+
+	dir := filepath.Join(r.root, "wt")
+	if _, err := r.svc.AddWorktree(r.ctx, r.dir, "next", "feat", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.gitIn(dir, "rev-parse", "HEAD"), r.git("rev-parse", "refs/heads/feat"); got != want {
+		t.Fatalf("the worktree starts at %s, want the branch feat at %s", got, want)
+	}
+}
+
+// Without a tag in the way, the commit message names the branch as before.
+func TestMergeMessageNamesTheBranch(t *testing.T) {
+	r := divergedRepo(t, "feat", false)
+	if err := r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("log", "-1", "--format=%s"); got != "Merge branch 'main' into feat" {
+		t.Fatalf("merge commit = %q", got)
+	}
+}
+
+func TestMergeBranchNeedsABranchCheckedOut(t *testing.T) {
+	r := divergedRepo(t, "feat", false)
+	r.git("checkout", "-q", "--detach", "main")
+	before := checkoutState(t, r, r.dir)
+	if _, err := r.svc.MergeBranch(r.ctx, r.dir, "feat"); err == nil || !strings.Contains(err.Error(), "no branch checked out") {
+		t.Fatalf("merge into a detached HEAD = %v, want it refused", err)
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+	}
+}
+
+// git switches the branch before it runs the hook, and then fails with it.
+func TestMergeToBaseReturnsAfterAFailedCheckoutHook(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hooks are shell scripts")
+	}
+	r := divergedRepo(t, "feat", false)
+	installHook(t, r.dir, "post-checkout", "echo 'no lfs' >&2\nexit 1\n")
+	before := checkoutState(t, r, r.dir)
+	_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main"})
+	if err == nil || !strings.Contains(err.Error(), "nothing was merged") || !strings.Contains(err.Error(), "no lfs") {
+		t.Fatalf("merge = %v", err)
+	}
+	if after := checkoutState(t, r, r.dir); after != before {
+		t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+	}
+
+	// Only origin has the base, so the checkout makes the local branch, and a tag has its name.
+	remote := newRemoteRepo(t)
+	remote.git("checkout", "-q", "-b", "feat")
+	remote.write("feat.txt", "feat\n")
+	remote.commitAll("feat")
+	remote.pushFromOther("release", "release.txt")
+	remote.git("fetch", "-q", "origin")
+	remote.git("tag", "release", "main")
+	hook := filepath.Join(remote.dir, ".git", "hooks", "post-checkout")
+	installHook(t, remote.dir, "post-checkout", "exit 1\n")
+	before = checkoutState(t, remote.testRepo, remote.dir)
+	req := protocol.MergeToBaseRequest{Cwd: remote.dir, BaseRef: "release"}
+	if _, err := remote.svc.MergeToBase(remote.ctx, req); err == nil {
+		t.Fatal("the hook did not stop the merge")
+	}
+	if after := checkoutState(t, remote.testRepo, remote.dir); after != before {
+		t.Fatalf("the checkout changed from\n%s\nto\n%s", before, after)
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.svc.MergeToBase(remote.ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := remote.git("symbolic-ref", "HEAD"); got != "refs/heads/feat" {
+		t.Fatalf("the checkout is on %s", got)
+	}
+	if files := remote.git("ls-tree", "--name-only", "refs/heads/release"); !strings.Contains(files, "feat.txt") || !strings.Contains(files, "release.txt") {
+		t.Fatalf("release has %q", files)
+	}
+}
+
+func TestMergeRefusedByAHookSaysSo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hooks are shell scripts")
+	}
+	for _, c := range []struct{ script, want string }{
+		{"exit 1\n", "a commit hook refused the merge, which was undone"},
+		{"echo 'not today' >&2\nexit 1\n", "a commit hook refused the merge, which was undone: not today"},
+	} {
+		r := divergedRepo(t, "feat", false)
+		installHook(t, r.dir, "pre-merge-commit", c.script)
+		installHook(t, r.dir, "pre-commit", c.script)
+		for name, merge := range map[string]func() error{
+			"merge": func() error {
+				_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main"})
+				return err
+			},
+			"squash": func() error {
+				_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main", Strategy: protocol.MergeMethodSquash})
+				return err
+			},
+			"merge from base": func() error {
+				return r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "main"})
+			},
+			"merge branch": func() error {
+				_, err := r.svc.MergeBranch(r.ctx, r.dir, "main")
+				return err
+			},
+		} {
+			if err := merge(); err == nil || err.Error() != c.want {
+				t.Errorf("%s = %v, want %q", name, err, c.want)
+			}
+		}
+	}
+}

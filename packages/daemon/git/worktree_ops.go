@@ -59,8 +59,8 @@ func (s *Service) WorktreeCleanupState(ctx context.Context, cwd, baseBranch stri
 	}
 	args := []string{"--no-optional-locks", "rev-list", "--count", "HEAD", "--not", "--remotes"}
 	if st.BaseBranch != "" {
-		if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", st.BaseBranch+"^{commit}"); err == nil {
-			args = append(args, st.BaseBranch)
+		if base := s.branchRef(ctx, cwd, st.BaseBranch); s.resolvesToCommit(ctx, cwd, base) {
+			args = append(args, base)
 		}
 	}
 	countOut, err := runGit(ctx, cwd, args...)

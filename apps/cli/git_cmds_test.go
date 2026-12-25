@@ -331,6 +331,12 @@ func TestCheckoutGitCLI(t *testing.T) {
 	c.refused("branch_base", at("diff", "--mode", "bogus")...)
 	c.refused("base branch not found: nope", at("diff", "--mode", "branch_base", "--base", "nope")...)
 	c.refused("no such file: nope", at("diff", "--path", "nope")...)
+	writeRepoFile(t, repo, "sub/new.txt", "below\n")
+	for _, dir := range []string{repo, filepath.Join(repo, "sub")} {
+		if text := c.table("checkout", "--cwd", dir, "diff", "--patch", "--path", "./sub/new.txt"); !strings.Contains(text, "+below") {
+			t.Fatalf("diff of ./sub/new.txt in %s prints %q", dir, text)
+		}
+	}
 	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "diff")
 	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "fetch")
 }
@@ -379,6 +385,7 @@ func TestGenerateNeedsAModel(t *testing.T) {
 	commit := []string{"checkout", "--cwd", repo, "commit", "--generate"}
 	pr := []string{"pr", "create", "--generate", "--cwd", repo}
 	c.refused("nothing staged", commit...)
+	c.refused("not a git repository", "checkout", "--cwd", t.TempDir(), "commit", "--generate")
 	writeRepoFile(t, repo, "new.txt", "new\n")
 	testGit(t, repo, "add", "new.txt")
 	c.refused("nothing committed", commit...)
@@ -645,6 +652,11 @@ func TestReviewNotesCLI(t *testing.T) {
 	if !old.OnOldSide() || old.AnchorText != "func main() {}" {
 		t.Fatalf("old note = %+v", old)
 	}
+	var full protocol.ReviewNote
+	if c.run(&full, note("add", filepath.Join(repo, "main.go")+":3", "--body", "By its full path")...); full.File != "main.go" {
+		t.Fatalf("note by an absolute path = %+v", full)
+	}
+	c.run(&map[string]any{}, note("rm", full.ID, "-y")...)
 	c.refused("only 3 lines", note("add", "main.go:9", "--body", "x")...)
 	c.refused("path:line", note("add", "main.go", "--body", "x")...)
 	c.refused("empty", note("add", "main.go:1")...)

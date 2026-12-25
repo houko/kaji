@@ -71,9 +71,7 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	if snap.Git.RemoteURL == "" {
 		return block(protocol.AgentMoveBlockNoRemote, "the repository has no origin remote")
 	}
-	if out, err := runGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-		snap.Git.Branch = strings.TrimSpace(out)
-	}
+	snap.Git.Branch = currentBranch(ctx, top)
 	if prefix, err := runGit(ctx, cwd, "rev-parse", "--show-prefix"); err == nil {
 		snap.Git.Subdir = strings.TrimSuffix(strings.TrimSpace(prefix), "/")
 	}
@@ -140,11 +138,15 @@ func (s *Service) BuildMoveSnapshot(ctx context.Context, cwd string, opts MoveSn
 	var entries []untrackedEntry
 	var untrackedBytes int64
 	for _, p := range untrackedPaths {
-		info, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p)))
+		full := filepath.Join(top, filepath.FromSlash(p))
+		info, err := os.Lstat(full)
 		if err != nil {
 			return snap, err
 		}
 		switch {
+		case s.ownFile(top, full):
+			snap.Skipped = appendSkipped(snap.Skipped, p, errOwnFile.Error())
+			continue
 		case info.Mode().IsRegular():
 			untrackedBytes += info.Size()
 		case info.Mode()&fs.ModeSymlink != 0:

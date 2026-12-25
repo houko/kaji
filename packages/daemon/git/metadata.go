@@ -56,7 +56,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 	untracked, _ := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z")
 	for _, rel := range nulList(untracked) {
 		// Large untracked files (logs, dumps, build output that is not ignored) are listed without a patch so they are never read into memory whole; the prompt truncates patches far below this size anyway.
-		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes {
+		if info, err := os.Stat(filepath.Join(cwd, rel)); err != nil || info.Size() > maxUntrackedPatchBytes || s.ownFile(cwd, filepath.Join(cwd, rel)) {
 			files = append(files, DiffStat{Path: rel, Change: "A"})
 			continue
 		}
@@ -79,6 +79,8 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	// Without a common history the base tip itself is compared.
 	if point, err := s.branchPoint(ctx, cwd, baseRef); err == nil {
 		baseRef = point
+	} else {
+		baseRef = s.branchRef(ctx, cwd, baseRef)
 	}
 	// Both sides are named so uncommitted working tree changes stay out.
 	rangeArgs := []string{baseRef, "HEAD"}
