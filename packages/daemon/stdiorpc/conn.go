@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unicode/utf8"
 
 	"github.com/sourcegraph/jsonrpc2"
@@ -81,9 +80,6 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		if readErr := c.Err(); readErr != nil {
 			return nil, fmt.Errorf("%s: %w", c.label(method), readErr)
 		}
-		return nil, io.EOF
-	case errors.Is(err, syscall.EPIPE):
-		// The peer ended before it read the request, which the write noticed ahead of the read.
 		return nil, io.EOF
 	}
 	return nil, err
