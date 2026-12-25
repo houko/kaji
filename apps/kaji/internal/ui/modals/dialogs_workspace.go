@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -33,63 +32,23 @@ type modelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
-// containsFoldASCII reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle in a single pass.
+// containsFoldASCII reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle.
 func containsFoldASCII(s, lowerNeedle string) bool {
-	n := len(lowerNeedle)
-	if n == 0 {
-		return true
-	}
-	if len(s) < n {
-		return false
-	}
-	first := lowerNeedle[0]
-	firstUpper := first
-	if first >= 'a' && first <= 'z' {
-		firstUpper = first - ('a' - 'A')
-	}
-	limit := len(s) - n
-	for i := 0; i <= limit; i++ {
-		c := s[i]
-		if c >= utf8.RuneSelf {
-			return strings.Contains(strings.ToLower(s), lowerNeedle)
-		}
-		if c != first && c != firstUpper {
-			continue
-		}
-		matched := true
-		for j := 1; j < n; j++ {
-			b := s[i+j]
-			if b >= utf8.RuneSelf {
-				return strings.Contains(strings.ToLower(s), lowerNeedle)
-			}
-			if b >= 'A' && b <= 'Z' {
-				b += 'a' - 'A'
-			}
-			if b != lowerNeedle[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	for i := limit + 1; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return strings.Contains(strings.ToLower(s), lowerNeedle)
-		}
-	}
-	return false
+	return containsFoldASCIIAnchored(s, lowerNeedle, findFoldAnchor(lowerNeedle))
 }
 
 // modelBrowserEntries are the models of every provider that answer query (tracked).
 func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry {
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := toLowerFast(strings.TrimSpace(query))
 	providers := app.Providers.Get()
 	if len(providers) == 0 {
 		return nil
 	}
 	qASCII := isASCII(q)
+	qAnchor := -1
+	if qASCII && q != "" {
+		qAnchor = findFoldAnchor(q)
+	}
 	type idxPair struct{ pi, mi int }
 	var stackPairs [64]idxPair
 	pairs := stackPairs[:0]
@@ -106,7 +65,7 @@ func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry 
 		pMatch := q == ""
 		if !pMatch {
 			if qASCII {
-				pMatch = containsFoldASCII(pName, q)
+				pMatch = containsFoldASCIIAnchored(pName, q, qAnchor)
 			} else {
 				pMatch = containsFoldLower(pName, q)
 			}
@@ -115,7 +74,7 @@ func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry 
 			m := &p.Models[mi]
 			if !pMatch {
 				if qASCII {
-					if !containsFoldASCII(m.Label, q) && !containsFoldASCII(m.ID, q) {
+					if !containsFoldASCIIAnchored(m.Label, q, qAnchor) && !containsFoldASCIIAnchored(m.ID, q, qAnchor) {
 						continue
 					}
 				} else if !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
@@ -307,9 +266,10 @@ func filterSessions(sessions []protocol.ProviderSessionSummary, q string) []prot
 	}
 	matched := 0
 	if qASCII {
+		qAnchor := findFoldAnchor(q)
 		for i := range sessions {
 			s := &sessions[i]
-			if containsFoldASCII(s.Title, q) || containsFoldASCII(s.Provider, q) || containsFoldASCII(s.Cwd, q) {
+			if containsFoldASCIIAnchored(s.Title, q, qAnchor) || containsFoldASCIIAnchored(s.Provider, q, qAnchor) || containsFoldASCIIAnchored(s.Cwd, q, qAnchor) {
 				mask[i>>6] |= 1 << (uint(i) & 63)
 				matched++
 			}
@@ -347,7 +307,7 @@ func filterSessions(sessions []protocol.ProviderSessionSummary, q string) []prot
 
 // importableSessions are the sessions of the host's providers that answer query (tracked).
 func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
-	return filterSessions(app.ProviderSessions.Get(), strings.ToLower(strings.TrimSpace(query)))
+	return filterSessions(app.ProviderSessions.Get(), toLowerFast(strings.TrimSpace(query)))
 }
 
 // importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.

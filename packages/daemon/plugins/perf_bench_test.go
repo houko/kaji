@@ -4,8 +4,10 @@ package plugins
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -148,5 +150,76 @@ func TestPluginHookDirCacheFreshness(t *testing.T) {
 	}
 	if parts := mgr.participants(HookSessionTurnBefore); len(parts) != 0 {
 		t.Fatalf("expected 0 participants after removing script, got %d", len(parts))
+	}
+}
+
+type discardWriteCloser struct{ io.Writer }
+
+func (discardWriteCloser) Close() error { return nil }
+
+func BenchmarkPluginProcessSendAndDecode(b *testing.B) {
+	proc := &pluginProcess{
+		pluginID: "bench",
+		stdin:    discardWriteCloser{Writer: io.Discard},
+		logs:     &logRing{},
+		pending:  make(map[string]chan processReply),
+		tunnels:  make(map[string]chan tunnelEvent),
+		ready:    make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+	msg := map[string]any{
+		"type":      "hook",
+		"requestId": "req-1",
+		"name":      HookSessionTurnBefore,
+		"input":     map[string]any{"turnId": "t-1", "source": "user"},
+	}
+	b.Run("send", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			if err := proc.send(msg); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	line := strings.Repeat(`{"type":"log","level":"info","message":"ok"}`+"\n", 16)
+	b.Run("readLoop_16msgs", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			proc.readLoop(strings.NewReader(line))
+		}
+	})
+}
+
+func TestSlashCommandsCacheIsolationAndGlobalToggle(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	mgr := NewManager(st)
+	mgr.Configure(t.TempDir(), nil)
+	mgr.InitGlobalEnabled(true)
+
+	dir := t.TempDir()
+	manifest := "id: cmd-cache\nname: Cmd Cache\nversion: 1.0.0\ncommands:\n  - name: hello\n    description: hi\n    template: hi\n"
+	if err := os.WriteFile(filepath.Join(dir, "kaji-plugin.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.InstallFromDirectory(dir); err != nil {
+		t.Fatal(err)
+	}
+	cmds := mgr.SlashCommands()
+	if len(cmds) != 1 || cmds[0].Name != "hello" {
+		t.Fatalf("unexpected commands: %+v", cmds)
+	}
+	cmds[0].Name = "mutated"
+	if again := mgr.SlashCommands(); len(again) != 1 || again[0].Name != "hello" {
+		t.Fatalf("slash command cache mutated: %+v", again)
+	}
+	mgr.SetGlobalEnabled(false)
+	if off := mgr.SlashCommands(); len(off) != 0 {
+		t.Fatalf("expected 0 commands when global disabled, got %+v", off)
 	}
 }
