@@ -207,6 +207,203 @@ func firstJSONSnippet(text string) (string, bool) {
 	return "", false
 }
 
+// isValidJSONString validates RFC 8259 JSON directly on a string with zero allocations.
+func isValidJSONString(s string) bool {
+	i, ok := skipJSONValueStr(s, 0, 0)
+	if !ok {
+		return false
+	}
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+		i++
+	}
+	return i == len(s)
+}
+
+func skipJSONStringStr(s string, i int) (int, bool) {
+	n := len(s)
+	if i >= n || s[i] != '"' {
+		return 0, false
+	}
+	i++
+	for i < n {
+		c := s[i]
+		if c == '"' {
+			return i + 1, true
+		}
+		if c == '\\' {
+			i++
+			if i >= n {
+				return 0, false
+			}
+			switch s[i] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				i++
+			case 'u':
+				if i+4 >= n {
+					return 0, false
+				}
+				for k := 1; k <= 4; k++ {
+					h := s[i+k]
+					if !((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F')) {
+						return 0, false
+					}
+				}
+				i += 5
+			default:
+				return 0, false
+			}
+			continue
+		}
+		if c < 0x20 {
+			return 0, false
+		}
+		i++
+	}
+	return 0, false
+}
+
+func skipJSONValueStr(s string, i, depth int) (int, bool) {
+	if depth > 128 {
+		return 0, false
+	}
+	n := len(s)
+	for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+		i++
+	}
+	if i >= n {
+		return 0, false
+	}
+	switch s[i] {
+	case '"':
+		return skipJSONStringStr(s, i)
+	case '{':
+		i++
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+			i++
+		}
+		if i < n && s[i] == '}' {
+			return i + 1, true
+		}
+		for {
+			for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+				i++
+			}
+			var ok bool
+			i, ok = skipJSONStringStr(s, i)
+			if !ok {
+				return 0, false
+			}
+			for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+				i++
+			}
+			if i >= n || s[i] != ':' {
+				return 0, false
+			}
+			i, ok = skipJSONValueStr(s, i+1, depth+1)
+			if !ok {
+				return 0, false
+			}
+			for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+				i++
+			}
+			if i >= n {
+				return 0, false
+			}
+			if s[i] == ',' {
+				i++
+				continue
+			}
+			if s[i] == '}' {
+				return i + 1, true
+			}
+			return 0, false
+		}
+	case '[':
+		i++
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+			i++
+		}
+		if i < n && s[i] == ']' {
+			return i + 1, true
+		}
+		for {
+			var ok bool
+			i, ok = skipJSONValueStr(s, i, depth+1)
+			if !ok {
+				return 0, false
+			}
+			for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+				i++
+			}
+			if i >= n {
+				return 0, false
+			}
+			if s[i] == ',' {
+				i++
+				continue
+			}
+			if s[i] == ']' {
+				return i + 1, true
+			}
+			return 0, false
+		}
+	case 't':
+		if i+4 <= n && s[i:i+4] == "true" {
+			return i + 4, true
+		}
+		return 0, false
+	case 'f':
+		if i+5 <= n && s[i:i+5] == "false" {
+			return i + 5, true
+		}
+		return 0, false
+	case 'n':
+		if i+4 <= n && s[i:i+4] == "null" {
+			return i + 4, true
+		}
+		return 0, false
+	default:
+		if s[i] == '-' {
+			i++
+		}
+		if i >= n {
+			return 0, false
+		}
+		if s[i] == '0' {
+			i++
+		} else if s[i] >= '1' && s[i] <= '9' {
+			i++
+			for i < n && s[i] >= '0' && s[i] <= '9' {
+				i++
+			}
+		} else {
+			return 0, false
+		}
+		if i < n && s[i] == '.' {
+			i++
+			if i >= n || s[i] < '0' || s[i] > '9' {
+				return 0, false
+			}
+			for i < n && s[i] >= '0' && s[i] <= '9' {
+				i++
+			}
+		}
+		if i < n && (s[i] == 'e' || s[i] == 'E') {
+			i++
+			if i < n && (s[i] == '+' || s[i] == '-') {
+				i++
+			}
+			if i >= n || s[i] < '0' || s[i] > '9' {
+				return 0, false
+			}
+			for i < n && s[i] >= '0' && s[i] <= '9' {
+				i++
+			}
+		}
+		return i, true
+	}
+}
+
 // balancedCandidate scans forward from an opening bracket, tracking string literals, and returns the first balanced slice that is valid JSON.
 func balancedCandidate(src string, start int) (string, bool) {
 	open := src[start]
@@ -238,7 +435,7 @@ func balancedCandidate(src string, start int) (string, bool) {
 			depth--
 			if depth == 0 {
 				cand := src[start : i+1]
-				if json.Valid([]byte(cand)) {
+				if isValidJSONString(cand) {
 					return cand, true
 				}
 				// Once the opening bracket is closed, no longer prefix starting at start can be valid JSON.

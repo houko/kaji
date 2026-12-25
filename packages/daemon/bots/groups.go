@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -894,7 +895,48 @@ func resolveGroupTargets(
 }
 
 func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, bool) {
-	lower := strings.ToLower(content)
+	// Lowercase content into a stack buffer for pure-ASCII <= 256 bytes (0 heap allocs).
+	var lowerBuf [256]byte
+	var lowerBytes []byte
+	var lowerStr string
+	useBytes := false
+	if len(content) <= len(lowerBuf) {
+		allASCII := true
+		for i := 0; i < len(content); i++ {
+			c := content[i]
+			if c >= 128 {
+				allASCII = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			lowerBuf[i] = c
+		}
+		if allASCII {
+			lowerBytes = lowerBuf[:len(content)]
+			useBytes = true
+		} else {
+			lowerStr = strings.ToLower(content)
+		}
+	} else {
+		lowerStr = strings.ToLower(content)
+	}
+
+	// Build a 128-bit bigram bloom filter so non-matching purpose tokens are rejected in O(1).
+	var bloom [2]uint64
+	if useBytes {
+		for i := 0; i+1 < len(lowerBytes); i++ {
+			h := (uint32(lowerBytes[i])*31 + uint32(lowerBytes[i+1])) & 127
+			bloom[h>>6] |= 1 << (h & 63)
+		}
+	} else {
+		for i := 0; i+1 < len(lowerStr); i++ {
+			h := (uint32(lowerStr[i])*31 + uint32(lowerStr[i+1])) & 127
+			bloom[h>>6] |= 1 << (h & 63)
+		}
+	}
+
 	bestIdx := -1
 	bestScore := 0
 	tied := false
@@ -902,10 +944,10 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 	for i := range active {
 		m := &active[i]
 		score := 0
-		if len(m.Handle) >= 3 && containsFoldASCIIOrLower(lower, m.Handle) {
+		if len(m.Handle) >= 3 && containsFoldTarget(useBytes, lowerBytes, lowerStr, m.Handle, &tokBuf) {
 			score += 4
 		}
-		if name := strings.TrimSpace(m.Name); len(name) >= 2 && containsFoldASCIIOrLower(lower, name) {
+		if name := strings.TrimSpace(m.Name); len(name) >= 2 && containsFoldTarget(useBytes, lowerBytes, lowerStr, name, &tokBuf) {
 			score += 4
 		}
 		purpose := m.Purpose
@@ -938,10 +980,31 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 					pos++
 				}
 				if asciiOnly {
-					if n >= 3 && n < len(tokBuf) && strings.Contains(lower, string(tokBuf[:n])) {
-						score++
-					} else if n >= len(tokBuf) && strings.Contains(lower, strings.ToLower(purpose[start:pos])) {
-						score++
+					if n >= 3 {
+						h0 := (uint32(tokBuf[0])*31 + uint32(tokBuf[1])) & 127
+						if bloom[h0>>6]&(1<<(h0&63)) != 0 {
+							h1 := (uint32(tokBuf[n-2])*31 + uint32(tokBuf[n-1])) & 127
+							if n < len(tokBuf) {
+								if bloom[h1>>6]&(1<<(h1&63)) != 0 {
+									if useBytes {
+										if bytes.Contains(lowerBytes, tokBuf[:n]) {
+											score++
+										}
+									} else if strings.Contains(lowerStr, string(tokBuf[:n])) {
+										score++
+									}
+								}
+							} else {
+								lowTok := strings.ToLower(purpose[start:pos])
+								if useBytes {
+									if bytes.Contains(lowerBytes, []byte(lowTok)) {
+										score++
+									}
+								} else if strings.Contains(lowerStr, lowTok) {
+									score++
+								}
+							}
+						}
 					}
 					continue
 				}
@@ -957,8 +1020,15 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 				pos++
 			}
 			tok := purpose[start:pos]
-			if len(tok) >= 3 && strings.Contains(lower, strings.ToLower(tok)) {
-				score++
+			if len(tok) >= 3 {
+				lowTok := strings.ToLower(tok)
+				if useBytes {
+					if bytes.Contains(lowerBytes, []byte(lowTok)) {
+						score++
+					}
+				} else if strings.Contains(lowerStr, lowTok) {
+					score++
+				}
 			}
 		}
 		if score > bestScore {
@@ -975,12 +1045,11 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 	return protocol.Bot{}, false
 }
 
-func containsFoldASCIIOrLower(lowerHaystack, needle string) bool {
+func containsFoldTarget(useBytes bool, lowerBytes []byte, lowerStr, needle string, buf *[64]byte) bool {
 	if len(needle) == 0 {
 		return true
 	}
-	if len(needle) <= 64 {
-		var buf [64]byte
+	if len(needle) <= len(buf) {
 		allASCII := true
 		for i := 0; i < len(needle); i++ {
 			c := needle[i]
@@ -994,10 +1063,17 @@ func containsFoldASCIIOrLower(lowerHaystack, needle string) bool {
 			buf[i] = c
 		}
 		if allASCII {
-			return strings.Contains(lowerHaystack, string(buf[:len(needle)]))
+			if useBytes {
+				return bytes.Contains(lowerBytes, buf[:len(needle)])
+			}
+			return strings.Contains(lowerStr, string(buf[:len(needle)]))
 		}
 	}
-	return strings.Contains(lowerHaystack, strings.ToLower(needle))
+	low := strings.ToLower(needle)
+	if useBytes {
+		return bytes.Contains(lowerBytes, []byte(low))
+	}
+	return strings.Contains(lowerStr, low)
 }
 
 func (s *Service) wakeGroupBots(
