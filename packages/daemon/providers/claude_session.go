@@ -5,6 +5,7 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,8 @@ type claudeTurn struct {
 	autonomousDone func(TurnResult, error)
 	// limitText is the text of a rate_limit API error envelope; the turn's error result then reports a usage limit instead of streaming it as a reply.
 	limitText string
+	// failedText is the text of an API error that passes, held back in the same way.
+	failedText string
 	// compacting marks a /compact turn (see claude_compact.go); compacted records that Claude Code reported the compact boundary.
 	compacting bool
 	compacted  bool
@@ -799,6 +802,9 @@ func (s *claudeSession) handle(ev map[string]any) {
 				// Claude Code reports a refused request as an assistant message carrying the error; the turn's error result settles it as a usage limit.
 				turn.limitText = assistantText(ev)
 				return
+			} else if typ == "assistant" && (apiErr == "server_error" || apiErr == "overloaded") && IsPassingError(assistantText(ev)) {
+				turn.failedText = assistantText(ev)
+				return
 			}
 			if typ == "assistant" {
 				if n := claudeContextTokens(ev); n > 0 {
@@ -830,6 +836,8 @@ func (s *claudeSession) handle(ev map[string]any) {
 			err = turn.ctx.Err()
 		} else if limitErr := s.usageLimitResult(turn, ev); limitErr != nil {
 			err = limitErr
+		} else if apiErr := passingResult(turn, ev); apiErr != nil {
+			err = apiErr
 		} else if turn.compacting && !turn.compacted && turn.ctx.Err() == nil {
 			err = compactNotDone(ev)
 		}
@@ -1389,6 +1397,18 @@ func (s *claudeSession) usageLimitResult(turn *claudeTurn, ev map[string]any) er
 		msg = "Claude usage limit reached"
 	}
 	return &UsageLimitError{Message: msg, ResetAt: resetAt}
+}
+
+// passingResult turns an error result into the turn's error when Claude Code gave up on an overloaded service or a lost connection. It reports these like a reply, so the turn would otherwise look finished.
+func passingResult(turn *claudeTurn, ev map[string]any) error {
+	if isErr, _ := ev["is_error"].(bool); !isErr || turn.ctx.Err() != nil {
+		return nil
+	}
+	msg, _ := ev["result"].(string)
+	if msg = cmp.Or(strings.TrimSpace(msg), turn.failedText); !strings.Contains(msg, "API Error") || !IsPassingError(msg) {
+		return nil
+	}
+	return errors.New(msg)
 }
 
 // assistantText joins the text blocks of an assistant frame.

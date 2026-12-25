@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+turnRetrySeconds:
+  message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
+turnRetryMinutes:
+  message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:

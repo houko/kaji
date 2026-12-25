@@ -27,6 +27,7 @@ Agents you manage are now called sessions.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
+- A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 
 ### Connected computers
 

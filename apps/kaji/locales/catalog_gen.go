@@ -112,6 +112,8 @@ var Parameters = map[string][]string{
 	"SessionWorkedFor":                  {"duration"},
 	"SessionTurnStalled":                {"minutes"},
 	"SessionTurnStalledTools":           {"tools"},
+	"TurnRetrySeconds":                  {"seconds", "attempt", "limit"},
+	"TurnRetryMinutes":                  {"minutes", "attempt", "limit"},
 	"TurnLimitTimeNotice":               {"left", "limit"},
 	"TurnLimitCostNotice":               {"left", "limit"},
 	"TurnLimitTimeStopped":              {"minutes"},
@@ -663,6 +665,8 @@ type Translation struct {
 	SessionWorkedFor                  func(duration string) string
 	SessionTurnStalled                func(minutes string) string
 	SessionTurnStalledTools           func(tools string) string
+	TurnRetrySeconds                  func(seconds string, attempt string, limit string) string
+	TurnRetryMinutes                  func(minutes string, attempt string, limit string) string
 	TurnLimitTimeNotice               func(left string, limit string) string
 	TurnLimitCostNotice               func(left string, limit string) string
 	TurnLimitTimeStopped              func(minutes string) string
@@ -9277,6 +9281,8 @@ func init() {
 		i18n.MessageSpec{Key: "sessionWorkedFor", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnStalled", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionTurnStalledTools", Params: []i18n.Param{{Name: "tools", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnRetrySeconds", Params: []i18n.Param{{Name: "seconds", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnRetryMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}, {Name: "attempt", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostNotice", Params: []i18n.Param{{Name: "left", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -9956,6 +9962,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionTurnStalledTools != nil {
 		s.SessionTurnStalledTools = t.SessionTurnStalledTools
+	}
+	if t.TurnRetrySeconds != nil {
+		s.TurnRetrySeconds = t.TurnRetrySeconds
+	}
+	if t.TurnRetryMinutes != nil {
+		s.TurnRetryMinutes = t.TurnRetryMinutes
 	}
 	if t.TurnLimitTimeNotice != nil {
 		s.TurnLimitTimeNotice = t.TurnLimitTimeNotice
@@ -15102,6 +15114,104 @@ func (msgs Messages) SessionTurnStalledTools(tools string) string {
 			return "実行中だったツール：" + tools
 		case "zh-Hans":
 			return "仍在运行：" + tools
+		}
+	}
+}
+
+// TurnRetrySeconds says "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
+// in the language the app shows under cx.
+//
+// Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
+func TurnRetrySeconds(cx *core.Scope, seconds string, attempt string, limit string) string {
+	return For(cx).TurnRetrySeconds(seconds, attempt, limit)
+}
+
+// TurnRetrySeconds is the package's TurnRetrySeconds in the language of msgs.
+func (msgs Messages) TurnRetrySeconds(seconds string, attempt string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnRetrySeconds(seconds, attempt, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnRetrySeconds", seconds, attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnRetrySeconds; f != nil {
+					return f(seconds, attempt, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnRetrySeconds", seconds, attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnRetrySeconds; f != nil {
+					return f(seconds, attempt, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The model could not be reached. Trying again in " + msgs.arg(seconds) + " s (" + msgs.arg(attempt) + " of " + msgs.arg(limit) + ")"
+		case "ja":
+			return "モデルに接続できませんでした。" + seconds + " 秒後に再試行します（" + attempt + "/" + limit + " 回目）"
+		case "zh-Hans":
+			return "暂时连不上模型，" + seconds + " 秒后重试（第 " + attempt + "/" + limit + " 次）"
+		}
+	}
+}
+
+// TurnRetryMinutes says "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
+// in the language the app shows under cx.
+//
+// The same notice as turnRetrySeconds for a wait of a minute or more.
+func TurnRetryMinutes(cx *core.Scope, minutes string, attempt string, limit string) string {
+	return For(cx).TurnRetryMinutes(minutes, attempt, limit)
+}
+
+// TurnRetryMinutes is the package's TurnRetryMinutes in the language of msgs.
+func (msgs Messages) TurnRetryMinutes(minutes string, attempt string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnRetryMinutes(minutes, attempt, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnRetryMinutes", minutes, attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnRetryMinutes; f != nil {
+					return f(minutes, attempt, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnRetryMinutes", minutes, attempt, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnRetryMinutes; f != nil {
+					return f(minutes, attempt, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The model could not be reached. Trying again in " + msgs.arg(minutes) + " min (" + msgs.arg(attempt) + " of " + msgs.arg(limit) + ")"
+		case "ja":
+			return "モデルに接続できませんでした。" + minutes + " 分後に再試行します（" + attempt + "/" + limit + " 回目）"
+		case "zh-Hans":
+			return "暂时连不上模型，" + minutes + " 分钟后重试（第 " + attempt + "/" + limit + " 次）"
 		}
 	}
 }

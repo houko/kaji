@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+turnRetrySeconds:
+  message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
+turnRetryMinutes:
+  message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
