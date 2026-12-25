@@ -76,7 +76,7 @@ func NewPRCmd() *cobra.Command {
 			if err != nil || n <= 0 {
 				return fmt.Errorf("invalid pull request number %q", args[0])
 			}
-			dir, err := checkoutDir(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}
@@ -153,7 +153,7 @@ func NewPRCmd() *cobra.Command {
 				}
 				n = v
 			}
-			dir, err := checkoutDir(cwd)
+			dir, err := cmdutil.WorkingDir(cwd)
 			if err != nil {
 				return err
 			}

@@ -82,13 +82,10 @@ func addProjectShellCommands(project *cobra.Command) {
 	project.AddCommand(suggest, mkdir)
 }
 
-// newFolderParent is the parent directory to send to the daemon. A relative one starts here, not where the daemon runs, while only the daemon knows whose home a quoted ~ stands for.
+// newFolderParent is the parent directory to send to the daemon.
 func newFolderParent(dir string) (string, error) {
 	if strings.TrimSpace(dir) == "" {
 		return "", errors.New("the parent directory is empty")
 	}
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		return dir, nil
-	}
-	return cmdutil.WorkingDir(dir)
+	return cmdutil.HomeOrWorkingDir(dir)
 }

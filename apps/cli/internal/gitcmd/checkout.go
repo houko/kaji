@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +19,7 @@ const changeTimeout = 3 * time.Minute
 
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
-	dir, err := checkoutDir(*cwd)
+	dir, err := cmdutil.WorkingDir(*cwd)
 	if err != nil {
 		return err
 	}
@@ -34,19 +32,6 @@ func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.
 	}
 	defer cl.Close()
 	return fn(ctx, cl)
-}
-
-// checkoutDir is the --cwd of a command as the daemon needs it: the working directory when empty, and a relative path made absolute, since the daemon runs elsewhere. A path that does not exist here names a directory on the daemon's computer and stays as given.
-func checkoutDir(dir string) (string, error) {
-	if dir == "" || cmdutil.FlagOn != "" {
-		return cmdutil.WorkingDir(dir)
-	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		if _, err := os.Stat(abs); err == nil {
-			return abs, nil
-		}
-	}
-	return dir, nil
 }
 
 // describeCheckoutError adds the conflicting files of a MERGE_CONFLICT, or what a hook or the remote printed, to its message.

@@ -67,7 +67,7 @@ var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
 // IsWindowsPath reports whether p is an absolute path of a Windows computer, whatever this one runs.
 func IsWindowsPath(p string) bool { return windowsPath.MatchString(p) }
 
-// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written and has to be absolute, because this computer's directories mean nothing there. An absolute path for the computer of a remote --host is sent as written too, because that computer may run another system than this one.
+// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A relative path starts here, not where the daemon runs, whether or not it exists. A path for a connected host or for the computer of a remote --host is sent as written, because that computer may run another system than this one, and has to be absolute, because this computer's directories mean nothing there.
 func WorkingDir(explicit string) (string, error) {
 	if FlagOn != "" {
 		if explicit == "" {
@@ -81,10 +81,21 @@ func WorkingDir(explicit string) (string, error) {
 	if explicit == "" {
 		return os.Getwd()
 	}
-	if absoluteSomewhere(explicit) && targetsRemoteHost() {
+	if targetsRemoteHost() {
+		if !absoluteSomewhere(explicit) {
+			return "", fmt.Errorf("the daemon runs on another computer and needs an absolute path there, not %q", explicit)
+		}
 		return explicit, nil
 	}
 	return filepath.Abs(explicit)
+}
+
+// HomeOrWorkingDir is WorkingDir for a request whose ~ the daemon expands, since only the daemon knows whose home a quoted ~ stands for.
+func HomeOrWorkingDir(dir string) (string, error) {
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		return dir, nil
+	}
+	return WorkingDir(dir)
 }
 
 // absoluteSomewhere reports whether path is absolute on Unix or on Windows, whichever this computer runs.

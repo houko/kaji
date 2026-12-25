@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,7 +55,7 @@ func NewMirrorCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			dir, err := filepath.Abs(args[1])
+			dir, err := cmdutil.WorkingDir(args[1])
 			if err != nil {
 				return err
 			}

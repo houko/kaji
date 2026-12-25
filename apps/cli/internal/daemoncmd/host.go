@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -229,13 +228,13 @@ func NewHubCmd() *cobra.Command {
 			if args[0] == "" || args[1] == "" {
 				return errors.New("name both directories")
 			}
-			source, err := filepath.Abs(args[0])
+			source, err := cmdutil.WorkingDir(args[0])
 			if err != nil {
 				return err
 			}
 			target := args[1]
 			if targetHostID == "" {
-				if target, err = filepath.Abs(target); err != nil {
+				if target, err = cmdutil.WorkingDir(target); err != nil {
 					return err
 				}
 			}
