@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,12 +46,8 @@ func runGitBounded(ctx context.Context, cwd string, maxBytes int, args ...string
 		if gerr == nil || truncated {
 			return out, truncated, nil
 		}
-		if attempt < indexLockAttempts && strings.Contains(gerr.stderr, "index.lock") && ctx.Err() == nil {
-			select {
-			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
-				continue
-			case <-ctx.Done():
-			}
+		if strings.Contains(gerr.stderr, "index.lock") && waitForOtherGit(ctx, attempt) {
+			continue
 		}
 		return out, false, gerr
 	}

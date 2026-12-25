@@ -134,6 +134,64 @@ func TestCanceledWorktreeAddLeavesNothing(t *testing.T) {
 	r.wantNothingLeft(dir, "feat/canceled")
 }
 
+// Another git process that adds a worktree at the same moment leaves the commondir file of its record empty until it has written it, and git gives up when it reads one like that.
+func TestWorktreeAddWaitsForAnotherOneBeingWritten(t *testing.T) {
+	half := func(t *testing.T) (r *testRepo, finish func()) {
+		r = newTestRepo(t)
+		r.git("worktree", "add", "-b", "other", filepath.Join(r.root, "other"))
+		file := filepath.Join(r.dir, ".git", "worktrees", "other", "commondir")
+		if err := os.WriteFile(file, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return r, func() { _ = os.WriteFile(file, []byte("../..\n"), 0o644) }
+	}
+	t.Run("new branch", func(t *testing.T) {
+		r, finish := half(t)
+		time.AfterFunc(250*time.Millisecond, finish)
+		dir := filepath.Join(r.root, "wt")
+		if err := r.svc.addWorktree(r.ctx, r.dir, dir, "feat/new", true, "-b", "feat/new", dir, "main"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(r.git("-C", dir, "branch", "--show-current")); got != "feat/new" {
+			t.Errorf("the worktree is on %q", got)
+		}
+	})
+	t.Run("branch made before the worktree", func(t *testing.T) {
+		r, finish := half(t)
+		r.git("update-ref", "refs/heads/feat/fetched", "main")
+		time.AfterFunc(250*time.Millisecond, finish)
+		dir := filepath.Join(r.root, "wt")
+		if err := r.svc.addWorktree(r.ctx, r.dir, dir, "feat/fetched", true, dir, "feat/fetched"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("deleting a branch", func(t *testing.T) {
+		r, finish := half(t)
+		r.git("update-ref", "refs/heads/feat/old", "main")
+		time.AfterFunc(250*time.Millisecond, finish)
+		if _, err := runGit(r.ctx, r.dir, "branch", "-D", "--", "feat/old"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("record that stays broken", func(t *testing.T) {
+		r, finish := half(t)
+		dir := filepath.Join(r.root, "wt")
+		start := time.Now()
+		err := r.svc.addWorktree(r.ctx, r.dir, dir, "feat/new", true, "-b", "feat/new", dir, "main")
+		wantAddError(t, err, "commondir")
+		if d := time.Since(start); d > 20*time.Second {
+			t.Errorf("gave up after %v", d)
+		}
+		finish()
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the directory is still there: %v", err)
+		}
+		if localBranchExists(r.ctx, r.dir, "feat/new") {
+			t.Error("the branch is still there")
+		}
+	})
+}
+
 func TestFailedWorktreeAddKeepsWhatWasThereBefore(t *testing.T) {
 	t.Run("branch and empty directory", func(t *testing.T) {
 		r := newTestRepo(t)
