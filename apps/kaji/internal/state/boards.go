@@ -22,6 +22,7 @@ type BoardsState struct {
 	// byProject maps project ID to its boards; byBoard maps board ID to its cards.
 	byProject *core.Signal[map[string][]protocol.Board]
 	byBoard   *core.Signal[map[string][]protocol.BoardCard]
+	cardByID  *core.Memo[map[string]protocol.BoardCard]
 	// ProjectID and BoardID pick the board the Fleet screen's Kanban view shows; empty follows the selected workspace's project and its first board.
 	ProjectID *core.Signal[string]
 	BoardID   *core.Signal[string]
@@ -30,7 +31,7 @@ type BoardsState struct {
 }
 
 func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
-	return &BoardsState{
+	b := &BoardsState{
 		app:       s,
 		byProject: core.NewSignalFunc(cx, map[string][]protocol.Board(nil), nil),
 		byBoard:   core.NewSignalFunc(cx, map[string][]protocol.BoardCard(nil), nil),
@@ -38,6 +39,27 @@ func newBoardsState(cx *core.Scope, s *AppState) *BoardsState {
 		BoardID:   core.NewSignal(cx, ""),
 		Column:    core.NewSignal(cx, protocol.BoardTodo),
 	}
+	b.cardByID = core.NewMemoFunc(cx, func() map[string]protocol.BoardCard {
+		byBoard := b.byBoard.Get()
+		if len(byBoard) == 0 {
+			return nil
+		}
+		total := 0
+		for _, cards := range byBoard {
+			total += len(cards)
+		}
+		if total == 0 {
+			return nil
+		}
+		out := make(map[string]protocol.BoardCard, total)
+		for _, cards := range byBoard {
+			for i := range cards {
+				out[cards[i].ID] = cards[i]
+			}
+		}
+		return out
+	}, nil)
+	return b
 }
 
 // CurrentProjectID is the project whose board the Fleet screen shows: the picked one, else the selected workspace's, else the first project (tracked).
@@ -104,6 +126,10 @@ func (b *BoardsState) ColumnCards(status protocol.WorkspaceBoardStatus) []protoc
 func (b *BoardsState) CardForWorkspace(ws protocol.Workspace) (protocol.BoardCard, bool) {
 	if ws.BoardCardID == "" {
 		return protocol.BoardCard{}, false
+	}
+	if b.cardByID != nil {
+		c, ok := b.cardByID.Get()[ws.BoardCardID]
+		return c, ok
 	}
 	for _, cards := range b.byBoard.Get() {
 		for _, c := range cards {

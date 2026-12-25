@@ -398,6 +398,12 @@ func (s *AppState) applyTimelinePage(agentID string, resp protocol.FetchTimeline
 
 // noteLiveTimelineRow tracks coverage for a live row after it was applied, and schedules a catch-up when the row reveals a gap or an epoch this chat has not seen. Runs on the UI thread.
 func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
+	rows := s.TimelineSignal(row.AgentID).GetUntracked()
+	s.noteLiveTimelineRowDelta(row, -1, rows)
+}
+
+// noteLiveTimelineRowDelta updates coverage and unsettledFrom incrementally in O(1) on normal streaming updates instead of scanning the full timeline on every token.
+func (s *AppState) noteLiveTimelineRowDelta(row protocol.TimelineRow, idx int, rows []protocol.TimelineRow) {
 	t := s.tsync
 	t.mu.Lock()
 	w := t.windows[row.AgentID]
@@ -414,10 +420,22 @@ func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
 	case row.Sequence > w.endSeq+1:
 		resync = true
 	}
-	t.mu.Unlock()
-	rows := s.TimelineSignal(row.AgentID).GetUntracked()
-	t.mu.Lock()
-	w.unsettledFrom = firstUnsettledSeq(rows)
+	switch {
+	case idx < 0:
+		w.unsettledFrom = firstUnsettledSeq(rows)
+	case row.Retired:
+		if w.unsettledFrom == row.Sequence {
+			w.unsettledFrom = firstUnsettledSeqFrom(rows, idx)
+		}
+	case timelineRowUnsettled(row):
+		if w.unsettledFrom == 0 || row.Sequence < w.unsettledFrom {
+			w.unsettledFrom = row.Sequence
+		}
+	default:
+		if w.unsettledFrom == row.Sequence {
+			w.unsettledFrom = firstUnsettledSeqFrom(rows, idx+1)
+		}
+	}
 	t.mu.Unlock()
 	if resync {
 		if cl := s.Client(); cl != nil {
@@ -426,15 +444,35 @@ func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
 	}
 }
 
+func firstUnsettledSeqFrom(rows []protocol.TimelineRow, start int) int64 {
+	if start < 0 {
+		start = 0
+	}
+	for i := start; i < len(rows); i++ {
+		if timelineRowUnsettled(rows[i]) {
+			return rows[i].Sequence
+		}
+	}
+	return 0
+}
+
 // placeLiveTimelineRow inserts a live row the chat does not hold in sequence order. A row older than the loaded window belongs to history the chat has not paged in, such as a tool call from an earlier turn still reporting progress, so it is left for that page. Runs on the UI thread.
 func (s *AppState) placeLiveTimelineRow(rows []protocol.TimelineRow, row protocol.TimelineRow) []protocol.TimelineRow {
+	out, _ := s.placeLiveTimelineRowAt(rows, row)
+	return out
+}
+
+func (s *AppState) placeLiveTimelineRowAt(rows []protocol.TimelineRow, row protocol.TimelineRow) ([]protocol.TimelineRow, int) {
 	if len(rows) > 0 && row.Sequence < rows[0].Sequence {
 		s.tsync.mu.Lock()
 		_, windowed := s.tsync.windows[row.AgentID]
 		s.tsync.mu.Unlock()
 		if windowed && s.TimelineView(row.AgentID).HasOlder.GetUntracked() {
-			return rows
+			return rows, -1
 		}
+	}
+	if len(rows) == 0 || row.Sequence > rows[len(rows)-1].Sequence {
+		return append(rows, row), len(rows)
 	}
 	i, _ := slices.BinarySearchFunc(rows, row.Sequence, func(r protocol.TimelineRow, seq int64) int {
 		switch {
@@ -445,7 +483,7 @@ func (s *AppState) placeLiveTimelineRow(rows []protocol.TimelineRow, row protoco
 		}
 		return 0
 	})
-	return slices.Insert(rows, i, row)
+	return slices.Insert(rows, i, row), i
 }
 
 // LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
