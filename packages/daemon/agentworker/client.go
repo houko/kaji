@@ -129,7 +129,7 @@ func (c *client) receive(r *stdiorpc.Request) {
 		_ = r.Reply(nil, stdiorpc.MethodNotFound("unknown method "+r.Method))
 		return
 	}
-	batch, err := decode[[]entry](r.Params)
+	batch, err := decode[entryBatch](r.Params)
 	if err != nil {
 		return
 	}

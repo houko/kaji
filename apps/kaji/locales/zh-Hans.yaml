@@ -428,6 +428,12 @@ sessionNoMessagesHint:
   message: 描述任务、使用 @ 引用文件或输入斜杠命令。
 composerPlaceholder:
   message: 让会话在这个工作区中执行任务...
+composerQueues:
+  message: "{enter} 排队，本回合结束后发送"
+composerQueuesOrSteers:
+  message: "{enter} 排队，{steer} 引导进行中的回合"
+composerSteers:
+  message: "{steer} 引导进行中的回合"
 composerProvider:
   message: 提供商
 composerModel:
@@ -456,6 +462,18 @@ permissionAllowOnce:
   message: 仅允许一次
 permissionAllowAlways:
   message: 始终允许
+permissionAllowAlwaysCommand:
+  message: "始终允许 {command}"
+permissionAllowAlwaysExact:
+  message: "始终允许这条命令"
+permissionAllowAlwaysAny:
+  message: "始终允许所有 {tool}"
+permissionRuleAny:
+  message: "所有 {tool}"
+composerAllowed:
+  message: "始终允许：{what}"
+composerAllowedRevoke:
+  message: "恢复询问"
 permissionDeny:
   message: 拒绝
 attentionFocus:
@@ -858,6 +876,8 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsEnterToSendOffDetail:
+  message: "回车换行，{key} 发送"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:

@@ -820,14 +820,7 @@ func (s *claudeSession) handle(ev map[string]any) {
 		}
 		if cost, ok := ev["total_cost_usd"].(float64); ok {
 			u := protocol.SessionUsage{TotalCostUSD: cost}
-			if usageMap, ok := ev["usage"].(map[string]any); ok {
-				if v, ok := usageMap["input_tokens"].(float64); ok {
-					u.InputTokens = int(v)
-				}
-				if v, ok := usageMap["output_tokens"].(float64); ok {
-					u.OutputTokens = int(v)
-				}
-			}
+			claudeResultUsage(ev, &u)
 			// A /compact turn's own request says nothing about the compacted context, which the compaction row reports instead.
 			if window := claudeContextWindow(ev); window > 0 && turn.contextTokens > 0 && !turn.compacting {
 				u.ContextWindowMaxTokens = window

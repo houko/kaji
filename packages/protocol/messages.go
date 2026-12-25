@@ -330,6 +330,8 @@ type PermissionResponseRequest struct {
 	SessionID    string             `json:"sessionId"`
 	PermissionID string             `json:"permissionId"`
 	Decision     PermissionDecision `json:"decision"`
+	// Scope is what PermissionAllowAlways covers: PermissionScopeTool, also when empty, or PermissionScopeCommand.
+	Scope string `json:"scope,omitempty"`
 	// Message is the denial reason relayed to the provider when Decision is deny.
 	Message string `json:"message,omitempty"`
 	// UpdatedInput replaces the tool input when Decision allows the call.
@@ -365,6 +367,8 @@ type FetchTimelineResponse struct {
 	EndCursor   *TimelineCursor `json:"endCursor,omitempty"`
 	HasOlder    bool            `json:"hasOlder,omitempty"`
 	HasNewer    bool            `json:"hasNewer,omitempty"`
+	// RetiredSequences names the rows an after page takes back from a client that missed the event saying so: every one of this epoch, wherever the cursor is.
+	RetiredSequences []int64 `json:"retiredSequences,omitempty"`
 }
 
 type RewindSessionRequest struct {

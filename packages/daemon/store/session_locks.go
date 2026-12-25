@@ -36,7 +36,7 @@ func (s *Store) DeleteSessionLock(key string) error {
 
 // ListSessionLocks returns every saved lock by key.
 func (s *Store) ListSessionLocks() (map[string][]byte, error) {
-	rows, err := s.db.Query(`SELECT key, data FROM session_locks`)
+	rows, err := s.roDB().Query(`SELECT key, data FROM session_locks`)
 	if err != nil {
 		return nil, err
 	}

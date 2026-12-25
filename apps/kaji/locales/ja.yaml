@@ -428,6 +428,12 @@ sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
   message: このワークスペースでセッションに依頼する...
+composerQueues:
+  message: "{enter}でこのターンの後に送信"
+composerQueuesOrSteers:
+  message: "{enter}でキューに追加、{steer}で実行中のターンに指示"
+composerSteers:
+  message: "{steer}で実行中のターンに指示"
 composerProvider:
   message: プロバイダー
 composerModel:
@@ -456,6 +462,18 @@ permissionAllowOnce:
   message: 今回のみ許可
 permissionAllowAlways:
   message: 常に許可
+permissionAllowAlwaysCommand:
+  message: "{command} を常に許可"
+permissionAllowAlwaysExact:
+  message: "このコマンドを常に許可"
+permissionAllowAlwaysAny:
+  message: "{tool} をすべて常に許可"
+permissionRuleAny:
+  message: "{tool} すべて"
+composerAllowed:
+  message: "常に許可: {what}"
+composerAllowedRevoke:
+  message: "再び確認する"
 permissionDeny:
   message: 拒否
 attentionFocus:
@@ -858,6 +876,8 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+settingsEnterToSendOffDetail:
+  message: "Return で改行、{key} で送信します"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
