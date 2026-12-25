@@ -18,6 +18,7 @@ Agents you manage are now called sessions.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 - The browser console shows what the page logs and its errors, counts the errors on its button, and adds them to your message.
+- Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 
 ### Connected computers
 

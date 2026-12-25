@@ -15,8 +15,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// BrowserConsole is what a tab's page says about its console since it loaded.
+// BrowserConsole is what a tab's page says about its console since it loaded, and about its color scheme.
 type BrowserConsole struct {
+	Dark           bool // the page draws in the dark scheme, so its text is light unless it says otherwise
 	page           string
 	total, cleared int // errors of the page, and those the user has cleared
 	clearedThrough int // ID of the last entry the user has cleared
@@ -39,12 +40,13 @@ const (
 	consolePageChars    = 64
 )
 
-// NoteConsole takes a message from the page of tab id that its console changed. It reports whether raw is one. The page can say anything, so only a count and the short name of its load are taken from it.
+// NoteConsole takes a message from the page of tab id that its console or its color scheme changed. It reports whether raw is one. The page can say anything, so only a count, the short name of its load and its scheme are taken from it.
 func (b *BrowserState) NoteConsole(id, raw string) bool {
 	var m struct {
 		Type   string `json:"type"`
 		Page   string `json:"page"`
 		Errors int    `json:"errors"`
+		Dark   bool   `json:"dark"`
 	}
 	if json.Unmarshal([]byte(raw), &m) != nil || m.Type != browserauto.ConsoleMessage || len(m.Page) > consolePageChars {
 		return false
@@ -53,7 +55,7 @@ func (b *BrowserState) NoteConsole(id, raw string) bool {
 	if c.page != m.Page {
 		c = BrowserConsole{page: m.Page}
 	}
-	c.total = m.Errors
+	c.total, c.Dark = m.Errors, m.Dark
 	b.setConsole(id, c)
 	return true
 }

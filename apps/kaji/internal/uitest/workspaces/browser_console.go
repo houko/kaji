@@ -8,13 +8,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// BrowserConsole covers what a page writes to its console: the errors counted on the button while the console is closed, the messages in it, and the errors added to the message.
+// BrowserConsole covers what a page writes to its console: the errors counted on the button while the console is closed, the messages in it, and the errors added to the message. The page sets no background, so its text has to stand on the canvas of its color scheme.
 func BrowserConsole(t *testing.T) {
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path == "/night" {
+			_, _ = w.Write([]byte(`<!doctype html><title>Night</title><meta name="color-scheme" content="dark"><h1>Night</h1>`))
+			return
+		}
 		_, _ = w.Write([]byte(`<!doctype html><title>Invoices</title><body style="font:16px sans-serif;margin:32px"><h1>Invoices</h1><p>Three invoices are open.</p>
 <script>console.log("Loaded 3 invoices"); console.warn("The total is rounded"); setTimeout(() => { const invoice = undefined; invoice.total; }, 50)</script>`))
 	}))
@@ -29,6 +35,11 @@ func BrowserConsole(t *testing.T) {
 	app.Type("id:browser-url-input", page.URL)
 	app.Press("id:browser-go-btn")
 	app.WaitFor("id:browser-devtools-toggle", 5*time.Second)
+	const white core.Color = 0xffffffff
+	canvas := func() core.Color { return pageView(app.FindMounted("id:browser-tab-stack")).Style.Background }
+	if got := canvas(); got != white {
+		t.Fatalf("a page without a background is drawn on %08x", uint32(got))
+	}
 	// Only a real web view runs the page.
 	if fixture.Headless() {
 		app.Press("id:browser-devtools-toggle")
@@ -51,4 +62,25 @@ func BrowserConsole(t *testing.T) {
 	app.WaitFor("text:/^Console of /", 5*time.Second)
 	app.Settle()
 	app.Screenshot("browser-console/composer")
+
+	fixture.ShowDocument(app, "browser")
+	app.Clear("id:browser-url-input")
+	app.Type("id:browser-url-input", page.URL+"/night")
+	app.Press("id:browser-go-btn")
+	app.WaitUntil(10*time.Second, func() bool { return canvas() != white })
+	app.Settle()
+	app.Screenshot("browser-console/night")
+}
+
+// pageView is the web view with a page in or below v.
+func pageView(v *nsgotest.View) *nsgotest.View {
+	if v.Web.Source.Src != "" {
+		return v
+	}
+	for _, c := range v.Children {
+		if found := pageView(c); found != nil {
+			return found
+		}
+	}
+	return nil
 }

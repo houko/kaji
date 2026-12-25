@@ -9,7 +9,7 @@ import (
 
 const consoleGlobal = "__KAJI_BROWSER_RUNTIME__"
 
-// ConsoleMessage is the type of the message a page sends the app when its console changed: page tells one load of a page from the next, and errors is how many errors it has had.
+// ConsoleMessage is the type of the message a page sends the app when its console or its color scheme changed: page tells one load of a page from the next, errors is how many errors it has had, and dark whether it draws in the dark scheme.
 const ConsoleMessage = "kaji-console"
 
 // RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs and the console, tells the app about new ones a few times a second at most, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. Outside commands the page's dialogs behave as usual.
@@ -21,13 +21,25 @@ const RuntimeScript = `(() => {
   let seq = 0, errors = 0, waiting = false;
   const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
   const later = window.setTimeout.bind(window);
+  const styleOf = window.getComputedStyle.bind(window);
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+  // The scheme the browser uses for the page: the root's color-scheme, else that of a meta tag.
+  const dark = () => {
+    let scheme = styleOf(document.documentElement).colorScheme || 'normal';
+    if (scheme === 'normal') {
+      const meta = document.querySelector('meta[name="color-scheme" i][content]');
+      scheme = meta ? meta.content.toLowerCase() : '';
+    }
+    const names = scheme.split(/\s+/);
+    return names.includes('dark') && (prefersDark.matches || !names.includes('light'));
+  };
   // A frame has a console of its own that nobody reads.
   const notify = () => {
     if (waiting || window.top !== window) return;
     waiting = true;
     later(() => {
       waiting = false;
-      if (window.nsgo && window.nsgo.postMessage) window.nsgo.postMessage(JSON.stringify({ type: '` + ConsoleMessage + `', page, errors }));
+      if (window.nsgo && window.nsgo.postMessage) window.nsgo.postMessage(JSON.stringify({ type: '` + ConsoleMessage + `', page, errors, dark: dark() }));
     }, 300);
   };
   const describe = (v) => {
@@ -72,6 +84,9 @@ const RuntimeScript = `(() => {
       end() { active = Math.max(0, active - 1); return dialogs.splice(0); }
     }
   });
+  // The styles of the page are there once it has loaded.
+  for (const event of ['DOMContentLoaded', 'load']) window.addEventListener(event, notify);
+  prefersDark.addEventListener('change', notify);
   notify();
 })()`
 

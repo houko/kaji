@@ -325,7 +325,7 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 						NoJavaScript: true,
 						Incognito:    true,
 						SourceFunc:   func() core.WebSource { return core.WebSource{HTML: activeContent()} },
-						Style:        fill,
+						Style:        core.Style{Background: pageCanvas, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
