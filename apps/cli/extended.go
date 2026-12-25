@@ -34,6 +34,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewSSHTunnelCmd(),
 		toolcmd.NewPTYWorkerCmd(),
 		toolcmd.NewAgentWorkerCmd(),
+		toolcmd.NewEveryAPIShimCmd(),
 		toolcmd.NewRemoteVideoCmd(),
 		gitcmd.NewCheckoutCmd(),
 		gitcmd.NewPRCmd(),
