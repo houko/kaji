@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +63,11 @@ func TestHostSyncMovesMoreThanAMessageHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, direction := range []string{"push", "pull"} {
+	for _, tc := range []struct {
+		direction string
+		limit     int
+	}{{"push", 11}, {"pull", 5}} {
+		direction := tc.direction
 		src, dst, outside := t.TempDir(), t.TempDir(), t.TempDir()
 		mine, theirs := src, dst
 		if direction == "pull" {
@@ -71,11 +76,12 @@ func TestHostSyncMovesMoreThanAMessageHolds(t *testing.T) {
 		sync := func() (protocol.DirectorySyncResult, error) {
 			return cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{SourceDir: mine, TargetDir: theirs, TargetHostID: host.ID, Direction: direction, DeleteExtra: true})
 		}
-		big := strings.Repeat("0123456789abcdef", 7<<16)
-		largest := strings.Repeat("0123456789abcdef", 11<<16)
+		big := strings.Repeat("0123456789abcdef", (tc.limit-1)<<16)
+		largest := strings.Repeat("0123456789abcdef", tc.limit<<16)
 		writeT(t, src, "one", big)
 		writeT(t, src, "two", big)
 		writeT(t, src, "three", largest)
+		writeT(t, src, "four", largest)
 		writeT(t, src, "Readme", "r")
 		writeT(t, src, "file", "was a folder")
 		writeT(t, dst, "README", "r")
@@ -98,7 +104,7 @@ func TestHostSyncMovesMoreThanAMessageHolds(t *testing.T) {
 		if len(res.Deleted) != 3 || links && (len(res.LeftOut) != 1 || readT(t, outside, "a") != "old") {
 			t.Errorf("%s: %+v", direction, res)
 		}
-		for name, want := range map[string]string{"one": big, "two": big, "three": largest, "Readme": "r", "file": "was a folder"} {
+		for name, want := range map[string]string{"one": big, "two": big, "three": largest, "four": largest, "Readme": "r", "file": "was a folder"} {
 			if readT(t, dst, name) != want {
 				t.Errorf("%s: %s differs", direction, name)
 			}
@@ -106,7 +112,7 @@ func TestHostSyncMovesMoreThanAMessageHolds(t *testing.T) {
 
 		writeT(t, src, "one", "changed")
 		writeT(t, src, "huge", largest+"x")
-		if _, err := sync(); err == nil || !strings.Contains(err.Error(), "huge") || !strings.Contains(err.Error(), "11 MiB") {
+		if _, err := sync(); err == nil || !strings.Contains(err.Error(), "huge") || !strings.Contains(err.Error(), fmt.Sprintf("up to %d MiB", tc.limit)) {
 			t.Errorf("%s of a file over the limit: %v", direction, err)
 		}
 		if readT(t, dst, "one") != big {

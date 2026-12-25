@@ -532,10 +532,12 @@ func (m *Manager) ApplySyncBatch(req protocol.DirSyncApplyRequest) (protocol.Dir
 }
 
 const (
-	// maxSyncFileBytes is the largest file a sync with another host moves: as base64 it still fits the 16 MiB both sides accept in a message.
-	maxSyncFileBytes = 11 << 20
+	// maxPushFileBytes is the largest file a push moves: as base64 it still fits the 16 MiB a daemon accepts in a message.
+	maxPushFileBytes = 11 << 20
+	// maxPullFileBytes is the largest file a pull moves: the other daemon closes a connection for which it holds more than protocol.MaxOutboundBufferBytes.
+	maxPullFileBytes = 5 << 20
 	// syncBatchBytes limits the files sent in one message, unless a single one is larger.
-	syncBatchBytes = 8 << 20
+	syncBatchBytes = 4 << 20
 	// syncBatchTimeout leaves a slow connection time for the largest message.
 	syncBatchTimeout = 5 * time.Minute
 )
@@ -588,11 +590,11 @@ func syncBatches(files []protocol.DirSyncFileMeta) [][]string {
 	return out
 }
 
-// sendableSync refuses files too large for one message.
-func sendableSync(files []protocol.DirSyncFileMeta) error {
+// sendableSync refuses files of more than limit bytes, which do not fit a message.
+func sendableSync(files []protocol.DirSyncFileMeta, direction string, limit int64) error {
 	for _, f := range files {
-		if f.Size > maxSyncFileBytes {
-			return fmt.Errorf("nothing was changed: %s is %.1f MiB, and a sync with another host takes files of up to %d MiB", f.RelPath, float64(f.Size)/(1<<20), maxSyncFileBytes>>20)
+		if f.Size > limit {
+			return fmt.Errorf("nothing was changed: %s is %.1f MiB, and a %s takes files of up to %d MiB", f.RelPath, float64(f.Size)/(1<<20), direction, limit>>20)
 		}
 	}
 	return nil
@@ -662,7 +664,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 		}
 		toFetch, toDelete, err := planSync(remote, local, req.DeleteExtra, &res)
 		if err == nil {
-			err = sendableSync(toFetch)
+			err = sendableSync(toFetch, "pull", maxPullFileBytes)
 		}
 		if err != nil || req.DryRun {
 			return res, err
@@ -687,7 +689,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	}
 	toSend, toDelete, err := planSync(local, remote, req.DeleteExtra, &res)
 	if err == nil {
-		err = sendableSync(toSend)
+		err = sendableSync(toSend, "push", maxPushFileBytes)
 	}
 	if err != nil || req.DryRun {
 		return res, err
