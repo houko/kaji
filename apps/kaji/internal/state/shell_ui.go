@@ -123,6 +123,8 @@ type ShellUIState struct {
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
 	completions      *core.Persisted[map[string]string]
+	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
+	removalsTold *core.Persisted[map[string]string]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -230,6 +232,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
+		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
@@ -611,22 +614,26 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			if len(failures) > 0 {
 				app.NotifyError(strings.Join(failures, "\n"))
 			}
-			if len(archived) == 0 || app.ActiveHostID.GetUntracked() != host {
+			if len(archived) == 0 {
+				return
+			}
+			var worktrees []protocol.Workspace
+			for _, ws := range archived {
+				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
+					worktrees = append(worktrees, ws)
+					sh.pendingWorktreeRemoval[ws.ID] = true
+				}
+			}
+			if app.ActiveHostID.GetUntracked() != host {
 				// The workspaces of another computer have no place in the list of the one the app moved to meanwhile.
+				sh.finishArchive(host, worktrees, force)
 				return
 			}
 			ids := make([]string, 0, len(archived))
-			var worktrees []string
 			for _, ws := range archived {
 				app.upsertWorkspace(ws)
 				sh.PurgeWorkspaceLayout(ws.ID)
 				ids = append(ids, ws.ID)
-				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
-					worktrees = append(worktrees, ws.ID)
-				}
-			}
-			for _, id := range worktrees {
-				sh.pendingWorktreeRemoval[id] = true
 			}
 			sh.leaveArchived(ids, needs)
 			title := locales.ShellArchivedCount(app.Scope, len(ids))
@@ -649,15 +656,12 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			}, Duration: undoWindow, OnClose: func() {
 				sh.closeUndo(seq)
 				if !undone {
-					sh.finishArchive(worktrees, force)
+					sh.finishArchive(host, worktrees, force)
 				}
 			}})
 		})
 	}()
 }
-
-// worktreeRemovalTimeout leaves a repository's teardown commands time to end.
-const worktreeRemovalTimeout = 15 * time.Minute
 
 // leaveArchived closes the tabs of the workspaces ids and, when one of them shows, opens the last tab left, else the workspace of needs, the ones that needed the user before the archive, that Done would go on to, else Home.
 func (sh *ShellUIState) leaveArchived(ids, needs []string) {
@@ -682,33 +686,41 @@ func (sh *ShellUIState) leaveArchived(ids, needs []string) {
 	app.SelectWorkspace(next)
 }
 
-// finishArchive removes the worktrees of an archive whose undo window closed that are still archived.
-func (sh *ShellUIState) finishArchive(worktrees []string, force bool) {
+// finishArchive removes the worktrees of an archive on host whose undo window closed that are still archived, and says which it could not.
+func (sh *ShellUIState) finishArchive(host string, worktrees []protocol.Workspace, force bool) {
 	app := sh.app
+	away := app.ActiveHostID.GetUntracked() != host
 	archived := map[string]bool{}
 	for _, w := range app.Workspaces.GetUntracked() {
 		archived[w.ID] = w.Archived
 	}
-	var remove []string
-	for _, id := range worktrees {
-		if sh.pendingWorktreeRemoval[id] && archived[id] {
-			remove = append(remove, id)
+	var remove []protocol.Workspace
+	for _, w := range worktrees {
+		if sh.pendingWorktreeRemoval[w.ID] && (away || archived[w.ID]) {
+			remove = append(remove, w)
 		}
-		delete(sh.pendingWorktreeRemoval, id)
+		delete(sh.pendingWorktreeRemoval, w.ID)
+	}
+	kept := func(w protocol.Workspace, message string) {
+		app.showWorktreeRemovalFailure(host, w, protocol.WorktreeRemovalError{Message: message, Force: force})
 	}
 	cl := app.Client()
-	if cl == nil || len(remove) == 0 {
+	if cl == nil || away {
+		for _, w := range remove {
+			kept(w, locales.DaemonNotConnected(app.Scope))
+		}
 		return
 	}
-	for _, id := range remove {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), worktreeRemovalTimeout)
-			defer cancel()
-			if _, err := cl.ArchiveWorkspaceWithWorktree(ctx, id, force); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+	go func() {
+		for _, w := range remove {
+			ctx, cancel := context.WithTimeout(context.Background(), archiveTimeout)
+			_, err := cl.ArchiveWorkspace(ctx, w.ID, true, force)
+			cancel()
+			if err != nil {
+				app.Scope.Post(func() { kept(w, err.Error()) })
 			}
-		}()
-	}
+		}
+	}()
 }
 
 // undoArchive restores the workspaces ids an archive on host took away while its undo window is open (Paseo workspace.archive.undo).

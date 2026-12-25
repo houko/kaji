@@ -447,27 +447,10 @@ func (t *museTurn) restorePending(sess msp.SessionResult) {
 
 // startTurn submits a prompt; a session-initial turn carries the system prompt first. A prompt naming a Muse skill ("/selector args") runs it as a skill part.
 func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []protocol.AgentAttachment, first bool, ifBusy string) (string, error) {
-	var input []map[string]any
-	if first && t.req.SystemPrompt != "" {
-		input = append(input, map[string]any{"type": "text", "text": "<system_instructions>\n" + t.req.SystemPrompt + "\n</system_instructions>"})
-	}
-	if part, ok := t.skillPart(ctx, prompt); ok {
-		input = append(input, part)
-	} else {
-		var other []protocol.AgentAttachment
-		for _, a := range attachments {
-			if a.Type == "image" && a.Data != "" {
-				input = append(input, map[string]any{"type": "image", "base64Data": a.Data, "mediaType": a.MimeType})
-				continue
-			}
-			other = append(other, a)
-		}
-		input = append(input, map[string]any{"type": "text", "text": appendAttachmentsToPrompt(prompt, other)})
-	}
 	params := map[string]any{
 		"commandId":   msp.CommandID(),
 		"sessionId":   t.nativeID,
-		"input":       input,
+		"input":       t.turnInput(ctx, prompt, attachments, first),
 		"displayText": prompt,
 		"ifBusy":      ifBusy,
 	}
@@ -482,6 +465,32 @@ func (t *museTurn) startTurn(ctx context.Context, prompt string, attachments []p
 		return "", err
 	}
 	return res.TurnID, nil
+}
+
+// turnInput is the input of a turn: a skill part, or the prompt's pictures and its text. Pictures sent alone go without a text part, as models refuse an empty one.
+func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []protocol.AgentAttachment, first bool) []map[string]any {
+	var input []map[string]any
+	if first && t.req.SystemPrompt != "" {
+		input = append(input, map[string]any{"type": "text", "text": "<system_instructions>\n" + t.req.SystemPrompt + "\n</system_instructions>"})
+	}
+	if part, ok := t.skillPart(ctx, prompt); ok {
+		input = append(input, part)
+	} else {
+		var other []protocol.AgentAttachment
+		images := false
+		for _, a := range attachments {
+			if a.Type == "image" && a.Data != "" {
+				input = append(input, map[string]any{"type": "image", "base64Data": a.Data, "mediaType": a.MimeType})
+				images = true
+				continue
+			}
+			other = append(other, a)
+		}
+		if text := appendAttachmentsToPrompt(prompt, other); text != "" || !images {
+			input = append(input, map[string]any{"type": "text", "text": text})
+		}
+	}
+	return input
 }
 
 func (t *museTurn) skillPart(ctx context.Context, prompt string) (map[string]any, bool) {

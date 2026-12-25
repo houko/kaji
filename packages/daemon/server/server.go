@@ -329,6 +329,7 @@ func Start(opts Options) (*Daemon, error) {
 	secret := cfgMgr.KeyPair().SecretKey
 	am.SetAgentTokenKey(secret[:])
 	am.SetSecretSource(agentSecrets{d: d})
+	am.SetWorktreeEnv(d.agentWorktreeEnv)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)

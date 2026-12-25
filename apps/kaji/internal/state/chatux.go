@@ -420,7 +420,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			var ag protocol.AgentSnapshot
 			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				var err error
-				ag, err = cl.CreateAgent(ctx, createReq)
+				ag, err = createAgent(ctx, cl, createReq)
 				return err
 			})
 			if err != nil {

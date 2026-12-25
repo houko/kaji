@@ -309,6 +309,20 @@ func (m *Manager) providerCanSteer(providerID string) bool {
 	return ok && sp.SupportsSteering()
 }
 
+// SetWorktreeEnv installs what agents learn about the worktree of their workspace, such as the port that is its own; other workspaces have nothing to tell.
+func (m *Manager) SetWorktreeEnv(fn func(workspaceID string) map[string]string) {
+	m.worktreeEnv.Store(&fn)
+}
+
+// withWorktreeEnv layers the agent's configured environment over that of its worktree, as a workspace's own variables do for its scripts.
+func (m *Manager) withWorktreeEnv(workspaceID string, configured map[string]string) map[string]string {
+	fn := m.worktreeEnv.Load()
+	if fn == nil || workspaceID == "" {
+		return configured
+	}
+	return mergeTurnEnv((*fn)(workspaceID), configured)
+}
+
 // turnEnv is the per-agent environment exported to provider processes.
 func turnEnv(snap protocol.AgentSnapshot) map[string]string {
 	env := map[string]string{

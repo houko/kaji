@@ -576,9 +576,14 @@ func (d *Daemon) waitWorktreeRemoval(workspaceID string) error {
 	if op != nil {
 		<-op.done
 	}
-	d.lifecycle.mu.Lock()
-	defer d.lifecycle.mu.Unlock()
-	return d.lifecycle.removalErrs[workspaceID]
+	ws, ok, err := d.store.GetWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	if ok && ws.Archived && ws.WorktreeRemovalError != nil {
+		return errors.New(ws.WorktreeRemovalError.Message)
+	}
+	return nil
 }
 
 // deleteKeptBranches serves workspace.cleanup.delete_branches: force-delete branches of archived workspaces whose worktree is gone, as the user chose after reviewing them. A branch that has moved since the cleanup kept it stays.

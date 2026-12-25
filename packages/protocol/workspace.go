@@ -85,6 +85,8 @@ type Workspace struct {
 	OriginalWorkDir string               `json:"originalWorkDir,omitempty"`
 	// ArchivedAgentIDs records the agents archived together with the workspace so undo can restore them.
 	ArchivedAgentIDs []string `json:"archivedAgentIds,omitempty"`
+	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
+	WorktreeRemovalError *WorktreeRemovalError `json:"worktreeRemovalError,omitempty"`
 	// WorktreePort is the stable port exported to worktree lifecycle commands as PASEO_WORKTREE_PORT / KAJI_WORKTREE_PORT.
 	WorktreePort int `json:"worktreePort,omitempty"`
 	// SetupBlocked is set while the repository's lifecycle commands await approval (see Project.AllowedSetupHashes).
