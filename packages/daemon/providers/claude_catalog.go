@@ -504,7 +504,7 @@ func scanMarkdownCommandsCached(dir string) *cachedCommandScan {
 		}
 		if d.IsDir() {
 			if dm := fastStat(path); dm.exists && dm.isDir {
-				dirs = append(dirs, claudeDirStamp{path: path, modNano: dm.modNano})
+				dirs = append(dirs, claudeDirStamp{path: path, modNano: settledModNano(dm.modNano)})
 			}
 			return nil
 		}
@@ -554,7 +554,7 @@ func scanSkillDirsCached(dir string) *cachedCommandScan {
 	if err != nil {
 		return &cachedCommandScan{missingDir: dir}
 	}
-	dirs := []claudeDirStamp{{path: dir, modNano: rootMeta.modNano}}
+	dirs := []claudeDirStamp{{path: dir, modNano: settledModNano(rootMeta.modNano)}}
 	var files []claudeFileStamp
 	var out []protocol.SlashCommand
 	for _, e := range entries {
@@ -563,7 +563,7 @@ func scanSkillDirsCached(dir string) *cachedCommandScan {
 		}
 		subDir := filepath.Join(dir, e.Name())
 		if dm := fastStat(subDir); dm.exists && dm.isDir {
-			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: dm.modNano})
+			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
 		}
 		path := filepath.Join(subDir, "SKILL.md")
 		fm := fastStat(path)

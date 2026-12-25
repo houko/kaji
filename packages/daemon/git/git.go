@@ -99,19 +99,35 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 			return out, nil
 		}
 		// Another git process holds the index lock for a moment, such as a diff refreshing the index, which git does whenever it can take the lock. git exits before changing anything or running hooks when it cannot take the lock, so the command can run again.
-		if attempt < indexLockAttempts && strings.Contains(err.stderr, "index.lock") && ctx.Err() == nil {
-			select {
-			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
-				continue
-			case <-ctx.Done():
-			}
+		if (strings.Contains(err.stderr, "index.lock") || err.halfWrittenWorktree()) && waitForOtherGit(ctx, attempt) {
+			continue
 		}
 		return out, err
 	}
 }
 
-// indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
-const indexLockAttempts = 6
+// otherGitAttempts bounds how often a command runs that another git process was in the way of, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
+const otherGitAttempts = 6
+
+// waitForOtherGit waits before a command that another git process was in the way of runs again. It is false when attempt was the last one or ctx is over.
+func waitForOtherGit(ctx context.Context, attempt int) bool {
+	if attempt >= otherGitAttempts || ctx.Err() != nil {
+		return false
+	}
+	select {
+	case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+var halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b`)
+
+// halfWrittenWorktree reports that git gave up because another git process was adding a worktree to the repository. git reads the records of all worktrees when it creates or deletes a branch or a worktree, and one that is being written has an empty commondir file for a moment.
+func (e *gitCmdError) halfWrittenWorktree() bool {
+	return halfWrittenWorktreeRe.MatchString(e.stderr)
+}
 
 // gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
 func gitEnv(extra ...string) []string {

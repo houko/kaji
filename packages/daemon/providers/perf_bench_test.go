@@ -405,8 +405,16 @@ func TestRegistrySnapshotsCacheInvalidatesOnBinaryChange(t *testing.T) {
 	if s := find(reg.Snapshots(ctx), "claude"); s.Status == protocol.ProviderStatusReady {
 		t.Fatalf("cached claude unexpectedly ready: %+v", s)
 	}
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Add claude binary into PATH dir; cache must invalidate immediately.
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\necho 2.0.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A file system whose clock moves in larger steps gives both changes the same time.
+	if err := os.Chtimes(dir, before.ModTime(), before.ModTime()); err != nil {
 		t.Fatal(err)
 	}
 	if s := find(reg.Snapshots(ctx), "claude"); s.Status != protocol.ProviderStatusReady {
