@@ -4,7 +4,6 @@
 package boards
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -654,22 +653,27 @@ func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCar
 	}
 	running := 0
 	bestIdx := -1
+	var bestOrder float64
 	for i := range cards {
 		c := &cards[i]
-		switch {
-		case c.Status == protocol.BoardInProgress:
+		switch c.Status {
+		case protocol.BoardInProgress:
 			running++
 			if running >= concurrency {
 				return protocol.BoardCard{}, false
 			}
-		case c.Status == protocol.BoardTodo && !c.Started() && c.Error == "":
-			if bestIdx < 0 {
-				bestIdx = i
+		case protocol.BoardTodo:
+			if c.StartedAt != nil || c.Error != "" {
 				continue
 			}
-			best := &cards[bestIdx]
-			if c.Order < best.Order || (c.Order == best.Order && c.CreatedAt.Before(best.CreatedAt)) {
+			if bestIdx < 0 {
 				bestIdx = i
+				bestOrder = c.Order
+				continue
+			}
+			if c.Order < bestOrder || (c.Order == bestOrder && c.CreatedAt.Before(cards[bestIdx].CreatedAt)) {
+				bestIdx = i
+				bestOrder = c.Order
 			}
 		}
 	}
@@ -698,7 +702,6 @@ func boardColumnRank(s protocol.WorkspaceBoardStatus) int32 {
 
 type cardSortKey struct {
 	order   float64
-	rank    int32
 	origIdx int32
 }
 
@@ -828,6 +831,59 @@ func SortCards(cards []protocol.BoardCard) {
 	if n <= 1 {
 		return
 	}
+
+	var counts [4]int
+	var stackRanks [512]uint8
+	useRanks := n <= len(stackRanks)
+
+	prevStatus := cards[0].Status
+	prevRank := boardColumnRank(prevStatus)
+	prevOrder := cards[0].Order
+	counts[prevRank] = 1
+	if useRanks {
+		stackRanks[0] = uint8(prevRank)
+	}
+	sorted := true
+	for i := 1; i < n; i++ {
+		st := cards[i].Status
+		r := prevRank
+		if st != prevStatus {
+			r = boardColumnRank(st)
+			prevStatus = st
+		}
+		counts[r]++
+		if useRanks {
+			stackRanks[i] = uint8(r)
+		}
+		if sorted {
+			ord := cards[i].Order
+			if prevRank > r {
+				sorted = false
+			} else if prevRank == r {
+				if prevOrder < ord {
+					// Fast path: strictly ascending non-NaN floats.
+				} else if prevOrder > ord {
+					sorted = false
+				} else {
+					prevNaN := prevOrder != prevOrder
+					ordNaN := ord != ord
+					if prevNaN != ordNaN {
+						if ordNaN {
+							sorted = false
+						}
+					} else if cards[i-1].CreatedAt.Compare(cards[i].CreatedAt) > 0 {
+						sorted = false
+					}
+				}
+			}
+			prevOrder = ord
+		}
+		prevRank = r
+	}
+	if sorted {
+		return
+	}
+
 	var stackKeys [sortCardsStackCap]cardSortKey
 	var pooled *[]cardSortKey
 	var keys []cardSortKey
@@ -841,36 +897,6 @@ func SortCards(cards []protocol.BoardCard) {
 			*pooled = (*pooled)[:n]
 		}
 		keys = *pooled
-		defer func() {
-			if cap(*pooled) <= sortCardsPoolMax {
-				cardSortKeyPool.Put(pooled)
-			}
-		}()
-	}
-
-	var counts [4]int
-	sorted := true
-	var prevRank int32
-	var prevOrder float64
-	for i := range cards {
-		r := boardColumnRank(cards[i].Status)
-		ord := cards[i].Order
-		counts[r]++
-		if i > 0 && sorted {
-			if prevRank > r {
-				sorted = false
-			} else if prevRank == r {
-				c := cmp.Compare(prevOrder, ord)
-				if c > 0 || (c == 0 && cards[i-1].CreatedAt.Compare(cards[i].CreatedAt) > 0) {
-					sorted = false
-				}
-			}
-		}
-		prevRank = r
-		prevOrder = ord
-	}
-	if sorted {
-		return
 	}
 
 	// Partition keys directly into the 4 column buckets in O(N) so sorting only compares within each column.
@@ -879,21 +905,32 @@ func SortCards(cards []protocol.BoardCard) {
 	offsets[2] = offsets[1] + counts[1]
 	offsets[3] = offsets[2] + counts[2]
 	cursor := offsets
-	for i := range cards {
-		r := boardColumnRank(cards[i].Status)
-		pos := cursor[r]
-		cursor[r] = pos + 1
-		keys[pos] = cardSortKey{
-			order:   cards[i].Order,
-			rank:    r,
-			origIdx: int32(i),
+	if useRanks {
+		for i := range cards {
+			r := int32(stackRanks[i])
+			pos := cursor[r]
+			cursor[r] = pos + 1
+			keys[pos] = cardSortKey{
+				order:   cards[i].Order,
+				origIdx: int32(i),
+			}
+		}
+	} else {
+		for i := range cards {
+			r := boardColumnRank(cards[i].Status)
+			pos := cursor[r]
+			cursor[r] = pos + 1
+			keys[pos] = cardSortKey{
+				order:   cards[i].Order,
+				origIdx: int32(i),
+			}
 		}
 	}
 
 	for col := 0; col < 4; col++ {
 		if counts[col] > 1 {
 			bucket := keys[offsets[col] : offsets[col]+counts[col]]
-			introSortCardKeys(bucket, cards, 2*bits.Len(uint(len(bucket))))
+			sortCardKeyBucket(bucket, cards)
 		}
 	}
 
@@ -917,6 +954,45 @@ func SortCards(cards []protocol.BoardCard) {
 			cur = next
 		}
 	}
+
+	if pooled != nil && cap(*pooled) <= sortCardsPoolMax {
+		cardSortKeyPool.Put(pooled)
+	}
+}
+
+func sortCardKeyBucket(bucket []cardSortKey, cards []protocol.BoardCard) {
+	// Detect already-sorted or strictly descending runs in O(n) before falling back to introsort.
+	if len(bucket) <= 16 {
+		insertionSortCardKeys(bucket, cards)
+		return
+	}
+	if cardKeyLess(cards, bucket[1], bucket[0]) {
+		strictDesc := true
+		for i := 2; i < len(bucket); i++ {
+			if !cardKeyLess(cards, bucket[i], bucket[i-1]) {
+				strictDesc = false
+				break
+			}
+		}
+		if strictDesc {
+			for i, j := 0, len(bucket)-1; i < j; i, j = i+1, j-1 {
+				bucket[i], bucket[j] = bucket[j], bucket[i]
+			}
+			return
+		}
+	} else {
+		asc := true
+		for i := 2; i < len(bucket); i++ {
+			if cardKeyLess(cards, bucket[i], bucket[i-1]) {
+				asc = false
+				break
+			}
+		}
+		if asc {
+			return
+		}
+	}
+	introSortCardKeys(bucket, cards, 2*bits.Len(uint(len(bucket))))
 }
 
 func (d *Dispatcher) board(id string) (protocol.Board, error) {
