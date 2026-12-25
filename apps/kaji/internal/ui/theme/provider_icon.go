@@ -7,8 +7,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	ailogo "github.com/yldm-ai/ai-logo/nsgo"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // providerMarks maps a Kaji provider id (built-in or ACP catalog preset) to its AI Logo mark and variant. Color is used where the colored mark reads on both the light and dark themes; marks whose colored variant relies on a white glyph (Kimi) or only ship a mono variant follow the text color instead.
