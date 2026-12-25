@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - "@yldm-ai/ai-logo-static-svg@1.24.0"

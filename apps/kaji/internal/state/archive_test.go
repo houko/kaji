@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -344,6 +345,10 @@ func TestWorktreeRemovalFailureIsToldOnce(t *testing.T) {
 	fail(first, false)
 	app.WaitFor(title, 3*time.Second)
 	app.WaitFor("text:teardown command failed: stop-db\n…\nfour\ndatabase still running", 3*time.Second)
+
+	if got, want := removalReason("teardown command failed: "+strings.Repeat("stop-db ", 20)+"\ndatabase still running"), "database still running"; !strings.HasSuffix(got, "\n"+want) || len([]rune(got)) > 90 {
+		t.Errorf("the reason with a long command is %q", got)
+	}
 
 	// Trying again asks for the same as before.
 	app.Press("text:" + locales.CleanupRetry(s.Scope))

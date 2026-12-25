@@ -240,11 +240,14 @@ func (s *AppState) showWorktreeRemovalFailure(host string, w protocol.Workspace,
 	s.Toasts.Show(toast)
 }
 
-// removalReason is message short enough for a toast: the first line names what failed, the last ones say how.
+// removalReason is message short enough for a toast: the first line names what failed, the last ones say how. A long command in the first line is cut, so that what it said stays in view.
 func removalReason(message string) string {
 	lines := strings.Split(strings.TrimSpace(message), "\n")
 	if len(lines) > 4 {
 		lines = slices.Concat(lines[:1], []string{"…"}, lines[len(lines)-2:])
+	}
+	if len(lines) > 1 {
+		lines[0] = clipRunes(lines[0], 60)
 	}
 	return clipRunes(strings.Join(lines, "\n"), 300)
 }

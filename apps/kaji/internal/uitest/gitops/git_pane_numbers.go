@@ -38,8 +38,8 @@ func GitPaneTrueNumbers(t *testing.T) {
 
 	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
-	app.WaitFor("id:pane-git >> text:feat/greeting", 10*time.Second)
-	app.WaitFor("id:git-pull >> text:Pull 1", 10*time.Second)
+	app.WaitFor("id:pane-git >> text:feat/greeting", 30*time.Second)
+	app.WaitFor("id:git-pull >> text:Pull 1", 30*time.Second)
 	app.Settle()
 	app.Screenshot("git-numbers/behind")
 

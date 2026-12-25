@@ -128,12 +128,12 @@ func WorktreeLifecycleVisualAcceptance(t *testing.T) {
 func WorktreeRemovalTold(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:home-surface", 5*time.Second)
-	stopped := filepath.Join(t.TempDir(), "database-stopped")
 	repo := filepath.Join(t.TempDir(), "acme-shop")
+	stopped := filepath.Join(repo, ".git", "database-stopped")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	config, err := json.Marshal(map[string]any{"worktree": map[string]any{"teardown": "test -f '" + stopped + "' || { echo The demo database is still running; exit 1; }"}})
+	config, err := json.Marshal(map[string]any{"worktree": map[string]any{"teardown": `test -f "$(git rev-parse --git-common-dir)/database-stopped" || { echo The demo database is still running; exit 1; }`}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,8 @@ func WorktreeRemovalTold(t *testing.T) {
 	app.WaitFor("text:Couldn't delete the worktree of checkout-flow", 10*time.Second)
 	app.WaitFor("text:/The demo database is still running/", 3*time.Second)
 	app.WaitFor("text:Retry", 3*time.Second)
-	app.Settle()
+	// The toast slides in, and in a real window the clock moves only as the test moves it.
+	app.Advance(time.Second)
 	app.Screenshot("worktree-removal-01-failed")
 	if _, err := os.Stat(filepath.Join(ws.Cwd, "paseo.json")); err != nil {
 		t.Fatalf("a failed teardown lost files: %v", err)
@@ -175,5 +176,7 @@ func WorktreeRemovalTold(t *testing.T) {
 	}
 	app.Press("text:Retry")
 	app.WaitUntil(10*time.Second, func() bool { _, err := os.Stat(ws.Cwd); return os.IsNotExist(err) })
+	// The toast slides out.
+	app.Advance(time.Second)
 	app.WaitForGone("text:Couldn't delete the worktree of checkout-flow", 5*time.Second)
 }
