@@ -59,6 +59,7 @@ func (m *Manager) UpdateRestackTimeline(r protocol.Restack) error {
 	if err := m.store.UpdateTimelineRow(row); err != nil {
 		return err
 	}
+	m.invalidateTimelineView(r.SessionID)
 	m.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: r.SessionID, TurnID: r.TurnID, Row: &row, Timestamp: time.Now().UTC()})
 	return nil
 }

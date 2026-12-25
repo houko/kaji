@@ -5,25 +5,9 @@ package autoreview
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 )
-
-// credentialPathPatterns match paths that hold credentials or keys: dotenv files, SSH/cloud/container credential directories, token files, keychains and private key files (Cindy's sensitive-credential-paths.ts). They are matched against the slash-separated path.
-var credentialPathPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:^|/)\.env(?:\.[^/]+)?$`),
-	regexp.MustCompile(`(?i)(?:^|/)\.(?:ssh|aws|gnupg|kube|docker|azure)(?:/|$)`),
-	regexp.MustCompile(`(?i)(?:^|/)\.(?:netrc|npmrc|pgpass|pypirc|git-credentials)$`),
-	regexp.MustCompile(`(?i)/\.cargo/credentials(?:\.toml)?$`),
-	regexp.MustCompile(`(?i)/\.config/(?:gh|hub|glab|op|gcloud)(?:/|$)`),
-	regexp.MustCompile(`(?i)(?:^|/)(?:credentials\.json|application_default_credentials\.json)$`),
-	regexp.MustCompile(`(?i)(?:^|/)(?:\.claude|\.codex)/(?:\.credentials\.json|auth\.json)$`),
-	regexp.MustCompile(`(?i)/Library/Keychains(?:/|$)`),
-	regexp.MustCompile(`(?i)(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$`),
-	regexp.MustCompile(`(?i)\.(?:pem|p12|pfx|key|keychain|keychain-db)$`),
-	regexp.MustCompile(`^/proc/[^/]+/environ$`),
-}
 
 // protectedSystemPrefixes are system directories a write to is a high-impact, host-level change (Cindy's SYSTEM_WRITE_PATH_PATTERNS); /usr/local is deliberately left out because it is the local package prefix.
 var protectedSystemPrefixes = []string{
@@ -55,12 +39,140 @@ func isCredentialPathResolved(p, real string) bool {
 	return false
 }
 
+func hasFoldSuffix(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
+}
+
+func isCredentialExt(s string) bool {
+	return hasFoldSuffix(s, ".pem") ||
+		hasFoldSuffix(s, ".p12") ||
+		hasFoldSuffix(s, ".pfx") ||
+		hasFoldSuffix(s, ".key") ||
+		hasFoldSuffix(s, ".keychain") ||
+		hasFoldSuffix(s, ".keychain-db")
+}
+
+// matchesCredentialPath checks the same credential, key and secret path rules as Cindy's
+// sensitive-credential-paths.ts in a single zero-allocation scan over slash-separated segments.
 func matchesCredentialPath(cand string) bool {
-	slashed := filepath.ToSlash(cand)
-	for _, re := range credentialPathPatterns {
-		if re.MatchString(slashed) {
+	if cand == "" {
+		return false
+	}
+	s := cand
+	if filepath.Separator != '/' {
+		s = filepath.ToSlash(cand)
+	}
+	// Rule 10: \.(?:pem|p12|pfx|key|keychain|keychain-db)$ (case-insensitive)
+	if isCredentialExt(s) {
+		return true
+	}
+	// Rule 11: ^/proc/[^/]+/environ$ (exact case-sensitive)
+	if len(s) > len("/proc//environ")-1 && strings.HasPrefix(s, "/proc/") && strings.HasSuffix(s, "/environ") {
+		mid := s[len("/proc/") : len(s)-len("/environ")]
+		if len(mid) > 0 && strings.IndexByte(mid, '/') < 0 {
 			return true
 		}
+	}
+
+	var prev string
+	prevHadSlash := false
+	segStart := 0
+	for {
+		slash := strings.IndexByte(s[segStart:], '/')
+		last := slash < 0
+		var seg string
+		if last {
+			seg = s[segStart:]
+		} else {
+			seg = s[segStart : segStart+slash]
+		}
+		hadSlash := segStart > 0
+		if seg != "" {
+			c0 := seg[0]
+			switch c0 {
+			case '.':
+				// Rule 2: (?:^|/)\.(?:ssh|aws|gnupg|kube|docker|azure)(?:/|$)
+				if strings.EqualFold(seg, ".ssh") ||
+					strings.EqualFold(seg, ".aws") ||
+					strings.EqualFold(seg, ".gnupg") ||
+					strings.EqualFold(seg, ".kube") ||
+					strings.EqualFold(seg, ".docker") ||
+					strings.EqualFold(seg, ".azure") {
+					return true
+				}
+				if last {
+					// Rule 1: (?:^|/)\.env(?:\.[^/]+)?$
+					if strings.EqualFold(seg, ".env") || (len(seg) > 5 && strings.EqualFold(seg[:5], ".env.")) {
+						return true
+					}
+					// Rule 3: (?:^|/)\.(?:netrc|npmrc|pgpass|pypirc|git-credentials)$
+					if strings.EqualFold(seg, ".netrc") ||
+						strings.EqualFold(seg, ".npmrc") ||
+						strings.EqualFold(seg, ".pgpass") ||
+						strings.EqualFold(seg, ".pypirc") ||
+						strings.EqualFold(seg, ".git-credentials") {
+						return true
+					}
+					// Rule 7: (?:^|/)(?:\.claude|\.codex)/\.credentials\.json$
+					if strings.EqualFold(seg, ".credentials.json") && (strings.EqualFold(prev, ".claude") || strings.EqualFold(prev, ".codex")) {
+						return true
+					}
+				}
+			case 'c', 'C':
+				if last {
+					// Rule 6: (?:^|/)credentials\.json$
+					if strings.EqualFold(seg, "credentials.json") {
+						return true
+					}
+					// Rule 4: /\.cargo/credentials(?:\.toml)?$
+					if prevHadSlash && strings.EqualFold(prev, ".cargo") && (strings.EqualFold(seg, "credentials") || strings.EqualFold(seg, "credentials.toml")) {
+						return true
+					}
+				}
+			case 'a', 'A':
+				if last {
+					// Rule 6: (?:^|/)application_default_credentials\.json$
+					if strings.EqualFold(seg, "application_default_credentials.json") {
+						return true
+					}
+					// Rule 7: (?:^|/)(?:\.claude|\.codex)/auth\.json$
+					if strings.EqualFold(seg, "auth.json") && (strings.EqualFold(prev, ".claude") || strings.EqualFold(prev, ".codex")) {
+						return true
+					}
+				}
+			case 'i', 'I':
+				if last {
+					// Rule 9: (?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)$
+					if strings.EqualFold(seg, "id_rsa") ||
+						strings.EqualFold(seg, "id_ed25519") ||
+						strings.EqualFold(seg, "id_ecdsa") ||
+						strings.EqualFold(seg, "id_dsa") {
+						return true
+					}
+				}
+			case 'k', 'K':
+				// Rule 8: /Library/Keychains(?:/|$)
+				if prevHadSlash && strings.EqualFold(prev, "Library") && strings.EqualFold(seg, "Keychains") {
+					return true
+				}
+			case 'g', 'G', 'h', 'H', 'o', 'O':
+				// Rule 5: /\.config/(?:gh|hub|glab|op|gcloud)(?:/|$)
+				if prevHadSlash && strings.EqualFold(prev, ".config") &&
+					(strings.EqualFold(seg, "gh") ||
+						strings.EqualFold(seg, "hub") ||
+						strings.EqualFold(seg, "glab") ||
+						strings.EqualFold(seg, "op") ||
+						strings.EqualFold(seg, "gcloud")) {
+					return true
+				}
+			}
+		}
+		if last {
+			break
+		}
+		prev = seg
+		prevHadSlash = hadSlash
+		segStart += slash + 1
 	}
 	return false
 }
@@ -77,16 +189,42 @@ func isProtectedSystemPathResolved(p, real string) bool {
 	if safeDevices[p] {
 		return false
 	}
-	for _, prefix := range protectedSystemPrefixes {
-		if pathWithin(prefix, p) {
+	cleanP := cleanPathFast(p)
+	if matchesProtectedPrefix(cleanP) {
+		return true
+	}
+	if real != p {
+		cleanReal := cleanPathFast(real)
+		if matchesProtectedPrefix(cleanReal) {
 			return true
 		}
 	}
-	if real != p {
+	return false
+}
+
+func matchesProtectedPrefix(cleanP string) bool {
+	if len(cleanP) < 2 || cleanP[0] != '/' {
 		for _, prefix := range protectedSystemPrefixes {
-			if pathWithin(prefix, real) {
+			if pathWithin(prefix, cleanP) {
 				return true
 			}
+		}
+		return false
+	}
+	c1 := cleanP[1]
+	if c1 >= 'A' && c1 <= 'Z' {
+		c1 += 'a' - 'A'
+	}
+	for _, prefix := range protectedSystemPrefixes {
+		pc1 := prefix[1]
+		if pc1 >= 'A' && pc1 <= 'Z' {
+			pc1 += 'a' - 'A'
+		}
+		if pc1 != c1 {
+			continue
+		}
+		if pathWithinCleanAbs(prefix, cleanP) {
+			return true
 		}
 	}
 	return false
@@ -122,7 +260,10 @@ func isAgentConfigPathResolved(real string, resolvedRoots []string) bool {
 		if rel == "" {
 			continue
 		}
-		s := filepath.ToSlash(rel)
+		s := rel
+		if filepath.Separator != '/' {
+			s = filepath.ToSlash(rel)
+		}
 		for len(s) > 0 {
 			var part string
 			last := false
@@ -130,6 +271,13 @@ func isAgentConfigPathResolved(real string, resolvedRoots []string) bool {
 				part, s = s[:i], s[i+1:]
 			} else {
 				part, s, last = s, "", true
+			}
+			if len(part) == 0 {
+				continue
+			}
+			c0 := part[0]
+			if c0 != '.' && c0 != 'o' && c0 != 'O' {
+				continue
 			}
 			lower := strings.ToLower(part)
 			if last && agentConfigFiles[lower] {
@@ -156,9 +304,41 @@ func absPath(p, cwd string) string {
 	return filepath.Clean(p)
 }
 
+// cleanPathFast returns filepath.Clean(p) without allocating when p is already a clean absolute Unix path.
+func cleanPathFast(p string) string {
+	if filepath.Separator == '/' && len(p) > 0 && p[0] == '/' {
+		if len(p) == 1 {
+			return p
+		}
+		if p[len(p)-1] != '/' {
+			clean := true
+			for i := 1; i < len(p); i++ {
+				if p[i] == '/' && p[i-1] == '/' {
+					clean = false
+					break
+				}
+				if p[i] == '.' && p[i-1] == '/' {
+					if i+1 == len(p) || p[i+1] == '/' || (p[i+1] == '.' && (i+2 == len(p) || p[i+2] == '/')) {
+						clean = false
+						break
+					}
+				}
+			}
+			if clean {
+				return p
+			}
+		}
+	}
+	return filepath.Clean(p)
+}
+
 // resolvePath resolves symlinks in the longest existing prefix of an absolute path and re-appends the rest, so a path to a file that does not exist yet still follows a symlinked directory out of the workspace.
 func resolvePath(p string) string {
-	p = filepath.Clean(p)
+	p = cleanPathFast(p)
+	return resolvePathPlatform(p)
+}
+
+func resolvePathFallback(p string) string {
 	rest := ""
 	cur := p
 	for {
@@ -210,8 +390,10 @@ func pathWithin(root, p string) bool {
 		}
 		return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 	}
-	root = filepath.Clean(root)
-	p = filepath.Clean(p)
+	return pathWithinCleanAbs(cleanPathFast(root), cleanPathFast(p))
+}
+
+func pathWithinCleanAbs(root, p string) bool {
 	if len(p) < len(root) {
 		return false
 	}

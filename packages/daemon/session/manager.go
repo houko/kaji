@@ -136,6 +136,8 @@ type Manager struct {
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
 	reading sessionReading
+	// timelineViews caches rendered read/activity lines per session, validated by headSeq/epoch (see timeline_view.go).
+	timelineViews timelineViewCache
 	// turnHold keeps new turns from starting while the daemon settles for a restart (see restart_hold.go).
 	turnHold atomic.Bool
 	// autoCompactDefault reads the daemon's auto-compact setting (see compaction.go).
@@ -969,6 +971,7 @@ func (m *Manager) requeueSteersLocked(la *liveSession, undelivered []string) (re
 			msg = la.steered[i].msg
 			la.steered = slices.Delete(la.steered, i, i+1)
 			if row.Sequence > 0 && m.store.RetireTimelineRow(la.snap.ID, row.Sequence) == nil {
+				m.invalidateTimelineView(la.snap.ID)
 				row.Retired = true
 				retired = append(retired, row)
 			}
@@ -1747,6 +1750,7 @@ func (m *Manager) Delete(sessionID string) error {
 	if err := m.store.DeleteSession(sessionID); err != nil {
 		return err
 	}
+	m.invalidateTimelineView(sessionID)
 	deleteGitCheckpoints(cwd, sessionID)
 	m.broadcastDeleted(sessionID)
 	return nil
@@ -2017,13 +2021,16 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.flushStreamsLocked()
+	s.flushSecretBuffersLocked()
+	// Assistant row is immediately persisted below with Streaming=false; skip redundant intermediate save.
+	s.passOnTextWithSaveLocked(true, true, s.assistantText.row == nil)
 	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
 	if row := s.assistantText.row; row != nil {
 		s.assistantText.syncRowText()
 		row.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.mgr.invalidateTimelineView(s.sessionID)
 		s.assistantText = streamedText{}
 	}
 	row, err := s.addRowLocked(protocol.TimelineItem{
@@ -2068,6 +2075,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		}
 	}
 	_ = s.mgr.store.UpdateTimelineRow(*row)
+	s.mgr.invalidateTimelineView(s.sessionID)
 	rowCopy := *row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamTimeline,
@@ -2128,12 +2136,18 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	s.mgr.turnLimitsReturned(s.sessionID, s.turnID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.flushStreamsLocked()
+	s.flushSecretBuffersLocked()
+	// Both streaming reasoning and assistant rows are persisted below with Streaming=false;
+	// flush unsent deltas and timers without writing and FTS-indexing the same full text twice.
+	saveReasoning := !(s.reasoningText.row != nil && s.reasoningText.row.Item.Streaming)
+	s.passOnTextWithSaveLocked(true, saveReasoning, s.assistantText.row == nil)
 	s.over = true
 	if row := s.reasoningText.row; row != nil && row.Item.Streaming {
 		s.reasoningText.syncRowText()
+		s.reasoningText.unsaved = false
 		row.Item.Streaming = false
 		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.mgr.invalidateTimelineView(s.sessionID)
 		rowCopy := *row
 		s.mgr.broadcastStream(protocol.SessionStreamEvent{
 			Type:      protocol.StreamTimeline,
@@ -2150,6 +2164,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	s.la.mu.Unlock()
 	if row := s.assistantText.row; row != nil {
 		s.assistantText.syncRowText()
+		s.assistantText.unsaved = false
 		row.Item.Streaming = false
 		row.Item.TurnDurationMs = durationMs
 		row.Item.TurnModel = model
@@ -2158,6 +2173,7 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 			row.Item.TurnUsage = &uCopy
 		}
 		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.mgr.invalidateTimelineView(s.sessionID)
 		rowCopy := *row
 		s.mgr.broadcastStream(protocol.SessionStreamEvent{
 			Type:      protocol.StreamTimeline,
