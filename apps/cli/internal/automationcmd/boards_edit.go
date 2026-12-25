@@ -143,7 +143,7 @@ func newBoardSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Rename a board or change the agent settings its cards start with",
-		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too. Use `kaji board autorun` for auto-run.",
+		Long:  "Rename a board or change the agent settings its cards start with. Only the flags given change; pass an empty value to clear one. Another provider also clears the model and thinking level, and a mode it does not have, unless they are given too; the cards that have not started and name no provider of their own lose theirs as well. Use `kaji board autorun` for auto-run.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed

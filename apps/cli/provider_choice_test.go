@@ -473,13 +473,20 @@ func TestCLIBoardProviderChangeDropsTheOldModel(t *testing.T) {
 		t.Fatalf("refused changes left %d cards", n)
 	}
 
+	c.run(&cards, "board", "edit", cards[0].ID, "--board", b.ID, "--model", "kaji-fast", "--mode", "plan")
 	c.run(&b, "board", "set", "--board", b.ID, "--provider", "demo")
+	if got := card(); got.Model != "kaji-fast" || got.ModeID != "plan" {
+		t.Fatalf("naming the same provider changed the card: %+v", got)
+	}
 	if b.Model != "kaji-fast" || b.ThinkingOptionID != "low" || b.ModeID != "plan" {
 		t.Fatalf("naming the same provider changed the board: %+v", b)
 	}
 	c.run(&b, "board", "set", "--board", b.ID, "--provider", "tunable")
 	if b.Provider != "tunable" || b.Model != "" || b.ThinkingOptionID != "" || b.ModeID != "" {
 		t.Fatalf("the board kept the old provider's settings: %+v", b)
+	}
+	if got := card(); got.Provider != "" || got.Model != "" || got.ModeID != "" {
+		t.Fatalf("the card kept the old provider's settings: %+v", got)
 	}
 	c.run(&b, "board", "set", "--board", b.ID, "--provider", "demo", "--model", "kaji-fast", "--mode", "default")
 	if b.Model != "kaji-fast" || b.ModeID != "default" {
