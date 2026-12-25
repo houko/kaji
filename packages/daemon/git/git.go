@@ -659,6 +659,10 @@ func worktreeRecord(worktreeDir string) string {
 
 // FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays. Without force it refuses while git still finds changed or new files.
 func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	// Only a checkout of its own has a directory there. git refuses to remove one, but a removal that ran out of time does not tell why it ended.
+	if fi, err := os.Lstat(filepath.Join(worktreeDir, ".git")); err == nil && fi.IsDir() {
+		return fmt.Errorf("%s is a repository, not a worktree", worktreeDir)
+	}
 	// git may have been stopped while it was still looking for work that would be lost, and files may have changed since. Without its record git has been through the files.
 	if record := worktreeRecord(worktreeDir); !force && record != "" {
 		if _, err := os.Stat(record); err == nil {

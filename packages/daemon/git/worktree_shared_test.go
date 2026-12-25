@@ -279,3 +279,15 @@ func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
 		t.Fatalf("expected the dumps directory at risk and big.db saved, got %+v", full)
 	}
 }
+
+func TestFinishWorktreeRemovalLeavesARepository(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("a.txt", "a\n")
+	r.commitAll("files")
+	if err := r.svc.FinishWorktreeRemoval(r.ctx, r.dir, r.dir, true); err == nil {
+		t.Fatal("the main checkout counts as a worktree")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+}
