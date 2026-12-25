@@ -4,9 +4,18 @@ package frontmatter
 import (
 	"bytes"
 	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 )
+
+var invalidSimpleKeyByte = func() [256]bool {
+	var t [256]bool
+	for _, c := range []byte{' ', '\t', '\'', '"', '[', '{', '#', '&', '*', '!', '?'} {
+		t[c] = true
+	}
+	return t
+}()
 
 // clipRunes caps a one-line description.
 const clipRunes = 120
@@ -143,8 +152,7 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 			return nil, false
 		}
 		for i := 0; i < colon; i++ {
-			c := line[i]
-			if c == ' ' || c == '\t' || c == '\'' || c == '"' || c == '[' || c == '{' || c == '#' || c == '&' || c == '*' || c == '!' || c == '?' {
+			if invalidSimpleKeyByte[line[i]] {
 				return nil, false
 			}
 		}
@@ -166,7 +174,7 @@ func parseSimpleFields(front []byte) (map[string]string, bool) {
 		}
 		val := line[valStart:valEnd]
 		vlen := len(val)
-		if (vlen == 1 && val[0] == '~') || (vlen == 4 && bytes.EqualFold(val, []byte("null"))) {
+		if (vlen == 1 && val[0] == '~') || (vlen == 4 && (val[0]|0x20) == 'n' && (val[1]|0x20) == 'u' && (val[2]|0x20) == 'l' && (val[3]|0x20) == 'l') {
 			spans = append(spans, span{ks: lineStart, ke: lineStart + colon, kind: spanEmpty})
 			continue
 		}
@@ -329,13 +337,16 @@ func isSafePlainFlowItem(b []byte) bool {
 	case 1:
 		return c0 != 'y' && c0 != 'Y' && c0 != 'n' && c0 != 'N'
 	case 2:
-		return !bytes.EqualFold(b, []byte("no")) && !bytes.EqualFold(b, []byte("on"))
+		b0, b1 := c0|0x20, b[1]|0x20
+		return !((b0 == 'n' && b1 == 'o') || (b0 == 'o' && b1 == 'n'))
 	case 3:
-		return !bytes.EqualFold(b, []byte("yes")) && !bytes.EqualFold(b, []byte("off"))
+		b0, b1, b2 := c0|0x20, b[1]|0x20, b[2]|0x20
+		return !((b0 == 'y' && b1 == 'e' && b2 == 's') || (b0 == 'o' && b1 == 'f' && b2 == 'f'))
 	case 4:
-		return !bytes.EqualFold(b, []byte("true")) && !bytes.EqualFold(b, []byte("null"))
+		b0, b1, b2, b3 := c0|0x20, b[1]|0x20, b[2]|0x20, b[3]|0x20
+		return !((b0 == 't' && b1 == 'r' && b2 == 'u' && b3 == 'e') || (b0 == 'n' && b1 == 'u' && b2 == 'l' && b3 == 'l'))
 	case 5:
-		return !bytes.EqualFold(b, []byte("false"))
+		return !((c0|0x20) == 'f' && (b[1]|0x20) == 'a' && (b[2]|0x20) == 'l' && (b[3]|0x20) == 's' && (b[4]|0x20) == 'e')
 	}
 	return true
 }
@@ -382,12 +393,62 @@ func Lead(body []byte) string {
 			line = rest
 			rest = nil
 		}
-		t := bytes.TrimSpace(line)
+		// Fast ASCII trim before falling back to Unicode bytes.TrimSpace if needed.
+		s, e := 0, len(line)
+		for s < e && (line[s] == ' ' || line[s] == '\t' || line[s] == '\r') {
+			s++
+		}
+		for e > s && (line[e-1] == ' ' || line[e-1] == '\t' || line[e-1] == '\r') {
+			e--
+		}
+		t := line[s:e]
+		if len(t) > 0 && (t[0] >= utf8.RuneSelf || t[len(t)-1] >= utf8.RuneSelf) {
+			t = bytes.TrimSpace(t)
+		}
 		if len(t) > 0 && t[0] != '#' {
-			return Clip(string(t))
+			return clipBytes(t)
 		}
 	}
 	return ""
+}
+
+func clipBytes(b []byte) string {
+	if len(b) <= clipRunes {
+		return string(b)
+	}
+	// Fast ASCII prefix check.
+	ascii := true
+	for i := 0; i < clipRunes; i++ {
+		if b[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		var sb strings.Builder
+		sb.Grow(clipRunes + len("…"))
+		sb.Write(b[:clipRunes])
+		sb.WriteString("…")
+		return sb.String()
+	}
+	n := 0
+	for i := 0; i < len(b); {
+		if n == clipRunes {
+			var sb strings.Builder
+			sb.Grow(i + len("…"))
+			sb.Write(b[:i])
+			sb.WriteString("…")
+			return sb.String()
+		}
+		if b[i] < utf8.RuneSelf {
+			i++
+		} else {
+			_, w := utf8.DecodeRune(b[i:])
+			i += w
+		}
+		n++
+	}
+	return string(b)
 }
 
 // Clip shortens a one-line description to 120 runes plus an ellipsis.
@@ -395,10 +456,29 @@ func Clip(s string) string {
 	if len(s) <= clipRunes {
 		return s
 	}
+	ascii := true
+	i := 0
+	for ; i+8 <= clipRunes; i += 8 {
+		if (s[i] | s[i+1] | s[i+2] | s[i+3] | s[i+4] | s[i+5] | s[i+6] | s[i+7]) >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		for ; i < clipRunes; i++ {
+			if s[i] >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+		}
+	}
+	if ascii {
+		return s[:clipRunes] + "…"
+	}
 	n := 0
-	for i := range s {
+	for idx := range s {
 		if n == clipRunes {
-			return s[:i] + "…"
+			return s[:idx] + "…"
 		}
 		n++
 	}

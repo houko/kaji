@@ -209,12 +209,6 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 		case total > maxPoints:
 			return nil, fmt.Errorf("draw at most %d points at a time", maxPoints)
 		}
-		for j, p := range s.Points {
-			sum := p[0] + p[1]
-			if sum-sum != 0 {
-				return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
-			}
-		}
 	}
 	out := make([]Stroke, len(strokes))
 	allPts := make([]Point, total)
@@ -231,6 +225,10 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 			_ = src[n-1]
 			for j := 0; j < n; j++ {
 				p := src[j]
+				sum := p[0] + p[1]
+				if sum-sum != 0 {
+					return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
+				}
 				pts[j] = Point{min(max(p[0], 0), fw), min(max(p[1], 0), fh)}
 			}
 		}
@@ -333,6 +331,16 @@ func (b *Board) Step(dt time.Duration) Frame {
 	dtSec := dt.Seconds()
 	for _, w := range b.workers {
 		if w.info.Gone {
+			continue
+		}
+		if len(w.jobs) == 0 {
+			if w.state != stateIdle {
+				w.state = stateIdle
+				if f.Cursors == nil && active > 0 {
+					f.Cursors = make([][4]float64, 0, active)
+				}
+				f.Cursors = append(f.Cursors, w.cursor())
+			}
 			continue
 		}
 		pos, state := w.pos, w.state
@@ -526,25 +534,88 @@ func (b *Board) whole() Frame {
 func restore(f Frame) *Board {
 	b := NewBoard(f.Width, f.Height)
 	b.clock = time.Duration(f.T) * time.Millisecond
-	for _, info := range f.Workers {
-		info.Gone = true
-		b.workers = append(b.workers, &Worker{b: b, info: info})
-	}
-	byID := map[int]*line{}
-	for _, l := range f.Lines {
-		byID[l.ID] = &line{Line: l}
-	}
-	for _, ink := range f.Ink {
-		if l := byID[ink.Line]; l != nil {
-			for i := 0; i+1 < len(ink.Points); i += 2 {
-				l.points = append(l.points, Point{ink.Points[i], ink.Points[i+1]})
-			}
+	if len(f.Workers) > 0 {
+		b.workers = make([]*Worker, len(f.Workers))
+		wSlab := make([]Worker, len(f.Workers))
+		for i, info := range f.Workers {
+			info.Gone = true
+			wSlab[i] = Worker{b: b, info: info}
+			b.workers[i] = &wSlab[i]
 		}
 	}
-	for _, l := range f.Lines {
-		if l := byID[l.ID]; len(l.points) > 0 {
-			l.ID = len(b.lines)
-			b.lines = append(b.lines, l)
+	if len(f.Lines) == 0 {
+		return b
+	}
+	b.lineSlab = make([]line, len(f.Lines))
+	// Fast dense lookup when line IDs are 0..len(f.Lines)-1 (the standard Whole() output).
+	dense := true
+	for i, l := range f.Lines {
+		if l.ID != i {
+			dense = false
+			break
+		}
+	}
+	var denseLines []*line
+	var byID map[int]*line
+	if dense {
+		denseLines = make([]*line, len(f.Lines))
+		for i, l := range f.Lines {
+			ln := b.newLine(l)
+			denseLines[i] = ln
+		}
+	} else {
+		byID = make(map[int]*line, len(f.Lines))
+		for _, l := range f.Lines {
+			byID[l.ID] = b.newLine(l)
+		}
+	}
+	// Pre-allocate one shared backing slab for lines that exceed inline capacity.
+	overflowPts := 0
+	for _, ink := range f.Ink {
+		if n := len(ink.Points) / 2; n > 24 {
+			overflowPts += n
+		}
+	}
+	var ptSlab []Point
+	if overflowPts > 0 {
+		ptSlab = make([]Point, 0, overflowPts)
+	}
+	for _, ink := range f.Ink {
+		var l *line
+		if dense {
+			if ink.Line >= 0 && ink.Line < len(denseLines) {
+				l = denseLines[ink.Line]
+			}
+		} else {
+			l = byID[ink.Line]
+		}
+		if l == nil {
+			continue
+		}
+		n := len(ink.Points) / 2
+		if n == 0 {
+			continue
+		}
+		if len(l.points) == 0 && n > len(l.inline) && len(ptSlab)+n <= cap(ptSlab) {
+			off := len(ptSlab)
+			ptSlab = ptSlab[:off+n]
+			l.points = ptSlab[off : off : off+n]
+		}
+		for i := 0; i+1 < len(ink.Points); i += 2 {
+			l.points = append(l.points, Point{ink.Points[i], ink.Points[i+1]})
+		}
+	}
+	b.lines = make([]*line, 0, len(f.Lines))
+	for i, l := range f.Lines {
+		var ln *line
+		if dense {
+			ln = denseLines[i]
+		} else {
+			ln = byID[l.ID]
+		}
+		if len(ln.points) > 0 {
+			ln.ID = len(b.lines)
+			b.lines = append(b.lines, ln)
 		}
 	}
 	return b
