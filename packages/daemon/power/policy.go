@@ -3,6 +3,7 @@
 package power
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,43 +59,56 @@ func pmsetOnBattery(out string) bool {
 
 // pmsetLowPowerMode reads the lowpowermode setting from `pmset -g`.
 func pmsetLowPowerMode(out string) bool {
-	for rest := out; rest != ""; {
-		var line string
-		line, rest, _ = strings.Cut(rest, "\n")
-		line = strings.TrimLeft(line, " \t\r")
-		if !strings.HasPrefix(line, "lowpowermode") {
-			continue
+	const key = "lowpowermode"
+	off := 0
+	for {
+		idx := strings.Index(out[off:], key)
+		if idx < 0 {
+			return false
 		}
-		tail := line[len("lowpowermode"):]
-		if len(tail) == 0 || (tail[0] != ' ' && tail[0] != '\t') {
-			continue
+		pos := off + idx
+		// Verify key starts at the beginning of its line (only leading spaces/tabs/CR before it).
+		lineOK := true
+		for j := pos - 1; j >= 0 && out[j] != '\n'; j-- {
+			if out[j] != ' ' && out[j] != '\t' && out[j] != '\r' {
+				lineOK = false
+				break
+			}
 		}
-		tail = strings.TrimLeft(tail, " \t")
-		val, _, _ := strings.Cut(tail, " ")
-		val, _, _ = strings.Cut(val, "\t")
-		return strings.TrimRight(val, "\r") == "1"
+		after := pos + len(key)
+		if lineOK && after < len(out) && (out[after] == ' ' || out[after] == '\t') {
+			i := after + 1
+			for i < len(out) && (out[i] == ' ' || out[i] == '\t') {
+				i++
+			}
+			if i < len(out) && out[i] == '1' {
+				next := i + 1
+				return next == len(out) || out[next] == ' ' || out[next] == '\t' || out[next] == '\r' || out[next] == '\n'
+			}
+			return false
+		}
+		off = after
 	}
-	return false
 }
 
-// readSmallFile reads a short sysfs attribute without allocating per-read growth buffers.
-func readSmallFile(path string, buf []byte) (string, bool) {
+// readSmallTrimmed reads a short sysfs attribute into buf and returns the trimmed subslice without allocating a string.
+func readSmallTrimmed(path string, buf []byte) ([]byte, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	n, _ := f.Read(buf)
 	_ = f.Close()
 	if n <= 0 {
-		return "", false
+		return nil, false
 	}
-	return strings.TrimSpace(string(buf[:n])), true
+	return bytes.TrimSpace(buf[:n]), true
 }
 
 // sysfsConstrained reads Linux power supplies and the ACPI platform profile under root ("/" outside tests): the host is constrained when no mains or USB supply is online while a battery discharges, or when the platform profile is low-power.
 func sysfsConstrained(root string) bool {
 	var buf [64]byte
-	if v, ok := readSmallFile(filepath.Join(root, "sys/firmware/acpi/platform_profile"), buf[:]); ok && v == "low-power" {
+	if v, ok := readSmallTrimmed(filepath.Join(root, "sys/firmware/acpi/platform_profile"), buf[:]); ok && string(v) == "low-power" {
 		return true
 	}
 	supplyDir := filepath.Join(root, "sys/class/power_supply")
@@ -104,20 +118,20 @@ func sysfsConstrained(root string) bool {
 	}
 	discharging := false
 	for _, entry := range entries {
-		dir := filepath.Join(supplyDir, entry.Name())
-		typ, ok := readSmallFile(filepath.Join(dir, "type"), buf[:])
+		dir := supplyDir + string(filepath.Separator) + entry.Name()
+		typ, ok := readSmallTrimmed(dir+string(filepath.Separator)+"type", buf[:])
 		if !ok {
 			continue
 		}
-		switch typ {
+		switch string(typ) {
 		case "Mains", "USB":
-			if online, ok := readSmallFile(filepath.Join(dir, "online"), buf[:]); ok && online == "1" {
+			if online, ok := readSmallTrimmed(dir+string(filepath.Separator)+"online", buf[:]); ok && string(online) == "1" {
 				return false
 			}
 		case "Battery":
-			scope, _ := readSmallFile(filepath.Join(dir, "scope"), buf[:])
-			if scope != "Device" {
-				if status, ok := readSmallFile(filepath.Join(dir, "status"), buf[:]); ok && status == "Discharging" {
+			scope, _ := readSmallTrimmed(dir+string(filepath.Separator)+"scope", buf[:])
+			if string(scope) != "Device" {
+				if status, ok := readSmallTrimmed(dir+string(filepath.Separator)+"status", buf[:]); ok && string(status) == "Discharging" {
 					discharging = true
 				}
 			}
