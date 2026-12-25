@@ -159,7 +159,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if syncDotEnv {
-			// The file is replaced, so start from what it holds now, not from what the pane last showed.
+			// An older daemon replaces the file, so start from what it holds now, not from what the pane last showed.
 			cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
 			if err != nil {
 				s.Scope.Post(func() { s.NotifyError(err.Error()) })
@@ -177,6 +177,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			WorkspaceID: ws.ID,
 			Env:         env,
 			SyncDotEnv:  syncDotEnv,
+			Names:       []string{key},
 		})
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })

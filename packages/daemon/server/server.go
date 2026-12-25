@@ -1418,16 +1418,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Pinned      bool   `json:"pinned"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.Pinned = req.Pinned
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.Pinned = req.Pinned })
 		d.sendSessionReply(client, protocol.MsgPinWorkspaceResp, sm.RequestID, saved, err)
 
 	case protocol.MsgArchiveWorkspaceReq:
@@ -1490,16 +1481,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			LabelIDs    []string `json:"labelIds"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
-		if err != nil || !ok {
-			d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, nil, errors.New("workspace not found"))
-			return
-		}
-		ws.LabelIDs = req.LabelIDs
-		saved, err := d.store.SaveWorkspace(ws)
-		if err == nil {
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-		}
+		saved, err := d.changeWorkspace(req.WorkspaceID, func(ws *protocol.Workspace) { ws.LabelIDs = req.LabelIDs })
 		d.sendSessionReply(client, protocol.MsgLabelAssignResp, sm.RequestID, saved, err)
 
 	case protocol.MsgLabelDeleteReq:

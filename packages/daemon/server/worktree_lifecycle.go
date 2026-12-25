@@ -433,13 +433,11 @@ func (d *Daemon) reblockChangedSetup(ws *protocol.Workspace) (bool, error) {
 	if projectAllowsSetup(proj, cfg.Hash()) {
 		return false, nil
 	}
-	ws.SetupBlocked = true
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = true })
 	if err != nil {
 		return false, err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	d.publishSetupSnapshot(saved.ID, d.blockedSetupSnapshot(saved))
 	return true, nil
 }
@@ -464,13 +462,11 @@ func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
 	}
-	ws.SetupBlocked = false
-	saved, err := d.store.SaveWorkspace(*ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.SetupBlocked = false })
 	if err != nil {
 		return err
 	}
 	*ws = saved
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return nil
 }
 
@@ -816,17 +812,13 @@ func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Works
 	for _, agentID := range ws.ArchivedAgentIDs {
 		_, _ = d.agents.Archive(agentID, false)
 	}
-	ws.Archived = false
-	ws.ArchivedAt = nil
-	ws.ArchivedAgentIDs = nil
-	ws.SnoozedUntil = nil
-	ws.WorktreeRemovalError = nil
-	saved, err := d.store.SaveWorkspace(ws)
-	if err != nil {
-		return ws, err
-	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	return saved, nil
+	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
+		ws.Archived = false
+		ws.ArchivedAt = nil
+		ws.ArchivedAgentIDs = nil
+		ws.SnoozedUntil = nil
+		ws.WorktreeRemovalError = nil
+	})
 }
 
 func isDir(path string) bool {

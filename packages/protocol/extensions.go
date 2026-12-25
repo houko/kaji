@@ -639,6 +639,8 @@ type WorkspaceEnvRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Env         map[string]string `json:"env,omitempty"`
 	SyncDotEnv  bool              `json:"syncDotEnv,omitempty"`
+	// Names limits a change to these variables: one that Env has gets its value, any other is removed, and what else was set stays. Older daemons ignore it and make the variables exactly Env, so Env still has to hold them all.
+	Names []string `json:"names,omitempty"`
 }
 
 type WorkspaceEnvResponse struct {

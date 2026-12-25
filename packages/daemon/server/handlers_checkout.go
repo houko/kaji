@@ -234,12 +234,10 @@ func (d *Daemon) setWorkspaceBaseBranch(ctx context.Context, req protocol.Worksp
 	if !check.Exists {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: "branch not found: " + ref, Workspace: ws}
 	}
-	ws.BaseBranch = check.ResolvedRef
-	saved, err := d.store.SaveWorkspace(ws)
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.BaseBranch = check.ResolvedRef })
 	if err != nil {
 		return protocol.WorkspaceSetBaseBranchResponse{Error: err.Error(), Workspace: ws}
 	}
-	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	return protocol.WorkspaceSetBaseBranchResponse{Accepted: true, BaseRef: saved.BaseBranch, Workspace: saved}
 }
 
