@@ -3,10 +3,10 @@ package anytls
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -37,20 +37,64 @@ func IsURI(raw string) bool {
 	return len(raw) >= len(Scheme) && strings.EqualFold(raw[:len(Scheme)], Scheme)
 }
 
+var (
+	errNotAnyTLS      = errors.New("not an anytls:// link")
+	errInvalidAnyTLS  = errors.New("invalid AnyTLS link")
+	errInvalidPinHash = errors.New("the certificate fingerprint must be a SHA-256 in hex")
+)
+
+func queryUnescapeFast(s string) (string, error) {
+	if !strings.ContainsAny(s, "%+") {
+		return s, nil
+	}
+	return url.QueryUnescape(s)
+}
+
 // ParseURI reads `anytls://password@server[:port]/?daemon=host[:port][&sni=name][&pinSHA256=hex]`: the URI AnyTLS clients share, with the address of the daemon added. The password may be missing, as in the form the app stores, and so may the daemon, which Check catches. Errors never quote the URI, which holds the password.
 func ParseURI(raw string) (Target, error) {
 	if !IsURI(raw) {
-		return Target{}, errors.New("not an anytls:// link")
+		return Target{}, errNotAnyTLS
 	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Path != "" && u.Path != "/") {
-		return Target{}, errors.New("invalid AnyTLS link")
+		return Target{}, errInvalidAnyTLS
 	}
-	q, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
-		return Target{}, errors.New("invalid AnyTLS link")
+	var sni, pin, daemon string
+	var hasSNI, hasPin, hasDaemon bool
+	for rest := u.RawQuery; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, "&")
+		if strings.IndexByte(part, ';') >= 0 {
+			return Target{}, errInvalidAnyTLS
+		}
+		if part == "" {
+			continue
+		}
+		rawK, rawV, _ := strings.Cut(part, "=")
+		k, err := queryUnescapeFast(rawK)
+		if err != nil {
+			return Target{}, errInvalidAnyTLS
+		}
+		v, err := queryUnescapeFast(rawV)
+		if err != nil {
+			return Target{}, errInvalidAnyTLS
+		}
+		switch k {
+		case "sni":
+			if !hasSNI {
+				sni, hasSNI = v, true
+			}
+		case "pinSHA256":
+			if !hasPin {
+				pin, hasPin = v, true
+			}
+		case "daemon":
+			if !hasDaemon {
+				daemon, hasDaemon = v, true
+			}
+		}
 	}
-	t := Target{Server: u.Host, SNI: q.Get("sni"), PinSHA256: q.Get("pinSHA256"), Daemon: q.Get("daemon")}
+	t := Target{Server: u.Host, SNI: sni, PinSHA256: pin, Daemon: daemon}
 	if u.User != nil {
 		// A password with an unescaped colon is split in two by the URL syntax.
 		t.Password = u.User.Username()
@@ -59,6 +103,50 @@ func ParseURI(raw string) (Target, error) {
 		}
 	}
 	return t.Normalize()
+}
+
+func normalizePinSHA256(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	const wantLen = sha256.Size * 2
+	// Fast path: already 64 lowercase hex digits with no colons.
+	if len(raw) == wantLen {
+		allLowerHex := true
+		for i := 0; i < wantLen; i++ {
+			c := raw[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				allLowerHex = false
+				break
+			}
+		}
+		if allLowerHex {
+			return raw, nil
+		}
+	}
+	var out [wantLen]byte
+	n := 0
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c == ':' {
+			continue
+		}
+		if c >= 'A' && c <= 'F' {
+			c += 'a' - 'A'
+		} else if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", errInvalidPinHash
+		}
+		if n >= wantLen {
+			return "", errInvalidPinHash
+		}
+		out[n] = c
+		n++
+	}
+	if n != wantLen {
+		return "", errInvalidPinHash
+	}
+	return string(out[:]), nil
 }
 
 // Normalize checks t and fills in the default ports.
@@ -76,11 +164,8 @@ func (t Target) Normalize() (Target, error) {
 		}
 	}
 	t.SNI = strings.TrimSpace(t.SNI)
-	t.PinSHA256 = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(t.PinSHA256), ":", ""))
-	if t.PinSHA256 != "" {
-		if sum, err := hex.DecodeString(t.PinSHA256); err != nil || len(sum) != sha256.Size {
-			return t, errors.New("the certificate fingerprint must be a SHA-256 in hex")
-		}
+	if t.PinSHA256, err = normalizePinSHA256(t.PinSHA256); err != nil {
+		return t, err
 	}
 	return t, nil
 }
@@ -98,11 +183,18 @@ func (t Target) Check() error {
 
 // DaemonAddress returns the host:port of a daemon's ws:// URL when other computers on its network can use it, or "": a daemon that listens on the loopback interface or on every address does not name one.
 func DaemonAddress(wsURL string) string {
-	u, err := url.Parse(wsURL)
-	if err != nil || u.Scheme != "ws" || u.Hostname() == "" || strings.EqualFold(u.Hostname(), "localhost") {
+	if !strings.HasPrefix(wsURL, "ws://") {
 		return ""
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+	u, err := url.Parse(wsURL)
+	if err != nil || u.Scheme != "ws" {
+		return ""
+	}
+	host := u.Hostname()
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return ""
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && (addr.IsLoopback() || addr.IsUnspecified()) {
 		return ""
 	}
 	return u.Host
@@ -113,43 +205,97 @@ func hostPort(address string, port int, what string) (string, error) {
 	if address == "" {
 		return "", fmt.Errorf("the address of the %s is missing", what)
 	}
-	bad := fmt.Errorf("the address of the %s is invalid", what)
 	host, p, err := net.SplitHostPort(address)
-	if err != nil {
+	hasPort := err == nil
+	if !hasPort {
 		// No port: a name, an IPv4 address, or an IPv6 address with or without brackets.
 		host = strings.TrimSuffix(strings.TrimPrefix(address, "["), "]")
-		if strings.Contains(host, ":") && net.ParseIP(host) == nil {
-			return "", bad
+		if strings.IndexByte(host, ':') >= 0 {
+			if _, parseErr := netip.ParseAddr(host); parseErr != nil {
+				return "", fmt.Errorf("the address of the %s is invalid", what)
+			}
 		}
 		p = strconv.Itoa(port)
 	}
 	if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
-		return "", bad
+		return "", fmt.Errorf("the address of the %s is invalid", what)
 	}
 	if host == "" || strings.ContainsAny(host, "/?#@[]") || strings.IndexFunc(host, unicode.IsSpace) >= 0 {
-		return "", bad
+		return "", fmt.Errorf("the address of the %s is invalid", what)
+	}
+	if hasPort {
+		if strings.IndexByte(host, ':') < 0 {
+			if len(address) == len(host)+1+len(p) {
+				return address, nil
+			}
+		} else if len(address) == len(host)+3+len(p) && address[0] == '[' {
+			return address, nil
+		}
 	}
 	return net.JoinHostPort(host, p), nil
 }
 
+func isUnreservedUserChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+func writeQueryEscaped(b *strings.Builder, s string) {
+	const upperhex = "0123456789ABCDEF"
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+		} else if c == ' ' {
+			b.WriteByte('+')
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(upperhex[c>>4])
+			b.WriteByte(upperhex[c&15])
+		}
+	}
+}
+
 // URI is the form ParseURI reads, password included.
 func (t Target) URI() string {
-	u := url.URL{Scheme: "anytls", Host: t.Server, Path: "/"}
+	var b strings.Builder
+	b.Grow(len(Scheme) + len(t.Password) + len(t.Server) + len(t.Daemon) + len(t.PinSHA256) + len(t.SNI) + 32)
+	b.WriteString(Scheme)
 	if t.Password != "" {
-		u.User = url.User(t.Password)
+		simple := true
+		for i := 0; i < len(t.Password); i++ {
+			if !isUnreservedUserChar(t.Password[i]) {
+				simple = false
+				break
+			}
+		}
+		if simple {
+			b.WriteString(t.Password)
+		} else {
+			b.WriteString(url.User(t.Password).String())
+		}
+		b.WriteByte('@')
 	}
-	q := url.Values{}
+	b.WriteString(t.Server)
+	b.WriteByte('/')
+	sep := byte('?')
 	if t.Daemon != "" {
-		q.Set("daemon", t.Daemon)
-	}
-	if t.SNI != "" {
-		q.Set("sni", t.SNI)
+		b.WriteByte(sep)
+		sep = '&'
+		b.WriteString("daemon=")
+		writeQueryEscaped(&b, t.Daemon)
 	}
 	if t.PinSHA256 != "" {
-		q.Set("pinSHA256", t.PinSHA256)
+		b.WriteByte(sep)
+		sep = '&'
+		b.WriteString("pinSHA256=")
+		writeQueryEscaped(&b, t.PinSHA256)
 	}
-	u.RawQuery = q.Encode()
-	return u.String()
+	if t.SNI != "" {
+		b.WriteByte(sep)
+		b.WriteString("sni=")
+		writeQueryEscaped(&b, t.SNI)
+	}
+	return b.String()
 }
 
 // Redact drops the password from an anytls:// URI, for display. Any other URL is returned as it is.

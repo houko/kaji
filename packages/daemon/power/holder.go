@@ -75,18 +75,43 @@ func newHolder(mode protocol.KeepAwakeMode, acquire acquireFunc, after afterFunc
 
 // SetMode switches the mode; off releases at once, on holds at once.
 func (h *Holder) SetMode(mode protocol.KeepAwakeMode) {
-	h.update(func() { h.mode = mode })
+	h.mu.Lock()
+	if h.mode == mode {
+		h.mu.Unlock()
+		return
+	}
+	before := h.statusLocked()
+	h.mode = mode
+	h.reconcileLocked()
+	after := h.statusLocked()
+	notify := h.onChange
+	h.mu.Unlock()
+	if notify != nil && before != after {
+		notify(after)
+	}
 }
 
 // Set takes the lease key while active is true and drops it otherwise.
 func (h *Holder) Set(key string, active bool) {
-	h.update(func() {
-		if active {
-			h.leases[key] = struct{}{}
-		} else {
-			delete(h.leases, key)
-		}
-	})
+	h.mu.Lock()
+	_, exists := h.leases[key]
+	if active == exists {
+		h.mu.Unlock()
+		return
+	}
+	before := h.statusLocked()
+	if active {
+		h.leases[key] = struct{}{}
+	} else {
+		delete(h.leases, key)
+	}
+	h.reconcileLocked()
+	after := h.statusLocked()
+	notify := h.onChange
+	h.mu.Unlock()
+	if notify != nil && before != after {
+		notify(after)
+	}
 }
 
 // Leases reports how many leases are held.
