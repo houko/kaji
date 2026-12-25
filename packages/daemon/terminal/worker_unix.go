@@ -3,7 +3,7 @@
 package terminal
 
 import (
-	"bytes"
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -82,14 +83,14 @@ func writeFrame(w io.Writer, kind byte, payload []byte) error {
 	var hdr [5]byte
 	hdr[0] = kind
 	binary.BigEndian.PutUint32(hdr[1:5], uint32(len(payload)))
-	if _, err := w.Write(hdr[:]); err != nil {
+	if len(payload) == 0 {
+		_, err := w.Write(hdr[:])
 		return err
 	}
-	if len(payload) > 0 {
-		_, err := w.Write(payload)
-		return err
-	}
-	return nil
+	// Use writev on net.Conn (Unix domain socket) to coalesce header+payload into one syscall.
+	bufs := net.Buffers{hdr[:], payload}
+	_, err := bufs.WriteTo(w)
+	return err
 }
 
 func readFrame(r io.Reader) (byte, []byte, error) {
@@ -148,7 +149,7 @@ func RunWorker(opts WorkerOptions) error {
 
 	var (
 		mu         sync.Mutex
-		scrollback bytes.Buffer
+		scrollback scrollbackRing
 		activeConn net.Conn
 		writeMu    sync.Mutex
 		exited     bool
@@ -174,16 +175,13 @@ func RunWorker(opts WorkerOptions) error {
 	// Read PTY output -> scrollback + current daemon connection.
 	go func() {
 		defer close(done)
-		buf := make([]byte, 8192)
+		buf := make([]byte, 32*1024)
 		for {
 			n, rerr := proc.RW.Read(buf)
 			if n > 0 {
-				chunk := append([]byte(nil), buf[:n]...)
+				chunk := buf[:n]
 				mu.Lock()
 				scrollback.Write(chunk)
-				if scrollback.Len() > maxScrollbackBytes {
-					scrollback.Next(scrollback.Len() - maxScrollbackBytes)
-				}
 				if emu != nil {
 					emu.Feed(chunk)
 				}
@@ -224,7 +222,7 @@ func RunWorker(opts WorkerOptions) error {
 				snap = emu.Snapshot()
 			}
 			if snap == nil {
-				snap = append([]byte(nil), scrollback.Bytes()...)
+				snap = scrollback.Bytes()
 			}
 			isExited := exited
 			code := exitCode
@@ -250,8 +248,9 @@ func RunWorker(opts WorkerOptions) error {
 					}
 					mu.Unlock()
 				}()
+				br := bufio.NewReaderSize(c, 32*1024)
 				for {
-					kind, payload, rerr := readFrame(c)
+					kind, payload, rerr := readFrame(br)
 					if rerr != nil {
 						return
 					}
@@ -295,8 +294,8 @@ type workerClientRW struct {
 	socketPath string
 }
 
-func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) {
-	conn, err := net.DialTimeout("unix", socketPath, 2*time.Second)
+func dialWorkerProcess(link workerlink.Dialer, socketPath, metaPath, shell string) (*ptyProcess, error) {
+	conn, err := link.Dial(socketPath)
 	if err != nil {
 		return nil, err
 	}
@@ -312,8 +311,9 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 
 	go func() {
 		defer pw.Close()
+		br := bufio.NewReaderSize(conn, 32*1024)
 		for {
-			kind, payload, rerr := readFrame(conn)
+			kind, payload, rerr := readFrame(br)
 			if rerr != nil {
 				wc.finishExit(0)
 				return
@@ -399,7 +399,7 @@ func (wc *workerClientRW) Close() error {
 	return nil
 }
 
-func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string, state workerState) (*ptyProcess, error) {
+func spawnDetachedWorker(link workerlink.Dialer, workerBin string, workerBaseArgs []string, stateDir string, info protocol.TerminalInfo, args, env []string, state workerState) (*ptyProcess, error) {
 	termDir := filepath.Join(stateDir, "terminals")
 	if err := os.MkdirAll(termDir, 0o755); err != nil {
 		return nil, err
@@ -446,7 +446,7 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if proc, err := dialWorkerProcess(sockPath, metaPath, info.Shell); err == nil {
+		if proc, err := dialWorkerProcess(link, sockPath, metaPath, info.Shell); err == nil {
 			return proc, nil
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -461,7 +461,7 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 // from a previous daemon run and seamlessly re-attaches them with scrollback intact.
 func (m *Manager) RestoreDetached() int {
 	m.mu.RLock()
-	stateDir := m.stateDir
+	stateDir, link := m.stateDir, m.workerLink
 	m.mu.RUnlock()
 	if stateDir == "" {
 		return 0
@@ -486,7 +486,11 @@ func (m *Manager) RestoreDetached() int {
 			_ = os.Remove(metaPath)
 			continue
 		}
-		proc, err := dialWorkerProcess(meta.SocketPath, metaPath, meta.Info.Shell)
+		proc, err := dialWorkerProcess(link, meta.SocketPath, metaPath, meta.Info.Shell)
+		if err != nil && link.Down() {
+			// The terminals are left to the next daemon.
+			return restored
+		}
 		if err != nil {
 			// Worker no longer alive: clean up stale metadata and socket.
 			_ = os.Remove(metaPath)
@@ -515,6 +519,10 @@ func (m *Manager) RestoreDetached() int {
 		}
 		s := m.newSession(info, proc, meta.Token)
 		m.sessions[info.ID] = s
+		if m.slots[info.Slot] == nil {
+			m.slotCount++
+		}
+		m.slots[info.Slot] = s
 		m.mu.Unlock()
 
 		go m.readLoop(s)

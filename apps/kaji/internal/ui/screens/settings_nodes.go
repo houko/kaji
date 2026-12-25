@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // nodesRefresh is how often the daemons are asked while their cards are shown.
@@ -28,6 +29,7 @@ func settingsNodes(cx *core.Scope, app *state.AppState) core.Node {
 		cx.AfterFunc(nodesRefresh, tick)
 	}
 	cx.Untrack(tick)
+	cx.Cleanup(app.Nodes.Dismiss)
 	colors := ui.ColorsOf(cx)
 	compact := motion.Look.Use(cx) != nil
 	side, heading := core.Points(12), core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Medium}
@@ -51,15 +53,16 @@ func settingsNodes(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				core.Each(app.Nodes.List, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
-					return nodeCard(cx, item, compact)
+					return nodeCard(cx, app, item, compact)
 				}),
 			}},
+			nodeConfirmDialog(cx, app, false), nodeConfirmDialog(cx, app, true),
 		}}
 	}}
 }
 
 // nodeCard is one daemon: its name and state, the live charts of its machine, and what it runs. A daemon out of reach is only its first lines.
-func nodeCard(cx *core.Scope, item func() state.Node, compact bool) core.Node {
+func nodeCard(cx *core.Scope, app *state.AppState, item func() state.Node, compact bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := "settings-node-" + core.Untracked(cx, item).ID
 	style := core.Style{Gap: 12, Padding: core.All(14), CornerRadius: 12, BorderWidth: 1}
@@ -121,10 +124,10 @@ func nodeCard(cx *core.Scope, item func() state.Node, compact bool) core.Node {
 					if st == nil {
 						return ""
 					}
-					if st.RunningAgents > 0 {
-						return locales.NodeSessions(cx, st.Agents) + " · " + locales.NodeRunning(cx, strconv.Itoa(st.RunningAgents))
+					if st.RunningSessions > 0 {
+						return locales.NodeSessions(cx, st.Sessions) + " · " + locales.NodeRunning(cx, strconv.Itoa(st.RunningSessions))
 					}
-					return locales.NodeSessions(cx, st.Agents)
+					return locales.NodeSessions(cx, st.Sessions)
 				}),
 				nodeCount(cx, lucide.Cpu, func() string {
 					if st := item().Status; st != nil && st.Workers != nil {
@@ -148,7 +151,92 @@ func nodeCard(cx *core.Scope, item func() state.Node, compact bool) core.Node {
 				}),
 			}}
 		}},
+		core.Show{When: func() bool { return item().Placement != nil }, Then: func(cx *core.Scope) core.Node {
+			return nodePlacement(cx, id+"-placement", item)
+		}},
+		core.Show{When: func() bool { c := item().Cluster; return c != nil && c.BalancerPID != 0 }, Then: func(cx *core.Scope) core.Node {
+			return nodeDaemons(cx, app, id+"-cluster", item, compact)
+		}},
 	}}
+}
+
+// nodePlacement says whether the daemon gets tasks that are placed automatically, or what holds them back, how much of its limits is used, and the limits.
+func nodePlacement(cx *core.Scope, id string, item func() state.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	place := func() protocol.PlacementHost {
+		if p := item().Placement; p != nil {
+			return *p
+		}
+		return protocol.PlacementHost{}
+	}
+	// A daemon that has not told its load has no counts.
+	count := func(icon phone.Icon, text func(l protocol.HostLoad) string) core.Node {
+		return nodeCount(cx, icon, func() string {
+			if l := place().Load; l != nil {
+				return text(*l)
+			}
+			return ""
+		})
+	}
+	tone := func() core.Color {
+		switch p := place(); {
+		case p.Reason != "":
+			return theme.StatusWarning(cx.Dark())
+		case p.Next:
+			return colors.Accent()
+		}
+		return colors.Muted()
+	}
+	return core.View{TestID: id, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 14, RowGap: 4}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
+			theme.Icon(lucide.Route, 13, tone),
+			core.Text{TestID: id + "-state", ContentFunc: func() string { return placementWords(cx, place()) }, MaxLines: 2, Style: core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(tone)},
+		}},
+		count(lucide.Gauge, func(l protocol.HostLoad) string { return locales.PlacementUsed(cx, nodePercent(100*l.Score)) }),
+		count(lucide.Bot, func(l protocol.HostLoad) string {
+			return locales.PlacementSessions(cx, strconv.Itoa(l.Running+l.Reserved), strconv.Itoa(l.Caps.MaxSessions))
+		}),
+		count(lucide.ListOrdered, func(l protocol.HostLoad) string {
+			if l.Queued > 0 {
+				return locales.PlacementQueued(cx, strconv.Itoa(l.Queued))
+			}
+			return ""
+		}),
+		count(lucide.SlidersHorizontal, func(l protocol.HostLoad) string {
+			return locales.PlacementLimits(cx, nodePercent(float64(l.Caps.MaxCPUPercent)), nodePercent(float64(l.Caps.MaxMemoryPercent)), state.FormatBytes(uint64(l.Caps.MinFreeDiskGB)<<30))
+		}),
+	}}
+}
+
+func placementWords(cx *core.Scope, p protocol.PlacementHost) string {
+	var caps protocol.PlacementConfig
+	if p.Load != nil {
+		caps = p.Load.Caps
+	}
+	switch p.Reason {
+	case "":
+		if p.Next {
+			return locales.PlacementNext(cx)
+		}
+		return locales.PlacementReady(cx)
+	case state.NodeNotLinked:
+		return locales.PlacementNotLinked(cx)
+	case protocol.PlacementOutdated:
+		return locales.PlacementOutdated(cx)
+	case protocol.PlacementOff:
+		return locales.PlacementOff(cx)
+	case protocol.PlacementDraining:
+		return locales.PlacementRestarting(cx)
+	case protocol.PlacementSessions:
+		return locales.PlacementFull(cx, strconv.Itoa(caps.MaxSessions))
+	case protocol.PlacementCPU:
+		return locales.PlacementCPU(cx, nodePercent(float64(caps.MaxCPUPercent)))
+	case protocol.PlacementMemory:
+		return locales.PlacementMemory(cx, nodePercent(float64(caps.MaxMemoryPercent)))
+	case protocol.PlacementDisk:
+		return locales.PlacementDisk(cx, state.FormatBytes(uint64(caps.MinFreeDiskGB)<<30))
+	}
+	return locales.PlacementSilent(cx)
 }
 
 func nodeText(text func() string, color func() core.Color, lines int, height core.Points) core.Node {
@@ -159,9 +247,9 @@ func nodeText(text func() string, color func() core.Color, lines int, height cor
 func nodeCount(cx *core.Scope, icon phone.Icon, text func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 			theme.Icon(icon, 13, colors.Muted),
-			nodeText(text, colors.Muted, 1, 16),
+			core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{nodeText(text, colors.Muted, 2, 16)}},
 		}}
 	}}
 }
@@ -234,7 +322,7 @@ func (m nodeMetric) render(cx *core.Scope) core.Node {
 func drawNodeChart(d *core.Drawing, size core.Size, values []float64, top float64, line, base core.Color) {
 	const pad = 3
 	w, h := float32(size.Width)-2*pad, float32(size.Height)-pad-1
-	d.SetFillColor(base).FillRect(0, float32(size.Height)-1, float32(size.Width), 1)
+	d.SetFillColor(base).BeginPath().Rect(0, float32(size.Height)-1, float32(size.Width), 1).Fill()
 	if len(values) == 0 || w <= 0 {
 		return
 	}

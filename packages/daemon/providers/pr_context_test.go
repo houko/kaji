@@ -9,8 +9,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func prContextAttachment() protocol.AgentAttachment {
-	return protocol.AgentAttachment{
+func prContextAttachment() protocol.SessionAttachment {
+	return protocol.SessionAttachment{
 		Type:     protocol.AttachmentPRContext,
 		Name:     "src/app.go:12",
 		Path:     "pr:9:thread-1",
@@ -20,7 +20,7 @@ func prContextAttachment() protocol.AgentAttachment {
 }
 
 func TestAppendAttachmentsToPromptInlinesPRContext(t *testing.T) {
-	got := appendAttachmentsToPrompt("fix it", []protocol.AgentAttachment{prContextAttachment()})
+	got := appendAttachmentsToPrompt("fix it", []protocol.SessionAttachment{prContextAttachment()})
 	if !strings.Contains(got, "<context name=\"src/app.go:12\">\nGitHub pull request review thread\nPlease rename this.\n</context>") {
 		t.Fatalf("PR context text missing from prompt:\n%s", got)
 	}
@@ -30,7 +30,7 @@ func TestAppendAttachmentsToPromptInlinesPRContext(t *testing.T) {
 }
 
 func TestACPPromptBlocksInlinePRContext(t *testing.T) {
-	blocks := buildACPPromptBlocks(TurnRequest{Prompt: "fix it", Attachments: []protocol.AgentAttachment{prContextAttachment()}})
+	blocks := buildACPPromptBlocks(TurnRequest{Prompt: "fix it", Attachments: []protocol.SessionAttachment{prContextAttachment()}})
 	if len(blocks) != 2 {
 		t.Fatalf("blocks: %+v", blocks)
 	}

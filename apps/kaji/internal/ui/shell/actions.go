@@ -6,7 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as agent.interrupt with no running agent on screen.
+// runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as session.interrupt with no running session on screen.
 func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 	if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
 		return a.Run(app)
@@ -84,29 +84,29 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		}
 	case "nav.fleet":
 		app.ActiveNav.Set(state.NavFleet)
-	case "agent.new":
+	case "session.new":
 		toPane(state.PaneChat)
-		app.StartNewAgentDraft()
-	case "agent.split.toggle":
+		app.StartNewSessionDraft()
+	case "session.split.toggle":
 		if app.ActiveNav.GetUntracked() != state.NavWorkspace || app.SelectedWorkspaceID.GetUntracked() == "" {
 			return false
 		}
-		app.ToggleAgentSplit()
-	case "agent.interrupt":
+		app.ToggleSessionSplit()
+	case "session.interrupt":
 		if app.ActiveNav.GetUntracked() != state.NavWorkspace {
 			return false
 		}
-		// Escape stops the agent of the chat whose composer last held the keyboard, the split's when it was there.
-		if app.FocusedChatPane.GetUntracked() == state.ChatPaneSplit && core.Untracked(cx, app.AgentSplitVisible) {
-			if a := core.Untracked(cx, app.SplitAgent); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
-				app.StopSplitAgent()
+		// Escape stops the session of the chat whose composer last held the keyboard, the split's when it was there.
+		if app.FocusedChatPane.GetUntracked() == state.ChatPaneSplit && core.Untracked(cx, app.SessionSplitVisible) {
+			if a := core.Untracked(cx, app.SplitSession); a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
+				app.StopSplitSession()
 				return true
 			}
 			return false
 		}
-		for _, a := range app.Agents.GetUntracked() {
-			if a.ID == app.SelectedAgentID.GetUntracked() && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
-				app.StopActiveAgent()
+		for _, a := range app.Sessions.GetUntracked() {
+			if a.ID == app.SelectedSessionID.GetUntracked() && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
+				app.StopActiveSession()
 				return true
 			}
 		}

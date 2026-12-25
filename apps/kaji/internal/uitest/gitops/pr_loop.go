@@ -78,12 +78,10 @@ func prLoopRequests(t *testing.T, stateDir string) string {
 
 func waitForPRLoopRequest(t *testing.T, stateDir, want string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(prLoopRequests(t, stateDir), want) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no forge request containing %q; got:\n%s", want, prLoopRequests(t, stateDir))
-		}
-		time.Sleep(50 * time.Millisecond)
+	if !fixture.Poll(10*time.Second, func() bool {
+		return strings.Contains(prLoopRequests(t, stateDir), want)
+	}) {
+		t.Fatalf("no forge request containing %q; got:\n%s", want, prLoopRequests(t, stateDir))
 	}
 }
 
@@ -106,11 +104,11 @@ func PRLoopVisualAcceptance(t *testing.T) {
 		t.Fatalf("list workspaces: %v", err)
 	}
 	demoDir := wss[0].Cwd
-	agents, err := cl.ListAgents(ctx, wss[0].ID, false)
-	if err != nil || len(agents) == 0 {
-		t.Fatalf("list agents: %v", err)
+	sessions, err := cl.ListSessions(ctx, wss[0].ID, false)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("list sessions: %v", err)
 	}
-	agentID := agents[0].ID
+	sessionID := sessions[0].ID
 	originDir := filepath.Join(t.TempDir(), "origin.git")
 	fixture.RunGitT(t, demoDir, "init", "--bare", "-b", "main", originDir)
 	fixture.RunGitT(t, demoDir, "remote", "add", "origin", originDir)
@@ -188,22 +186,22 @@ func PRLoopVisualAcceptance(t *testing.T) {
 		t.Fatalf("review request:\n%s", log)
 	}
 
-	// Hand a thread to the agent from the comment column; the agent's answer links the PR to its tab.
+	// Hand a thread to the session from the comment column; the session's answer links the PR to its tab.
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:review-comment-PRRT_2", 5*time.Second)
-	app.ScrollIntoView("id:btn-pr-thread-agent-PRRT_2")
+	app.ScrollIntoView("id:btn-pr-thread-session-PRRT_2")
 	app.Settle()
-	app.Screenshot("pr-loop/queue-for-agent")
-	app.Press("id:btn-pr-thread-agent-PRRT_2")
+	app.Screenshot("pr-loop/queue-for-session")
+	app.Press("id:btn-pr-thread-session-PRRT_2")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.WaitFor("id:agent-pr-badge-"+agentID, 20*time.Second)
-	app.WaitFor("id:agent-pr-attention-"+agentID, 10*time.Second)
-	refs, err := cl.ListAgentPRRefs(ctx, agentID)
+	app.WaitFor("id:session-pr-badge-"+sessionID, 20*time.Second)
+	app.WaitFor("id:session-pr-attention-"+sessionID, 10*time.Second)
+	refs, err := cl.ListSessionPRRefs(ctx, sessionID)
 	if err != nil || len(refs) != 1 || refs[0].URL != "https://github.com/acme/widgets/pull/42" || refs[0].Status == nil || !refs[0].Status.HasConflict() || refs[0].Status.UnresolvedThreads != 1 {
-		t.Fatalf("agent PR refs: %+v %v", refs, err)
+		t.Fatalf("session PR refs: %+v %v", refs, err)
 	}
 	app.Settle()
-	app.Screenshot("pr-loop/agent-pr-badge")
+	app.Screenshot("pr-loop/session-pr-badge")
 
 	// Branch mode: inline diff comments go to the pull request as one review.
 	fixture.ShowDocument(app, "diff")

@@ -1,0 +1,274 @@
+//go:build !js
+
+package workflows
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func benchEvalCtx() *evalContext {
+	return &evalContext{
+		vars: map[string]string{
+			"env":     "prod",
+			"service": "api-gateway",
+			"force":   "false",
+			"deploy":  "yes",
+		},
+		values: map[string]string{
+			"env":    "production",
+			"region": "us-east-1",
+		},
+		outputs: map[string]string{
+			"build": "build ok",
+			"test":  "all 42 tests passed",
+		},
+		exitCodes: map[string]int{
+			"build": 0,
+			"test":  0,
+		},
+		stepOut: map[string]map[string]any{
+			"build": {
+				"git": map[string]any{"sha": "a1b2c3d4e5f6"},
+			},
+			"check": {
+				"result": map[string]any{"status": "passed", "items": []any{"ok", "clean"}},
+			},
+		},
+		outcomes: map[string]string{
+			"build": "ok",
+			"test":  "ok",
+		},
+		attempts: map[string]int{"build": 1, "test": 1},
+		gate:     map[string]string{"choice": "approve", "actor": "evan"},
+		runID:    "wfrun-12345678",
+		subject:  "pr-42",
+	}
+}
+
+func BenchmarkEvalExprComplex(b *testing.B) {
+	ctx := benchEvalCtx()
+	expr := `steps.build.exitCode == 0 && (inputs.env == 'prod' || inputs.force == 'true') && (steps.check.outputs.result.status ?? 'unknown') != 'failed' && gate.choice == 'approve'`
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		v, err := evalExpr(expr, ctx)
+		if err != nil || !truthy(v) {
+			b.Fatalf("v=%v err=%v", v, err)
+		}
+	}
+}
+
+func BenchmarkRenderTemplate(b *testing.B) {
+	ctx := benchEvalCtx()
+	tpl := `Deploy ${{ inputs.service }} to ${{ values.env }}/${{ values.region }} (run ${{ execution.id }}, commit ${{ steps.build.outputs.git.sha }}, status=${{ steps.check.outputs.result.items.1 ?? 'none' }}, out=${{ steps.build.output }})`
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := renderTemplate(tpl, ctx)
+		if out == "" {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkRenderTemplateNoVars(b *testing.B) {
+	ctx := benchEvalCtx()
+	tpl := `Run unit tests and check linter output across all Go packages without any template variables.`
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := renderTemplate(tpl, ctx)
+		if len(out) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkEvalCondition(b *testing.B) {
+	ctx := benchEvalCtx()
+	cond := `${{ steps.test.exitCode == 0 && inputs.deploy == 'yes' && steps.build.outcome == 'ok' }}`
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		ok, err := evalCondition(cond, ctx)
+		if err != nil || !ok {
+			b.Fatalf("ok=%v err=%v", ok, err)
+		}
+	}
+}
+
+func BenchmarkExtractJSONObjectLargeText(b *testing.B) {
+	var sb strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&sb, "func handler%d(w http.ResponseWriter) { if ok { fmt.Println(\"log line %d\") } }\n", i, i)
+	}
+	sb.WriteString("\nFinished analysis.\n```json\n{\"outcome\":\"ok\",\"summary\":\"all checks passed\",\"count\":42}\n```\n")
+	textWithFence := sb.String()
+
+	var sbNoJSON strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&sbNoJSON, "func handler%d(w http.ResponseWriter) { if ok { fmt.Println(\"log line %d\") } }\n", i, i)
+	}
+	textNoJSON := sbNoJSON.String()
+
+	b.Run("with_fence", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			m := extractJSONObject(textWithFence)
+			if m == nil || m["outcome"] != "ok" {
+				b.Fatalf("got %v", m)
+			}
+		}
+	})
+	b.Run("no_json_braces", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if m := extractJSONObject(textNoJSON); m != nil {
+				b.Fatalf("unexpected %v", m)
+			}
+		}
+	})
+}
+
+func BenchmarkMachineContext_100Steps(b *testing.B) {
+	now := time.Now().UTC()
+	run := &protocol.WorkflowRun{
+		ID:         "wfrun-bench",
+		Variables:  map[string]string{"env": "prod"},
+		Values:     map[string]string{"region": "us"},
+		LoopCounts: map[string]int{"step": 100},
+		Steps:      make([]protocol.WorkflowStepRun, 100),
+	}
+	for i := range 100 {
+		run.Steps[i] = protocol.WorkflowStepRun{
+			StepID:     fmt.Sprintf("step_%d", i),
+			Output:     "ok",
+			ExitCode:   0,
+			FinishedAt: &now,
+			WorkflowAttemptFields: protocol.WorkflowAttemptFields{
+				Outcome: "ok",
+				Outputs: map[string]any{"n": i},
+			},
+		}
+	}
+	e := &Engine{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		c := e.machineContext(run)
+		if len(c.outputs) != 100 {
+			b.Fatalf("outputs=%d", len(c.outputs))
+		}
+	}
+}
+
+func BenchmarkDispatchHookMiss_50Workflows(b *testing.B) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	e := NewEngine(st, am, nil)
+	b.Cleanup(func() {
+		e.Close()
+		_ = st.Close()
+	})
+	for i := range 50 {
+		trig := ""
+		if i%5 == 0 {
+			trig = fmt.Sprintf("hook:event.%d", i)
+		} else if i%5 == 1 {
+			trig = fmt.Sprintf("cron:%d * * * *", i%60)
+		}
+		_, err := e.Save(protocol.WorkflowSpec{
+			ID:      fmt.Sprintf("wf-%02d", i),
+			Name:    fmt.Sprintf("Workflow %d", i),
+			Trigger: trig,
+			Steps: []protocol.WorkflowStep{
+				{ID: "s1", Name: "Step 1", Kind: "shell", Command: "echo ok"},
+			},
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	payload := map[string]string{"session_id": "se-1", "status": "idle"}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		runs := e.DispatchHook("session.idle", "", payload)
+		if len(runs) != 0 {
+			b.Fatalf("unexpected runs=%d", len(runs))
+		}
+	}
+}
+
+func TestExtractJSONObjectFlatParity(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want map[string]any
+	}{
+		{
+			name: "flat_all_primitives",
+			in:   `{"outcome":"ok","count":42,"neg":-3.5,"exp":1e2,"flag":true,"off":false,"empty":null}`,
+			want: map[string]any{"outcome": "ok", "count": float64(42), "neg": float64(-3.5), "exp": float64(100), "flag": true, "off": false, "empty": nil},
+		},
+		{
+			name: "empty_object",
+			in:   `{}`,
+			want: map[string]any{},
+		},
+		{
+			name: "escaped_string_fallback",
+			in:   `{"msg":"line1\n\"quoted\""}`,
+			want: map[string]any{"msg": "line1\n\"quoted\""},
+		},
+		{
+			name: "nested_fallback",
+			in:   `{"outcome":"ok","nested":{"a":[1,2]}}`,
+			want: map[string]any{"outcome": "ok"},
+		},
+		{
+			name: "invalid_leading_zero_rejected",
+			in:   `{"bad":01}`,
+			want: nil,
+		},
+		{
+			name: "fence_at_head_of_long_text",
+			in:   "```json\n{\"outcome\":\"ok\"}\n```\n" + strings.Repeat("trailing log line\n", 400),
+			want: map[string]any{"outcome": "ok"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := extractJSONObject(tc.in)
+			if tc.want == nil {
+				if got != nil {
+					t.Fatalf("expected nil, got %#v", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("expected non-nil for %s", tc.name)
+			}
+			for k, wv := range tc.want {
+				if got[k] != wv {
+					t.Fatalf("key %q = %#v (%T), want %#v (%T)", k, got[k], got[k], wv, wv)
+				}
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -26,15 +28,15 @@ const (
 	HookWorkspaceArchiveAfter = "workspace.archive.after"
 	HookWorktreeCreateBefore  = "worktree.create.before"
 	HookWorktreeCreateAfter   = "worktree.create.after"
-	HookAgentCreateBefore     = "agent.create.before"
-	HookAgentCreateAfter      = "agent.create.after"
-	HookAgentOpenBefore       = "agent.open.before"
-	HookAgentArchiveAfter     = "agent.archive.after"
-	// HookAgentTurnBefore waits for every participant, in priority order, before a turn's prompt reaches the agent. Input: {"agent": {...}, "turnId": "...", "prompt": {"text": "...", "attachments": [...]}, "source": "user"|"queue"|"goal"|"schedule"|"agent"|"plugin"|"resume"}. Output, every field optional: {"text": "..."} replaces the prompt text, {"appendText": "..."} appends to it (after any replacement, separated by a blank line), {"cancel": true, "reason": "..."} drops the turn. Each participant sees the text the previous one returned; attachments are read-only, and daemon directives (a goal turn's verdict contract, another agent's message markup) are added after the hooks ran, so a plugin cannot strip them. A cancel stops the chain, records "Cancelled by <plugin>: <reason>" on the timeline and puts a user's own message back into the composer. Example, a prompt enhancer with "hookPriorities": {"agent.turn.before": 50} in its manifest whose hook script prints {"appendText": "Run the tests before you answer."}.
-	HookAgentTurnBefore = "agent.turn.before"
-	// HookAgentTurnAfter reaches every participant once a turn ended, without delaying the agent. Input: {"agent": {...}, "turnId": "...", "outcome": {"kind": "completed"|"failed"|"canceled", ...}}. Output, optional: {"continue": {"text": "..."}} asks the agent to go on with text as a new turn from source "plugin". The first continue in priority order wins, and only after a completed turn of an idle agent with no queued message, goal, pending permission or question; a plugin that continued the previous 3 turns in a row is refused until the user sends a message.
-	HookAgentTurnAfter = "agent.turn.after"
-	// HookToolPermissionBefore waits for participants, in priority order, before a tool request that would reach auto mode's review or the user's permission card. Input: {"agent": {...}, "request": AgentPermissionRequest, "action": {"kind": "read"|"edit"|"shell"|"network"|"other", "tool": "...", "paths": [...], "command": "...", "cwd": "..."}}. Output: {"decision": "allow"|"deny"|"ask", "reason": "...", "updatedInput": {...}}; updatedInput replaces the tool input and applies to allow only. The first allow or deny wins and is recorded on the timeline as the plugin's decision; ask or no answer leaves the request to auto mode or the user. It runs only for harnesses that route tool approvals through Kaji (Claude Code's can_use_tool, ACP session/request_permission, OpenCode permissions); agents in a bypass mode such as Full access never ask, so the hook never runs for them. Example, a guard whose hook script prints {"decision": "deny", "reason": "rm -rf outside the worktree"} when action.kind is "shell", action.command contains "rm -rf" and a path it names lies outside agent.cwd.
+	HookSessionCreateBefore   = "session.create.before"
+	HookSessionCreateAfter    = "session.create.after"
+	HookSessionOpenBefore     = "session.open.before"
+	HookSessionArchiveAfter   = "session.archive.after"
+	// HookSessionTurnBefore waits for every participant, in priority order, before a turn's prompt reaches the session. Input: {"session": {...}, "turnId": "...", "prompt": {"text": "...", "attachments": [...]}, "source": "user"|"queue"|"goal"|"schedule"|"session"|"plugin"|"resume"}. Output, every field optional: {"text": "..."} replaces the prompt text, {"appendText": "..."} appends to it (after any replacement, separated by a blank line), {"cancel": true, "reason": "..."} drops the turn. Each participant sees the text the previous one returned; attachments are read-only, and daemon directives (a goal turn's verdict contract, another session's message markup) are added after the hooks ran, so a plugin cannot strip them. A cancel stops the chain, records "Cancelled by <plugin>: <reason>" on the timeline and puts a user's own message back into the composer. Example, a prompt enhancer with "hookPriorities": {"session.turn.before": 50} in its manifest whose hook script prints {"appendText": "Run the tests before you answer."}.
+	HookSessionTurnBefore = "session.turn.before"
+	// HookSessionTurnAfter reaches every participant once a turn ended, without delaying the session. Input: {"session": {...}, "turnId": "...", "outcome": {"kind": "completed"|"failed"|"canceled", ...}}. Output, optional: {"continue": {"text": "..."}} asks the session to go on with text as a new turn from source "plugin". The first continue in priority order wins, and only after a completed turn of an idle session with no queued message, goal, pending permission or question; a plugin that continued the previous 3 turns in a row is refused until the user sends a message.
+	HookSessionTurnAfter = "session.turn.after"
+	// HookToolPermissionBefore waits for participants, in priority order, before a tool request that would reach auto mode's review or the user's permission card. Input: {"session": {...}, "request": SessionPermissionRequest, "action": {"kind": "read"|"edit"|"shell"|"network"|"other", "tool": "...", "paths": [...], "command": "...", "cwd": "..."}}. Output: {"decision": "allow"|"deny"|"ask", "reason": "...", "updatedInput": {...}}; updatedInput replaces the tool input and applies to allow only. The first allow or deny wins and is recorded on the timeline as the plugin's decision; ask or no answer leaves the request to auto mode or the user. It runs only for harnesses that route tool approvals through Kaji (Claude Code's can_use_tool, ACP session/request_permission, OpenCode permissions); sessions in a bypass mode such as Full access never ask, so the hook never runs for them. Example, a guard whose hook script prints {"decision": "deny", "reason": "rm -rf outside the worktree"} when action.kind is "shell", action.command contains "rm -rf" and a path it names lies outside agent.cwd.
 	HookToolPermissionBefore = "tool.permission.before"
 	HookTerminalCreateBefore = "terminal.create.before"
 	HookCommandRunBefore     = "command.run.before"
@@ -59,32 +61,47 @@ func (h hookParticipant) id() string { return h.plugin.ID }
 
 // participants returns every active plugin answering hook, by its manifest priority for the hook (lower first, see PluginManifest.HookPriorities) and then plugin ID.
 func (m *Manager) participants(hook string) []hookParticipant {
-	list, err := m.store.ListPlugins()
+	list, hooksDirs, err := m.listPluginsCached()
 	if err != nil {
 		return nil
 	}
+	m.mu.Lock()
+	global := m.global
+	hasProcs := len(m.procs) > 0
+	var procsCopy map[string]*pluginProcess
+	if hasProcs {
+		procsCopy = make(map[string]*pluginProcess, len(m.procs))
+		for id, proc := range m.procs {
+			if proc != nil && proc.alive() {
+				procsCopy[id] = proc
+			}
+		}
+	}
+	m.mu.Unlock()
+
 	var out []hookParticipant
-	for _, p := range list {
-		if !m.active(p) {
+	for i := range list {
+		p := list[i]
+		if !activeWithGlobal(p, global) {
 			continue
 		}
-		if proc := m.process(p.ID); proc != nil && proc.contributions().hasHook(hook) {
-			out = append(out, hookParticipant{plugin: p, proc: proc})
-			continue
+		if hasProcs {
+			if proc := procsCopy[p.ID]; proc != nil && proc.contributions().hasHook(hook) {
+				out = append(out, hookParticipant{plugin: p, proc: proc})
+				continue
+			}
 		}
 		if p.Source != "builtin" {
-			if rel := scriptHookPath(p, hook); rel != "" {
+			if rel := scriptHookPathAt(p, hooksDirs[i], hook); rel != "" {
 				out = append(out, hookParticipant{plugin: p, script: rel})
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		pi, pj := hookPriority(out[i].plugin, hook), hookPriority(out[j].plugin, hook)
-		if pi != pj {
-			return pi < pj
-		}
-		return out[i].id() < out[j].id()
-	})
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b hookParticipant) int {
+			return cmp.Or(cmp.Compare(hookPriority(a.plugin, hook), hookPriority(b.plugin, hook)), cmp.Compare(a.id(), b.id()))
+		})
+	}
 	return out
 }
 
@@ -169,33 +186,33 @@ func copyEnv(env map[string]string) map[string]string {
 	return out
 }
 
-// --- agent.create.before ---
+// --- session.create.before ---
 
-// AgentCreateHookRequest is agent.create.before's request: saved config (cwd and workspace fixed), initial-launch env, and metadata.
-type AgentCreateHookRequest struct {
-	Config      protocol.AgentConfig `json:"config"`
-	Cwd         string               `json:"cwd"`
-	Env         map[string]string    `json:"env,omitempty"`
-	Metadata    map[string]any       `json:"metadata"`
-	WorkspaceID string               `json:"workspaceId,omitempty"`
+// SessionCreateHookRequest is session.create.before's request: saved config (cwd and workspace fixed), initial-launch env, and metadata.
+type SessionCreateHookRequest struct {
+	Config      protocol.SessionConfig `json:"config"`
+	Cwd         string                 `json:"cwd"`
+	Env         map[string]string      `json:"env,omitempty"`
+	Metadata    map[string]any         `json:"metadata"`
+	WorkspaceID string                 `json:"workspaceId,omitempty"`
 }
 
-// AgentCreateBefore chains agent.create.before across plugins.
-func (m *Manager) AgentCreateBefore(ctx context.Context, req AgentCreateHookRequest) (AgentCreateHookRequest, error) {
+// SessionCreateBefore chains session.create.before across plugins.
+func (m *Manager) SessionCreateBefore(ctx context.Context, req SessionCreateHookRequest) (SessionCreateHookRequest, error) {
 	if req.Metadata == nil {
 		req.Metadata = map[string]any{}
 	}
-	for _, h := range m.participants(HookAgentCreateBefore) {
-		out, err := h.call(ctx, HookAgentCreateBefore, req.Cwd, map[string]any{"request": req})
+	for _, h := range m.participants(HookSessionCreateBefore) {
+		out, err := h.call(ctx, HookSessionCreateBefore, req.Cwd, map[string]any{"request": req})
 		if err != nil {
-			return req, hookFailure(h.id(), HookAgentCreateBefore, err)
+			return req, hookFailure(h.id(), HookSessionCreateBefore, err)
 		}
 		if out == nil {
 			continue
 		}
-		var next AgentCreateHookRequest
+		var next SessionCreateHookRequest
 		if err := json.Unmarshal(out, &next); err != nil {
-			return req, hookFailure(h.id(), HookAgentCreateBefore, fmt.Errorf("invalid result: %w", err))
+			return req, hookFailure(h.id(), HookSessionCreateBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		next.Cwd = req.Cwd
 		next.WorkspaceID = req.WorkspaceID
@@ -207,13 +224,13 @@ func (m *Manager) AgentCreateBefore(ctx context.Context, req AgentCreateHookRequ
 	return req, nil
 }
 
-// --- agent.open.before ---
+// --- session.open.before ---
 
-// AgentOpenRequest is agent.open.before's request. Only Env, AppendSystemPrompt, Tools, McpServers and Wrap may change.
-type AgentOpenRequest struct {
-	AgentID            string                              `json:"agentId"`
+// SessionOpenRequest is session.open.before's request. Only Env, AppendSystemPrompt, Tools, McpServers and Wrap may change.
+type SessionOpenRequest struct {
+	SessionID          string                              `json:"sessionId"`
 	WorkspaceID        string                              `json:"workspaceId,omitempty"`
-	ParentAgentID      string                              `json:"parentAgentId,omitempty"`
+	ParentSessionID    string                              `json:"parentSessionId,omitempty"`
 	Provider           string                              `json:"provider"`
 	Cwd                string                              `json:"cwd"`
 	Title              string                              `json:"title,omitempty"`
@@ -227,38 +244,38 @@ type AgentOpenRequest struct {
 	Wrap               []string                            `json:"wrap,omitempty"`
 }
 
-// AgentLaunch is the merged launch-only contribution of every agent.open.before hook.
-type AgentLaunch struct {
+// SessionLaunch is the merged launch-only contribution of every session.open.before hook.
+type SessionLaunch struct {
 	Env                map[string]string
 	Wrap               []string
 	AppendSystemPrompt []string
 	McpServers         map[string]protocol.McpServerConfig
 }
 
-// AgentOpenBefore chains agent.open.before. Env, system prompt additions and the wrap accumulate across plugins; tools and MCP servers are per plugin and merged in participant order, failing on a name collision. Attached tools are served through the plugin tools MCP endpoint.
-func (m *Manager) AgentOpenBefore(ctx context.Context, req AgentOpenRequest) (AgentLaunch, error) {
-	launch := AgentLaunch{Env: copyEnv(req.Env), McpServers: map[string]protocol.McpServerConfig{}}
+// SessionOpenBefore chains session.open.before. Env, system prompt additions and the wrap accumulate across plugins; tools and MCP servers are per plugin and merged in participant order, failing on a name collision. Attached tools are served through the plugin tools MCP endpoint.
+func (m *Manager) SessionOpenBefore(ctx context.Context, req SessionOpenRequest) (SessionLaunch, error) {
+	launch := SessionLaunch{Env: copyEnv(req.Env), McpServers: map[string]protocol.McpServerConfig{}}
 	if req.Labels == nil {
 		req.Labels = map[string]string{}
 	}
 	serverOwner := map[string]string{}
-	for _, h := range m.participants(HookAgentOpenBefore) {
+	for _, h := range m.participants(HookSessionOpenBefore) {
 		in := req
 		in.Env = copyEnv(launch.Env)
 		in.AppendSystemPrompt = append([]string(nil), launch.AppendSystemPrompt...)
 		in.Wrap = launch.Wrap
 		in.Tools = []string{}
 		in.McpServers = map[string]protocol.McpServerConfig{}
-		out, err := h.call(ctx, HookAgentOpenBefore, req.Cwd, map[string]any{"request": in})
+		out, err := h.call(ctx, HookSessionOpenBefore, req.Cwd, map[string]any{"request": in})
 		if err != nil {
-			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+			return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, err)
 		}
 		if out == nil {
 			continue
 		}
-		var next AgentOpenRequest
+		var next SessionOpenRequest
 		if err := json.Unmarshal(out, &next); err != nil {
-			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, fmt.Errorf("invalid result: %w", err))
+			return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, fmt.Errorf("invalid result: %w", err))
 		}
 		if next.Env != nil {
 			launch.Env = next.Env
@@ -266,36 +283,36 @@ func (m *Manager) AgentOpenBefore(ctx context.Context, req AgentOpenRequest) (Ag
 		launch.AppendSystemPrompt = next.AppendSystemPrompt
 		wrap, err := keepSelectedWrap(launch.Wrap, next.Wrap)
 		if err != nil {
-			return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+			return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, err)
 		}
 		launch.Wrap = wrap
 		for name, cfg := range next.McpServers {
 			if prev, dup := serverOwner[name]; dup {
-				return AgentLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
+				return SessionLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
 			}
 			serverOwner[name] = h.id()
 			launch.McpServers[name] = cfg
 		}
 		if len(next.Tools) > 0 {
 			if h.proc == nil {
-				return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, errors.New("tools require a plugin server process"))
+				return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, errors.New("tools require a plugin server process"))
 			}
 			var defs []ToolContribution
 			contrib := h.proc.contributions()
 			for _, name := range next.Tools {
 				def, ok := contrib.tool(name)
 				if !ok {
-					return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, fmt.Errorf("unknown tool %q", name))
+					return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, fmt.Errorf("unknown tool %q", name))
 				}
 				defs = append(defs, def)
 			}
 			name := "plugin-" + h.id()
 			if prev, dup := serverOwner[name]; dup {
-				return AgentLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
+				return SessionLaunch{}, fmt.Errorf("MCP server %q from plugin %s collides with plugin %s", name, h.id(), prev)
 			}
-			cfg, err := m.tools.attach(h.id(), toolAgent{ID: req.AgentID, WorkspaceID: req.WorkspaceID, ParentAgentID: req.ParentAgentID, Provider: req.Provider, Cwd: req.Cwd, Title: req.Title}, defs)
+			cfg, err := m.tools.attach(h.id(), toolSession{ID: req.SessionID, WorkspaceID: req.WorkspaceID, ParentSessionID: req.ParentSessionID, Provider: req.Provider, Cwd: req.Cwd, Title: req.Title}, defs)
 			if err != nil {
-				return AgentLaunch{}, hookFailure(h.id(), HookAgentOpenBefore, err)
+				return SessionLaunch{}, hookFailure(h.id(), HookSessionOpenBefore, err)
 			}
 			serverOwner[name] = h.id()
 			launch.McpServers[name] = cfg
@@ -310,7 +327,7 @@ func (m *Manager) AgentOpenBefore(ctx context.Context, req AgentOpenRequest) (Ag
 type TerminalCreateRequest struct {
 	WorkspaceID string            `json:"workspaceId"`
 	Cwd         string            `json:"cwd"`
-	Source      string            `json:"source"` // "client" | "agent" | "script" | "worktree"
+	Source      string            `json:"source"` // "client" | "session" | "script" | "worktree"
 	Name        string            `json:"name,omitempty"`
 	Command     string            `json:"command,omitempty"`
 	Args        []string          `json:"args,omitempty"`
@@ -384,12 +401,40 @@ func (m *Manager) CommandRunBefore(ctx context.Context, req CommandRunRequest) (
 	return req, nil
 }
 
+var (
+	bashPathMu   sync.RWMutex
+	bashPathEnv  string
+	bashPathVal  string
+	bashPathInit bool
+)
+
 // LifecycleShellArgv is how a worktree setup/teardown command line runs: bash -c on macOS and Linux (sh when bash is missing), cmd /C on Windows.
 func LifecycleShellArgv(command string) []string {
 	if runtime.GOOS == "windows" {
 		return []string{"cmd", "/C", command}
 	}
-	if p, err := exec.LookPath("bash"); err == nil {
+	pathEnv := os.Getenv("PATH")
+	bashPathMu.RLock()
+	if bashPathInit && bashPathEnv == pathEnv {
+		p := bashPathVal
+		bashPathMu.RUnlock()
+		if p != "" {
+			return []string{p, "-c", command}
+		}
+		return []string{"/bin/sh", "-c", command}
+	}
+	bashPathMu.RUnlock()
+
+	p, err := exec.LookPath("bash")
+	if err != nil {
+		p = ""
+	}
+	bashPathMu.Lock()
+	bashPathEnv = pathEnv
+	bashPathVal = p
+	bashPathInit = true
+	bashPathMu.Unlock()
+	if p != "" {
 		return []string{p, "-c", command}
 	}
 	return []string{"/bin/sh", "-c", command}
@@ -578,7 +623,7 @@ func (m *Manager) WorktreeCreateAfter(ctx context.Context, wt WorktreeInfo) erro
 
 // --- notification hooks ---
 
-// Notify fires a non-waiting hook (agent.create.after, agent.archive.after, workspace.create.after, ...). Errors are logged against the plugin and the operation continues.
+// Notify fires a non-waiting hook (session.create.after, session.archive.after, workspace.create.after, ...). Errors are logged against the plugin and the operation continues.
 func (m *Manager) Notify(hook, cwd string, event any) {
 	parts := m.participants(hook)
 	if len(parts) == 0 {

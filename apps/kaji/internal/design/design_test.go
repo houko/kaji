@@ -2,8 +2,10 @@ package design
 
 import (
 	"html"
+	"path"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestVersionNeverTargetsOriginal(t *testing.T) {
@@ -65,9 +67,85 @@ func TestRevisionKeepsFormat(t *testing.T) {
 func TestPreviewLinksStayInDesign(t *testing.T) {
 	for _, run := range []bool{false, true} {
 		page := html.UnescapeString(Preview("<a href='#walks'>Walks</a>", run))
+		if !strings.Contains(page, "background:#fff") {
+			t.Errorf("interactive=%t: a page without a background would show the app's", run)
+		}
 		base, policy := strings.Index(page, `<base href="about:srcdoc">`), strings.Index(page, "Content-Security-Policy")
 		if base < 0 || base > policy {
 			t.Errorf("interactive=%t: base at %d, policy at %d", run, base, policy)
+		}
+	}
+}
+
+func TestNameSaysWhatItIs(t *testing.T) {
+	for text, want := range map[string]string{
+		"A weekend field guide for the coastal trail, on phones": "designs/web-weekend-field-guide-coastal-",
+		"周末海岸徒步指南":                                               "designs/web-",
+		"../../etc/passwd":                                       "designs/web-etc-passwd-",
+	} {
+		got := Brief{Kind: Web, Text: text}.Generate()
+		if !strings.HasPrefix(got.Path, want) || len(got.Path) != len(want)+len("abcdef.html") || !ValidPath(got.Path) {
+			t.Errorf("%q became %s", text, got.Path)
+		}
+		if !strings.Contains(got.Prompt[:min(120, len(got.Prompt))], got.Path) {
+			t.Error("the prompt does not start with its file")
+		}
+		next := Brief{Kind: Web, Source: got.Path, Text: "Make the title smaller"}.Generate()
+		if next.Path == got.Path || !strings.HasPrefix(next.Path, want) || len(next.Path) != len(got.Path) {
+			t.Errorf("a revision of %s became %s", got.Path, next.Path)
+		}
+	}
+}
+
+func TestLogoAsksForReadableMarkup(t *testing.T) {
+	first := Brief{Kind: Logo, Text: "Harbour, a sailing log"}.Generate()
+	if KindOf(first.Path) != Logo || !strings.HasPrefix(first.Path, "designs/logo-harbour-sailing-log-") {
+		t.Fatalf("path %q", first.Path)
+	}
+	for _, part := range []string{"four concepts", `data-logo="its name"`, `viewBox="0 0 1024 1024"`, `data-layer="background"`, `data-layer="foreground"`, "16 px", "Harbour, a sailing log"} {
+		if !strings.Contains(first.Prompt, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	if strings.Contains(first.Prompt, "inline CSS, JavaScript") {
+		t.Error("asks for scripts, which an icon cannot hold")
+	}
+	for element, want := range map[string]string{ConceptHint("Sail"): "Work on the selected concept only", "": "Keep every concept"} {
+		next := Brief{Kind: Web, Source: first.Path, Element: element, Text: "Rounder"}.Generate()
+		if KindOf(next.Path) != Logo || !strings.Contains(next.Prompt, want) || !strings.Contains(next.Prompt, "data-layer") || strings.Contains(next.Prompt, "four concepts") {
+			t.Errorf("revision with %q: %s\n%s", element, next.Path, next.Prompt)
+		}
+	}
+	if name, ok := ConceptOf(ConceptHint("Sail")); name != "Sail" || !ok {
+		t.Error("a concept's hint does not name it")
+	}
+	if _, ok := ConceptOf("svg > g"); ok {
+		t.Error("a picked element counts as a concept")
+	}
+}
+
+func TestValidPathParity(t *testing.T) {
+	ref := func(name string) bool {
+		if name == "" || !strings.EqualFold(path.Ext(name), ".html") || strings.IndexByte(name, '\\') >= 0 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return false
+		}
+		if name != path.Clean(name) {
+			return false
+		}
+		dir := path.Dir(name)
+		return dir == "." || dir == "designs"
+	}
+	cases := []string{
+		"", ".html", ".HTML", "a.html", "a.HTML", "designs/.html", "designs/a.html",
+		"designs/a.HtMl", "designs/sub/a.html", "designs//a.html", "designs/./a.html",
+		"designs/../a.html", "./a.html", "../a.html", "/a.html", "a\\b.html",
+		"designs/a\\b.html", "a\x00.html", "a\x1f.html", "a\x7f.html", "a\u0085.html",
+		"设计.html", "designs/设计.html", "designs/设计/a.html", "designs/", "designs",
+		"a.htm", "a.htmlx", "designs/web-123456.html",
+	}
+	for _, tc := range cases {
+		if got, want := ValidPath(tc), ref(tc); got != want {
+			t.Errorf("ValidPath(%q) = %v, want %v", tc, got, want)
 		}
 	}
 }

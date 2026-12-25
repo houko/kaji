@@ -3,12 +3,12 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,14 +47,16 @@ func (o *OpenCodeProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return caps
 }
 
+var openCodeModes = []protocol.SessionMode{
+	{ID: "build", Label: "Build", Description: "Full coding and editing access"},
+	{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
+	autoMode,
+}
+
 func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	snap := o.ACPProvider.Snapshot(ctx)
 	snap.DefaultModeID = "build"
-	snap.Modes = []protocol.AgentMode{
-		{ID: "build", Label: "Build", Description: "Full coding and editing access"},
-		{ID: "plan", Label: "Plan", Description: "Read-only exploration and planning"},
-		autoMode,
-	}
+	snap.Modes = openCodeModes
 	if major, ok := openCodeMajor(snap.Version); ok && major < 2 {
 		snap.Status = protocol.ProviderStatusUnavailable
 		snap.Error = openCodeOutdated(snap.Version).Error()
@@ -62,15 +64,48 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 	return snap
 }
 
-var openCodeVersionPattern = regexp.MustCompile(`(?:^|\s)v?(\d+)\.\d+\.\d+`)
-
+// openCodeMajor extracts the major version from the first `(?:^|\s)v?(\d+)\.\d+\.\d+` token without regex allocations.
 func openCodeMajor(version string) (int, bool) {
-	m := openCodeVersionPattern.FindStringSubmatch(version)
-	if m == nil {
-		return 0, false
+	n := len(version)
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			prev := version[i-1]
+			if prev != ' ' && prev != '\t' && prev != '\n' && prev != '\r' && prev != '\v' && prev != '\f' {
+				continue
+			}
+		}
+		j := i
+		if j < n && version[j] == 'v' {
+			j++
+		}
+		d1Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d1Start || j >= n || version[j] != '.' {
+			continue
+		}
+		d1End := j
+		j++
+		d2Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d2Start || j >= n || version[j] != '.' {
+			continue
+		}
+		j++
+		d3Start := j
+		for j < n && version[j] >= '0' && version[j] <= '9' {
+			j++
+		}
+		if j == d3Start {
+			continue
+		}
+		major, err := strconv.Atoi(version[d1Start:d1End])
+		return major, err == nil
 	}
-	major, err := strconv.Atoi(m[1])
-	return major, err == nil
+	return 0, false
 }
 
 func openCodeOutdated(version string) error {
@@ -138,8 +173,8 @@ func (o *OpenCodeProvider) FetchCatalogIn(ctx context.Context, launch LaunchOver
 
 // Compact runs OpenCode's /compact command, which answers the prompt once the summary is stored.
 func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error) {
-	if req.Resume == nil || req.Resume.SessionID == "" {
-		return TurnResult{}, errors.New("this agent has no OpenCode session to compact yet")
+	if req.Resume == nil || req.Resume.ProviderSessionID == "" {
+		return TurnResult{}, errors.New("this session has no OpenCode session to compact yet")
 	}
 	turn := req.TurnRequest
 	turn.Prompt = compactCommand(req.Instructions)
@@ -178,7 +213,7 @@ func (o *OpenCodeProvider) openSession(ctx context.Context, cwd string, onNotify
 }
 
 // ListSessions lists the latest OpenCode sessions, those of cwd when it is set, without the child sessions its subagents ran in.
-func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (o *OpenCodeProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	if _, ok := lookupBinary(o.conf.BinaryPath, "opencode"); !ok {
 		return nil, nil
 	}
@@ -214,7 +249,7 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 		if _, child := s.Meta["opencode/child-session"]; child || s.SessionID == "" {
 			continue
 		}
-		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", SessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
+		out = append(out, protocol.ProviderSessionSummary{Provider: "opencode", ProviderSessionID: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdatedAt: s.UpdatedAt})
 		if len(out) == 25 {
 			break
 		}
@@ -223,8 +258,8 @@ func (o *OpenCodeProvider) ListSessions(ctx context.Context, cwd string) ([]prot
 }
 
 // ReadSessionHistory rebuilds a session's timeline from the conversation session/load streams.
-func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
+func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, providerSessionID, cwd string) ([]protocol.TimelineItem, error) {
+	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
 	var mu sync.Mutex
@@ -243,23 +278,232 @@ func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cw
 	if cwd == "" {
 		cwd = probeDir()
 	}
-	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
+	if _, err := rpc.Call(ctx, "session/load", map[string]any{"sessionId": providerSessionID, "cwd": cwd, "mcpServers": []any{}}); err != nil {
 		return nil, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return h.items, nil
+	return h.finish(), nil
 }
 
-// acpHistory collects replayed session updates as timeline items, joining the chunks of one message.
+// acpHistory collects replayed session updates as timeline items, joining the chunks of one message in O(N) time.
 type acpHistory struct {
 	items []protocol.TimelineItem
-	// last is the message the latest item belongs to; empty when it is not text.
-	last  string
-	tools map[string]int
+	// lastType / lastMsgID identify the message the latest item belongs to; zero when it is not text.
+	lastType  protocol.TimelineItemType
+	lastMsgID string
+	lastBuf   strings.Builder
+	scratch   []byte
+	tools     map[string]int
+}
+
+var sysInstructionsPrefixBytes = []byte("<system-instructions>")
+
+func (h *acpHistory) flush() {
+	if h.lastType != "" && h.lastBuf.Len() > 0 && len(h.items) > 0 {
+		h.items[len(h.items)-1].Text = h.lastBuf.String()
+	}
+	h.lastBuf.Reset()
+}
+
+func (h *acpHistory) finish() []protocol.TimelineItem {
+	h.flush()
+	return h.items
+}
+
+// fastExtractACPHistoryChunk parses replayed text/thought/user message chunks without reflection,
+// returning zero-copy byte slices into raw (or *scratch when escaped) so replayed chunks avoid
+// per-chunk string allocations.
+func fastExtractACPHistoryChunk(raw []byte, scratch *[]byte) (typ protocol.TimelineItemType, midBytes []byte, midAllocated string, textBytes []byte, ok bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", nil, "", nil, false
+	}
+	i = skipJSONWS(raw, i+1)
+	var seenUpd, hasText bool
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
+		if !kok {
+			return "", nil, "", nil, false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return "", nil, "", nil, false
+		}
+		i = skipJSONWS(raw, i+1)
+		if string(raw[kStart:kEnd]) == "update" {
+			if seenUpd || i >= len(raw) || raw[i] != '{' {
+				return "", nil, "", nil, false
+			}
+			seenUpd = true
+			i = skipJSONWS(raw, i+1)
+			for i < len(raw) && raw[i] != '}' {
+				ukStart, ukEnd, unext, uok := scanSimpleJSONString(raw, i)
+				if !uok {
+					return "", nil, "", nil, false
+				}
+				i = skipJSONWS(raw, unext)
+				if i >= len(raw) || raw[i] != ':' {
+					return "", nil, "", nil, false
+				}
+				i = skipJSONWS(raw, i+1)
+				switch string(raw[ukStart:ukEnd]) {
+				case "sessionUpdate":
+					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+					if !vok {
+						return "", nil, "", nil, false
+					}
+					switch string(raw[vStart:vEnd]) {
+					case "user_message_chunk":
+						typ = protocol.TimelineUserMessage
+					case "agent_message_chunk":
+						typ = protocol.TimelineAssistantMessage
+					case "agent_thought_chunk":
+						typ = protocol.TimelineReasoning
+					default:
+						return "", nil, "", nil, false
+					}
+					i = vnext
+				case "messageId":
+					if ms, me, vnext, vok := scanSimpleJSONString(raw, i); vok {
+						midBytes = raw[ms:me]
+						midAllocated = ""
+						i = vnext
+					} else {
+						s, vnext, vok := readFastJSONString(raw, i)
+						if !vok {
+							return "", nil, "", nil, false
+						}
+						midBytes = nil
+						midAllocated = s
+						i = vnext
+					}
+				case "content":
+					if i >= len(raw) || raw[i] != '{' {
+						return "", nil, "", nil, false
+					}
+					i = skipJSONWS(raw, i+1)
+					for i < len(raw) && raw[i] != '}' {
+						ckStart, ckEnd, cnext, cok := scanSimpleJSONString(raw, i)
+						if !cok {
+							return "", nil, "", nil, false
+						}
+						i = skipJSONWS(raw, cnext)
+						if i >= len(raw) || raw[i] != ':' {
+							return "", nil, "", nil, false
+						}
+						i = skipJSONWS(raw, i+1)
+						if string(raw[ckStart:ckEnd]) == "text" {
+							tb, tnext, tok := readFastJSONBytes(raw, i, scratch)
+							if !tok {
+								return "", nil, "", nil, false
+							}
+							textBytes = tb
+							hasText = true
+							i = tnext
+						} else {
+							var sok bool
+							i, sok = skipJSONValue(raw, i, 0)
+							if !sok {
+								return "", nil, "", nil, false
+							}
+						}
+						i = skipJSONWS(raw, i)
+						if i < len(raw) && raw[i] == ',' {
+							i = skipJSONWS(raw, i+1)
+							if i >= len(raw) || raw[i] == '}' {
+								return "", nil, "", nil, false
+							}
+						} else if i >= len(raw) || raw[i] != '}' {
+							return "", nil, "", nil, false
+						}
+					}
+					if i >= len(raw) || raw[i] != '}' {
+						return "", nil, "", nil, false
+					}
+					i++
+				default:
+					var sok bool
+					i, sok = skipJSONValue(raw, i, 0)
+					if !sok {
+						return "", nil, "", nil, false
+					}
+				}
+				i = skipJSONWS(raw, i)
+				if i < len(raw) && raw[i] == ',' {
+					i = skipJSONWS(raw, i+1)
+					if i >= len(raw) || raw[i] == '}' {
+						return "", nil, "", nil, false
+					}
+				} else if i >= len(raw) || raw[i] != '}' {
+					return "", nil, "", nil, false
+				}
+			}
+			if i >= len(raw) || raw[i] != '}' {
+				return "", nil, "", nil, false
+			}
+			i++
+		} else {
+			var sok bool
+			i, sok = skipJSONValue(raw, i, 0)
+			if !sok {
+				return "", nil, "", nil, false
+			}
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return "", nil, "", nil, false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return "", nil, "", nil, false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || typ == "" || !hasText {
+		return "", nil, "", nil, false
+	}
+	return typ, midBytes, midAllocated, textBytes, true
+}
+
+func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text string) {
+	// Kaji's own instructions went out as a separate block of the prompt.
+	if text == "" || (typ == protocol.TimelineUserMessage && strings.HasPrefix(text, "<system-instructions>")) {
+		return
+	}
+	if h.lastType == typ && h.lastMsgID == msgID {
+		writeBuilderString2x(&h.lastBuf, text)
+		return
+	}
+	h.flush()
+	h.lastType = typ
+	h.lastMsgID = msgID
+	writeBuilderString2x(&h.lastBuf, text)
+	h.items = append(h.items, protocol.TimelineItem{Type: typ})
 }
 
 func (h *acpHistory) add(raw json.RawMessage) {
+	if typ, midBytes, midAlloc, textBytes, ok := fastExtractACPHistoryChunk(raw, &h.scratch); ok {
+		if len(textBytes) == 0 || (typ == protocol.TimelineUserMessage && bytes.HasPrefix(textBytes, sysInstructionsPrefixBytes)) {
+			return
+		}
+		if midBytes != nil {
+			if h.lastType == typ && string(midBytes) == h.lastMsgID {
+				writeBuilderBytes2x(&h.lastBuf, textBytes)
+				return
+			}
+			midAlloc = string(midBytes)
+		} else if h.lastType == typ && midAlloc == h.lastMsgID {
+			writeBuilderBytes2x(&h.lastBuf, textBytes)
+			return
+		}
+		h.flush()
+		h.lastType = typ
+		h.lastMsgID = midAlloc
+		writeBuilderBytes2x(&h.lastBuf, textBytes)
+		h.items = append(h.items, protocol.TimelineItem{Type: typ})
+		return
+	}
 	var p struct {
 		Update struct {
 			Kind      string          `json:"sessionUpdate"`
@@ -276,27 +520,24 @@ func (h *acpHistory) add(raw json.RawMessage) {
 		return
 	}
 	u := p.Update
-	kinds := map[string]protocol.TimelineItemType{
-		"user_message_chunk":  protocol.TimelineUserMessage,
-		"agent_message_chunk": protocol.TimelineAssistantMessage,
-		"agent_thought_chunk": protocol.TimelineReasoning,
+	var typ protocol.TimelineItemType
+	isChunk := true
+	switch u.Kind {
+	case "user_message_chunk":
+		typ = protocol.TimelineUserMessage
+	case "agent_message_chunk":
+		typ = protocol.TimelineAssistantMessage
+	case "agent_thought_chunk":
+		typ = protocol.TimelineReasoning
+	default:
+		isChunk = false
 	}
-	if typ, ok := kinds[u.Kind]; ok {
+	if isChunk {
 		var content struct {
 			Text string `json:"text"`
 		}
 		_ = json.Unmarshal(u.Content, &content)
-		// Kaji's own instructions went out as a separate block of the prompt.
-		if content.Text == "" || (typ == protocol.TimelineUserMessage && strings.HasPrefix(content.Text, "<system-instructions>")) {
-			return
-		}
-		key := u.Kind + "\x00" + u.MessageID
-		if h.last == key {
-			h.items[len(h.items)-1].Text += content.Text
-			return
-		}
-		h.last = key
-		h.items = append(h.items, protocol.TimelineItem{Type: typ, Text: content.Text})
+		h.appendChunk(typ, u.MessageID, content.Text)
 		return
 	}
 	if u.Kind != "tool_call" && u.Kind != "tool_call_update" || u.CallID == "" {
@@ -304,9 +545,11 @@ func (h *acpHistory) add(raw json.RawMessage) {
 	}
 	i, seen := h.tools[u.CallID]
 	if !seen {
+		h.flush()
 		i = len(h.items)
 		h.tools[u.CallID] = i
-		h.last = ""
+		h.lastType = ""
+		h.lastMsgID = ""
 		h.items = append(h.items, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: u.CallID, ToolName: u.Title, ToolStatus: protocol.ToolCallCompleted})
 	}
 	it := &h.items[i]

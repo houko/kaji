@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,26 @@ type Service struct {
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
 	signIns   signInCache
+	layouts   repoLayoutCache
+
+	commitDiffs      commitDiffCache
+	mergeBases       oidPairCache
+	ancestors        ancestorCache
+	blobs            blobObjectCache
+	lastTrackedDirty sync.Map // map[string]bool (topLevel -> last LocalStatus had tracked changes)
+	commitDiffFlight sharedReads
+	statusFlight     sharedReads
+	diffFlight       sharedReads
+	worktreeFlight   sharedReads
+	cleanupFlight    sharedReads
+
+	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
+	foundPRs sync.Map
+}
+
+type foundPR struct {
+	branch string
+	pr     protocol.PullRequestInfo
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -87,19 +108,35 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 			return out, nil
 		}
 		// Another git process holds the index lock for a moment, such as a diff refreshing the index, which git does whenever it can take the lock. git exits before changing anything or running hooks when it cannot take the lock, so the command can run again.
-		if attempt < indexLockAttempts && strings.Contains(err.stderr, "index.lock") && ctx.Err() == nil {
-			select {
-			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
-				continue
-			case <-ctx.Done():
-			}
+		if (strings.Contains(err.stderr, "index.lock") || err.halfWrittenWorktree()) && waitForOtherGit(ctx, attempt) {
+			continue
 		}
 		return out, err
 	}
 }
 
-// indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
-const indexLockAttempts = 6
+// otherGitAttempts bounds how often a command runs that another git process was in the way of, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
+const otherGitAttempts = 6
+
+// waitForOtherGit waits before a command that another git process was in the way of runs again. It is false when attempt was the last one or ctx is over.
+func waitForOtherGit(ctx context.Context, attempt int) bool {
+	if attempt >= otherGitAttempts || ctx.Err() != nil {
+		return false
+	}
+	select {
+	case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+var halfWrittenWorktreeRe = regexp.MustCompile(`(?m)^fatal: failed to read .*[/\\]worktrees[/\\].*[/\\]commondir\b`)
+
+// halfWrittenWorktree reports that git gave up because another git process was adding a worktree to the repository. git reads the records of all worktrees when it creates or deletes a branch or a worktree, and one that is being written has an empty commondir file for a moment.
+func (e *gitCmdError) halfWrittenWorktree() bool {
+	return halfWrittenWorktreeRe.MatchString(e.stderr)
+}
 
 // gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it. LANGUAGE=C keeps git's messages in English whatever the user's locale, because failures are recognized by their text; unlike LC_ALL it leaves the encoding that hooks run with alone.
 func gitEnv(extra ...string) []string {
@@ -136,12 +173,15 @@ func (e *gitCmdError) output() string {
 
 // IsGitRepo reports whether cwd sits inside a git work tree.
 func (s *Service) IsGitRepo(ctx context.Context, cwd string) bool {
-	out, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	return err == nil && strings.TrimSpace(out) == "true"
+	_, ok := s.repoLayout(ctx, cwd)
+	return ok
 }
 
 // RepoRoot returns the top-level directory of the git repository containing cwd.
 func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.topLevel, nil
+	}
 	out, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
@@ -151,7 +191,10 @@ func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
 
 // DirInRepo returns the path of cwd below the root of its repository, with slashes, and "" at the root or outside a repository.
 func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(runGitOut(ctx, cwd, "rev-parse", "--show-prefix"), "\n"), "/")
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.dirInRepo
+	}
+	return ""
 }
 
 // RemoteURL returns the origin remote URL if configured.
@@ -175,15 +218,35 @@ func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
 
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
-	if out, err := runGit(ctx, cwd, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
-		branch := strings.TrimPrefix(strings.TrimSpace(out), "refs/remotes/origin/")
-		if branch != "" {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if branch, ok := readDirectDefaultBranch(layout); ok {
 			return branch
 		}
 	}
-	for _, candidate := range []string{"main", "master"} {
-		if _, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+candidate); err == nil {
-			return candidate
+	return s.defaultBranchViaGit(ctx, cwd)
+}
+
+func (s *Service) defaultBranchViaGit(ctx context.Context, cwd string) string {
+	if out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"); err == nil {
+		var hasMain, hasMaster bool
+		for line := range strings.SplitSeq(out, "\n") {
+			ref, sym, _ := strings.Cut(line, "\t")
+			switch ref {
+			case "refs/remotes/origin/HEAD":
+				if branch, ok := strings.CutPrefix(strings.TrimSpace(sym), "refs/remotes/origin/"); ok && branch != "" {
+					return branch
+				}
+			case "refs/heads/main":
+				hasMain = true
+			case "refs/heads/master":
+				hasMaster = true
+			}
+		}
+		if hasMain {
+			return "main"
+		}
+		if hasMaster {
+			return "master"
 		}
 	}
 	if branch := s.CurrentBranch(ctx, cwd); branch != "" {
@@ -197,40 +260,133 @@ func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
 
 // Status inspects git status, ahead/behind, diff stats, and optional PR info for cwd.
 func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
-	st := s.LocalStatus(ctx, cwd, baseBranch)
-	if !st.IsGitRepo {
-		return st
+	st, _ := s.ReadStatus(ctx, cwd, baseBranch)
+	return st
+}
+
+// ReadStatus is Status for a caller that replaces what is known about cwd: the error says that git could not finish, so the status shows less than there is. A forge that does not answer is no error; the branch keeps the pull request it was last seen with.
+func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	st, err := s.localStatus(ctx, cwd, baseBranch)
+	if err != nil || !st.IsGitRepo {
+		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
 	st.Forge = s.ForgeInfo(ctx, cwd)
-	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		if st.Forge != nil {
-			st.PullRequest = s.currentPR(ctx, cwd, st.Forge)
-		} else {
-			st.PullRequest = stampPR(s.lookupGitHubPR(ctx, cwd), "github")
-		}
+	if ctx.Err() != nil {
+		return st, ctx.Err()
 	}
-	return st
+	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
+		var pr *protocol.PullRequestInfo
+		if st.Forge != nil {
+			pr, err = s.currentPR(ctx, cwd, st.Forge)
+		} else {
+			pr, err = s.lookupGitHubPR(ctx, cwd)
+			pr = stampPR(pr, "github")
+		}
+		if err == nil {
+			s.noteFoundPR(cwd, st.Branch, pr)
+		} else if known, ok := s.foundPRs.Load(filepath.Clean(cwd)); ok && known.(foundPR).branch == st.Branch {
+			last := known.(foundPR).pr
+			pr = stampPR(&last, "github")
+		}
+		st.PullRequest = pr
+	}
+	return st, nil
+}
+
+// noteFoundPR records what the forge answered about branch, checked out at cwd: its pull request, or nil when it has none.
+func (s *Service) noteFoundPR(cwd, branch string, pr *protocol.PullRequestInfo) {
+	if pr == nil {
+		s.foundPRs.Delete(filepath.Clean(cwd))
+		return
+	}
+	s.foundPRs.Store(filepath.Clean(cwd), foundPR{branch: branch, pr: *pr})
 }
 
 // LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.
 func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string) protocol.CheckoutStatus {
+	st, _ := s.localStatus(ctx, cwd, baseBranch)
+	return st
+}
+
+// localStatus is LocalStatus, with an error when git status failed or ctx ended before everything was read.
+func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
 	st := protocol.CheckoutStatus{
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
-	where, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree", "--show-prefix")
-	inside, dir, _ := strings.Cut(where, "\n")
-	if err != nil || inside != "true" {
-		return st
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
+		return st, ctx.Err()
 	}
-	st.IsGitRepo, st.Dir = true, strings.TrimSuffix(strings.TrimSuffix(dir, "\n"), "/")
+	if ctx.Err() != nil {
+		return s.localStatusUncached(ctx, cwd, layout, baseBranch)
+	}
+	key := filepath.Clean(cwd) + "\x00" + baseBranch
+	val, err := s.statusFlight.do(ctx, key, func(ctx context.Context) (any, error) {
+		return s.localStatusUncached(ctx, cwd, layout, baseBranch)
+	})
+	out, ok := val.(protocol.CheckoutStatus)
+	if !ok {
+		return st, err
+	}
+	out.Cwd = cwd
+	out.ConflictFiles = slices.Clone(out.ConflictFiles)
+	return out, err
+}
+
+func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout repoLayout, baseBranch string) (protocol.CheckoutStatus, error) {
+	st := protocol.CheckoutStatus{
+		Cwd:       cwd,
+		UpdatedAt: time.Now().UTC(),
+		IsGitRepo: true,
+		Dir:       layout.dirInRepo,
+	}
 	if baseBranch == "" {
-		baseBranch = s.DefaultBranch(ctx, cwd)
+		if branch, ok := readDirectDefaultBranch(layout); ok {
+			baseBranch = branch
+		} else {
+			baseBranch = s.defaultBranchViaGit(ctx, cwd)
+		}
 	}
 	st.BaseBranch = baseBranch
 
-	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+	var (
+		untrackedPaths  []string
+		hasUntrackedDir bool
+		out             string
+		err             error
+		trackedAdd      int
+		trackedDel      int
+		preDiffDone     bool
+	)
+	speculateDiff := false
+	if v, ok := s.lastTrackedDirty.Load(layout.topLevel); ok && v.(bool) {
+		speculateDiff = true
+	}
+	var preHead string
+	var preHeadOK bool
+	if speculateDiff {
+		preHead, preHeadOK = readDirectHeadOrEmptyTree(layout)
+	}
+	if preHeadOK {
+		var pwg sync.WaitGroup
+		pwg.Add(2)
+		go func() {
+			defer pwg.Done()
+			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+		}()
+		go func() {
+			defer pwg.Done()
+			if statOut, derr := runGit(ctx, cwd, "--no-optional-locks", "diff", preHead, "--numstat"); derr == nil {
+				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+				preDiffDone = true
+			}
+		}()
+		pwg.Wait()
+	} else {
+		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+	}
 	if err == nil {
 		lines := strings.Split(out, "\x00")
 		for i := 0; i < len(lines); i++ {
@@ -267,6 +423,12 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 				}
 			case strings.HasPrefix(line, "? "):
 				st.Untracked++
+				p := line[2:]
+				if strings.HasSuffix(p, "/") {
+					hasUntrackedDir = true
+				} else if !hasUntrackedDir && layout.dirInRepo == "" {
+					untrackedPaths = append(untrackedPaths, p)
+				}
 			case strings.HasPrefix(line, "u "):
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
@@ -275,26 +437,52 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 			}
 		}
 	}
-	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0
+	st.Dirty = st.StagedCount > 0 || st.ModifiedCount > 0 || st.Untracked > 0 || len(st.ConflictFiles) > 0
 	if len(st.ConflictFiles) > 0 {
 		sort.Strings(st.ConflictFiles)
 		st.Operation = s.pausedOperation(ctx, cwd)
 	}
 
-	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
-	head := "HEAD"
-	if st.HeadSHA == "" {
-		head = emptyTreeObjectID
+	needTrackedNumstat := st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0
+	s.lastTrackedDirty.Store(layout.topLevel, needTrackedNumstat)
+	needUntracked := st.Untracked > 0
+
+	var untrackedAdd int
+	var numstatErr error
+	var wg sync.WaitGroup
+	if needTrackedNumstat && !preDiffDone {
+		head := "HEAD"
+		if st.HeadSHA == "" {
+			head = emptyTreeObjectID
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if statOut, derr := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); derr == nil {
+				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+			} else if errors.Is(derr, context.DeadlineExceeded) {
+				numstatErr = derr
+			}
+		}()
 	}
-	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
-		add, del := parseNumstatTotals(statOut)
-		st.Additions += add
-		st.Deletions += del
+	if needUntracked {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !hasUntrackedDir && layout.dirInRepo == "" && len(untrackedPaths) > 0 {
+				untrackedAdd = s.countUntrackedPathLines(ctx, cwd, untrackedPaths)
+			} else {
+				untrackedAdd = s.untrackedLines(ctx, cwd)
+			}
+		}()
 	}
-	if st.Untracked > 0 {
-		st.Additions += s.untrackedLines(ctx, cwd)
+	wg.Wait()
+	if !needTrackedNumstat {
+		trackedAdd, trackedDel = 0, 0
 	}
-	return st
+	st.Additions += trackedAdd + untrackedAdd
+	st.Deletions += trackedDel
+	return st, cmp.Or(err, numstatErr, ctx.Err())
 }
 
 const (
@@ -309,8 +497,12 @@ func (s *Service) untrackedLines(ctx context.Context, cwd string) int {
 	if err != nil {
 		return 0
 	}
+	return s.countUntrackedPathLines(ctx, cwd, nulList(out))
+}
+
+func (s *Service) countUntrackedPathLines(ctx context.Context, cwd string, paths []string) int {
 	lines, files, left := 0, 0, int64(untrackedMaxBytes)
-	for rel := range strings.SplitSeq(out, "\x00") {
+	for _, rel := range paths {
 		if rel == "" {
 			continue
 		}
@@ -377,6 +569,9 @@ func readWorkingFile(absPath string) ([]byte, error) {
 
 // ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
 func (s *Service) ownFile(root, path string) bool {
+	if s.Home == "" {
+		return false
+	}
 	home, err := os.Stat(s.Home)
 	if err != nil {
 		return false
@@ -774,7 +969,7 @@ func (s *Service) Pull(ctx context.Context, cwd string) error {
 	return err
 }
 
-// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for an agent to resolve.
+// PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
@@ -862,6 +1057,7 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	if baseBranch == "" || baseBranch == "HEAD" || s.LocalBranchExists(ctx, repoRoot, branch) || s.RemoteURL(ctx, repoRoot) == "" {
 		return baseBranch
 	}
+	s.fetchMissingCommit(ctx, repoRoot, baseBranch)
 	local, remote := "refs/heads/"+baseBranch, "refs/remotes/origin/"+baseBranch
 	hasLocal := s.refExists(ctx, repoRoot, local)
 	if !hasLocal && !s.refExists(ctx, repoRoot, remote) && s.resolvesToCommit(ctx, repoRoot, baseBranch) {
@@ -878,6 +1074,15 @@ func (s *Service) WorktreeStart(ctx context.Context, repoRoot, branch, baseBranc
 	commit, err := revParse(ctx, repoRoot, remote)
 	if err != nil {
 		return baseBranch
+	}
+	return commit
+}
+
+// WorktreeStartCommit is the commit of WorktreeStart for a new branch from baseBranch, empty when there is none.
+func (s *Service) WorktreeStartCommit(ctx context.Context, repoRoot, baseBranch string) string {
+	commit, err := revParse(ctx, repoRoot, s.WorktreeStart(ctx, repoRoot, "", baseBranch)+"^{commit}")
+	if err != nil {
+		return ""
 	}
 	return commit
 }
@@ -1002,6 +1207,16 @@ func worktreeRecord(worktreeDir string) string {
 	return record
 }
 
+// WorktreeForgotten reports whether git no longer knows worktreeDir as a worktree, as after a removal that failed on a file: git drops its record at the end, and cannot tell the files left there apart any more.
+func WorktreeForgotten(worktreeDir string) bool {
+	record := worktreeRecord(worktreeDir)
+	if record == "" {
+		record = filepath.Join(worktreeDir, ".git")
+	}
+	_, err := os.Stat(record)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // FinishWorktreeRemoval deletes what a removal that failed with a *PartialRemovalError left at worktreeDir. A link to a shared directory goes, what it leads to stays. Without force it refuses while git still finds changed or new files.
 func (s *Service) FinishWorktreeRemoval(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
 	// Only a checkout of its own has a directory there. git refuses to remove one, but a removal that ran out of time does not tell why it ended.
@@ -1085,17 +1300,14 @@ func AutoBranchName(prompt string) string {
 	return "kaji/" + slug + "-" + uuid.NewString()[:8]
 }
 
-func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.PullRequestInfo {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return nil
-	}
-	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
-	cmd.Dir = cwd
-	out, err := cmd.Output()
+// lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.
+func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
+	out, err := runGHTimeout(ctx, cwd, 4*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest")
 	if err != nil {
-		return nil
+		if strings.Contains(strings.ToLower(err.Error()), "no pull requests found") {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var raw struct {
 		Number           int    `json:"number"`
@@ -1118,8 +1330,11 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 			DetailsURL string `json:"detailsUrl"`
 		} `json:"statusCheckRollup"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil || raw.Number == 0 {
-		return nil
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, err
+	}
+	if raw.Number == 0 {
+		return nil, nil
 	}
 	pr := &protocol.PullRequestInfo{
 		Number:     raw.Number,
@@ -1143,7 +1358,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) *protocol.Pull
 			URL:        c.DetailsURL,
 		})
 	}
-	return pr
+	return pr, nil
 }
 
 var githubPRURL = regexp.MustCompile(`https?://\S+/pull/(\d+)`)
@@ -1166,7 +1381,7 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
 	}
-	if pr := s.lookupGitHubPR(ctx, cwd); pr != nil {
+	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil
 	}
 	m := githubPRURL.FindStringSubmatch(string(out))

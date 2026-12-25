@@ -27,17 +27,17 @@ const draftPersistDelay = 400 * time.Millisecond
 
 // ComposerDraftEntry is one composer's unsent text and attachments.
 type ComposerDraftEntry struct {
-	Text        string                     `json:"text,omitempty"`
-	Attachments []protocol.AgentAttachment `json:"attachments,omitempty"`
+	Text        string                       `json:"text,omitempty"`
+	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
 }
 
 func (e ComposerDraftEntry) empty() bool {
 	return e.Text == "" && len(e.Attachments) == 0
 }
 
-type ComposerPreferences = protocol.AgentPreferences
+type ComposerPreferences = protocol.SessionPreferences
 
-// ChatUXState holds the chat's per-agent composer drafts, the create-agent preferences and the chat display settings.
+// ChatUXState holds the chat's per-session composer drafts, the create-session preferences and the chat display settings.
 type ChatUXState struct {
 	queueMoving *core.Signal[map[string]bool]
 	recovered   *core.Persisted[map[string][]ComposerDraftEntry]
@@ -48,32 +48,32 @@ type ChatUXState struct {
 	Display *core.Persisted[string]
 	// OutlineEnabled shows the prompt outline rail beside the conversation.
 	OutlineEnabled *core.Persisted[bool]
-	// Preferences are the create-agent preferences.
+	// Preferences are the create-session preferences.
 	Preferences      *core.Signal[ComposerPreferences]
 	confirmed        ComposerPreferences
-	pending          []protocol.AgentPreferenceChange
+	pending          []protocol.SessionPreferenceChange
 	preferenceClient *client.Client
 	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
-	// ConfigOpen shows the main composer's agent configuration menu: provider, model, mode, thinking, the provider's options and profile (agent.config).
+	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
 
 	pendingLink *core.Signal[*PromptLink]
 	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
 	suppressedPaste string
-	// removedAgentRefs are agents the user detached; their @agent mention does not attach them again while it stays in the draft.
-	removedAgentRefs map[string]bool
-	// remoteRefs are the agents of connected hosts the @ suggestions offer (see agent_refs.go).
-	remoteRefs remoteAgentRefs
+	// removedSessionRefs are sessions the user detached; their @session mention does not attach them again while it stays in the draft.
+	removedSessionRefs map[string]bool
+	// remoteRefs are the sessions of connected hosts the @ suggestions offer (see session_refs.go).
+	remoteRefs remoteSessionRefs
 
 	store  *core.Persisted[map[string]ComposerDraftEntry]
 	drafts map[string]ComposerDraftEntry
 	// legacy holds drafts stored before drafts were kept per host, by their unscoped key; the first host that shows that composer claims one (see claimLegacy).
 	legacy    map[string]ComposerDraftEntry
 	activeKey string
-	// splitKey is the key of the split pane's composer, "" while the split shows no agent.
+	// splitKey is the key of the split pane's composer, "" while the split shows no session.
 	splitKey       string
 	persistPending bool
 }
@@ -95,7 +95,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
 	u.legacy = make(map[string]ComposerDraftEntry)
-	u.removedAgentRefs = make(map[string]bool)
+	u.removedSessionRefs = make(map[string]bool)
 	for k, v := range core.Untracked(cx, u.store.Get) {
 		if v.empty() {
 			continue
@@ -106,7 +106,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.drafts[k] = v
 		}
 	}
-	// Each agent, and each workspace's new-agent draft, keeps its own text and attachments: switching swaps the composer's content, and every edit is stored under the composer it was made in.
+	// Each session, and each workspace's new-session draft, keeps its own text and attachments: switching swaps the composer's content, and every edit is stored under the composer it was made in.
 	cx.Effect(func() {
 		key := u.draftKey()
 		text := s.ComposerDraft.Get()
@@ -116,16 +116,16 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
-			s.PendingAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
+			s.PendingAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
 			return
 		}
 		u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
 	})
-	// The split pane's composer keeps the draft of the agent it shows in the same store, so an agent's draft follows it between the main view and the split.
+	// The split pane's composer keeps the draft of the session it shows in the same store, so a session's draft follows it between the main view and the split.
 	cx.Effect(func() {
 		key := ""
-		if s.SplitPane.Get() == PaneAgentChat && s.SplitAgentID.Get() != "" {
-			key = hostDraftKey(s.ActiveHostID.Get(), "agent:"+s.SplitAgentID.Get())
+		if s.SplitPane.Get() == PaneSessionChat && s.SplitSessionID.Get() != "" {
+			key = hostDraftKey(s.ActiveHostID.Get(), "session:"+s.SplitSessionID.Get())
 		}
 		text := s.SplitDraft.Get()
 		atts := s.SplitAttachments.Get()
@@ -136,7 +136,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			}
 			e := u.drafts[key]
 			s.SplitDraft.Set(e.Text)
-			s.SplitAttachments.Set(append([]protocol.AgentAttachment(nil), e.Attachments...))
+			s.SplitAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
 			return
 		}
 		if key != "" {
@@ -147,7 +147,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 }
 
 // live returns the signals a composer on screen edits key's draft in: the main composer's, the split composer's, or nil for a stored draft.
-func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]protocol.AgentAttachment]) {
+func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]protocol.SessionAttachment]) {
 	switch {
 	case key == u.activeKey:
 		return u.app.ComposerDraft, u.app.PendingAttachments
@@ -157,16 +157,16 @@ func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]pro
 	return nil, nil
 }
 
-// draftKey names the composer on screen: the selected agent's, else the selected workspace's new-agent draft, on the active host. It tracks the selection and the host.
+// draftKey names the composer on screen: the selected session's, else the selected workspace's new-session draft, on the active host. It tracks the selection and the host.
 func (u *ChatUXState) draftKey() string {
 	host := u.app.ActiveHostID.Get()
-	if id := u.app.SelectedAgentID.Get(); id != "" {
-		return hostDraftKey(host, "agent:"+id)
+	if id := u.app.SelectedSessionID.Get(); id != "" {
+		return hostDraftKey(host, "session:"+id)
 	}
 	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
 }
 
-// hostDraftKey scopes a composer key to the host its agent or workspace lives on, as Alma keeps drafts per computer: agents and workspaces of two hosts never share a draft.
+// hostDraftKey scopes a composer key to the host its session or workspace lives on, as Alma keeps drafts per computer: sessions and workspaces of two hosts never share a draft.
 func hostDraftKey(hostID, key string) string { return hostID + "/" + key }
 
 // unscopedDraftKey is a composer key without its host.
@@ -179,10 +179,10 @@ func unscopedDraftKey(key string) string {
 
 // isLegacyDraftKey reports a key stored before drafts were kept per host.
 func isLegacyDraftKey(key string) bool {
-	return strings.HasPrefix(key, "agent:") || strings.HasPrefix(key, "new:")
+	return strings.HasPrefix(key, "session:") || strings.HasPrefix(key, "new:")
 }
 
-// claimLegacy moves a draft stored before drafts were kept per host to key. Agent and workspace IDs are unique, so the first host that shows the composer is the one it was written on; drafts no host claims stay stored as they were.
+// claimLegacy moves a draft stored before drafts were kept per host to key. Session and workspace IDs are unique, so the first host that shows the composer is the one it was written on; drafts no host claims stay stored as they were.
 func (u *ChatUXState) claimLegacy(key string) {
 	legacyKey := unscopedDraftKey(key)
 	e, ok := u.legacy[legacyKey]
@@ -203,7 +203,7 @@ func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
 		}
 		delete(u.drafts, key)
 	} else {
-		u.drafts[key] = ComposerDraftEntry{Text: e.Text, Attachments: append([]protocol.AgentAttachment(nil), e.Attachments...)}
+		u.drafts[key] = ComposerDraftEntry{Text: e.Text, Attachments: append([]protocol.SessionAttachment(nil), e.Attachments...)}
 	}
 	u.schedulePersist()
 }
@@ -239,18 +239,18 @@ func (u *ChatUXState) Draft(key string) ComposerDraftEntry {
 // ActiveDraftKey is the key of the composer on screen.
 func (u *ChatUXState) ActiveDraftKey() string { return u.activeKey }
 
-// AgentDraftKey is the key of an agent's composer on the active host.
-func (u *ChatUXState) AgentDraftKey(agentID string) string {
-	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "agent:"+agentID)
+// SessionDraftKey is the key of a session's composer on the active host.
+func (u *ChatUXState) SessionDraftKey(sessionID string) string {
+	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "session:"+sessionID)
 }
 
-// NewAgentDraftKey is the key of a workspace's new-agent composer on the active host.
-func (u *ChatUXState) NewAgentDraftKey(workspaceID string) string {
+// NewSessionDraftKey is the key of a workspace's new-session composer on the active host.
+func (u *ChatUXState) NewSessionDraftKey(workspaceID string) string {
 	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
 }
 
-// RestoreDraft puts a message that did not reach its agent back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
-func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttachment) {
+// RestoreDraft puts a message that did not reach its session back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
+func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAttachment) {
 	cur := u.Draft(key)
 	next := ComposerDraftEntry{Text: text}
 	if strings.TrimSpace(cur.Text) != "" {
@@ -260,7 +260,7 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 			next.Text = text + "\n\n" + cur.Text
 		}
 	}
-	next.Attachments = append([]protocol.AgentAttachment(nil), atts...)
+	next.Attachments = append([]protocol.SessionAttachment(nil), atts...)
 	for _, a := range cur.Attachments {
 		dup := false
 		for _, b := range atts {
@@ -282,17 +282,17 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.AgentAttach
 }
 
 // appendAttachment adds an attachment to a composer's draft.
-func (u *ChatUXState) appendAttachment(key string, att protocol.AgentAttachment) {
+func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachment) {
 	if _, atts := u.live(key); atts != nil {
-		atts.Set(append(append([]protocol.AgentAttachment(nil), atts.GetUntracked()...), att))
+		atts.Set(append(append([]protocol.SessionAttachment(nil), atts.GetUntracked()...), att))
 		return
 	}
 	e := u.drafts[key]
-	e.Attachments = append(append([]protocol.AgentAttachment(nil), e.Attachments...), att)
+	e.Attachments = append(append([]protocol.SessionAttachment(nil), e.Attachments...), att)
 	u.put(key, e)
 }
 
-// dropDraft forgets a composer that is gone, as an archived agent's.
+// dropDraft forgets a composer that is gone, as an archived session's.
 func (u *ChatUXState) dropDraft(key string) {
 	u.put(key, ComposerDraftEntry{})
 }
@@ -321,38 +321,38 @@ func (u *ChatUXState) applyProviderPreference(provider string) {
 	}
 }
 
-// remember stores a selection as the create-agent preferences.
+// remember stores a selection as the create-session preferences.
 func (u *ChatUXState) remember(provider, model, mode, thinking string) {
 	if provider == "" {
 		return
 	}
-	change := protocol.AgentPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking}
+	change := protocol.SessionPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking}
 	if model != "" {
 		change.Model = &model
 	}
 	u.changePreferences(change)
 }
 
-// RememberComposerSelection stores the composer's provider, model, mode and thinking level as the create-agent preferences while it composes a new agent; an existing agent's controls change that agent only.
+// RememberComposerSelection stores the composer's provider, model, mode and thinking level as the create-session preferences while it composes a new session; an existing session's controls change that session only.
 func (s *AppState) RememberComposerSelection() {
-	if s.SelectedAgentID.GetUntracked() != "" {
+	if s.SelectedSessionID.GetUntracked() != "" {
 		return
 	}
 	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked())
 }
 
-// dispatchPrompt sends text with attachments to the selected agent, or creates one with them; how says whether a new agent opens or starts in the background, and whether a running agent is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
-func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttachment, restoreText bool, how sendMode) {
+// dispatchPrompt sends text with attachments to the selected session, or creates one with them; how says whether a new session opens or starts in the background, and whether a running session is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
+func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode) {
 	key := s.Chat.ActiveDraftKey()
 	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
-	agentID := s.SelectedAgentID.GetUntracked()
+	sessionID := s.SelectedSessionID.GetUntracked()
 	provider := s.ComposerProvider.GetUntracked()
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
 	thinking := s.ComposerThinking.GetUntracked()
 	options := s.ComposerOptions.GetUntracked()
-	config := protocol.AgentConfig{
+	config := protocol.SessionConfig{
 		Provider:        provider,
 		Model:           model,
 		Mode:            mode,
@@ -361,29 +361,29 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	}
 	// One ID per message, made before the first attempt, so the outbox resends it as the same message.
 	messageID := newClientMessageID()
-	if agentID == "" {
-		messageID = newIdempotencyKey(protocol.CreationKindAgent)
+	if sessionID == "" {
+		messageID = newIdempotencyKey(protocol.CreationKindSession)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 		config.ProfileID = s.SelectedProfileID.GetUntracked()
 	}
 	outboxEntry := func() OutboxEntry {
-		e := OutboxEntry{ID: messageID, AgentID: agentID, Text: text, Attachments: attachments}
-		if agentID == "" {
+		e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
+		if sessionID == "" {
 			cfg := config
 			e.WorkspaceID, e.Config = wsID, &cfg
 		}
 		return e
 	}
 	if s.Client() == nil {
-		if agentID == "" && wsID == "" {
+		if sessionID == "" && wsID == "" {
 			s.NotifyError(locales.DaemonNotConnected(s.Scope))
 			return
 		}
 		s.Outbox.Enqueue(host, outboxEntry())
 		return
 	}
-	// A message to an agent that still has messages waiting goes out behind them, so the agent gets them in the order they were written.
-	if agentID != "" && how != sendSteer && s.Outbox.waitingFor(host, agentID) {
+	// A message to a session that still has messages waiting goes out behind them, so the session gets them in the order they were written.
+	if sessionID != "" && how != sendSteer && s.Outbox.waitingFor(host, sessionID) {
 		s.Outbox.Enqueue(host, outboxEntry())
 		return
 	}
@@ -409,18 +409,18 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 		})
 	}
 	go func() {
-		if agentID == "" {
-			createReq := protocol.CreateAgentRequest{
+		if sessionID == "" {
+			createReq := protocol.CreateSessionRequest{
 				WorkspaceID:    wsID,
 				Config:         config,
 				Prompt:         text,
 				Attachments:    attachments,
 				IdempotencyKey: messageID,
 			}
-			var ag protocol.AgentSnapshot
+			var ag protocol.SessionSnapshot
 			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				var err error
-				ag, err = createAgent(ctx, cl, createReq)
+				ag, err = createSession(ctx, cl, createReq)
 				return err
 			})
 			if err != nil {
@@ -429,32 +429,32 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 			}
 			s.Scope.Post(func() {
 				s.Chat.remember(provider, model, mode, thinking)
-				s.upsertAgent(ag)
+				s.upsertSession(ag)
 				if how == sendBackground {
 					s.notifyBackgroundStart(ag)
 					return
 				}
-				s.SelectAgent(ag.ID)
+				s.SelectSession(ag.ID)
 			})
 			return
 		}
 		if how == sendSteer {
-			s.steerPrompt(agentID, text, fail)
+			s.steerPrompt(sessionID, text, fail)
 			return
 		}
-		s.sendAgentMessage(agentID, text, attachments, messageID, fail)
+		s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
 	}()
 }
 
-// sendAgentMessage sends text with attachments to agentID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.
-func (s *AppState) sendAgentMessage(agentID, text string, attachments []protocol.AgentAttachment, messageID string, fail func(error)) {
-	sendReq := protocol.SendAgentMessageRequest{
-		AgentID:         agentID,
+// sendSessionMessage sends text with attachments to sessionID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.
+func (s *AppState) sendSessionMessage(sessionID, text string, attachments []protocol.SessionAttachment, messageID string, fail func(error)) {
+	sendReq := protocol.SendSessionMessageRequest{
+		SessionID:       sessionID,
 		Text:            text,
 		Attachments:     attachments,
 		ClientMessageID: messageID,
 	}
-	var ag protocol.AgentSnapshot
+	var ag protocol.SessionSnapshot
 	err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 		var err error
 		ag, err = cl.SendMessage(ctx, sendReq)
@@ -464,57 +464,57 @@ func (s *AppState) sendAgentMessage(agentID, text string, attachments []protocol
 		fail(err)
 		return
 	}
-	s.Scope.Post(func() { s.upsertAgent(ag) })
+	s.Scope.Post(func() { s.upsertSession(ag) })
 }
 
-// ArchiveAgent archives an agent (Paseo /exit) and moves the selection to another agent of its workspace, else to a new-agent draft.
-func (s *AppState) ArchiveAgent(agentID string) {
+// ArchiveSession archives a session (Paseo /exit) and moves the selection to another session of its workspace, else to a new-session draft.
+func (s *AppState) ArchiveSession(sessionID string) {
 	cl := s.Client()
-	if cl == nil || agentID == "" {
+	if cl == nil || sessionID == "" {
 		return
 	}
-	var target protocol.AgentSnapshot
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
+	var target protocol.SessionSnapshot
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID {
 			target = a
 			break
 		}
 	}
-	if s.SelectedAgentID.GetUntracked() == agentID {
+	if s.SelectedSessionID.GetUntracked() == sessionID {
 		next := ""
-		for _, a := range s.Agents.GetUntracked() {
-			if a.ID != agentID && a.WorkspaceID == target.WorkspaceID && !a.Archived && a.ParentAgentID == "" {
+		for _, a := range s.Sessions.GetUntracked() {
+			if a.ID != sessionID && a.WorkspaceID == target.WorkspaceID && !a.Archived && a.ParentSessionID == "" {
 				next = a.ID
 				break
 			}
 		}
 		if next != "" {
-			s.SelectAgent(next)
+			s.SelectSession(next)
 		} else {
-			s.SelectedAgentID.Set("")
+			s.SelectedSessionID.Set("")
 		}
 	}
-	s.Chat.dropDraft(s.Chat.AgentDraftKey(agentID))
+	s.Chat.dropDraft(s.Chat.SessionDraftKey(sessionID))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		snap, err := cl.ArchiveAgent(ctx, agentID, true)
+		snap, err := cl.ArchiveSession(ctx, sessionID, true)
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.upsertAgent(snap)
-			s.NotifyInfo(locales.AgentArchivedToast(s.Scope, nonEmptyString(snap.Title, target.Title)))
+			s.upsertSession(snap)
+			s.NotifyInfo(locales.SessionArchivedToast(s.Scope, nonEmptyString(snap.Title, target.Title)))
 		})
 	}()
 }
 
-// ReplaceAgentWithDraft archives an agent and opens a fresh new-agent draft with its provider, model, mode and thinking level (Paseo /clear and buildDraftAgentSetup).
-func (s *AppState) ReplaceAgentWithDraft(agentID string) {
-	var ag *protocol.AgentSnapshot
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
+// ReplaceSessionWithDraft archives a session and opens a fresh new-session draft with its provider, model, mode and thinking level (Paseo /clear and buildDraftAgentSetup).
+func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
+	var ag *protocol.SessionSnapshot
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID {
 			cp := a
 			ag = &cp
 			break
@@ -523,8 +523,8 @@ func (s *AppState) ReplaceAgentWithDraft(agentID string) {
 	if ag == nil {
 		return
 	}
-	s.SelectedAgentID.Set("")
-	s.ArchiveAgent(agentID)
+	s.SelectedSessionID.Set("")
+	s.ArchiveSession(sessionID)
 	s.ComposerProvider.Set(ag.Provider)
 	if ag.Model != "" {
 		s.ComposerModel.Set(ag.Model)
@@ -535,14 +535,14 @@ func (s *AppState) ReplaceAgentWithDraft(agentID string) {
 	if ag.ThinkingOption != "" {
 		s.ComposerThinking.Set(ag.ThinkingOption)
 	}
-	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.AgentProfile) bool { return p.ID == ag.ProfileID }) {
+	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == ag.ProfileID }) {
 		s.SelectedProfileID.Set(ag.ProfileID)
 	}
 }
 
-// StartNewAgentDraft opens the selected workspace's new-agent draft with the create-agent preferences.
-func (s *AppState) StartNewAgentDraft() {
-	s.SelectedAgentID.Set("")
+// StartNewSessionDraft opens the selected workspace's new-session draft with the create-session preferences.
+func (s *AppState) StartNewSessionDraft() {
+	s.SelectedSessionID.Set("")
 	s.SelectedProfileID.Set("")
 	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {
 		s.ComposerProvider.Set(p.Provider)
@@ -550,8 +550,8 @@ func (s *AppState) StartNewAgentDraft() {
 	}
 }
 
-// NewAgentProvider is the provider a new agent starts with: the create-agent preference while the host offers it ready, else the host's first ready provider other than the demo, else the demo. Before the host has listed its providers the preference stands.
-func NewAgentProvider(prefs ComposerPreferences, providers []protocol.ProviderSnapshotEntry) string {
+// NewSessionProvider is the provider a new session starts with: the create-session preference while the host offers it ready, else the host's first ready provider other than the demo, else the demo. Before the host has listed its providers the preference stands.
+func NewSessionProvider(prefs ComposerPreferences, providers []protocol.ProviderSnapshotEntry) string {
 	ready := func(p protocol.ProviderSnapshotEntry) bool {
 		return p.Enabled && p.Status == protocol.ProviderStatusReady
 	}
@@ -573,15 +573,15 @@ func NewAgentProvider(prefs ComposerPreferences, providers []protocol.ProviderSn
 	return "demo"
 }
 
-// DefaultNewAgentProvider is the provider a new workspace's agent starts with (see NewAgentProvider).
-func (s *AppState) DefaultNewAgentProvider() string {
-	return NewAgentProvider(s.Chat.Preferences.GetUntracked(), s.Providers.GetUntracked())
+// DefaultNewSessionProvider is the provider a new workspace's session starts with (see NewSessionProvider).
+func (s *AppState) DefaultNewSessionProvider() string {
+	return NewSessionProvider(s.Chat.Preferences.GetUntracked(), s.Providers.GetUntracked())
 }
 
-// NewAgentConfig is the configuration of a new agent of provider: the model, mode and thinking level last used with it, the provider's defaults where none was.
-func (s *AppState) NewAgentConfig(provider string) protocol.AgentConfig {
+// NewSessionConfig is the configuration of a new session of provider: the model, mode and thinking level last used with it, the provider's defaults where none was.
+func (s *AppState) NewSessionConfig(provider string) protocol.SessionConfig {
 	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[provider]
-	return protocol.AgentConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[pref.Model]}
+	return protocol.SessionConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode, ThinkingOption: pref.ThinkingByModel[pref.Model]}
 }
 
 // projectPrefKeys are the keys a per-project preference of the folder at dir is stored under on the active host: the root of the known project holding it, then the folder itself, so every folder of a project shares the project's last choice and a folder not yet known as a project keeps its own.
@@ -620,7 +620,7 @@ func (s *AppState) ProjectWorktreePreference(dir string) bool {
 	return false
 }
 
-// RememberProjectWorktree stores whether a workspace created for the project of folder dir got its own worktree, next to the create-agent preferences.
+// RememberProjectWorktree stores whether a workspace created for the project of folder dir got its own worktree, next to the create-session preferences.
 func (s *AppState) RememberProjectWorktree(dir string, worktree bool) {
 	keys := s.projectPrefKeys(dir)
 	if len(keys) == 0 {
@@ -630,7 +630,7 @@ func (s *AppState) RememberProjectWorktree(dir string, worktree bool) {
 	for _, key := range keys {
 		choices[key] = worktree
 	}
-	s.Chat.changePreferences(protocol.AgentPreferenceChange{WorktreeByProject: choices})
+	s.Chat.changePreferences(protocol.SessionPreferenceChange{WorktreeByProject: choices})
 }
 
 // AttachPasted attaches the files a paste into the composer carries: images and files copied as data, files copied by URL, and text too large for the draft.
@@ -703,19 +703,19 @@ func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
 		}
 		att := attachmentFor(name, mimeType, relUpload, data)
 		s.Scope.Post(func() {
-			// The upload belongs to the composer it was attached in, even if the user switched agents meanwhile.
+			// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
 			s.Chat.appendAttachment(key, att)
 		})
 	}()
 }
 
 // attachmentFor describes a file uploaded to relUpload as a prompt attachment; a small image also carries its bytes for the chat's preview.
-func attachmentFor(name, mimeType, relUpload string, data []byte) protocol.AgentAttachment {
+func attachmentFor(name, mimeType, relUpload string, data []byte) protocol.SessionAttachment {
 	attType := "uploaded_file"
 	if strings.HasPrefix(mimeType, "image/") {
 		attType = "image"
 	}
-	att := protocol.AgentAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
+	att := protocol.SessionAttachment{Type: attType, Name: name, MimeType: mimeType, Path: relUpload}
 	if strings.HasPrefix(mimeType, "image/") && len(data) <= 512*1024 {
 		att.Data = base64.StdEncoding.EncodeToString(data)
 	}

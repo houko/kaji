@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -16,7 +17,7 @@ type SettingsGroup string
 // The groups of Settings' section list, in its order.
 const (
 	SettingsGroupGeneral     SettingsGroup = "general"
-	SettingsGroupAgents      SettingsGroup = "agents"
+	SettingsGroupSessions    SettingsGroup = "sessions"
 	SettingsGroupCode        SettingsGroup = "code"
 	SettingsGroupConnections SettingsGroup = "connections"
 )
@@ -32,7 +33,7 @@ const (
 	SettingsModels        = "models"
 	SettingsProfiles      = "profiles"
 	SettingsPrompts       = "prompts"
-	SettingsAgentTools    = "agent-tools"
+	SettingsSessionTools  = "session-tools"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
@@ -60,13 +61,13 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsNotifications, SettingsGroupGeneral},
 	{SettingsShortcuts, SettingsGroupGeneral},
 	{SettingsVoice, SettingsGroupGeneral},
-	{SettingsProviders, SettingsGroupAgents},
-	{SettingsModels, SettingsGroupAgents},
-	{SettingsProfiles, SettingsGroupAgents},
-	{SettingsPrompts, SettingsGroupAgents},
-	{SettingsAgentTools, SettingsGroupAgents},
-	{SettingsBots, SettingsGroupAgents},
-	{SettingsStudio, SettingsGroupAgents},
+	{SettingsProviders, SettingsGroupSessions},
+	{SettingsModels, SettingsGroupSessions},
+	{SettingsProfiles, SettingsGroupSessions},
+	{SettingsPrompts, SettingsGroupSessions},
+	{SettingsSessionTools, SettingsGroupSessions},
+	{SettingsBots, SettingsGroupSessions},
+	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},
 	{SettingsIntegrations, SettingsGroupCode},
 	{SettingsSecrets, SettingsGroupCode},
@@ -109,7 +110,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
-	{"general.agent-computer-use", SettingsGeneral, locales.Messages.SettingsAgentComputerUse, []string{"computer use", "agents", "bots", "mouse", "keyboard", "screenshot"}},
+	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
@@ -139,17 +140,19 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.play-sound", SettingsNotifications, locales.Messages.NotifyPlaySound, []string{"sound", "audio"}},
 	{"notifications.sound", SettingsNotifications, locales.Messages.NotifySound, []string{"sound", "audio"}},
 	{"notifications.volume", SettingsNotifications, locales.Messages.NotifyVolume, []string{"sound", "loud"}},
+	{"notifications.live-activity", SettingsNotifications, locales.Messages.LiveActivity, []string{"lock screen", "dynamic island", "ongoing"}},
+	{"notifications.live-approvals", SettingsNotifications, locales.Messages.LiveApprovals, []string{"lock screen", "approve", "permission"}},
 	{"notifications.test", SettingsNotifications, locales.Messages.NotifyTest, []string{"notify", "try"}},
-	{"notifications.event-agent-permission", SettingsNotifications, locales.Messages.NotifyTitleAgentPermission, []string{"notify", "approval", "permission"}},
-	{"notifications.event-agent-error", SettingsNotifications, locales.Messages.NotifyAgentErrorLabel, []string{"notify", "error", "failed"}},
-	{"notifications.event-agent-finished", SettingsNotifications, locales.Messages.NotifyTitleAgentFinished, []string{"notify", "done", "finished"}},
+	{"notifications.event-session-permission", SettingsNotifications, locales.Messages.NotifyTitleSessionPermission, []string{"notify", "approval", "permission"}},
+	{"notifications.event-session-error", SettingsNotifications, locales.Messages.NotifySessionErrorLabel, []string{"notify", "error", "failed"}},
+	{"notifications.event-session-finished", SettingsNotifications, locales.Messages.NotifyTitleSessionFinished, []string{"notify", "done", "finished"}},
 	{"notifications.event-terminal-needs-input", SettingsNotifications, locales.Messages.NotifyTitleTerminalNeedsInput, []string{"notify", "terminal"}},
 	{"notifications.event-terminal-finished", SettingsNotifications, locales.Messages.NotifyTitleTerminalFinished, []string{"notify", "terminal"}},
 	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
 
 	{"voice.mode", SettingsVoice, locales.Messages.VoiceModeToggle, []string{"voice", "speech"}},
 	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceRecognition, []string{"whisper", "dictation", "stt", "x-asr", "nsgo-voice"}},
-	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "agent"}},
+	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
 	{"voice.stt-endpoint", SettingsVoice, literalTitle("STT Endpoint"), []string{"openai", "whisper", "transcription"}},
 	{"voice.tts-endpoint", SettingsVoice, literalTitle("TTS Endpoint"), []string{"openai", "speech"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
@@ -159,7 +162,7 @@ var SettingsIndex = []SettingEntry{
 	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
-	{"limits.agent-cost", SettingsModels, locales.Messages.SettingsLimitsAgentCost, []string{"cost", "cap", "budget"}},
+	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
@@ -172,14 +175,14 @@ var SettingsIndex = []SettingEntry{
 
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
 
-	{"agent-tools.enabled", SettingsAgentTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsAgentTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsAgentTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupSchedules, SettingsAgentTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupPullRequests, SettingsAgentTools, locales.Messages.SettingsToolGroupPullRequests, []string{"mcp", "pull requests", "github"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupBrowser, SettingsAgentTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupComputer, SettingsAgentTools, locales.Messages.SettingsToolGroupComputer, []string{"mcp", "computer use", "screenshot", "mouse"}},
-	{"agent-tools.group-" + protocol.KajiToolGroupVisuals, SettingsAgentTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
+	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
+	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
+	{"session-tools.group-" + protocol.KajiToolGroupWorkspace, SettingsSessionTools, locales.Messages.SettingsToolGroupWorkspace, []string{"mcp", "scripts", "terminals"}},
+	{"session-tools.group-" + protocol.KajiToolGroupSchedules, SettingsSessionTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
+	{"session-tools.group-" + protocol.KajiToolGroupPullRequests, SettingsSessionTools, locales.Messages.SettingsToolGroupPullRequests, []string{"mcp", "pull requests", "github"}},
+	{"session-tools.group-" + protocol.KajiToolGroupBrowser, SettingsSessionTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
+	{"session-tools.group-" + protocol.KajiToolGroupComputer, SettingsSessionTools, locales.Messages.SettingsToolGroupComputer, []string{"mcp", "computer use", "screenshot", "mouse"}},
+	{"session-tools.group-" + protocol.KajiToolGroupVisuals, SettingsSessionTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
 
 	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},
 	{"bots.primary", SettingsBots, locales.Messages.BotsSettingsPrimaryBot, []string{"bots", "primary", "main", "chief", "orchestrator"}},
@@ -190,7 +193,7 @@ var SettingsIndex = []SettingEntry{
 	{"studio.kind", SettingsStudio, locales.Messages.ShellOnboardCompanyType, []string{"company", "studio", "game", "software", "agency", "content"}},
 	{"studio.floors", SettingsStudio, locales.Messages.ShellOnboardFloors, []string{"company", "size", "building", "storeys"}},
 	{"studio.specialists", SettingsStudio, locales.Messages.ShellOnboardSpecialists, []string{"company", "desks", "hires", "headcount"}},
-	{"studio.language", SettingsStudio, locales.Messages.ShellOnboardWorkLanguage, []string{"company", "language", "agents", "write"}},
+	{"studio.language", SettingsStudio, locales.Messages.ShellOnboardWorkLanguage, []string{"company", "language", "sessions", "write"}},
 	{"studio.seats", SettingsStudio, locales.Messages.SettingsStudioSeats, []string{"team", "seats", "hiring", "commission"}},
 	{"studio.turn-minutes", SettingsStudio, locales.Messages.SettingsStudioTurnMinutes, []string{"timeout", "turn", "minutes", "managed"}},
 	{"studio.check-minutes", SettingsStudio, locales.Messages.StudioCheckMinutes, []string{"timeout", "check", "minutes"}},
@@ -211,7 +214,7 @@ var SettingsIndex = []SettingEntry{
 	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
 
-	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers"}},
+	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "cluster", "load balancer", "drain", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
 	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
 	{"hosts.directory-sync", SettingsHosts, locales.Messages.DirSyncTitle, []string{"sync", "push", "pull"}},
@@ -229,6 +232,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.version", SettingsDaemon, literalTitle("Daemon version"), []string{"daemon", "version"}},
 	{"daemon.host-machine", SettingsDaemon, literalTitle("Host machine"), []string{"daemon", "hostname", "os"}},
 	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
+	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "cluster", "update", "drain", "roll back", "version"}},
 	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},
 	{"daemon.service", SettingsDaemon, locales.Messages.DaemonRunAsService, []string{"daemon", "launchd", "systemd", "login"}},
 	{"daemon.keep-running", SettingsDaemon, locales.Messages.DaemonKeepRunning, []string{"daemon", "quit"}},
@@ -238,6 +242,11 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
+	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
+	{"daemon.placement-sessions", SettingsDaemon, locales.Messages.SettingsPlacementSessions, []string{"limit", "cap", "concurrent"}},
+	{"daemon.placement-cpu", SettingsDaemon, locales.Messages.SettingsPlacementCPU, []string{"limit", "cap", "load"}},
+	{"daemon.placement-memory", SettingsDaemon, locales.Messages.SettingsPlacementMemory, []string{"limit", "cap", "ram"}},
+	{"daemon.placement-disk", SettingsDaemon, locales.Messages.SettingsPlacementDisk, []string{"limit", "cap", "storage"}},
 	{"daemon.logs", SettingsDaemon, locales.Messages.DaemonLogs, []string{"daemon", "logs"}},
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 
@@ -257,6 +266,19 @@ func HostSettingID(section, host string) string {
 		return section
 	}
 	return section + ".target-" + host
+}
+
+// HasSetting reports whether this device shows the setting with ID id of SettingsIndex.
+func (s *AppState) HasSetting(id string) bool {
+	switch id {
+	case "about.local-update":
+		return s.LocalUpdate != nil
+	case "general.crash-reports":
+		return errtrack.Supported
+	case "notifications.live-activity", "notifications.live-approvals":
+		return s.Live != nil && s.Live.Supported
+	}
+	return true
 }
 
 // SettingByID resolves static settings and machine rows populated after connecting.
@@ -337,7 +359,7 @@ func (s *AppState) SettingVisible(id string) {
 // OpenHostSettings reveals the offline machine without switching the current connection or composer.
 func (s *AppState) OpenHostSettings(host string) {
 	section := SettingsHosts
-	if remote, ok := s.RemoteAgents.GetUntracked()[host]; ok && remote.Hub {
+	if remote, ok := s.RemoteSessions.GetUntracked()[host]; ok && remote.Hub {
 		section = SettingsTunnels
 	}
 	s.OpenSetting(HostSettingID(section, host))

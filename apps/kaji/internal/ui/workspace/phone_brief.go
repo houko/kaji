@@ -54,6 +54,14 @@ func readableReply(text string) string {
 	return "```json\n" + out.String() + "\n```"
 }
 
+// phoneMessageCopyText keeps the phone copy action aligned with the text shown in the transcript. Assistant strategy JSON is rendered as a readable proposal, while user prompts and other timeline items remain verbatim.
+func phoneMessageCopyText(item protocol.TimelineItem) string {
+	if item.Type == protocol.TimelineAssistantMessage {
+		return readableReply(item.Text)
+	}
+	return item.Text
+}
+
 // briefLine stands for a prompt the daemon wrote: one line, which shows the prompt under it.
 func (t *phoneThread) briefLine(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	open := core.NewSignal(cx, false)

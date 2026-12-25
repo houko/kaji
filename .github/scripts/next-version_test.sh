@@ -9,7 +9,7 @@ git config user.name test
 git config user.email test@example.invalid
 git config commit.gpgsign false
 git config tag.gpgsign false
-mkdir -p apps/kaji
+mkdir -p apps/kaji packages/protocol
 
 commit() {
   printf 'name: Kaji\nversion: %s\n' "$1" > apps/kaji/nsgo.yaml
@@ -26,28 +26,41 @@ expect() {
 }
 
 commit 0.1.0.1
-expect 'no release yet' 0.1.0.1
+expect 'no release yet' 0.1.0.100
 git tag v0.1.0.1
 expect 'already released' ''
 older=$(git rev-parse HEAD)
 commit 0.1.0.1
-expect 'next build' 0.1.0.2
-git tag v0.1.0.9
+expect 'counts from 100 after the first releases' 0.1.0.100
+git tag v0.1.0.999
 commit 0.1.0.1
-git tag v0.1.0.10
+git tag v0.1.0.1000
 expect 'released in a later commit' '' "$older"
 commit 0.1.0.1
-expect 'builds order as numbers' 0.1.0.11
-git tag v0.1.0.99-beta
+expect 'builds order as numbers' 0.1.0.1001
+git tag v0.1.0.9999-beta
 git tag v9.0.0
-expect 'other tags do not count' 0.1.0.11
+expect 'other tags do not count' 0.1.0.1001
 commit 0.2.0.0
-expect 'raised by hand' 0.2.0.0
-git tag v0.2.0.0
+expect 'raised by hand' 0.2.0.100
+git tag v0.2.0.100
 commit 0.2.0.0
-expect 'build after a raise' 0.2.0.1
+expect 'build after a raise' 0.2.0.101
 commit 0.1.5.0
 expect 'below the newest release' error
 commit 0.3.0
 expect 'three numbers' error
+protocol() { printf 'const (\n\tProtocolVersion = 9\n\tMinProtocolVersion = %s\n)\n' "$1" > packages/protocol/version.go; }
+protocol 1
+commit 0.2.0.0
+expect 'version 1 is what releases without the file speak' 0.2.0.101
+git tag v0.2.0.101
+protocol 2
+commit 0.2.0.0
+expect 'a build must not shut out older apps' error
+commit 0.3.0.0
+expect 'a raised version may' 0.3.0.100
+git tag v0.3.0.100
+commit 0.3.0.0
+expect 'build after that' 0.3.0.101
 echo ok

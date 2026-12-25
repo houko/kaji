@@ -6,6 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
@@ -119,17 +120,17 @@ type Crew struct {
 	Working      [4]bool
 	SeatStatuses [4]string // "" | "idle" | "working" | "thinking" | "attention" | "error" | "celebrating"
 	Reporting    bool      // The lead presenting the oldest outstanding sign-off at the executive desk.
-	Job         string
-	Report      ScreenReport
-	Workload    Workload
-	Looks       [4]int    // One-based wardrobe number. Zero uses the legacy identity.
-	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
-	Room, Title string    // Title = rooms[i].title(cx), localized
-	Names       [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
-	Keys        [4]string // bot ID (lead, lounge bots) or agent ID (hires); "" = empty seat
-	Active      int       // -1 none, 0 lead, 1..3 hire
-	Phase       string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
-	NeedsYou    bool
+	Job          string
+	Report       ScreenReport
+	Workload     Workload
+	Looks        [4]int    // One-based wardrobe number. Zero uses the legacy identity.
+	Employees    [4]string // Stable roster identity, independent of per-assignment conversation IDs.
+	Room, Title  string    // Title = rooms[i].title(cx), localized
+	Names        [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
+	Keys         [4]string // bot ID (lead, lounge bots) or session ID (hires); "" = empty seat
+	Active       int       // -1 none, 0 lead, 1..3 hire
+	Phase        string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
+	NeedsYou     bool
 }
 
 type vec = math3d.Vec3
@@ -174,9 +175,21 @@ type world struct {
 	uncovered func(x, y float32) bool
 	// recheck names the people again shortly after a change of floor or size: panels are laid out only after the drawing, and a covered or minimized window pauses the clock that would do it.
 	recheck       func()
-	personScratch []personHit
-	nodes         []core.CanvasNode
-	named         nameUpdate
+	personScratch    []personHit
+	nodes            []core.CanvasNode
+	named            nameUpdate
+	signScratch      []signEntry
+	tagScratch       []tag
+	callScratch      []callEntry
+	orderScratch     []int
+	truncCache       map[truncKey]string
+	statusLabelCache map[statusLabelKey]string
+	camScratch       scene3d.Camera
+	frustumCached    bool
+	frustumPos       vec
+	frustumRot       math3d.Quat
+	frustumProj      scene3d.Projection
+	frustumVal       math3d.Frustum
 	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
 	scn         *officeScene
 	crowd       *crowd
@@ -406,16 +419,79 @@ func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, compa
 	return prepareFrom(files, office, capacity, plan, company)
 }
 
+var (
+	embeddedOfficeAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(assets) })
+	embeddedCampusAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(streetFiles{assets}) })
+	embeddedSceneDoc     = sync.OnceValue(func() *sceneformat.SceneDoc {
+		data, err := assets.ReadFile("office.scene.yaml")
+		if err != nil {
+			panic(err)
+		}
+		doc, err := sceneformat.Parse(data)
+		if err != nil {
+			panic(err)
+		}
+		return doc
+	})
+)
+
+func cloneObjectDocs(src []sceneformat.ObjectDoc) []sceneformat.ObjectDoc {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]sceneformat.ObjectDoc, len(src))
+	copy(out, src)
+	for i := range out {
+		if len(out[i].Children) > 0 {
+			out[i].Children = cloneObjectDocs(out[i].Children)
+		}
+	}
+	return out
+}
+
+func cloneSceneDoc(src *sceneformat.SceneDoc) *sceneformat.SceneDoc {
+	dst := *src
+	if src.Environment != nil {
+		env := *src.Environment
+		if src.Environment.Sky != nil {
+			sky := *src.Environment.Sky
+			env.Sky = &sky
+		}
+		if src.Environment.Fog != nil {
+			fog := *src.Environment.Fog
+			env.Fog = &fog
+		}
+		dst.Environment = &env
+	}
+	if len(src.Layers) > 0 {
+		dst.Layers = make([]sceneformat.LayerDoc, len(src.Layers))
+		copy(dst.Layers, src.Layers)
+		for i := range dst.Layers {
+			dst.Layers[i].Objects = cloneObjectDocs(dst.Layers[i].Objects)
+		}
+	}
+	return &dst
+}
+
 func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
 	company = companyLook(company)
 	upper := plan.level > 0
-	data, err := fs.ReadFile(files, "office.scene.yaml")
-	if err != nil {
-		return nil, err
-	}
-	doc, err := sceneformat.Parse(data)
-	if err != nil {
-		return nil, err
+	embedded := files == assets
+	var (
+		doc *sceneformat.SceneDoc
+		err error
+	)
+	if embedded {
+		doc = cloneSceneDoc(embeddedSceneDoc())
+	} else {
+		data, rerr := fs.ReadFile(files, "office.scene.yaml")
+		if rerr != nil {
+			return nil, rerr
+		}
+		doc, err = sceneformat.Parse(data)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if office && upper {
 		installAtriumExhibits(doc, company)
@@ -428,7 +504,16 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
 	}
-	stageAssets := scenemodel.NewAssets(files)
+	var stageAssets *scenemodel.Assets
+	if embedded {
+		if office {
+			stageAssets = embeddedOfficeAssets()
+		} else {
+			stageAssets = embeddedCampusAssets()
+		}
+	} else {
+		stageAssets = scenemodel.NewAssets(files)
+	}
 	if !office {
 		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
 			return nil, err
@@ -489,6 +574,29 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 
 func sin(v float32) float32 { return float32(math.Sin(float64(v))) }
 func cos(v float32) float32 { return float32(math.Cos(float64(v))) }
+func (w *world) setPerspectiveCamera(pos vec, fovY, aspect, near, far float32, target vec) *scene3d.Camera {
+	cam := &w.camScratch
+	cam.Pos = pos
+	cam.Rot = math3d.QuatIdentity()
+	cam.Projection = scene3d.PerspectiveProjection(fovY, aspect, near, far)
+	cam.LayerMask = scene3d.LayerAll
+	cam.LookAt(target, vec{Y: 1})
+	return cam
+}
+
+func (w *world) cameraFrustum(cam *scene3d.Camera) math3d.Frustum {
+	if w.frustumCached && w.frustumPos == cam.Pos && w.frustumRot == cam.Rot && w.frustumProj == cam.Projection {
+		return w.frustumVal
+	}
+	f := cam.Frustum()
+	w.frustumCached = true
+	w.frustumPos = cam.Pos
+	w.frustumRot = cam.Rot
+	w.frustumProj = cam.Projection
+	w.frustumVal = f
+	return f
+}
+
 func (w *world) camera(aspect float32) *scene3d.Camera {
 	if w.office {
 		return w.officeCamera(aspect)
@@ -509,9 +617,7 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 		eye = eye.Scale(1 - mix).Add(to.Add(fr.turn(vec{X: -.16, Y: 1.61, Z: 1.14})).Scale(mix))
 		focus = focus.Scale(1 - mix).Add(to.Add(fr.turn(vec{X: .045, Y: 1.47})).Scale(mix))
 	}
-	cam := scene3d.NewPerspectiveCamera(eye, .92, aspect, .08, 105)
-	cam.LookAt(focus, vec{Y: 1})
-	return cam
+	return w.setPerspectiveCamera(eye, .92, aspect, .08, 105, focus)
 }
 
 // approach walks to cast member i: in the office to the seat's talking spot, around the furniture.
@@ -1275,8 +1381,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
-				OnResize:     func(int, int) { painted.Set(false) },
-				OnSuspend:    func() { painted.Set(false) },
+				OnResize:  func(int, int) { painted.Set(false) },
+				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
 					painted.Set(false)
@@ -1425,32 +1531,124 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	return root
 }
 
+// frustumClassifyAABB returns -1 if b is completely outside f, +1 if completely inside, and 0 if intersecting.
+func frustumClassifyAABB(f math3d.Frustum, b math3d.AABB) int {
+	if !f.IntersectsAABB(b) {
+		return -1
+	}
+	for _, plane := range f.Planes {
+		nx := b.Max.X
+		if plane.Normal.X >= 0 {
+			nx = b.Min.X
+		}
+		ny := b.Max.Y
+		if plane.Normal.Y >= 0 {
+			ny = b.Min.Y
+		}
+		nz := b.Max.Z
+		if plane.Normal.Z >= 0 {
+			nz = b.Min.Z
+		}
+		if plane.SignedDist(vec{X: nx, Y: ny, Z: nz}) < 0 {
+			return 0
+		}
+	}
+	return 1
+}
+
 func (w *world) cullOffice(cam *scene3d.Camera) {
-	frustum := cam.Frustum()
+	frustum := w.cameraFrustum(cam)
 	// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
 	// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
-	margin := vec{X: 2, Y: 2, Z: 2}
-	for _, n := range w.officeNodes().rigid {
-		box := n.LocalBounds.Transform(n.WorldMatrix())
-		box.Min = box.Min.Sub(margin)
-		box.Max = box.Max.Add(margin)
-		enabled := frustum.IntersectsAABB(box)
-		if lod, ok := n.UserData.(*furnitureDistance); ok {
-			// The overlap keeps slow camera motion near the threshold from oscillating.
-			distance := box.Center().Sub(cam.Pos).Len()
-			if distance > 36 {
-				lod.distant = true
-			} else if distance < 30 {
-				lod.distant = false
+	s := w.officeNodes()
+	const farSq = float32(36 * 36)
+	const nearSq = float32(30 * 30)
+	camPos := cam.Pos
+	for gi := range s.rigidGroups {
+		g := &s.rigidGroups[gi]
+		cls := frustumClassifyAABB(frustum, g.box)
+		if cls < 0 {
+			for i := g.start; i < g.end; i++ {
+				n := s.rigid[i]
+				if lod := s.rigidCull[i].lod; lod != nil && lod.far.Enabled {
+					lod.far.SetEnabled(false)
+				}
+				if n.Enabled {
+					n.SetEnabled(false)
+				}
 			}
-			far := enabled && lod.distant
-			if far != lod.far.Enabled {
-				lod.far.SetEnabled(far)
-			}
-			enabled = enabled && !lod.distant
+			continue
 		}
-		if n.Enabled != enabled {
-			n.SetEnabled(enabled)
+		if cls > 0 {
+			for i := g.start; i < g.end; i++ {
+				n := s.rigid[i]
+				entry := &s.rigidCull[i]
+				enabled := true
+				if lod := entry.lod; lod != nil {
+					distSq := entry.center.Sub(camPos).LenSq()
+					if distSq > farSq {
+						lod.distant = true
+					} else if distSq < nearSq {
+						lod.distant = false
+					}
+					if lod.distant != lod.far.Enabled {
+						lod.far.SetEnabled(lod.distant)
+					}
+					enabled = !lod.distant
+				}
+				if n.Enabled != enabled {
+					n.SetEnabled(enabled)
+				}
+			}
+			continue
+		}
+		for i := g.start; i < g.end; i++ {
+			n := s.rigid[i]
+			entry := &s.rigidCull[i]
+			enabled := frustum.IntersectsAABB(entry.box)
+			if lod := entry.lod; lod != nil {
+				distSq := entry.center.Sub(camPos).LenSq()
+				if distSq > farSq {
+					lod.distant = true
+				} else if distSq < nearSq {
+					lod.distant = false
+				}
+				far := enabled && lod.distant
+				if far != lod.far.Enabled {
+					lod.far.SetEnabled(far)
+				}
+				enabled = enabled && !lod.distant
+			}
+			if n.Enabled != enabled {
+				n.SetEnabled(enabled)
+			}
+		}
+	}
+	if len(s.rigidDynamic) > 0 {
+		margin := vec{X: 2, Y: 2, Z: 2}
+		for _, i := range s.rigidDynamic {
+			n := s.rigid[i]
+			entry := &s.rigidCull[i]
+			box := n.LocalBounds.Transform(n.WorldMatrix())
+			box.Min = box.Min.Sub(margin)
+			box.Max = box.Max.Add(margin)
+			enabled := frustum.IntersectsAABB(box)
+			if lod := entry.lod; lod != nil {
+				distSq := box.Center().Sub(camPos).LenSq()
+				if distSq > farSq {
+					lod.distant = true
+				} else if distSq < nearSq {
+					lod.distant = false
+				}
+				far := enabled && lod.distant
+				if far != lod.far.Enabled {
+					lod.far.SetEnabled(far)
+				}
+				enabled = enabled && !lod.distant
+			}
+			if n.Enabled != enabled {
+				n.SetEnabled(enabled)
+			}
 		}
 	}
 }

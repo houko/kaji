@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -21,9 +22,18 @@ func (m *Manager) Output(req protocol.ScriptOutputRequest) (protocol.ScriptOutpu
 	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
-	kept := rs.output.String()
-	first := rs.written - int64(len(kept))
 	asked := min(max(req.Offset, 0), rs.written)
+	if asked == rs.written {
+		st := rs.status
+		st.OutputTail = ""
+		return protocol.ScriptOutputResponse{
+			Status: st,
+			Next:   rs.written,
+		}, nil
+	}
+	// View rs.output without allocating a 32 KiB string while rs.mu is held; only the returned slice is copied.
+	kept := unsafe.String(unsafe.SliceData(rs.output), len(rs.output))
+	first := rs.written - int64(len(kept))
 	red := m.secretsOf(rs)
 	start := int(max(asked-first, 0))
 	if first > 0 {
@@ -42,18 +52,32 @@ func (m *Manager) Output(req protocol.ScriptOutputRequest) (protocol.ScriptOutpu
 	}
 	// Redact finds only whole values, and any client may ask from the middle of one.
 	start = red.ValueStart(kept, min(start, end))
-	text := kept[start:end]
+	view := kept[start:end]
 	if rs.status.Running {
-		text = wholeRunes(text)
+		view = wholeRunes(view)
 	}
 	from := first + int64(start)
 	st := rs.status
 	st.OutputTail = ""
+	var out string
+	if len(view) > 0 {
+		if red == nil {
+			out = string(rs.output[start : start+len(view)])
+		} else {
+			redacted := red.Redact(view)
+			// Redact returns its input unchanged when no secrets matched; clone so it never aliases rs.output.
+			if len(redacted) == len(view) && unsafe.StringData(redacted) == unsafe.StringData(view) {
+				out = string(rs.output[start : start+len(view)])
+			} else {
+				out = redacted
+			}
+		}
+	}
 	return protocol.ScriptOutputResponse{
 		Status:  st,
-		Output:  red.Redact(text),
+		Output:  out,
 		Skipped: max(from-asked, 0),
-		Next:    from + int64(len(text)),
+		Next:    from + int64(len(view)),
 	}, nil
 }
 

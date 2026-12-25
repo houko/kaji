@@ -4,12 +4,14 @@
 package devrelease
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"os/exec"
@@ -18,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -45,19 +48,53 @@ type Manifest struct {
 	Version string `json:"Version,omitempty"`
 }
 
-func Hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+var (
+	digestBufPool = sync.Pool{
+		New: func() any {
+			buf := make([]byte, 128<<10)
+			return &buf
+		},
+	}
+	sha256Pool = sync.Pool{
+		New: func() any {
+			return sha256.New()
+		},
+	}
+)
+
+func Hash(data []byte) string {
+	sum := sha256.Sum256(data)
+	var dst [sha256.Size * 2]byte
+	hex.Encode(dst[:], sum[:])
+	return string(dst[:])
+}
+
+type readerOnly struct{ io.Reader }
+
 func Digest(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, f); err != nil {
+	h := sha256Pool.Get().(hash.Hash)
+	h.Reset()
+	bufPtr := digestBufPool.Get().(*[]byte)
+	// Hide os.File's io.WriterTo so io.CopyBuffer actually reuses the pooled 128 KiB buffer instead of allocating a 32 KiB buffer per call.
+	_, err = io.CopyBuffer(h, readerOnly{f}, *bufPtr)
+	digestBufPool.Put(bufPtr)
+	if err != nil {
+		sha256Pool.Put(h)
 		return "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	sha256Pool.Put(h)
+	var dst [sha256.Size * 2]byte
+	hex.Encode(dst[:], sum[:])
+	return string(dst[:]), nil
 }
+
 func Binary(dir, name string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -70,6 +107,10 @@ func WriteJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data)
+}
+
+func writeFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".pending-")
 	if err != nil {
 		return err
@@ -89,18 +130,34 @@ func WriteJSON(path string, value any) error {
 }
 
 func (l Store) Release(id string) string { return filepath.Join(l.Root, "versions", id) }
+
+func isHexDigest(id string) bool {
+	if len(id) != 64 {
+		return false
+	}
+	for i := range len(id) {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func (l Store) Verify(id string) (Manifest, error) {
-	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
+	if !isHexDigest(id) {
 		return Manifest{}, errors.New("expected the complete build digest")
 	}
 	return verifyDirectory(l.Release(id), id, false)
 }
+
 func (l Store) VerifyDaemon(id string) (Manifest, error) {
-	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
+	if !isHexDigest(id) {
 		return Manifest{}, errors.New("expected the complete build digest")
 	}
 	return verifyDirectory(l.Release(id), id, true)
 }
+
 func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
 	if err != nil {
@@ -119,7 +176,14 @@ func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 	if _, err := protocol.NegotiateProtocol(protocol.SupportedProtocols(), protocol.AnnouncedProtocols(m.MinProtocol, m.Protocol)); err != nil {
 		return m, fmt.Errorf("incompatible development release: %w", err)
 	}
-	var files map[string]string
+	var checkBuf [2]struct {
+		name string
+		want string
+	}
+	var checks []struct {
+		name string
+		want string
+	}
 	if daemonOnly {
 		if m.Component != "" && m.Component != ComponentFull && m.Component != ComponentServer {
 			return m, errors.New("incompatible development release component")
@@ -127,25 +191,54 @@ func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 		if m.Server == "" {
 			return m, errors.New("missing server digest in release manifest")
 		}
-		files = map[string]string{"kaji-cli": m.Server}
+		checkBuf[0] = struct{ name, want string }{"kaji-cli", m.Server}
+		checks = checkBuf[:1]
 	} else {
 		if m.Component != "" && m.Component != ComponentFull {
 			return m, errors.New("incompatible development release component")
 		}
-		files = map[string]string{"kaji": m.App, "kaji-cli": m.Server}
+		checkBuf[0] = struct{ name, want string }{"kaji", m.App}
+		checkBuf[1] = struct{ name, want string }{"kaji-cli", m.Server}
+		checks = checkBuf[:2]
 	}
-	for name, want := range files {
+	verifyOne := func(name, want string) error {
 		file := Binary(dir, name)
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() {
-			return m, fmt.Errorf("invalid release file %s", name)
+			return fmt.Errorf("invalid release file %s", name)
 		}
 		actual, err := Digest(file)
 		if err != nil {
-			return m, err
+			return err
 		}
 		if actual != want {
-			return m, fmt.Errorf("checksum mismatch for %s", name)
+			return fmt.Errorf("checksum mismatch for %s", name)
+		}
+		return nil
+	}
+	if len(checks) == 2 {
+		var (
+			wg   sync.WaitGroup
+			err1 error
+		)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err1 = verifyOne(checks[1].name, checks[1].want)
+		}()
+		err0 := verifyOne(checks[0].name, checks[0].want)
+		wg.Wait()
+		if err0 != nil {
+			return m, err0
+		}
+		if err1 != nil {
+			return m, err1
+		}
+		return m, nil
+	}
+	for _, c := range checks {
+		if err := verifyOne(c.name, c.want); err != nil {
+			return m, err
 		}
 	}
 	return m, nil
@@ -160,6 +253,45 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 		return "", fmt.Errorf("%s: %w: %s", program, err, out)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// extractGitArchive streams `git archive --format=tar <rev>` directly into `tar -xf -` without writing an intermediate tarball to disk.
+func extractGitArchive(ctx context.Context, repo, rev, dst string) error {
+	gitCmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", rev)
+	gitCmd.Dir = repo
+	var gitErr bytes.Buffer
+	gitCmd.Stderr = &gitErr
+
+	pipe, err := gitCmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+
+	tarCmd := exec.CommandContext(ctx, "tar", "-xf", "-")
+	tarCmd.Dir = dst
+	tarCmd.Stdin = pipe
+	var tarOut bytes.Buffer
+	tarCmd.Stdout = &tarOut
+	tarCmd.Stderr = &tarOut
+
+	if err := gitCmd.Start(); err != nil {
+		return fmt.Errorf("git: %w", err)
+	}
+	if err := tarCmd.Start(); err != nil {
+		_ = pipe.Close()
+		_ = gitCmd.Wait()
+		return fmt.Errorf("tar: %w", err)
+	}
+
+	tarErr := tarCmd.Wait()
+	gitWaitErr := gitCmd.Wait()
+	if gitWaitErr != nil {
+		return fmt.Errorf("git: %w: %s", gitWaitErr, gitErr.Bytes())
+	}
+	if tarErr != nil {
+		return fmt.Errorf("tar: %w: %s", tarErr, tarOut.Bytes())
+	}
+	return nil
 }
 
 // Resolve pins the commit before the user confirms a build.
@@ -198,11 +330,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			return "", err
 		}
 	}
-	archive := filepath.Join(temp, "code.tar")
-	if _, err = runIn(ctx, repo, nil, "git", "archive", "--format=tar", "-o", archive, rev); err != nil {
-		return "", err
-	}
-	if _, err = runIn(ctx, src, nil, "tar", "-xf", archive); err != nil {
+	if err = extractGitArchive(ctx, repo, rev, src); err != nil {
 		return "", err
 	}
 	for _, module := range []string{"kaji", "cli"} {
@@ -259,11 +387,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 			return "", err
 		}
 	}
-	archive := filepath.Join(temp, "code.tar")
-	if _, err = runIn(ctx, repo, nil, "git", "archive", "--format=tar", "-o", archive, rev); err != nil {
-		return "", err
-	}
-	if _, err = runIn(ctx, src, nil, "tar", "-xf", archive); err != nil {
+	if err = extractGitArchive(ctx, repo, rev, src); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
@@ -369,32 +493,36 @@ func (l Store) Publish(out string, m Manifest) (string, error) {
 	if err := os.MkdirAll(filepath.Join(l.Root, "versions"), 0700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(out, "release.json")
-	if err := WriteJSON(path, m); err != nil {
-		return "", err
-	}
-	id, err := Digest(path)
+	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(out, "release.json")
+	if err := writeFileAtomic(path, raw); err != nil {
+		return "", err
+	}
+	id := Hash(raw)
 	daemonOnly := m.Component == ComponentServer
 	if _, err = verifyDirectory(out, id, daemonOnly); err != nil {
 		return "", err
 	}
-	if _, err = os.Stat(l.Release(id)); errors.Is(err, os.ErrNotExist) {
-		if err = os.Rename(out, l.Release(id)); err != nil {
+	dest := l.Release(id)
+	if _, err = os.Stat(dest); errors.Is(err, os.ErrNotExist) {
+		if err = os.Rename(out, dest); err != nil {
 			return "", err
 		}
 	} else if err != nil {
 		return "", err
-	}
-	if daemonOnly {
-		if _, err = l.VerifyDaemon(id); err != nil {
-			return "", err
-		}
 	} else {
-		if _, err = l.Verify(id); err != nil {
-			return "", err
+		// Destination already existed; verify it rather than assuming it matches the staged directory.
+		if daemonOnly {
+			if _, err = l.VerifyDaemon(id); err != nil {
+				return "", err
+			}
+		} else {
+			if _, err = l.Verify(id); err != nil {
+				return "", err
+			}
 		}
 	}
 	return id, WriteJSON(filepath.Join(l.Root, "latest.json"), id)

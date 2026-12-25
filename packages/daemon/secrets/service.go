@@ -20,7 +20,7 @@ type Service struct {
 	st      *store.Store
 	keyPath string
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	sealer *sealer
 	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
@@ -37,6 +37,13 @@ func NewService(st *store.Store, homeDir string) *Service {
 }
 
 func (s *Service) getSealer() (sealer, error) {
+	s.mu.RLock()
+	if s.sealer != nil {
+		sl := *s.sealer
+		s.mu.RUnlock()
+		return sl, nil
+	}
+	s.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sealer != nil {
@@ -106,7 +113,8 @@ func (s *Service) Set(req protocol.SecretSetRequest) (protocol.SecretInfo, error
 	if err != nil {
 		return protocol.SecretInfo{}, err
 	}
-	nonce, ct, err := sl.seal(req.Value, additionalData(string(req.Scope), req.ScopeID, req.Name))
+	var adBuf [128]byte
+	nonce, ct, err := sl.seal(req.Value, appendAdditionalData(adBuf[:0], string(req.Scope), req.ScopeID, req.Name))
 	if err != nil {
 		return protocol.SecretInfo{}, err
 	}
@@ -146,9 +154,12 @@ func (s *Service) List(scope protocol.SecretScope, scopeID string) ([]protocol.S
 		return nil, err
 	}
 	out := make([]protocol.SecretInfo, 0, len(rows))
+	var adBuf [128]byte
+	var plainBuf [256]byte
 	for _, r := range rows {
 		info := infoOf(r)
-		if v, err := sl.open(r.Nonce, r.Ciphertext, additionalData(r.Scope, r.ScopeID, r.Name)); err == nil {
+		ad := appendAdditionalData(adBuf[:0], r.Scope, r.ScopeID, r.Name)
+		if v, err := sl.openBuf(plainBuf[:0], r.Nonce, r.Ciphertext, ad); err == nil {
 			info.Short = len(v) < protocol.ShortSecretValueLen
 		}
 		out = append(out, info)
@@ -167,12 +178,23 @@ type layer struct {
 }
 
 func (s *Service) layers(workspaceID string) []layer {
-	out := []layer{{scope: protocol.SecretScopeDaemon}}
+	var projectID string
+	if workspaceID != "" {
+		if ws, ok, _ := s.st.GetWorkspace(workspaceID); ok {
+			projectID = ws.ProjectID
+		}
+	}
+	return layersForProject(workspaceID, projectID)
+}
+
+func layersForProject(workspaceID, projectID string) []layer {
+	out := make([]layer, 0, 3)
+	out = append(out, layer{scope: protocol.SecretScopeDaemon})
 	if workspaceID == "" {
 		return out
 	}
-	if ws, ok, _ := s.st.GetWorkspace(workspaceID); ok && ws.ProjectID != "" {
-		out = append(out, layer{scope: protocol.SecretScopeProject, id: ws.ProjectID})
+	if projectID != "" {
+		out = append(out, layer{scope: protocol.SecretScopeProject, id: projectID})
 	}
 	return append(out, layer{scope: protocol.SecretScopeWorkspace, id: workspaceID})
 }
@@ -209,13 +231,15 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	}
 	env := make(map[string]string)
 	var errs []error
+	var adBuf [128]byte
 	for _, l := range s.layers(workspaceID) {
 		rows, err := s.st.ListSecrets(string(l.scope), l.id)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
-			v, err := sl.open(r.Nonce, r.Ciphertext, additionalData(r.Scope, r.ScopeID, r.Name))
+			ad := appendAdditionalData(adBuf[:0], r.Scope, r.ScopeID, r.Name)
+			v, err := sl.open(r.Nonce, r.Ciphertext, ad)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s secret %s: %w", r.Scope, r.Name, err))
 				continue
@@ -229,15 +253,17 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 // Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere.
 func (s *Service) Redactor(workspaceID string) *Redactor {
 	key := workspaceID
+	var projectID string
 	if workspaceID != "" {
 		if ws, ok, _ := s.st.GetWorkspace(workspaceID); ok {
-			key = ws.ProjectID + "/" + workspaceID
+			projectID = ws.ProjectID
+			key = projectID + "/" + workspaceID
 		}
 	}
-	s.mu.Lock()
+	s.mu.RLock()
 	r, ok := s.redactors[key]
 	gen := s.gen
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if ok {
 		return r
 	}
@@ -246,13 +272,15 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 		return nil
 	}
 	var values []namedValue
-	for _, l := range s.layers(workspaceID) {
+	var adBuf [128]byte
+	for _, l := range layersForProject(workspaceID, projectID) {
 		rows, err := s.st.ListSecrets(string(l.scope), l.id)
 		if err != nil {
 			continue
 		}
 		for _, row := range rows {
-			if v, err := sl.open(row.Nonce, row.Ciphertext, additionalData(row.Scope, row.ScopeID, row.Name)); err == nil {
+			ad := appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name)
+			if v, err := sl.open(row.Nonce, row.Ciphertext, ad); err == nil {
 				values = append(values, namedValue{name: row.Name, value: v})
 			}
 		}
@@ -289,7 +317,8 @@ func (s *Service) GetInternal(key string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	val, err := sl.open(row.Nonce, row.Ciphertext, additionalData(row.Scope, row.ScopeID, row.Name))
+	var adBuf [128]byte
+	val, err := sl.open(row.Nonce, row.Ciphertext, appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name))
 	if err != nil {
 		return "", false, err
 	}
@@ -305,7 +334,8 @@ func (s *Service) SetInternal(key, value string) error {
 	if err != nil {
 		return err
 	}
-	nonce, ct, err := sl.seal(value, additionalData(internalSecretScope, "", key))
+	var adBuf [128]byte
+	nonce, ct, err := sl.seal(value, appendAdditionalData(adBuf[:0], internalSecretScope, "", key))
 	if err != nil {
 		return err
 	}

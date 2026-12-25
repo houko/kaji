@@ -1,13 +1,13 @@
 ---
 name: kaji-advisor
-description: Spin up a single Kaji agent as an advisor for a second opinion on the current task. Use when the user says "advisor", "second opinion", "what does X think", or wants an outside take without delegating the work itself.
+description: Spin up a single Kaji session as an advisor for a second opinion on the current task. Use when the user says "advisor", "second opinion", "what does X think", or wants an outside take without delegating the work itself.
 user-invocable: true
 argument-hint: "[--profile <name>] <question or topic>"
 ---
 
 # Kaji Advisor
 
-One agent reads the situation and gives a judgment. You decide what to do; the advisor does not drive the work.
+One session reads the situation and gives a judgment. You decide what to do; the advisor does not drive the work.
 
 Use the user's request and the current conversation as input. Optional syntax: `[--profile <name>] <question or topic>`.
 
@@ -17,7 +17,7 @@ Call `ask_advisor` with the question and end your turn. The advisor already gets
 
 - Without `advisors` it asks the `Advisor` profile, which runs Claude. When the user named a profile, a model or a provider, pass the matching profile from `list_profiles`: `GPT Advisor`, `Gemini Advisor`, or one of the user's own.
 - To compare opinions, name several: `advisors: ["Advisor", "GPT Advisor", "Gemini Advisor"]`. They answer independently and one message brings every answer. Do this when the user asks for it, or when a decision is costly to undo and you see good reasons on both sides.
-- Ask follow-up questions with `ask_advisor` too. Archive an advisor with `archive_agent` when the topic changes and fresh eyes would serve better.
+- Ask follow-up questions with `ask_advisor` too. Archive an advisor with `archive_session` when the topic changes and fresh eyes would serve better.
 
 ## Comparing answers
 
@@ -41,7 +41,7 @@ The advisor has zero context. Make it self-contained:
 
 - The question, sharply.
 - What you have considered and what you have ruled out.
-- Relevant files by path (do not paste them; let the agent read).
+- Relevant files by path (do not paste them; let the session read).
 - An explicit ask: "give me a recommendation, with reasoning."
 
 End with the no-edits suffix:
@@ -62,8 +62,8 @@ Pass the remaining arguments through as that skill's input.
 
 ## Launch and synthesize
 
-Call `create_agent` with the briefing and the chosen `profile`, then `wait_for_agent` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
+Call `create_session` with the briefing and the chosen `profile`, then `wait_for_session` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
 
 ## Persistent advisor
 
-If the user wants ongoing input, keep the agent and use `send_agent_message` for follow-ups. Stop using it when the topic shifts and fresh context would serve better.
+If the user wants ongoing input, keep the session and use `send_session_message` for follow-ups. Stop using it when the topic shifts and fresh context would serve better.

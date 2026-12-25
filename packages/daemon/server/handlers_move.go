@@ -22,92 +22,92 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Continuing an idle agent on another connected host (T3 Code apps/server/src/peer/handoff/ThreadHandoff.ts and HandoffImport.ts, Cindy apps/desktop/src/main/task-migration/service.ts). The source daemon runs preflight, estimate and transfer: it packs the agent's code and conversation into a staging directory, streams the parts to the destination over the host link with the binary file transfer frames (SHA-256 checked on arrival), then asks the destination to import them. The destination imports idempotently by copy id into a new worktree of the project with the same remote, cloning it when asked, and creates the agent there without starting a turn.
+// Continuing an idle session on another connected host (T3 Code apps/server/src/peer/handoff/ThreadHandoff.ts and HandoffImport.ts, Cindy apps/desktop/src/main/task-migration/service.ts). The source daemon runs preflight, estimate and transfer: it packs the session's code and conversation into a staging directory, streams the parts to the destination over the host link with the binary file transfer frames (SHA-256 checked on arrival), then asks the destination to import them. The destination imports idempotently by copy id into a new worktree of the project with the same remote, cloning it when asked, and creates the session there without starting a turn.
 
 const (
-	// agentMoveTimeout bounds a whole move; agentImportTimeout bounds the destination's import, which may clone the repository.
-	agentMoveTimeout   = 30 * time.Minute
-	agentImportTimeout = 10 * time.Minute
-	// agentMoveGitTimeout bounds packing the checkout.
-	agentMoveGitTimeout = 5 * time.Minute
-	// agentMoveStagingTTL is how long an incoming package that was never imported (a canceled or failed move) stays in the staging area.
-	agentMoveStagingTTL = 24 * time.Hour
-	// agentMoveProgressEvery throttles progress events while parts are sent.
-	agentMoveProgressEvery = 150 * time.Millisecond
-	agentMoveHistory       = 20
+	// sessionMoveTimeout bounds a whole move; sessionImportTimeout bounds the destination's import, which may clone the repository.
+	sessionMoveTimeout   = 30 * time.Minute
+	sessionImportTimeout = 10 * time.Minute
+	// sessionMoveGitTimeout bounds packing the checkout.
+	sessionMoveGitTimeout = 5 * time.Minute
+	// sessionMoveStagingTTL is how long an incoming package that was never imported (a canceled or failed move) stays in the staging area.
+	sessionMoveStagingTTL = 24 * time.Hour
+	// sessionMoveProgressEvery throttles progress events while parts are sent.
+	sessionMoveProgressEvery = 150 * time.Millisecond
+	sessionMoveHistory       = 20
 )
 
 var moveIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{4,64}$`)
 
-// agentMoves holds the moves this daemon is sending and serializes the imports it receives, since two imports racing for one branch or worktree path would each see it free (T3 Code HandoffGit.ts).
-type agentMoves struct {
+// sessionMoves holds the moves this daemon is sending and serializes the imports it receives, since two imports racing for one branch or worktree path would each see it free (T3 Code HandoffGit.ts).
+type sessionMoves struct {
 	mu       sync.Mutex
 	jobs     map[string]*moveJob
 	importMu sync.Mutex
 }
 
 type moveJob struct {
-	snap   protocol.AgentMoveSnapshot
+	snap   protocol.SessionMoveSnapshot
 	cancel context.CancelFunc
 }
 
-func (d *Daemon) handleAgentMoveRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+func (d *Daemon) handleSessionMoveRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	case protocol.MsgAgentMoveEstimateReq:
-		var req protocol.AgentMoveRequest
+	case protocol.MsgSessionMoveEstimateReq:
+		var req protocol.SessionMoveRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentMoveEstimateResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionMoveEstimateResp, sm.RequestID, nil, err)
 			return true
 		}
-		est, err := d.estimateAgentMove(ctx, req)
-		d.sendSessionReply(client, protocol.MsgAgentMoveEstimateResp, sm.RequestID, est, err)
-	case protocol.MsgAgentMoveStartReq:
-		var req protocol.AgentMoveRequest
+		est, err := d.estimateSessionMove(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSessionMoveEstimateResp, sm.RequestID, est, err)
+	case protocol.MsgSessionMoveStartReq:
+		var req protocol.SessionMoveRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentMoveStartResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionMoveStartResp, sm.RequestID, nil, err)
 			return true
 		}
-		snap, err := d.startAgentMove(req)
-		d.sendSessionReply(client, protocol.MsgAgentMoveStartResp, sm.RequestID, snap, err)
-	case protocol.MsgAgentMoveCancelReq:
-		var req protocol.AgentMoveCancelRequest
+		snap, err := d.startSessionMove(req)
+		d.sendSessionReply(client, protocol.MsgSessionMoveStartResp, sm.RequestID, snap, err)
+	case protocol.MsgSessionMoveCancelReq:
+		var req protocol.SessionMoveCancelRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentMoveCancelResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionMoveCancelResp, sm.RequestID, nil, err)
 			return true
 		}
 		var err error
 		if req.MoveID != "" {
-			err = d.cancelAgentMove(req.MoveID)
+			err = d.cancelSessionMove(req.MoveID)
 		} else {
-			_, err = d.agents.DismissMoveProposal(req.AgentID)
+			_, err = d.sessions.DismissMoveProposal(req.SessionID)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentMoveCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
-	case protocol.MsgAgentMoveListReq:
-		list, err := d.listAgentMoves()
-		d.sendSessionReply(client, protocol.MsgAgentMoveListResp, sm.RequestID, list, err)
-	case protocol.MsgAgentImportPreflightReq:
-		var req protocol.AgentImportPreflightRequest
+		d.sendSessionReply(client, protocol.MsgSessionMoveCancelResp, sm.RequestID, rawJSONCanceledTrue, err)
+	case protocol.MsgSessionMoveListReq:
+		list, err := d.listSessionMoves()
+		d.sendSessionReply(client, protocol.MsgSessionMoveListResp, sm.RequestID, list, err)
+	case protocol.MsgSessionImportPreflightReq:
+		var req protocol.SessionImportPreflightRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentImportPreflightResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionImportPreflightResp, sm.RequestID, nil, err)
 			return true
 		}
 		res, err := d.importPreflight(ctx, req)
-		d.sendSessionReply(client, protocol.MsgAgentImportPreflightResp, sm.RequestID, res, err)
-	case protocol.MsgAgentImportReq:
-		var req protocol.AgentImportRequest
+		d.sendSessionReply(client, protocol.MsgSessionImportPreflightResp, sm.RequestID, res, err)
+	case protocol.MsgSessionImportReq:
+		var req protocol.SessionImportRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentImportResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionImportResp, sm.RequestID, nil, err)
 			return true
 		}
-		res, err := d.importAgent(ctx, req)
-		d.sendSessionReply(client, protocol.MsgAgentImportResp, sm.RequestID, res, err)
+		res, err := d.importSession(ctx, req)
+		d.sendSessionReply(client, protocol.MsgSessionImportResp, sm.RequestID, res, err)
 	default:
 		return false
 	}
@@ -124,7 +124,7 @@ type moveTarget struct {
 
 func (d *Daemon) resolveMoveTarget(ref string) (moveTarget, error) {
 	if d.conn.links.IsLocal(ref) {
-		return moveTarget{}, errors.New("choose another host; the agent already runs on this one")
+		return moveTarget{}, errors.New("choose another host; the session already runs on this one")
 	}
 	h, ok := d.conn.links.Resolve(ref)
 	if !ok {
@@ -134,12 +134,12 @@ func (d *Daemon) resolveMoveTarget(ref string) (moveTarget, error) {
 	return moveTarget{host: h, online: err == nil}, nil
 }
 
-func (d *Daemon) agentMoveDir() string { return filepath.Join(d.cfgMgr.HomeDir(), "moves") }
+func (d *Daemon) sessionMoveDir() string { return filepath.Join(d.cfgMgr.HomeDir(), "moves") }
 
-// estimateAgentMove packs the agent's checkout into a scratch directory to measure it and asks the destination whether it can take it; nothing is sent.
-func (d *Daemon) estimateAgentMove(ctx context.Context, req protocol.AgentMoveRequest) (protocol.AgentMoveEstimate, error) {
-	est := protocol.AgentMoveEstimate{AgentID: req.AgentID, LimitBytes: protocol.MaxAgentMoveBytes, LimitFiles: protocol.MaxAgentMoveFiles}
-	ag, blocker, err := d.agents.MoveBlocker(req.AgentID)
+// estimateSessionMove packs the session's checkout into a scratch directory to measure it and asks the destination whether it can take it; nothing is sent.
+func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMoveRequest) (protocol.SessionMoveEstimate, error) {
+	est := protocol.SessionMoveEstimate{SessionID: req.SessionID, LimitBytes: protocol.MaxSessionMoveBytes, LimitFiles: protocol.MaxSessionMoveFiles}
+	ag, blocker, err := d.sessions.MoveBlocker(req.SessionID)
 	if err != nil {
 		return est, err
 	}
@@ -152,20 +152,20 @@ func (d *Daemon) estimateAgentMove(ctx context.Context, req protocol.AgentMoveRe
 		est.Blockers = append(est.Blockers, *blocker)
 	}
 	if !target.online {
-		est.Blockers = append(est.Blockers, protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockHostOffline, Detail: target.host.Name})
+		est.Blockers = append(est.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockHostOffline, Detail: target.host.Name})
 	}
 
-	if err := os.MkdirAll(d.agentMoveDir(), 0o700); err != nil {
+	if err := os.MkdirAll(d.sessionMoveDir(), 0o700); err != nil {
 		return est, err
 	}
-	dir, err := os.MkdirTemp(d.agentMoveDir(), "estimate-")
+	dir, err := os.MkdirTemp(d.sessionMoveDir(), "estimate-")
 	if err != nil {
 		return est, err
 	}
 	defer os.RemoveAll(dir)
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
-	snap, err := d.git.BuildMoveSnapshot(gctx, ag.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxAgentMoveBytes, MaxFiles: protocol.MaxAgentMoveFiles})
+	snap, err := d.git.BuildMoveSnapshot(gctx, ag.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxSessionMoveBytes, MaxFiles: protocol.MaxSessionMoveFiles})
 	if err != nil {
 		return est, err
 	}
@@ -177,68 +177,68 @@ func (d *Daemon) estimateAgentMove(ctx context.Context, req protocol.AgentMoveRe
 
 	cli, _, err := d.conn.links.Client(target.host.ID)
 	if err != nil {
-		est.Blockers = append(est.Blockers, protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockHostOffline, Detail: target.host.Name})
+		est.Blockers = append(est.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockHostOffline, Detail: target.host.Name})
 		return est, nil
 	}
-	var pre protocol.AgentImportPreflightResponse
-	if err := cli.Call(ctx, protocol.MsgAgentImportPreflightReq, protocol.AgentImportPreflightRequest{RemoteURL: snap.Git.RemoteURL, Branch: snap.Git.Branch, Provider: ag.Provider}, &pre); err != nil {
+	var pre protocol.SessionImportPreflightResponse
+	if err := cli.Call(ctx, protocol.MsgSessionImportPreflightReq, protocol.SessionImportPreflightRequest{RemoteURL: snap.Git.RemoteURL, Branch: snap.Git.Branch, Provider: ag.Provider}, &pre); err != nil {
 		return est, err
 	}
 	est.Project = pre.ProjectName
 	est.Blockers = append(est.Blockers, pre.Blockers...)
 	// The destination's branch may only move forward to this HEAD; a branch a checkout has there is left alone and the move continues on a new branch.
 	if pre.BranchTip != "" && !pre.BranchCheckedOut && pre.BranchTip != snap.Git.HeadSHA && !d.git.IsAncestor(ctx, ag.Cwd, pre.BranchTip, snap.Git.HeadSHA) {
-		est.Blockers = append(est.Blockers, protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockBranchDiverged, Detail: snap.Git.Branch})
+		est.Blockers = append(est.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockBranchDiverged, Detail: snap.Git.Branch})
 	}
 	return est, nil
 }
 
-// startAgentMove checks that the agent can move and runs the move in the background, reporting it through agent.move.progress.
-func (d *Daemon) startAgentMove(req protocol.AgentMoveRequest) (protocol.AgentMoveSnapshot, error) {
+// startSessionMove checks that the session can move and runs the move in the background, reporting it through session.move.progress.
+func (d *Daemon) startSessionMove(req protocol.SessionMoveRequest) (protocol.SessionMoveSnapshot, error) {
 	mode := req.Mode
 	if mode == "" {
-		mode = protocol.AgentMoveModeMove
+		mode = protocol.SessionMoveModeMove
 	}
-	if mode != protocol.AgentMoveModeMove && mode != protocol.AgentMoveModeCopy {
-		return protocol.AgentMoveSnapshot{}, fmt.Errorf("unknown move mode %q (want move or copy)", mode)
+	if mode != protocol.SessionMoveModeMove && mode != protocol.SessionMoveModeCopy {
+		return protocol.SessionMoveSnapshot{}, fmt.Errorf("unknown move mode %q (want move or copy)", mode)
 	}
 	if d.restartHeld() {
-		return protocol.AgentMoveSnapshot{}, errRestartHold
+		return protocol.SessionMoveSnapshot{}, errRestartHold
 	}
-	ag, blocker, err := d.agents.MoveBlocker(req.AgentID)
+	ag, blocker, err := d.sessions.MoveBlocker(req.SessionID)
 	if err != nil {
-		return protocol.AgentMoveSnapshot{}, err
+		return protocol.SessionMoveSnapshot{}, err
 	}
 	if blocker != nil {
-		return protocol.AgentMoveSnapshot{}, moveBlockerError(*blocker)
+		return protocol.SessionMoveSnapshot{}, moveBlockerError(*blocker)
 	}
 	target, err := d.resolveMoveTarget(req.HostID)
 	if err != nil {
-		return protocol.AgentMoveSnapshot{}, err
+		return protocol.SessionMoveSnapshot{}, err
 	}
 	if !target.online {
-		return protocol.AgentMoveSnapshot{}, moveBlockerError(protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockHostOffline, Detail: target.host.Name})
+		return protocol.SessionMoveSnapshot{}, moveBlockerError(protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockHostOffline, Detail: target.host.Name})
 	}
 	now := time.Now().UTC()
-	job := &moveJob{snap: protocol.AgentMoveSnapshot{
-		ID:         "mv-" + uuid.NewString(),
-		AgentID:    ag.ID,
-		AgentTitle: ag.Title,
-		HostID:     target.host.ID,
-		HostName:   target.host.Name,
-		Mode:       mode,
-		Phase:      protocol.AgentMovePreparing,
-		StartedAt:  now,
-		UpdatedAt:  now,
+	job := &moveJob{snap: protocol.SessionMoveSnapshot{
+		ID:           "mv-" + uuid.NewString(),
+		SessionID:    ag.ID,
+		SessionTitle: ag.Title,
+		HostID:       target.host.ID,
+		HostName:     target.host.Name,
+		Mode:         mode,
+		Phase:        protocol.SessionMovePreparing,
+		StartedAt:    now,
+		UpdatedAt:    now,
 	}}
-	ctx, cancel := context.WithTimeout(context.Background(), agentMoveTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionMoveTimeout)
 	job.cancel = cancel
 	d.moves.mu.Lock()
 	for _, j := range d.moves.jobs {
-		if j.snap.AgentID == ag.ID && !j.snap.Finished() {
+		if j.snap.SessionID == ag.ID && !j.snap.Finished() {
 			d.moves.mu.Unlock()
 			cancel()
-			return protocol.AgentMoveSnapshot{}, errors.New("this agent is already being moved")
+			return protocol.SessionMoveSnapshot{}, errors.New("this session is already being moved")
 		}
 	}
 	if d.moves.jobs == nil {
@@ -247,72 +247,72 @@ func (d *Daemon) startAgentMove(req protocol.AgentMoveRequest) (protocol.AgentMo
 	d.moves.jobs[job.snap.ID] = job
 	snap := job.snap
 	d.moves.mu.Unlock()
-	// Starting a move answers the move the agent proposed.
+	// Starting a move answers the move the session proposed.
 	if ag.MoveProposal != nil {
-		if _, err := d.agents.DismissMoveProposal(ag.ID); err != nil {
-			d.logger().Warn("agent move: dismiss proposal", "agent", ag.ID, "err", err)
+		if _, err := d.sessions.DismissMoveProposal(ag.ID); err != nil {
+			d.logger().Warn("session move: dismiss proposal", "session", ag.ID, "err", err)
 		}
 	}
-	d.publishAgentMove(snap, true)
-	go d.runAgentMove(ctx, job, ag, req.AddProject)
+	d.publishSessionMove(snap, true)
+	go d.runSessionMove(ctx, job, ag, req.AddProject)
 	return snap, nil
 }
 
-func moveBlockerError(b protocol.AgentMoveBlocker) error {
+func moveBlockerError(b protocol.SessionMoveBlocker) error {
 	msg := strings.ReplaceAll(b.Code, "_", " ")
 	if b.Detail != "" {
 		msg += ": " + b.Detail
 	}
-	return errors.New("the agent cannot move (" + msg + ")")
+	return errors.New("the session cannot move (" + msg + ")")
 }
 
-// updateAgentMove changes a job under the lock and publishes the result; persist also saves it.
-func (d *Daemon) updateAgentMove(job *moveJob, persist bool, fn func(*protocol.AgentMoveSnapshot)) protocol.AgentMoveSnapshot {
+// updateSessionMove changes a job under the lock and publishes the result; persist also saves it.
+func (d *Daemon) updateSessionMove(job *moveJob, persist bool, fn func(*protocol.SessionMoveSnapshot)) protocol.SessionMoveSnapshot {
 	d.moves.mu.Lock()
 	fn(&job.snap)
 	job.snap.UpdatedAt = time.Now().UTC()
 	snap := job.snap
 	d.moves.mu.Unlock()
-	d.publishAgentMove(snap, persist)
+	d.publishSessionMove(snap, persist)
 	return snap
 }
 
-func (d *Daemon) publishAgentMove(snap protocol.AgentMoveSnapshot, persist bool) {
+func (d *Daemon) publishSessionMove(snap protocol.SessionMoveSnapshot, persist bool) {
 	if persist {
-		if err := d.store.SaveAgentMove(snap); err != nil {
-			d.logger().Warn("agent move: save", "move", snap.ID, "err", err)
+		if err := d.store.SaveSessionMove(snap); err != nil {
+			d.logger().Warn("session move: save", "move", snap.ID, "err", err)
 		}
 	}
-	d.broadcastSessionEvent(protocol.MsgAgentMoveProgress, snap)
+	d.broadcastSessionEvent(protocol.MsgSessionMoveProgress, snap)
 	d.busyChanged()
 }
 
-func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.AgentSnapshot, addProject bool) {
+func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.SessionSnapshot, addProject bool) {
 	defer job.cancel()
-	// A finished move lives on in the store, which agent.move.list reads.
+	// A finished move lives on in the store, which session.move.list reads.
 	defer func() {
 		d.moves.mu.Lock()
 		delete(d.moves.jobs, job.snap.ID)
 		d.moves.mu.Unlock()
 	}()
 	fail := func(err error) {
-		d.updateAgentMove(job, true, func(s *protocol.AgentMoveSnapshot) {
+		d.updateSessionMove(job, true, func(s *protocol.SessionMoveSnapshot) {
 			if errors.Is(ctx.Err(), context.Canceled) && s.Cancelable() {
-				s.Phase = protocol.AgentMoveCanceled
+				s.Phase = protocol.SessionMoveCanceled
 				return
 			}
-			s.Phase, s.Error = protocol.AgentMoveFailed, err.Error()
+			s.Phase, s.Error = protocol.SessionMoveFailed, err.Error()
 		})
 	}
-	dir := filepath.Join(d.agentMoveDir(), job.snap.ID)
+	dir := filepath.Join(d.sessionMoveDir(), job.snap.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		fail(err)
 		return
 	}
 	defer os.RemoveAll(dir)
 
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
-	snap, err := d.git.BuildMoveSnapshot(gctx, ag.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxAgentMoveBytes, MaxFiles: protocol.MaxAgentMoveFiles})
+	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
+	snap, err := d.git.BuildMoveSnapshot(gctx, ag.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxSessionMoveBytes, MaxFiles: protocol.MaxSessionMoveFiles})
 	cancel()
 	if err != nil {
 		fail(err)
@@ -325,7 +325,7 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 	if ws, ok, _ := d.store.GetWorkspace(ag.WorkspaceID); ok {
 		snap.Git.BaseBranch = ws.BaseBranch
 	}
-	items, err := d.agents.MoveTimeline(ag.ID)
+	items, err := d.sessions.MoveTimeline(ag.ID)
 	if err != nil {
 		fail(err)
 		return
@@ -335,16 +335,16 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 		fail(err)
 		return
 	}
-	if int64(len(timeline)) > protocol.MaxAgentMoveTimelineBytes {
-		fail(fmt.Errorf("the conversation is %d bytes, over the %d a move carries", len(timeline), protocol.MaxAgentMoveTimelineBytes))
+	if int64(len(timeline)) > protocol.MaxSessionMoveTimelineBytes {
+		fail(fmt.Errorf("the conversation is %d bytes, over the %d a move carries", len(timeline), protocol.MaxSessionMoveTimelineBytes))
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, protocol.AgentMovePartTimeline), timeline, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, protocol.SessionMovePartTimeline), timeline, 0o600); err != nil {
 		fail(err)
 		return
 	}
 	sum := sha256.Sum256(timeline)
-	parts := append(slices.Clone(snap.Parts), protocol.AgentMovePart{Name: protocol.AgentMovePartTimeline, Size: int64(len(timeline)), SHA256: hex.EncodeToString(sum[:])})
+	parts := append(slices.Clone(snap.Parts), protocol.SessionMovePart{Name: protocol.SessionMovePartTimeline, Size: int64(len(timeline)), SHA256: hex.EncodeToString(sum[:])})
 	var total int64
 	for _, p := range parts {
 		total += p.Size
@@ -356,18 +356,18 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 		return
 	}
 	sendStart := time.Now()
-	d.updateAgentMove(job, true, func(s *protocol.AgentMoveSnapshot) {
-		s.Phase, s.TotalBytes, s.Files = protocol.AgentMoveSending, total, snap.Files
+	d.updateSessionMove(job, true, func(s *protocol.SessionMoveSnapshot) {
+		s.Phase, s.TotalBytes, s.Files = protocol.SessionMoveSending, total, snap.Files
 	})
 	var sent int64
 	lastPublish := time.Time{}
 	progress := func(n int64) {
-		if time.Since(lastPublish) < agentMoveProgressEvery && sent+n < total {
+		if time.Since(lastPublish) < sessionMoveProgressEvery && sent+n < total {
 			return
 		}
 		lastPublish = time.Now()
 		elapsed := max(time.Since(sendStart).Seconds(), 0.001)
-		d.updateAgentMove(job, false, func(s *protocol.AgentMoveSnapshot) {
+		d.updateSessionMove(job, false, func(s *protocol.SessionMoveSnapshot) {
 			s.SentBytes = sent + n
 			s.BytesPerSec = int64(float64(sent+n) / elapsed)
 		})
@@ -391,57 +391,57 @@ func (d *Daemon) runAgentMove(ctx context.Context, job *moveJob, ag protocol.Age
 		return
 	}
 
-	// From here the move can no longer be canceled: the agent takes no prompts until the destination answers.
-	if err := d.agents.BeginMove(ag.ID, ag.LastSequence); err != nil {
+	// From here the move can no longer be canceled: the session takes no prompts until the destination answers.
+	if err := d.sessions.BeginMove(ag.ID, ag.LastSequence); err != nil {
 		fail(err)
 		return
 	}
-	// The switch to importing and cancelAgentMove both run under the lock, so a cancel either lands before it or is refused.
+	// The switch to importing and cancelSessionMove both run under the lock, so a cancel either lands before it or is refused.
 	d.moves.mu.Lock()
 	if ctx.Err() != nil {
 		d.moves.mu.Unlock()
-		if _, err := d.agents.EndMove(ag.ID, "", ""); err != nil {
-			d.logger().Warn("agent move: release agent", "agent", ag.ID, "err", err)
+		if _, err := d.sessions.EndMove(ag.ID, "", ""); err != nil {
+			d.logger().Warn("session move: release session", "session", ag.ID, "err", err)
 		}
 		fail(ctx.Err())
 		return
 	}
-	job.snap.Phase, job.snap.SentBytes, job.snap.UpdatedAt = protocol.AgentMoveImporting, total, time.Now().UTC()
+	job.snap.Phase, job.snap.SentBytes, job.snap.UpdatedAt = protocol.SessionMoveImporting, total, time.Now().UTC()
 	importing := job.snap
 	d.moves.mu.Unlock()
-	d.publishAgentMove(importing, true)
+	d.publishSessionMove(importing, true)
 	host, _ := os.Hostname()
-	ictx, icancel := context.WithTimeout(context.Background(), agentImportTimeout)
-	var res protocol.AgentImportResult
-	err = cli.Call(ictx, protocol.MsgAgentImportReq, protocol.AgentImportRequest{
+	ictx, icancel := context.WithTimeout(context.Background(), sessionImportTimeout)
+	var res protocol.SessionImportResult
+	err = cli.Call(ictx, protocol.MsgSessionImportReq, protocol.SessionImportRequest{
 		CopyID:         job.snap.ID,
 		Mode:           job.snap.Mode,
 		SourceServerID: d.cfgMgr.ServerID(),
 		SourceHostName: strings.TrimSuffix(host, ".local"),
-		Agent:          ag,
+		Session:        ag,
 		Git:            snap.Git,
 		Parts:          parts,
 		AddProject:     addProject,
 	}, &res)
 	icancel()
 	movedTo := ""
-	if err == nil && job.snap.Mode == protocol.AgentMoveModeMove {
-		movedTo = protocol.AgentMoveLink(res.ServerID, res.AgentID)
+	if err == nil && job.snap.Mode == protocol.SessionMoveModeMove {
+		movedTo = protocol.SessionMoveLink(res.ServerID, res.SessionID)
 	}
-	if _, endErr := d.agents.EndMove(ag.ID, movedTo, job.snap.HostName); endErr != nil && err == nil {
+	if _, endErr := d.sessions.EndMove(ag.ID, movedTo, job.snap.HostName); endErr != nil && err == nil {
 		err = endErr
 	}
 	if err != nil {
 		fail(err)
 		return
 	}
-	d.updateAgentMove(job, true, func(s *protocol.AgentMoveSnapshot) {
-		s.Phase, s.Result = protocol.AgentMoveDone, &res
+	d.updateSessionMove(job, true, func(s *protocol.SessionMoveSnapshot) {
+		s.Phase, s.Result = protocol.SessionMoveDone, &res
 	})
 }
 
-// cancelAgentMove stops a move that has not reached the destination's import yet.
-func (d *Daemon) cancelAgentMove(moveID string) error {
+// cancelSessionMove stops a move that has not reached the destination's import yet.
+func (d *Daemon) cancelSessionMove(moveID string) error {
 	d.moves.mu.Lock()
 	defer d.moves.mu.Unlock()
 	job := d.moves.jobs[moveID]
@@ -451,25 +451,25 @@ func (d *Daemon) cancelAgentMove(moveID string) error {
 	case !job.snap.Cancelable():
 		return errors.New("the destination is already importing; the move can no longer be canceled")
 	}
-	// Canceling under the lock keeps runAgentMove from switching to importing in between (see there).
+	// Canceling under the lock keeps runSessionMove from switching to importing in between (see there).
 	job.cancel()
 	return nil
 }
 
-// listAgentMoves returns the running moves and the most recent finished ones, newest first. A move the store has as running was cut off by a restart and is reported failed.
-func (d *Daemon) listAgentMoves() ([]protocol.AgentMoveSnapshot, error) {
-	stored, err := d.store.ListAgentMoves(agentMoveHistory)
+// listSessionMoves returns the running moves and the most recent finished ones, newest first. A move the store has as running was cut off by a restart and is reported failed.
+func (d *Daemon) listSessionMoves() ([]protocol.SessionMoveSnapshot, error) {
+	stored, err := d.store.ListSessionMoves(sessionMoveHistory)
 	if err != nil {
 		return nil, err
 	}
 	d.moves.mu.Lock()
 	defer d.moves.mu.Unlock()
-	out := make([]protocol.AgentMoveSnapshot, 0, len(stored))
+	out := make([]protocol.SessionMoveSnapshot, 0, len(stored))
 	for _, m := range stored {
 		if j := d.moves.jobs[m.ID]; j != nil {
 			m = j.snap
 		} else if !m.Finished() {
-			m.Phase, m.Error = protocol.AgentMoveFailed, "the daemon restarted during the move"
+			m.Phase, m.Error = protocol.SessionMoveFailed, "the daemon restarted during the move"
 		}
 		out = append(out, m)
 	}
@@ -488,7 +488,7 @@ type moveUpload struct {
 }
 
 func (d *Daemon) moveStagingDir(moveID string) string {
-	return filepath.Join(d.agentMoveDir(), "incoming", moveID)
+	return filepath.Join(d.sessionMoveDir(), "incoming", moveID)
 }
 
 // beginMoveUpload opens the staging file of one part; the part name, size and digest come from the begin frame.
@@ -496,12 +496,12 @@ func (d *Daemon) beginMoveUpload(meta protocol.FileBeginMeta) (*moveUpload, erro
 	if !moveIDPattern.MatchString(meta.MoveID) {
 		return nil, errors.New("invalid move id")
 	}
-	if !slices.Contains(protocol.AgentMovePartNames, meta.Path) {
+	if !slices.Contains(protocol.SessionMovePartNames, meta.Path) {
 		return nil, fmt.Errorf("unknown move part %q", meta.Path)
 	}
-	limit := protocol.MaxAgentMoveBytes
-	if meta.Path == protocol.AgentMovePartTimeline {
-		limit = protocol.MaxAgentMoveTimelineBytes
+	limit := protocol.MaxSessionMoveBytes
+	if meta.Path == protocol.SessionMovePartTimeline {
+		limit = protocol.MaxSessionMoveTimelineBytes
 	}
 	if meta.Size < 0 || meta.Size > limit {
 		return nil, fmt.Errorf("move part %s is %d bytes, over the %d limit", meta.Path, meta.Size, limit)
@@ -552,13 +552,13 @@ func (u *moveUpload) abort() {
 
 // sweepMoveStaging removes incoming packages that were never imported.
 func (d *Daemon) sweepMoveStaging() {
-	root := filepath.Join(d.agentMoveDir(), "incoming")
+	root := filepath.Join(d.sessionMoveDir(), "incoming")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > agentMoveStagingTTL {
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > sessionMoveStagingTTL {
 			_ = os.RemoveAll(filepath.Join(root, e.Name()))
 		}
 	}
@@ -570,34 +570,80 @@ func (d *Daemon) findMoveProject(ctx context.Context, remoteURL string) (*protoc
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range projects {
+	// Pass 1: match stored RemoteURLs in memory without spawning git subprocesses.
+	var missing []int
+	for i := range projects {
+		p := &projects[i]
 		if !p.IsGitRepo {
 			continue
 		}
-		remote := p.RemoteURL
-		if remote == "" {
-			remote = d.git.RemoteURL(ctx, p.Path)
+		if p.RemoteURL != "" {
+			if gitremote.Same(p.RemoteURL, remoteURL) {
+				if _, err := os.Stat(p.Path); err == nil {
+					cp := *p
+					return &cp, nil
+				}
+			}
+			continue
 		}
-		if gitremote.Same(remote, remoteURL) {
+		missing = append(missing, i)
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	// Pass 2: resolve missing RemoteURLs in parallel with bounded concurrency, preserving project order.
+	matched := make([]bool, len(missing))
+	workers := min(len(missing), 8)
+	if workers == 1 {
+		p := projects[missing[0]]
+		if remote := d.git.RemoteURL(ctx, p.Path); gitremote.Same(remote, remoteURL) {
 			if _, err := os.Stat(p.Path); err == nil {
 				return &p, nil
 			}
+		}
+		return nil, nil
+	}
+	ch := make(chan int, len(missing))
+	for i := range missing {
+		ch <- i
+	}
+	close(ch)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for idx := range ch {
+				p := projects[missing[idx]]
+				if remote := d.git.RemoteURL(ctx, p.Path); gitremote.Same(remote, remoteURL) {
+					if _, err := os.Stat(p.Path); err == nil {
+						matched[idx] = true
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for idx, ok := range matched {
+		if ok {
+			cp := projects[missing[idx]]
+			return &cp, nil
 		}
 	}
 	return nil, nil
 }
 
-func (d *Daemon) importPreflight(ctx context.Context, req protocol.AgentImportPreflightRequest) (protocol.AgentImportPreflightResponse, error) {
-	var res protocol.AgentImportPreflightResponse
+func (d *Daemon) importPreflight(ctx context.Context, req protocol.SessionImportPreflightRequest) (protocol.SessionImportPreflightResponse, error) {
+	var res protocol.SessionImportPreflightResponse
 	if _, ok := d.providers.Get(req.Provider); !ok {
-		res.Blockers = append(res.Blockers, protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockProviderMissing, Detail: req.Provider})
+		res.Blockers = append(res.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockProviderMissing, Detail: req.Provider})
 	}
 	proj, err := d.findMoveProject(ctx, req.RemoteURL)
 	if err != nil {
 		return res, err
 	}
 	if proj == nil {
-		res.Blockers = append(res.Blockers, protocol.AgentMoveBlocker{Code: protocol.AgentMoveBlockProjectMissing, Detail: req.RemoteURL})
+		res.Blockers = append(res.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockProjectMissing, Detail: req.RemoteURL})
 		return res, nil
 	}
 	res.ProjectID, res.ProjectName = proj.ID, proj.Name
@@ -605,89 +651,89 @@ func (d *Daemon) importPreflight(ctx context.Context, req protocol.AgentImportPr
 	return res, err
 }
 
-// importAgent imports a move package once per copy id; a repeated request returns the first result, and a failed one can be retried.
-func (d *Daemon) importAgent(ctx context.Context, req protocol.AgentImportRequest) (protocol.AgentImportResult, error) {
+// importSession imports a move package once per copy id; a repeated request returns the first result, and a failed one can be retried.
+func (d *Daemon) importSession(ctx context.Context, req protocol.SessionImportRequest) (protocol.SessionImportResult, error) {
 	if !moveIDPattern.MatchString(req.CopyID) {
-		return protocol.AgentImportResult{}, errors.New("invalid copy id")
+		return protocol.SessionImportResult{}, errors.New("invalid copy id")
 	}
 	d.moves.importMu.Lock()
 	defer d.moves.importMu.Unlock()
-	if rec, ok, err := d.store.GetAgentImport(req.CopyID); err != nil {
-		return protocol.AgentImportResult{}, err
-	} else if ok && rec.Status == store.AgentImportDone && rec.Result != nil {
+	if rec, ok, err := d.store.GetSessionImport(req.CopyID); err != nil {
+		return protocol.SessionImportResult{}, err
+	} else if ok && rec.Status == store.SessionImportDone && rec.Result != nil {
 		return *rec.Result, nil
 	}
-	if err := d.store.SaveAgentImport(store.AgentImportRecord{CopyID: req.CopyID, Status: store.AgentImportRunning}); err != nil {
-		return protocol.AgentImportResult{}, err
+	if err := d.store.SaveSessionImport(store.SessionImportRecord{CopyID: req.CopyID, Status: store.SessionImportRunning}); err != nil {
+		return protocol.SessionImportResult{}, err
 	}
-	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentImportTimeout)
+	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionImportTimeout)
 	defer cancel()
-	res, err := d.runAgentImport(ictx, req)
+	res, err := d.runSessionImport(ictx, req)
 	if err != nil {
-		if serr := d.store.SaveAgentImport(store.AgentImportRecord{CopyID: req.CopyID, Status: store.AgentImportFailed, Error: err.Error()}); serr != nil {
-			d.logger().Warn("agent import: save", "copy", req.CopyID, "err", serr)
+		if serr := d.store.SaveSessionImport(store.SessionImportRecord{CopyID: req.CopyID, Status: store.SessionImportFailed, Error: err.Error()}); serr != nil {
+			d.logger().Warn("session import: save", "copy", req.CopyID, "err", serr)
 		}
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
-	if err := d.store.SaveAgentImport(store.AgentImportRecord{CopyID: req.CopyID, Status: store.AgentImportDone, Result: &res}); err != nil {
-		return protocol.AgentImportResult{}, err
+	if err := d.store.SaveSessionImport(store.SessionImportRecord{CopyID: req.CopyID, Status: store.SessionImportDone, Result: &res}); err != nil {
+		return protocol.SessionImportResult{}, err
 	}
 	_ = os.RemoveAll(d.moveStagingDir(req.CopyID))
 	return res, nil
 }
 
-// copyIDSuffix derives stable short IDs from a copy id, so a retried import reuses the workspace and agent IDs of the first attempt.
+// copyIDSuffix derives stable short IDs from a copy id, so a retried import reuses the workspace and session IDs of the first attempt.
 func copyIDSuffix(copyID string) string {
 	sum := sha256.Sum256([]byte(copyID))
 	return hex.EncodeToString(sum[:])[:8]
 }
 
-func (d *Daemon) runAgentImport(ctx context.Context, req protocol.AgentImportRequest) (protocol.AgentImportResult, error) {
+func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImportRequest) (protocol.SessionImportResult, error) {
 	dir := d.moveStagingDir(req.CopyID)
 	files := map[string]string{}
 	for _, p := range req.Parts {
-		if !slices.Contains(protocol.AgentMovePartNames, p.Name) {
-			return protocol.AgentImportResult{}, fmt.Errorf("unknown move part %q", p.Name)
+		if !slices.Contains(protocol.SessionMovePartNames, p.Name) {
+			return protocol.SessionImportResult{}, fmt.Errorf("unknown move part %q", p.Name)
 		}
 		file := filepath.Join(dir, p.Name)
 		if err := checkMovePart(file, p); err != nil {
-			return protocol.AgentImportResult{}, err
+			return protocol.SessionImportResult{}, err
 		}
 		files[p.Name] = file
 	}
-	if files[protocol.AgentMovePartTimeline] == "" {
-		return protocol.AgentImportResult{}, errors.New("the move package has no conversation")
+	if files[protocol.SessionMovePartTimeline] == "" {
+		return protocol.SessionImportResult{}, errors.New("the move package has no conversation")
 	}
-	raw, err := os.ReadFile(files[protocol.AgentMovePartTimeline])
+	raw, err := os.ReadFile(files[protocol.SessionMovePartTimeline])
 	if err != nil {
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
 	var items []protocol.TimelineItem
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
-	if _, ok := d.providers.Get(req.Agent.Provider); !ok {
-		return protocol.AgentImportResult{}, fmt.Errorf("provider %q is not available on this host", req.Agent.Provider)
+	if _, ok := d.providers.Get(req.Session.Provider); !ok {
+		return protocol.SessionImportResult{}, fmt.Errorf("provider %q is not available on this host", req.Session.Provider)
 	}
 	subdir := path.Clean("/" + req.Git.Subdir)[1:]
 
 	proj, err := d.findMoveProject(ctx, req.Git.RemoteURL)
 	if err != nil {
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
 	if proj == nil {
 		if !req.AddProject {
-			return protocol.AgentImportResult{}, errors.New("no project on this host has the repository " + req.Git.RemoteURL)
+			return protocol.SessionImportResult{}, errors.New("no project on this host has the repository " + req.Git.RemoteURL)
 		}
 		if proj, err = d.cloneMoveProject(ctx, req.Git); err != nil {
-			return protocol.AgentImportResult{}, err
+			return protocol.SessionImportResult{}, err
 		}
 	}
 
 	suffix := copyIDSuffix(req.CopyID)
-	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.AgentMovePartBundle], git.AutoBranchName(req.Agent.Title))
+	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.SessionMovePartBundle], git.AutoBranchName(req.Session.Title))
 	if err != nil {
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
 	base := req.Git.BaseBranch
 	if base != "" && !d.git.RefExists(ctx, proj.Path, base) {
@@ -702,45 +748,45 @@ func (d *Daemon) runAgentImport(ctx context.Context, req protocol.AgentImportReq
 		BaseBranch:     base,
 	}, "ws-"+suffix)
 	if err != nil {
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
 	rollback := func() {
 		if _, err := d.archiveWorkspace(ws, true, true); err != nil {
-			d.logger().Warn("agent import: roll back workspace", "workspace", ws.ID, "err", err)
+			d.logger().Warn("session import: roll back workspace", "workspace", ws.ID, "err", err)
 		}
 	}
-	skipped, err := d.git.ApplyMoveChanges(ctx, ws.Cwd, files[protocol.AgentMovePartPatch], files[protocol.AgentMovePartUntracked])
+	skipped, err := d.git.ApplyMoveChanges(ctx, ws.Cwd, files[protocol.SessionMovePartPatch], files[protocol.SessionMovePartUntracked])
 	if err != nil {
 		rollback()
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
 	cwd := ws.Cwd
 	if subdir != "" {
 		cwd = filepath.Join(ws.Cwd, filepath.FromSlash(subdir))
 	}
-	agentID := "ag-" + suffix
-	snap, err := d.agents.ImportMoved(agent.MovedAgent{
-		AgentID:        agentID,
+	sessionID := "se-" + suffix
+	snap, err := d.sessions.ImportMoved(session.MovedSession{
+		SessionID:      sessionID,
 		WorkspaceID:    ws.ID,
 		Cwd:            cwd,
-		Source:         req.Agent,
+		Source:         req.Session,
 		SourceServerID: req.SourceServerID,
 		SourceHostName: req.SourceHostName,
 		Items:          items,
 	})
 	if err != nil {
-		if _, ok := d.agents.Get(agentID); ok {
-			if derr := d.agents.Delete(agentID); derr != nil {
-				d.logger().Warn("agent import: roll back agent", "agent", agentID, "err", derr)
+		if _, ok := d.sessions.Get(sessionID); ok {
+			if derr := d.sessions.Delete(sessionID); derr != nil {
+				d.logger().Warn("session import: roll back session", "session", sessionID, "err", derr)
 			}
 		}
 		rollback()
-		return protocol.AgentImportResult{}, err
+		return protocol.SessionImportResult{}, err
 	}
-	return protocol.AgentImportResult{
+	return protocol.SessionImportResult{
 		CopyID:      req.CopyID,
 		ServerID:    d.cfgMgr.ServerID(),
-		AgentID:     snap.ID,
+		SessionID:   snap.ID,
 		WorkspaceID: ws.ID,
 		ProjectID:   proj.ID,
 		Cwd:         cwd,
@@ -750,7 +796,7 @@ func (d *Daemon) runAgentImport(ctx context.Context, req protocol.AgentImportReq
 }
 
 // checkMovePart verifies a staged part against the manifest again before it is applied.
-func checkMovePart(file string, p protocol.AgentMovePart) error {
+func checkMovePart(file string, p protocol.SessionMovePart) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return fmt.Errorf("move part %s was not received", p.Name)
@@ -768,7 +814,7 @@ func checkMovePart(file string, p protocol.AgentMovePart) error {
 }
 
 // cloneMoveProject clones the moved repository into a folder mirroring the source checkout's path under this host's home ("name 2", "name 3" when taken) and adds it as a project (Cindy task migration, T3 Code "Add project and move").
-func (d *Daemon) cloneMoveProject(ctx context.Context, g protocol.AgentMoveGit) (*protocol.Project, error) {
+func (d *Daemon) cloneMoveProject(ctx context.Context, g protocol.SessionMoveGit) (*protocol.Project, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err

@@ -7,16 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
+	"strings"
+	"sync"
+	"unsafe"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its agent mode ceiling caps the modes of the agents it starts, following T3 Code's outside-agent access levels.
+// Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its session mode ceiling caps the modes of the sessions it starts, following T3 Code's outside-agent access levels.
 
-// errCallerOnly is returned by tools that act as the calling agent when an outside client calls them without naming a target.
-var errCallerOnly = errors.New("this default is only available to agents running inside Kaji; pass the target agent ID explicitly")
+// errCallerOnly is returned by tools that act as the calling session when an outside client calls them without naming a target.
+var errCallerOnly = errors.New("this default is only available to sessions running inside Kaji; pass the target session ID explicitly")
 
 type principalKey struct{}
 
@@ -25,7 +29,7 @@ func WithPrincipal(ctx context.Context, p protocol.AccessPrincipal) context.Cont
 	return context.WithValue(ctx, principalKey{}, p)
 }
 
-// PrincipalFrom returns the access principal of an outside MCP client, or nil for an in-daemon agent or the owner.
+// PrincipalFrom returns the access principal of an outside MCP client, or nil for an in-daemon session or the owner.
 func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
 	p, ok := ctx.Value(principalKey{}).(protocol.AccessPrincipal)
 	if !ok {
@@ -34,33 +38,33 @@ func PrincipalFrom(ctx context.Context) *protocol.AccessPrincipal {
 	return &p
 }
 
-// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering agents and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive agent operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
+// toolPermissions maps every tool to the permission a principal needs to see and call it. Reads need workspace.read; starting, messaging and steering sessions and writing to pull requests and issues needs workspace.write; workspaces, terminals, merges and destructive session operations need workspace.manage; schedules, heartbeats and workflows need automation.manage. A tool missing from this table is hidden from principals.
 var toolPermissions = map[string]protocol.DaemonPermission{
-	// Agents
-	"list_agents":              protocol.PermWorkspaceRead,
-	"get_agent_status":         protocol.PermWorkspaceRead,
-	"get_agent_activity":       protocol.PermWorkspaceRead,
-	"read_agent":               protocol.PermWorkspaceRead,
+	// Sessions
+	"list_sessions":            protocol.PermWorkspaceRead,
+	"get_session_status":       protocol.PermWorkspaceRead,
+	"get_session_activity":     protocol.PermWorkspaceRead,
+	"read_session":             protocol.PermWorkspaceRead,
 	"list_pending_permissions": protocol.PermWorkspaceRead,
 	"git_status":               protocol.PermWorkspaceRead,
 	"search_chats":             protocol.PermWorkspaceRead,
-	"find_agents":              protocol.PermWorkspaceRead,
+	"find_sessions":            protocol.PermWorkspaceRead,
 	"list_profiles":            protocol.PermWorkspaceRead,
-	"create_agent":             protocol.PermWorkspaceWrite,
-	"send_agent_prompt":        protocol.PermWorkspaceWrite,
-	"send_agent_message":       protocol.PermWorkspaceWrite,
-	"wait_for_agent":           protocol.PermWorkspaceWrite,
-	"stop_agent":               protocol.PermWorkspaceWrite,
-	"cancel_agent":             protocol.PermWorkspaceWrite,
+	"create_session":           protocol.PermWorkspaceWrite,
+	"send_session_prompt":      protocol.PermWorkspaceWrite,
+	"send_session_message":     protocol.PermWorkspaceWrite,
+	"wait_for_session":         protocol.PermWorkspaceWrite,
+	"stop_session":             protocol.PermWorkspaceWrite,
+	"cancel_session":           protocol.PermWorkspaceWrite,
 	"respond_to_permission":    protocol.PermWorkspaceWrite,
-	"update_agent":             protocol.PermWorkspaceWrite,
-	"set_agent_mode":           protocol.PermWorkspaceWrite,
-	"set_agent_goal":           protocol.PermWorkspaceWrite,
-	"set_agent_limits":         protocol.PermWorkspaceWrite,
-	"compact_agent":            protocol.PermWorkspaceWrite,
-	"archive_agent":            protocol.PermWorkspaceWrite,
-	"kill_agent":               protocol.PermWorkspaceManage,
-	"list_agent_queue":         protocol.PermWorkspaceRead,
+	"update_session":           protocol.PermWorkspaceWrite,
+	"set_session_mode":         protocol.PermWorkspaceWrite,
+	"set_session_goal":         protocol.PermWorkspaceWrite,
+	"set_session_limits":       protocol.PermWorkspaceWrite,
+	"compact_session":          protocol.PermWorkspaceWrite,
+	"archive_session":          protocol.PermWorkspaceWrite,
+	"kill_session":             protocol.PermWorkspaceManage,
+	"list_session_queue":       protocol.PermWorkspaceRead,
 	"update_queued_message":    protocol.PermWorkspaceWrite,
 	"remove_queued_message":    protocol.PermWorkspaceWrite,
 	"move_queued_message":      protocol.PermWorkspaceWrite,
@@ -69,23 +73,23 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"reply":                    protocol.PermWorkspaceWrite,
 	"list_locks":               protocol.PermWorkspaceRead,
 	"run_workflow":             protocol.PermAutomationManage,
-	// Saved prompts: listing them reads, running one messages or starts an agent.
+	// Saved prompts: listing them reads, running one messages or starts a session.
 	"list_prompts": protocol.PermWorkspaceRead,
 	"run_prompt":   protocol.PermWorkspaceWrite,
-	// Review agent: requesting a review starts a reviewer agent, and a reviewer's findings and verdict write review notes.
+	// Review session: requesting a review starts a reviewer session, and a reviewer's findings and verdict write review notes.
 	"run_review":      protocol.PermWorkspaceWrite,
 	"add_review_note": protocol.PermWorkspaceWrite,
 	"finish_review":   protocol.PermWorkspaceWrite,
 
 	// Hosts and providers
 	"list_hosts": protocol.PermWorkspaceRead,
-	// Asking to move an agent only raises a confirmation card for the user.
-	"request_agent_move": protocol.PermWorkspaceWrite,
-	"list_providers":     protocol.PermWorkspaceRead,
-	"list_models":        protocol.PermWorkspaceRead,
-	"inspect_provider":   protocol.PermWorkspaceRead,
+	// Asking to move a session only raises a confirmation card for the user.
+	"request_session_move": protocol.PermWorkspaceWrite,
+	"list_providers":       protocol.PermWorkspaceRead,
+	"list_models":          protocol.PermWorkspaceRead,
+	"inspect_provider":     protocol.PermWorkspaceRead,
 
-	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any agent's approvals, so it needs workspace.manage.
+	// Workspaces, scripts and terminals. Terminal input runs arbitrary shell commands outside any session's approvals, so it needs workspace.manage.
 	"list_workspaces":        protocol.PermWorkspaceRead,
 	"get_current_workspace":  protocol.PermWorkspaceRead,
 	"list_labels":            protocol.PermWorkspaceRead,
@@ -100,7 +104,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"set_workspace_labels":   protocol.PermWorkspaceWrite,
 	"regenerate_title":       protocol.PermWorkspaceWrite,
 	"create_workspace":       protocol.PermWorkspaceManage,
-	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and agent, so it needs workspace.manage like create_workspace.
+	// Board cards plan work: reading them needs workspace.read, writing and moving them workspace.write, and starting one creates a workspace and session, so it needs workspace.manage like create_workspace.
 	"list_board_cards":   protocol.PermWorkspaceRead,
 	"create_board_card":  protocol.PermWorkspaceWrite,
 	"update_board_card":  protocol.PermWorkspaceWrite,
@@ -175,7 +179,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_reload":      protocol.PermWorkspaceWrite,
 	"browser_evaluate":    protocol.PermWorkspaceWrite,
 
-	// Visuals. render_visual is only registered for Kaji agents, so outside principals never see it.
+	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,
 }
 
@@ -186,79 +190,310 @@ func principalAllows(p *protocol.AccessPrincipal, tool string) bool {
 }
 
 // livePrincipal re-reads the session's principal at call time so a revocation, expiry or narrowed grant applies to sessions that are already open.
-func (c *catalog) livePrincipal() (*protocol.AccessPrincipal, error) {
+// Returning by value avoids heap-escaping the AccessPrincipal struct on every call.
+func (c *catalog) livePrincipal() (protocol.AccessPrincipal, bool, error) {
 	if c.principal == nil {
-		return nil, nil
+		return protocol.AccessPrincipal{}, false, nil
 	}
-	if c.resolvePrincipal == nil {
-		return c.principal, nil
+	resolve := c.resolvePrincipal
+	if c.owner != nil {
+		resolve = c.owner.deps.Principal
 	}
-	p, ok := c.resolvePrincipal(c.principal.ID)
+	if resolve == nil {
+		return *c.principal, true, nil
+	}
+	p, ok := resolve(c.principal.ID)
 	if !ok {
-		return nil, errors.New("access revoked or expired")
+		return protocol.AccessPrincipal{}, false, errors.New("access revoked or expired")
 	}
-	return &p, nil
+	return p, true, nil
 }
 
 // authorize gates a tool call by the session principal's current permissions.
 func (c *catalog) authorize(tool string) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
 	}
-	if !principalAllows(p, tool) {
+	if !principalAllows(&p, tool) {
 		return fmt.Errorf("permission denied: %s requires %s", tool, toolPermissions[tool])
 	}
 	return nil
 }
 
-// checkReadDir keeps the cwd of a read tool inside the registered workspaces when the session principal has no workspace.write, as the daemon does for read-only sessions. An optional cwd left out is the tool's to resolve.
-func (c *catalog) checkReadDir(ctx context.Context, tool string, args any) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil || toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+// authorizeAndCheckReadDir runs authorize and checkReadDir with a single livePrincipal and toolPermissions lookup.
+func (c *catalog) authorizeAndCheckReadDir(ctx context.Context, tool string, args any) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
+	}
+	need, ok := toolPermissions[tool]
+	if !ok || !slices.Contains(p.Permissions, need) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, need)
+	}
+	if need != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return nil
+	}
+	return c.checkReadDirArgs(ctx, args)
+}
+
+// authorizeAndCheckReadDirTyped avoids reflection and interface boxing for typed tool inputs.
+func authorizeAndCheckReadDirTyped[In any](c *catalog, ctx context.Context, tool string, need protocol.DaemonPermission, permKnown, needsCwd bool, in *In, spec cwdFieldSpec) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
+		return err
+	}
+	if !permKnown || !slices.Contains(p.Permissions, need) {
+		return fmt.Errorf("permission denied: %s requires %s", tool, need)
+	}
+	if !needsCwd || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return nil
+	}
+	var (
+		cwd     string
+		present bool
+	)
+	if spec.directOffset {
+		base := unsafe.Pointer(in)
+		if spec.derefRoot {
+			ptr := *(*unsafe.Pointer)(base)
+			if ptr == nil {
+				return nil
+			}
+			base = ptr
+		}
+		if spec.isPtr {
+			sp := *(**string)(unsafe.Add(base, spec.offset))
+			if sp == nil {
+				return nil
+			}
+			cwd, present = *sp, true
+		} else {
+			s := *(*string)(unsafe.Add(base, spec.offset))
+			if spec.omitEmpty && s == "" {
+				return nil
+			}
+			cwd, present = s, true
+		}
+	} else {
+		cwd, present, err = extractCwd(*in)
+		if err != nil || !present {
+			return err
+		}
+	}
+	if !present {
+		return nil
+	}
+	return c.callReadDir(ctx, cwd)
+}
+
+type cwdFieldSpec struct {
+	found        bool
+	useJSON      bool
+	index        []int
+	singleIdx    int
+	offset       uintptr
+	directOffset bool
+	derefRoot    bool
+	isPtr        bool
+	omitEmpty    bool
+}
+
+var (
+	cwdFieldCache     sync.Map // reflect.Type -> cwdFieldSpec
+	jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
+)
+
+func lookupCwdFieldSpec(t reflect.Type) cwdFieldSpec {
+	if v, ok := cwdFieldCache.Load(t); ok {
+		return v.(cwdFieldSpec)
+	}
+	spec := computeCwdFieldSpec(t)
+	cwdFieldCache.Store(t, spec)
+	return spec
+}
+
+func computeCwdFieldSpec(t reflect.Type) cwdFieldSpec {
+	if t == nil {
+		return cwdFieldSpec{singleIdx: -1}
+	}
+	if t.Implements(jsonMarshalerType) || (t.Kind() != reflect.Pointer && reflect.PointerTo(t).Implements(jsonMarshalerType)) {
+		return cwdFieldSpec{useJSON: true, singleIdx: -1}
+	}
+	derefRoot := false
+	if t.Kind() == reflect.Pointer {
+		derefRoot = true
+		t = t.Elem()
+		if t.Implements(jsonMarshalerType) {
+			return cwdFieldSpec{useJSON: true, singleIdx: -1}
+		}
+	}
+	if t.Kind() != reflect.Struct {
+		return cwdFieldSpec{useJSON: true, singleIdx: -1}
+	}
+	var find func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool)
+	find = func(st reflect.Type, prefix []int, baseOff uintptr) (cwdFieldSpec, bool) {
+		for i := 0; i < st.NumField(); i++ {
+			f := st.Field(i)
+			if !f.IsExported() && !f.Anonymous {
+				continue
+			}
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			if f.Anonymous && name == "" {
+				ft := f.Type
+				if ft.Kind() == reflect.Pointer {
+					// Embedded pointer struct: fall back to JSON to preserve exact nil-pointer semantics.
+					return cwdFieldSpec{useJSON: true, singleIdx: -1}, true
+				}
+				if ft.Kind() == reflect.Struct {
+					idx := append(append([]int(nil), prefix...), i)
+					if sub, ok := find(ft, idx, baseOff+f.Offset); ok {
+						return sub, true
+					}
+					continue
+				}
+			}
+			jsonName := name
+			if jsonName == "" {
+				jsonName = f.Name
+			}
+			if strings.EqualFold(jsonName, "cwd") {
+				idx := append(append([]int(nil), prefix...), i)
+				singleIdx := -1
+				if len(idx) == 1 {
+					singleIdx = idx[0]
+				}
+				omitEmpty := strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero")
+				switch {
+				case f.Type.Kind() == reflect.String:
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, omitEmpty: omitEmpty}, true
+				case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.String:
+					return cwdFieldSpec{found: true, index: idx, singleIdx: singleIdx, offset: baseOff + f.Offset, directOffset: true, derefRoot: derefRoot, isPtr: true, omitEmpty: omitEmpty}, true
+				default:
+					return cwdFieldSpec{useJSON: true, singleIdx: -1}, true
+				}
+			}
+		}
+		return cwdFieldSpec{singleIdx: -1}, false
+	}
+	if spec, ok := find(t, nil, 0); ok {
+		return spec
+	}
+	return cwdFieldSpec{singleIdx: -1}
+}
+
+func extractCwd(args any) (cwd string, present bool, err error) {
+	if args == nil {
+		return "", false, nil
+	}
+	t := reflect.TypeOf(args)
+	spec := lookupCwdFieldSpec(t)
+	if !spec.useJSON {
+		if !spec.found {
+			return "", false, nil
+		}
+		v := reflect.ValueOf(args)
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return "", false, nil
+			}
+			v = v.Elem()
+		}
+		var fv reflect.Value
+		if spec.singleIdx >= 0 {
+			fv = v.Field(spec.singleIdx)
+		} else {
+			fv = v.FieldByIndex(spec.index)
+		}
+		if spec.isPtr {
+			if fv.IsNil() {
+				return "", false, nil
+			}
+			return fv.Elem().String(), true, nil
+		}
+		s := fv.String()
+		if spec.omitEmpty && s == "" {
+			return "", false, nil
+		}
+		return s, true, nil
 	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	var in struct {
 		Cwd *string `json:"cwd"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
+		return "", false, err
 	}
 	if in.Cwd == nil {
-		return nil
+		return "", false, nil
 	}
-	if c.readDir == nil {
-		return errors.New("permission denied: this client cannot read directories")
-	}
-	return c.readDir(ctx, *in.Cwd)
+	return *in.Cwd, true, nil
 }
 
-// clampMode limits a requested agent mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
-func (c *catalog) clampMode(mode string) (string, error) {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
-		return mode, err
-	}
-	return protocol.ClampAgentMode(mode, p.AgentModeCeiling()), nil
-}
-
-// checkAgentMode refuses to drive an existing local agent whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping agent someone else started.
-func (c *catalog) checkAgentMode(am *agent.Manager, agentID string) error {
-	p, err := c.livePrincipal()
-	if err != nil || p == nil {
+// checkReadDir keeps the cwd of a read tool inside the registered workspaces when the session principal has no workspace.write, as the daemon does for read-only sessions. An optional cwd left out is the tool's to resolve.
+func (c *catalog) checkReadDir(ctx context.Context, tool string, args any) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
 		return err
 	}
-	snap, ok := am.Get(agentID)
+	return c.checkReadDirWithPrincipal(ctx, &p, tool, args)
+}
+
+func (c *catalog) checkReadDirWithPrincipal(ctx context.Context, p *protocol.AccessPrincipal, tool string, args any) error {
+	if toolPermissions[tool] != protocol.PermWorkspaceRead || slices.Contains(p.Permissions, protocol.PermWorkspaceWrite) {
+		return nil
+	}
+	return c.checkReadDirArgs(ctx, args)
+}
+
+func (c *catalog) checkReadDirArgs(ctx context.Context, args any) error {
+	cwd, present, err := extractCwd(args)
+	if err != nil || !present {
+		return err
+	}
+	return c.callReadDir(ctx, cwd)
+}
+
+func (c *catalog) callReadDir(ctx context.Context, cwd string) error {
+	readDir := c.readDir
+	if c.owner != nil {
+		readDir = c.owner.deps.ReadDir
+	}
+	if readDir == nil {
+		return errors.New("permission denied: this client cannot read directories")
+	}
+	return readDir(ctx, cwd)
+}
+
+// clampMode limits a requested session mode to the session principal's ceiling; sessions without a principal keep the mode unchanged.
+func (c *catalog) clampMode(mode string) (string, error) {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
+		return mode, err
+	}
+	return protocol.ClampSessionMode(mode, p.SessionModeCeiling()), nil
+}
+
+// checkSessionMode refuses to drive an existing local session whose mode is above the session principal's ceiling, so a supervised client cannot steer an approval-skipping session someone else started.
+func (c *catalog) checkSessionMode(am *session.Manager, sessionID string) error {
+	p, has, err := c.livePrincipal()
+	if err != nil || !has {
+		return err
+	}
+	snap, ok := am.Get(sessionID)
 	if !ok {
 		return nil
 	}
-	ceiling := p.AgentModeCeiling()
-	if protocol.ClampAgentMode(snap.Mode, ceiling) != snap.Mode {
-		return fmt.Errorf("agent %s runs in %s mode, above this client's maximum (%s)", agentID, snap.Mode, ceiling)
+	ceiling := p.SessionModeCeiling()
+	if protocol.ClampSessionMode(snap.Mode, ceiling) != snap.Mode {
+		return fmt.Errorf("session %s runs in %s mode, above this client's maximum (%s)", sessionID, snap.Mode, ceiling)
 	}
 	return nil
 }

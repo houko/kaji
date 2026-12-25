@@ -30,11 +30,11 @@ func ShowDocument(app *nsgotest.App, kind string) {
 	}
 }
 
-func NewAgentDraft(app *nsgotest.App) {
+func NewSessionDraft(app *nsgotest.App) {
 	if app.Exists("id:ws-new-tab") {
 		app.Press("id:ws-new-tab")
 	}
-	app.Press("id:btn-new-agent")
+	app.Press("id:btn-new-session")
 }
 
 // ToggleReviewSplit also works before Review has been opened.

@@ -2,11 +2,13 @@ package relay
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -52,24 +54,97 @@ func NewLegacyBoxChannel(sharedKey [KeyLength]byte) *SecureChannel {
 	}
 }
 
+var sealScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 4096)
+		return &b
+	},
+}
+
 // Seal encrypts an application frame while preserving its FrameKind.
-// Noise NK prefixes a 1-byte kind tag inside the AEAD plaintext and chunks frames if needed.
+// Noise NK prefixes a 1-byte kind tag inside the AEAD plaintext and encrypts in-place.
 func (sc *SecureChannel) Seal(kind FrameKind, plaintext []byte) ([]byte, error) {
-	tagged := make([]byte, 1+len(plaintext))
+	need := 1 + len(plaintext)
+	if sc.Mode == SecurityModeNoiseNK {
+		out := make([]byte, need, need+NoiseTagBytes)
+		out[0] = byte(kind)
+		copy(out[1:], plaintext)
+		return sc.sendCipher.encryptTo(out[:0], nil, out)
+	}
+	bp := sealScratchPool.Get().(*[]byte)
+	tagged := *bp
+	if cap(tagged) < need {
+		tagged = make([]byte, need)
+	} else {
+		tagged = tagged[:need]
+	}
 	tagged[0] = byte(kind)
 	copy(tagged[1:], plaintext)
-	if sc.Mode == SecurityModeNoiseNK {
-		return sc.sendCipher.EncryptWithAd(nil, tagged)
+	out, err := EncryptBox(sc.boxKey, tagged)
+	if cap(tagged) <= MaxRecordChunkSize+64 {
+		*bp = tagged
+		sealScratchPool.Put(bp)
 	}
-	return EncryptBox(sc.boxKey, tagged)
+	return out, err
+}
+
+// sealRecordInPlace builds [kind(1)][flags(1)][total(4)][chunk] in buf and encrypts in-place for Noise NK.
+// Caller must serialize writes to sc (e.g. SecureTransport.writeMu).
+func (sc *SecureChannel) sealRecordInPlace(buf []byte, kind FrameKind, flags byte, total uint32, chunk []byte) (sealed, nextBuf []byte, err error) {
+	plainLen := 6 + len(chunk)
+	needCap := plainLen + NoiseTagBytes
+	if cap(buf) < needCap {
+		buf = make([]byte, plainLen, needCap)
+	} else {
+		buf = buf[:plainLen]
+	}
+	buf[0] = byte(kind)
+	buf[1] = flags
+	binary.BigEndian.PutUint32(buf[2:6], total)
+	copy(buf[6:], chunk)
+
+	if sc.Mode == SecurityModeNoiseNK {
+		sealed, err = sc.sendCipher.encryptToUnlocked(buf[:0], nil, buf)
+		return sealed, sealed, err
+	}
+	sealed, err = EncryptBox(sc.boxKey, buf)
+	return sealed, buf, err
 }
 
 // Open authenticates and decrypts a sealed frame, returning its original FrameKind and payload.
 func (sc *SecureChannel) Open(sealed []byte) (FrameKind, []byte, error) {
+	kind, payload, _, err := sc.openTo(nil, sealed)
+	return kind, payload, err
+}
+
+func (sc *SecureChannel) openTo(dst, sealed []byte) (FrameKind, []byte, []byte, error) {
 	var tagged []byte
 	var err error
 	if sc.Mode == SecurityModeNoiseNK {
-		tagged, err = sc.recvCipher.DecryptWithAd(nil, sealed)
+		tagged, err = sc.recvCipher.decryptTo(dst[:0], nil, sealed)
+	} else {
+		tagged, err = DecryptBox(sc.boxKey, sealed)
+	}
+	if err != nil {
+		return 0, nil, tagged, err
+	}
+	if len(tagged) < 1 {
+		return 0, nil, tagged, errors.New("empty decrypted relay record")
+	}
+	kind := FrameKind(tagged[0])
+	if kind != FrameText && kind != FrameBinary {
+		return 0, nil, tagged, fmt.Errorf("unknown frame kind 0x%02x", tagged[0])
+	}
+	return kind, tagged[1:], tagged, nil
+}
+
+// openInPlace decrypts sealed in-place (for Noise NK) without taking recvCipher.mu.
+// Caller must serialize reads on sc (e.g. SecureTransport.readMu).
+func (sc *SecureChannel) openInPlace(sealed []byte) (FrameKind, []byte, error) {
+	var tagged []byte
+	var err error
+	if sc.Mode == SecurityModeNoiseNK {
+		tagged, err = sc.recvCipher.decryptToUnlocked(sealed[:0], nil, sealed)
 	} else {
 		tagged, err = DecryptBox(sc.boxKey, sealed)
 	}

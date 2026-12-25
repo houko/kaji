@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// How many rows of each kind a composer list offers, each kind up to its own cap so that no kind crowds out another; agents follow agentRefSuggestions.
+// How many rows of each kind a composer list offers, each kind up to its own cap so that no kind crowds out another; sessions follow sessionRefSuggestions.
 const (
 	completionFiles = 12
 	// completionCommands leaves room after the daemon's ten built-in commands for the provider's and plugins' own on a bare "/".
@@ -30,7 +30,7 @@ type completionKind uint8
 
 const (
 	completionFile completionKind = iota
-	completionAgent
+	completionSession
 	completionCommand
 	completionPrompt
 	completionSkill
@@ -42,7 +42,7 @@ const (
 type completion struct {
 	Kind    completionKind
 	File    protocol.FileEntry
-	Agent   state.AgentRefCandidate
+	Session state.SessionRefCandidate
 	Command protocol.SlashCommand
 	Prompt  protocol.SavedPrompt
 	Skill   protocol.AgentSkill
@@ -50,10 +50,10 @@ type completion struct {
 	Card    protocol.BoardCard
 }
 
-// completionSources is what the composer completes from. Prompts and Agents match the query themselves, as the state does for its other pickers.
+// completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
 type completionSources struct {
 	Files    []protocol.FileEntry
-	Agents   func(query string) []state.AgentRefCandidate
+	Sessions func(query string) []state.SessionRefCandidate
 	Commands []protocol.SlashCommand
 	Prompts  func(query string) []protocol.SavedPrompt
 	Skills   []protocol.AgentSkill
@@ -61,7 +61,7 @@ type completionSources struct {
 	Cards    []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files and agents, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -69,28 +69,124 @@ const (
 	triggerForge   = "#"
 )
 
+// foldQuery precomputes ASCII case-insensitive search metadata for an already-lowercased query so matching across thousands of workspace files avoids repeating per-query work.
+type foldQuery struct {
+	q                string
+	ascii            bool
+	firstLo, firstHi byte
+	lastLo           byte
+}
+
+func newFoldQuery(lowerQuery string) foldQuery {
+	fq := foldQuery{q: lowerQuery}
+	if lowerQuery == "" {
+		fq.ascii = true
+		return fq
+	}
+	if !isASCIIString(lowerQuery) {
+		return fq
+	}
+	fq.ascii = true
+	firstLo := lowerQuery[0]
+	fq.firstLo = firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		fq.firstHi = firstLo - ('a' - 'A')
+	} else {
+		fq.firstHi = firstLo
+	}
+	fq.lastLo = lowerQuery[len(lowerQuery)-1]
+	return fq
+}
+
+func (fq foldQuery) matches(s string) bool {
+	n := len(fq.q)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	if !fq.ascii {
+		return strings.Contains(strings.ToLower(s), fq.q)
+	}
+	firstLo, firstHi, lastLo := fq.firstLo, fq.firstHi, fq.lastLo
+	q := fq.q
+	limit := len(s) - n
+	for i := 0; i <= limit; {
+		rem := s[i : limit+1]
+		var idx int
+		if firstLo == firstHi {
+			idx = strings.IndexByte(rem, firstLo)
+		} else {
+			iLo := strings.IndexByte(rem, firstLo)
+			switch {
+			case iLo == 0:
+				idx = 0
+			case iLo > 0:
+				if iHi := strings.IndexByte(rem[:iLo], firstHi); iHi >= 0 {
+					idx = iHi
+				} else {
+					idx = iLo
+				}
+			default:
+				idx = strings.IndexByte(rem, firstHi)
+			}
+		}
+		if idx < 0 {
+			return false
+		}
+		i += idx
+		if n == 1 {
+			return true
+		}
+		if asciiLowerByte(s[i+n-1]) != lastLo {
+			i++
+			continue
+		}
+		matched := true
+		for j := 1; j < n-1; j++ {
+			if asciiLowerByte(s[i+j]) != q[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+// containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
+func containsFold(s, lowerQuery string) bool {
+	return newFoldQuery(lowerQuery).matches(s)
+}
+
 // completions lists the rows the trigger offers for the query typed after it.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
+	fq := newFoldQuery(q)
 	var out []completion
 	switch trigger {
 	case triggerMention:
 		n := 0
-		for _, f := range src.Files {
+		for i := range src.Files {
 			if n == completionFiles {
 				break
 			}
-			if q == "" || strings.Contains(strings.ToLower(f.Path), q) {
-				out = append(out, completion{Kind: completionFile, File: f})
+			f := &src.Files[i]
+			if q == "" || fq.matches(f.Path) {
+				out = append(out, completion{Kind: completionFile, File: *f})
 				n++
 			}
 		}
-		if src.Agents != nil {
-			for i, a := range src.Agents(query) {
-				if i == agentRefSuggestions {
+		if src.Sessions != nil {
+			for i, a := range src.Sessions(query) {
+				if i == sessionRefSuggestions {
 					break
 				}
-				out = append(out, completion{Kind: completionAgent, Agent: a})
+				out = append(out, completion{Kind: completionSession, Session: a})
 			}
 		}
 	case triggerSlash:
@@ -101,7 +197,7 @@ func completions(trigger, query string, src completionSources) []completion {
 				break
 			}
 			name := strings.TrimPrefix(cmd.Name, "/")
-			if seen[name] || q != "" && !strings.Contains(strings.ToLower(name), q) {
+			if seen[name] || q != "" && !fq.matches(name) {
 				continue
 			}
 			seen[name] = true
@@ -127,7 +223,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("issue", q) || forgeItemMatches(it, q) {
+			if strings.HasPrefix("issue", q) || forgeItemMatchesFold(it, fq) {
 				out = append(out, completion{Kind: completionForgeItem, Forge: it})
 				n++
 			}
@@ -137,7 +233,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("board", q) || strings.Contains(strings.ToLower(c.Title), q) {
+			if strings.HasPrefix("board", q) || fq.matches(c.Title) {
 				out = append(out, completion{Kind: completionBoardCard, Card: c})
 				n++
 			}
@@ -147,7 +243,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionSkills {
 				break
 			}
-			if q == "" || strings.Contains(strings.ToLower(sk.Name), q) {
+			if q == "" || fq.matches(sk.Name) {
 				out = append(out, completion{Kind: completionSkill, Skill: sk})
 			}
 		}
@@ -156,7 +252,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionForge {
 				break
 			}
-			if forgeItemMatches(it, q) {
+			if forgeItemMatchesFold(it, fq) {
 				out = append(out, completion{Kind: completionForgeItem, Forge: it})
 			}
 		}
@@ -164,9 +260,13 @@ func completions(trigger, query string, src completionSources) []completion {
 	return out
 }
 
+func forgeItemMatchesFold(it protocol.ForgeItem, fq foldQuery) bool {
+	return fq.q == "" || strings.HasPrefix(strconv.Itoa(it.Number), fq.q) || fq.matches(it.Title)
+}
+
 // forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.
 func forgeItemMatches(it protocol.ForgeItem, q string) bool {
-	return q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || strings.Contains(strings.ToLower(it.Title), q)
+	return q == "" || strings.HasPrefix(strconv.Itoa(it.Number), q) || containsFold(it.Title, q)
 }
 
 // slashCommandText is a command as the composer sends it: the daemon lists its own commands without the slash, providers with it.
@@ -177,8 +277,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: c.File.Path, Label: c.File.Name, Detail: c.File.Path, Insert: "@" + c.File.Path + " "}, Icon: lucide.FileText}
-	case completionAgent:
-		return agentRefSuggestion(cx, c.Agent)
+	case completionSession:
+		return sessionRefSuggestion(cx, c.Session)
 	case completionCommand:
 		name := slashCommandText(c.Command.Name)
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "cmd:" + name, Label: name, Detail: c.Command.Description, Insert: name + " "}, Icon: lucide.Terminal}
@@ -199,7 +299,7 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while an agent is on screen, one of which runs in its chat.
+// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
 func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
@@ -207,7 +307,7 @@ func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 		return func(query string) []chat.Suggestion {
 			src := completionSources{
 				Files:    app.WorkspaceFiles.GetUntracked(),
-				Agents:   app.AgentRefCandidates,
+				Sessions: app.SessionRefCandidates,
 				Commands: app.Commands.GetUntracked(),
 				Prompts:  app.Prompts.Candidates,
 				Skills:   app.Skills.GetUntracked(),
@@ -215,7 +315,7 @@ func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
 			}
-			if trigger == triggerSlash && app.SelectedAgentID.Get() != "" {
+			if trigger == triggerSlash && app.SelectedSessionID.Get() != "" {
 				src.Cards = app.Boards.TodoCardsForComposer()
 			}
 			list := completions(trigger, query, src)

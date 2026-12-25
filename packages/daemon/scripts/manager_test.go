@@ -563,3 +563,219 @@ func TestOutputFromAnOffset(t *testing.T) {
 		t.Fatal("read a script that never ran")
 	}
 }
+
+func BenchmarkScriptLogWriter(b *testing.B) {
+	m := NewManager(nil)
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	// Pre-fill the 32 KiB ring so every write exercises steady-state full-buffer behavior.
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkScriptLogWriterWithSecrets(b *testing.B) {
+	m := NewManager(nil)
+	red := secrets.NewRedactor(map[string]string{
+		"API_KEY":  "sk-live-secret-token-value-1234567890",
+		"DB_PASS":  "super-secret-database-password-987654",
+		"JWT_SIGN": "jwt-signing-key-material-abcdef123456",
+	})
+	m.SetOutputRedactor(func(string) *secrets.Redactor { return red })
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestScriptLogWriterImmutableTailAndSlabRollover(t *testing.T) {
+	var captured []string
+	m := NewManager(func(st protocol.ScriptStatus) {
+		captured = append(captured, st.OutputTail)
+	})
+	red := secrets.NewRedactor(map[string]string{"TOKEN": "secret-val-12345"})
+	m.SetOutputRedactor(func(string) *secrets.Redactor { return red })
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+
+	// Write > 100 KiB across multiple slab rollovers and verify every captured snapshot stays immutable.
+	var expectedCopies []string
+	for i := 0; i < 2000; i++ {
+		line := "line-" + strconv.Itoa(i) + " tok=secret-val-12345 payload-padding-0123456789\n"
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		if i%250 == 0 {
+			expectedCopies = append(expectedCopies, strings.Clone(captured[len(captured)-1]))
+		}
+	}
+	for idx, want := range expectedCopies {
+		got := captured[idx*250]
+		if got != want {
+			t.Fatalf("captured snapshot %d was mutated after later writes", idx*250)
+		}
+		if strings.Contains(got, "secret-val-12345") {
+			t.Fatalf("snapshot %d leaked secret", idx*250)
+		}
+	}
+	rs.mu.Lock()
+	wantTail := m.outputTail(rs)
+	rs.mu.Unlock()
+	if gotTail := captured[len(captured)-1]; gotTail != wantTail {
+		t.Fatalf("final incremental tail diverged from outputTail (len %d vs %d)", len(gotTail), len(wantTail))
+	}
+}
+
+func BenchmarkScriptLogWriterWithOnUpdate(b *testing.B) {
+	var lastLen int
+	m := NewManager(func(st protocol.ScriptStatus) {
+		lastLen = len(st.OutputTail)
+	})
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	w := &scriptLogWriter{m: m, rs: rs}
+	seed := []byte(strings.Repeat("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n", 600))
+	_, _ = w.Write(seed)
+	chunk := []byte("INFO [server] handled GET /api/v1/workspaces 200 OK in 1.2ms\n")
+
+	b.SetBytes(int64(len(chunk)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if lastLen == 0 {
+		b.Fatal("expected non-empty tail")
+	}
+}
+
+func BenchmarkScriptOutput_NoNewData(b *testing.B) {
+	m := NewManager(nil)
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	m.running["ws:dev"] = rs
+	w := &scriptLogWriter{m: m, rs: rs}
+	_, _ = w.Write([]byte(strings.Repeat("INFO [server] handled request 200 OK\n", 900)))
+	offset := rs.written
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		out, err := m.Output(protocol.ScriptOutputRequest{WorkspaceID: "ws", ScriptID: "dev", Offset: offset})
+		if err != nil || out.Output != "" || out.Next != offset {
+			b.Fatalf("unexpected output: %+v %v", out, err)
+		}
+	}
+}
+
+func BenchmarkScriptOutput_Delta(b *testing.B) {
+	m := NewManager(nil)
+	red := secrets.NewRedactor(map[string]string{"API_KEY": "sk-live-secret-token-value-1234567890"})
+	m.SetOutputRedactor(func(string) *secrets.Redactor { return red })
+	rs := &runningScript{
+		status: protocol.ScriptStatus{WorkspaceID: "ws", ScriptID: "dev", Running: true},
+	}
+	m.running["ws:dev"] = rs
+	w := &scriptLogWriter{m: m, rs: rs}
+	_, _ = w.Write([]byte(strings.Repeat("INFO [server] handled request 200 OK\n", 900)))
+	offset := rs.written - 128
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		out, err := m.Output(protocol.ScriptOutputRequest{WorkspaceID: "ws", ScriptID: "dev", Offset: offset})
+		if err != nil || len(out.Output) == 0 {
+			b.Fatalf("unexpected output: %+v %v", out, err)
+		}
+	}
+}
+
+func BenchmarkScriptDiscover_Cached(b *testing.B) {
+	dir := b.TempDir()
+	yamlCfg := "scripts:\n  - id: dev\n    name: Dev Server\n    type: service\n    command: npm run dev\n    service_port: 3000\n  - id: test\n    command: go test ./...\n"
+	if err := os.WriteFile(filepath.Join(dir, "kaji.yaml"), []byte(yamlCfg), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	m := NewManager(nil)
+	if _, err := m.Discover(dir); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		list, err := m.Discover(dir)
+		if err != nil || len(list) != 2 {
+			b.Fatalf("got %d %v", len(list), err)
+		}
+	}
+}
+
+func TestDiscoverCacheInvalidationAndIsolation(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "kaji.yaml")
+	if err := os.WriteFile(p, []byte("scripts:\n  - id: dev\n    command: echo one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(nil)
+	first, err := m.Discover(dir)
+	if err != nil || len(first) != 1 || first[0].Command != "echo one" {
+		t.Fatalf("first: %+v %v", first, err)
+	}
+	first[0].Command = "mutated"
+	second, err := m.Discover(dir)
+	if err != nil || second[0].Command != "echo one" {
+		t.Fatalf("cache leaked mutation: %+v %v", second, err)
+	}
+	if err := os.WriteFile(p, []byte("scripts:\n  - id: dev\n    command: echo two-updated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	third, err := m.Discover(dir)
+	if err != nil || third[0].Command != "echo two-updated" {
+		t.Fatalf("cache did not invalidate on edit: %+v %v", third, err)
+	}
+}
+
+func TestServiceEnvNameEdgeCases(t *testing.T) {
+	cases := map[string]string{
+		"api-server":     "API_SERVER",
+		"__web--app!!":   "WEB_APP",
+		"myService2":     "MYSERVICE2",
+		"---":            "",
+		"a/b.c:d":        "A_B_C_D",
+		"ALREADY_CLEAN1": "ALREADY_CLEAN1",
+	}
+	for in, want := range cases {
+		if got := ServiceEnvName(in); got != want {
+			t.Errorf("ServiceEnvName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

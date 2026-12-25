@@ -28,7 +28,9 @@ var ErrStorage = errors.New("secure store unavailable")
 type Access struct{ Files, Mail, Events bool }
 
 func (a Access) Scopes() []string {
-	s := []string{"openid", "https://www.googleapis.com/auth/userinfo.email"}
+	s := make([]string, 2, 7)
+	s[0] = "openid"
+	s[1] = "https://www.googleapis.com/auth/userinfo.email"
 	if a.Files {
 		s = append(s, "https://www.googleapis.com/auth/drive.metadata.readonly", "https://www.googleapis.com/auth/drive.file")
 	}
@@ -43,6 +45,13 @@ func (a Access) Scopes() []string {
 
 type Client struct{ ID, Secret string }
 
+var importReadBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 4096)
+		return &b
+	},
+}
+
 func Import(r io.Reader) (Client, error) {
 	var doc struct {
 		Installed struct {
@@ -50,12 +59,32 @@ func Import(r io.Reader) (Client, error) {
 			Secret string `json:"client_secret"`
 		} `json:"installed"`
 	}
-	data, err := io.ReadAll(io.LimitReader(r, 65537))
-	if err != nil || len(data) > 65536 || json.Unmarshal(data, &doc) != nil {
+	bufPtr := importReadBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	n, err := io.ReadFull(r, buf)
+	var data []byte
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		data = buf[:n]
+	} else if err != nil {
+		importReadBufPool.Put(bufPtr)
+		return Client{}, ErrClient
+	} else {
+		rest, rerr := io.ReadAll(io.LimitReader(r, 65537-int64(n)))
+		if rerr != nil || n+len(rest) > 65536 {
+			importReadBufPool.Put(bufPtr)
+			return Client{}, ErrClient
+		}
+		data = make([]byte, n+len(rest))
+		copy(data, buf[:n])
+		copy(data[n:], rest)
+	}
+	uerr := json.Unmarshal(data, &doc)
+	importReadBufPool.Put(bufPtr)
+	if uerr != nil {
 		return Client{}, ErrClient
 	}
 	c := Client{doc.Installed.ID, doc.Installed.Secret}
-	if !strings.HasSuffix(c.ID, ".apps.googleusercontent.com") || c.Secret == "" || strings.ContainsAny(c.ID+c.Secret, " \n\r\t") {
+	if !strings.HasSuffix(c.ID, ".apps.googleusercontent.com") || c.Secret == "" || strings.ContainsAny(c.ID, " \n\r\t") || strings.ContainsAny(c.Secret, " \n\r\t") {
 		return Client{}, ErrClient
 	}
 	return c, nil
@@ -236,7 +265,7 @@ func (c Client) StartConnect(ctx context.Context, access Access) (*AuthFlow, err
 			}
 			granted, _ := token.Extra("scope").(string)
 			for _, scope := range cfg.Scopes[2:] {
-				if !strings.Contains(" "+granted+" ", " "+scope+" ") {
+				if !hasSpaceToken(granted, scope) {
 					return Account{}, ErrConsent
 				}
 			}
@@ -280,4 +309,15 @@ func (a *Account) HTTP(ctx context.Context, store Store) (*http.Client, error) {
 		}
 	}
 	return oauth2.NewClient(ctx, oauth2.StaticTokenSource(token)), nil
+}
+
+func hasSpaceToken(list, token string) bool {
+	for rest := list; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, " ")
+		if part == token {
+			return true
+		}
+	}
+	return false
 }

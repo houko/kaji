@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// overviewLabel says in one sentence what a stretch of agent work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
+// overviewLabel says in one sentence what a stretch of session work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
 func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 	var parts []string
 	for _, p := range []struct {
@@ -95,21 +95,30 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 	}
 }
 
-// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the agent works on it, and afterwards while held keeps the rows between two sequences in place.
-func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
-	key := func() string { return app.ActiveHostID.Get() + "/" + agentID() + "/" + item().Key }
-	open := func() bool {
+// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the session works on it, and afterwards while held keeps the rows between two sequences in place.
+func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
+	key := core.NewMemo(cx, func() string { return app.ActiveHostID.Get() + "/" + sessionID() + "/" + item().Key }).Get
+	live := core.NewMemo(cx, func() bool { return item().Live }).Get
+	open := core.NewMemo(cx, func() bool {
 		if on, ok := app.Chat.Disclosure.Get()[key()]; ok {
 			return on
 		}
 		e := item()
 		return e.Live || held(e.Calls[0].Sequence, e.Calls[len(e.Calls)-1].Sequence)
-	}
+	}).Get
+	label := core.NewMemo(cx, func() string {
+		if e := item(); e.Live {
+			if step := chatview.LatestStep(e.Calls); step != "" {
+				return step
+			}
+		}
+		return overviewLabel(cx, item().Summary)
+	}).Get
 	toggle := func() {
-		next := !open()
-		setDisclosure(app, key(), next)
-		if next && len(item().Calls) > 0 {
-			pinTurn(app, agentID(), item().Calls[0].Sequence)
+		next := !core.Untracked(cx, open)
+		setDisclosure(app, core.Untracked(cx, key), next)
+		if next && len(core.Untracked(cx, item).Calls) > 0 {
+			pinTurn(app, core.Untracked(cx, sessionID), core.Untracked(cx, item).Calls[0].Sequence)
 			conv.StopFollowing()
 		}
 	}
@@ -117,16 +126,9 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 		Style: core.Style{Gap: 8},
 		Children: []core.Node{
 			summaryBadge(cx, "tool-group", lucide.Wrench,
-				func() string {
-					if e := item(); e.Live {
-						if step := chatview.LatestStep(e.Calls); step != "" {
-							return step
-						}
-					}
-					return overviewLabel(cx, item().Summary)
-				},
+				label,
 				open,
-				func() bool { return item().Live },
+				live,
 				toggle),
 			motion.Reveal{
 				When: open,
@@ -134,9 +136,9 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 					return nestedRows(cx, core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.Each(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence },
+							core.EachFunc(func() []protocol.TimelineRow { return item().Calls }, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
-									return timelineRowNode(cx, app, agentID, row, conv, refs)
+									return timelineRowNode(cx, app, sessionID, row, conv, refs)
 								}),
 						},
 					})
@@ -148,16 +150,18 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 
 // turnSummaryNode is the row a folded turn leaves under its prompt; pressing it opens the turn's rows beneath it (Paseo agent-stream/turn-collapse/summary-line.tsx).
 func turnSummaryNode(cx *core.Scope, item func() chatview.Entry, onToggle func(hostSeq int64)) core.Node {
+	label := core.NewMemo(cx, func() string {
+		if l := overviewLabel(cx, item().Summary); l != "" && item().Summary.HasWork() {
+			return l
+		}
+		return locales.TurnSummaryDetails(cx)
+	}).Get
+	expanded := core.NewMemo(cx, func() bool { return item().Expanded }).Get
 	return summaryBadge(cx, "turn-summary", lucide.ListCollapse,
-		func() string {
-			if l := overviewLabel(cx, item().Summary); l != "" && item().Summary.HasWork() {
-				return l
-			}
-			return locales.TurnSummaryDetails(cx)
-		},
-		func() bool { return item().Expanded },
+		label,
+		expanded,
 		func() bool { return false },
-		func() { onToggle(item().HostSeq) })
+		func() { onToggle(core.Untracked(cx, item).HostSeq) })
 }
 
 // nestedRows indents rows shown inside an opened group or turn behind a rail, as Paseo's turn indent rail.
@@ -191,7 +195,7 @@ func chatOutlineRail(cx *core.Scope, prompts func() []protocol.TimelineRow, jump
 					core.View{
 						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 2)},
 						Children: []core.Node{
-							core.Each(prompts, func(r protocol.TimelineRow) int64 { return r.Sequence },
+							core.EachFunc(prompts, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 								func(cx *core.Scope, row func() protocol.TimelineRow, _ func() int) core.Node {
 									preview := func() string { return promptPreview(row().Item.Text) }
 									return ui.Tooltip{
@@ -239,14 +243,31 @@ func promptPreview(text string) string {
 
 // plainDocument shows text as written, its line breaks kept, so a TextView can show a prompt without reading Markdown in it and the transcript's find reaches it.
 func plainDocument(text string) textview.Document {
-	var inl []textview.Inline
-	for i, line := range strings.Split(text, "\n") {
-		if i > 0 {
-			inl = append(inl, textview.Break{})
+	if text == "" {
+		return textview.Document{Blocks: []textview.Block{textview.Paragraph{}}}
+	}
+	newlines := strings.Count(text, "\n")
+	if newlines == 0 {
+		return textview.Document{Blocks: []textview.Block{textview.Paragraph{Content: []textview.Inline{textview.Text{Text: text}}}}}
+	}
+	inl := make([]textview.Inline, 0, newlines*2+1)
+	rest := text
+	for {
+		i := strings.IndexByte(rest, '\n')
+		var line string
+		if i < 0 {
+			line = rest
+		} else {
+			line = rest[:i]
 		}
 		if line != "" {
 			inl = append(inl, textview.Text{Text: line})
 		}
+		if i < 0 {
+			break
+		}
+		inl = append(inl, textview.Break{})
+		rest = rest[i+1:]
 	}
 	return textview.Document{Blocks: []textview.Block{textview.Paragraph{Content: inl}}}
 }

@@ -1,9 +1,13 @@
 package modals
 
 import (
+	"bytes"
+	"fmt"
+	"log"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,20 +23,20 @@ func TestEmptyQuerySections(t *testing.T) {
 	ui, app, rows := paletteRows(t)
 	_, cx := rows()
 	now := time.Now()
-	question := protocol.AgentQuestionRequest{ID: "q-1", AgentID: "agent-3", Kind: "question", Questions: []protocol.AgentQuestionItem{{Question: "Which cursor?"}}}
+	question := protocol.SessionQuestionRequest{ID: "q-1", SessionID: "session-3", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which cursor?"}}}
 	ui.Post(func() {
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}, {ID: "ws-2", Title: "Auth"}, {ID: "ws-3", Title: "Pagination"}, {ID: "ws-4", Title: "Docs"}})
-		app.Agents.Set([]protocol.AgentSnapshot{
-			{ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login"},
-			{ID: "agent-2", WorkspaceID: "ws-2", Title: "Auth", UpdatedAt: now, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-2", ToolName: "Bash", Command: "go test ./..."}}},
-			{ID: "agent-3", WorkspaceID: "ws-3", Title: "Pagination", UpdatedAt: now.Add(-time.Hour), PendingQuestions: []protocol.AgentQuestionRequest{question}},
-			{ID: "agent-4", WorkspaceID: "ws-4", Title: "Write the docs"},
+		app.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login"},
+			{ID: "session-2", WorkspaceID: "ws-2", Title: "Auth", UpdatedAt: now, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-2", ToolName: "Bash", Command: "go test ./..."}}},
+			{ID: "session-3", WorkspaceID: "ws-3", Title: "Pagination", UpdatedAt: now.Add(-time.Hour), PendingQuestions: []protocol.SessionQuestionRequest{question}},
+			{ID: "session-4", WorkspaceID: "ws-4", Title: "Write the docs"},
 		})
-		app.SelectedAgentID.Set("agent-4")
+		app.SelectedSessionID.Set("session-4")
 	})
 	ui.Settle()
-	// agent-1 shows now, which leaves agent-4 the recent one.
-	ui.Post(func() { app.SelectedAgentID.Set("agent-1") })
+	// session-1 shows now, which leaves session-4 the recent one.
+	ui.Post(func() { app.SelectedSessionID.Set("session-1") })
 	ui.Settle()
 
 	items := core.Untracked(cx, func() []base.CommandItem { return triageItems(cx, app, paletteNeeds(app)) })
@@ -62,18 +66,18 @@ func TestEmptyQuerySections(t *testing.T) {
 		}
 	}
 
-	// Recent lists the agent shown before, not the one on screen nor a workspace Needs you lists.
+	// Recent lists the session shown before, not the one on screen nor a workspace Needs you lists.
 	var recent []string
 	for _, it := range items {
 		if strings.HasPrefix(it.ID, "recent:") {
 			recent = append(recent, it.ID)
 			if it.Label != "Docs" || it.Description != "Write the docs" {
-				t.Errorf("recent row %+v, want the workspace over its agent", it)
+				t.Errorf("recent row %+v, want the workspace over its session", it)
 			}
 		}
 	}
-	if !slices.Equal(recent, []string{"recent:agent-4"}) {
-		t.Errorf("Recent rows %v, want agent-4's", recent)
+	if !slices.Equal(recent, []string{"recent:session-4"}) {
+		t.Errorf("Recent rows %v, want session-4's", recent)
 	}
 
 	// The actions are the verbs that apply, in their order, each with its key unless the key works only where the palette took the focus from.
@@ -99,18 +103,18 @@ func TestEmptyQuerySections(t *testing.T) {
 			t.Errorf("the actions %v lack %s", verbs, id)
 		}
 	}
-	if slices.Contains(verbs, "attention.approve") || slices.Contains(verbs, "agent.interrupt") {
-		t.Errorf("the actions %v offer approving or stopping an agent that neither waits nor runs", verbs)
+	if slices.Contains(verbs, "attention.approve") || slices.Contains(verbs, "session.interrupt") {
+		t.Errorf("the actions %v offer approving or stopping a session that neither waits nor runs", verbs)
 	}
 	if i, j := slices.Index(verbs, "workspace.navigate.next_attention"), slices.Index(verbs, "workspace.new"); i > j {
 		t.Errorf("the actions %v are out of order", verbs)
 	}
 
-	// Approve and Deny join while the slot's card is a permission of the agent on screen.
+	// Approve and Deny join while the slot's card is a permission of the session on screen.
 	ui.Post(func() {
-		agents := slices.Clone(app.Agents.GetUntracked())
-		agents[0].PendingPermissions = []protocol.AgentPermissionRequest{{ID: "p-2", AgentID: "agent-1", ToolName: "Edit"}}
-		app.Agents.Set(agents)
+		sessions := slices.Clone(app.Sessions.GetUntracked())
+		sessions[0].PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p-2", SessionID: "session-1", ToolName: "Edit"}}
+		app.Sessions.Set(sessions)
 	})
 	ui.Settle()
 	items = core.Untracked(cx, func() []base.CommandItem { return triageItems(cx, app, paletteNeeds(app)) })
@@ -195,7 +199,7 @@ func TestPaletteSlotKeysLeaveThePaletteItsKeys(t *testing.T) {
 	}
 }
 
-// startSlotPalette runs the command center over a workspace whose agent asks for a permission, with keys rebinding actions; it returns the actions run asked for.
+// startSlotPalette runs the command center over a workspace whose session asks for a permission, with keys rebinding actions; it returns the actions run asked for.
 func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *state.AppState, *[]string) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -214,11 +218,11 @@ func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *sta
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.Agents.Set([]protocol.AgentSnapshot{{
-			ID: "agent-1", WorkspaceID: "ws-1", Title: "Fix login",
-			PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p-1", AgentID: "agent-1", ToolName: "Bash"}},
+		app.Sessions.Set([]protocol.SessionSnapshot{{
+			ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login",
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-1", ToolName: "Bash"}},
 		}})
-		app.SelectedAgentID.Set("agent-1")
+		app.SelectedSessionID.Set("session-1")
 		for id, combo := range keys {
 			app.Shell.SetShortcut(id, combo)
 		}
@@ -230,7 +234,7 @@ func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *sta
 func TestSettingRows(t *testing.T) {
 	_, _, rows := paletteRows(t)
 	_, cx := rows()
-	items := core.Untracked(cx, func() []base.CommandItem { return settingItems(cx, true) })
+	items := core.Untracked(cx, func() []base.CommandItem { return settingItems(cx, func(string) bool { return true }) })
 	ids := map[string]base.CommandItem{}
 	for _, it := range items {
 		ids[it.ID] = it
@@ -246,7 +250,7 @@ func TestSettingRows(t *testing.T) {
 		}
 	}
 	review := ids["setting:auto-review.model"]
-	if review.Description != locales.SettingsGroupAgents(cx)+" › "+locales.SettingsModels(cx) {
+	if review.Description != locales.SettingsGroupSessions(cx)+" › "+locales.SettingsModels(cx) {
 		t.Errorf("the reviewer model's row says %q, want its group and section", review.Description)
 	}
 	if got := base.FilterCommands(items, "auto review model"); len(got) == 0 || got[0].ID != "setting:auto-review.model" {
@@ -276,15 +280,15 @@ func TestPrefixedSearches(t *testing.T) {
 		}
 		return out
 	}
-	// ">" leaves out the workspaces and agents a plain search finds.
+	// ">" leaves out the workspaces and sessions a plain search finds.
 	if got := search(">ship"); slices.Contains(got, "ws:ws-2") || !slices.Contains(got, "shortcut:ship.primary") {
 		t.Errorf(">ship finds %v, want the Ship action without the workspace", got)
 	}
 	if got := search("ship"); !slices.Contains(got, "ws:ws-2") {
 		t.Errorf("ship finds %v, want the workspace too", got)
 	}
-	if got := search("@fix"); !slices.Equal(got, []string{"agent:agent-1"}) {
-		t.Errorf("@fix finds %v, want the agent alone", got)
+	if got := search("@fix"); !slices.Equal(got, []string{"session:session-1"}) {
+		t.Errorf("@fix finds %v, want the session alone", got)
 	}
 	if got := search("is:archived"); !slices.Equal(got, []string{"archived:ws-old"}) {
 		t.Errorf("is:archived finds %v, want the archived workspace alone", got)
@@ -300,5 +304,97 @@ func TestPrefixedSearches(t *testing.T) {
 	}
 	if got := search("#login"); !slices.Contains(got, "forge:issue:12") {
 		t.Errorf("#login finds %v, want the issue", got)
+	}
+}
+
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestCommandCenterRowRecycling verifies that switching between triage rows
+// (Needs you digit badges + leading attention icons + trailing host labels) and
+// filtered search rows updates cells in place without List view-churn warnings.
+func TestCommandCenterRowRecycling(t *testing.T) {
+	var logs syncLogBuffer
+	oldWriter := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(oldWriter)
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "ws://" + l.Addr().String() + "/ws"
+	_ = l.Close()
+
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return commandCenter(cx, app, func(string) bool { return true })
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, HardwareKeyboard: true}))
+
+	now := time.Now()
+	workspaces := []protocol.Workspace{
+		{ID: "ws-needs-1", Title: "Deploy", Branch: "release/v1"},
+		{ID: "ws-needs-2", Title: "Storage", Branch: "feat/storage"},
+	}
+	for i := range 24 {
+		workspaces = append(workspaces, protocol.Workspace{
+			ID:     fmt.Sprintf("ws-auth-%d", i),
+			Title:  fmt.Sprintf("Auth workspace %d", i),
+			Branch: fmt.Sprintf("feat/auth-%d", i),
+		})
+	}
+	sessions := []protocol.SessionSnapshot{
+		{
+			ID: "session-needs-1", WorkspaceID: "ws-needs-1", Title: "Deploy", UpdatedAt: now,
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-needs-1", ToolName: "Bash", Command: "make deploy"}},
+		},
+		{
+			ID: "session-needs-2", WorkspaceID: "ws-needs-2", Title: "Storage", UpdatedAt: now.Add(-time.Minute),
+			PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q-1", SessionID: "session-needs-2", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which bucket?"}}}},
+		},
+	}
+	ui.Post(func() {
+		app.Workspaces.Set(workspaces)
+		app.Sessions.Set(sessions)
+		app.SelectedWorkspaceID.Set("ws-auth-0")
+		app.ActiveNav.Set(state.NavWorkspace)
+		app.CommandOpen.Set(true)
+	})
+	ui.Settle()
+
+	ui.WaitFor("id:cc-needs-1 >> text:Deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-1 >> text:make deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Storage", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Which bucket?", 3*time.Second)
+
+	for _, q := range []string{"auth", "auth 1", "auth 2", "deploy"} {
+		ui.Clear("id:command-center-palette >> role:textbox")
+		ui.Type("id:command-center-palette >> role:textbox", q)
+		ui.Settle()
+	}
+	ui.WaitForGone("id:cc-needs-1", 3*time.Second)
+
+	ui.Clear("id:command-center-palette >> role:textbox")
+	ui.Settle()
+	ui.WaitFor("id:cc-needs-1 >> text:Deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Storage", 3*time.Second)
+
+	if got := logs.String(); strings.Contains(got, "views while reusing") {
+		t.Fatalf("unexpected List view-churn warning during command center filtering:\n%s", got)
 	}
 }

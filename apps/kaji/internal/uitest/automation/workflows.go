@@ -64,22 +64,22 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 
 	// Heartbeat: re-prompt the demo agent on a fixed interval.
 	app.Press("id:schedules-new-btn")
-	app.Type("id:sched-name", "Agent check-in")
+	app.Type("id:sched-name", "Session check-in")
 	app.Press("id:sched-target")
 	app.Press("id:sched-target-1")
-	app.WaitFor("id:sched-agent", 3*time.Second)
+	app.WaitFor("id:sched-session", 3*time.Second)
 	app.Type("id:sched-prompt", "Reassess progress and continue")
-	// Submitting without an agent must not fall back to a new-agent schedule.
+	// Submitting without a session must not fall back to a new-session schedule.
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:/Choose the agent to send the prompt to/", 3*time.Second)
-	app.Press("id:sched-agent")
-	app.Press("id:sched-agent-0")
+	app.WaitFor("text:/Choose the session to send the prompt to/", 3*time.Second)
+	app.Press("id:sched-session")
+	app.Press("id:sched-session-0")
 	app.Press("id:sched-cadence")
 	app.Press("id:sched-cadence-8")
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.WaitForGone("id:sched-isolation", 2*time.Second)
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Agent check-in", 3*time.Second)
+	app.WaitFor("text:Session check-in", 3*time.Second)
 	app.WaitFor("text:/30m/", 3*time.Second)
 	app.Settle()
 	app.Screenshot("schedules-list")
@@ -93,20 +93,20 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	}
 	heartbeat := ""
 	for _, sc := range scheds {
-		if sc.Name == "Agent check-in" {
+		if sc.Name == "Session check-in" {
 			heartbeat = sc.ID
 		}
 	}
 	if heartbeat == "" {
-		t.Fatalf("no Agent check-in schedule in %+v", scheds)
+		t.Fatalf("no Session check-in schedule in %+v", scheds)
 	}
-	// "Agent check-in" above also matches the form's name field, so the card may not be listed yet.
+	// "Session check-in" above also matches the form's name field, so the card may not be listed yet.
 	app.WaitFor("id:schedule-edit-"+heartbeat, 5*time.Second)
 	app.Press("id:schedule-edit-" + heartbeat)
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.Type("id:sched-name", " v2")
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:Agent check-in v2", 3*time.Second)
+	app.WaitFor("text:Session check-in v2", 3*time.Second)
 }
 
 func WorkflowsSkillsVisualAcceptance(t *testing.T) {

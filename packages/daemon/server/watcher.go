@@ -28,7 +28,9 @@ const (
 	watchDegradedPoll  = 5 * time.Second
 	watchCanaryTimeout = 3 * time.Second
 	watchTick          = time.Second
-	watchCanaryPrefix  = "kaji-watch-canary-"
+	// watchReadTimeout bounds one status read. A read cut off by it reports nothing, so a large repository on a busy computer needs enough of it.
+	watchReadTimeout  = 20 * time.Second
+	watchCanaryPrefix = "kaji-watch-canary-"
 )
 
 // workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
@@ -37,18 +39,22 @@ type workspaceWatcher struct {
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
 
-	mu       sync.Mutex
-	roots    map[string]*watchedRoot        // abs workspace root -> state
-	dirRoots map[string]map[string]struct{} // watched dir -> roots it belongs to
-	timers   map[string]*time.Timer
-	inFlight map[string]bool
+	mu          sync.Mutex
+	roots       map[string]*watchedRoot        // abs workspace root -> state
+	dirRoots    map[string]map[string]struct{} // watched dir -> roots it belongs to
+	dirChildren map[string]map[string]struct{} // parent dir -> watched child dirs (or ancestors thereof)
+	timers      map[string]*time.Timer
+	inFlight    map[string]bool
 	// missed holds the roots that changed while their status was being read; they are read once more.
 	missed map[string]bool
 	// entries holds the roots in which something was created, removed or renamed since their last report. Those are reported even when Git's answer is the same, as it is in a folder without a repository, for ignored files, and when a change was undone.
 	entries    map[string]bool
 	lastStatus map[string]string
-	closed     bool
-	stop       chan struct{}
+	// reads bounds how many roots are read at once: at daemon start every root is due.
+	reads       chan struct{}
+	readTimeout time.Duration
+	closed      bool
+	stop        chan struct{}
 	// onTouch runs after every debounced change of a root, even when its status is unchanged, so live diff subscriptions see edits that keep the same counts.
 	onTouch func(root string)
 	// onDirty runs as soon as a root may have changed, ahead of the debounce, and again right before its status is read, so what is cached about the root is dropped before a client hears of the change and asks for it.
@@ -144,6 +150,8 @@ type watchedRoot struct {
 	canaryPath  string
 	canaryAt    time.Time
 	nextRefresh time.Time
+	ignored     map[string]bool
+	ignoredAt   time.Time
 }
 
 func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus)) (*workspaceWatcher, error) {
@@ -152,17 +160,20 @@ func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status p
 		return nil, err
 	}
 	ww := &workspaceWatcher{
-		watcher:    w,
-		git:        gitSvc,
-		onChange:   onChange,
-		roots:      make(map[string]*watchedRoot),
-		dirRoots:   make(map[string]map[string]struct{}),
-		timers:     make(map[string]*time.Timer),
-		inFlight:   make(map[string]bool),
-		missed:     make(map[string]bool),
-		entries:    make(map[string]bool),
-		lastStatus: make(map[string]string),
-		stop:       make(chan struct{}),
+		watcher:     w,
+		git:         gitSvc,
+		onChange:    onChange,
+		roots:       make(map[string]*watchedRoot),
+		dirRoots:    make(map[string]map[string]struct{}),
+		dirChildren: make(map[string]map[string]struct{}),
+		timers:      make(map[string]*time.Timer),
+		inFlight:    make(map[string]bool),
+		missed:      make(map[string]bool),
+		entries:     make(map[string]bool),
+		lastStatus:  make(map[string]string),
+		reads:       make(chan struct{}, checkoutReads),
+		readTimeout: watchReadTimeout,
+		stop:        make(chan struct{}),
 	}
 	go ww.loop()
 	go ww.tickLoop()
@@ -202,6 +213,9 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	wr.gitDir, wr.commonDir = gitDir, commonDir
 	w.mu.Unlock()
 	ignored := files.GitIgnoredPaths(abs)
+	w.mu.Lock()
+	wr.ignored, wr.ignoredAt = ignored, time.Now()
+	w.mu.Unlock()
 
 	ok := w.addTree(wr, abs, ignored)
 	if wr.gitDir != "" {
@@ -330,7 +344,35 @@ func (w *workspaceWatcher) addDir(wr *watchedRoot, dir string) bool {
 		w.dirRoots[dir] = set
 	}
 	set[wr.root] = struct{}{}
+	w.indexDirLocked(wr, dir)
 	return true
+}
+
+func (w *workspaceWatcher) indexDirLocked(wr *watchedRoot, dir string) {
+	if w.dirChildren == nil {
+		w.dirChildren = make(map[string]map[string]struct{})
+	}
+	cur := dir
+	for {
+		if cur == wr.root || (wr.gitDir != "" && cur == wr.gitDir) || (wr.commonDir != "" && cur == wr.commonDir) {
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		children := w.dirChildren[parent]
+		if children == nil {
+			children = make(map[string]struct{})
+			w.dirChildren[parent] = children
+		}
+		_, already := children[cur]
+		children[cur] = struct{}{}
+		if already {
+			break
+		}
+		cur = parent
+	}
 }
 
 func (w *workspaceWatcher) markDegradedLocked(wr *watchedRoot) {
@@ -442,15 +484,40 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	if len(roots) == 0 {
 		return
 	}
+	// Invalidate cached gitignore paths when .gitignore changes.
+	if base == ".gitignore" {
+		w.mu.Lock()
+		for _, r := range roots {
+			if wr := w.roots[r]; wr != nil {
+				wr.ignoredAt = time.Time{}
+			}
+		}
+		w.mu.Unlock()
+	}
 	// A directory created inside a workspace tree gets watched too, so edits in new folders refresh status.
 	if ev.Op&fsnotify.Create != 0 {
 		if info, err := os.Stat(ev.Name); err == nil && info.IsDir() && !files.IsSkippedDir(base) {
 			for _, r := range roots {
 				w.mu.Lock()
 				wr := w.roots[r]
+				var ignored map[string]bool
+				needIgnored := false
+				if wr != nil && hasPathPrefix(ev.Name, wr.root) {
+					if time.Since(wr.ignoredAt) > 5*time.Second {
+						needIgnored = true
+					} else {
+						ignored = wr.ignored
+					}
+				}
 				w.mu.Unlock()
 				if wr != nil && hasPathPrefix(ev.Name, wr.root) {
-					if !w.addTree(wr, ev.Name, files.GitIgnoredPaths(wr.root)) {
+					if needIgnored {
+						ignored = files.GitIgnoredPaths(wr.root)
+						w.mu.Lock()
+						wr.ignored, wr.ignoredAt = ignored, time.Now()
+						w.mu.Unlock()
+					}
+					if !w.addTree(wr, ev.Name, ignored) {
 						w.mu.Lock()
 						w.markDegradedLocked(wr)
 						w.mu.Unlock()
@@ -484,14 +551,32 @@ func (wr *watchedRoot) gitPath(path string) bool {
 func (w *workspaceWatcher) rootsFor(path string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	var out []string
-	seen := make(map[string]bool)
-	for _, key := range []string{path, filepath.Dir(path)} {
-		for r := range w.dirRoots[key] {
-			if !seen[r] {
-				seen[r] = true
-				out = append(out, r)
-			}
+	s1 := w.dirRoots[path]
+	s2 := w.dirRoots[filepath.Dir(path)]
+	if len(s1) == 0 && len(s2) == 0 {
+		return nil
+	}
+	if len(s1) == 0 {
+		out := make([]string, 0, len(s2))
+		for r := range s2 {
+			out = append(out, r)
+		}
+		return out
+	}
+	if len(s2) == 0 {
+		out := make([]string, 0, len(s1))
+		for r := range s1 {
+			out = append(out, r)
+		}
+		return out
+	}
+	out := make([]string, 0, len(s1)+len(s2))
+	for r := range s1 {
+		out = append(out, r)
+	}
+	for r := range s2 {
+		if _, dup := s1[r]; !dup {
+			out = append(out, r)
 		}
 	}
 	return out
@@ -501,18 +586,41 @@ func (w *workspaceWatcher) rootsFor(path string) []string {
 func (w *workspaceWatcher) forgetDir(path string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for dir, set := range w.dirRoots {
-		if dir != path && !strings.HasPrefix(dir, path+string(filepath.Separator)) {
-			continue
-		}
-		for r := range set {
-			if wr := w.roots[r]; wr != nil {
-				delete(wr.dirs, dir)
-				wr.entries--
+	_, isWatched := w.dirRoots[path]
+	_, hasChildren := w.dirChildren[path]
+	if !isWatched && !hasChildren {
+		return
+	}
+	parent := filepath.Dir(path)
+	if parent != path {
+		if siblings := w.dirChildren[parent]; siblings != nil {
+			delete(siblings, path)
+			if len(siblings) == 0 {
+				delete(w.dirChildren, parent)
 			}
 		}
-		delete(w.dirRoots, dir)
-		_ = w.watcher.Remove(dir)
+	}
+	stack := []string{path}
+	for len(stack) > 0 {
+		n := len(stack) - 1
+		dir := stack[n]
+		stack = stack[:n]
+		if children := w.dirChildren[dir]; children != nil {
+			for child := range children {
+				stack = append(stack, child)
+			}
+			delete(w.dirChildren, dir)
+		}
+		if set, ok := w.dirRoots[dir]; ok {
+			for r := range set {
+				if wr := w.roots[r]; wr != nil {
+					delete(wr.dirs, dir)
+					wr.entries--
+				}
+			}
+			delete(w.dirRoots, dir)
+			_ = w.watcher.Remove(dir)
+		}
 	}
 }
 
@@ -610,10 +718,16 @@ func (w *workspaceWatcher) refresh(root string) {
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	w.dirty(root)
-	st := w.git.Status(ctx, root, "")
+	st, err := w.read(root)
+	if err != nil {
+		// Nothing is known of what changed: the last report stands until the next rescan.
+		if moved {
+			w.mu.Lock()
+			w.entries[root] = true
+			w.mu.Unlock()
+		}
+		return
+	}
 
 	// Deduplicate identical snapshots (ignoring UpdatedAt) so benign FS touches and safety rescans never spam clients.
 	norm := st
@@ -638,6 +752,19 @@ func (w *workspaceWatcher) refresh(root string) {
 		return
 	}
 	w.onChange(root, st)
+}
+
+func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
+	select {
+	case w.reads <- struct{}{}:
+	case <-w.stop:
+		return protocol.CheckoutStatus{}, context.Canceled
+	}
+	defer func() { <-w.reads }()
+	ctx, cancel := context.WithTimeout(context.Background(), w.readTimeout)
+	defer cancel()
+	w.dirty(root)
+	return w.git.ReadStatus(ctx, root, "")
 }
 
 // hasPathPrefix reports whether path is root or inside it.

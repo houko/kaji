@@ -44,6 +44,12 @@ type Node struct {
 	CPU, Memory, Load []float64
 	// NeedsUpdate marks a daemon that predates machine.status.
 	NeedsUpdate bool
+	// Placement is what the active daemon knows about placing work on this one. A saved host it has no link to has the reason NodeNotLinked and its own load. It is nil while nothing is known.
+	Placement *protocol.PlacementHost
+	// Cluster has the daemons behind the node's address, nil before the first answer and for a daemon that predates it.
+	Cluster *protocol.ClusterStatus
+	// CanManage is whether the app may drain and replace them.
+	CanManage bool
 	// Error says why the phase is NodeFailed, "" when the app does not know.
 	Error string
 }
@@ -134,24 +140,27 @@ func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 type NodesState struct {
 	app      *AppState
 	readings *core.Signal[map[string]nodeReading]
-	inFlight map[string]bool
+	// placement is the active daemon's view of the hosts it places work on, by server ID.
+	placement *core.Signal[map[string]protocol.PlacementHost]
+	inFlight  map[string]bool
+	clusters  nodeClusters
 }
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
-	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), inFlight: map[string]bool{}}
+	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
 }
 
 // remoteReachable reports whether the app has a way to ask remote host id now (tracked).
 func (n *NodesState) remoteReachable(id string) bool {
-	h, ok := n.app.RemoteAgents.Get()[id]
+	h, ok := n.app.RemoteSessions.Get()[id]
 	return ok && h.Status != RemoteOffline
 }
 
 // List is every daemon once, the saved hosts first and then those the active daemon links to (tracked).
 func (n *NodesState) List() []Node {
 	s := n.app
-	readings := n.readings.Get()
-	remote := s.RemoteAgents.Get()
+	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
+	remote := s.RemoteSessions.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
 	conn := s.ConnStatus.Get()
@@ -163,12 +172,18 @@ func (n *NodesState) List() []Node {
 		if f.reachable {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
+			node.Cluster, node.CanManage = clusters[node.ID].status, n.canManage(node, active)
 			if r.status != nil {
 				node.Version = cmp.Or(r.status.Version, node.Version)
 			}
 		}
 		if node.ServerID != "" {
 			seen[node.ServerID] = true
+			if p, ok := placement[node.ServerID]; ok && f.reachable {
+				node.Placement = &p
+			} else if placement != nil && f.reachable && !node.Hub && node.ID != active {
+				node.Placement = &protocol.PlacementHost{ServerID: node.ServerID, Name: node.Name, Load: clusters[node.ID].load, Reason: NodeNotLinked}
+			}
 		}
 		out = append(out, node)
 	}
@@ -224,9 +239,47 @@ func (n *NodesState) Refresh() {
 	next := maps.Clone(n.readings.GetUntracked())
 	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] })
 	n.readings.Set(next)
+	n.refreshPlacement()
+	n.refreshClusters(nodes, reached)
 }
 
-type nodeCall func(ctx context.Context, msgType string, out any) error
+// placementAsk marks the question for the placement in inFlight, beside the IDs of the daemons.
+const placementAsk = "\x00placement"
+
+// refreshPlacement asks the active daemon which hosts get new work.
+func (n *NodesState) refreshPlacement() {
+	s := n.app
+	cl := s.Client()
+	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
+		n.placement.Set(nil)
+		return
+	}
+	if n.inFlight[placementAsk] {
+		return
+	}
+	n.inFlight[placementAsk] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), nodesTimeout)
+		defer cancel()
+		st, err := cl.PlacementStatus(ctx)
+		s.Scope.Post(func() {
+			delete(n.inFlight, placementAsk)
+			if s.Client() != cl {
+				return
+			}
+			var next map[string]protocol.PlacementHost
+			if err == nil {
+				next = map[string]protocol.PlacementHost{}
+				for _, h := range st.Hosts {
+					next[h.ServerID] = h
+				}
+			}
+			n.placement.Set(next)
+		})
+	}()
+}
+
+type nodeCall func(ctx context.Context, msgType string, req, out any) error
 
 // caller is how the daemon is asked, nil while it is out of reach.
 func (n *NodesState) caller(node Node) nodeCall {
@@ -236,7 +289,7 @@ func (n *NodesState) caller(node Node) nodeCall {
 		if cl == nil || s.ConnStatus.GetUntracked() != "connected" {
 			return nil
 		}
-		return func(ctx context.Context, msgType string, out any) error { return cl.Call(ctx, msgType, nil, out) }
+		return func(ctx context.Context, msgType string, req, out any) error { return cl.Call(ctx, msgType, req, out) }
 	}
 	reachable := false
 	if node.Hub {
@@ -250,8 +303,8 @@ func (n *NodesState) caller(node Node) nodeCall {
 		return nil
 	}
 	h := RemoteHost{ID: node.ID, Hub: node.Hub}
-	return func(ctx context.Context, msgType string, out any) error {
-		return s.callRemoteHost(ctx, h, msgType, nil, out)
+	return func(ctx context.Context, msgType string, req, out any) error {
+		return s.callRemoteHost(ctx, h, msgType, req, out)
 	}
 }
 
@@ -260,13 +313,13 @@ func (n *NodesState) read(id string, call nodeCall) {
 	defer cancel()
 	var r nodeReading
 	var status protocol.DaemonStatus
-	if err := call(ctx, protocol.MsgDaemonStatusReq, &status); err != nil {
+	if err := call(ctx, protocol.MsgDaemonStatusReq, nil, &status); err != nil {
 		r.err = err.Error()
 	} else {
 		r.status = &status
 		// A daemon that predates machine.status is still active; it only has no load to show.
 		var raw json.RawMessage
-		err := call(ctx, protocol.MsgMachineStatusReq, &raw)
+		err := call(ctx, protocol.MsgMachineStatusReq, nil, &raw)
 		r.outdated = protocol.IsUnsupportedRPCError(err)
 		if err == nil {
 			if m, err := protocol.ParseMachineStatus(raw); err == nil {

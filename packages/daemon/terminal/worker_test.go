@@ -4,11 +4,13 @@ package terminal
 
 import (
 	"flag"
+	"net"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -87,6 +89,12 @@ func TestDetachedPTYWorkerSurvivesManagerRestart(t *testing.T) {
 		}
 	})
 	mgr2.SetWorkerLauncher(exe, baseArgs, stateDir)
+	// Without a way to the workers, the terminals stay for a daemon that has one.
+	mgr2.SetWorkerLink(func(string) (net.Conn, error) { return nil, workerlink.ErrDown })
+	if n := mgr2.RestoreDetached(); n != 0 {
+		t.Fatalf("restored %d terminals without a way to them", n)
+	}
+	mgr2.SetWorkerLink(nil)
 	restored := mgr2.RestoreDetached()
 	if restored != 1 {
 		t.Fatalf("expected 1 restored detached terminal, got %d", restored)

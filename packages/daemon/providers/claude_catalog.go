@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -22,7 +23,7 @@ type claudeModelFamily struct {
 	fastMode    bool
 }
 
-// claudeDefaultAlias is the model new agents start with.
+// claudeDefaultAlias is the model new sessions start with.
 const claudeDefaultAlias = "opus"
 
 // claudeDefaultEffort is preselected for every Claude model family.
@@ -65,7 +66,14 @@ func claudeFamilyOf(model string) (claudeModelFamily, bool) {
 
 var claudeEffortLabels = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max"}
 
-func claudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectOption {
+var (
+	defaultClaudeThinkingOptions         = buildClaudeThinkingOptions(claudeEffortsFamily, claudeDefaultEffort)
+	defaultClaudeStandardThinkingOptions = buildClaudeThinkingOptions(claudeEffortsStandard, "high")
+	defaultClaudeAliasModels             = buildClaudeAliasModels()
+	defaultClaudeControls                = buildClaudeControls()
+)
+
+func buildClaudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectOption {
 	if len(efforts) == 0 {
 		return nil
 	}
@@ -76,7 +84,17 @@ func claudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectO
 	return out
 }
 
-func claudeAliasModels() []protocol.AgentModelDefinition {
+func claudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectOption {
+	if def == claudeDefaultEffort && len(efforts) == len(claudeEffortsFamily) && &efforts[0] == &claudeEffortsFamily[0] {
+		return defaultClaudeThinkingOptions
+	}
+	if def == "high" && len(efforts) == len(claudeEffortsStandard) && &efforts[0] == &claudeEffortsStandard[0] {
+		return defaultClaudeStandardThinkingOptions
+	}
+	return buildClaudeThinkingOptions(efforts, def)
+}
+
+func buildClaudeAliasModels() []protocol.AgentModelDefinition {
 	out := make([]protocol.AgentModelDefinition, 0, len(claudeModelFamilies))
 	for _, f := range claudeModelFamilies {
 		out = append(out, protocol.AgentModelDefinition{
@@ -86,11 +104,15 @@ func claudeAliasModels() []protocol.AgentModelDefinition {
 			Description:             f.description,
 			IsSelectable:            true,
 			IsDefault:               f.alias == claudeDefaultAlias,
-			ThinkingOptions:         claudeThinkingOptions(claudeEffortsFamily, claudeDefaultEffort),
+			ThinkingOptions:         defaultClaudeThinkingOptions,
 			DefaultThinkingOptionID: claudeDefaultEffort,
 		})
 	}
 	return out
+}
+
+func claudeAliasModels() []protocol.AgentModelDefinition {
+	return defaultClaudeAliasModels
 }
 
 // DescribeModel returns what is known of a Claude model the catalog does not list, such as a full model name, from its family.
@@ -103,13 +125,12 @@ func (c *ClaudeProvider) DescribeModel(id string) (protocol.AgentModelDefinition
 		ID:                      id,
 		Label:                   id,
 		IsSelectable:            true,
-		ThinkingOptions:         claudeThinkingOptions(claudeEffortsFamily, claudeDefaultEffort),
+		ThinkingOptions:         defaultClaudeThinkingOptions,
 		DefaultThinkingOptionID: claudeDefaultEffort,
 	}, true
 }
 
-// claudeControls are the Fast and Ultracode toggles from Paseo's providers/claude/feature-definitions.ts, scoped to the model families that support them.
-func claudeControls() []protocol.AgentOptionControl {
+func buildClaudeControls() []protocol.AgentOptionControl {
 	fast := protocol.AgentOptionControl{Type: "toggle", Key: "fast_mode", Label: "Fast", Description: "Lower latency responses at higher token cost", Icon: "zap"}
 	ultra := protocol.AgentOptionControl{Type: "toggle", Key: "ultracode", Label: "Ultracode", Description: "Let Claude plan workflows for substantive tasks", Icon: "workflow"}
 	for _, f := range claudeModelFamilies {
@@ -121,6 +142,11 @@ func claudeControls() []protocol.AgentOptionControl {
 		ultra.ModelPrefixes = append(ultra.ModelPrefixes, f.modelPrefixes()...)
 	}
 	return []protocol.AgentOptionControl{fast, ultra}
+}
+
+// claudeControls are the Fast and Ultracode toggles from Paseo's providers/claude/feature-definitions.ts, scoped to the model families that support them.
+func claudeControls() []protocol.AgentOptionControl {
+	return defaultClaudeControls
 }
 
 // claudeOptionArgs maps provider options and profile restrictions onto Claude Code CLI flags.
@@ -172,15 +198,88 @@ var claudeSettingsModelEnvKeys = []string{
 	"ANTHROPIC_DEFAULT_HAIKU_MODEL",
 }
 
-// readClaudeSettingsModels returns the concrete model ids configured in Claude's settings.json (top-level `model` and the ANTHROPIC_* model env keys), so gateway users (Bedrock, OpenRouter, Z.AI, ...) can pick them.
-func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition {
-	b, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+type cachedClaudeSettings struct {
+	path          string
+	exists        bool
+	size          int64
+	modNano       int64
+	models        []protocol.AgentModelDefinition
+	catalogModels []protocol.AgentModelDefinition
+}
+
+var (
+	claudeSettingsCacheMu sync.RWMutex
+	claudeSettingsCache   = make(map[string]cachedClaudeSettings)
+)
+
+func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol.AgentModelDefinition) []protocol.AgentModelDefinition {
+	if len(settingsModels) == 0 {
+		return claudeAliasModels()
+	}
+	base := claudeAliasModels()
+	models := make([]protocol.AgentModelDefinition, len(base), len(base)+len(settingsModels))
+	copy(models, base)
+	for _, sm := range settingsModels {
+		found := false
+		for _, m := range models {
+			if m.ID == sm.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			if known, ok := c.DescribeModel(sm.ID); ok {
+				sm.ThinkingOptions, sm.DefaultThinkingOptionID = known.ThinkingOptions, known.DefaultThinkingOptionID
+			} else {
+				sm.ThinkingOptions = defaultClaudeStandardThinkingOptions
+				sm.DefaultThinkingOptionID = "high"
+			}
+			models = append(models, sm)
+		}
+	}
+	return models
+}
+
+// readClaudeSettingsCatalog returns both the raw settings.json models and the merged catalog model list.
+func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.AgentModelDefinition, []protocol.AgentModelDefinition) {
+	claudeSettingsCacheMu.RLock()
+	cached, ok := claudeSettingsCache[configDir]
+	claudeSettingsCacheMu.RUnlock()
+
+	var p string
+	if ok {
+		p = cached.path
+	} else {
+		p = filepath.Join(configDir, "settings.json")
+	}
+	meta := fastStat(p)
+	if !meta.exists {
+		if ok && !cached.exists {
+			return nil, cached.catalogModels
+		}
+		base := claudeAliasModels()
+		claudeSettingsCacheMu.Lock()
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: false, catalogModels: base}
+		claudeSettingsCacheMu.Unlock()
+		return nil, base
+	}
+	sz := meta.size
+	mt := meta.modNano
+	if ok && cached.exists && cached.size == sz && cached.modNano == mt {
+		return cached.models, cached.catalogModels
+	}
+
+	b, err := os.ReadFile(p)
 	if err != nil {
-		return nil
+		return nil, claudeAliasModels()
 	}
 	var parsed map[string]any
 	if json.Unmarshal(b, &parsed) != nil {
-		return nil
+		base := claudeAliasModels()
+		claudeSettingsCacheMu.Lock()
+		claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: nil, catalogModels: base}
+		claudeSettingsCacheMu.Unlock()
+		return nil, base
 	}
 	var out []protocol.AgentModelDefinition
 	add := func(v any, key string) {
@@ -202,67 +301,214 @@ func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition 
 			add(env[k], "env."+k)
 		}
 	}
-	return out
+	merged := buildMergedClaudeCatalogModels(c, out)
+	claudeSettingsCacheMu.Lock()
+	claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: out, catalogModels: merged}
+	claudeSettingsCacheMu.Unlock()
+	return out, merged
+}
+
+// readClaudeSettingsModels returns the concrete model ids configured in Claude's settings.json (top-level `model` and the ANTHROPIC_* model env keys), so gateway users (Bedrock, OpenRouter, Z.AI, ...) can pick them.
+func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition {
+	models, _ := readClaudeSettingsCatalog(&ClaudeProvider{}, configDir)
+	return models
 }
 
 // FetchCatalog returns the aliases of the Claude model families plus models configured in settings.json.
 func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) (ProviderCatalog, error) {
-	models := claudeAliasModels()
-	for _, sm := range readClaudeSettingsModels(claudeConfigDir(launch)) {
-		found := false
-		for _, m := range models {
-			if m.ID == sm.ID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			if known, ok := c.DescribeModel(sm.ID); ok {
-				sm.ThinkingOptions, sm.DefaultThinkingOptionID = known.ThinkingOptions, known.DefaultThinkingOptionID
-			} else {
-				sm.ThinkingOptions = claudeThinkingOptions(claudeEffortsStandard, "high")
-				sm.DefaultThinkingOptionID = "high"
-			}
-			models = append(models, sm)
-		}
-	}
+	_, models := readClaudeSettingsCatalog(c, claudeConfigDir(launch))
 	return ProviderCatalog{Models: models, Modes: defaultModes(), Controls: claudeControls()}, nil
 }
 
 // ListCommands scans Claude Code custom commands and skills in the user config dir and the project's .claude dir.
 func (c *ClaudeProvider) ListCommands(_ context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error) {
-	roots := []string{claudeConfigDir(launch)}
-	if cwd != "" {
-		roots = append(roots, filepath.Join(cwd, ".claude"))
+	cfgDir := claudeConfigDir(launch)
+	key := claudeCmdListKey{cfgDir: cfgDir, cwd: cwd}
+
+	claudeCmdCacheMu.RLock()
+	cachedList := claudeCmdListCache[key]
+	claudeCmdCacheMu.RUnlock()
+	if cachedList != nil {
+		allValid := true
+		for i := 0; i < cachedList.nDirs; i++ {
+			if !cachedList.scans[i].valid() {
+				allValid = false
+				break
+			}
+		}
+		if allValid {
+			if len(cachedList.merged) == 0 {
+				return nil, nil
+			}
+			return slices.Clone(cachedList.merged), nil
+		}
 	}
-	seen := map[string]bool{}
+
+	var dirPaths [4]string
+	var scans [4]*cachedCommandScan
+	nDirs := 2
+	if cachedList != nil {
+		dirPaths = cachedList.dirPaths
+		nDirs = cachedList.nDirs
+	} else {
+		dirPaths[0] = filepath.Join(cfgDir, "commands")
+		dirPaths[1] = filepath.Join(cfgDir, "skills")
+		if cwd != "" {
+			projDir := filepath.Join(cwd, ".claude")
+			dirPaths[2] = filepath.Join(projDir, "commands")
+			dirPaths[3] = filepath.Join(projDir, "skills")
+			nDirs = 4
+		}
+	}
+	scans[0] = scanMarkdownCommandsCached(dirPaths[0])
+	scans[1] = scanSkillDirsCached(dirPaths[1])
+	if nDirs == 4 {
+		scans[2] = scanMarkdownCommandsCached(dirPaths[2])
+		scans[3] = scanSkillDirsCached(dirPaths[3])
+	}
+
+	total := 0
+	for i := 0; i < nDirs; i++ {
+		total += len(scans[i].cmds)
+	}
 	var out []protocol.SlashCommand
-	for _, root := range roots {
-		for _, cmd := range scanMarkdownCommands(filepath.Join(root, "commands")) {
-			if !seen[cmd.Name] {
-				seen[cmd.Name] = true
-				out = append(out, cmd)
+	if total > 0 {
+		seen := make(map[string]struct{}, total)
+		out = make([]protocol.SlashCommand, 0, total)
+		for i := 0; i < nDirs; i++ {
+			for _, cmd := range scans[i].cmds {
+				if _, dup := seen[cmd.Name]; !dup {
+					seen[cmd.Name] = struct{}{}
+					out = append(out, cmd)
+				}
 			}
 		}
-		for _, cmd := range scanSkillDirs(filepath.Join(root, "skills")) {
-			if !seen[cmd.Name] {
-				seen[cmd.Name] = true
-				out = append(out, cmd)
-			}
+		slices.SortFunc(out, func(a, b protocol.SlashCommand) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	}
+	claudeCmdCacheMu.Lock()
+	if len(claudeCmdListCache) >= 128 {
+		clear(claudeCmdListCache)
+	}
+	claudeCmdListCache[key] = &cachedCommandList{
+		dirPaths: dirPaths,
+		scans:    scans,
+		nDirs:    nDirs,
+		merged:   out,
+	}
+	claudeCmdCacheMu.Unlock()
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return slices.Clone(out), nil
+}
+
+type claudeCmdListKey struct {
+	cfgDir string
+	cwd    string
+}
+
+type cachedCommandList struct {
+	dirPaths [4]string
+	scans    [4]*cachedCommandScan
+	nDirs    int
+	merged   []protocol.SlashCommand
+}
+
+type claudeDirStamp struct {
+	path    string
+	modNano int64
+}
+
+type claudeFileStamp struct {
+	path    string
+	size    int64
+	modNano int64
+}
+
+type cachedCommandScan struct {
+	missingDir string
+	dirs       []claudeDirStamp
+	files      []claudeFileStamp
+	cmds       []protocol.SlashCommand
+}
+
+type cachedFrontmatter struct {
+	size    int64
+	modNano int64
+	desc    string
+	hint    string
+}
+
+var (
+	claudeCmdCacheMu    sync.RWMutex
+	claudeMarkdownCache = make(map[string]*cachedCommandScan)
+	claudeSkillDirCache = make(map[string]*cachedCommandScan)
+	claudeCmdListCache  = make(map[claudeCmdListKey]*cachedCommandList)
+	claudeFrontCache    = make(map[string]cachedFrontmatter)
+)
+
+func (c *cachedCommandScan) valid() bool {
+	if c == nil {
+		return false
+	}
+	if c.missingDir != "" {
+		meta := fastStat(c.missingDir)
+		return !meta.exists || !meta.isDir
+	}
+	for i := range c.dirs {
+		d := &c.dirs[i]
+		meta := fastStat(d.path)
+		if !meta.exists || !meta.isDir || meta.modNano != d.modNano {
+			return false
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	for i := range c.files {
+		f := &c.files[i]
+		meta := fastStat(f.path)
+		if !meta.exists || meta.isDir || meta.size != f.size || meta.modNano != f.modNano {
+			return false
+		}
+	}
+	return true
 }
 
 // scanMarkdownCommands reads `<dir>/**/<name>.md` command files; subdirectories namespace the command as `dir:name`.
 func scanMarkdownCommands(dir string) []protocol.SlashCommand {
+	return scanMarkdownCommandsCached(dir).cmds
+}
+
+func scanMarkdownCommandsCached(dir string) *cachedCommandScan {
+	claudeCmdCacheMu.RLock()
+	cached := claudeMarkdownCache[dir]
+	claudeCmdCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cached
+	}
+
+	if meta := fastStat(dir); !meta.exists || !meta.isDir {
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeMarkdownCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
+	}
+
 	var out []protocol.SlashCommand
+	var dirs []claudeDirStamp
+	var files []claudeFileStamp
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".md") {
+		if d.IsDir() {
+			if dm := fastStat(path); dm.exists && dm.isDir {
+				dirs = append(dirs, claudeDirStamp{path: path, modNano: settledModNano(dm.modNano)})
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".md") {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, path)
@@ -271,32 +517,91 @@ func scanMarkdownCommands(dir string) []protocol.SlashCommand {
 		}
 		name := strings.TrimSuffix(filepath.ToSlash(rel), ".md")
 		name = strings.ReplaceAll(name, "/", ":")
-		desc, hint := readMarkdownFrontmatter(path)
+		desc, hint, sz, mt := readMarkdownFrontmatterCached(path)
+		files = append(files, claudeFileStamp{path: path, size: sz, modNano: mt})
 		out = append(out, protocol.SlashCommand{Name: "/" + name, Description: desc, Source: "provider", ArgsHint: hint})
 		return nil
 	})
-	return out
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeCmdCacheMu.Lock()
+	claudeMarkdownCache[dir] = rec
+	claudeCmdCacheMu.Unlock()
+	return rec
 }
 
 // scanSkillDirs reads `<dir>/<skill>/SKILL.md` skills.
 func scanSkillDirs(dir string) []protocol.SlashCommand {
+	return scanSkillDirsCached(dir).cmds
+}
+
+func scanSkillDirsCached(dir string) *cachedCommandScan {
+	claudeCmdCacheMu.RLock()
+	cached := claudeSkillDirCache[dir]
+	claudeCmdCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cached
+	}
+
+	rootMeta := fastStat(dir)
+	if !rootMeta.exists || !rootMeta.isDir {
+		neg := &cachedCommandScan{missingDir: dir}
+		claudeCmdCacheMu.Lock()
+		claudeSkillDirCache[dir] = neg
+		claudeCmdCacheMu.Unlock()
+		return neg
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return &cachedCommandScan{missingDir: dir}
 	}
+	dirs := []claudeDirStamp{{path: dir, modNano: settledModNano(rootMeta.modNano)}}
+	var files []claudeFileStamp
 	var out []protocol.SlashCommand
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		path := filepath.Join(dir, e.Name(), "SKILL.md")
-		if _, err := os.Stat(path); err != nil {
+		subDir := filepath.Join(dir, e.Name())
+		if dm := fastStat(subDir); dm.exists && dm.isDir {
+			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
+		}
+		path := filepath.Join(subDir, "SKILL.md")
+		fm := fastStat(path)
+		if !fm.exists {
 			continue
 		}
-		desc, hint := readMarkdownFrontmatter(path)
+		desc, hint := readMarkdownFrontmatterWithMeta(path, fm.size, fm.modNano)
+		files = append(files, claudeFileStamp{path: path, size: fm.size, modNano: fm.modNano})
 		out = append(out, protocol.SlashCommand{Name: "/" + e.Name(), Description: desc, Source: "provider", ArgsHint: hint})
 	}
-	return out
+	rec := &cachedCommandScan{dirs: dirs, files: files, cmds: out}
+	claudeCmdCacheMu.Lock()
+	claudeSkillDirCache[dir] = rec
+	claudeCmdCacheMu.Unlock()
+	return rec
+}
+
+func readMarkdownFrontmatterCached(path string) (desc, hint string, size, modNano int64) {
+	fm := fastStat(path)
+	if !fm.exists {
+		return "", "", 0, 0
+	}
+	desc, hint = readMarkdownFrontmatterWithMeta(path, fm.size, fm.modNano)
+	return desc, hint, fm.size, fm.modNano
+}
+
+func readMarkdownFrontmatterWithMeta(path string, sz, mt int64) (desc, hint string) {
+	claudeCmdCacheMu.RLock()
+	cached, ok := claudeFrontCache[path]
+	claudeCmdCacheMu.RUnlock()
+	if ok && cached.size == sz && cached.modNano == mt {
+		return cached.desc, cached.hint
+	}
+	desc, hint = readMarkdownFrontmatter(path)
+	claudeCmdCacheMu.Lock()
+	claudeFrontCache[path] = cachedFrontmatter{size: sz, modNano: mt, desc: desc, hint: hint}
+	claudeCmdCacheMu.Unlock()
+	return desc, hint
 }
 
 // readMarkdownFrontmatter returns the `description` and `argument-hint` frontmatter values, falling back to the first body line for the description.

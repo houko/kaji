@@ -4,9 +4,11 @@ package metadata
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -23,6 +25,21 @@ const (
 
 // maxProjectConfigBytes bounds the project config read, matching Paseo's MAX_PASEO_CONFIG_BYTES.
 const maxProjectConfigBytes = 256 * 1024
+
+const maxProjectInstructionsCache = 256
+
+type cachedProjectInstructions struct {
+	paseoPath string
+	kajiPath  string
+	paseoSig  projectFileSig
+	kajiSig   projectFileSig
+	ins       ProjectInstructions
+}
+
+var (
+	projectInsMu    sync.RWMutex
+	projectInsCache = make(map[string]*cachedProjectInstructions, 16)
+)
 
 // ProjectInstructions holds per-project style overrides keyed by metadata kind.
 type ProjectInstructions map[StyleKey]string
@@ -57,36 +74,72 @@ func ReadProjectInstructions(repoRoot string) ProjectInstructions {
 	if repoRoot == "" {
 		return nil
 	}
-	if b, ok := readBounded(filepath.Join(repoRoot, "paseo.json")); ok {
-		var cfg struct {
-			MetadataGeneration projectMetadataConfig `json:"metadataGeneration"`
-		}
-		if json.Unmarshal(b, &cfg) == nil {
-			if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
-				return ins
-			}
-		}
-	}
-	if b, ok := readBounded(filepath.Join(repoRoot, "kaji.yaml")); ok {
-		var cfg struct {
-			MetadataGeneration projectMetadataConfig `yaml:"metadataGeneration"`
-		}
-		if yaml.Unmarshal(b, &cfg) == nil {
-			if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
-				return ins
-			}
-		}
-	}
-	return nil
-}
+	projectInsMu.RLock()
+	cached := projectInsCache[repoRoot]
+	projectInsMu.RUnlock()
 
-func readBounded(path string) ([]byte, bool) {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Size() > maxProjectConfigBytes {
-		return nil, false
+	var paseoPath, kajiPath string
+	if cached != nil {
+		paseoPath = cached.paseoPath
+		kajiPath = cached.kajiPath
+	} else {
+		paseoPath = filepath.Join(repoRoot, "paseo.json")
+		kajiPath = filepath.Join(repoRoot, "kaji.yaml")
 	}
-	b, err := os.ReadFile(path)
-	return b, err == nil
+	paseoSig := statProjectFile(paseoPath)
+	kajiSig := statProjectFile(kajiPath)
+
+	if cached != nil && cached.paseoSig == paseoSig && cached.kajiSig == kajiSig {
+		if cached.ins == nil {
+			return nil
+		}
+		return maps.Clone(cached.ins)
+	}
+
+	var result ProjectInstructions
+	if paseoSig.exists && !paseoSig.isDir && paseoSig.size <= maxProjectConfigBytes {
+		if b, err := os.ReadFile(paseoPath); err == nil {
+			var cfg struct {
+				MetadataGeneration projectMetadataConfig `json:"metadataGeneration"`
+			}
+			if json.Unmarshal(b, &cfg) == nil {
+				if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
+					result = ins
+				}
+			}
+		}
+	}
+	if result == nil && kajiSig.exists && !kajiSig.isDir && kajiSig.size <= maxProjectConfigBytes {
+		if b, err := os.ReadFile(kajiPath); err == nil {
+			var cfg struct {
+				MetadataGeneration projectMetadataConfig `yaml:"metadataGeneration"`
+			}
+			if yaml.Unmarshal(b, &cfg) == nil {
+				if ins := cfg.MetadataGeneration.toInstructions(); len(ins) > 0 {
+					result = ins
+				}
+			}
+		}
+	}
+
+	entry := &cachedProjectInstructions{
+		paseoPath: paseoPath,
+		kajiPath:  kajiPath,
+		paseoSig:  paseoSig,
+		kajiSig:   kajiSig,
+		ins:       result,
+	}
+	projectInsMu.Lock()
+	if len(projectInsCache) >= maxProjectInstructionsCache {
+		clear(projectInsCache)
+	}
+	projectInsCache[repoRoot] = entry
+	projectInsMu.Unlock()
+
+	if result == nil {
+		return nil
+	}
+	return maps.Clone(result)
 }
 
 // StyleSection is the default guidance for one kind of metadata. A project override replaces it wholesale so the two never conflict.
@@ -108,35 +161,89 @@ type PromptOptions struct {
 	Template string
 }
 
+const (
+	hostInstructionsDefaultLabel  = "Additional instructions"
+	hostInstructionsOverrideLabel = "Additional host instructions (follow these too, unless the style above says otherwise)"
+	prTemplatePrefix              = "Pull request template of this repository. Write the body in its structure: keep its headings and checklists, fill in each section from the changes, and drop HTML comments that only explain how to fill it in.\n<pull-request-template>\n"
+	prTemplateSuffix              = "\n</pull-request-template>"
+)
+
 // BuildMetadataPrompt renders the contract, the style sections (project overrides replacing defaults), host-wide instructions, the repository's pull request template, and the trailing material.
 func BuildMetadataPrompt(o PromptOptions) string {
-	blocks := []string{o.Contract}
+	return buildMetadataPrompt(o, len(o.Trailing), func(b *strings.Builder) {
+		b.WriteString(o.Trailing)
+	})
+}
+
+func buildMetadataPrompt(o PromptOptions, trailingLen int, writeTrailing func(*strings.Builder)) string {
+	total := len(o.Contract) + 2 + len(o.After)
 	hasProjectOverride := false
-	for _, s := range o.Styles {
+	for i := range o.Styles {
+		s := &o.Styles[i]
 		body := s.Default
-		if override := strings.TrimSpace(o.Project[s.Key]); override != "" {
-			body = override
-			hasProjectOverride = true
+		if len(o.Project) > 0 {
+			if override := strings.TrimSpace(o.Project[s.Key]); override != "" {
+				body = override
+				hasProjectOverride = true
+			}
 		}
+		total += 2 + len(body)
 		if s.Label != "" {
-			body = s.Label + ":\n" + body
+			total += len(s.Label) + 2
 		}
-		blocks = append(blocks, body)
 	}
-	if host := strings.TrimSpace(o.HostInstructions); host != "" {
-		label := "Additional instructions"
+	host := strings.TrimSpace(o.HostInstructions)
+	var hostLabel string
+	if host != "" {
+		hostLabel = hostInstructionsDefaultLabel
 		if hasProjectOverride {
-			label = "Additional host instructions (follow these too, unless the style above says otherwise)"
+			hostLabel = hostInstructionsOverrideLabel
 		}
-		blocks = append(blocks, label+":\n"+host)
+		total += 2 + len(hostLabel) + 2 + len(host)
 	}
-	if tmpl := strings.TrimSpace(o.Template); tmpl != "" {
-		blocks = append(blocks, "Pull request template of this repository. Write the body in its structure: keep its headings and checklists, fill in each section from the changes, and drop HTML comments that only explain how to fill it in.\n<pull-request-template>\n"+tmpl+"\n</pull-request-template>")
+	tmpl := strings.TrimSpace(o.Template)
+	if tmpl != "" {
+		total += 2 + len(prTemplatePrefix) + len(tmpl) + len(prTemplateSuffix)
 	}
-	blocks = append(blocks, o.After)
-	out := strings.Join(blocks, "\n\n")
-	if o.Trailing != "" {
-		out += "\n\n" + o.Trailing
+	if trailingLen > 0 {
+		total += 2 + trailingLen
 	}
-	return out
+
+	var b strings.Builder
+	b.Grow(total)
+	b.WriteString(o.Contract)
+	for i := range o.Styles {
+		s := &o.Styles[i]
+		body := s.Default
+		if len(o.Project) > 0 {
+			if override := strings.TrimSpace(o.Project[s.Key]); override != "" {
+				body = override
+			}
+		}
+		b.WriteString("\n\n")
+		if s.Label != "" {
+			b.WriteString(s.Label)
+			b.WriteString(":\n")
+		}
+		b.WriteString(body)
+	}
+	if host != "" {
+		b.WriteString("\n\n")
+		b.WriteString(hostLabel)
+		b.WriteString(":\n")
+		b.WriteString(host)
+	}
+	if tmpl != "" {
+		b.WriteString("\n\n")
+		b.WriteString(prTemplatePrefix)
+		b.WriteString(tmpl)
+		b.WriteString(prTemplateSuffix)
+	}
+	b.WriteString("\n\n")
+	b.WriteString(o.After)
+	if trailingLen > 0 {
+		b.WriteString("\n\n")
+		writeTrailing(&b)
+	}
+	return b.String()
 }

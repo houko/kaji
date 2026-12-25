@@ -1,11 +1,13 @@
 package workspace
 
 import (
-	"fmt"
+	"hash/maphash"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/elastic/go-freelru"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -61,7 +63,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return len(app.OpenFiles.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return core.Each(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path },
+											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, equalOpenFileTab,
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													active := func() bool { return app.OpenFilePath.Get() == item().Path }
 													chip := core.View{
@@ -163,6 +165,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:      lucide.Search,
 										Size:      26,
 										Selected:  app.PaneFindOpen.Get,
+										Disabled:  func() bool { return officeOpen(app) },
 										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
@@ -201,20 +204,16 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
-				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" },
+				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" && !officeOpen(app) },
 				Then: func(cx *core.Scope) core.Node {
 					replaceQuery := core.NewSignal(cx, "")
-					matchSummary := func() string {
+					matchSummary := core.NewMemo(cx, func() string {
 						q := strings.TrimSpace(app.PaneFindQuery.Get())
 						if q == "" {
 							return ""
 						}
-						n := len(findPattern(q).FindAllStringIndex(app.OpenFileContent.Get(), -1))
-						if n == 0 {
-							return "0"
-						}
-						return fmt.Sprintf("%d", n)
-					}
+						return strconv.Itoa(countCaseInsensitiveMatches(app.OpenFileContent.Get(), q))
+					}).Get
 					replaceOne := func() { replaceInFile(app, replaceQuery.GetUntracked(), false) }
 					replaceAll := func() { replaceInFile(app, replaceQuery.GetUntracked(), true) }
 					return core.View{
@@ -301,9 +300,139 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+var findPatternCache = func() *freelru.SyncedLRU[string, *regexp.Regexp] {
+	seed := maphash.MakeSeed()
+	lru, err := freelru.NewSynced[string, *regexp.Regexp](128, func(k string) uint32 {
+		return uint32(maphash.String(seed, k))
+	})
+	if err != nil {
+		panic(err)
+	}
+	return lru
+}()
+
 // findPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
 func findPattern(q string) *regexp.Regexp {
-	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+	if re, ok := findPatternCache.Get(q); ok {
+		return re
+	}
+	re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+	findPatternCache.Add(q, re)
+	return re
+}
+
+func isASCIIString(s string) bool {
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		v := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if v&0x8080808080808080 != 0 {
+			return false
+		}
+	}
+	for ; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLowerByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+// countCaseInsensitiveMatches counts non-overlapping case-insensitive literal occurrences of q in text, matching len(findPattern(q).FindAllStringIndex(text, -1)) without compiling regexes or allocating match slices for ASCII queries.
+func countCaseInsensitiveMatches(text, q string) int {
+	if q == "" || len(text) < len(q) {
+		return 0
+	}
+	if !isASCIIString(q) {
+		return len(findPattern(q).FindAllStringIndex(text, -1))
+	}
+	// Note: ASCII 'k'/'K' and 's'/'S' can fold to Unicode Kelvin sign (U+212A) or long s (U+017F) in Go's (?i) regexp when text contains non-ASCII bytes; fall back only if text has non-ASCII bytes and q contains k/s.
+	var hasKOrS bool
+	for i := 0; i < len(q); i++ {
+		c := asciiLowerByte(q[i])
+		if c == 'k' || c == 's' {
+			hasKOrS = true
+			break
+		}
+	}
+	if hasKOrS && !isASCIIString(text) {
+		return len(findPattern(q).FindAllStringIndex(text, -1))
+	}
+	var lowerBuf [64]byte
+	var ql []byte
+	if len(q) <= len(lowerBuf) {
+		ql = lowerBuf[:len(q)]
+	} else {
+		ql = make([]byte, len(q))
+	}
+	for i := 0; i < len(q); i++ {
+		ql[i] = asciiLowerByte(q[i])
+	}
+	firstLo := ql[0]
+	firstHi := firstLo
+	if firstLo >= 'a' && firstLo <= 'z' {
+		firstHi = firstLo - ('a' - 'A')
+	}
+	n := len(ql)
+	lastLo := ql[n-1]
+	count := 0
+	for i := 0; i <= len(text)-n; {
+		// Jump to the next candidate matching first byte (upper or lower) in O(N) total time:
+		// search firstLo first, then search firstHi only within the prefix before iLo so an absent case never causes O(N^2) rescanning.
+		rem := text[i : len(text)-n+1]
+		var idx int
+		if firstLo == firstHi {
+			idx = strings.IndexByte(rem, firstLo)
+		} else {
+			iLo := strings.IndexByte(rem, firstLo)
+			switch {
+			case iLo == 0:
+				idx = 0
+			case iLo > 0:
+				if iHi := strings.IndexByte(rem[:iLo], firstHi); iHi >= 0 {
+					idx = iHi
+				} else {
+					idx = iLo
+				}
+			default:
+				idx = strings.IndexByte(rem, firstHi)
+			}
+		}
+		if idx < 0 {
+			break
+		}
+		i += idx
+		if n == 1 {
+			count++
+			i++
+			continue
+		}
+		if asciiLowerByte(text[i+n-1]) != lastLo {
+			i++
+			continue
+		}
+		matched := true
+		for j := 1; j < n-1; j++ {
+			if asciiLowerByte(text[i+j]) != ql[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			count++
+			i += n
+		} else {
+			i++
+		}
+	}
+	return count
 }
 
 // replaceInFile puts with in place of the find bar's first match in the open file, or of all of them.

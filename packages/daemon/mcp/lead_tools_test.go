@@ -21,12 +21,12 @@ func deferredConfig() protocol.DaemonConfig {
 
 func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 	srv, am, ops := newTestServer(t, deferredConfig())
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := srv.ToolNames(lead.ID)
-	for _, want := range []string{"create_agent", "send_agent_message", "wait_for_agent", "list_agents", "get_agent_activity", "list_agent_queue", "tool_search", "tool_call"} {
+	for _, want := range []string{"create_session", "send_session_message", "wait_for_session", "list_sessions", "get_session_activity", "list_session_queue", "tool_search", "tool_call"} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("deferred session lacks core tool %s: %v", want, names)
 		}
@@ -47,7 +47,12 @@ func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, &sdkmcp.ClientOptions{
-		ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) { changed <- struct{}{} },
+		ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		},
 	}).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +65,7 @@ func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 	if sc.ID == "" || len(ops.schedules) != 1 || sc.WorkspaceID != "ws-1" {
 		t.Fatalf("proxied schedule: %+v", sc)
 	}
-	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{"name": "create_agent"}})
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{"name": "create_session"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("tool_call must refuse listed tools: %v %+v", err, res)
 	}
@@ -101,12 +106,12 @@ func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 }
 
 func TestScoreTool(t *testing.T) {
-	d := deferredTool{group: protocol.KajiToolGroupSchedules, tool: &sdkmcp.Tool{Name: "create_schedule", Description: "Create a cron schedule that prompts an agent"}}
+	d := deferredTool{group: protocol.KajiToolGroupSchedules, tool: &sdkmcp.Tool{Name: "create_schedule", Description: "Create a cron schedule that prompts a session"}}
 	cases := map[string]int{
 		"create_schedule": 100,
 		"schedule":        3,
 		"cron":            1,
-		"cron agent":      2,
+		"cron session":    2,
 		"weather":         0,
 	}
 	for q, want := range cases {
@@ -121,22 +126,22 @@ func TestScoreTool(t *testing.T) {
 
 func TestLeadToolsOverMCP(t *testing.T) {
 	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Lead"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Lead"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cs := connect(t, srv, lead.ID)
 	if slices.Contains(srv.ToolNames(lead.ID), "ask_parent") {
-		t.Fatal("ask_parent is only for agents with a parent")
+		t.Fatal("ask_parent is only for sessions with a parent")
 	}
 
-	var kids []agentSummary
+	var kids []sessionSummary
 	for _, title := range []string{"One", "Two"} {
-		var created agentSummary
-		call(t, cs, "create_agent", map[string]any{"provider": "demo", "title": title, "notifyOnFinish": false}, &created)
+		var created sessionSummary
+		call(t, cs, "create_session", map[string]any{"provider": "demo", "title": title, "notifyOnFinish": false}, &created)
 		kids = append(kids, created)
 	}
-	if !slices.Contains(srv.ToolNames(kids[0].AgentID), "ask_parent") {
+	if !slices.Contains(srv.ToolNames(kids[0].SessionID), "ask_parent") {
 		t.Fatal("a child session should offer ask_parent")
 	}
 
@@ -144,62 +149,62 @@ func TestLeadToolsOverMCP(t *testing.T) {
 		Address    string           `json:"address"`
 		Recipients []map[string]any `json:"recipients"`
 	}
-	call(t, cs, "send_agent_prompt", map[string]any{"agentId": "@children", "prompt": "report status", "notifyOnFinish": false}, &group)
-	if len(group.Recipients) != 2 || group.Recipients[0]["agentId"] != kids[0].AgentID || group.Recipients[1]["agentId"] != kids[1].AgentID {
+	call(t, cs, "send_session_prompt", map[string]any{"sessionId": "@children", "prompt": "report status", "notifyOnFinish": false}, &group)
+	if len(group.Recipients) != 2 || group.Recipients[0]["sessionId"] != kids[0].SessionID || group.Recipients[1]["sessionId"] != kids[1].SessionID {
 		t.Fatalf("group send: %+v", group)
 	}
-	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "send_agent_message", Arguments: map[string]any{"agent_id": "@codex", "text": "x"}})
+	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "send_session_message", Arguments: map[string]any{"session_id": "@codex", "text": "x"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("an empty group must fail: %v %+v", err, res)
 	}
 	for _, k := range kids {
-		waitSettled(t, am, k.AgentID)
+		waitSettled(t, am, k.SessionID)
 	}
 
 	var view struct {
-		AgentID  string `json:"agentId"`
-		Length   int    `json:"length"`
-		Messages []any  `json:"messages"`
+		SessionID string `json:"sessionId"`
+		Length    int    `json:"length"`
+		Messages  []any  `json:"messages"`
 	}
-	call(t, cs, "list_agent_queue", map[string]any{"agentId": kids[0].AgentID}, &view)
-	if view.AgentID != kids[0].AgentID || view.Length != 0 || view.Messages == nil {
+	call(t, cs, "list_session_queue", map[string]any{"sessionId": kids[0].SessionID}, &view)
+	if view.SessionID != kids[0].SessionID || view.Length != 0 || view.Messages == nil {
 		t.Fatalf("queue view: %+v", view)
 	}
-	res, err = cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "update_queued_message", Arguments: map[string]any{"agentId": kids[0].AgentID, "messageId": "q-gone", "text": "x"}})
+	res, err = cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "update_queued_message", Arguments: map[string]any{"sessionId": kids[0].SessionID, "messageId": "q-gone", "text": "x"}})
 	if err != nil || !res.IsError {
 		t.Fatalf("stale edit should fail: %v %+v", err, res)
 	}
 	var stale struct {
 		Error string `json:"error"`
 		Queue struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		} `json:"queue"`
 	}
-	if err := json.Unmarshal([]byte(res.Content[0].(*sdkmcp.TextContent).Text), &stale); err != nil || stale.Error != "QUEUE_CHANGED" || stale.Queue.AgentID != kids[0].AgentID {
+	if err := json.Unmarshal([]byte(res.Content[0].(*sdkmcp.TextContent).Text), &stale); err != nil || stale.Error != "QUEUE_CHANGED" || stale.Queue.SessionID != kids[0].SessionID {
 		t.Fatalf("QUEUE_CHANGED payload: %v %+v", err, stale)
 	}
 
 	// The child asks, the lead replies through its own session.
-	child := connect(t, srv, kids[0].AgentID)
+	child := connect(t, srv, kids[0].SessionID)
 	var asked struct {
 		QuestionID string `json:"questionId"`
 	}
 	call(t, child, "ask_parent", map[string]any{"question": "Which branch?"}, &asked)
 	var status struct {
-		Agent agentSummary `json:"agent"`
+		Session sessionSummary `json:"session"`
 	}
-	call(t, cs, "get_agent_status", map[string]any{"agentId": kids[0].AgentID}, &status)
-	if asked.QuestionID == "" || status.Agent.AwaitingQuestionID != asked.QuestionID {
-		t.Fatalf("awaiting state: %q %+v", asked.QuestionID, status.Agent)
+	call(t, cs, "get_session_status", map[string]any{"sessionId": kids[0].SessionID}, &status)
+	if asked.QuestionID == "" || status.Session.AwaitingQuestionID != asked.QuestionID {
+		t.Fatalf("awaiting state: %q %+v", asked.QuestionID, status.Session)
 	}
 	// The demo provider answers a prompt mentioning a question with a question of its own, so the lead stays busy; reply does not need it idle.
 	call(t, cs, "reply", map[string]any{"questionId": asked.QuestionID, "answer": "main"}, nil)
-	status.Agent = agentSummary{}
-	call(t, cs, "get_agent_status", map[string]any{"agentId": kids[0].AgentID}, &status)
-	if status.Agent.AwaitingQuestionID != "" {
-		t.Fatalf("answered question still awaited: %+v", status.Agent)
+	status.Session = sessionSummary{}
+	call(t, cs, "get_session_status", map[string]any{"sessionId": kids[0].SessionID}, &status)
+	if status.Session.AwaitingQuestionID != "" {
+		t.Fatalf("answered question still awaited: %+v", status.Session)
 	}
-	waitSettled(t, am, kids[0].AgentID)
+	waitSettled(t, am, kids[0].SessionID)
 	if err := am.Abort(lead.ID); err != nil {
 		t.Fatal(err)
 	}

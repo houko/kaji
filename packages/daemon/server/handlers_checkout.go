@@ -117,7 +117,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		removed := d.unsubscribeCheckoutDiff(client, req.SubscriptionID)
-		d.sendSessionReply(client, protocol.MsgCheckoutDiffUnsubscribeResp, sm.RequestID, map[string]bool{"removed": removed}, nil)
+		d.sendSessionReply(client, protocol.MsgCheckoutDiffUnsubscribeResp, sm.RequestID, rawJSONBool(rawJSONRemovedTrue, rawJSONRemovedFalse, removed), nil)
 		return true
 
 	case protocol.MsgCheckoutSetAutoMergeReq:
@@ -163,8 +163,9 @@ func (d *Daemon) notifyCheckoutMutation(cwd string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		st := d.git.Status(ctx, cwd, d.storedBaseRef(cwd))
-		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
+		if st, err := d.git.ReadStatus(ctx, cwd, d.storedBaseRef(cwd)); err == nil {
+			d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
+		}
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()
 }
@@ -177,24 +178,61 @@ func (d *Daemon) baseRefFor(cwd, named string) string {
 	return d.storedBaseRef(cwd)
 }
 
+// absRootFast avoids filepath.Abs (and its os.Getwd syscall) when p is already absolute.
+func absRootFast(p string) string {
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	return absRoot(p)
+}
+
+// isStrictPathAncestor reports whether ancestor is a strict parent directory of child (both clean absolute paths).
+func isStrictPathAncestor(ancestor, child string) bool {
+	if len(ancestor) >= len(child) || !strings.HasPrefix(child, ancestor) {
+		return false
+	}
+	if ancestor[len(ancestor)-1] == filepath.Separator {
+		return true
+	}
+	return child[len(ancestor)] == filepath.Separator
+}
+
 // storedBaseRef returns the base branch recorded on the workspace whose checkout holds cwd, so a merge request without a base targets the workspace's base rather than the repository default (Paseo's resolveBaseRefForCwd prefers the stored base ref the same way).
 func (d *Daemon) storedBaseRef(cwd string) string {
 	list, err := d.store.ListWorkspaces(false)
-	if err != nil {
+	if err != nil || len(list) == 0 {
 		return ""
 	}
-	bases := map[string]string{}
-	for _, ws := range list {
-		root, base := absRoot(ws.Cwd), strings.TrimSpace(ws.BaseBranch)
-		if bases[root] == "" {
-			bases[root] = base
+	target := absRootFast(cwd)
+	// Fast path: check exact workspace root match without allocating a map (covers the common case
+	// where cwd is a workspace root), while noting whether any workspace is an ancestor of target.
+	var bases map[string]string
+	for i := range list {
+		base := strings.TrimSpace(list[i].BaseBranch)
+		if base == "" {
+			continue
+		}
+		root := absRootFast(list[i].Cwd)
+		if root == target {
+			return base
+		}
+		if isStrictPathAncestor(root, target) {
+			if bases == nil {
+				bases = make(map[string]string, 2)
+			}
+			if bases[root] == "" {
+				bases[root] = base
+			}
 		}
 	}
-	for dir := absRoot(cwd); ; dir = filepath.Dir(dir) {
+	if len(bases) == 0 {
+		return ""
+	}
+	// Walk up from target, stopping at a .git boundary so a workspace above the checkout's root is ignored.
+	for dir := target; ; dir = filepath.Dir(dir) {
 		if base := bases[dir]; base != "" {
 			return base
 		}
-		// A workspace above the checkout's root has another checkout.
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil || filepath.Dir(dir) == dir {
 			return ""
 		}
@@ -207,8 +245,9 @@ func (d *Daemon) syncWorkspaceBranch(cwd, branch string) {
 	if err != nil {
 		return
 	}
+	target := absRoot(cwd)
 	for _, ws := range list {
-		if absRoot(ws.Cwd) != absRoot(cwd) || ws.Branch == branch {
+		if absRoot(ws.Cwd) != target || ws.Branch == branch {
 			continue
 		}
 		ws.Branch = branch
@@ -265,7 +304,7 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.agents.HasUnreadable(ws.ID) {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.sessions.HasUnreadable(ws.ID) {
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL

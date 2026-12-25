@@ -4,7 +4,9 @@ package worktree
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math/bits"
 	"os"
 	"os/exec"
 	"runtime"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -20,6 +23,12 @@ import (
 const MaxCommandOutputBytes = 64 * 1024
 
 const truncationMarker = "\n...<output truncated in the middle>...\n"
+
+const (
+	accAvailBytes = MaxCommandOutputBytes - len(truncationMarker)
+	accHeadBudget = accAvailBytes / 2
+	accTailBudget = accAvailBytes - accHeadBudget
+)
 
 // EventType distinguishes progress events emitted while lifecycle commands run.
 type EventType string
@@ -154,17 +163,20 @@ type eventWriter struct {
 }
 
 func (w *eventWriter) Write(p []byte) (int, error) {
+	chunk := string(p)
 	w.mu.Lock()
-	w.acc.Append(string(p))
+	w.acc.Append(chunk)
 	w.mu.Unlock()
-	w.emit(Event{Type: EventOutput, Chunk: string(p)})
+	w.emit(Event{Type: EventOutput, Chunk: chunk})
 	return len(p), nil
 }
 
 // Accumulator keeps the first and last bytes of a stream within MaxCommandOutputBytes, Paseo's middle-truncation accumulator.
 type Accumulator struct {
-	head      string
-	tail      string
+	head      []byte
+	tail      []byte // circular buffer of size tailBudget once truncated
+	tailHead  int
+	tailLen   int
 	truncated bool
 }
 
@@ -177,24 +189,87 @@ func headTailBudgets(max int) (int, int) {
 	return head, avail - head
 }
 
-// Append adds a chunk of output.
+// Append adds a chunk of output in O(len(chunk)) time without periodic tail compactions.
 func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
 		return
 	}
-	headBudget, tailBudget := headTailBudgets(MaxCommandOutputBytes)
 	if !a.truncated {
-		combined := a.head + chunk
-		if len(combined) <= MaxCommandOutputBytes {
-			a.head = combined
+		need := len(a.head) + len(chunk)
+		if need <= MaxCommandOutputBytes {
+			if cap(a.head) < need {
+				nextCap := 1024
+				switch {
+				case need > 16384:
+					nextCap = MaxCommandOutputBytes
+				case need > 4096:
+					nextCap = 16384
+				case need > 1024:
+					nextCap = 4096
+				}
+				buf := make([]byte, len(a.head), nextCap)
+				copy(buf, a.head)
+				a.head = buf
+			}
+			a.head = append(a.head, chunk...)
 			return
 		}
-		a.head = headBytes(combined, headBudget)
-		a.tail = tailBytes(combined, tailBudget)
+		// Transition once from un-truncated to head + fixed-size circular tail.
+		// When oldHead already has backing capacity >= headEnd+accTailBudget (e.g. 64 KiB),
+		// split it in-place into head and tail with zero extra allocation.
+		oldHead := a.head
+		if len(oldHead) >= accHeadBudget {
+			headEnd := headBytesLen(oldHead, accHeadBudget)
+			if cap(oldHead) >= headEnd+accTailBudget && cap(oldHead) <= MaxCommandOutputBytes {
+				backing := oldHead[:cap(oldHead)]
+				a.head = backing[:headEnd:headEnd]
+				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+			} else {
+				backing := make([]byte, headEnd+accTailBudget)
+				copy(backing, oldHead[:headEnd])
+				a.head = backing[:headEnd:headEnd]
+				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+			}
+		} else {
+			backing := make([]byte, accHeadBudget+accTailBudget)
+			n := copy(backing[:accHeadBudget], oldHead)
+			copy(backing[n:accHeadBudget], chunk[:accHeadBudget-n])
+			headEnd := headBytesLen(backing[:accHeadBudget], accHeadBudget)
+			a.head = backing[:headEnd:headEnd]
+			a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
+		}
+		if accTailBudget > 0 {
+			if len(chunk) >= accTailBudget {
+				copy(a.tail, chunk[len(chunk)-accTailBudget:])
+			} else {
+				fromHead := accTailBudget - len(chunk)
+				copy(a.tail, oldHead[len(oldHead)-fromHead:])
+				copy(a.tail[fromHead:], chunk)
+			}
+			a.tailHead = 0
+			a.tailLen = accTailBudget
+		}
 		a.truncated = true
 		return
 	}
-	a.tail = tailBytes(a.tail+chunk, tailBudget)
+	if accTailBudget == 0 {
+		return
+	}
+	if len(chunk) >= accTailBudget {
+		copy(a.tail, chunk[len(chunk)-accTailBudget:])
+		a.tailHead = 0
+		a.tailLen = accTailBudget
+		return
+	}
+	first := min(len(chunk), accTailBudget-a.tailHead)
+	copy(a.tail[a.tailHead:], chunk[:first])
+	if rem := len(chunk) - first; rem > 0 {
+		copy(a.tail, chunk[first:])
+	}
+	a.tailHead += len(chunk)
+	if a.tailHead >= accTailBudget {
+		a.tailHead -= accTailBudget
+	}
 }
 
 // Truncated reports whether output was dropped from the middle.
@@ -203,20 +278,47 @@ func (a *Accumulator) Truncated() bool { return a.truncated }
 // String renders the retained output with the truncation marker when needed.
 func (a *Accumulator) String() string {
 	if !a.truncated {
-		return a.head
+		return string(a.head)
 	}
-	return a.head + truncationMarker + a.tail
+	p1 := a.tail[a.tailHead:]
+	p2 := a.tail[:a.tailHead]
+	skip := 0
+	for skip < a.tailLen {
+		var c byte
+		if skip < len(p1) {
+			c = p1[skip]
+		} else {
+			c = p2[skip-len(p1)]
+		}
+		if utf8.RuneStart(c) {
+			break
+		}
+		skip++
+	}
+	if skip >= len(p1) {
+		p2 = p2[skip-len(p1):]
+		p1 = nil
+	} else {
+		p1 = p1[skip:]
+	}
+	total := len(a.head) + len(truncationMarker) + len(p1) + len(p2)
+	buf := make([]byte, total)
+	off := copy(buf, a.head)
+	off += copy(buf[off:], truncationMarker)
+	off += copy(buf[off:], p1)
+	copy(buf[off:], p2)
+	return unsafe.String(unsafe.SliceData(buf), total)
 }
 
-// headBytes cuts s to at most n bytes without splitting a UTF-8 sequence.
-func headBytes(s string, n int) string {
-	if len(s) <= n {
-		return s
+// headBytesLen returns the largest byte length <= n that does not split a UTF-8 sequence.
+func headBytesLen(b []byte, n int) int {
+	if len(b) <= n {
+		return len(b)
 	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
+	for n > 0 && !utf8.RuneStart(b[n]) {
 		n--
 	}
-	return s[:n]
+	return n
 }
 
 // tailBytes keeps at most the last n bytes of s without splitting a UTF-8 sequence.
@@ -231,34 +333,144 @@ func tailBytes(s string, n int) string {
 	return s[i:]
 }
 
+const crScratchMaxPoolCap = 256 * 1024
+
+var crScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 8*1024)
+		return &b
+	},
+}
+
 // ProcessCarriageReturns renders progress bars that redraw a line with \r as their final state, like Paseo's processCarriageReturns.
 func ProcessCarriageReturns(text string) string {
-	if !strings.Contains(text, "\r") {
+	if strings.IndexByte(text, '\r') < 0 {
 		return text
 	}
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if !strings.Contains(line, "\r") {
+	bp := crScratchPool.Get().(*[]byte)
+	out := (*bp)[:0]
+	defer func() {
+		if cap(out) <= crScratchMaxPoolCap {
+			*bp = out[:0]
+			crScratchPool.Put(bp)
+		} else if cap(*bp) <= crScratchMaxPoolCap {
+			*bp = (*bp)[:0]
+			crScratchPool.Put(bp)
+		}
+	}()
+
+	var runeBuf []rune
+	for len(text) > 0 {
+		var line string
+		hasNL := false
+		if nl := strings.IndexByte(text, '\n'); nl >= 0 {
+			line = text[:nl]
+			text = text[nl+1:]
+			hasNL = true
+		} else {
+			line = text
+			text = ""
+		}
+		if len(line) > 0 && line[len(line)-1] == '\r' && hasNL {
+			line = line[:len(line)-1]
+		}
+		lastCR, asciiOK := prevCRCheckASCII(line)
+		if lastCR < 0 {
+			out = append(out, line...)
+		} else if asciiOK {
+			// Scan \r-delimited segments right-to-left directly into out while checking ASCII in the
+			// same 8-byte SWAR pass: each output column is written at most once and earlier progress
+			// frames covered by later frames are skipped without double-copying.
+			outLineStart := len(out)
+			seg := line[lastCR+1:]
+			out = append(out, seg...)
+			written := len(seg)
+			end := lastCR
+			for end > 0 {
+				var prevCR int
+				prevCR, asciiOK = prevCRCheckASCII(line[:end])
+				if !asciiOK {
+					out = out[:outLineStart]
+					break
+				}
+				segStart := prevCR + 1
+				segLen := end - segStart
+				if segLen > written {
+					out = append(out, line[segStart+written:end]...)
+					written = segLen
+				}
+				if prevCR < 0 {
+					break
+				}
+				end = prevCR
+			}
+			if !asciiOK {
+				out = appendCRLineRunes(out, line, &runeBuf)
+			}
+		} else {
+			out = appendCRLineRunes(out, line, &runeBuf)
+		}
+		if hasNL {
+			out = append(out, '\n')
+		}
+	}
+	return string(out)
+}
+
+func appendCRLineRunes(out []byte, line string, runeBuf *[]rune) []byte {
+	buf := (*runeBuf)[:0]
+	cursor := 0
+	for _, r := range line {
+		if r == '\r' {
+			cursor = 0
 			continue
 		}
-		var buf []rune
-		cursor := 0
-		for _, r := range line {
-			if r == '\r' {
-				cursor = 0
-				continue
-			}
-			if cursor < len(buf) {
-				buf[cursor] = r
-			} else {
-				buf = append(buf, r)
-			}
-			cursor++
+		if cursor < len(buf) {
+			buf[cursor] = r
+		} else {
+			buf = append(buf, r)
 		}
-		lines[i] = string(buf)
+		cursor++
 	}
-	return strings.Join(lines, "\n")
+	*runeBuf = buf
+	for _, r := range buf {
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}
+
+// prevCRCheckASCII scans s right-to-left using 8-byte SWAR, returning the index of the rightmost '\r'
+// (or -1 if none) and whether all bytes scanned in [prevCR..len(s)) (or all of s when prevCR < 0) are ASCII.
+// If any non-ASCII byte (>= 0x80) is encountered in the word containing or to the right of the rightmost '\r',
+// it returns (-1, false) so the caller falls back to the rune-accurate loop.
+func prevCRCheckASCII(s string) (int, bool) {
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	i := len(b)
+	for i >= 8 {
+		i -= 8
+		w := binary.LittleEndian.Uint64(b[i : i+8])
+		if w&0x8080808080808080 != 0 {
+			// Check if a '\r' exists to the right of any non-ASCII byte or anywhere in this word:
+			// either way, the line has non-ASCII bytes and needs the rune fallback if it has '\r'.
+			return strings.LastIndexByte(s[:i+8], '\r'), false
+		}
+		x := w ^ 0x0d0d0d0d0d0d0d0d
+		m := (x - 0x0101010101010101) &^ x & 0x8080808080808080
+		if m != 0 {
+			return i + 7 - (bits.LeadingZeros64(m) >> 3), true
+		}
+	}
+	for i > 0 {
+		i--
+		c := b[i]
+		if c >= 0x80 {
+			return strings.LastIndexByte(s[:i+1], '\r'), false
+		}
+		if c == '\r' {
+			return i, true
+		}
+	}
+	return -1, true
 }
 
 // Progress accumulates setup events into the protocol snapshot detail.

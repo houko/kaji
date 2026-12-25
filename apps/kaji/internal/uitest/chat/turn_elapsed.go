@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TurnElapsed covers how long a turn has run: the working line at the end of the chat counts it by the second and the sidebar row says what the agent does and the time in minutes, and both are gone once the turn ends.
+// TurnElapsed covers how long a turn has run: the working line at the end of the chat counts it by the second and the sidebar row says what the session does and the time in minutes, and both are gone once the turn ends.
 func TurnElapsed(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -33,20 +33,20 @@ func TurnElapsed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialAgent: &protocol.AgentConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
-	if err != nil || res.Agent == nil {
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Watch the build", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Watch the build"}, InitialPrompt: "Follow the build log, hang forever"})
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-conversation >> text:/tail -f build.log/ >> nth=0", 8*time.Second)
-	// The agent's last updates arrive before the clock moves, as each compares the host's clock with the app's.
+	app.WaitFor("id:session-conversation >> text:/tail -f build.log/ >> nth=0", 8*time.Second)
+	// The session's last updates arrive before the clock moves, as each compares the host's clock with the app's.
 	time.Sleep(time.Second)
 	app.Settle()
 
 	app.FastForward(12*time.Minute + 30*time.Second)
 	app.Screenshot("turn-elapsed/01-working")
-	elapsed := app.WaitFor("id:agent-conversation >> id:turn-elapsed", 3*time.Second).Text
+	elapsed := app.WaitFor("id:session-conversation >> id:turn-elapsed", 3*time.Second).Text
 	if !regexp.MustCompile(`^12m [3-5]\ds$`).MatchString(elapsed) {
 		t.Fatalf("the working line says the turn has run %q, want a little over 12m 30s", elapsed)
 	}
@@ -63,15 +63,18 @@ func TurnElapsed(t *testing.T) {
 	fixture.RevealRow(app, other.Workspace.ID)
 	app.Press("id:ws-row-" + other.Workspace.ID)
 	app.HoverOut()
-	if row := app.WaitFor("id:ws-state-"+res.Workspace.ID, 3*time.Second).Text; row != "Waiting · 12m" {
-		t.Fatalf("the sidebar says %q, want Waiting · 12m", row)
+	if row := app.WaitFor("id:ws-state-"+res.Workspace.ID, 3*time.Second).Text; row != "12m" {
+		t.Fatalf("the sidebar says %q, want 12m", row)
+	}
+	if doing := app.WaitFor("id:ws-activity-"+res.Workspace.ID, 3*time.Second).Text; doing != "Waiting" {
+		t.Fatalf("the sidebar says the session is %q, want Waiting", doing)
 	}
 	app.Settle()
 	app.Screenshot("turn-elapsed/02-sidebar")
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:turn-elapsed", 3*time.Second)
 
-	if err := cl.AbortAgent(ctx, res.Agent.ID); err != nil {
+	if err := cl.AbortSession(ctx, res.Session.ID); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitForGone("id:turn-elapsed", 8*time.Second)

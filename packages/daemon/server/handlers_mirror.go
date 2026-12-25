@@ -24,7 +24,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Mirroring a workspace of a connected host into a local checkout, once or live while its agent works (Amp `amp sync`). The source host packs the workspace with the agent-move packer into a staging directory, serves the parts over the host link with the binary file transfer frames, and pushes workspace.mirror.changed to the sessions that subscribed, at most once per protocol.MirrorChangeInterval, from the workspace watcher's debounced touches. The target daemon keeps its mirrors in the store, applies each package on a kaji-mirror/<branch> branch of the local checkout, and pauses instead of overwriting as soon as the checkout differs from what it last applied.
+// Mirroring a workspace of a connected host into a local checkout, once or live while its session works (Amp `amp sync`). The source host packs the workspace with the session-move packer into a staging directory, serves the parts over the host link with the binary file transfer frames, and pushes workspace.mirror.changed to the sessions that subscribed, at most once per protocol.MirrorChangeInterval, from the workspace watcher's debounced touches. The target daemon keeps its mirrors in the store, applies each package on a kaji-mirror/<branch> branch of the local checkout, and pauses instead of overwriting as soon as the checkout differs from what it last applied.
 
 const (
 	// mirrorPackageTTL is how long a packed workspace waits for its download before the staging area drops it.
@@ -36,7 +36,7 @@ const (
 )
 
 // mirrorPackageParts are the code parts a mirror package may hold; a mirror carries no conversation.
-var mirrorPackageParts = []string{protocol.AgentMovePartBundle, protocol.AgentMovePartPatch, protocol.AgentMovePartUntracked}
+var mirrorPackageParts = []string{protocol.SessionMovePartBundle, protocol.SessionMovePartPatch, protocol.SessionMovePartUntracked}
 
 // --- Source: packages and change notifications ---
 
@@ -64,7 +64,7 @@ type mirrorPackage struct {
 }
 
 func (d *Daemon) mirrorPackageDir(id string) string {
-	return filepath.Join(d.agentMoveDir(), "mirror-out", id)
+	return filepath.Join(d.sessionMoveDir(), "mirror-out", id)
 }
 
 func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
@@ -84,7 +84,7 @@ func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm proto
 			return true
 		}
 		d.unsubscribeWorkspaceMirror(client, req.WorkspaceID)
-		d.sendSessionReply(client, protocol.MsgWorkspaceMirrorUnsubscribeResp, sm.RequestID, map[string]bool{"unsubscribed": true}, nil)
+		d.sendSessionReply(client, protocol.MsgWorkspaceMirrorUnsubscribeResp, sm.RequestID, rawJSONUnsubscribedTrue, nil)
 	case protocol.MsgMirrorStartReq:
 		var req protocol.MirrorStartRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -108,7 +108,7 @@ func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm proto
 			return true
 		}
 		err := d.stopMirror(ctx, req)
-		d.sendSessionReply(client, protocol.MsgMirrorStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgMirrorStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 	case protocol.MsgMirrorListReq:
 		d.sendSessionReply(client, protocol.MsgMirrorListResp, sm.RequestID, d.listMirrors(), nil)
 	default:
@@ -117,18 +117,18 @@ func (d *Daemon) handleMirrorRPC(ctx context.Context, client *wsClient, sm proto
 	return true
 }
 
-// mirrorSourceWorkspace resolves the workspace a package request names directly or through its agent.
+// mirrorSourceWorkspace resolves the workspace a package request names directly or through its session.
 func (d *Daemon) mirrorSourceWorkspace(req protocol.WorkspaceMirrorPackageRequest) (protocol.Workspace, error) {
 	id := req.WorkspaceID
-	if id == "" && req.AgentID != "" {
-		ag, ok := d.agents.Get(req.AgentID)
+	if id == "" && req.SessionID != "" {
+		ag, ok := d.sessions.Get(req.SessionID)
 		if !ok {
-			return protocol.Workspace{}, fmt.Errorf("agent %q not found", req.AgentID)
+			return protocol.Workspace{}, fmt.Errorf("session %q not found", req.SessionID)
 		}
 		id = ag.WorkspaceID
 	}
 	if id == "" {
-		return protocol.Workspace{}, errors.New("workspaceId or agentId is required")
+		return protocol.Workspace{}, errors.New("workspaceId or sessionId is required")
 	}
 	ws, ok, err := d.store.GetWorkspace(id)
 	if err != nil {
@@ -150,7 +150,7 @@ func (d *Daemon) packWorkspaceMirror(ctx context.Context, client *wsClient, req 
 		return protocol.WorkspaceMirrorPackage{}, err
 	}
 	pkg := protocol.WorkspaceMirrorPackage{WorkspaceID: ws.ID, WorkspaceTitle: ws.Title}
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
 	if req.InfoOnly {
 		pkg.Git, err = d.git.MirrorSourceInfo(gctx, ws.Cwd)
@@ -174,7 +174,7 @@ func (d *Daemon) packWorkspaceMirror(ctx context.Context, client *wsClient, req 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return pkg, err
 	}
-	snap, err := d.git.BuildMoveSnapshot(gctx, ws.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxAgentMoveBytes, MaxFiles: protocol.MaxAgentMoveFiles, Have: []string{req.Have}})
+	snap, err := d.git.BuildMoveSnapshot(gctx, ws.Cwd, git.MoveSnapshotOptions{Dir: dir, MaxBytes: protocol.MaxSessionMoveBytes, MaxFiles: protocol.MaxSessionMoveFiles, Have: []string{req.Have}})
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return pkg, err
@@ -214,7 +214,7 @@ func (d *Daemon) sweepMirrorPackages() {
 		known[id] = true
 	}
 	src.mu.Unlock()
-	root := filepath.Join(d.agentMoveDir(), "mirror-out")
+	root := filepath.Join(d.sessionMoveDir(), "mirror-out")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
@@ -227,6 +227,13 @@ func (d *Daemon) sweepMirrorPackages() {
 			_ = os.RemoveAll(filepath.Join(root, e.Name()))
 		}
 	}
+}
+
+var mirrorChunkBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, protocol.FileTransferChunkSize)
+		return &b
+	},
 }
 
 // sendMirrorPart streams one part of a package to the session that asked for it, waiting for its socket to drain between chunks so a large part never overflows the outbound buffer.
@@ -259,7 +266,9 @@ func (d *Daemon) sendMirrorPart(client *wsClient, streamID uint32, meta protocol
 	}
 	begin, _ := json.Marshal(protocol.FileBeginMeta{Path: meta.Path, Size: info.Size(), Direction: "download", MirrorPackage: meta.MirrorPackage})
 	client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, streamID, begin))
-	buf := make([]byte, protocol.FileTransferChunkSize)
+	bufPtr := mirrorChunkBufPool.Get().(*[]byte)
+	defer mirrorChunkBufPool.Put(bufPtr)
+	buf := *bufPtr
 	for {
 		n, err := io.ReadFull(f, buf)
 		if n > 0 {
@@ -291,15 +300,18 @@ func (d *Daemon) sendMirrorPart(client *wsClient, streamID uint32, meta protocol
 
 // waitOutboundBelow waits until the socket's queued outbound bytes drop below limit; it is false once the socket closed or stopped draining for mirrorSendStall.
 func (c *wsClient) waitOutboundBelow(limit int64) bool {
+	if c.closedFlag.Load() {
+		return false
+	}
+	if c.bufBytes.Load() < limit {
+		return true
+	}
 	deadline := time.Now().Add(mirrorSendStall)
 	for {
-		c.mu.Lock()
-		closed, queued := c.closed, c.bufBytes
-		c.mu.Unlock()
-		if closed {
+		if c.closedFlag.Load() {
 			return false
 		}
-		if queued < limit {
+		if c.bufBytes.Load() < limit {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -371,10 +383,7 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	}
 	sub.timer = nil
 	for c := range sub.clients {
-		c.mu.Lock()
-		closed := c.closed
-		c.mu.Unlock()
-		if closed {
+		if c.closedFlag.Load() {
 			delete(sub.clients, c)
 		}
 	}
@@ -386,7 +395,7 @@ func (d *Daemon) emitWorkspaceMirrorChange(workspaceID string) {
 	root := sub.root
 	src.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), agentMoveGitTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionMoveGitTimeout)
 	fp, err := d.git.WorkingStateHash(ctx, root)
 	cancel()
 	if err != nil {
@@ -686,7 +695,7 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 	if len(pkg.Blockers) > 0 {
 		b := pkg.Blockers[0]
 		reason := protocol.MirrorPauseFailed
-		if b.Code == protocol.AgentMoveBlockTooLarge || b.Code == protocol.AgentMoveBlockTooManyFiles {
+		if b.Code == protocol.SessionMoveBlockTooLarge || b.Code == protocol.SessionMoveBlockTooManyFiles {
 			reason = protocol.MirrorPauseTooLarge
 		}
 		d.pauseMirrorFor(m.ID, reason, mirrorBlockerError(b))
@@ -725,9 +734,9 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 		d.pauseMirrorFor(m.ID, protocol.MirrorPauseLocalChanges, err)
 		return
 	}
-	branch, skipped, applyErr := d.git.ApplyMirror(ctx, m.TargetDir, pkg.Git, m.HeadSHA, files[protocol.AgentMovePartBundle], files[protocol.AgentMovePartPatch], files[protocol.AgentMovePartUntracked])
+	branch, skipped, applyErr := d.git.ApplyMirror(ctx, m.TargetDir, pkg.Git, m.HeadSHA, files[protocol.SessionMovePartBundle], files[protocol.SessionMovePartPatch], files[protocol.SessionMovePartUntracked])
 	// Whatever the apply wrote is the mirror's own, even when it failed halfway, so the next sync may replace it.
-	hctx, hcancel := context.WithTimeout(context.WithoutCancel(ctx), agentMoveGitTimeout)
+	hctx, hcancel := context.WithTimeout(context.WithoutCancel(ctx), sessionMoveGitTimeout)
 	statusHash, hashErr := d.git.WorkingStateHash(hctx, m.TargetDir)
 	hcancel()
 	now := time.Now().UTC()
@@ -756,13 +765,13 @@ func (d *Daemon) syncMirror(j *mirrorJob) {
 }
 
 // mirrorBlockerError explains why the source could not pack the workspace.
-func mirrorBlockerError(b protocol.AgentMoveBlocker) error {
+func mirrorBlockerError(b protocol.SessionMoveBlocker) error {
 	msg := "the workspace cannot be mirrored (" + strings.ReplaceAll(b.Code, "_", " ")
 	if b.Detail != "" {
 		msg += ": " + b.Detail
 	}
 	msg += ")"
-	if b.Code == protocol.AgentMoveBlockTooLarge || b.Code == protocol.AgentMoveBlockTooManyFiles {
+	if b.Code == protocol.SessionMoveBlockTooLarge || b.Code == protocol.SessionMoveBlockTooManyFiles {
 		msg += "; push the branch, then resume"
 	}
 	return errors.New(msg)
@@ -782,12 +791,12 @@ func (d *Daemon) mirrorStateIs(j *mirrorJob, state string) bool {
 }
 
 // downloadMirrorPart downloads one package part from the source into file.
-func downloadMirrorPart(ctx context.Context, cli *client.Client, packageID string, p protocol.AgentMovePart, file string) error {
+func downloadMirrorPart(ctx context.Context, cli *client.Client, packageID string, p protocol.SessionMovePart, file string) error {
 	if !slices.Contains(mirrorPackageParts, p.Name) {
 		return fmt.Errorf("unknown mirror part %q", p.Name)
 	}
-	if p.Size > protocol.MaxAgentMoveBytes {
-		return fmt.Errorf("mirror part %s is %d bytes, over the %d limit", p.Name, p.Size, protocol.MaxAgentMoveBytes)
+	if p.Size > protocol.MaxSessionMoveBytes {
+		return fmt.Errorf("mirror part %s is %d bytes, over the %d limit", p.Name, p.Size, protocol.MaxSessionMoveBytes)
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -845,11 +854,11 @@ func (d *Daemon) startMirror(ctx context.Context, req protocol.MirrorStartReques
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err
 	}
-	info, err := cli.WorkspaceMirrorPackage(ctx, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: req.WorkspaceID, AgentID: req.AgentID, InfoOnly: true})
+	info, err := cli.WorkspaceMirrorPackage(ctx, protocol.WorkspaceMirrorPackageRequest{WorkspaceID: req.WorkspaceID, SessionID: req.SessionID, InfoOnly: true})
 	if err != nil {
 		return protocol.MirrorSnapshot{}, err
 	}
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
 	target := expandHome(strings.TrimSpace(req.TargetDir))
 	if target == "" {
@@ -970,7 +979,7 @@ func (d *Daemon) pauseMirror(ctx context.Context, req protocol.MirrorPauseReques
 	// Hold the checkout while checking it, so a sync cannot change it in between.
 	j.applyMu.Lock()
 	defer j.applyMu.Unlock()
-	gctx, cancel := context.WithTimeout(ctx, agentMoveGitTimeout)
+	gctx, cancel := context.WithTimeout(ctx, sessionMoveGitTimeout)
 	defer cancel()
 	statusHash, err := d.git.WorkingStateHash(gctx, rec.Mirror.TargetDir)
 	if err != nil {
@@ -1070,7 +1079,7 @@ func (d *Daemon) stopMirror(ctx context.Context, req protocol.MirrorStopRequest)
 func (d *Daemon) restoreMirrorCheckout(ctx context.Context, rec store.MirrorRecord) error {
 	m := rec.Mirror
 	// A client that goes away would leave the checkout half restored.
-	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentMoveGitTimeout)
+	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionMoveGitTimeout)
 	defer cancel()
 	same, err := d.checkoutUnchanged(gctx, rec)
 	if err != nil {

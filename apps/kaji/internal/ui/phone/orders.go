@@ -47,7 +47,7 @@ func (r OrderRow) Render(cx *core.Scope) core.Node {
 	kids := []core.Node{base.Button{TestID: r.TestID, LabelFunc: label, Selected: r.Selected, OnPress: func(core.PressEvent) { r.OnPress() },
 		Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 10, Left: Inset, Right: Inset, Bottom: 11}},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: focusRingNeg2}
 		},
 		Children: []core.Node{
 			r.Avatar,
@@ -129,7 +129,7 @@ func (a OrderAction) Render(cx *core.Scope) core.Node {
 	}, Selected: a.Checked, Disabled: a.Disabled, OnPress: func(core.PressEvent) { a.OnPress() },
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(8, Inset)},
 		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Active: &core.Style{Background: colors.Inset()}, FocusVisible: focusRingNeg2}
 		},
 		Children: kids}
 }

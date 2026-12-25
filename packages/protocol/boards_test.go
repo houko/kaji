@@ -47,13 +47,13 @@ func TestBoardHelpers(t *testing.T) {
 	}
 
 	b := Board{Provider: "claude", Model: "opus", ModeID: "plan", ThinkingOptionID: "high"}
-	if cfg := BoardCardAgentConfig(b, BoardCard{Title: "T"}, "codex"); cfg.Provider != "claude" || cfg.Model != "opus" || cfg.Mode != "plan" || cfg.ThinkingOption != "high" || cfg.Title != "T" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{Title: "T"}, "codex"); cfg.Provider != "claude" || cfg.Model != "opus" || cfg.Mode != "plan" || cfg.ThinkingOption != "high" || cfg.Title != "T" {
 		t.Errorf("board settings: %+v", cfg)
 	}
-	if cfg := BoardCardAgentConfig(b, BoardCard{Provider: "codex"}, ""); cfg.Provider != "codex" || cfg.Model != "" || cfg.Mode != "" || cfg.ThinkingOption != "" {
+	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex"}, ""); cfg.Provider != "codex" || cfg.Model != "" || cfg.Mode != "" || cfg.ThinkingOption != "" {
 		t.Errorf("a card on another provider inherits the board's model settings: %+v", cfg)
 	}
-	if cfg := BoardCardAgentConfig(Board{}, BoardCard{}, "codex"); cfg.Provider != "codex" {
+	if cfg := BoardCardSessionConfig(Board{}, BoardCard{}, "codex"); cfg.Provider != "codex" {
 		t.Errorf("default provider: %+v", cfg)
 	}
 }

@@ -8,8 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
-	"reflect"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -32,83 +31,189 @@ type Options struct {
 	OnUnmatchedResponse func(resp *jsonrpc2.Response)
 }
 
+type rpcResult struct {
+	raw json.RawMessage
+	err error
+}
+
+type pendingCall struct {
+	done chan rpcResult
+}
+
 // Conn is a JSON-RPC 2.0 connection over a child process's newline-delimited stdin and stdout.
 type Conn struct {
-	rpc    *jsonrpc2.Conn
-	stream *lineStream
+	w      io.WriteCloser
 	opts   Options
 	nextID atomic.Uint64
+	closed atomic.Bool
+
+	sendMu     sync.Mutex
+	mu         sync.Mutex
+	readErr    error
+	pending    map[uint64]*pendingCall
+	drained    chan struct{}
+	closeWOnce sync.Once
+}
+
+var bufioReaderPool = sync.Pool{
+	New: func() any {
+		return bufio.NewReaderSize(nil, 64*1024)
+	},
 }
 
 // New starts reading r (the peer's stdout) and writes requests to w (its stdin). Request ids start at 1, since some peers treat a falsy id 0 as a notification.
 func New(w io.WriteCloser, r io.Reader, opts Options) *Conn {
-	c := &Conn{opts: opts, stream: &lineStream{w: w, r: bufio.NewReaderSize(r, 64*1024), onInvalid: opts.OnInvalidLine, drained: make(chan struct{})}}
-	connOpts := []jsonrpc2.ConnOpt{jsonrpc2.SetLogger(log.New(io.Discard, "", 0))}
-	if opts.OnUnmatchedResponse != nil {
-		connOpts = append(connOpts, jsonrpc2.OnRecv(func(req *jsonrpc2.Request, resp *jsonrpc2.Response) {
-			// jsonrpc2 passes the matching request with every answered response, so a response without one answers nothing.
-			if req == nil && resp != nil {
-				opts.OnUnmatchedResponse(resp)
-			}
-		}))
+	c := &Conn{
+		w:       w,
+		opts:    opts,
+		pending: make(map[uint64]*pendingCall, 8),
+		drained: make(chan struct{}),
 	}
-	c.rpc = jsonrpc2.NewConn(context.Background(), c.stream, handler{opts.Handle}, connOpts...)
+	br := bufioReaderPool.Get().(*bufio.Reader)
+	br.Reset(r)
+	go c.readLoop(br)
 	return c
 }
 
 // Call sends a request and waits for its result. A nil params omits the member. When the peer's output ends first the error wraps the read failure, or is io.EOF when the output simply ended.
 func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if c.closed.Load() {
+		return nil, c.closedCallErr(method)
+	}
 	n := c.nextID.Add(1)
-	id := jsonrpc2.ID{Num: n}
-	if c.opts.StringIDs {
-		id = jsonrpc2.ID{Str: strconv.FormatUint(n, 10), IsString: true}
+	pe := lineEncoderPool.Get().(*pooledLineEncoder)
+	if err := encodeRequest(pe, n, true, c.opts.StringIDs, method, params); err != nil {
+		releaseLineEncoder(pe)
+		return nil, err
 	}
-	var result json.RawMessage
-	err := c.rpc.Call(ctx, method, params, &result, jsonrpc2.PickID(id))
-	if err == nil {
-		return result, nil
+	call := &pendingCall{done: make(chan rpcResult, 1)}
+
+	c.sendMu.Lock()
+	c.mu.Lock()
+	if c.closed.Load() {
+		c.mu.Unlock()
+		c.sendMu.Unlock()
+		releaseLineEncoder(pe)
+		return nil, c.closedCallErr(method)
 	}
-	var rpcErr *jsonrpc2.Error
-	switch {
-	case errors.As(err, &rpcErr):
-		e := &Error{name: c.opts.Name, Method: method, Code: rpcErr.Code, Message: rpcErr.Message}
-		if rpcErr.Data != nil {
-			e.Data = *rpcErr.Data
+	c.pending[n] = call
+	c.mu.Unlock()
+
+	_, werr := c.w.Write(pe.buf.Bytes())
+	c.sendMu.Unlock()
+	releaseLineEncoder(pe)
+	if werr != nil {
+		c.mu.Lock()
+		delete(c.pending, n)
+		closed := c.closed.Load()
+		c.mu.Unlock()
+		if closed {
+			return nil, c.closedCallErr(method)
 		}
-		return nil, e
-	case errors.Is(err, jsonrpc2.ErrClosed):
-		if readErr := c.Err(); readErr != nil {
-			return nil, fmt.Errorf("%s: %w", c.label(method), readErr)
-		}
-		return nil, io.EOF
+		return nil, &peerGoneError{werr}
 	}
-	return nil, err
+
+	select {
+	case <-ctx.Done():
+		c.mu.Lock()
+		if c.pending[n] == call {
+			delete(c.pending, n)
+		}
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	case res := <-call.done:
+		if res.err == nil {
+			return res.raw, nil
+		}
+		var rpcErr *jsonrpc2.Error
+		switch {
+		case errors.As(res.err, &rpcErr):
+			e := &Error{name: c.opts.Name, Method: method, Code: rpcErr.Code, Message: rpcErr.Message}
+			if rpcErr.Data != nil {
+				e.Data = *rpcErr.Data
+			}
+			return nil, e
+		case errors.Is(res.err, jsonrpc2.ErrClosed):
+			return nil, c.closedCallErr(method)
+		}
+		return nil, res.err
+	}
+}
+
+func (c *Conn) closedCallErr(method string) error {
+	if readErr := c.Err(); readErr != nil {
+		return fmt.Errorf("%s: %w", c.label(method), readErr)
+	}
+	return io.EOF
 }
 
 // Notify sends a notification. A nil params omits the member.
 func (c *Conn) Notify(method string, params any) error {
-	return c.rpc.Notify(context.Background(), method, params)
+	if c.closed.Load() {
+		return jsonrpc2.ErrClosed
+	}
+	pe := lineEncoderPool.Get().(*pooledLineEncoder)
+	if err := encodeRequest(pe, 0, false, false, method, params); err != nil {
+		releaseLineEncoder(pe)
+		return err
+	}
+	c.sendMu.Lock()
+	if c.closed.Load() {
+		c.sendMu.Unlock()
+		releaseLineEncoder(pe)
+		return jsonrpc2.ErrClosed
+	}
+	_, werr := c.w.Write(pe.buf.Bytes())
+	c.sendMu.Unlock()
+	releaseLineEncoder(pe)
+	if werr != nil {
+		return &peerGoneError{werr}
+	}
+	return nil
+}
+
+func (c *Conn) closeW() error {
+	var err error
+	c.closeWOnce.Do(func() {
+		err = c.w.Close()
+	})
+	return err
+}
+
+func (c *Conn) failPendingLocked() {
+	for id, call := range c.pending {
+		delete(c.pending, id)
+		call.done <- rpcResult{err: jsonrpc2.ErrClosed}
+	}
 }
 
 // Close closes the peer's stdin and fails pending calls; reading goes on until the peer's output ends, so Drained still reports when every message was handled.
 func (c *Conn) Close() error {
-	if err := c.rpc.Close(); err != nil && !errors.Is(err, jsonrpc2.ErrClosed) {
+	c.mu.Lock()
+	already := c.closed.Swap(true)
+	c.failPendingLocked()
+	c.mu.Unlock()
+	if already {
+		return nil
+	}
+	if err := c.closeW(); err != nil && !errors.Is(err, jsonrpc2.ErrClosed) {
 		return err
 	}
 	return nil
 }
 
 // Drained is closed once the peer's output has ended and every message read from it was handled.
-func (c *Conn) Drained() <-chan struct{} { return c.stream.drained }
+func (c *Conn) Drained() <-chan struct{} { return c.drained }
 
 // Err is the failure that stopped reading the peer's output, nil while it is read or when it simply ended.
 func (c *Conn) Err() error {
-	c.stream.mu.Lock()
-	defer c.stream.mu.Unlock()
-	if c.stream.err == nil {
+	c.mu.Lock()
+	err := c.readErr
+	c.mu.Unlock()
+	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("reading %s output: %w", nonEmpty(c.opts.Name, "peer"), c.stream.err)
+	return fmt.Errorf("reading %s output: %w", nonEmpty(c.opts.Name, "peer"), err)
 }
 
 func (c *Conn) label(method string) string {
@@ -127,8 +232,7 @@ type Request struct {
 	ID    jsonrpc2.ID
 	Notif bool
 
-	conn *jsonrpc2.Conn
-	ctx  context.Context
+	conn *Conn
 }
 
 // Reply answers a request: with result when err is nil, otherwise with err, whose code is kept when it is a *jsonrpc2.Error and is -32000 (server error) otherwise. Replying to a notification does nothing.
@@ -136,14 +240,33 @@ func (r *Request) Reply(result any, err error) error {
 	if r.Notif {
 		return nil
 	}
+	if r.conn == nil || r.conn.closed.Load() {
+		return jsonrpc2.ErrClosed
+	}
+	var rpcErr *jsonrpc2.Error
 	if err != nil {
-		var rpcErr *jsonrpc2.Error
 		if !errors.As(err, &rpcErr) {
 			rpcErr = &jsonrpc2.Error{Code: -32000, Message: err.Error()}
 		}
-		return r.conn.ReplyWithError(r.ctx, r.ID, rpcErr)
 	}
-	return r.conn.Reply(r.ctx, r.ID, result)
+	pe := lineEncoderPool.Get().(*pooledLineEncoder)
+	if encErr := encodeResponse(pe, r.ID, result, rpcErr); encErr != nil {
+		releaseLineEncoder(pe)
+		return encErr
+	}
+	r.conn.sendMu.Lock()
+	if r.conn.closed.Load() {
+		r.conn.sendMu.Unlock()
+		releaseLineEncoder(pe)
+		return jsonrpc2.ErrClosed
+	}
+	_, werr := r.conn.w.Write(pe.buf.Bytes())
+	r.conn.sendMu.Unlock()
+	releaseLineEncoder(pe)
+	if werr != nil {
+		return &peerGoneError{werr}
+	}
+	return nil
 }
 
 // MethodNotFound is the error that refuses a request this client does not serve.
@@ -154,20 +277,6 @@ func MethodNotFound(message string) error {
 // InvalidParams is the error that rejects a request's params.
 func InvalidParams(message string) error {
 	return &jsonrpc2.Error{Code: jsonrpc2.CodeInvalidParams, Message: message}
-}
-
-type handler struct{ handle func(r *Request) }
-
-func (h handler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
-	r := &Request{Method: req.Method, ID: req.ID, Notif: req.Notif, conn: conn, ctx: ctx}
-	if req.Params != nil {
-		r.Params = *req.Params
-	}
-	if h.handle == nil {
-		_ = r.Reply(nil, MethodNotFound("method not supported: "+req.Method))
-		return
-	}
-	h.handle(r)
 }
 
 // Error is an error response to a request, keeping the error's data member.
@@ -220,60 +329,799 @@ func (e *Error) dataText() string {
 	return text
 }
 
-// lineStream is a jsonrpc2.ObjectStream of newline-delimited JSON with no cap on line length. It skips lines that are not JSON-RPC messages and records the failure that ends reading.
-type lineStream struct {
-	w         io.WriteCloser
-	r         *bufio.Reader
-	onInvalid func(line []byte, err error)
-
-	// next is the read error that came with the last decoded message, returned by the following read.
-	next error
-
-	mu      sync.Mutex
-	err     error
-	drained chan struct{}
-	once    sync.Once
+type pooledLineEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
 }
 
-func (s *lineStream) ReadObject(v any) error {
-	for {
-		var line []byte
-		err := s.next
-		if err == nil {
-			line, err = s.r.ReadBytes('\n')
+var lineEncoderPool = sync.Pool{
+	New: func() any {
+		pe := &pooledLineEncoder{}
+		pe.buf.Grow(1024)
+		pe.enc = json.NewEncoder(&pe.buf)
+		return pe
+	},
+}
+
+const maxPooledLineBufCap = 256 << 10
+
+func releaseLineEncoder(pe *pooledLineEncoder) {
+	if pe.buf.Cap() <= maxPooledLineBufCap {
+		lineEncoderPool.Put(pe)
+	}
+}
+
+func appendJSONString(pe *pooledLineEncoder, s string) {
+	simple := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			simple = false
+			break
 		}
-		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
-			uerr := json.Unmarshal(trimmed, v)
-			if uerr == nil {
-				s.next = err
-				return nil
-			}
-			// A failed decode can leave v half filled, which would misroute the next message decoded into it.
-			reflect.ValueOf(v).Elem().SetZero()
-			if s.onInvalid != nil {
-				s.onInvalid(trimmed, uerr)
-			}
+	}
+	if simple {
+		pe.buf.WriteByte('"')
+		pe.buf.WriteString(s)
+		pe.buf.WriteByte('"')
+		return
+	}
+	_ = pe.enc.Encode(s)
+	if b := pe.buf.Bytes(); len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+}
+
+func appendJSONID(pe *pooledLineEncoder, id jsonrpc2.ID) {
+	if id.IsString {
+		appendJSONString(pe, id.Str)
+		return
+	}
+	var numBuf [24]byte
+	pe.buf.Write(strconv.AppendUint(numBuf[:0], id.Num, 10))
+}
+
+func encodeCompactValue(pe *pooledLineEncoder, v any) error {
+	switch tv := v.(type) {
+	case json.RawMessage:
+		if len(tv) == 0 {
+			pe.buf.WriteString("null")
+		} else {
+			pe.buf.Write(tv)
 		}
-		if err != nil {
-			s.mu.Lock()
-			s.err = readFailure(err)
-			s.mu.Unlock()
-			// jsonrpc2 reads the next message only after handling the previous one, so every message has been handled by now.
-			s.once.Do(func() { close(s.drained) })
+		return nil
+	case map[string]string:
+		return encodeStringMap(pe, tv)
+	case map[string]any:
+		if len(tv) <= 16 {
+			return encodeAnyMap(pe, tv)
+		}
+	case string:
+		appendJSONString(pe, tv)
+		return nil
+	case bool:
+		if tv {
+			pe.buf.WriteString("true")
+		} else {
+			pe.buf.WriteString("false")
+		}
+		return nil
+	case int:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(tv), 10))
+		return nil
+	case int64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], tv, 10))
+		return nil
+	case uint64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendUint(nb[:0], tv, 10))
+		return nil
+	}
+	if err := pe.enc.Encode(v); err != nil {
+		return err
+	}
+	if b := pe.buf.Bytes(); len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+	return nil
+}
+
+func encodeStringMap(pe *pooledLineEncoder, m map[string]string) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	var keys []string
+	if len(m) <= len(stackKeys) {
+		keys = stackKeys[:0]
+	} else {
+		keys = make([]string, 0, len(m))
+	}
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		appendJSONString(pe, k)
+		pe.buf.WriteByte(':')
+		appendJSONString(pe, m[k])
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func encodeAnyMap(pe *pooledLineEncoder, m map[string]any) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	keys := stackKeys[:0]
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		appendJSONString(pe, k)
+		pe.buf.WriteByte(':')
+		val := m[k]
+		if val == nil {
+			pe.buf.WriteString("null")
+		} else if err := encodeCompactValue(pe, val); err != nil {
 			return err
 		}
 	}
+	pe.buf.WriteByte('}')
+	return nil
 }
 
-func (s *lineStream) WriteObject(v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
+func encodeRequest(pe *pooledLineEncoder, idNum uint64, hasID, stringID bool, method string, params any) error {
+	pe.buf.Reset()
+	pe.buf.WriteString(`{"jsonrpc":"2.0"`)
+	if hasID {
+		var numBuf [24]byte
+		if stringID {
+			pe.buf.WriteString(`,"id":"`)
+			pe.buf.Write(strconv.AppendUint(numBuf[:0], idNum, 10))
+			pe.buf.WriteByte('"')
+		} else {
+			pe.buf.WriteString(`,"id":`)
+			pe.buf.Write(strconv.AppendUint(numBuf[:0], idNum, 10))
+		}
 	}
-	if _, err = s.w.Write(append(b, '\n')); err != nil {
-		return &peerGoneError{err}
+	pe.buf.WriteString(`,"method":`)
+	appendJSONString(pe, method)
+	if params != nil {
+		pe.buf.WriteString(`,"params":`)
+		if err := encodeCompactValue(pe, params); err != nil {
+			return err
+		}
 	}
+	pe.buf.WriteString("}\n")
 	return nil
+}
+
+func encodeResponse(pe *pooledLineEncoder, id jsonrpc2.ID, result any, rpcErr *jsonrpc2.Error) error {
+	pe.buf.Reset()
+	pe.buf.WriteString(`{"jsonrpc":"2.0","id":`)
+	appendJSONID(pe, id)
+	if rpcErr != nil {
+		pe.buf.WriteString(`,"error":`)
+		if err := encodeCompactValue(pe, rpcErr); err != nil {
+			return err
+		}
+	} else {
+		pe.buf.WriteString(`,"result":`)
+		if result == nil {
+			pe.buf.WriteString("null")
+		} else if err := encodeCompactValue(pe, result); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteString("}\n")
+	return nil
+}
+
+// wireID decodes a JSON-RPC id (number, string, or null) in a single pass with minimal allocations.
+type wireID struct {
+	present bool
+	isNull  bool
+	id      jsonrpc2.ID
+}
+
+func (w *wireID) UnmarshalJSON(b []byte) error {
+	b = trimASCIISpaceBytes(b)
+	w.present = true
+	if len(b) == 4 && string(b) == "null" {
+		w.isNull = true
+		w.id = jsonrpc2.ID{}
+		return nil
+	}
+	if len(b) >= 2 && b[0] == '"' && b[len(b)-1] == '"' {
+		inner := b[1 : len(b)-1]
+		if bytes.IndexByte(inner, '\\') < 0 {
+			w.id = jsonrpc2.ID{Str: string(inner), IsString: true}
+			return nil
+		}
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		w.id = jsonrpc2.ID{Str: s, IsString: true}
+		return nil
+	}
+	if n, ok := parseUintBytes(b); ok {
+		w.id = jsonrpc2.ID{Num: n}
+		return nil
+	}
+	if len(b) > 0 && b[0] == '-' {
+		if n, err := strconv.ParseInt(string(b), 10, 64); err == nil {
+			w.id = jsonrpc2.ID{Num: uint64(n)}
+			return nil
+		}
+	}
+	return fmt.Errorf("jsonrpc2: unexpected ID %s", string(b))
+}
+
+type wireMethod struct {
+	present bool
+	val     string
+}
+
+func (m *wireMethod) UnmarshalJSON(b []byte) error {
+	b = trimASCIISpaceBytes(b)
+	if len(b) < 2 || b[0] != '"' || b[len(b)-1] != '"' {
+		return errors.New("jsonrpc2: method must be a string")
+	}
+	m.present = true
+	inner := b[1 : len(b)-1]
+	if bytes.IndexByte(inner, '\\') < 0 {
+		m.val = string(inner)
+		return nil
+	}
+	return json.Unmarshal(b, &m.val)
+}
+
+type wireMessage struct {
+	ID     wireID          `json:"id"`
+	Method wireMethod      `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  *jsonrpc2.Error `json:"error"`
+}
+
+var (
+	errUnknownRPCMessage = errors.New("jsonrpc2: unable to determine message type (request or response)")
+	jsonNullBytes        = json.RawMessage("null")
+)
+
+func trimASCIISpaceBytes(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r' || b[start] == '\n') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r' || b[end-1] == '\n') {
+		end--
+	}
+	return b[start:end]
+}
+
+func parseUintBytes(b []byte) (uint64, bool) {
+	if len(b) == 0 || len(b) > 20 {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if n > (1<<64-1-d)/10 {
+			return 0, false
+		}
+		n = n*10 + d
+	}
+	return n, true
+}
+
+func readLine(br *bufio.Reader, lineBuf *[]byte) ([]byte, error) {
+	frag, err := br.ReadSlice('\n')
+	if err != bufio.ErrBufferFull {
+		return frag, err
+	}
+	*lineBuf = append((*lineBuf)[:0], frag...)
+	for err == bufio.ErrBufferFull {
+		frag, err = br.ReadSlice('\n')
+		*lineBuf = append(*lineBuf, frag...)
+	}
+	return *lineBuf, err
+}
+
+func (c *Conn) readLoop(br *bufio.Reader) {
+	var (
+		lineBuf []byte
+		msg     wireMessage
+	)
+	defer func() {
+		br.Reset(nil)
+		bufioReaderPool.Put(br)
+		close(c.drained)
+	}()
+	for {
+		line, err := readLine(br, &lineBuf)
+		if trimmed := trimASCIISpaceBytes(line); len(trimmed) > 0 {
+			c.dispatchLine(trimmed, &msg)
+		}
+		if err != nil {
+			c.mu.Lock()
+			c.readErr = readFailure(err)
+			c.closed.Store(true)
+			c.failPendingLocked()
+			c.mu.Unlock()
+			_ = c.closeW()
+			return
+		}
+	}
+}
+
+func internMethodBytes(b []byte) string {
+	switch string(b) {
+	case "session/update":
+		return "session/update"
+	case "session/prompt":
+		return "session/prompt"
+	case "session/request_permission":
+		return "session/request_permission"
+	case "fs/read_text_file":
+		return "fs/read_text_file"
+	case "fs/write_text_file":
+		return "fs/write_text_file"
+	case "terminal/create":
+		return "terminal/create"
+	case "terminal/output":
+		return "terminal/output"
+	case "terminal/wait_for_exit":
+		return "terminal/wait_for_exit"
+	case "terminal/kill":
+		return "terminal/kill"
+	case "terminal/release":
+		return "terminal/release"
+	case "thread/start":
+		return "thread/start"
+	case "initialize":
+		return "initialize"
+	case "notifications/message":
+		return "notifications/message"
+	default:
+		return string(b)
+	}
+}
+
+func skipSpaces(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
+}
+
+func scanPlainString(b []byte, i int) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return b[start:i], i + 1, true
+		}
+		if c == '\\' || c < 0x20 {
+			return nil, i, false
+		}
+		i++
+	}
+	return nil, i, false
+}
+
+func skipValue(b []byte, i int) (int, bool) {
+	i = skipSpaces(b, i)
+	if i >= len(b) {
+		return i, false
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			c := b[i]
+			if c == '"' {
+				return i + 1, true
+			}
+			if c == '\\' {
+				i += 2
+				continue
+			}
+			if c < 0x20 {
+				return i, false
+			}
+			i++
+		}
+		return i, false
+	case '{', '[':
+		depth := 0
+		inStr := false
+		for i < len(b) {
+			c := b[i]
+			if inStr {
+				if c == '\\' {
+					i += 2
+					continue
+				}
+				if c == '"' {
+					inStr = false
+				}
+				i++
+				continue
+			}
+			switch c {
+			case '"':
+				inStr = true
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1, true
+				}
+			}
+			i++
+		}
+		return i, false
+	case 't':
+		if i+4 <= len(b) && b[i+1] == 'r' && b[i+2] == 'u' && b[i+3] == 'e' {
+			return i + 4, true
+		}
+		return i, false
+	case 'f':
+		if i+5 <= len(b) && b[i+1] == 'a' && b[i+2] == 'l' && b[i+3] == 's' && b[i+4] == 'e' {
+			return i + 5, true
+		}
+		return i, false
+	case 'n':
+		if i+4 <= len(b) && b[i+1] == 'u' && b[i+2] == 'l' && b[i+3] == 'l' {
+			return i + 4, true
+		}
+		return i, false
+	default:
+		start := i
+		for i < len(b) {
+			c := b[i]
+			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+				i++
+				continue
+			}
+			break
+		}
+		if i == start {
+			return i, false
+		}
+		return i, true
+	}
+}
+
+type fastWire struct {
+	idPresent  bool
+	idNull     bool
+	idIsString bool
+	idHasNum   bool
+	idNum      uint64
+	idRawStr   []byte
+
+	methodPresent bool
+	methodRaw     []byte
+
+	paramsRaw []byte
+	resultRaw []byte
+	errorRaw  []byte
+}
+
+// parseFastWire scans a top-level JSON-RPC 2.0 object without encoding/json reflection.
+// Returns false on any non-standard escaping or syntax so the caller falls back to json.Unmarshal.
+func parseFastWire(data []byte, fw *fastWire) bool {
+	*fw = fastWire{}
+	if len(data) < 2 || data[0] != '{' {
+		return false
+	}
+	i := skipSpaces(data, 1)
+	if i < len(data) && data[i] == '}' {
+		return skipSpaces(data, i+1) == len(data)
+	}
+	for {
+		key, next, ok := scanPlainString(data, i)
+		if !ok {
+			return false
+		}
+		i = skipSpaces(data, next)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipSpaces(data, i+1)
+		switch string(key) {
+		case "jsonrpc":
+			end, ok := skipValue(data, i)
+			if !ok {
+				return false
+			}
+			i = end
+		case "id":
+			fw.idPresent = true
+			if i >= len(data) {
+				return false
+			}
+			switch data[i] {
+			case 'n':
+				if i+4 <= len(data) && data[i+1] == 'u' && data[i+2] == 'l' && data[i+3] == 'l' {
+					fw.idNull = true
+					i += 4
+				} else {
+					return false
+				}
+			case '"':
+				s, next, ok := scanPlainString(data, i)
+				if !ok {
+					return false
+				}
+				fw.idIsString = true
+				fw.idRawStr = s
+				if n, ok := parseUintBytes(s); ok {
+					fw.idHasNum = true
+					fw.idNum = n
+				}
+				i = next
+			default:
+				start := i
+				for i < len(data) && data[i] >= '0' && data[i] <= '9' {
+					i++
+				}
+				if i == start {
+					return false
+				}
+				n, ok := parseUintBytes(data[start:i])
+				if !ok {
+					return false
+				}
+				fw.idHasNum = true
+				fw.idNum = n
+			}
+		case "method":
+			s, next, ok := scanPlainString(data, i)
+			if !ok {
+				return false
+			}
+			fw.methodPresent = true
+			fw.methodRaw = s
+			i = next
+		case "params":
+			start := i
+			end, ok := skipValue(data, i)
+			if !ok {
+				return false
+			}
+			fw.paramsRaw = data[start:end]
+			i = end
+		case "result":
+			start := i
+			end, ok := skipValue(data, i)
+			if !ok {
+				return false
+			}
+			fw.resultRaw = data[start:end]
+			i = end
+		case "error":
+			start := i
+			end, ok := skipValue(data, i)
+			if !ok {
+				return false
+			}
+			fw.errorRaw = data[start:end]
+			i = end
+		default:
+			end, ok := skipValue(data, i)
+			if !ok {
+				return false
+			}
+			i = end
+		}
+		i = skipSpaces(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			return skipSpaces(data, i+1) == len(data)
+		}
+		return false
+	}
+}
+
+func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
+	if trimmed[0] != '{' {
+		if c.opts.OnInvalidLine != nil {
+			c.opts.OnInvalidLine(bytes.Clone(trimmed), errUnknownRPCMessage)
+		}
+		return
+	}
+
+	var fw fastWire
+	if parseFastWire(trimmed, &fw) && len(fw.errorRaw) == 0 {
+		isRequest := fw.methodPresent
+		isResponse := len(fw.resultRaw) > 0
+		if isRequest == isResponse {
+			if c.opts.OnInvalidLine != nil {
+				c.opts.OnInvalidLine(bytes.Clone(trimmed), errUnknownRPCMessage)
+			}
+			return
+		}
+		if isRequest {
+			var id jsonrpc2.ID
+			if fw.idPresent && !fw.idNull {
+				if fw.idIsString {
+					id = jsonrpc2.ID{Str: string(fw.idRawStr), IsString: true}
+				} else {
+					id = jsonrpc2.ID{Num: fw.idNum}
+				}
+			}
+			var params json.RawMessage
+			if len(fw.paramsRaw) > 0 {
+				params = bytes.Clone(fw.paramsRaw)
+			}
+			r := &Request{
+				Method: internMethodBytes(fw.methodRaw),
+				Params: params,
+				ID:     id,
+				Notif:  !fw.idPresent || fw.idNull,
+				conn:   c,
+			}
+			if c.opts.Handle == nil {
+				_ = r.Reply(nil, MethodNotFound("method not supported: "+r.Method))
+				return
+			}
+			c.opts.Handle(r)
+			return
+		}
+
+		var call *pendingCall
+		if fw.idPresent && !fw.idNull && fw.idHasNum && fw.idIsString == c.opts.StringIDs {
+			c.mu.Lock()
+			call = c.pending[fw.idNum]
+			if call != nil {
+				delete(c.pending, fw.idNum)
+			}
+			c.mu.Unlock()
+		}
+		if call == nil {
+			if c.opts.OnUnmatchedResponse != nil {
+				var id jsonrpc2.ID
+				if fw.idPresent && !fw.idNull {
+					if fw.idIsString {
+						id = jsonrpc2.ID{Str: string(fw.idRawStr), IsString: true}
+					} else {
+						id = jsonrpc2.ID{Num: fw.idNum}
+					}
+				}
+				res := json.RawMessage(bytes.Clone(fw.resultRaw))
+				c.opts.OnUnmatchedResponse(&jsonrpc2.Response{ID: id, Result: &res})
+			}
+			return
+		}
+		var raw json.RawMessage
+		if len(fw.resultRaw) == 4 && string(fw.resultRaw) == "null" {
+			raw = jsonNullBytes
+		} else {
+			raw = bytes.Clone(fw.resultRaw)
+		}
+		call.done <- rpcResult{raw: raw}
+		return
+	}
+
+	*msg = wireMessage{}
+	if uerr := json.Unmarshal(trimmed, msg); uerr != nil {
+		if c.opts.OnInvalidLine != nil {
+			c.opts.OnInvalidLine(bytes.Clone(trimmed), uerr)
+		}
+		return
+	}
+	isRequest := msg.Method.present
+	isResponse := len(msg.Result) > 0 || msg.Error != nil
+	if isRequest == isResponse {
+		if c.opts.OnInvalidLine != nil {
+			c.opts.OnInvalidLine(bytes.Clone(trimmed), errUnknownRPCMessage)
+		}
+		return
+	}
+
+	if isRequest {
+		r := &Request{
+			Method: msg.Method.val,
+			Params: msg.Params,
+			ID:     msg.ID.id,
+			Notif:  !msg.ID.present || msg.ID.isNull,
+			conn:   c,
+		}
+		if c.opts.Handle == nil {
+			_ = r.Reply(nil, MethodNotFound("method not supported: "+r.Method))
+			return
+		}
+		c.opts.Handle(r)
+		return
+	}
+
+	id := msg.ID.id
+	var call *pendingCall
+	if msg.ID.present && !msg.ID.isNull && id.IsString == c.opts.StringIDs {
+		var num uint64
+		var ok bool
+		if id.IsString {
+			num, ok = parseUintBytes([]byte(id.Str))
+		} else {
+			num, ok = id.Num, true
+		}
+		if ok {
+			c.mu.Lock()
+			call = c.pending[num]
+			if call != nil {
+				delete(c.pending, num)
+			}
+			c.mu.Unlock()
+		}
+	}
+
+	if call == nil {
+		if c.opts.OnUnmatchedResponse != nil {
+			resp := &jsonrpc2.Response{ID: id, Error: msg.Error}
+			if len(msg.Result) > 0 {
+				res := msg.Result
+				resp.Result = &res
+			} else if msg.Error == nil {
+				res := jsonNullBytes
+				resp.Result = &res
+			}
+			c.opts.OnUnmatchedResponse(resp)
+		}
+		return
+	}
+
+	if msg.Error != nil {
+		call.done <- rpcResult{err: msg.Error}
+		return
+	}
+	raw := msg.Result
+	if len(raw) == 0 {
+		raw = jsonNullBytes
+	}
+	call.done <- rpcResult{raw: raw}
 }
 
 // peerGoneError is a write the peer no longer reads. It is an io.EOF like the end of the peer's output, since which of the two a call meets first is chance.
@@ -281,8 +1129,6 @@ type peerGoneError struct{ err error }
 
 func (e *peerGoneError) Error() string   { return e.err.Error() }
 func (e *peerGoneError) Unwrap() []error { return []error{io.EOF, e.err} }
-
-func (s *lineStream) Close() error { return s.w.Close() }
 
 func nonEmpty(s, fallback string) string {
 	if s == "" {

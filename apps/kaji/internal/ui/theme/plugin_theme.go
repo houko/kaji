@@ -1,9 +1,26 @@
 package theme
 
 import (
+	"maps"
+	"strings"
+	"sync"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type cachedPluginTheme struct {
+	light map[string]string
+	dark  map[string]string
+	theme *core.Theme
+}
+
+var (
+	pluginThemeMu    sync.RWMutex
+	pluginThemeCache = make(map[string]cachedPluginTheme, 8)
+)
+
+const maxPluginThemeCache = 32
 
 // PluginThemeChoice is one plugin-contributed color theme the user can pick.
 type PluginThemeChoice struct {
@@ -37,17 +54,42 @@ func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Them
 	if selection == "" {
 		return nil
 	}
-	for _, p := range plugins {
-		if !p.Enabled || p.Status == protocol.PluginStatusDisabled {
+	pluginID, themeID, ok := strings.Cut(selection, "/")
+	if !ok {
+		return nil
+	}
+	for i := range plugins {
+		p := &plugins[i]
+		if !p.Enabled || p.Status == protocol.PluginStatusDisabled || p.ID != pluginID {
 			continue
 		}
-		for _, t := range p.Themes {
-			if p.ID+"/"+t.ID != selection {
+		for j := range p.Themes {
+			t := &p.Themes[j]
+			if t.ID != themeID {
 				continue
 			}
-			th := core.DefaultTheme().Clone()
+			pluginThemeMu.RLock()
+			if entry, hit := pluginThemeCache[selection]; hit && maps.Equal(entry.light, t.Light) && maps.Equal(entry.dark, t.Dark) {
+				pluginThemeMu.RUnlock()
+				return entry.theme
+			}
+			pluginThemeMu.RUnlock()
+
+			th := baseDefaultTheme().Clone()
 			applyRoles(&th.Light, t.Light)
 			applyRoles(&th.Dark, t.Dark)
+
+			entry := cachedPluginTheme{
+				light: maps.Clone(t.Light),
+				dark:  maps.Clone(t.Dark),
+				theme: th,
+			}
+			pluginThemeMu.Lock()
+			if len(pluginThemeCache) >= maxPluginThemeCache {
+				clear(pluginThemeCache)
+			}
+			pluginThemeCache[selection] = entry
+			pluginThemeMu.Unlock()
 			return th
 		}
 	}

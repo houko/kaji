@@ -1,7 +1,9 @@
 package relay
 
 import (
+	"crypto/cipher"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"io"
 	"sync"
@@ -16,8 +18,39 @@ const (
 	NoiseTagBytes       = chacha20poly1305.Overhead
 )
 
+// fastChaChaPolyFunc matches flynn/noise's CipherChaChaPoly wire behavior while keeping the 12-byte
+// AEAD nonce on the stack instead of heap-allocating it via a closure on every Encrypt/Decrypt call.
+type fastChaChaPolyFunc struct{}
+
+func (fastChaChaPolyFunc) CipherName() string { return "ChaChaPoly" }
+
+func (fastChaChaPolyFunc) Cipher(k [32]byte) noise.Cipher {
+	aead, err := chacha20poly1305.New(k[:])
+	if err != nil {
+		panic(err)
+	}
+	return &fastChaChaPolyCipher{aead: aead}
+}
+
+type fastChaChaPolyCipher struct {
+	aead  cipher.AEAD
+	nonce [chacha20poly1305.NonceSize]byte
+}
+
+func (c *fastChaChaPolyCipher) Encrypt(out []byte, n uint64, ad, plaintext []byte) []byte {
+	c.nonce[0], c.nonce[1], c.nonce[2], c.nonce[3] = 0, 0, 0, 0
+	binary.LittleEndian.PutUint64(c.nonce[4:], n)
+	return c.aead.Seal(out, c.nonce[:], plaintext, ad)
+}
+
+func (c *fastChaChaPolyCipher) Decrypt(out []byte, n uint64, ad, ciphertext []byte) ([]byte, error) {
+	c.nonce[0], c.nonce[1], c.nonce[2], c.nonce[3] = 0, 0, 0, 0
+	binary.LittleEndian.PutUint64(c.nonce[4:], n)
+	return c.aead.Open(out, c.nonce[:], ciphertext, ad)
+}
+
 // noiseNKSuite is the cipher suite named by NoiseNKProtocolName.
-var noiseNKSuite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)
+var noiseNKSuite = noise.NewCipherSuite(noise.DH25519, fastChaChaPolyFunc{}, noise.HashSHA256)
 
 // CipherState is one direction of a Noise transport: a ChaCha20-Poly1305 key with a monotonic 64-bit nonce counter (flynn/noise), safe for concurrent use. The zero value has no key and passes data through unchanged, as the Noise spec defines for an empty cipher state.
 type CipherState struct {
@@ -33,12 +66,20 @@ func (c *CipherState) HasKey() bool {
 
 // EncryptWithAd encrypts plaintext with associated data and increments the nonce.
 func (c *CipherState) EncryptWithAd(ad, plaintext []byte) ([]byte, error) {
+	return c.encryptTo(nil, ad, plaintext)
+}
+
+func (c *CipherState) encryptTo(dst, ad, plaintext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.encryptToUnlocked(dst, ad, plaintext)
+}
+
+func (c *CipherState) encryptToUnlocked(dst, ad, plaintext []byte) ([]byte, error) {
 	if c.cs == nil {
-		return append([]byte(nil), plaintext...), nil
+		return append(dst, plaintext...), nil
 	}
-	out, err := c.cs.Encrypt(nil, ad, plaintext)
+	out, err := c.cs.Encrypt(dst, ad, plaintext)
 	if errors.Is(err, noise.ErrMaxNonce) {
 		return nil, errors.New("noise cipher nonce exhausted")
 	}
@@ -47,12 +88,20 @@ func (c *CipherState) EncryptWithAd(ad, plaintext []byte) ([]byte, error) {
 
 // DecryptWithAd authenticates and decrypts ciphertext with associated data. The nonce only advances when the record authenticates.
 func (c *CipherState) DecryptWithAd(ad, ciphertext []byte) ([]byte, error) {
+	return c.decryptTo(nil, ad, ciphertext)
+}
+
+func (c *CipherState) decryptTo(dst, ad, ciphertext []byte) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.decryptToUnlocked(dst, ad, ciphertext)
+}
+
+func (c *CipherState) decryptToUnlocked(dst, ad, ciphertext []byte) ([]byte, error) {
 	if c.cs == nil {
-		return append([]byte(nil), ciphertext...), nil
+		return append(dst, ciphertext...), nil
 	}
-	plain, err := c.cs.Decrypt(nil, ad, ciphertext)
+	plain, err := c.cs.Decrypt(dst, ad, ciphertext)
 	if errors.Is(err, noise.ErrMaxNonce) {
 		return nil, errors.New("noise cipher nonce exhausted")
 	}

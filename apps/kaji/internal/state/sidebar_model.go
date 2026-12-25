@@ -82,6 +82,10 @@ func (sh *ShellUIState) snapshotSidebar() {
 // watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a grouping, filter, collapsed tree or pin), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
 func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
 	cx.Effect(func() {
+		frozen := sh.SidebarFrozen.Get()
+		if frozen == nil {
+			return
+		}
 		view := sh.sidebarView()
 		opened := sh.app.SelectedWorkspaceID.Get()
 		sh.app.Workspaces.Get()
@@ -89,7 +93,7 @@ func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
 			if sh.freezeHeld == 0 {
 				return
 			}
-			if view != sh.frozenView || (opened != "" && !sectionsHave(sh.SidebarFrozen.Get(), opened) && sectionsHave(sh.sidebarSectionsNow(), opened)) {
+			if view != sh.frozenView || (opened != "" && !sectionsHave(frozen, opened) && sectionsHave(sh.sidebarSectionsNow(), opened)) {
 				sh.snapshotSidebar()
 			}
 		})
@@ -111,17 +115,48 @@ func sectionsHave(secs []SidebarSection, wsID string) bool {
 // sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces' state: the grouping, filters, collapsed trees and the pinned workspaces, which only the user changes, so a row the user pins or unpins from its menu moves at once.
 func (sh *ShellUIState) sidebarView() string {
 	app := sh.app
-	var pinned []string
-	for _, w := range app.Workspaces.Get() {
-		if w.Pinned {
-			pinned = append(pinned, w.ID)
+	workspaces := app.Workspaces.Get()
+	collapsed := sh.CollapsedSections.Get()
+	hidden := sh.HiddenProvenance.Get()
+	var b strings.Builder
+	b.Grow(64)
+	b.WriteString(sh.GroupingNow())
+	b.WriteByte(0)
+	b.WriteString(strconv.FormatBool(sh.SidebarNested.Get()))
+	b.WriteByte(0)
+	b.WriteString(app.SidebarFilter.Get())
+	b.WriteByte(0)
+	b.WriteString(app.SelectedLabelID.Get())
+	b.WriteByte(0)
+	b.WriteString(strconv.FormatBool(app.ShowArchived.Get()))
+	b.WriteByte(0)
+	b.WriteString(strconv.FormatBool(app.SidebarActiveFirst.Get()))
+	b.WriteByte(0)
+	for i, s := range collapsed {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(s)
+	}
+	b.WriteByte(0)
+	for i, s := range hidden {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(s)
+	}
+	b.WriteByte(0)
+	firstPinned := true
+	for i := range workspaces {
+		if workspaces[i].Pinned {
+			if !firstPinned {
+				b.WriteByte(',')
+			}
+			firstPinned = false
+			b.WriteString(workspaces[i].ID)
 		}
 	}
-	return strings.Join([]string{
-		sh.GroupingNow(), strconv.FormatBool(sh.SidebarNested.Get()), app.SidebarFilter.Get(), app.SelectedLabelID.Get(),
-		strconv.FormatBool(app.ShowArchived.Get()), strconv.FormatBool(app.SidebarActiveFirst.Get()),
-		strings.Join(sh.CollapsedSections.Get(), ","), strings.Join(sh.HiddenProvenance.Get(), ","), strings.Join(pinned, ","),
-	}, "\x00")
+	return b.String()
 }
 
 // sidebarSectionsNow is the sidebar's rows by section (tracked): the status list (InboxSections), or the workspaces grouped by project, Paseo's sidebar-workspace-list, when the user groups by project. By project, the filters, Show archived and Active-first apply, and a project's workspaces nest under their parents while SidebarNested is on.
@@ -129,49 +164,87 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	if sh.GroupingNow() == SidebarGroupStatus {
 		return sh.InboxSections()
 	}
+	if sh.projectSections != nil {
+		return sh.projectSections.Get()
+	}
+	return sh.sidebarSectionsProject()
+}
+
+func workspaceMatchesProjectQuery(w protocol.Workspace, query, projectName string, sessions []protocol.SessionSnapshot) bool {
+	return WorkspaceSearchMatches(query, w, projectName, sessions)
+}
+
+func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	app := sh.app
 	all := app.Workspaces.Get()
-	agents := app.Agents.Get()
-	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
+	sessions := app.Sessions.Get()
+	query := app.SidebarFilter.Get()
 	labelID := app.SelectedLabelID.Get()
 	showArch := app.ShowArchived.Get()
 	activeFirst := app.SidebarActiveFirst.Get()
 	nested := sh.SidebarNested.Get()
 	hidden := sh.HiddenProvenance.Get()
-
-	urgency := func(wsID string) int {
-		switch sh.WorkspaceStatusBucket(wsID, agents) {
-		case "attention":
-			return 0
-		case "running":
-			return 1
-		}
-		return 2
+	prov := newProvenanceIndex(sessions, hidden)
+	projects := app.Projects.Get()
+	projName := make(map[string]string, len(projects))
+	for i := range projects {
+		projName[projects[i].ID] = projects[i].Name
 	}
 
 	var pinned, regular []protocol.Workspace
-	for _, w := range all {
+	for i := range all {
+		w := &all[i]
 		if w.Archived != showArch {
 			continue
 		}
 		if labelID != "" && !containsID(w.LabelIDs, labelID) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(w.Title+" "+w.Branch+" "+w.Cwd+" "+w.Comment), query) {
+		if query != "" && !workspaceMatchesProjectQuery(*w, query, projName[w.ProjectID], sessions) {
 			continue
 		}
-		if workspaceHiddenByProvenance(w, agents, hidden) {
+		if prov.hiddenWorkspace(*w) {
 			continue
 		}
 		if w.Pinned {
-			pinned = append(pinned, w)
+			pinned = append(pinned, *w)
 		} else {
-			regular = append(regular, w)
+			regular = append(regular, *w)
 		}
 	}
-	if activeFirst {
+	if activeFirst && len(regular) > 1 {
+		// Precompute urgency bucket per workspace in O(A) instead of scanning sessions inside sort.SliceStable O(W log W * A).
+		// 0 = attention, 1 = running, 2 = idle/inactive (represented as absent or 2).
+		urgencyByWS := make(map[string]uint8, len(regular))
+		for i := range sessions {
+			a := &sessions[i]
+			if a.Archived {
+				continue
+			}
+			wsID := a.WorkspaceID
+			cur, ok := urgencyByWS[wsID]
+			if ok && cur == 0 {
+				continue
+			}
+			if sessionNeedsInputPtr(a) {
+				urgencyByWS[wsID] = 0
+				continue
+			}
+			if a.SideChatOf != "" {
+				continue
+			}
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+				urgencyByWS[wsID] = 1
+			}
+		}
+		urgencyOf := func(wsID string) uint8 {
+			if u, ok := urgencyByWS[wsID]; ok {
+				return u
+			}
+			return 2
+		}
 		sort.SliceStable(regular, func(i, j int) bool {
-			ui, uj := urgency(regular[i].ID), urgency(regular[j].ID)
+			ui, uj := urgencyOf(regular[i].ID), urgencyOf(regular[j].ID)
 			if ui != uj {
 				return ui < uj
 			}
@@ -179,7 +252,6 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 		})
 	}
 
-	projects := app.Projects.Get()
 	var out []SidebarSection
 	if len(pinned) > 0 {
 		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
@@ -187,17 +259,12 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 	if sh.GroupingNow() == SidebarGroupTimeline {
 		return append(out, BuildWorkspaceTimelineSections(regular, time.Now())...)
 	}
-	index := map[string]int{}
+	index := make(map[string]int, len(projects)+1)
 	for _, w := range regular {
 		pid := w.ProjectID
 		i, ok := index[pid]
 		if !ok {
-			name := ""
-			for _, p := range projects {
-				if p.ID == pid {
-					name = p.Name
-				}
-			}
+			name := projName[pid]
 			if name == "" && pid != "" {
 				name = baseName(w.Cwd)
 			}
@@ -208,9 +275,24 @@ func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
 		out[i].Workspaces = append(out[i].Workspaces, w)
 	}
 	if nested {
+		collapsedList := sh.CollapsedSections.Get()
+		var collapsedSet map[string]struct{}
+		if len(collapsedList) > 0 {
+			collapsedSet = make(map[string]struct{}, len(collapsedList))
+			for _, k := range collapsedList {
+				collapsedSet[k] = struct{}{}
+			}
+		}
+		isTreeCollapsed := func(id string) bool {
+			if len(collapsedSet) == 0 {
+				return false
+			}
+			_, ok := collapsedSet[WorkspaceTreeKey(id)]
+			return ok
+		}
 		for i := range out {
 			if out[i].Kind == "project" {
-				sh.nestSection(&out[i])
+				out[i].Workspaces, out[i].Depth, out[i].Children = NestWorkspaces(out[i].Workspaces, isTreeCollapsed)
 			}
 		}
 	}

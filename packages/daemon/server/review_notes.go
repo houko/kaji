@@ -19,58 +19,45 @@ import (
 
 // handleReviewNotesRPC serves the diff review notes (Orca's durable diff comments): list with re-anchoring, upsert, delete, resolve and mark sent. Every change pushes the workspace's notes to all clients.
 func (d *Daemon) handleReviewNotesRPC(client *wsClient, sm protocol.SessionMessage) bool {
-	var respType string
-	var run func() (protocol.ReviewNotesUpdate, error)
+	var (
+		respType string
+		update   protocol.ReviewNotesUpdate
+		err      error
+	)
 	switch sm.Type {
 	case protocol.MsgReviewNoteListReq:
-		var req protocol.ReviewNoteListRequest
 		respType = protocol.MsgReviewNoteListResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.listReviewNotes(req.WorkspaceID)
+		var req protocol.ReviewNoteListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.listReviewNotes(req.WorkspaceID)
 		}
 	case protocol.MsgReviewNoteUpsertReq:
-		var req protocol.ReviewNoteUpsertRequest
 		respType = protocol.MsgReviewNoteUpsertResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.saveReviewNotes(req, false)
+		var req protocol.ReviewNoteUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.saveReviewNotes(req, false)
 		}
 	case protocol.MsgReviewNoteDeleteReq:
-		var req protocol.ReviewNoteDeleteRequest
 		respType = protocol.MsgReviewNoteDeleteResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.deleteReviewNotes(req)
+		var req protocol.ReviewNoteDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.deleteReviewNotes(req)
 		}
 	case protocol.MsgReviewNoteResolveReq:
-		var req protocol.ReviewNoteResolveRequest
 		respType = protocol.MsgReviewNoteResolveResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.updateReviewNotes(req.WorkspaceID, req.IDs, func(n *protocol.ReviewNote) { n.Resolved = req.Resolved })
+		var req protocol.ReviewNoteResolveRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.updateReviewNotes(req.WorkspaceID, req.IDs, func(n *protocol.ReviewNote) { n.Resolved = req.Resolved })
 		}
 	case protocol.MsgReviewNoteMarkSentReq:
-		var req protocol.ReviewNoteMarkSentRequest
 		respType = protocol.MsgReviewNoteMarkSentResp
-		run = func() (protocol.ReviewNotesUpdate, error) {
-			if err := json.Unmarshal(sm.Data, &req); err != nil {
-				return protocol.ReviewNotesUpdate{}, err
-			}
-			return d.markReviewNotesSent(req.WorkspaceID, req.IDs)
+		var req protocol.ReviewNoteMarkSentRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			update, err = d.markReviewNotesSent(req.WorkspaceID, req.IDs)
 		}
 	default:
 		return false
 	}
-	update, err := run()
 	if err != nil {
 		d.sendSessionReply(client, respType, sm.RequestID, nil, err)
 		return true
@@ -164,7 +151,7 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 	return protocol.ReviewNotesUpdate{WorkspaceID: workspaceID, Notes: notes}, nil
 }
 
-// saveReviewNotes adds or rewrites notes of one workspace. A rewrite replaces the location, body and anchor and keeps the note's resolved state, send time and creation time, which only their own requests change, and the review agent authorship it was written with. Only the review runner writes notes as a reviewer (fromReviewer); a client's note never claims a reviewer's authorship.
+// saveReviewNotes adds or rewrites notes of one workspace. A rewrite replaces the location, body and anchor and keeps the note's resolved state, send time and creation time, which only their own requests change, and the review session authorship it was written with. Only the review runner writes notes as a reviewer (fromReviewer); a client's note never claims a reviewer's authorship.
 func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromReviewer bool) (protocol.ReviewNotesUpdate, error) {
 	if len(req.Notes) == 0 {
 		return protocol.ReviewNotesUpdate{}, errors.New("no notes to save")
@@ -204,7 +191,7 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 		}
 		n.Resolved, n.SentAt, n.CreatedAt = false, time.Time{}, time.Time{}
 		if !fromReviewer {
-			n.ReviewID, n.AuthorAgentID, n.AgentID, n.Severity, n.Check = "", "", "", "", ""
+			n.ReviewID, n.AuthorSessionID, n.SessionID, n.Severity, n.Check = "", "", "", "", ""
 		}
 		if n.ID == "" {
 			n.ID = "rn-" + uuid.NewString()[:12]
@@ -216,7 +203,7 @@ func (d *Daemon) saveReviewNotes(req protocol.ReviewNoteUpsertRequest, fromRevie
 			}
 			n.Resolved, n.SentAt, n.CreatedAt = cur.Resolved, cur.SentAt, cur.CreatedAt
 			if !fromReviewer {
-				n.ReviewID, n.AuthorAgentID, n.AgentID, n.Severity, n.Check = cur.ReviewID, cur.AuthorAgentID, cur.AgentID, cur.Severity, cur.Check
+				n.ReviewID, n.AuthorSessionID, n.SessionID, n.Severity, n.Check = cur.ReviewID, cur.AuthorSessionID, cur.SessionID, cur.Severity, cur.Check
 			}
 		}
 		if _, err := d.store.SaveReviewNote(n); err != nil {
@@ -242,7 +229,7 @@ func (d *Daemon) deleteReviewNotes(req protocol.ReviewNoteDeleteRequest) (protoc
 	return d.anchoredReviewNotesLocked(req.WorkspaceID)
 }
 
-// markReviewNotesSent records that the workspace's notes with ids went to an agent now.
+// markReviewNotesSent records that the workspace's notes with ids went to a session now.
 func (d *Daemon) markReviewNotesSent(workspaceID string, ids []string) (protocol.ReviewNotesUpdate, error) {
 	now := time.Now().UTC()
 	return d.updateReviewNotes(workspaceID, ids, func(n *protocol.ReviewNote) { n.SentAt = now })

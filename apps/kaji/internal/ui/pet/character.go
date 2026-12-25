@@ -1,9 +1,7 @@
-// Package pet is the desktop pet: one of the Studio's own characters in a small see-through window over the other apps, acting out what the agents are doing.
+// Package pet is the desktop pet: one of the Studio's own characters in a small see-through window over the other apps, acting out what the sessions are doing.
 package pet
 
 import (
-	"slices"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -14,10 +12,12 @@ var Characters = [...]string{"mira", "ken", "luna", "scout", "maker", "pilot", "
 
 // Character is a saved choice, or the first character for one there is no art of.
 func Character(id string) string {
-	if slices.Contains(Characters[:], id) {
+	switch id {
+	case "mira", "ken", "luna", "scout", "maker", "pilot", "ceo":
 		return id
+	default:
+		return Characters[0]
 	}
-	return Characters[0]
 }
 
 // CharacterName is a character's name in the app's language.

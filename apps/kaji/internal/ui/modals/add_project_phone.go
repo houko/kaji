@@ -84,7 +84,7 @@ func addProjectSheet(cx *core.Scope, app *state.AppState, f addProjectForm) core
 	}}
 }
 
-// projectSuggestions is shellkit.SuggestionList on a phone: the folders agents already ran in, to check and add at once.
+// projectSuggestions is shellkit.SuggestionList on a phone: the folders sessions already ran in, to check and add at once.
 func projectSuggestions(cx *core.Scope, app *state.AppState, added func()) core.Node {
 	sh, colors := app.Shell, phone.ColorsOf(cx)
 	picks := shellkit.NewSuggestionPicks(cx, app, added)

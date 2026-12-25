@@ -18,7 +18,7 @@ const (
 )
 
 // demoContextUsage is the context window usage the demo agent reports for a turn's prompt and reply, which it remembers for the agent's next compaction.
-func (m *MockProvider) demoContextUsage(agentID, prompt string, used int) int {
+func (m *MockProvider) demoContextUsage(sessionID, prompt string, used int) int {
 	if strings.Contains(strings.ToLower(prompt), "fill context") {
 		used = demoFilledContext
 	}
@@ -27,19 +27,19 @@ func (m *MockProvider) demoContextUsage(agentID, prompt string, used int) int {
 	if m.contextUsed == nil {
 		m.contextUsed = make(map[string]int)
 	}
-	m.contextUsed[agentID] = used
+	m.contextUsed[sessionID] = used
 	return used
 }
 
 // demoOverflow reports whether a turn's prompt overflows the demo context window: a prompt asking to "overflow context" does until the agent's context is compacted, so compact-then-continue can be explored.
-func (m *MockProvider) demoOverflow(agentID, prompt string) bool {
+func (m *MockProvider) demoOverflow(sessionID, prompt string) bool {
 	if !strings.Contains(strings.ToLower(prompt), "overflow context") {
 		return false
 	}
 	m.compactMu.Lock()
 	defer m.compactMu.Unlock()
-	if m.compacted[agentID] {
-		delete(m.compacted, agentID)
+	if m.compacted[sessionID] {
+		delete(m.compacted, sessionID)
 		return false
 	}
 	return true
@@ -54,16 +54,16 @@ func (m *MockProvider) Compact(ctx context.Context, req CompactRequest, sink Eve
 	if m.compacted == nil {
 		m.compacted = make(map[string]bool)
 	}
-	m.compacted[req.AgentID] = true
-	after := m.contextUsed[req.AgentID] / demoCompactedShare
+	m.compacted[req.SessionID] = true
+	after := m.contextUsed[req.SessionID] / demoCompactedShare
 	if m.contextUsed != nil {
-		m.contextUsed[req.AgentID] = after
+		m.contextUsed[req.SessionID] = after
 	}
 	m.compactMu.Unlock()
-	usage := protocol.AgentUsage{ContextWindowMaxTokens: demoContextWindow, ContextWindowUsed: after}
+	usage := protocol.SessionUsage{ContextWindowMaxTokens: demoContextWindow, ContextWindowUsed: after}
 	sink.OnUsage(usage)
 	return TurnResult{
-		Persistence: &protocol.AgentPersistenceHandle{Provider: "demo", SessionID: "demo-" + req.AgentID},
+		Persistence: &protocol.SessionPersistenceHandle{Provider: "demo", ProviderSessionID: "demo-" + req.SessionID},
 		Usage:       &usage,
 	}, nil
 }

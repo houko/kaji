@@ -14,13 +14,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ErrOutsideWorkspace rejects browser_upload paths that leave the agent's workspace.
-var ErrOutsideWorkspace = errors.New("browser_upload only accepts files inside the agent workspace.")
+// ErrOutsideWorkspace rejects browser_upload paths that leave the session's workspace.
+var ErrOutsideWorkspace = errors.New("browser_upload only accepts files inside the session workspace.")
 
-// ResolveUploadFiles resolves filePaths against the agent's workspace root, rejects anything outside it (symlinks included), and reads the files so a browser host on another machine can attach them.
+// ResolveUploadFiles resolves filePaths against the session's workspace root, rejects anything outside it (symlinks included), and reads the files so a browser host on another machine can attach them.
 func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploadFile, error) {
 	if strings.TrimSpace(cwd) == "" {
-		return nil, errors.New("browser_upload requires the calling agent's workspace")
+		return nil, errors.New("browser_upload requires the calling session's workspace")
 	}
 	root, err := filepath.Abs(cwd)
 	if err != nil {
@@ -73,10 +73,12 @@ func ResolveUploadFiles(cwd string, filePaths []string) ([]protocol.BrowserUploa
 	return out, nil
 }
 
+const dotDotSep = ".." + string(filepath.Separator)
+
 func isInside(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	if err != nil {
 		return false
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, dotDotSep) && !filepath.IsAbs(rel))
 }

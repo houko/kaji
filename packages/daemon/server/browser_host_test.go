@@ -70,7 +70,7 @@ func TestBrowserToolsEndToEnd(t *testing.T) {
 		t.Fatalf("register host: %+v %v", reg, err)
 	}
 
-	mcpURL := "http://" + strings.TrimSuffix(strings.TrimPrefix(d.WSURL(), "ws://"), "/ws") + "/mcp/agents"
+	mcpURL := "http://" + strings.TrimSuffix(strings.TrimPrefix(d.WSURL(), "ws://"), "/ws") + "/mcp/sessions"
 	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "browser-test", Version: "1"}, nil).Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: mcpURL}, nil)
 	if err != nil {
 		t.Fatalf("mcp connect: %v", err)
@@ -140,7 +140,7 @@ func TestBrowserToolsEndToEnd(t *testing.T) {
 	}
 	res = call("browser_upload", map[string]any{"browserId": browserTestTab, "ref": "@e1", "filePaths": []string{"/etc/hosts"}})
 	if !res.IsError || !strings.Contains(toolText(res), "workspace") {
-		t.Fatalf("upload without an agent workspace must be refused: %q", toolText(res))
+		t.Fatalf("upload without a session workspace must be refused: %q", toolText(res))
 	}
 
 	mu.Lock()

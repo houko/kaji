@@ -271,3 +271,188 @@ func TestLineReaderHasNoLengthCap(t *testing.T) {
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
+
+func BenchmarkStdioRPCRoundTrip(b *testing.B) {
+	clientR, peerW := io.Pipe()
+	peerR, clientW := io.Pipe()
+	c := New(clientW, clientR, Options{})
+	defer func() {
+		_ = c.Close()
+		_ = peerW.Close()
+	}()
+
+	go func() {
+		br := bufio.NewReaderSize(peerR, 64*1024)
+		for {
+			line, err := br.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var req struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if json.Unmarshal(line, &req) != nil || len(req.ID) == 0 {
+				continue
+			}
+			resp := append([]byte(`{"jsonrpc":"2.0","id":`), req.ID...)
+			resp = append(resp, `,"result":{"ok":true,"status":"done"}}`+"\n"...)
+			if _, err := peerW.Write(resp); err != nil {
+				return
+			}
+		}
+	}()
+
+	ctx := context.Background()
+	params := map[string]any{"sessionId": "sess-1", "delta": "streaming token output"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := c.Call(ctx, "session/update", params); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkStdioRPCReadStream(b *testing.B) {
+	const batch = 256
+	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","delta":"assistant output token chunk with typical markdown content"}}` + "\n"
+	payload := strings.Repeat(line, batch)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		done := make(chan struct{})
+		count := 0
+		c := New(nopWriteCloser{io.Discard}, strings.NewReader(payload), Options{
+			Handle: func(r *Request) {
+				count++
+				if count == batch {
+					close(done)
+				}
+			},
+		})
+		<-done
+		<-c.Drained()
+		_ = c.Close()
+	}
+}
+
+func TestCallContextCancelNullResultAndInvalidEnvelope(t *testing.T) {
+	var invalid int
+	c, peer := newPair(t, Options{
+		OnInvalidLine: func([]byte, error) { invalid++ },
+	})
+	go func() {
+		req1 := peer.next(t)
+		// Both method and result present -> invalid envelope; followed by valid null result.
+		peer.write(t,
+			`{"jsonrpc":"2.0","id":1,"method":"x","result":true}`,
+			`{"jsonrpc":"2.0","id":`+string(mustJSON(t, req1["id"]))+`,"result":null}`,
+		)
+		// Second call will be canceled before any response arrives.
+		_ = peer.next(t)
+	}()
+	raw, err := c.Call(testCtx(t), "ping", nil)
+	if err != nil || string(raw) != "null" {
+		t.Fatalf("null result: raw=%q err=%v", raw, err)
+	}
+	if invalid != 1 {
+		t.Fatalf("expected 1 invalid envelope, got %d", invalid)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := c.Call(ctx, "slow", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("canceled call err = %v, want DeadlineExceeded", err)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func BenchmarkLineReader(b *testing.B) {
+	const batch = 256
+	line := `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"streaming token chunk"}}` + "\n"
+	payload := strings.Repeat(line, batch)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		lr := NewLineReader(strings.NewReader(payload))
+		n := 0
+		for l := range lr.Lines() {
+			if len(l) > 0 {
+				n++
+			}
+		}
+		if n != batch || lr.Err() != nil {
+			b.Fatalf("n=%d err=%v", n, lr.Err())
+		}
+	}
+}
+
+func BenchmarkStdioRPCRoundTrip_StringIDs(b *testing.B) {
+	clientR, peerW := io.Pipe()
+	peerR, clientW := io.Pipe()
+	c := New(clientW, clientR, Options{StringIDs: true})
+	defer func() {
+		_ = c.Close()
+		_ = peerW.Close()
+	}()
+
+	go func() {
+		br := bufio.NewReaderSize(peerR, 64*1024)
+		for {
+			line, err := br.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var req struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if json.Unmarshal(line, &req) != nil || len(req.ID) == 0 {
+				continue
+			}
+			resp := append([]byte(`{"jsonrpc":"2.0","id":`), req.ID...)
+			resp = append(resp, `,"result":{"ok":true}}`+"\n"...)
+			if _, err := peerW.Write(resp); err != nil {
+				return
+			}
+		}
+	}()
+
+	ctx := context.Background()
+	params := map[string]string{"sessionId": "sess-1", "delta": "token"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := c.Call(ctx, "session/update", params); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestParseFastWireEdgeCases(t *testing.T) {
+	var fw fastWire
+	if !parseFastWire([]byte(`{"jsonrpc":"2.0","id":"42","result":{"ok":true}}`), &fw) {
+		t.Fatal("expected fast parse for string numeric id")
+	}
+	if !fw.idPresent || !fw.idIsString || !fw.idHasNum || fw.idNum != 42 || string(fw.resultRaw) != `{"ok":true}` {
+		t.Fatalf("unexpected fastWire: %+v", fw)
+	}
+	if !parseFastWire([]byte(`{"jsonrpc":"2.0","id":null,"method":"session/update","params":[1,2]}`), &fw) {
+		t.Fatal("expected fast parse for null id notification")
+	}
+	if !fw.idNull || !fw.methodPresent || string(fw.methodRaw) != "session/update" {
+		t.Fatalf("unexpected notification fastWire: %+v", fw)
+	}
+	// Escaped method string must decline fast path so json.Unmarshal handles it.
+	if parseFastWire([]byte(`{"jsonrpc":"2.0","method":"foo\/bar"}`), &fw) {
+		t.Fatal("expected fast parse to decline escaped method string")
+	}
+}

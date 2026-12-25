@@ -11,10 +11,11 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -26,7 +27,7 @@ const (
 type groupTurnTracker struct {
 	groupID        string
 	botID          string
-	agentID        string
+	sessionID      string
 	triggerMsgID   string
 	triggerSender  string
 	triggerSnippet string
@@ -114,6 +115,7 @@ func (s *Service) ensureGroupWorkspace(g protocol.BotGroup, members []protocol.B
 		fmt.Fprintf(&brief, "- %s (@%s)%s — %s\n", m.Name, m.Handle, leadTag, firstNonEmpty(strings.TrimSpace(m.Purpose), "Bot teammate"))
 	}
 	_ = os.WriteFile(filepath.Join(dir, "GROUP.md"), []byte(brief.String()), 0o644)
+	invalidateGroupMemoryCache(dir)
 	return dir
 }
 
@@ -182,7 +184,7 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 		g.MaxAutoHops = 10
 	}
 
-	// Preserve persistent fields from existing group and prune removed member agents.
+	// Preserve persistent fields from existing group and prune removed member sessions.
 	if existing != nil {
 		if g.CreatedAt.IsZero() {
 			g.CreatedAt = existing.CreatedAt
@@ -190,14 +192,14 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 		if g.Dir == "" {
 			g.Dir = existing.Dir
 		}
-		if g.MemberAgents == nil && len(existing.MemberAgents) > 0 {
-			g.MemberAgents = make(map[string]string, len(existing.MemberAgents))
-			for bid, agID := range existing.MemberAgents {
+		if g.MemberSessions == nil && len(existing.MemberSessions) > 0 {
+			g.MemberSessions = make(map[string]string, len(existing.MemberSessions))
+			for bid, agID := range existing.MemberSessions {
 				if seenIDs[bid] {
-					g.MemberAgents[bid] = agID
-				} else if s.deps.Agents != nil && agID != "" {
-					_ = s.deps.Agents.Abort(agID)
-					_, _ = s.deps.Agents.Archive(agID, true)
+					g.MemberSessions[bid] = agID
+				} else if s.deps.Sessions != nil && agID != "" {
+					_ = s.deps.Sessions.Abort(agID)
+					_, _ = s.deps.Sessions.Archive(agID, true)
 				}
 			}
 		}
@@ -214,7 +216,7 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	return saved, nil
 }
 
-// DeleteGroup stops and archives member group agents, deletes the group and its transcript.
+// DeleteGroup stops and archives member group sessions, deletes the group and its transcript.
 func (s *Service) DeleteGroup(id string) error {
 	g, ok, err := s.deps.Store.GetBotGroup(id)
 	if err != nil {
@@ -224,11 +226,11 @@ func (s *Service) DeleteGroup(id string) error {
 		return fmt.Errorf("bot group %q not found", id)
 	}
 	s.bumpGroupRunGen(id)
-	if s.deps.Agents != nil {
-		for _, agID := range g.MemberAgents {
+	if s.deps.Sessions != nil {
+		for _, agID := range g.MemberSessions {
 			if agID != "" {
-				_ = s.deps.Agents.Abort(agID)
-				_, _ = s.deps.Agents.Archive(agID, true)
+				_ = s.deps.Sessions.Abort(agID)
+				_, _ = s.deps.Sessions.Archive(agID, true)
 			}
 		}
 	}
@@ -239,7 +241,7 @@ func (s *Service) DeleteGroup(id string) error {
 	return nil
 }
 
-// StopGroup aborts all currently running bot agents in this group and cancels any pending handoff chain.
+// StopGroup aborts all currently running bot sessions in this group and cancels any pending handoff chain.
 func (s *Service) StopGroup(groupID string) (int, error) {
 	g, ok, err := s.deps.Store.GetBotGroup(groupID)
 	if err != nil {
@@ -250,14 +252,14 @@ func (s *Service) StopGroup(groupID string) (int, error) {
 	}
 	s.bumpGroupRunGen(g.ID)
 	stopped := 0
-	if s.deps.Agents != nil {
-		for _, agID := range g.MemberAgents {
+	if s.deps.Sessions != nil {
+		for _, agID := range g.MemberSessions {
 			if agID == "" {
 				continue
 			}
-			if ag, exists := s.deps.Agents.Get(agID); exists &&
-				(ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing || len(ag.PendingPermissions) > 0) {
-				if err := s.deps.Agents.Abort(agID); err == nil {
+			if ag, exists := s.deps.Sessions.Get(agID); exists &&
+				(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
+				if err := s.deps.Sessions.Abort(agID); err == nil {
 					stopped++
 				}
 			}
@@ -335,18 +337,76 @@ func groupFileName(dir, raw string) (string, error) {
 	return name, nil
 }
 
+type cachedGroupMemory struct {
+	dir    fileFingerprint
+	shared fileFingerprint
+	files  []fileFingerprint
+	snap   protocol.BotGroupMemorySnapshot
+}
+
+func (c *cachedGroupMemory) valid() bool {
+	if !c.dir.valid() || !c.shared.valid() {
+		return false
+	}
+	for i := range c.files {
+		if !c.files[i].valid() {
+			return false
+		}
+	}
+	return true
+}
+
+const maxGroupMemCacheEntries = 256
+
+var (
+	groupMemCacheMu sync.RWMutex
+	groupMemCache   = make(map[string]*cachedGroupMemory)
+)
+
+func invalidateGroupMemoryCache(dir string) {
+	if dir == "" {
+		return
+	}
+	groupMemCacheMu.Lock()
+	delete(groupMemCache, dir)
+	groupMemCacheMu.Unlock()
+}
+
+func cloneGroupMemorySnapshot(snap protocol.BotGroupMemorySnapshot, groupID string) protocol.BotGroupMemorySnapshot {
+	snap.GroupID = groupID
+	if len(snap.Files) > 0 {
+		snap.Files = slices.Clone(snap.Files)
+	}
+	return snap
+}
+
 func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapshot {
 	snap := protocol.BotGroupMemorySnapshot{
 		GroupID: g.ID,
 		Dir:     g.Dir,
 	}
-	if strings.TrimSpace(g.Dir) == "" {
+	dir := strings.TrimSpace(g.Dir)
+	if dir == "" {
 		return snap
 	}
-	if raw, err := os.ReadFile(filepath.Join(g.Dir, groupMemoryFileName)); err == nil {
-		snap.SharedMemory = string(raw)
+	groupMemCacheMu.RLock()
+	cached := groupMemCache[dir]
+	groupMemCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cloneGroupMemorySnapshot(cached.snap, g.ID)
 	}
-	entries, err := os.ReadDir(g.Dir)
+
+	sharedPath := filepath.Join(dir, groupMemoryFileName)
+	entry := &cachedGroupMemory{
+		dir:    statFingerprint(dir),
+		shared: statFingerprint(sharedPath),
+	}
+	if entry.shared.exists {
+		if raw, err := os.ReadFile(sharedPath); err == nil {
+			snap.SharedMemory = string(raw)
+		}
+	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return snap
 	}
@@ -358,13 +418,14 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 		if strings.EqualFold(de.Name(), groupMetaFileName) || strings.EqualFold(de.Name(), groupMemoryFileName) {
 			continue
 		}
-		info, err := de.Info()
-		if err != nil {
+		full := filepath.Join(dir, de.Name())
+		fp := statFingerprint(full)
+		if !fp.exists {
 			continue
 		}
-		full := filepath.Join(g.Dir, de.Name())
+		entry.files = append(entry.files, fp)
 		content := ""
-		if info.Size() <= 32*1024 {
+		if fp.fileSize() <= 32*1024 {
 			if raw, rErr := os.ReadFile(full); rErr == nil {
 				content = string(raw)
 			}
@@ -373,15 +434,25 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 			Name:      de.Name(),
 			RelPath:   de.Name(),
 			Content:   content,
-			SizeBytes: info.Size(),
-			UpdatedAt: info.ModTime().UTC(),
+			SizeBytes: fp.fileSize(),
+			UpdatedAt: fp.modTimeUTC(),
 		})
 	}
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].UpdatedAt.After(files[j].UpdatedAt)
 	})
 	snap.Files = files
-	return snap
+
+	cachedSnap := snap
+	cachedSnap.GroupID = ""
+	entry.snap = cachedSnap
+	groupMemCacheMu.Lock()
+	if len(groupMemCache) >= maxGroupMemCacheEntries {
+		clear(groupMemCache)
+	}
+	groupMemCache[dir] = entry
+	groupMemCacheMu.Unlock()
+	return cloneGroupMemorySnapshot(snap, g.ID)
 }
 
 // GetGroupMemory returns the group's shared SHARED_MEMORY.md and shared workspace files.
@@ -452,6 +523,7 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
+	invalidateGroupMemoryCache(g.Dir)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
 }
@@ -485,6 +557,7 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	if err := os.WriteFile(filepath.Join(g.Dir, name), []byte(req.Content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
+	invalidateGroupMemoryCache(g.Dir)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
 }
@@ -506,12 +579,13 @@ func (s *Service) DeleteGroupFile(req protocol.BotGroupFileDeleteRequest) (proto
 		if err := os.Remove(filepath.Join(g.Dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return protocol.BotGroupMemorySnapshot{}, err
 		}
+		invalidateGroupMemoryCache(g.Dir)
 	}
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
 	return readGroupMemorySnapshot(g), nil
 }
 
-// ClearGroupMessages resets the group transcript and rotates member group agents for a fresh conversation.
+// ClearGroupMessages resets the group transcript and rotates member group sessions for a fresh conversation.
 func (s *Service) ClearGroupMessages(groupID string) (protocol.BotGroup, error) {
 	g, ok, err := s.deps.Store.GetBotGroup(groupID)
 	if err != nil {
@@ -521,18 +595,18 @@ func (s *Service) ClearGroupMessages(groupID string) (protocol.BotGroup, error) 
 		return protocol.BotGroup{}, fmt.Errorf("bot group %q not found", groupID)
 	}
 	s.bumpGroupRunGen(g.ID)
-	if s.deps.Agents != nil {
-		for _, agID := range g.MemberAgents {
+	if s.deps.Sessions != nil {
+		for _, agID := range g.MemberSessions {
 			if agID != "" {
-				_ = s.deps.Agents.Abort(agID)
-				_, _ = s.deps.Agents.Archive(agID, true)
+				_ = s.deps.Sessions.Abort(agID)
+				_, _ = s.deps.Sessions.Archive(agID, true)
 			}
 		}
 	}
 	if err := s.deps.Store.ClearBotGroupMessages(g.ID); err != nil {
 		return protocol.BotGroup{}, err
 	}
-	g.MemberAgents = nil
+	g.MemberSessions = nil
 	saved, err := s.deps.Store.SaveBotGroup(g)
 	if err != nil {
 		return protocol.BotGroup{}, err
@@ -580,7 +654,7 @@ func (s *Service) ContinueWithBot(ctx context.Context, req protocol.BotGroupCont
 	if err != nil {
 		return protocol.BotGroupContinueResponse{}, err
 	}
-	return protocol.BotGroupContinueResponse{Bot: chatRes.Bot, Agent: chatRes.Agent}, nil
+	return protocol.BotGroupContinueResponse{Bot: chatRes.Bot, Session: chatRes.Session}, nil
 }
 
 func (s *Service) ListGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
@@ -619,7 +693,7 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 	senderHandle := ""
 	senderProvider := ""
 	senderModel := ""
-	agentID := ""
+	sessionID := ""
 	hop := req.Hop
 	replyToID := strings.TrimSpace(req.ReplyToID)
 
@@ -643,7 +717,7 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 				if replyToID == "" {
 					replyToID = tr.triggerMsgID
 				}
-				agentID = tr.agentID
+				sessionID = tr.sessionID
 				matched = true
 				break
 			}
@@ -690,7 +764,7 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 		Model:          senderModel,
 		Content:        content,
 		Mentions:       mentions,
-		AgentID:        agentID,
+		SessionID:      sessionID,
 		ItemID:         req.ItemID,
 		ReplyToID:      replyToID,
 		ReplyToSender:  replyToSender,
@@ -711,11 +785,11 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 		nextHop = 1
 	}
 
-	woken, agentIDs := s.wakeGroupBots(ctx, g, members, msg, targets, nextHop, allowPass)
+	woken, sessionIDs := s.wakeGroupBots(ctx, g, members, msg, targets, nextHop, allowPass)
 	return protocol.BotGroupSendResponse{
-		Message:   msg,
-		WokenBots: woken,
-		AgentIDs:  agentIDs,
+		Message:    msg,
+		WokenBots:  woken,
+		SessionIDs: sessionIDs,
 	}, nil
 }
 
@@ -824,21 +898,66 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 	bestIdx := -1
 	bestScore := 0
 	tied := false
-	for i, m := range active {
+	var tokBuf [64]byte
+	for i := range active {
+		m := &active[i]
 		score := 0
-		if h := strings.ToLower(m.Handle); len(h) >= 3 && strings.Contains(lower, h) {
+		if len(m.Handle) >= 3 && containsFoldASCIIOrLower(lower, m.Handle) {
 			score += 4
 		}
-		if name := strings.ToLower(strings.TrimSpace(m.Name)); len(name) >= 2 && strings.Contains(lower, name) {
+		if name := strings.TrimSpace(m.Name); len(name) >= 2 && containsFoldASCIIOrLower(lower, name) {
 			score += 4
 		}
-		for _, tok := range strings.FieldsFunc(strings.ToLower(m.Purpose), func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 127)
-		}) {
-			if len(tok) < 3 {
-				continue
+		purpose := m.Purpose
+		pLen := len(purpose)
+		for pos := 0; pos < pLen; {
+			b := purpose[pos]
+			if b < 128 {
+				if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')) {
+					pos++
+					continue
+				}
+				start := pos
+				n := 0
+				asciiOnly := true
+				for pos < pLen {
+					c := purpose[pos]
+					if c >= 128 {
+						asciiOnly = false
+						break
+					}
+					if c >= 'A' && c <= 'Z' {
+						c += 'a' - 'A'
+					} else if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+						break
+					}
+					if n < len(tokBuf) {
+						tokBuf[n] = c
+						n++
+					}
+					pos++
+				}
+				if asciiOnly {
+					if n >= 3 && n < len(tokBuf) && strings.Contains(lower, string(tokBuf[:n])) {
+						score++
+					} else if n >= len(tokBuf) && strings.Contains(lower, strings.ToLower(purpose[start:pos])) {
+						score++
+					}
+					continue
+				}
+				pos = start
 			}
-			if strings.Contains(lower, tok) {
+			// Non-ASCII fallback for this token.
+			start := pos
+			for pos < pLen {
+				c := purpose[pos]
+				if c < 128 && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+					break
+				}
+				pos++
+			}
+			tok := purpose[start:pos]
+			if len(tok) >= 3 && strings.Contains(lower, strings.ToLower(tok)) {
 				score++
 			}
 		}
@@ -854,6 +973,31 @@ func pickBestFitMember(content string, active []protocol.Bot) (protocol.Bot, boo
 		return active[bestIdx], true
 	}
 	return protocol.Bot{}, false
+}
+
+func containsFoldASCIIOrLower(lowerHaystack, needle string) bool {
+	if len(needle) == 0 {
+		return true
+	}
+	if len(needle) <= 64 {
+		var buf [64]byte
+		allASCII := true
+		for i := 0; i < len(needle); i++ {
+			c := needle[i]
+			if c >= 128 {
+				allASCII = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		if allASCII {
+			return strings.Contains(lowerHaystack, string(buf[:len(needle)]))
+		}
+	}
+	return strings.Contains(lowerHaystack, strings.ToLower(needle))
 }
 
 func (s *Service) wakeGroupBots(
@@ -872,7 +1016,7 @@ func (s *Service) wakeGroupBots(
 	for _, mb := range targets {
 		woken = append(woken, mb.Handle)
 	}
-	if s.deps.Agents == nil || !s.botsEnabled() {
+	if s.deps.Sessions == nil || !s.botsEnabled() {
 		return woken, nil
 	}
 
@@ -881,10 +1025,10 @@ func (s *Service) wakeGroupBots(
 	maxHops := g.EffectiveMaxAutoHops()
 	triggerSnippet := protocol.PreviewText(protocol.PlainMarkdown(trigger.Content))
 
-	var agentIDs []string
+	var sessionIDs []string
 	groupDirty := false
-	if g.MemberAgents == nil {
-		g.MemberAgents = make(map[string]string)
+	if g.MemberSessions == nil {
+		g.MemberSessions = make(map[string]string)
 	}
 	if g.Dir == "" {
 		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
@@ -900,7 +1044,7 @@ func (s *Service) wakeGroupBots(
 			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("@%s could not start reply: %v", mb.Handle, err), true)
 			continue
 		}
-		agentIDs = append(agentIDs, ag.ID)
+		sessionIDs = append(sessionIDs, ag.ID)
 		if changed {
 			groupDirty = true
 		}
@@ -911,7 +1055,7 @@ func (s *Service) wakeGroupBots(
 			s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
 		}
 	}
-	return woken, agentIDs
+	return woken, sessionIDs
 }
 
 func (s *Service) dispatchGroupMemberTurn(
@@ -927,14 +1071,14 @@ func (s *Service) dispatchGroupMemberTurn(
 	maxHops int,
 	runGen uint64,
 	allowPass bool,
-) (protocol.AgentSnapshot, bool, error) {
+) (protocol.SessionSnapshot, bool, error) {
 	snap, err := ReadMemorySnapshot(mb.ID, mb.Dir)
 	if err != nil {
-		return protocol.AgentSnapshot{}, false, err
+		return protocol.SessionSnapshot{}, false, err
 	}
 	sysPrompt := BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files)
 	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, maxHops, allowPass)
-	wantMode := mapBotPermToAgentMode(mb.PermissionMode)
+	wantMode := mapBotPermToSessionMode(mb.PermissionMode)
 
 	tracker := &groupTurnTracker{
 		groupID:        g.ID,
@@ -948,20 +1092,20 @@ func (s *Service) dispatchGroupMemberTurn(
 		allowPass:      allowPass,
 	}
 
-	// Reuse the bot's dedicated group-scoped agent session if compatible and unarchived.
-	if existingID := g.MemberAgents[mb.ID]; existingID != "" {
-		if existing, ok := s.deps.Agents.Get(existingID); ok && !existing.Archived &&
+	// Reuse the bot's dedicated group-scoped session if compatible and unarchived.
+	if existingID := g.MemberSessions[mb.ID]; existingID != "" {
+		if existing, ok := s.deps.Sessions.Get(existingID); ok && !existing.Archived &&
 			existing.Provider == mb.Provider &&
 			existing.Model == mb.Model &&
 			existing.Mode == wantMode {
-			tracker.agentID = existing.ID
-			tracker.afterSeq = s.latestAgentSeq(existing.ID)
+			tracker.sessionID = existing.ID
+			tracker.afterSeq = s.latestSessionSeq(existing.ID)
 			s.groupMu.Lock()
 			s.groupTurns[existing.ID] = tracker
 			s.groupMu.Unlock()
 
-			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
-				AgentID:            existing.ID,
+			sent, sendErr := s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{
+				SessionID:          existing.ID,
 				Text:               turnPrompt,
 				ActiveTurnBehavior: "queue",
 			})
@@ -993,9 +1137,9 @@ func (s *Service) dispatchGroupMemberTurn(
 		labels["kaji.bot_item_id"] = trigger.ItemID
 	}
 
-	created, createErr := s.deps.Agents.Create(protocol.CreateAgentRequest{
+	created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 		Cwd: cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:        mb.Provider,
 			Model:           mb.Model,
 			Mode:            wantMode,
@@ -1013,28 +1157,28 @@ func (s *Service) dispatchGroupMemberTurn(
 			delete(s.pendingGroupTurns, pKey)
 		}
 		s.groupMu.Unlock()
-		return protocol.AgentSnapshot{}, false, createErr
+		return protocol.SessionSnapshot{}, false, createErr
 	}
 
 	s.groupMu.Lock()
 	if s.pendingGroupTurns[pKey] == tracker {
 		delete(s.pendingGroupTurns, pKey)
-		tracker.agentID = created.ID
+		tracker.sessionID = created.ID
 		s.groupTurns[created.ID] = tracker
 	}
 	s.groupMu.Unlock()
 
-	g.MemberAgents[mb.ID] = created.ID
+	g.MemberSessions[mb.ID] = created.ID
 	return created, true, nil
 }
 
-func (s *Service) latestAgentSeq(agentID string) int64 {
-	if s.deps.Agents == nil || agentID == "" {
+func (s *Service) latestSessionSeq(sessionID string) int64 {
+	if s.deps.Sessions == nil || sessionID == "" {
 		return 0
 	}
-	res, err := s.deps.Agents.FetchTimeline(protocol.FetchTimelineRequest{
-		AgentID: agentID,
-		Limit:   1,
+	res, err := s.deps.Sessions.FetchTimeline(protocol.FetchTimelineRequest{
+		SessionID: sessionID,
+		Limit:     1,
 	})
 	if err != nil || len(res.Rows) == 0 {
 		return 0
@@ -1042,13 +1186,13 @@ func (s *Service) latestAgentSeq(agentID string) int64 {
 	return res.Rows[len(res.Rows)-1].Sequence
 }
 
-func (s *Service) extractGroupReplyAfter(agentID string, afterSeq int64) (string, int64) {
-	if s.deps.Agents == nil || agentID == "" {
+func (s *Service) extractGroupReplyAfter(sessionID string, afterSeq int64) (string, int64) {
+	if s.deps.Sessions == nil || sessionID == "" {
 		return "", afterSeq
 	}
-	res, err := s.deps.Agents.FetchTimeline(protocol.FetchTimelineRequest{
-		AgentID: agentID,
-		Limit:   200,
+	res, err := s.deps.Sessions.FetchTimeline(protocol.FetchTimelineRequest{
+		SessionID: sessionID,
+		Limit:     200,
 	})
 	if err != nil || len(res.Rows) == 0 {
 		return "", afterSeq
@@ -1081,21 +1225,21 @@ func (s *Service) extractGroupReplyAfter(agentID string, afterSeq int64) (string
 	return strings.TrimSpace(b.String()), maxSeq
 }
 
-func (s *Service) handleGroupTurnSettled(ev agent.TurnSettled) {
-	if ev.Agent.Labels["kaji.bot_role"] != "group" {
+func (s *Service) handleGroupTurnSettled(ev session.TurnSettled) {
+	if ev.Session.Labels["kaji.bot_role"] != "group" {
 		return
 	}
-	groupID := ev.Agent.Labels["kaji.bot_group_id"]
-	botID := ev.Agent.Labels["kaji.bot_id"]
+	groupID := ev.Session.Labels["kaji.bot_group_id"]
+	botID := ev.Session.Labels["kaji.bot_id"]
 	if groupID == "" || botID == "" {
 		return
 	}
 
 	s.groupMu.Lock()
-	tr := s.groupTurns[ev.Agent.ID]
+	tr := s.groupTurns[ev.Session.ID]
 	if tr != nil {
 		if !ev.Continues {
-			delete(s.groupTurns, ev.Agent.ID)
+			delete(s.groupTurns, ev.Session.ID)
 		}
 	} else if pending := s.pendingGroupTurns[groupTurnKey(groupID, botID)]; pending != nil {
 		tr = pending
@@ -1107,7 +1251,7 @@ func (s *Service) handleGroupTurnSettled(ev agent.TurnSettled) {
 	hasTracker := tr != nil
 	if hasTracker {
 		snap = *tr
-		snap.agentID = ev.Agent.ID
+		snap.sessionID = ev.Session.ID
 		if ev.Continues {
 			tr.postedViaMCP = false
 		}
@@ -1118,11 +1262,11 @@ func (s *Service) handleGroupTurnSettled(ev agent.TurnSettled) {
 		return
 	}
 
-	// Capture assistant reply asynchronously so we never block agent.Manager callbacks.
+	// Capture assistant reply asynchronously so we never block session.Manager callbacks.
 	go s.finalizeGroupTurn(ev, snap)
 }
 
-func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
+func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker) {
 	select {
 	case <-s.stopCh:
 		return
@@ -1132,11 +1276,11 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 		return
 	}
 
-	replyText, maxSeq := s.extractGroupReplyAfter(tr.agentID, tr.afterSeq)
+	replyText, maxSeq := s.extractGroupReplyAfter(tr.sessionID, tr.afterSeq)
 
 	// Advance afterSeq if a queued follow-up turn is continuing on the same tracker.
 	s.groupMu.Lock()
-	if cur := s.groupTurns[tr.agentID]; cur != nil && cur.groupID == tr.groupID && cur.runGen == tr.runGen {
+	if cur := s.groupTurns[tr.sessionID]; cur != nil && cur.groupID == tr.groupID && cur.runGen == tr.runGen {
 		cur.afterSeq = maxSeq
 	}
 	s.groupMu.Unlock()
@@ -1155,7 +1299,7 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 
 	if replyText == "" {
 		if ev.Failed {
-			errDetail := strings.TrimSpace(ev.Agent.LastError)
+			errDetail := strings.TrimSpace(ev.Session.LastError)
 			if errDetail == "" {
 				errDetail = "turn failed without output"
 			}
@@ -1182,7 +1326,7 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 		Model:          mb.Model,
 		Content:        replyText,
 		Mentions:       mentions,
-		AgentID:        tr.agentID,
+		SessionID:      tr.sessionID,
 		ItemID:         tr.itemID,
 		ReplyToID:      tr.triggerMsgID,
 		ReplyToSender:  tr.triggerSender,

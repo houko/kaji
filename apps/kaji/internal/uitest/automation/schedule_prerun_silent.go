@@ -63,13 +63,13 @@ func SchedulePreRunSilentVisual(t *testing.T) {
 	// "CI watch" above also matches the form's name field, so the card may not be listed yet.
 	app.WaitFor(card, 5*time.Second)
 
-	// Nothing to do: the check exits 2 and the run is skipped without an agent.
+	// Nothing to do: the check exits 2 and the run is skipped without a session.
 	app.Press(card + " >> text:/Run now/")
-	if run := fixture.WaitScheduleRun(t, cl, sc.ID, 1); run.Status != protocol.ScheduleRunSkipped || run.AgentID != "" {
+	if run := fixture.WaitScheduleRun(t, cl, sc.ID, 1); run.Status != protocol.ScheduleRunSkipped || run.SessionID != "" {
 		t.Fatalf("first run: %+v", run)
 	}
 
-	// CI turns red: the check passes, the agent runs, and the silent round ends quietly.
+	// CI turns red: the check passes, the session runs, and the silent round ends quietly.
 	if err := os.WriteFile(filepath.Join(sc.Cwd, ".ci-red"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +78,8 @@ func SchedulePreRunSilentVisual(t *testing.T) {
 	if !run.Quiet() {
 		t.Fatalf("second run: %+v", run)
 	}
-	if a := fixture.AgentAttention(t, cl, run.AgentID); a.AttentionRequired || !a.Archived {
-		t.Fatalf("quiet round agent: attention=%v archived=%v", a.AttentionRequired, a.Archived)
+	if a := fixture.SessionAttention(t, cl, run.SessionID); a.AttentionRequired || !a.Archived {
+		t.Fatalf("quiet round session: attention=%v archived=%v", a.AttentionRequired, a.Archived)
 	}
 
 	app.Press(card + " >> text:/Sessions/")

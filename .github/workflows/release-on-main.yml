@@ -1,20 +1,23 @@
 name: Release main
-# Tags the newest commit of every push to main, with the version .github/scripts/next-version.sh gives, and starts the desktop release on the tag.
+# Tags the newest commit of main, with the version .github/scripts/next-version.sh gives, and starts the release on the tag. No tests run before it: a release that fails is fixed by the next merge.
 on:
   push:
     branches: [main]
+  # Releases main again by hand, for example after the release secrets were set.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run at a time, and of those that wait only the newest stays. Each run releases what main holds when it starts, so merges in quick succession share a release and the last one is always in it.
 concurrency:
   group: release-main
   cancel-in-progress: false
 
 jobs:
   tag:
-    if: github.repository == 'yldm-ai/kaji'
-    runs-on: ubuntu-latest
+    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: write
@@ -44,27 +47,28 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: steps.secrets.outputs.ready == 'true'
         with:
-          ref: ${{ github.sha }}
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Tag the commit and start its release
         if: steps.secrets.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # The workflow token may not tag a commit whose workflow files differ from those on main (HTTP 403). A newer commit changed them then, and its own run releases both.
-          if ! git diff --quiet "$SHA" origin/main -- .github/workflows; then
-            echo "Not released: main has newer workflow files than $SHA. The next commit is released." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          SHA=$(git rev-parse HEAD)
           version=$(.github/scripts/next-version.sh "$SHA")
           if [[ -z "$version" ]]; then
             echo "$SHA is already released." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$SHA" >/dev/null
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$SHA" >/dev/null; then
+            # The workflow token may not tag a commit whose workflow files differ from those on main (HTTP 403). A commit merged since the checkout changed them then, and its own run releases both.
+            git fetch --quiet origin main
+            if git diff --quiet "$SHA" origin/main -- .github/workflows; then exit 1; fi
+            echo "Not released: main has newer workflow files than $SHA. The run of the newer commit releases both." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # A tag made with this token starts no workflow, but the token may start one.
           gh workflow run backend-release.yml --repo "$GITHUB_REPOSITORY" --ref "v$version"
           echo "Releasing v$version from $SHA." >> "$GITHUB_STEP_SUMMARY"

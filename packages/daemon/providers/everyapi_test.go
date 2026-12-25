@@ -134,7 +134,7 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 	}
 	// The routed profile shares the session store of the provider it runs and must not list it twice.
 	pp, _ := r.profile(protocol.EveryAPIClaudeProviderID)
-	if list, err := pp.ListSessions(context.Background(), ""); err != nil || list != nil {
+	if list, err := pp.ListProviderSessions(context.Background(), ""); err != nil || list != nil {
 		t.Errorf("sessions = %v, %v", list, err)
 	}
 	if bin, prefix, ok := pp.resolvedBinary(); !ok || prefix != nil || bin != filepath.Join(dir, "claude") {
@@ -227,11 +227,11 @@ func TestEveryAPICodexAppServer(t *testing.T) {
 	asked := false
 	_, err := p.RunTurn(context.Background(), TurnRequest{
 		Cwd: t.TempDir(), Prompt: "deploy", Env: map[string]string{"PATH": os.Getenv("PATH")},
-		AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 			asked = true
 			return protocol.PermissionAllowAlways, nil
 		},
-		AskQuestion: func(_ context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 			return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
 		},
 	}, sink)

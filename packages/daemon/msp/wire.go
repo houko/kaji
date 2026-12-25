@@ -4,7 +4,7 @@ package msp
 
 import (
 	"encoding/json"
-	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -61,14 +61,16 @@ func (d Delta) Apply(it Item) (Item, bool) {
 	case field == "output":
 		it.VisibleOutput += d.Delta
 	case strings.HasPrefix(field, "summary."):
-		var idx int
-		if _, err := fmt.Sscanf(field, "summary.%d", &idx); err != nil || idx < 0 {
+		idx, ok := parseSummaryIndex(field[len("summary."):])
+		if !ok {
 			return it, false
 		}
-		summary := append([]string(nil), it.Summary...)
-		for len(summary) <= idx {
-			summary = append(summary, "")
+		newLen := len(it.Summary)
+		if idx >= newLen {
+			newLen = idx + 1
 		}
+		summary := make([]string, newLen)
+		copy(summary, it.Summary)
 		summary[idx] += d.Delta
 		it.Summary = summary
 	default:
@@ -94,15 +96,377 @@ type ToolArgs struct {
 // ParseArgs decodes the item's JSON argument string.
 func (it Item) ParseArgs() (ToolArgs, map[string]any, bool) {
 	var args ToolArgs
-	var raw map[string]any
 	if it.Args == "" {
 		return args, nil, true
 	}
-	if json.Unmarshal([]byte(it.Args), &args) != nil {
+	if raw, ok, handled := parseFlatJSONArgs(it.Args, &args); handled {
+		if !ok {
+			return ToolArgs{}, nil, false
+		}
+		return args, raw, true
+	}
+	var raw map[string]any
+	if json.Unmarshal([]byte(it.Args), &raw) != nil {
 		return args, nil, false
 	}
-	_ = json.Unmarshal([]byte(it.Args), &raw)
+	if !extractToolArgs(raw, &args) {
+		return ToolArgs{}, nil, false
+	}
 	return args, raw, true
+}
+
+func skipJSONWS(s string, i int) int {
+	for i < len(s) {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// scanSimpleJSONString scans a JSON string starting at s[i] == '"'. It returns the decoded string,
+// next index, whether the string is valid, and whether it was handled without falling back to encoding/json
+// (returns handled=false on \u escapes or control bytes so encoding/json preserves exact UTF-16/error semantics).
+func scanSimpleJSONString(s string, i int) (val string, next int, ok, handled bool) {
+	if i >= len(s) || s[i] != '"' {
+		return "", i, false, true
+	}
+	i++
+	start := i
+	for i < len(s) {
+		c := s[i]
+		if c == '"' {
+			return s[start:i], i + 1, true, true
+		}
+		if c == '\\' {
+			break
+		}
+		if c < 0x20 || c >= 0x80 {
+			return "", i, false, false
+		}
+		i++
+	}
+	if i >= len(s) {
+		return "", i, false, true
+	}
+	// Has backslash escape: decode common ASCII escapes into a stack-backed buffer.
+	var stackBuf [256]byte
+	buf := append(stackBuf[:0], s[start:i]...)
+	for i < len(s) {
+		c := s[i]
+		if c == '"' {
+			return string(buf), i + 1, true, true
+		}
+		if c == '\\' {
+			i++
+			if i >= len(s) {
+				return "", i, false, true
+			}
+			switch s[i] {
+			case '"', '\\', '/':
+				buf = append(buf, s[i])
+			case 'b':
+				buf = append(buf, '\b')
+			case 'f':
+				buf = append(buf, '\f')
+			case 'n':
+				buf = append(buf, '\n')
+			case 'r':
+				buf = append(buf, '\r')
+			case 't':
+				buf = append(buf, '\t')
+			default:
+				return "", i, false, false
+			}
+			i++
+			continue
+		}
+		if c < 0x20 || c >= 0x80 {
+			return "", i, false, false
+		}
+		buf = append(buf, c)
+		i++
+	}
+	return "", i, false, true
+}
+
+func matchToolArgField(k string, args *ToolArgs) (dst *string, bit uint16, exact bool) {
+	switch k {
+	case "objective":
+		return &args.Objective, 1 << 0, true
+	case "role":
+		return &args.Role, 1 << 1, true
+	case "command":
+		return &args.Command, 1 << 2, true
+	case "path":
+		return &args.Path, 1 << 3, true
+	case "find":
+		return &args.Find, 1 << 4, true
+	case "replace":
+		return &args.Replace, 1 << 5, true
+	case "content":
+		return &args.Content, 1 << 6, true
+	case "query":
+		return &args.Query, 1 << 7, true
+	case "pattern":
+		return &args.Pattern, 1 << 8, true
+	case "url":
+		return &args.URL, 1 << 9, true
+	}
+	switch len(k) {
+	case 3:
+		if strings.EqualFold(k, "url") {
+			return &args.URL, 1 << 9, false
+		}
+	case 4:
+		if strings.EqualFold(k, "role") {
+			return &args.Role, 1 << 1, false
+		}
+		if strings.EqualFold(k, "path") {
+			return &args.Path, 1 << 3, false
+		}
+		if strings.EqualFold(k, "find") {
+			return &args.Find, 1 << 4, false
+		}
+	case 5:
+		if strings.EqualFold(k, "query") {
+			return &args.Query, 1 << 7, false
+		}
+	case 7:
+		if strings.EqualFold(k, "command") {
+			return &args.Command, 1 << 2, false
+		}
+		if strings.EqualFold(k, "replace") {
+			return &args.Replace, 1 << 5, false
+		}
+		if strings.EqualFold(k, "content") {
+			return &args.Content, 1 << 6, false
+		}
+		if strings.EqualFold(k, "pattern") {
+			return &args.Pattern, 1 << 8, false
+		}
+	case 9:
+		if strings.EqualFold(k, "objective") {
+			return &args.Objective, 1 << 0, false
+		}
+	}
+	return nil, 0, false
+}
+
+// parseFlatJSONArgs parses flat JSON objects with string/null/bool/number values in a single pass
+// without converting s to []byte or invoking encoding/json reflection. Complex or nested JSON falls
+// back to encoding/json (handled=false).
+func parseFlatJSONArgs(s string, args *ToolArgs) (raw map[string]any, ok, handled bool) {
+	i := skipJSONWS(s, 0)
+	if i >= len(s) || s[i] != '{' {
+		return nil, false, false
+	}
+	i = skipJSONWS(s, i+1)
+	raw = make(map[string]any, 8)
+	if i < len(s) && s[i] == '}' {
+		i = skipJSONWS(s, i+1)
+		if i != len(s) {
+			return nil, false, true
+		}
+		return raw, true, true
+	}
+	var exactMask uint16
+	for {
+		k, next, valid, okH := scanSimpleJSONString(s, i)
+		if !okH {
+			return nil, false, false
+		}
+		if !valid {
+			return nil, false, true
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return nil, false, true
+		}
+		i = skipJSONWS(s, i+1)
+		if i >= len(s) {
+			return nil, false, true
+		}
+		dst, bit, exact := matchToolArgField(k, args)
+		switch s[i] {
+		case '"':
+			v, next2, valid2, okH2 := scanSimpleJSONString(s, i)
+			if !okH2 {
+				return nil, false, false
+			}
+			if !valid2 {
+				return nil, false, true
+			}
+			i = next2
+			raw[k] = v
+			if dst != nil {
+				if exact {
+					*dst = v
+					exactMask |= bit
+				} else if exactMask&bit == 0 {
+					*dst = v
+				}
+			}
+		case 'n':
+			if !strings.HasPrefix(s[i:], "null") {
+				return nil, false, true
+			}
+			i += 4
+			raw[k] = nil
+		case 't':
+			if !strings.HasPrefix(s[i:], "true") {
+				return nil, false, true
+			}
+			if dst != nil {
+				return nil, false, true
+			}
+			i += 4
+			raw[k] = true
+		case 'f':
+			if !strings.HasPrefix(s[i:], "false") {
+				return nil, false, true
+			}
+			if dst != nil {
+				return nil, false, true
+			}
+			i += 5
+			raw[k] = false
+		case '{', '[':
+			return nil, false, false
+		default:
+			if dst != nil {
+				return nil, false, false
+			}
+			// Simple JSON number
+			start := i
+			if s[i] == '-' {
+				i++
+			}
+			if i >= len(s) || s[i] < '0' || s[i] > '9' {
+				return nil, false, false
+			}
+			for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-') {
+				i++
+			}
+			num, err := strconv.ParseFloat(s[start:i], 64)
+			if err != nil {
+				return nil, false, false
+			}
+			raw[k] = num
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return nil, false, true
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			i = skipJSONWS(s, i+1)
+			if i != len(s) {
+				return nil, false, true
+			}
+			return raw, true, true
+		}
+		return nil, false, true
+	}
+}
+
+func parseSummaryIndex(s string) (int, bool) {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	if i < len(s) && s[i] == '+' {
+		i++
+	}
+	start := i
+	n := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		if n > (1<<30)/10 {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+		i++
+	}
+	if i == start {
+		return 0, false
+	}
+	return n, true
+}
+
+func extractToolArgs(raw map[string]any, args *ToolArgs) bool {
+	var exactMask uint16
+	for k, v := range raw {
+		var dst *string
+		var bit uint16
+		exact := false
+		switch k {
+		case "objective":
+			dst, bit, exact = &args.Objective, 1<<0, true
+		case "role":
+			dst, bit, exact = &args.Role, 1<<1, true
+		case "command":
+			dst, bit, exact = &args.Command, 1<<2, true
+		case "path":
+			dst, bit, exact = &args.Path, 1<<3, true
+		case "find":
+			dst, bit, exact = &args.Find, 1<<4, true
+		case "replace":
+			dst, bit, exact = &args.Replace, 1<<5, true
+		case "content":
+			dst, bit, exact = &args.Content, 1<<6, true
+		case "query":
+			dst, bit, exact = &args.Query, 1<<7, true
+		case "pattern":
+			dst, bit, exact = &args.Pattern, 1<<8, true
+		case "url":
+			dst, bit, exact = &args.URL, 1<<9, true
+		default:
+			switch {
+			case strings.EqualFold(k, "objective"):
+				dst, bit = &args.Objective, 1<<0
+			case strings.EqualFold(k, "role"):
+				dst, bit = &args.Role, 1<<1
+			case strings.EqualFold(k, "command"):
+				dst, bit = &args.Command, 1<<2
+			case strings.EqualFold(k, "path"):
+				dst, bit = &args.Path, 1<<3
+			case strings.EqualFold(k, "find"):
+				dst, bit = &args.Find, 1<<4
+			case strings.EqualFold(k, "replace"):
+				dst, bit = &args.Replace, 1<<5
+			case strings.EqualFold(k, "content"):
+				dst, bit = &args.Content, 1<<6
+			case strings.EqualFold(k, "query"):
+				dst, bit = &args.Query, 1<<7
+			case strings.EqualFold(k, "pattern"):
+				dst, bit = &args.Pattern, 1<<8
+			case strings.EqualFold(k, "url"):
+				dst, bit = &args.URL, 1<<9
+			default:
+				continue
+			}
+		}
+		if v == nil {
+			continue
+		}
+		s, ok := v.(string)
+		if !ok {
+			return false
+		}
+		if exact {
+			*dst = s
+			exactMask |= bit
+		} else if exactMask&bit == 0 {
+			*dst = s
+		}
+	}
+	return true
 }
 
 // Approval is a pending escalation (approval/requested, approval/updated).
@@ -273,11 +637,42 @@ type Patch struct {
 
 // UnifiedDiff renders the patch as a unified diff.
 func (p Patch) UnifiedDiff() string {
-	var b strings.Builder
+	total := 0
 	for _, f := range p.Files {
-		fmt.Fprintf(&b, "--- a/%s\n+++ b/%s\n", f.Path, f.Path)
+		total += len("--- a/\n+++ b/\n") + 2*len(f.Path)
 		for _, h := range f.Hunks {
-			fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n%s\n", h.OldStart, h.OldLines, h.NewStart, h.NewLines, strings.Join(h.Lines, "\n"))
+			total += 32 // "@@ -a,b +c,d @@\n" + trailing "\n"
+			for _, line := range h.Lines {
+				total += len(line) + 1
+			}
+		}
+	}
+	var b strings.Builder
+	b.Grow(total)
+	var numBuf [24]byte
+	for _, f := range p.Files {
+		b.WriteString("--- a/")
+		b.WriteString(f.Path)
+		b.WriteString("\n+++ b/")
+		b.WriteString(f.Path)
+		b.WriteByte('\n')
+		for _, h := range f.Hunks {
+			b.WriteString("@@ -")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.OldStart), 10))
+			b.WriteByte(',')
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.OldLines), 10))
+			b.WriteString(" +")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.NewStart), 10))
+			b.WriteByte(',')
+			b.Write(strconv.AppendInt(numBuf[:0], int64(h.NewLines), 10))
+			b.WriteString(" @@\n")
+			for i, line := range h.Lines {
+				if i > 0 {
+					b.WriteByte('\n')
+				}
+				b.WriteString(line)
+			}
+			b.WriteByte('\n')
 		}
 	}
 	return b.String()
@@ -330,13 +725,9 @@ var Efforts = []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultr
 
 // IsEffort reports whether s is a reasoning effort MSP accepts.
 func IsEffort(s string) bool {
-	if s == "none" {
+	switch s {
+	case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
 		return true
-	}
-	for _, e := range Efforts {
-		if e == s {
-			return true
-		}
 	}
 	return false
 }

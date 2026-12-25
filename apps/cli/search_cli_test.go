@@ -30,14 +30,14 @@ func TestCLISearchQueryAndFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
-	var res protocol.SearchAgentsResponse
+	var res protocol.SearchSessionsResponse
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("search output %q: %v", out, err)
 	}
 	if len(res.Matches) == 0 || res.Matches[0].MatchKind != protocol.SearchKindTitle || len(res.Warnings) != 1 {
 		t.Fatalf("search result: %+v", res)
 	}
-	if out, err := runCLI(t, "--host", host, "search", "greeting", "-q"); err != nil || out != res.Matches[0].AgentID+"\n" {
+	if out, err := runCLI(t, "--host", host, "search", "greeting", "-q"); err != nil || out != res.Matches[0].SessionID+"\n" {
 		t.Fatalf("search -q = %q %v", out, err)
 	}
 	if out, err := runCLI(t, "--host", host, "provider", "ls", "-q"); err != nil || !slices.Contains(strings.Split(out, "\n"), "demo") {
@@ -51,11 +51,11 @@ func TestCLISearchQueryAndFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search --file: %v", err)
 	}
-	var found protocol.FindAgentsResponse
+	var found protocol.FindSessionsResponse
 	if err := json.Unmarshal([]byte(out), &found); err != nil {
 		t.Fatalf("find output %q: %v", out, err)
 	}
-	if len(found.Rows) != 1 || found.Rows[0].AgentTitle != "Greeting fix" || found.Rows[0].Path != "main.go" {
+	if len(found.Rows) != 1 || found.Rows[0].SessionTitle != "Greeting fix" || found.Rows[0].Path != "main.go" {
 		t.Fatalf("search --file: %+v", found)
 	}
 	if _, err := runCLI(t, "--host", host, "search"); err == nil {

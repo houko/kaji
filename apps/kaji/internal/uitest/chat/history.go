@@ -22,7 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// seedLongConversation creates a demo workspace through the daemon RPC surface and runs turns prompts on its agent, so the conversation holds far more rows than one timeline page.
+// seedLongConversation creates a demo workspace through the daemon RPC surface and runs turns prompts on its session, so the conversation holds far more rows than one timeline page.
 func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.CreateWorkspaceResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -40,22 +40,22 @@ func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.Cr
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Long session demo\n"), 0o644)
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		Title:         "Long session",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release review"},
-		InitialPrompt: "Follow-up 01",
+		Cwd:            dir,
+		Title:          "Long session",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release review"},
+		InitialPrompt:  "Follow-up 01",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
 	for i := 2; i <= turns; i++ {
-		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: res.Agent.ID, Text: fmt.Sprintf("Follow-up %02d", i)}); err != nil {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: res.Session.ID, Text: fmt.Sprintf("Follow-up %02d", i)}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := cl.WaitForFinish(ctx, res.Agent.ID, 20000); err != nil {
+		if _, err := cl.WaitForFinish(ctx, res.Session.ID, 20000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,13 +70,12 @@ func TimelineHistoryWindow(t *testing.T) {
 	// Opening a long conversation shows its latest whole turns, with older history one press away.
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitFor("id:session-conversation", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 40") })
 	app.WaitFor("id:timeline-load-older", 5*time.Second)
 	if app.Exists("text:Follow-up 01") {
 		t.Fatal("the first turn should not load until older history is requested")
 	}
-	time.Sleep(500 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("timeline-open-long-conversation")
 
@@ -125,7 +124,7 @@ func RewindRestoresPrompt(t *testing.T) {
 	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	const prompt = "Inspect the demo workspace and summarize the files."
-	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == prompt })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == prompt })
 	app.Screenshot("38-desktop-rewind-restores-prompt")
 }
 
@@ -176,16 +175,15 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
-	app.Type("id:agent-composer", "Summarize the README")
-	app.Key("enter")
-	time.Sleep(3 * time.Second)
-	app.Settle()
-
-	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
-	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
-	app.WaitFor("id:chat-outline-rail", 3*time.Second)
-	app.Screenshot("chat-ux/01-chat-timeline")
-	composerText := func() string { return app.Find("id:agent-composer-input").Text }
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("demo agent: %v %+v", err, sessions)
+	}
+	demoSessionID := sessions[0].ID
+	composerText := func() string { return app.Find("id:session-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return composerText() == want })
@@ -193,6 +191,19 @@ func ChatUXVisualAcceptance(t *testing.T) {
 			t.Fatalf("composer = %q, want %q", got, want)
 		}
 	}
+	app.Type("id:session-composer", "Summarize the README")
+	app.Key("enter")
+	waitComposer("")
+	app.WaitFor("text:Summarize the README >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoSessionID, 15000); err != nil {
+		t.Fatal(err)
+	}
+	app.Settle()
+
+	// 1. Answered turns fold into summary rows; the outline rail lists the prompts.
+	app.WaitFor("id:turn-summary >> nth=0", 3*time.Second)
+	app.WaitFor("id:chat-outline-rail", 3*time.Second)
+	app.Screenshot("chat-ux/01-chat-timeline")
 
 	// 2. Opening a turn reveals its tool calls beneath it; the outline jumps to a prompt.
 	app.Press("id:turn-summary >> nth=0")
@@ -201,7 +212,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/02-turn-expanded")
 
 	// 3. Find highlights matches in the transcript, prompts included; the Find button gives the focus back to the composer as the bar closes, as Mod+F does.
-	app.Focus("id:agent-composer-input")
+	app.Focus("id:session-composer-input")
 	app.Press("id:btn-chat-find")
 	app.WaitFor("id:chat-find", 3*time.Second)
 	app.Type("id:chat-find-input", "README")
@@ -209,7 +220,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.Screenshot("chat-ux/03-chat-find")
 	app.Press("id:btn-chat-find")
 	app.WaitForGone("id:chat-find", 2*time.Second)
-	if !app.Find("id:agent-composer-input").Focused {
+	if !app.Find("id:session-composer-input").Focused {
 		t.Fatal("closing Find from its button should give the focus back to the composer")
 	}
 	app.Press("id:btn-chat-find")
@@ -218,38 +229,35 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:chat-find", 2*time.Second)
 
 	// 4. A message queued behind a running turn can be edited back into the composer.
-	app.Type("id:agent-composer", "Run shell verification with permission")
+	app.Type("id:session-composer", "Run shell verification with permission")
 	app.Key("enter")
 	app.WaitFor("id:perm-allow-once", 5*time.Second)
 	// While a permission waits, sending from the composer denies it with a reason, so the follow-up is queued from another client; the tray counts it and opens the queue.
-	cl := fixture.DialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	agents, err := cl.ListAgents(ctx, "", false)
-	if err != nil || len(agents) != 1 {
-		t.Fatalf("demo agent: %v %+v", err, agents)
-	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agents[0].ID, Text: "Queued follow-up"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: demoSessionID, Text: "Queued follow-up"}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:tray-queue", 5*time.Second)
 	app.Press("id:tray-queue")
-	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
+	app.WaitFor("id:session-queue-drawer", 5*time.Second)
 	app.Screenshot("chat-ux/04-queue")
 	app.Press("id:queue-edit >> nth=0")
-	app.WaitForGone("id:agent-queue-drawer", 5*time.Second)
+	app.WaitForGone("id:session-queue-drawer", 5*time.Second)
 	waitComposer("Queued follow-up")
 	app.Settle()
 	app.Screenshot("chat-ux/05-queue-edited")
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.Key("enter")
-	time.Sleep(2 * time.Second)
+	waitComposer("")
+	app.WaitFor("text:Queued follow-up >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoSessionID, 15000); err != nil {
+		t.Fatal(err)
+	}
 	app.Settle()
 
 	// 5. Up from an empty composer recalls the last prompt sent.
 	waitComposer("")
-	app.Focus("id:agent-composer-input")
+	app.Focus("id:session-composer-input")
 	app.Key("up")
 	waitComposer("Queued follow-up")
 	app.Settle()
@@ -258,26 +266,30 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	waitComposer("")
 	app.Settle()
 
-	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
-	app.Type("id:agent-composer", "draft for the demo agent")
-	fixture.NewAgentDraft(app)
+	// 6. Each session keeps its own draft: a new-session draft starts empty and the session's text comes back.
+	app.Type("id:session-composer", "draft for the demo agent")
+	fixture.NewSessionDraft(app)
 	waitComposer("")
 	app.Settle()
-	app.Screenshot("chat-ux/07-new-agent-draft")
+	app.Screenshot("chat-ux/07-new-session-draft")
 	app.Press("text:Inspect the demo")
 	app.WaitFor("id:chat-more", 3*time.Second)
 	waitComposer("draft for the demo agent")
 	app.Settle()
 	app.Screenshot("chat-ux/08-draft-restored")
 
-	// 7. /exit archives the agent and leaves a fresh draft.
+	// 7. /exit archives the session and leaves a fresh draft.
 	app.Key("enter")
-	time.Sleep(1500 * time.Millisecond)
-	app.Type("id:agent-composer", "/exit")
+	waitComposer("")
+	app.WaitFor("text:draft for the demo agent >> nth=0", 5*time.Second)
+	if _, err := cl.WaitForFinish(ctx, demoSessionID, 15000); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("id:session-composer", "/exit")
 	app.Key("enter")
 	app.WaitForGone("id:chat-more", 5*time.Second)
 	app.Settle()
-	app.Screenshot("chat-ux/09-agent-archived")
+	app.Screenshot("chat-ux/09-session-archived")
 
 	// 8. Chat display and outline settings.
 	app.Press("id:nav-settings")

@@ -22,7 +22,7 @@ import (
 
 // State-machine execution ported from Paseo's workflow engine (packages/workflows/src/internal/engine.ts and machine.ts): one state runs at a time, every attempt is persisted on the run before and after it executes so a restarted daemon resumes where it stopped, and each attempt's outcome is routed through the state's `on` transitions.
 
-// Agent labels that tie a workflow-created agent to its run, so lifecycle hooks can skip agents a workflow started itself.
+// Session labels that tie a workflow-created session to its run, so lifecycle hooks can skip sessions a workflow started itself.
 const (
 	LabelWorkflowRun   = "kaji.workflowRun"
 	LabelWorkflowState = "kaji.workflowState"
@@ -38,14 +38,14 @@ const (
 
 var (
 	errStepTimeout = errors.New("step timed out")
-	// errAgentStopped ends a step whose agent someone stopped, so nothing goes on with half an answer. It does not wrap context.Canceled, which would count the run as canceled.
-	errAgentStopped = errors.New("the agent was stopped before the step finished")
+	// errSessionStopped ends a step whose session someone stopped, so nothing goes on with half an answer. It does not wrap context.Canceled, which would count the run as canceled.
+	errSessionStopped = errors.New("the session was stopped before the step finished")
 )
 
 // WorktreeFunc creates the git worktree req asks for, sets it up unless its code comes from outside the repository, and returns its directory.
 type WorktreeFunc func(ctx context.Context, req protocol.WorktreeCreateRequest) (string, error)
 
-// SetWorktreeCreator lets agent states target a git worktree (`target.worktree`).
+// SetWorktreeCreator lets session states target a git worktree (`target.worktree`).
 func (e *Engine) SetWorktreeCreator(fn WorktreeFunc) {
 	e.mu.Lock()
 	e.worktrees = fn
@@ -93,16 +93,16 @@ func normalizeMachine(wf *protocol.WorkflowSpec) error {
 			case len(st.Choices) > 0:
 				st.Kind = "gate"
 			default:
-				st.Kind = "agent"
+				st.Kind = "session"
 			}
 		}
 		switch st.Kind {
-		case "agent", "shell", "gate", "sleep", "delay":
+		case "session", "shell", "gate", "sleep", "delay":
 		default:
-			return fmt.Errorf("states.%s: kind %q is not supported in a state machine (use agent, shell, gate, or sleep and route with on)", id, st.Kind)
+			return fmt.Errorf("states.%s: kind %q is not supported in a state machine (use session, shell, gate, or sleep and route with on)", id, st.Kind)
 		}
-		if st.Kind == "agent" && strings.TrimSpace(st.Prompt) == "" {
-			return fmt.Errorf("states.%s: agent state needs a prompt", id)
+		if st.Kind == "session" && strings.TrimSpace(st.Prompt) == "" {
+			return fmt.Errorf("states.%s: session state needs a prompt", id)
 		}
 		if st.Kind == "shell" && strings.TrimSpace(st.Command) == "" {
 			return fmt.Errorf("states.%s: shell state needs a command", id)
@@ -354,34 +354,34 @@ func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
 }
 
 func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
+	finished := 0
+	for i := range run.Steps {
+		if run.Steps[i].FinishedAt != nil {
+			finished++
+		}
+	}
+	var outputs map[string]string
+	if finished > 0 {
+		outputs = make(map[string]string, finished)
+		for i := range run.Steps {
+			a := &run.Steps[i]
+			if a.FinishedAt == nil {
+				continue
+			}
+			outputs[a.StepID] = a.Output
+		}
+	}
 	c := &evalContext{
-		vars:      run.Variables,
-		values:    run.Values,
-		outputs:   map[string]string{},
-		exitCodes: map[string]int{},
-		stepOut:   map[string]map[string]any{},
-		outcomes:  map[string]string{},
-		attempts:  map[string]int{},
-		gate:      map[string]string{},
-		runID:     run.ID,
-		subject:   run.SubjectKey,
-	}
-	for id, n := range run.LoopCounts {
-		c.attempts[id] = n
-	}
-	for _, a := range run.Steps {
-		if a.FinishedAt == nil {
-			continue
-		}
-		c.outputs[a.StepID] = a.Output
-		c.exitCodes[a.StepID] = a.ExitCode
-		c.stepOut[a.StepID] = a.Outputs
-		if a.Outcome != "" {
-			c.outcomes[a.StepID] = a.Outcome
-		}
+		vars:     run.Variables,
+		values:   run.Values,
+		outputs:  outputs,
+		attempts: run.LoopCounts,
+		runSteps: run.Steps,
+		runID:    run.ID,
+		subject:  run.SubjectKey,
 	}
 	if g := run.Gate; g != nil {
-		c.gate["choice"], c.gate["note"], c.gate["actor"] = g.Choice, g.Note, g.Actor
+		c.gate = map[string]string{"choice": g.Choice, "note": g.Note, "actor": g.Actor}
 	}
 	return c
 }
@@ -598,9 +598,10 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		}
 
 		idx, resuming := resumableAttempt(run, stateID)
+		var ectx *evalContext
 		if !resuming {
-			ectx := e.machineContext(&run)
 			if step.When != "" {
+				ectx = e.machineContext(&run)
 				pass, err := evalCondition(step.When, ectx)
 				if err != nil {
 					finish("failed", fmt.Sprintf("states.%s.when: %v", stateID, err), nil)
@@ -622,6 +623,9 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 				continue
 			}
 			run.LoopCounts[stateID]++
+			if ectx != nil {
+				ectx.attempts[stateID] = run.LoopCounts[stateID]
+			}
 			run.Steps = append(run.Steps, protocol.WorkflowStepRun{
 				StepID: stateID, Name: step.Name, Kind: step.Kind, Status: "running", StartedAt: time.Now().UTC(),
 				WorkflowAttemptFields: protocol.WorkflowAttemptFields{Attempt: run.LoopCounts[stateID]},
@@ -630,7 +634,7 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			persist()
 		}
 
-		outcome, err := e.execState(runCtx, wf, &run, idx, step, persist)
+		outcome, err := e.execState(runCtx, wf, &run, idx, step, ectx, persist)
 		if runCtx.Err() != nil {
 			if e.closing.Load() {
 				return
@@ -660,7 +664,7 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 	}
 }
 
-// resumableAttempt reports whether the run's last attempt is an unfinished gate, sleep, or agent attempt of stateID that a recovered run should continue instead of starting over.
+// resumableAttempt reports whether the run's last attempt is an unfinished gate, sleep, or session attempt of stateID that a recovered run should continue instead of starting over.
 func resumableAttempt(run protocol.WorkflowRun, stateID string) (int, bool) {
 	if len(run.Steps) == 0 {
 		return 0, false
@@ -673,7 +677,7 @@ func resumableAttempt(run protocol.WorkflowRun, stateID string) (int, bool) {
 	switch {
 	case a.Status == attemptWaiting, a.Status == attemptSleeping:
 		return i, true
-	case a.Status == "running" && a.Kind == "agent" && a.AgentID != "":
+	case a.Status == "running" && a.Kind == "session" && a.SessionID != "":
 		return i, true
 	}
 	return 0, false
@@ -689,14 +693,20 @@ func (e *Engine) transition(run *protocol.WorkflowRun, wf protocol.WorkflowSpec,
 		return true
 	case transitionTerminal:
 		var outputs map[string]any
+		var ectx *evalContext
+		if len(res.terminal.Outputs) > 0 || strings.Contains(res.terminal.Reason, "{{") {
+			ectx = e.machineContext(run)
+		}
 		if len(res.terminal.Outputs) > 0 {
-			ectx := e.machineContext(run)
-			outputs = map[string]any{}
+			outputs = make(map[string]any, len(res.terminal.Outputs))
 			for k, tpl := range res.terminal.Outputs {
 				outputs[k] = renderTemplate(tpl, ectx)
 			}
 		}
-		reason := renderTemplate(res.terminal.Reason, e.machineContext(run))
+		reason := res.terminal.Reason
+		if ectx != nil {
+			reason = renderTemplate(reason, ectx)
+		}
 		switch res.terminal.Terminal {
 		case protocol.WorkflowTerminalDone:
 			finish("completed", reason, outputs)
@@ -740,10 +750,12 @@ func classify(parent, stepCtx context.Context, err error) string {
 	return protocol.WorkflowOutcomeError
 }
 
-func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, persist func()) (string, error) {
+func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, ectx *evalContext, persist func()) (string, error) {
 	sctx, cancel := stepContext(ctx, step)
 	defer cancel()
-	ectx := e.machineContext(run)
+	if ectx == nil {
+		ectx = e.machineContext(run)
+	}
 	attempt := &run.Steps[idx]
 
 	switch step.Kind {
@@ -772,8 +784,8 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 		}
 		return outcomeOf(attempt.Outputs), nil
 
-	case "agent":
-		return e.execAgentState(ctx, sctx, run, idx, step, ectx, persist)
+	case "session":
+		return e.execSessionState(ctx, sctx, run, idx, step, ectx, persist)
 
 	case "gate":
 		return e.execGateState(ctx, sctx, run, idx, step, ectx, persist)
@@ -826,10 +838,10 @@ func (e *Engine) stateCwd(run *protocol.WorkflowRun, step protocol.WorkflowStep,
 	return run.Cwd
 }
 
-func (e *Engine) execAgentState(ctx, sctx context.Context, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, ectx *evalContext, persist func()) (string, error) {
+func (e *Engine) execSessionState(ctx, sctx context.Context, run *protocol.WorkflowRun, idx int, step protocol.WorkflowStep, ectx *evalContext, persist func()) (string, error) {
 	attempt := &run.Steps[idx]
-	agentID := attempt.AgentID
-	if agentID == "" {
+	sessionID := attempt.SessionID
+	if sessionID == "" {
 		cwd := e.stateCwd(run, step, ectx)
 		if step.Target != nil && step.Target.Worktree != nil {
 			wt, err := e.prepareWorktree(sctx, cwd, *step.Target.Worktree, ectx)
@@ -846,31 +858,31 @@ func (e *Engine) execAgentState(ctx, sctx context.Context, run *protocol.Workflo
 		if prov == "" {
 			prov = "demo"
 		}
-		ag, err := e.agents.Create(protocol.CreateAgentRequest{
+		ag, err := e.sessions.Create(protocol.CreateSessionRequest{
 			Cwd: cwd,
-			Config: protocol.AgentConfig{
+			Config: protocol.SessionConfig{
 				Provider: prov,
 				Model:    step.Model,
 				Mode:     step.Mode,
 				Title:    title,
 				Labels:   map[string]string{LabelWorkflowRun: run.ID, LabelWorkflowState: step.ID},
 			},
-			Prompt: agentPrompt(renderTemplate(step.Prompt, ectx), step),
+			Prompt: sessionPrompt(renderTemplate(step.Prompt, ectx), step),
 		})
 		if err != nil {
 			return protocol.WorkflowOutcomeError, err
 		}
-		agentID = ag.ID
-		attempt.AgentID = ag.ID
+		sessionID = ag.ID
+		attempt.SessionID = ag.ID
 		persist()
 	}
-	res, err := e.agents.WaitForFinish(sctx, agentID)
+	res, err := e.sessions.WaitForFinish(sctx, sessionID)
 	if err != nil {
 		return protocol.WorkflowOutcomeError, err
 	}
 	if res.TimedOut {
 		if !e.closing.Load() {
-			_ = e.agents.Abort(agentID)
+			_ = e.sessions.Abort(sessionID)
 		}
 		if ctx.Err() != nil {
 			return protocol.WorkflowOutcomeError, ctx.Err()
@@ -880,20 +892,20 @@ func (e *Engine) execAgentState(ctx, sctx context.Context, run *protocol.Workflo
 	attempt.Output = strings.TrimSpace(res.LastMessage)
 	attempt.Outputs = extractJSONObject(attempt.Output)
 	if res.Canceled {
-		// The agent is kept, because its work is not done.
-		return protocol.WorkflowOutcomeError, errAgentStopped
+		// The session is kept, because its work is not done.
+		return protocol.WorkflowOutcomeError, errSessionStopped
 	}
 	if step.AutoArchive {
-		_, _ = e.agents.Archive(agentID, true)
+		_, _ = e.sessions.Archive(sessionID, true)
 	}
-	if res.Agent.Status == protocol.AgentStatusError {
-		return protocol.WorkflowOutcomeError, errors.New(res.Agent.LastError)
+	if res.Session.Status == protocol.SessionStatusError {
+		return protocol.WorkflowOutcomeError, errors.New(res.Session.LastError)
 	}
 	return outcomeOf(attempt.Outputs), nil
 }
 
-// agentPrompt tells the agent how to report its outcome and outputs when the state routes on outcomes other than ok or declares output keys.
-func agentPrompt(prompt string, step protocol.WorkflowStep) string {
+// sessionPrompt tells the session how to report its outcome and outputs when the state routes on outcomes other than ok or declares output keys.
+func sessionPrompt(prompt string, step protocol.WorkflowStep) string {
 	var outcomes []string
 	for k := range step.On {
 		switch k {
@@ -931,6 +943,159 @@ func outcomeOf(outputs map[string]any) string {
 	return protocol.WorkflowOutcomeOK
 }
 
+// parseFlatJSONObject fast-paths flat RFC 8259 JSON objects with unescaped string, number,
+// boolean, or null values without allocating a []byte copy or running encoding/json reflection.
+// Any nested object/array, backslash escape, or syntax edge case returns (nil, false) for json.Unmarshal fallback.
+func parseFlatJSONObject(s string) (map[string]any, bool) {
+	n := len(s)
+	i := 1
+	skipWS := func() {
+		for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+			i++
+		}
+	}
+	skipWS()
+	if i < n && s[i] == '}' {
+		i++
+		skipWS()
+		if i == n {
+			return map[string]any{}, true
+		}
+		return nil, false
+	}
+	out := make(map[string]any, 4)
+	for {
+		if i >= n || s[i] != '"' {
+			return nil, false
+		}
+		i++
+		kStart := i
+		for i < n && s[i] != '"' {
+			if s[i] == '\\' || s[i] < 0x20 {
+				return nil, false
+			}
+			i++
+		}
+		if i >= n {
+			return nil, false
+		}
+		key := s[kStart:i]
+		i++ // closing '"'
+		skipWS()
+		if i >= n || s[i] != ':' {
+			return nil, false
+		}
+		i++
+		skipWS()
+		if i >= n {
+			return nil, false
+		}
+		var val any
+		switch s[i] {
+		case '"':
+			i++
+			vStart := i
+			for i < n && s[i] != '"' {
+				if s[i] == '\\' || s[i] < 0x20 {
+					return nil, false
+				}
+				i++
+			}
+			if i >= n {
+				return nil, false
+			}
+			val = s[vStart:i]
+			i++
+		case 't':
+			if i+4 <= n && s[i:i+4] == "true" {
+				val = true
+				i += 4
+			} else {
+				return nil, false
+			}
+		case 'f':
+			if i+5 <= n && s[i:i+5] == "false" {
+				val = false
+				i += 5
+			} else {
+				return nil, false
+			}
+		case 'n':
+			if i+4 <= n && s[i:i+4] == "null" {
+				val = nil
+				i += 4
+			} else {
+				return nil, false
+			}
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			numStart := i
+			if s[i] == '-' {
+				i++
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+			}
+			if s[i] == '0' {
+				i++
+				if i < n && s[i] >= '0' && s[i] <= '9' {
+					return nil, false
+				}
+			} else {
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			if i < n && s[i] == '.' {
+				i++
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			if i < n && (s[i] == 'e' || s[i] == 'E') {
+				i++
+				if i < n && (s[i] == '+' || s[i] == '-') {
+					i++
+				}
+				if i >= n || s[i] < '0' || s[i] > '9' {
+					return nil, false
+				}
+				for i < n && s[i] >= '0' && s[i] <= '9' {
+					i++
+				}
+			}
+			f, err := strconv.ParseFloat(s[numStart:i], 64)
+			if err != nil {
+				return nil, false
+			}
+			val = f
+		default:
+			return nil, false
+		}
+		out[key] = val
+		skipWS()
+		if i >= n {
+			return nil, false
+		}
+		if s[i] == ',' {
+			i++
+			skipWS()
+			continue
+		}
+		if s[i] == '}' {
+			i++
+			skipWS()
+			if i == n {
+				return out, true
+			}
+			return nil, false
+		}
+		return nil, false
+	}
+}
+
 // extractJSONObject finds the structured result in a step's text output: the whole text, the last ```json fenced block, or the last balanced {...} object.
 func extractJSONObject(text string) map[string]any {
 	text = strings.TrimSpace(text)
@@ -938,8 +1103,23 @@ func extractJSONObject(text string) map[string]any {
 		return nil
 	}
 	try := func(s string) map[string]any {
+		s = strings.TrimSpace(s)
+		if len(s) < 2 || s[0] != '{' || s[len(s)-1] != '}' {
+			return nil
+		}
+		// RFC 8259: a JSON object must begin with `}` (empty) or `"` (quoted key) after `{`.
+		k := 1
+		for k < len(s) && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r') {
+			k++
+		}
+		if k >= len(s) || (s[k] != '"' && s[k] != '}') {
+			return nil
+		}
+		if m, ok := parseFlatJSONObject(s); ok {
+			return m
+		}
 		var m map[string]any
-		if json.Unmarshal([]byte(strings.TrimSpace(s)), &m) == nil {
+		if json.Unmarshal([]byte(s), &m) == nil {
 			return m
 		}
 		return nil
@@ -947,32 +1127,121 @@ func extractJSONObject(text string) map[string]any {
 	if m := try(text); m != nil {
 		return m
 	}
-	if i := strings.LastIndex(text, "```json"); i >= 0 {
-		rest := text[i+len("```json"):]
+	const fence = "```json"
+	fenceIdx := -1
+	if strings.IndexByte(text, '`') >= 0 {
+		if len(text) > 4096 {
+			tailStart := len(text) - 4096
+			if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
+				fenceIdx = tailStart + rel
+			}
+		}
+		if fenceIdx < 0 && strings.Index(text, fence) >= 0 {
+			fenceIdx = strings.LastIndex(text, fence)
+		}
+	}
+	if fenceIdx >= 0 {
+		rest := text[fenceIdx+len(fence):]
 		if j := strings.Index(rest, "```"); j >= 0 {
 			if m := try(rest[:j]); m != nil {
 				return m
 			}
 		}
 	}
-	for end := strings.LastIndex(text, "}"); end >= 0; end = strings.LastIndex(text[:end], "}") {
-		depth := 0
-		for start := end; start >= 0; start-- {
-			switch text[start] {
-			case '}':
-				depth++
-			case '{':
-				depth--
-			}
-			if depth == 0 {
-				if m := try(text[start : end+1]); m != nil {
-					return m
-				}
+	n := len(text)
+	// Fast scan for the first '{' that could start a JSON object (RFC 8259: followed by optional whitespace then '"' or '}').
+	// If none exists anywhere in text, skip brace matching altogether.
+	firstMaybe := -1
+	for pos := 0; pos < n; {
+		o := strings.IndexByte(text[pos:], '{')
+		if o < 0 {
+			return nil
+		}
+		i := pos + o
+		k := i + 1
+		if k < n {
+			c := text[k]
+			if c == '"' || c == '}' {
+				firstMaybe = i
 				break
 			}
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+				k++
+				for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
+					k++
+				}
+				if k < n && (text[k] == '"' || text[k] == '}') {
+					firstMaybe = i
+					break
+				}
+			}
 		}
-		if end == 0 {
-			break
+		pos = i + 1
+	}
+	if firstMaybe < 0 {
+		return nil
+	}
+	firstClose := strings.IndexByte(text[firstMaybe+1:], '}')
+	if firstClose < 0 {
+		return nil
+	}
+	firstClose += firstMaybe + 1
+	type openBrace struct {
+		pos       int
+		maybeJSON bool
+	}
+	type span struct{ start, end int }
+	var stackBuf [32]openBrace
+	stack := stackBuf[:0]
+	var spansBuf [32]span
+	spans := spansBuf[:0]
+	nextOpen := firstMaybe
+	nextClose := firstClose
+	for nextOpen >= 0 || nextClose >= 0 {
+		if len(stack) == 0 {
+			if nextOpen < 0 {
+				break
+			}
+			if nextClose >= 0 && nextClose < nextOpen {
+				if c := strings.IndexByte(text[nextOpen+1:], '}'); c >= 0 {
+					nextClose = nextOpen + 1 + c
+				} else {
+					break
+				}
+			}
+		}
+		if nextOpen >= 0 && (nextClose < 0 || nextOpen < nextClose) {
+			i := nextOpen
+			k := i + 1
+			for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
+				k++
+			}
+			maybe := k < n && (text[k] == '"' || text[k] == '}')
+			stack = append(stack, openBrace{pos: i, maybeJSON: maybe})
+			if o := strings.IndexByte(text[i+1:], '{'); o >= 0 {
+				nextOpen = i + 1 + o
+			} else {
+				nextOpen = -1
+			}
+		} else {
+			i := nextClose
+			if len(stack) > 0 {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if top.maybeJSON {
+					spans = append(spans, span{start: top.pos, end: i})
+				}
+			}
+			if c := strings.IndexByte(text[i+1:], '}'); c >= 0 {
+				nextClose = i + 1 + c
+			} else {
+				nextClose = -1
+			}
+		}
+	}
+	for i := len(spans) - 1; i >= 0; i-- {
+		if m := try(text[spans[i].start : spans[i].end+1]); m != nil {
+			return m
 		}
 	}
 	return nil
@@ -1089,7 +1358,7 @@ func matchGateChoice(choices []protocol.WorkflowGateChoice, submitted string) (s
 	return "", false
 }
 
-// RecoverMachineRuns resumes state-machine runs the daemon stopped in the middle of: waiting gates and sleeps continue, an agent attempt reattaches to its agent, any other interrupted attempt runs again, and queued runs start once their subject is free. NewEngine does not call it: the owner calls it once after SetWorktreeCreator, because a recovered attempt reruns immediately and an agent state targeting a worktree would otherwise fail for lack of a creator.
+// RecoverMachineRuns resumes state-machine runs the daemon stopped in the middle of: waiting gates and sleeps continue, a session attempt reattaches to its session, any other interrupted attempt runs again, and queued runs start once their subject is free. NewEngine does not call it: the owner calls it once after SetWorktreeCreator, because a recovered attempt reruns immediately and a session state targeting a worktree would otherwise fail for lack of a creator.
 func (e *Engine) RecoverMachineRuns() {
 	if e.store == nil {
 		return
@@ -1135,7 +1404,7 @@ func (e *Engine) RecoverMachineRuns() {
 		}
 		if n := len(run.Steps); n > 0 {
 			last := &run.Steps[n-1]
-			if last.FinishedAt == nil && last.Status == "running" && !(last.Kind == "agent" && last.AgentID != "") {
+			if last.FinishedAt == nil && last.Status == "running" && !(last.Kind == "session" && last.SessionID != "") {
 				now := time.Now().UTC()
 				last.Status = attemptInterrupted
 				last.FinishedAt = &now
@@ -1168,18 +1437,47 @@ func (e *Engine) DispatchHook(event, cwd string, payload map[string]string) []pr
 	if e.store == nil || event == "" || e.closing.Load() {
 		return nil
 	}
-	list, err := e.store.ListWorkflows()
-	if err != nil {
+	key := strings.ToLower(event)
+	e.mu.Lock()
+	loaded := e.hookIndexLoaded
+	var matches []protocol.WorkflowSpec
+	if loaded {
+		if list := e.hookIndex[key]; len(list) > 0 {
+			matches = append([]protocol.WorkflowSpec(nil), list...)
+		}
+	}
+	e.mu.Unlock()
+
+	if !loaded {
+		list, err := e.store.ListWorkflows()
+		if err != nil {
+			return nil
+		}
+		hooks := make(map[string][]protocol.WorkflowSpec)
+		for _, wf := range list {
+			trig := strings.TrimSpace(wf.Trigger)
+			if name, ok := cutPrefixFold(trig, "hook:"); ok {
+				if k := strings.ToLower(strings.TrimSpace(name)); k != "" {
+					hooks[k] = append(hooks[k], wf)
+				}
+			}
+		}
+		e.mu.Lock()
+		e.hookIndex = hooks
+		e.hookIndexLoaded = true
+		if list := e.hookIndex[key]; len(list) > 0 {
+			matches = append([]protocol.WorkflowSpec(nil), list...)
+		}
+		e.mu.Unlock()
+	}
+
+	if len(matches) == 0 {
 		return nil
 	}
 	var started []protocol.WorkflowRun
-	for _, wf := range list {
-		trig := strings.TrimSpace(wf.Trigger)
-		name, ok := cutPrefixFold(trig, "hook:")
-		if !ok || !strings.EqualFold(strings.TrimSpace(name), event) {
-			continue
-		}
-		vars := map[string]string{"event.name": event}
+	for _, wf := range matches {
+		vars := make(map[string]string, len(payload)+1)
+		vars["event.name"] = event
 		for k, v := range payload {
 			vars["event."+k] = v
 		}

@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -49,7 +47,7 @@ type Config struct {
 	ServicePorts    *ServicePortAllocation
 	// SharedDirectories names gitignored directories of the main checkout (node_modules, .venv) that new worktrees link to instead of reinstalling. They are not commands, so they stay out of Hash.
 	SharedDirectories []string
-	// IssuePrompt is the template of the first agent prompt of a workspace started from an issue, with {{provider}} {{ref}} {{title}} {{body}} {{url}} placeholders (see RenderIssuePrompt). It is text for the agent, not a command, so it stays out of Hash.
+	// IssuePrompt is the template of the first session prompt of a workspace started from an issue, with {{provider}} {{ref}} {{title}} {{body}} {{url}} placeholders (see RenderIssuePrompt). It is text for the session, not a command, so it stays out of Hash.
 	IssuePrompt string
 }
 
@@ -162,8 +160,6 @@ func LoadShip(dir string) (*protocol.ShipPolicy, error) {
 	return doc.Ship, nil
 }
 
-var portRangeRe = regexp.MustCompile(`^(\d{1,5})-(\d{1,5})$`)
-
 func normalize(source string, raw rawWorktree) (Config, error) {
 	cfg := Config{
 		Source:          source,
@@ -264,14 +260,33 @@ func toPositiveInt(v any) (int64, bool) {
 
 // ParsePortRange parses an inclusive "start-end" TCP port range.
 func ParsePortRange(value string) (int, int, error) {
-	m := portRangeRe.FindStringSubmatch(strings.TrimSpace(value))
-	if m == nil {
+	s := strings.TrimSpace(value)
+	dash := strings.IndexByte(s, '-')
+	if dash <= 0 || dash > 5 || len(s)-dash-1 <= 0 || len(s)-dash-1 > 5 {
 		return 0, 0, fmt.Errorf("invalid service port range %q", value)
 	}
-	start, _ := strconv.Atoi(m[1])
-	end, _ := strconv.Atoi(m[2])
+	start, ok1 := parseASCIIDigits(s[:dash])
+	end, ok2 := parseASCIIDigits(s[dash+1:])
+	if !ok1 || !ok2 {
+		return 0, 0, fmt.Errorf("invalid service port range %q", value)
+	}
 	if start < 1 || end > 65535 || start > end {
 		return 0, 0, fmt.Errorf("invalid service port range %q: expected an inclusive TCP port range from 1-65535", value)
 	}
 	return start, end, nil
+}
+
+func parseASCIIDigits(s string) (int, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
 }

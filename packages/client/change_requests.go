@@ -39,23 +39,23 @@ func (c *Client) PRTimeline(ctx context.Context, cwd string, number int) (protoc
 	return out, err
 }
 
-// SubscribeChangeRequest makes an agent watch a pull request URL.
-func (c *Client) SubscribeChangeRequest(ctx context.Context, agentID, url string) (protocol.ChangeRequestSubscription, error) {
+// SubscribeChangeRequest makes a session watch a pull request URL.
+func (c *Client) SubscribeChangeRequest(ctx context.Context, sessionID, url string) (protocol.ChangeRequestSubscription, error) {
 	var out protocol.ChangeRequestSubscription
-	err := c.Call(ctx, protocol.MsgChangeRequestSubscribeReq, protocol.ChangeRequestWatchRequest{AgentID: agentID, URL: url}, &out)
+	err := c.Call(ctx, protocol.MsgChangeRequestSubscribeReq, protocol.ChangeRequestWatchRequest{SessionID: sessionID, URL: url}, &out)
 	return out, err
 }
 
-// UnsubscribeChangeRequest stops an agent's watch of a pull request URL.
-func (c *Client) UnsubscribeChangeRequest(ctx context.Context, agentID, url string) (protocol.ChangeRequestUnsubscription, error) {
+// UnsubscribeChangeRequest stops a session's watch of a pull request URL.
+func (c *Client) UnsubscribeChangeRequest(ctx context.Context, sessionID, url string) (protocol.ChangeRequestUnsubscription, error) {
 	var out protocol.ChangeRequestUnsubscription
-	err := c.Call(ctx, protocol.MsgChangeRequestUnsubReq, protocol.ChangeRequestWatchRequest{AgentID: agentID, URL: url}, &out)
+	err := c.Call(ctx, protocol.MsgChangeRequestUnsubReq, protocol.ChangeRequestWatchRequest{SessionID: sessionID, URL: url}, &out)
 	return out, err
 }
 
-// ListChangeRequestWatches lists PR watches, of one agent or (agentID "") all.
-func (c *Client) ListChangeRequestWatches(ctx context.Context, agentID string) ([]protocol.ChangeRequestWatch, error) {
+// ListChangeRequestWatches lists PR watches, of one session or (sessionID "") all.
+func (c *Client) ListChangeRequestWatches(ctx context.Context, sessionID string) ([]protocol.ChangeRequestWatch, error) {
 	var out []protocol.ChangeRequestWatch
-	err := c.Call(ctx, protocol.MsgChangeRequestWatchListReq, map[string]string{"agentId": agentID}, &out)
+	err := c.Call(ctx, protocol.MsgChangeRequestWatchListReq, map[string]string{"sessionId": sessionID}, &out)
 	return out, err
 }

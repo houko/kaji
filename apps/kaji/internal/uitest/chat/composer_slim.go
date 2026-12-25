@@ -12,18 +12,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerSlim covers the slim chat header and composer: the header keeps find, the context ring and ⋯, whose menu holds the chat's other actions; the composer keeps attach, the agent configuration chip, the microphone and Send, whose ▾ stashes the draft; mod+shift+m opens the configuration, whose model choice the chip follows; and a long press on the microphone opens the voice conversation.
+// ComposerSlim covers the slim chat header and composer: the header keeps find, the context ring and ⋯, whose menu holds the chat's other actions; the composer keeps attach, the session configuration chip, the microphone and Send, whose ▾ stashes the draft; mod+shift+m opens the configuration, whose model choice the chip follows; and a long press on the microphone opens the voice conversation.
 func ComposerSlim(t *testing.T) {
 	// Keep the host's own provider settings out of the test, and give it a provider with two models.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	fixture.InstallFakeCodex(t)
-	app, cl, agent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
+	app, cl, session := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	app.WaitUntil(10*time.Second, func() bool {
-		a, err := cl.GetAgent(ctx, agent.ID)
-		return err == nil && a.Status == protocol.AgentStatusIdle
+		a, err := cl.GetSession(ctx, session.ID)
+		return err == nil && a.Status == protocol.SessionStatusIdle
 	})
 	buttons := func(selector string) map[string]int {
 		out := map[string]int{}
@@ -41,7 +41,7 @@ func ComposerSlim(t *testing.T) {
 	app.Settle()
 	app.Screenshot("chat-header/after")
 
-	// 2. ⋯ holds the chat's other actions, the agent's shared ones among them.
+	// 2. ⋯ holds the chat's other actions, the session's shared ones among them.
 	app.Press("id:chat-more")
 	for _, item := range []string{"search", "export", "import", "side-chat", "fork", "rewind", "timeline", "regenerate-title", "move", "copy-link", "archive"} {
 		app.WaitFor("id:chat-more-"+item, 3*time.Second)
@@ -50,23 +50,23 @@ func ComposerSlim(t *testing.T) {
 	app.Screenshot("chat-header/after-more")
 	app.Press("id:chat-more-fork")
 	app.WaitUntil(10*time.Second, func() bool {
-		agents, err := cl.ListAgents(ctx, agent.WorkspaceID, false)
-		return err == nil && len(agents) == 2
+		sessions, err := cl.ListSessions(ctx, session.WorkspaceID, false)
+		return err == nil && len(sessions) == 2
 	})
 	// The fork selects itself and toasts once the daemon answers, which can land after the daemon lists it: wait for it before going back, or it takes the composer mid-typing.
 	app.WaitFor("id:toast-1", 5*time.Second)
-	app.Press("id:agent-tab-" + agent.ID)
+	app.Press("id:session-tab-" + session.ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	// The fork's toast covers Send's ▾ until it times out.
 	fixture.ExpireToasts(app)
 	app.WaitForGone("id:toast-1", 3*time.Second)
 
-	// 3. The composer keeps attach, the agent configuration chip, the microphone and Send with its ▾; the context ring is the header's alone.
-	app.Type("id:agent-composer", "Add an offline queue to the share sheet")
-	if got, want := buttons("id:agent-composer"), map[string]int{"btn-attach-file": 1, "composer-config": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
+	// 3. The composer keeps attach, the session configuration chip, the microphone and Send with its ▾; the context ring is the header's alone.
+	app.Type("id:session-composer", "Add an offline queue to the share sheet")
+	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-config": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
 		t.Fatalf("composer buttons %v, want %v and Send", got, want)
 	}
-	if app.Exists("id:agent-composer >> id:context-meter") {
+	if app.Exists("id:session-composer >> id:context-meter") {
 		t.Fatal("the composer repeats the header's context ring")
 	}
 	app.Settle()
@@ -78,21 +78,21 @@ func ComposerSlim(t *testing.T) {
 		app.WaitFor("id:"+item, 3*time.Second)
 	}
 	app.Press("id:composer-stash-prompt")
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == "" })
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "" })
 	app.Press("id:composer-send-options")
 	app.WaitFor("id:composer-stash-entry-0 >> text:/Add an offline queue/", 3*time.Second)
 	// More… opens the command center on the composer's commands.
 	app.Press("id:composer-send-more")
 	app.WaitFor("id:command-center-dialog", 3*time.Second)
-	app.WaitFor("id:command-center-dialog >> text:Agent configuration", 3*time.Second)
-	if app.Exists("id:command-center-dialog >> text:Agent Fleet") {
+	app.WaitFor("id:command-center-dialog >> text:Session configuration", 3*time.Second)
+	if app.Exists("id:command-center-dialog >> text:Session Fleet") {
 		t.Fatal("More… lists the whole command center")
 	}
 	app.Key("escape")
 	app.WaitForGone("id:command-center-dialog", 3*time.Second)
 
-	// 5. mod+shift+m opens the agent configuration on a new agent's draft; choosing another model updates the chip.
-	fixture.NewAgentDraft(app)
+	// 5. mod+shift+m opens the session configuration on a new session's draft; choosing another model updates the chip.
+	fixture.NewSessionDraft(app)
 	app.WaitFor("text:Start a conversation", 5*time.Second)
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-provider-codex", 3*time.Second)

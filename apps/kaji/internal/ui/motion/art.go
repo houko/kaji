@@ -34,14 +34,25 @@ var liveArt atomic.Pointer[map[string][]byte]
 // SetLiveArt swaps a complete, immutable portrait set from a local Studio build.
 func SetLiveArt(images map[string][]byte) { liveArt.Store(&images) }
 
+func lowerASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 0x80 {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
 // Artwork also supplies the software map with the same portraits as the 3D cast.
 func Artwork(name string) core.ImageSource {
+	key := lowerASCII(name)
 	if set := liveArt.Load(); set != nil {
-		if data := (*set)[strings.ToLower(name)]; data != nil {
+		if data := (*set)[key]; data != nil {
 			return core.ImageSource{Data: data}
 		}
 	}
-	return core.ImageSource{Data: miniatureData()[strings.ToLower(name)]}
+	return core.ImageSource{Data: miniatureData()[key]}
 }
 
 // glyphs stand in for the rendered models in the compact layout.
@@ -55,7 +66,7 @@ var glyphs = map[string]func() *core.SVG{
 // glyph is the plain icon of a model, a bot for one of the cast, in a box no larger than a row's icon.
 func glyph(name string, width, height core.Points) func(*core.Scope) core.Node {
 	return func(cx *core.Scope) core.Node {
-		icon := glyphs[strings.ToLower(name)]
+		icon := glyphs[lowerASCII(name)]
 		if icon == nil {
 			icon = lucide.Bot
 		}

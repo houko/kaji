@@ -24,7 +24,7 @@ type MockProvider struct {
 	bgMu sync.Mutex
 	bg   map[string]*mockBackground
 
-	// compacted marks agents whose demo context was compacted since a prompt last overflowed it, and contextUsed is the context each agent's last turn left (see mock_compact.go).
+	// compacted marks sessions whose demo context was compacted since a prompt last overflowed it, and contextUsed is the context each session's last turn left (see mock_compact.go).
 	compactMu   sync.Mutex
 	compacted   map[string]bool
 	contextUsed map[string]int
@@ -50,6 +50,23 @@ func (m *MockProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+var defaultMockModels = []protocol.AgentModelDefinition{
+	{
+		Provider:               "demo",
+		ID:                     "kaji-fast",
+		Label:                  "Kaji Demo Fast",
+		IsDefault:              true,
+		IsSelectable:           true,
+		ContextWindowMaxTokens: demoContextWindow,
+		ThinkingOptions: []protocol.AgentSelectOption{
+			{ID: "low", Label: "Low"},
+			{ID: "medium", Label: "Medium", IsDefault: true},
+			{ID: "high", Label: "High"},
+		},
+		DefaultThinkingOptionID: "medium",
+	},
+}
+
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "demo",
@@ -62,22 +79,7 @@ func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEn
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
 		ModelsComplete: true,
-		Models: []protocol.AgentModelDefinition{
-			{
-				Provider:               "demo",
-				ID:                     "kaji-fast",
-				Label:                  "Kaji Demo Fast",
-				IsDefault:              true,
-				IsSelectable:           true,
-				ContextWindowMaxTokens: demoContextWindow,
-				ThinkingOptions: []protocol.AgentSelectOption{
-					{ID: "low", Label: "Low"},
-					{ID: "medium", Label: "Medium", IsDefault: true},
-					{ID: "high", Label: "High"},
-				},
-				DefaultThinkingOptionID: "medium",
-			},
-		},
+		Models:         defaultMockModels,
 	}
 }
 
@@ -96,7 +98,7 @@ func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
 }
 
 func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
-	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched agent only gets in the way of its prompt keywords.
+	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched session only gets in the way of its prompt keywords.
 	req.Prompt = stripChatHistoryHandoff(req.Prompt)
 	if reply := studioDemo(req.Prompt); reply != "" {
 		if err := m.sleep(ctx, 8*m.StepDelay); err != nil {
@@ -116,8 +118,15 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		reset := time.Now().Add(2 * time.Hour).Truncate(time.Minute)
 		return TurnResult{}, &UsageLimitError{Message: "You've hit your limit · resets " + reset.Local().Format("3:04pm"), ResetAt: reset}
 	}
-	if m.demoOverflow(req.AgentID, req.Prompt) {
+	if m.demoOverflow(req.SessionID, req.Prompt) {
 		return TurnResult{}, errors.New(demoContextOverflowed)
+	}
+
+	if text, err := m.runDemoCanvas(ctx, req, sink); err != nil {
+		return TurnResult{}, err
+	} else if text != "" {
+		sink.OnAssistantDelta(text)
+		return TurnResult{LastText: text}, nil
 	}
 
 	// 1. Stream reasoning.
@@ -179,16 +188,16 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	extraNotes := ""
 	if req.AskQuestion != nil && strings.Contains(lowPrompt, "question") {
-		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
-			ID:      "qst-" + uuid.NewString()[:8],
-			AgentID: req.AgentID,
-			Kind:    "question",
-			Title:   "Clarify architecture preference",
-			Questions: []protocol.AgentQuestionItem{
+		ans, err := req.AskQuestion(ctx, protocol.SessionQuestionRequest{
+			ID:        "qst-" + uuid.NewString()[:8],
+			SessionID: req.SessionID,
+			Kind:      "question",
+			Title:     "Clarify architecture preference",
+			Questions: []protocol.SessionQuestionItem{
 				{
 					Header:   "Storage",
 					Question: "Which persistence backend should we target?",
-					Options: []protocol.AgentQuestionOption{
+					Options: []protocol.SessionQuestionOption{
 						{Label: "SQLite WAL", Description: "Zero-config embedded local database"},
 						{Label: "PostgreSQL", Description: "External multi-node relational store"},
 					},
@@ -204,9 +213,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		}
 	}
 	if req.AskQuestion != nil && strings.Contains(lowPrompt, "plan") {
-		ans, err := req.AskQuestion(ctx, protocol.AgentQuestionRequest{
+		ans, err := req.AskQuestion(ctx, protocol.SessionQuestionRequest{
 			ID:        "plan-" + uuid.NewString()[:8],
-			AgentID:   req.AgentID,
+			SessionID: req.SessionID,
 			Kind:      "plan",
 			Title:     "Implementation Plan",
 			PlanText:  "1. Inspect workspace modules and add unit tests\n2. Refactor handler with clean error wrapping\n3. Run full test suite and verify diff",
@@ -241,9 +250,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	if (req.AskPermission != nil || req.AskPermissionResponse != nil) && req.Mode != "full-access" &&
 		(strings.Contains(lowPrompt, "permission") || strings.Contains(lowPrompt, "deploy") || strings.Contains(lowPrompt, "run shell") || strings.Contains(lowPrompt, "publish")) {
-		permReq := protocol.AgentPermissionRequest{
+		permReq := protocol.SessionPermissionRequest{
 			ID:          "perm-" + uuid.NewString()[:8],
-			AgentID:     req.AgentID,
+			SessionID:   req.SessionID,
 			ToolName:    "Bash",
 			Title:       "Run verification command",
 			Description: "Execute verification script inside workspace",
@@ -339,17 +348,17 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			return TurnResult{}, err
 		}
 	}
-	usage := protocol.AgentUsage{
+	usage := protocol.SessionUsage{
 		InputTokens:            420,
 		OutputTokens:           len(summary) / 4,
 		ContextWindowMaxTokens: demoContextWindow,
-		ContextWindowUsed:      m.demoContextUsage(req.AgentID, req.Prompt, 420+len(summary)/4),
+		ContextWindowUsed:      m.demoContextUsage(req.SessionID, req.Prompt, 420+len(summary)/4),
 	}
 	sink.OnUsage(usage)
 	return TurnResult{
-		Persistence: &protocol.AgentPersistenceHandle{
-			Provider:  "demo",
-			SessionID: "demo-" + req.AgentID,
+		Persistence: &protocol.SessionPersistenceHandle{
+			Provider:          "demo",
+			ProviderSessionID: "demo-" + req.SessionID,
 		},
 		Usage:    &usage,
 		LastText: summary,
@@ -357,14 +366,14 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 }
 
 // RewindConversation keeps the demo session: the demo agent remembers nothing between turns, so there is nothing to remove.
-func (m *MockProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.AgentPersistenceHandle, error) {
-	if req.Session == nil {
+func (m *MockProvider) RewindConversation(ctx context.Context, req RewindRequest) (*protocol.SessionPersistenceHandle, error) {
+	if req.ProviderSession == nil {
 		return nil, ErrRewindUnsupported
 	}
-	return req.Session, nil
+	return req.ProviderSession, nil
 }
 
-func (m *MockProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (m *MockProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	return nil, nil
 }
 

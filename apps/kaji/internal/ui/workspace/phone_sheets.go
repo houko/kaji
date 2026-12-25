@@ -32,13 +32,13 @@ func (s threadSheet) close()                        { s.open.Set(false) }
 // actions are what a message offers: on a long press, and by name to assistive technology.
 func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.ActionRow {
 	app, item := t.app, row.Item
-	id := core.Untracked(cx, t.agentID)
+	id := core.Untracked(cx, t.sessionID)
 	action := func(id string, icon phone.Icon, text func(*core.Scope) string, run func()) phone.ActionRow {
 		return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, OnPress: run}
 	}
 	rows := []phone.ActionRow{
 		action("message-copy", lucide.Copy, locales.ActionCopy, func() {
-			cx.SetClipboard(item.Text)
+			cx.SetClipboard(phoneMessageCopyText(item))
 			cx.PlayHaptic(core.HapticLight)
 		}),
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
@@ -83,14 +83,14 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 				return phone.ActionRow{TestID: "thread-rewind-" + name, Icon: icon, Text: func() string { return text(cx) }, OnPress: func() {
 					t.rewinding.close()
 					row := t.rewinding.row.GetUntracked()
-					app.RewindAgentWithMode(row.AgentID, row.Sequence, name)
+					app.RewindSessionWithMode(row.SessionID, row.Sequence, name)
 				}}
 			}
 			return phone.Actions(cx, mode("conversation", lucide.MessagesSquare, locales.RewindModeConversation), mode("files", lucide.Files, locales.RewindModeFiles), mode("both", lucide.RotateCcw, locales.RewindModeBoth))
 		})}},
 		phoneConfirm(cx, "thread-fork", t.forking.open, locales.PhThreadForkAsk, locales.PhThreadForkHere, func() {
 			row := t.forking.row.GetUntracked()
-			app.ForkAgent(row.AgentID, row.Sequence)
+			app.ForkSession(row.SessionID, row.Sequence)
 		}),
 		t.rulingSheet(cx),
 		phone.Sheet{TestID: "thread-details", Open: t.details.open.Get, OnClose: t.details.close, Title: func() string { return locales.PhThreadDetails(cx) }, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
@@ -122,7 +122,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// selectSheet shows a message as text to select from, which the transcript itself leaves to its long press. A selection of the agent's words can be quoted in the next message.
+// selectSheet shows a message as text to select from, which the transcript itself leaves to its long press. A selection of the session's words can be quoted in the next message.
 func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 	app := t.app
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
@@ -138,7 +138,7 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 				return phone.Button{TestID: "quote-selection", Icon: lucide.TextQuote, Text: func() string { return locales.ComposerQuote(cx) }, Disabled: func() bool { return selected() == "" }, OnPress: func() {
 					text := core.Untracked(cx, selected)
 					t.selecting.close()
-					app.AttachResponseQuote(core.Untracked(cx, t.agentID), t.selecting.row.GetUntracked().Item.ID, text)
+					app.AttachResponseQuote(core.Untracked(cx, t.sessionID), t.selecting.row.GetUntracked().Item.ID, text)
 					app.Shell.FocusComposer.Set(true)
 				}}
 			}},
@@ -146,11 +146,11 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 	}}
 }
 
-// rulesPage is what an agent was told at its start: its rules, its instructions and its MCP servers.
+// rulesPage is what a session was told at its start: its rules, its instructions and its MCP servers.
 func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	colors := phone.ColorsOf(cx)
 	rules := func() []protocol.AppliedRule {
-		if a := app.Agent(id); a != nil {
+		if a := app.Session(id); a != nil {
 			return a.Rules
 		}
 		return nil

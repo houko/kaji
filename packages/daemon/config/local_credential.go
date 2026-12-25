@@ -11,14 +11,44 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"sync"
 )
 
 // localCredentialFile holds a random per-run owner token readable only by the daemon's user (0600). Local clients (desktop app, CLI, provider hooks) present it instead of the daemon password, mirroring Paseo's local-credential.ts.
 const localCredentialFile = "local-credential"
 
-var localCredentialPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+func isValidLocalCredential(token string) bool {
+	if len(token) != 43 {
+		return false
+	}
+	for i := 0; i < 43; i++ {
+		c := token[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+type cachedLocalCred struct {
+	path  string
+	sig   fileSig
+	token string
+}
+
+type cachedPIDTarget struct {
+	path      string
+	sig       fileSig
+	listening string
+}
+
+var (
+	localCredMu    sync.RWMutex
+	localCredCache = make(map[string]cachedLocalCred, 8)
+	pidTargetMu    sync.RWMutex
+	pidTargetCache = make(map[string]cachedPIDTarget, 8)
+)
 
 // WriteLocalCredential generates a fresh credential, publishes it atomically with mode 0600, and returns it.
 func (m *Manager) WriteLocalCredential() (string, error) {
@@ -40,14 +70,40 @@ func (m *Manager) DeleteLocalCredential() {
 
 // ReadLocalCredential returns the credential published in homeDir, or "" when none is present or it is malformed.
 func ReadLocalCredential(homeDir string) string {
-	b, err := os.ReadFile(filepath.Join(homeDir, localCredentialFile))
+	localCredMu.RLock()
+	cached, ok := localCredCache[homeDir]
+	localCredMu.RUnlock()
+	if ok {
+		sig := statFile(cached.path)
+		if !sig.exists {
+			return ""
+		}
+		if cached.sig == sig {
+			return cached.token
+		}
+	}
+	path := cached.path
+	if path == "" {
+		path = filepath.Join(homeDir, localCredentialFile)
+	}
+	sig := statFile(path)
+	if !sig.exists {
+		return ""
+	}
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
 	token := strings.TrimSpace(string(b))
-	if !localCredentialPattern.MatchString(token) {
-		return ""
+	if !isValidLocalCredential(token) {
+		token = ""
 	}
+	localCredMu.Lock()
+	if len(localCredCache) >= 128 {
+		clear(localCredCache)
+	}
+	localCredCache[homeDir] = cachedLocalCred{path: path, sig: sig, token: token}
+	localCredMu.Unlock()
 	return token
 }
 
@@ -61,45 +117,133 @@ func MatchesLocalCredential(expected, candidate string) bool {
 
 // ReadLocalCredentialForTarget returns homeDir's local credential only when target (a ws:// URL or host:port) points at the daemon that published homeDir's PID record. This keeps the credential from being sent to some other daemon that happens to answer on the address.
 func ReadLocalCredentialForTarget(homeDir, target string) string {
-	b, err := os.ReadFile(filepath.Join(homeDir, "kaji.pid"))
-	if err != nil {
-		return ""
+	var listening string
+	pidTargetMu.RLock()
+	cached, ok := pidTargetCache[homeDir]
+	pidTargetMu.RUnlock()
+	if ok {
+		sig := statFile(cached.path)
+		if !sig.exists {
+			return ""
+		}
+		if cached.sig == sig {
+			listening = cached.listening
+		} else {
+			ok = false
+		}
 	}
-	var rec PIDRecord
-	if err := json.Unmarshal(b, &rec); err != nil || rec.ListenAddr == "" {
-		return ""
+	if !ok {
+		pidPath := cached.path
+		if pidPath == "" {
+			pidPath = filepath.Join(homeDir, "kaji.pid")
+		}
+		sig := statFile(pidPath)
+		if !sig.exists {
+			return ""
+		}
+		b, err := os.ReadFile(pidPath)
+		if err != nil {
+			return ""
+		}
+		var rec PIDRecord
+		if err := json.Unmarshal(b, &rec); err == nil && rec.ListenAddr != "" {
+			listening = normalizeLoopbackTarget(rec.ListenAddr)
+		}
+		pidTargetMu.Lock()
+		if len(pidTargetCache) >= 128 {
+			clear(pidTargetCache)
+		}
+		pidTargetCache[homeDir] = cachedPIDTarget{path: pidPath, sig: sig, listening: listening}
+		pidTargetMu.Unlock()
 	}
-	selected := normalizeLoopbackTarget(target)
-	listening := normalizeLoopbackTarget(rec.ListenAddr)
-	if selected == "" || listening == "" || selected != listening {
+	if listening == "" || !matchesLoopbackTarget(listening, target) {
 		return ""
 	}
 	return ReadLocalCredential(homeDir)
 }
 
-// normalizeLoopbackTarget reduces a ws URL or host:port to "localhost:<port>" for loopback hosts and "host:port" otherwise.
-func normalizeLoopbackTarget(target string) string {
+func splitTargetHostPort(target string) (host, port string, ok bool) {
 	t := strings.TrimSpace(target)
 	if t == "" {
-		return ""
+		return "", "", false
 	}
-	if strings.Contains(t, "://") {
-		u, err := url.Parse(t)
-		if err != nil {
-			return ""
+	if idx := strings.Index(t, "://"); idx >= 0 {
+		rest := t[idx+3:]
+		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+			rest = rest[:end]
 		}
-		t = u.Host
+		if strings.IndexByte(rest, '@') >= 0 {
+			u, err := url.Parse(t)
+			if err != nil {
+				return "", "", false
+			}
+			t = u.Host
+		} else {
+			t = rest
+		}
 	}
-	host, port, err := net.SplitHostPort(t)
-	if err != nil || port == "" {
+	if len(t) > 0 && t[0] != '[' {
+		if colon := strings.LastIndexByte(t, ':'); colon >= 0 && strings.IndexByte(t[:colon], ':') < 0 {
+			host, port = t[:colon], t[colon+1:]
+		} else {
+			var err error
+			host, port, err = net.SplitHostPort(t)
+			if err != nil {
+				return "", "", false
+			}
+		}
+	} else {
+		var err error
+		host, port, err = net.SplitHostPort(t)
+		if err != nil {
+			return "", "", false
+		}
+		host = strings.Trim(host, "[]")
+	}
+	if port == "" {
+		return "", "", false
+	}
+	return host, port, true
+}
+
+func isLoopbackOrUnspecifiedHost(host string) bool {
+	if host == "" || host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" || host == "::" {
+		return true
+	}
+	if strings.EqualFold(host, "localhost") || (len(host) > len(".localhost") && strings.EqualFold(host[len(host)-len(".localhost"):], ".localhost")) {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return true
+	}
+	return false
+}
+
+// matchesLoopbackTarget checks whether normalizeLoopbackTarget(target) == normalized without allocating.
+func matchesLoopbackTarget(normalized, target string) bool {
+	host, port, ok := splitTargetHostPort(target)
+	if !ok {
+		return false
+	}
+	colon := strings.LastIndexByte(normalized, ':')
+	if colon < 0 || normalized[colon+1:] != port {
+		return false
+	}
+	wantHost := normalized[:colon]
+	if isLoopbackOrUnspecifiedHost(host) {
+		return wantHost == "localhost"
+	}
+	return strings.EqualFold(host, wantHost)
+}
+
+// normalizeLoopbackTarget reduces a ws URL or host:port to "localhost:<port>" for loopback hosts and "host:port" otherwise.
+func normalizeLoopbackTarget(target string) string {
+	host, port, ok := splitTargetHostPort(target)
+	if !ok {
 		return ""
 	}
-	h := strings.ToLower(strings.Trim(host, "[]"))
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "" {
+	if isLoopbackOrUnspecifiedHost(host) {
 		return "localhost:" + port
 	}
-	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
-		return "localhost:" + port
-	}
-	return h + ":" + port
+	return strings.ToLower(host) + ":" + port
 }

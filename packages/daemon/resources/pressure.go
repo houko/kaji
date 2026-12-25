@@ -1,7 +1,6 @@
 package resources
 
 import (
-	"sort"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,7 +34,7 @@ func DefaultThresholds() Thresholds {
 }
 
 // pressureKinds is the preference order when several kinds are active at one severity.
-var pressureKinds = []string{protocol.PressureDisk, protocol.PressureMemory, protocol.PressureCPU}
+var pressureKinds = [3]string{protocol.PressureDisk, protocol.PressureMemory, protocol.PressureCPU}
 
 // heaviestLimit is how many process trees the notice names.
 const heaviestLimit = 3
@@ -50,15 +49,11 @@ type kindState struct {
 // pressureTracker applies hysteresis per pressure kind across samples.
 type pressureTracker struct {
 	th    Thresholds
-	kinds map[string]*kindState
+	kinds [3]kindState
 }
 
 func newPressureTracker(th Thresholds) *pressureTracker {
-	t := &pressureTracker{th: th, kinds: map[string]*kindState{}}
-	for _, k := range pressureKinds {
-		t.kinds[k] = &kindState{}
-	}
-	return t
+	return &pressureTracker{th: th}
 }
 
 // reading is one kind's verdict on a sample; a kind without data exits.
@@ -96,8 +91,10 @@ func (t *pressureTracker) read(kind string, m protocol.MachineStatus) reading {
 
 // observe folds one sample into every kind and returns the single notice to show, or nil when the host is fine.
 func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage []protocol.ResourceUsage) *protocol.HostPressure {
-	for _, kind := range pressureKinds {
-		st, r := t.kinds[kind], t.read(kind, m)
+	pickIdx := -1
+	for i, kind := range pressureKinds {
+		st := &t.kinds[i]
+		r := t.read(kind, m)
 		if !st.active {
 			if !r.enter {
 				st.streak = 0
@@ -123,21 +120,15 @@ func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage
 		case !r.severe:
 			st.severeSince = nil
 		}
-	}
-	var pick string
-	for _, kind := range pressureKinds {
-		st := t.kinds[kind]
-		if !st.active {
-			continue
-		}
-		if pick == "" || (st.severeSince != nil && t.kinds[pick].severeSince == nil) {
-			pick = kind
+		if pickIdx < 0 || (st.severeSince != nil && t.kinds[pickIdx].severeSince == nil) {
+			pickIdx = i
 		}
 	}
-	if pick == "" {
+	if pickIdx < 0 {
 		return nil
 	}
-	st := t.kinds[pick]
+	pick := pressureKinds[pickIdx]
+	st := &t.kinds[pickIdx]
 	p := &protocol.HostPressure{Kind: pick, Severity: protocol.PressureWarning, Since: st.since, Heaviest: heaviest(pick, usage)}
 	if st.severeSince != nil {
 		at := *st.severeSince
@@ -148,24 +139,66 @@ func (t *pressureTracker) observe(now time.Time, m protocol.MachineStatus, usage
 
 // heaviest returns the process trees using the most of the scarce resource. Disk use is not attributed to processes.
 func heaviest(kind string, usage []protocol.ResourceUsage) []protocol.ResourceUsage {
-	var weight func(u protocol.ResourceUsage) float64
 	switch kind {
 	case protocol.PressureMemory:
-		weight = func(u protocol.ResourceUsage) float64 { return float64(u.MemoryBytes) }
+		var top [heaviestLimit]protocol.ResourceUsage
+		var weights [heaviestLimit]uint64
+		count := 0
+		for i := range usage {
+			w := usage[i].MemoryBytes
+			if w == 0 || (count == heaviestLimit && w <= weights[heaviestLimit-1]) {
+				continue
+			}
+			pos := count
+			if pos == heaviestLimit {
+				pos = heaviestLimit - 1
+			} else {
+				count++
+			}
+			for pos > 0 && w > weights[pos-1] {
+				top[pos] = top[pos-1]
+				weights[pos] = weights[pos-1]
+				pos--
+			}
+			top[pos] = usage[i]
+			weights[pos] = w
+		}
+		if count == 0 {
+			return []protocol.ResourceUsage{}
+		}
+		out := make([]protocol.ResourceUsage, count)
+		copy(out, top[:count])
+		return out
 	case protocol.PressureCPU:
-		weight = func(u protocol.ResourceUsage) float64 { return u.CPUPercent }
+		var top [heaviestLimit]protocol.ResourceUsage
+		var weights [heaviestLimit]float64
+		count := 0
+		for i := range usage {
+			w := usage[i].CPUPercent
+			if w <= 0 || (count == heaviestLimit && w <= weights[heaviestLimit-1]) {
+				continue
+			}
+			pos := count
+			if pos == heaviestLimit {
+				pos = heaviestLimit - 1
+			} else {
+				count++
+			}
+			for pos > 0 && w > weights[pos-1] {
+				top[pos] = top[pos-1]
+				weights[pos] = weights[pos-1]
+				pos--
+			}
+			top[pos] = usage[i]
+			weights[pos] = w
+		}
+		if count == 0 {
+			return []protocol.ResourceUsage{}
+		}
+		out := make([]protocol.ResourceUsage, count)
+		copy(out, top[:count])
+		return out
 	default:
 		return nil
 	}
-	list := make([]protocol.ResourceUsage, 0, len(usage))
-	for _, u := range usage {
-		if weight(u) > 0 {
-			list = append(list, u)
-		}
-	}
-	sort.SliceStable(list, func(i, j int) bool { return weight(list[i]) > weight(list[j]) })
-	if len(list) > heaviestLimit {
-		list = list[:heaviestLimit]
-	}
-	return list
 }

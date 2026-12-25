@@ -301,7 +301,7 @@ func TestWorkspaceMirrorResumesAfterDaemonRestart(t *testing.T) {
 		return m.State == protocol.MirrorLive && m.AppliedAt != nil
 	})
 
-	// The agent keeps working while the laptop daemon is down; the restarted daemon loads the mirror, relinks the host and catches up.
+	// The session keeps working while the laptop daemon is down; the restarted daemon loads the mirror, relinks the host and catches up.
 	f.laptop.Close()
 	writeT(t, f.source, "retry.go", "package billing\n\nfunc Retry() { jitter() }\n")
 	f.laptop = startTestDaemon(t, f.laptopHome)

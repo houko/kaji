@@ -18,10 +18,11 @@ import (
 // Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
 type HomeDispatch struct {
 	Rules                                                     []protocol.AppliedRule
-	Attachments                                               []protocol.AgentAttachment
+	Attachments                                               []protocol.SessionAttachment
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
 	Worktree                                                  bool
+	Automatic                                                 bool
 	Count                                                     int
 	BaseWorkspaceID, BaseBranch, BaseTitle                    string
 	Revision                                                  int
@@ -37,7 +38,7 @@ type dispatchBook struct {
 	Arenas      map[string]protocol.ArenaLaunchRequest
 	Selected    map[string]string
 	Drafts      map[string]string
-	Attachments map[string][]protocol.AgentAttachment
+	Attachments map[string][]protocol.SessionAttachment
 	Records     []HomeDispatch
 	Restored    map[string]HomeDispatch
 }
@@ -61,7 +62,7 @@ func (b dispatchBook) copy() dispatchBook {
 	}
 	b.Attachments = maps.Clone(b.Attachments)
 	if b.Attachments == nil {
-		b.Attachments = map[string][]protocol.AgentAttachment{}
+		b.Attachments = map[string][]protocol.SessionAttachment{}
 	}
 	b.Selected = maps.Clone(b.Selected)
 	b.Drafts = maps.Clone(b.Drafts)
@@ -135,7 +136,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
-	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
+	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
 	if p.IsGitRepo && (r.Worktree || r.Count > 1) {
 		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
 	}
@@ -166,7 +167,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
 	// Receipts from before the branch picker left the base to the daemon.
 	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
-	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree &&
+	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic &&
 		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
 		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
@@ -234,7 +235,7 @@ func RepairSetting(message string, stage protocol.CreationStage) string {
 		return SettingsModels
 	case strings.Contains(msg, "worktree"):
 		return SettingsWorktrees
-	case stage == protocol.CreationStageAgent:
+	case stage == protocol.CreationStageSession:
 		return SettingsProviders
 	case stage == protocol.CreationStageWorkspace:
 		return SettingsWorktrees
@@ -296,8 +297,8 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	r.Revision = snap.Revision
 	switch snap.Phase {
 	case protocol.CreationWorkspaceReady:
-		r.Stage = protocol.CreationStageAgent
-	case protocol.CreationAgentReady, protocol.CreationPromptStarted:
+		r.Stage = protocol.CreationStageSession
+	case protocol.CreationSessionReady, protocol.CreationPromptStarted:
 		r.Stage = protocol.CreationStagePrompt
 	case protocol.CreationFailed:
 		r.Stage = snap.FailedStage
@@ -305,8 +306,8 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	h.save(b)
 }
 
-func (r HomeDispatch) config() protocol.AgentConfig {
-	return protocol.AgentConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+func (r HomeDispatch) config() protocol.SessionConfig {
+	return protocol.SessionConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {
@@ -341,7 +342,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			} else {
 				cfg := r.config()
 				cfg.Rules = r.Rules
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				var placement *protocol.PlacementRequest
+				if r.Automatic {
+					placement = &protocol.PlacementRequest{}
+				}
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})
@@ -368,6 +373,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			if s.ActiveHostID.GetUntracked() != r.HostID {
 				return
 			}
+			if one.Host != nil {
+				// The app stays with the daemon that places the work, so that the next task has the same choice of hosts.
+				s.notifyPlaced(*one.Host, one.Workspace.ID)
+				return
+			}
 			open := !stay && generation == h.interaction && s.HomeShown() && h.CanDispatch(r) && h.Draft() == "" && len(h.Attachments()) == 0 && !h.Uploading()
 			if r.Count > 1 {
 				if len(arena.Lanes) > 0 {
@@ -375,16 +385,16 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				}
 			} else {
 				s.upsertWorkspace(one.Workspace)
-				if one.Agent != nil {
-					s.upsertAgent(*one.Agent)
+				if one.Session != nil {
+					s.upsertSession(*one.Session)
 				}
 				if open {
 					s.SelectWorkspace(one.Workspace.ID)
-					if one.Agent != nil {
-						s.SelectAgent(one.Agent.ID)
+					if one.Session != nil {
+						s.SelectSession(one.Session.ID)
 					}
-				} else if one.Agent != nil {
-					s.notifyBackgroundStart(*one.Agent)
+				} else if one.Session != nil {
+					s.notifyBackgroundStart(*one.Session)
 				}
 			}
 			s.RefreshAll()

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +37,8 @@ type PIDRecord struct {
 	StartedAt      time.Time `json:"startedAt"`
 	// Executable is the binary the daemon process runs, so the desktop app can start it again when an update's daemon fails to come up.
 	Executable string `json:"executable,omitempty"`
+	// BalancerPID is the process that holds ListenAddr and passes connections on to this daemon; 0 when the daemon listens itself. The record is the balancer's then: it stays while one daemon takes over from another, and the balancer removes it.
+	BalancerPID int `json:"balancerPid,omitempty"`
 }
 
 // KeypairFile persists the daemon's static X25519 identity.
@@ -48,10 +51,26 @@ type KeypairFile struct {
 type Manager struct {
 	mu       sync.RWMutex
 	homeDir  string
+	cfgPath  string
+	keyPath  string
+	dbPath   string
+	walPath  string
 	config   protocol.DaemonConfig
 	agentRef string
 	serverID string
 	keypair  relay.KeyPair
+
+	// configSig tracks config.yaml's last known stat signature so UpdateConfig can skip
+	// re-reading password_hash when no external process modified config.yaml.
+	configSig fileSig
+
+	// lastAgentYAML caches the last sealed agent settings YAML and the storage stat signatures
+	// so UpdateConfig for non-agent fields skips opening SQLite when nothing on disk changed.
+	lastAgentYAML string
+	lastAgentSigs agentStorageSigs
+
+	// treeCache caches the stat-validated masked config tree for ReadConfigTree / GetConfigValue.
+	treeCache atomic.Pointer[cachedConfigTree]
 }
 
 // ResolveHomeDir returns the active Kaji home directory.
@@ -83,8 +102,9 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		UsageLimitAutoResume: true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
-		KeepAwake:            protocol.KeepAwakeAgent,
+		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
+		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -106,6 +126,10 @@ func Open(homeDir string) (*Manager, error) {
 	}
 	m := &Manager{
 		homeDir: resolved,
+		cfgPath: filepath.Join(resolved, "config.yaml"),
+		keyPath: filepath.Join(resolved, "secrets.key"),
+		dbPath:  filepath.Join(resolved, "kaji.db"),
+		walPath: filepath.Join(resolved, "kaji.db-wal"),
 		config:  DefaultConfig(),
 	}
 	if err := m.loadOrInitConfig(); err != nil {
@@ -118,6 +142,15 @@ func Open(homeDir string) (*Manager, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// OpenRecords gives access to the PID record and the log of a home without its settings, so a daemon can be found and stopped even when this version cannot read its config.
+func OpenRecords(homeDir string) (*Manager, error) {
+	resolved, err := ResolveHomeDir(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{homeDir: resolved}, nil
 }
 
 func (m *Manager) HomeDir() string { return m.homeDir }
@@ -165,10 +198,14 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 
 // savedPasswordHashLocked is the password hash in config.yaml, which `kaji daemon set-password` writes from another process. A daemon that has not reloaded the file must not write its older one back.
 func (m *Manager) savedPasswordHashLocked() string {
+	path := m.configPath()
+	if m.configSig.exists && statFile(path) == m.configSig {
+		return m.config.PasswordHash
+	}
 	var saved struct {
 		PasswordHash string `yaml:"password_hash"`
 	}
-	raw, err := os.ReadFile(m.configPath())
+	raw, err := os.ReadFile(path)
 	if err != nil || yaml.Unmarshal(raw, &saved) != nil {
 		return m.config.PasswordHash
 	}
@@ -214,12 +251,29 @@ func (m *Manager) VerifyPassword(password string) bool {
 	if stored == "" {
 		return true
 	}
-	parts := strings.SplitN(stored, ":", 2)
-	if len(parts) != 2 {
+	saltHex, wantHex, ok := strings.Cut(stored, ":")
+	if !ok {
 		return false
 	}
-	salt, err1 := hex.DecodeString(parts[0])
-	want, err2 := hex.DecodeString(parts[1])
+	// Fast path for standard 16-byte salt + 32-byte SHA-256 digest: stack buffers, zero heap allocs.
+	if len(saltHex) == 32 && len(wantHex) == 64 {
+		var saltBuf [16]byte
+		var wantBuf [32]byte
+		if _, err := hex.Decode(saltBuf[:], []byte(saltHex)); err != nil {
+			return false
+		}
+		if _, err := hex.Decode(wantBuf[:], []byte(wantHex)); err != nil {
+			return false
+		}
+		h := sha256.New()
+		h.Write(saltBuf[:])
+		h.Write([]byte(password))
+		var got [32]byte
+		h.Sum(got[:0])
+		return subtle.ConstantTimeCompare(got[:], wantBuf[:]) == 1
+	}
+	salt, err1 := hex.DecodeString(saltHex)
+	want, err2 := hex.DecodeString(wantHex)
 	if err1 != nil || err2 != nil {
 		return false
 	}
@@ -283,6 +337,9 @@ func (m *Manager) ClearPIDIfOwned(pid int, startedAt time.Time) {
 }
 
 func (m *Manager) configPath() string {
+	if m.cfgPath != "" {
+		return m.cfgPath
+	}
 	return filepath.Join(m.homeDir, "config.yaml")
 }
 
@@ -300,17 +357,48 @@ func (m *Manager) loadOrInitConfig() error {
 	if err := yaml.Unmarshal(b, &cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
+	if err := refuseAgentKeys(b); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	m.agentRef = ref
+	m.configSig = statFile(path)
 	if protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0) {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}
 	}
 	m.config = cfg
+	m.invalidateTreeCache()
 	return nil
+}
+
+// renamedKeys are the settings of versions that called sessions agents, with their names now.
+var renamedKeys = [][2]string{
+	{"agent_computer_use", "session_computer_use"},
+	{"agent_max_cost_usd", "session_max_cost_usd"},
+	{"child_agent_default_budget", "child_session_default_budget"},
+	{"child_agent_model", "child_session_model"},
+}
+
+// refuseAgentKeys rejects a config of a version that called sessions agents. Read as it is, it would silently lose its cost limits.
+func refuseAgentKeys(raw []byte) error {
+	var top map[string]any
+	if err := yaml.Unmarshal(raw, &top); err != nil {
+		return err
+	}
+	var old []string
+	for _, k := range renamedKeys {
+		if _, ok := top[k[0]]; ok {
+			old = append(old, k[0]+" is now "+k[1])
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	return fmt.Errorf("it was written by an earlier version of Kaji (%s): go back to that version, or start with a new Kaji folder", strings.Join(old, ", "))
 }
 
 // validateConfig rejects setting values the daemon cannot run with.
@@ -327,6 +415,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
 	}
+	if cfg.SwarmMaxLoad < 0 {
+		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", protocol.DefaultSwarmMaxLoad)
+	}
 	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}
@@ -337,11 +428,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 }
 
 func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {
-	b, err := yaml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return m.writeConfig(b)
+	return m.writeDaemonConfig(cfg)
 }
 
 // loadOrInitServerID makes a server ID only when there is none. The paired devices know the daemon by it and by its key pair, so either file is an error when it cannot be read and stays as it is: a new identity would lock all of them out, and the old one could not be brought back.
@@ -405,12 +492,18 @@ func parseKeypair(b []byte) (relay.KeyPair, error) {
 // WriteFileAtomic writes data to a temporary sibling file and atomically renames it into place.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return err
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if mkErr := os.MkdirAll(dir, 0o700); mkErr != nil {
+			return mkErr
+		}
+		tmp, err = os.CreateTemp(dir, ".tmp-*")
+		if err != nil {
+			return err
+		}
 	}
 	tmpName := tmp.Name()
 	cleanup := true
@@ -423,9 +516,12 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
+	// os.CreateTemp creates the file with mode 0600; skip redundant fchmod when perm matches.
+	if perm != 0o600 {
+		if err := tmp.Chmod(perm); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()

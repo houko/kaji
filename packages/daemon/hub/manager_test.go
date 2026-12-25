@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -28,5 +29,20 @@ func TestHostURL(t *testing.T) {
 		if got, err := hostURL(in); err == nil || strings.Contains(err.Error(), "s3cr3t") {
 			t.Errorf("hostURL(%q) = %q, %v, want an error that does not repeat it", in, got, err)
 		}
+	}
+}
+
+type customRoundTripper struct{}
+
+func (customRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
+
+func TestNewManagerCustomDefaultTransport(t *testing.T) {
+	prev := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = prev })
+	custom := customRoundTripper{}
+	http.DefaultTransport = custom
+	m := NewManager(nil)
+	if m.httpCli == nil || m.httpCli.Transport != custom {
+		t.Fatalf("expected custom transport to be preserved, got %#v", m.httpCli)
 	}
 }

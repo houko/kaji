@@ -11,26 +11,26 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// OpenAttention covers the "go handle it" entries: with the user on the Diff pane of one agent while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; Bots' New starts a new-agent draft; and the row's menu and drag still reference the agent and open the split.
+// OpenAttention covers the "go handle it" entries: with the user on the Diff pane of one session while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; Bots' New starts a new-session draft; and the row's menu and drag still reference the session and open the split.
 func OpenAttention(t *testing.T) {
 	app, cl, impl := fixture.StartApprovalsTestApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	wsID := impl.WorkspaceID
 
-	review, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: wsID, Cwd: impl.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Review the analysis"}})
+	review, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: wsID, Cwd: impl.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Review the analysis"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:agent-tab-"+review.ID, 5*time.Second)
+	app.WaitFor("id:session-tab-"+review.ID, 5*time.Second)
 
-	// onImplDiff puts the user where the sibling's request finds them: the first agent selected, on the Diff pane.
+	// onImplDiff puts the user where the sibling's request finds them: the first session selected, on the Diff pane.
 	onImplDiff := func() {
 		t.Helper()
 		fixture.ShowDocument(app, "chat")
 		app.WaitFor("id:pane-chat", 3*time.Second)
-		app.Press("id:agent-tab-" + impl.ID)
-		app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
+		app.Press("id:session-tab-" + impl.ID)
+		app.WaitFor("id:session-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 		fixture.ShowDocument(app, "diff")
 		app.WaitFor("id:pane-diff", 3*time.Second)
 	}
@@ -39,21 +39,21 @@ func OpenAttention(t *testing.T) {
 		t.Helper()
 		app.WaitFor("id:pane-chat", 3*time.Second)
 		app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
-		app.WaitFor("id:agent-conversation >> text:Run shell verification with permission >> nth=0", 3*time.Second)
+		app.WaitFor("id:session-conversation >> text:Run shell verification with permission >> nth=0", 3*time.Second)
 		if app.Exists("id:pane-diff") {
 			t.Fatalf("%s left the Diff pane on screen", via)
 		}
-		if app.Exists("id:agent-conversation >> text:/Analysis for/") {
-			t.Fatalf("%s opened the first agent, not the one waiting on the user", via)
+		if app.Exists("id:session-conversation >> text:/Analysis for/") {
+			t.Fatalf("%s opened the first session, not the one waiting on the user", via)
 		}
 	}
 
-	// 1. Two agents; the user sits on the Diff pane while the sibling asks for a permission.
+	// 1. Two sessions; the user sits on the Diff pane while the sibling asks for a permission.
 	onImplDiff()
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: review.ID, Text: "Run shell verification with permission"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: review.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitUntil(8*time.Second, func() bool { return len(fixture.AgentAttention(t, cl, review.ID).PendingPermissions) == 1 })
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, review.ID).PendingPermissions) == 1 })
 	app.Settle()
 	app.Screenshot("open-attention/before-diff-pane")
 
@@ -88,15 +88,15 @@ func OpenAttention(t *testing.T) {
 		t.Fatal("a workspace with nothing pending opened on its chat, not the Diff pane it was left on")
 	}
 
-	// agent.new starts the new-agent draft: the chat, with no agent selected.
+	// session.new starts the new-session draft: the chat, with no session selected.
 	app.Key("mod+o")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.WaitFor("id:agent-composer", 3*time.Second)
+	app.WaitFor("id:session-composer", 3*time.Second)
 	app.WaitForGone("id:chat-more", 3*time.Second)
-	app.Press("id:agent-tab-" + impl.ID)
+	app.Press("id:session-tab-" + impl.ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 
-	// 4. The row's menu references the agent and opens the split; the row dragged onto the chat's edge opens the split as well.
+	// 4. The row's menu references the session and opens the split; the row dragged onto the chat's edge opens the split as well.
 	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.RightClick("id:ws-row-" + wsID)
@@ -104,6 +104,6 @@ func OpenAttention(t *testing.T) {
 	app.WaitFor("id:ws-menu-split-"+wsID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-split-"+wsID, 3*time.Second)
-	app.DragTo("id:ws-row-"+wsID, "id:agent-split-drop-zone")
-	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
+	app.DragTo("id:ws-row-"+wsID, "id:session-split-drop-zone")
+	app.WaitFor("id:split-pane-host >> id:pane-session-split", 3*time.Second)
 }

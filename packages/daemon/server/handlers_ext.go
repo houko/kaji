@@ -20,50 +20,50 @@ import (
 // tunnels, hub hosts, directory sync, push notifications, speech/voice, browser results).
 func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	// --- Agent Search & Queue ---
-	case protocol.MsgAgentSearchReq:
-		var req protocol.SearchAgentsRequest
+	// --- Session Search & Queue ---
+	case protocol.MsgSessionSearchReq:
+		var req protocol.SearchSessionsRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.agents.SearchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgAgentSearchResp, sm.RequestID, res, err)
+		res, err := d.sessions.SearchTimeline(req)
+		d.sendSessionReply(client, protocol.MsgSessionSearchResp, sm.RequestID, res, err)
 		return true
 
-	case protocol.MsgAgentFindByFileReq:
-		var req protocol.FindAgentsRequest
+	case protocol.MsgSessionFindByFileReq:
+		var req protocol.FindSessionsRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.agents.FindAgents(req)
-		d.sendSessionReply(client, protocol.MsgAgentFindByFileResp, sm.RequestID, res, err)
+		res, err := d.sessions.FindSessions(req)
+		d.sendSessionReply(client, protocol.MsgSessionFindByFileResp, sm.RequestID, res, err)
 		return true
 
-	case protocol.MsgAgentQueueRemoveReq:
+	case protocol.MsgSessionQueueRemoveReq:
 		var req protocol.QueueRemoveRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.RemoveQueuedMessage(req.AgentID, req.MessageID)
-		d.sendSessionReply(client, protocol.MsgAgentQueueRemoveResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.RemoveQueuedMessage(req.SessionID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgSessionQueueRemoveResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQueueReorderReq:
+	case protocol.MsgSessionQueueReorderReq:
 		var req protocol.QueueReorderRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.ReorderQueue(req)
-		d.sendSessionReply(client, protocol.MsgAgentQueueReorderResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.ReorderQueue(req)
+		d.sendSessionReply(client, protocol.MsgSessionQueueReorderResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQueueSendNowReq:
+	case protocol.MsgSessionQueueSendNowReq:
 		var req protocol.QueueSendNowRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.PromoteQueuedMessageNow(req.AgentID, req.MessageID)
-		d.sendSessionReply(client, protocol.MsgAgentQueueSendNowResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.PromoteQueuedMessageNow(req.SessionID, req.MessageID)
+		d.sendSessionReply(client, protocol.MsgSessionQueueSendNowResp, sm.RequestID, ag, err)
 		return true
 
-	case protocol.MsgAgentQuestionAnswerReq:
+	case protocol.MsgSessionQuestionAnswerReq:
 		var req protocol.QuestionAnswerRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		req, err := d.saveQuestionAttachments(req)
 		if err == nil {
-			err = d.agents.ResolveQuestion(req)
+			err = d.sessions.ResolveQuestion(req)
 		}
-		d.sendSessionReply(client, protocol.MsgAgentQuestionAnswerResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgSessionQuestionAnswerResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
 	// --- Profiles & Skills ---
@@ -73,7 +73,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		return true
 
 	case protocol.MsgProfileSaveReq:
-		var req protocol.AgentProfile
+		var req protocol.SessionProfile
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgProfileSaveResp, sm.RequestID, nil, err)
 			return true
@@ -88,7 +88,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.profiles.DeleteProfile(req.ID)
-		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgProfileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
 
 	case protocol.MsgSkillListReq:
@@ -223,7 +223,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.removeWorktreeWithPlugins(ctx, req.RepoRoot, req.WorktreeDir, req.Force)
-		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorktreeRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	// --- Usage Dashboard ---
@@ -261,7 +261,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 				d.tunnels.SetBinaryPath("cloudflared", bp)
 			}
 		}
-		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, map[string]bool{"saved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPluginSettingsSetResp, sm.RequestID, rawJSONSavedTrue, err)
 		return true
 
 	case protocol.MsgPluginInvokeReq:
@@ -297,7 +297,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.Delete(req.ID)
-		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, map[string]bool{"deleted": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
 		return true
 
 	case protocol.MsgWorkflowRunReq:
@@ -332,14 +332,14 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.Cancel(req.RunID)
-		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, map[string]bool{"canceled": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowCancelResp, sm.RequestID, rawJSONCanceledTrue, err)
 		return true
 
 	case protocol.MsgWorkflowGateResolveReq:
 		var req protocol.WorkflowGateResolveRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.workflows.ResolveGateWithNote(req.RunID, req.Choice, req.Note, req.Actor)
-		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgWorkflowGateResolveResp, sm.RequestID, rawJSONResolvedTrue, err)
 		return true
 
 	// --- Tunnels ---
@@ -366,7 +366,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.tunnels.Stop(req.Provider)
-		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgTunnelStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 		return true
 
 	// --- Hub Hosts & Directory Sync ---
@@ -397,7 +397,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if err == nil {
 			d.conn.links.Sync()
 		}
-		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	case protocol.MsgHubProbeReq:
@@ -459,7 +459,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		err := d.hub.UnregisterPushDevice(req.Token)
-		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, map[string]bool{"removed": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgPushUnregisterResp, sm.RequestID, rawJSONRemovedTrue, err)
 		return true
 
 	case protocol.MsgPushListReq:
@@ -504,7 +504,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDictationStartReq, protocol.MsgDictationChunk, protocol.MsgDictationFinishReq, protocol.MsgDictationCancel,
 		protocol.MsgSpeechLocalModelsListReq, protocol.MsgSpeechLocalModelsDownloadReq, protocol.MsgSpeechLocalModelsDeleteReq,
-		protocol.MsgVoiceAgentEnsureReq:
+		protocol.MsgVoiceSessionEnsureReq:
 		return d.handleSpeechStreamRPC(ctx, client, sm)
 
 	// --- Browser Automation Result from UI WebView ---
@@ -512,7 +512,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var res protocol.BrowserCommandResult
 		_ = json.Unmarshal(sm.Data, &res)
 		d.resolveBrowserCommand(res)
-		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, map[string]bool{"ok": true}, nil)
+		d.sendSessionReply(client, protocol.MsgBrowserResultResp, sm.RequestID, rawJSONOKTrue, nil)
 		return true
 
 	// --- Plugin Executable Slash Command ---
@@ -526,15 +526,15 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgPluginExecCommandResp, sm.RequestID, res, err)
 		return true
 
-	// --- Mid-Turn Agent Steer ---
-	case protocol.MsgAgentSteerReq:
-		var req protocol.SteerAgentRequest
+	// --- Mid-Turn Session Steer ---
+	case protocol.MsgSessionSteerReq:
+		var req protocol.SteerSessionRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, nil, err)
 			return true
 		}
-		ag, err := d.agents.Steer(req.AgentID, req.Text)
-		d.sendSessionReply(client, protocol.MsgAgentSteerResp, sm.RequestID, ag, err)
+		ag, err := d.sessions.Steer(req.SessionID, req.Text)
+		d.sendSessionReply(client, protocol.MsgSessionSteerResp, sm.RequestID, ag, err)
 		d.wakeOnUserInput(ag, err, req.Text)
 		return true
 	}
@@ -616,7 +616,7 @@ func (d *Daemon) resolveBrowserCommand(res protocol.BrowserCommandResult) {
 	}
 }
 
-// handleHookActivity receives terminal/agent activity notifications from `kaji hooks <agent> <event>`.
+// handleHookActivity receives terminal/session activity notifications from `kaji hooks <session> <event>`.
 func (d *Daemon) handleHookActivity(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses, review comments and agent references.
+// Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses, review comments and session references.
 
 // runComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
 func runComposerAction(app *state.AppState, id string) {
@@ -24,9 +24,9 @@ func runComposerAction(app *state.AppState, id string) {
 	}
 }
 
-func contextAttachmentIcon(a protocol.AgentAttachment) func() *core.SVG {
+func contextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 	switch a.Type {
-	case protocol.AttachmentAgentRef:
+	case protocol.AttachmentSessionRef:
 		return lucide.Bot
 	case protocol.AttachmentSideChatResult:
 		return lucide.MessageSquareQuote
@@ -37,7 +37,7 @@ func contextAttachmentIcon(a protocol.AgentAttachment) func() *core.SVG {
 }
 
 // sentQuoteChip shows a quoted excerpt, side chat answer or review comment a sent prompt carried; it is not pressable, since the quote is the message's own context.
-func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
+func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1},
@@ -49,7 +49,7 @@ func sentQuoteChip(cx *core.Scope, att protocol.AgentAttachment) core.Node {
 	}
 }
 
-// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-agent draft, send and start a new agent from an agent, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), the saved prompts to run, and More… for the rest of the composer's commands in the command center.
+// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-session draft, send and start a new session from a session, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), the saved prompts to run, and More… for the rest of the composer's commands in the command center.
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
@@ -70,7 +70,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 		MaxHeight: 420,
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				if app.SelectedAgentID.Get() == "" {
+				if app.SelectedSessionID.Get() == "" {
 					return motion.MenuItem{
 						TestID:   "composer-send-background",
 						Icon:     lucide.Layers,
@@ -96,7 +96,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			}),
 			core.Show{
-				When: app.SelectedAgentRunning,
+				When: app.SelectedSessionRunning,
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{
 						TestID:   "composer-send-steer",
@@ -123,6 +123,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			composerStashItems(cx, app, func() { open.Set(false) }),
+			composerQuickReplyItems(cx, app, func() { open.Set(false) }),
 			composerPromptItems(cx, app, func() { open.Set(false) }),
 			ui.MenuSeparator{},
 			motion.MenuItem{
@@ -135,6 +136,27 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+	}
+}
+
+// composerQuickReplyItems brings Alma's frequent one-line follow-ups to the desktop composer. Inserting a phrase keeps it editable so the user can add context before sending, instead of silently dispatching a message.
+func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
+	return core.Group{
+		ui.MenuSeparator{},
+		ui.MenuLabel{Text: "Quick replies"},
+		core.Each(state.QuickReplies, func(reply string) string { return reply },
+			func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return motion.MenuItem{
+					TestID:   "composer-quick-reply-" + item(),
+					Icon:     lucide.MessageCircle,
+					TextFunc: item,
+					OnSelect: func() {
+						closeMenu()
+						app.ComposerDraft.Set(item())
+						app.Shell.FocusComposer.Set(true)
+					},
+				}
+			}),
 	}
 }
 
@@ -192,7 +214,7 @@ func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) c
 }
 
 // quoteSelectionButton floats a Quote button over the text selected in an assistant response; it cites the selection in the composer (T3 Code AssistantSelectionToolbar).
-func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() string, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
+func quoteSelectionButton(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -224,7 +246,7 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() st
 						OnPress: func() {
 							text := core.Untracked(cx, selected)
 							selection.Set(core.TextSelection{})
-							app.AttachResponseQuote(core.Untracked(cx, agentID), itemFn().Item.ID, text)
+							app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 						},
 					},
 				},

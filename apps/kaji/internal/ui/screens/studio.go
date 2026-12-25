@@ -439,7 +439,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 
 	currentRoom := func() studioRoom { return studioFloorRoom(kind(), rooms[room.Get()], floorIndex.Get()) }
 	items := core.NewMemoFunc(cx, func() []protocol.BotItem {
-		return officeAttention(withStudioFixture(game.Items()), app.Agents.Get(), locales.StudioApprovals(cx))
+		return officeAttention(withStudioFixture(game.Items()), app.Sessions.Get(), locales.StudioApprovals(cx))
 	}, func(a, b []protocol.BotItem) bool { return false }).Get
 	find := func(id string) protocol.BotItem {
 		for _, it := range items() {
@@ -449,7 +449,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}
 		return protocol.BotItem{}
 	}
-	// Keep the mounted controls when a different agent or milestone refreshes during a press.
+	// Keep the mounted controls when a different session or milestone refreshes during a press.
 	current := core.NewMemoFunc(cx, func() protocol.BotItem { return find(milestone.Get()) }, func(a, b protocol.BotItem) bool {
 		return reflect.DeepEqual(a, b)
 	}).Get
@@ -754,7 +754,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		staff, list := staffHere(), visibleWork()
 		floor := *officeStaffFloor(base, staff, items(), list)
 		assignWorkloads(&floor, staff, list)
-		enrichFloorStatuses(&floor, items(), app.Agents.Get(), time.Now())
+		enrichFloorStatuses(&floor, items(), app.Sessions.Get(), time.Now())
 		return &floor
 	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
@@ -1389,7 +1389,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		if !compact {
 			page = ""
 		}
-		actor, agentID, report := m.Lead, it.AgentID, it.Summary
+		actor, sessionID, report := m.Lead, it.SessionID, it.Summary
 		if m.NativeSwarm {
 			actor = locales.StudioNative(cx) + " · " + actor
 		}
@@ -1398,21 +1398,21 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}
 		if idx > 0 && idx <= len(m.Hires) {
 			h := m.Hires[idx-1]
-			actor, agentID, report = nonEmptyStr(h.Name, h.Role), h.AgentID, strings.TrimSpace(h.Task+"\n"+h.Report)
+			actor, sessionID, report = nonEmptyStr(h.Name, h.Role), h.SessionID, strings.TrimSpace(h.Task+"\n"+h.Report)
 		}
 		var team, actions []core.Node
 		targetWS := it.WorkspaceID
 		if idx > 0 {
 			for _, task := range m.Tasks {
-				if task.EmployeeID == it.StudioEmployeeID(idx) && task.AgentID != "" {
-					targetWS, agentID, report = task.WorkspaceID, task.AgentID, strings.TrimSpace(task.Title+"\n"+task.Report)
+				if task.EmployeeID == it.StudioEmployeeID(idx) && task.SessionID != "" {
+					targetWS, sessionID, report = task.WorkspaceID, task.SessionID, strings.TrimSpace(task.Title+"\n"+task.Report)
 				}
 			}
 		}
 		names := make([]string, len(m.Hires)+1)
 		names[0] = m.Lead
 		for j, h := range m.Hires {
-			if h.AgentID != "" || len(m.Tasks) > 0 {
+			if h.SessionID != "" || len(m.Tasks) > 0 {
 				names[j+1] = nonEmptyStr(h.Name, h.Role)
 			}
 		}
@@ -1428,12 +1428,12 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 			}))
 		}
 		actions = append(actions, small("studio-talk", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
-			if !app.OpenAgent(agentID) {
+			if !app.OpenSession(sessionID) {
 				app.OpenWorkspacePane(targetWS, state.PaneChat)
-				app.SelectAgent(agentID)
+				app.SelectSession(sessionID)
 			}
 		}), small("studio-diff", lucide.GitBranch, func() string { return locales.PaneDiff(cx) }, func() { app.OpenWorkspacePane(targetWS, state.PaneDiff) }))
-		if agentID == "" {
+		if sessionID == "" {
 			actions = actions[1:]
 		}
 		if m.Provider != "demo" {
@@ -1516,7 +1516,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						}
 					}
 					for _, h := range m.Hires {
-						if h.AgentID == step.AgentID {
+						if h.SessionID == step.SessionID {
 							title += " · " + h.Name
 						}
 					}
@@ -1525,9 +1525,9 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					}
 					return title
 				}, func() {
-					if !app.OpenAgent(step.AgentID) {
+					if !app.OpenSession(step.SessionID) {
 						app.OpenWorkspacePane(it.WorkspaceID, state.PaneChat)
-						app.SelectAgent(step.AgentID)
+						app.SelectSession(step.SessionID)
 					}
 				}))
 			}
@@ -1832,7 +1832,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 		}
 		body := nonEmptyStr(it.WaitReason, nonEmptyStr(report, it.Title))
 		story := core.Node(core.Dynamic(func(cx *core.Scope) core.Node {
-			key := it.ID + "/" + agentID
+			key := it.ID + "/" + sessionID
 			open := expanded.Get() == key
 			lines := 0
 			long := len([]rune(body)) > 210 || strings.Count(body, "\n") >= 5
@@ -2119,11 +2119,11 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					if m.NativeSwarm && task.Branch == "" {
 						controls = nil
 					}
-					if task.AgentID != "" {
+					if task.SessionID != "" {
 						controls = append(controls, small(id+"-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
-							if !app.OpenAgent(task.AgentID) {
+							if !app.OpenSession(task.SessionID) {
 								app.OpenWorkspacePane(task.WorkspaceID, state.PaneChat)
-								app.SelectAgent(task.AgentID)
+								app.SelectSession(task.SessionID)
 							}
 						}))
 					}
@@ -2235,7 +2235,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 						return actor + " · " + locales.StudioOffDuty(cx)
 					}
 				}
-				if !compact && m.ActiveID != "" && agentID != m.ActiveID {
+				if !compact && m.ActiveID != "" && sessionID != m.ActiveID {
 					return actor + " · " + locales.StudioIdle(cx)
 				}
 				return actor + " · " + studioPhase(cx, it)
@@ -3058,7 +3058,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 				show(item())
 				if m := item().Studio; m.ActiveID != "" {
 					for i, h := range m.Hires {
-						if h.AgentID == m.ActiveID || slices.ContainsFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.AgentID == m.ActiveID && t.EmployeeID == h.EmployeeID }) {
+						if h.SessionID == m.ActiveID || slices.ContainsFunc(m.Tasks, func(t protocol.StudioTask) bool { return t.SessionID == m.ActiveID && t.EmployeeID == h.EmployeeID }) {
 							selected.Set(i + 1)
 						}
 					}
@@ -3099,7 +3099,7 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					if m.ActiveID != "" {
 						stage, name := m.Room, m.Lead
 						for _, h := range m.Hires {
-							if h.AgentID == m.ActiveID {
+							if h.SessionID == m.ActiveID {
 								name = nonEmptyStr(h.Name, h.Role)
 							}
 						}
@@ -3923,11 +3923,11 @@ func studioGame(cx *core.Scope, app *state.AppState, out *PhoneStudio, leave fun
 					theme.Textf(func() string { return fmt.Sprintf("%02d · %s / %s", n+1, h.Group, h.Role) }, 14, ui.Semibold, gold),
 					core.Text{Content: task.Title, MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: theme.Colored(white)},
 				}
-				if task.AgentID != "" {
+				if task.SessionID != "" {
 					details = append(details, small("studio-wing-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
-						if !app.OpenAgent(task.AgentID) {
+						if !app.OpenSession(task.SessionID) {
 							app.OpenWorkspacePane(task.WorkspaceID, state.PaneChat)
-							app.SelectAgent(task.AgentID)
+							app.SelectSession(task.SessionID)
 						}
 					}))
 				}
@@ -4015,6 +4015,10 @@ func officeItems(items []protocol.BotItem, workspace string) []protocol.BotItem 
 }
 
 func officePriority(it protocol.BotItem) int {
+	return officePriorityPtr(&it)
+}
+
+func officePriorityPtr(it *protocol.BotItem) int {
 	if it.Studio == nil {
 		return -1
 	}
@@ -4082,7 +4086,7 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project, rece
 			continue
 		}
 		for n := 0; n <= min(len(it.Studio.Hires), 3); n++ {
-			if n > 0 && it.Studio.Hires[n-1].AgentID == "" {
+			if n > 0 && it.Studio.Hires[n-1].SessionID == "" {
 				continue
 			}
 			id := it.StudioEmployeeID(n)
@@ -4144,13 +4148,13 @@ func previewOfficeLead(f *studio.Floor, index int, name string) {
 	f.Names[0], f.Crews = name, &rooms
 }
 
-// Accepted teams stay at their desks. Failures remain actionable even when no agent started.
-// Only reuse events already delivered for this assignment. Never attach another terminal or request an agent history for a display.
+// Accepted teams stay at their desks. Failures remain actionable even when no session started.
+// Only reuse events already delivered for this assignment. Never attach another terminal or request a session history for a display.
 func applyScreenActivity(report *studio.ScreenReport, it protocol.BotItem, rows []protocol.TimelineRow) {
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		d := row.Item.Detail
-		if row.AgentID != it.Studio.ActiveID || row.Retired || row.Timestamp.Before(it.CreatedAt) || d == nil {
+		if row.SessionID != it.Studio.ActiveID || row.Retired || row.Timestamp.Before(it.CreatedAt) || d == nil {
 			continue
 		}
 		var title, body string
@@ -4210,22 +4214,22 @@ func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
 	c.Looks[0] = protocol.DefaultStudioLeadLook(m.Room, m.Lead) + 1
 	c.Employees[0] = it.BotID
-	if m.ActiveID != "" && m.ActiveID == it.AgentID {
+	if m.ActiveID != "" && m.ActiveID == it.SessionID {
 		c.Active = 0
 	}
 	for i, h := range m.Hires[:min(3, len(m.Hires))] {
 		if m.NativeSwarm && i < len(m.Tasks) {
-			h.AgentID = m.Tasks[i].AgentID
+			h.SessionID = m.Tasks[i].SessionID
 			if m.Tasks[i].Status == "running" {
 				c.Active = i + 1
 			}
 		}
-		if h.AgentID == "" {
+		if h.SessionID == "" {
 			continue
 		}
-		c.Names[i+1], c.Keys[i+1] = h.Role, h.AgentID
+		c.Names[i+1], c.Keys[i+1] = h.Role, h.SessionID
 		c.Employees[i+1] = it.StudioEmployeeID(i + 1)
-		if m.ActiveID == h.AgentID {
+		if m.ActiveID == h.SessionID {
 			c.Active = i + 1
 		}
 	}
@@ -4314,10 +4318,10 @@ func acceptedStages(done []bool) int {
 	return n
 }
 
-// Permission and question prompts belong to the active agent. The underlying job remains in progress on the host.
-func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, reason string) []protocol.BotItem {
+// Permission and question prompts belong to the active session. The underlying job remains in progress on the host.
+func officeAttention(items []protocol.BotItem, sessions []protocol.SessionSnapshot, reason string) []protocol.BotItem {
 	waiting := map[string]bool{}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
 			waiting[a.ID] = true
 		}
@@ -4331,9 +4335,9 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 			continue
 		}
 		for _, task := range it.Studio.Tasks {
-			if task.Status == "running" && waiting[task.AgentID] {
+			if task.Status == "running" && waiting[task.SessionID] {
 				m := *it.Studio
-				m.ActiveID = task.AgentID
+				m.ActiveID = task.SessionID
 				out[i].Studio = &m
 				break
 			}
@@ -4366,6 +4370,10 @@ type officeFloors struct {
 
 // A pre-upgrade assignment has no storey field. Its saved workspace binding remains authoritative during lift transfers.
 func (prefs officeFloors) levelFor(item protocol.BotItem) int {
+	return prefs.levelForPtr(&item)
+}
+
+func (prefs officeFloors) levelForPtr(item *protocol.BotItem) int {
 	if (item.Studio.Level > 0 || item.Studio.Cycle != "" && item.Studio.Level == 0) && item.Studio.Level < protocol.StudioFloors {
 		return item.Studio.Level
 	}
@@ -4406,7 +4414,7 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 				if it.Studio.NativeSwarm && (it.Status == protocol.BotItemClosed || it.Studio.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
 					continue
 				}
-				if h.AgentID == "" && len(it.Studio.Tasks) == 0 {
+				if h.SessionID == "" && len(it.Studio.Tasks) == 0 {
 					continue
 				}
 				name = nonEmptyStr(h.Name, h.Role)
@@ -4537,14 +4545,14 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 		if job.Studio != nil {
 			oldJob := c.Job
 			for _, task := range job.Studio.Tasks {
-				if task.EmployeeID == p.ID && task.Status == "running" && task.AgentID != "" {
-					c.Keys[n], c.Active, c.Phase, c.Job = task.AgentID, n, job.Studio.Phase, job.ID
+				if task.EmployeeID == p.ID && task.Status == "running" && task.SessionID != "" {
+					c.Keys[n], c.Active, c.Phase, c.Job = task.SessionID, n, job.Studio.Phase, job.ID
 				}
 			}
 			for _, h := range job.Studio.Hires {
-				if p.ID == h.EmployeeID && h.AgentID != "" && c.Keys[n] == "" {
-					c.Keys[n] = h.AgentID
-					if h.AgentID == job.Studio.ActiveID {
+				if p.ID == h.EmployeeID && h.SessionID != "" && c.Keys[n] == "" {
+					c.Keys[n] = h.SessionID
+					if h.SessionID == job.Studio.ActiveID {
 						c.Active, c.Phase, c.Job = n, job.Studio.Phase, job.ID
 					}
 				}

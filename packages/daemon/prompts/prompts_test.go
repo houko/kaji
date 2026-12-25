@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -110,11 +110,17 @@ func TestBuiltinsParse(t *testing.T) {
 		if p.Scope != protocol.PromptScopeBuiltin || p.Title == "" || p.Description == "" {
 			t.Errorf("builtin %s: %+v", p.Name, p)
 		}
-		if _, err := Render(p, nil, map[string]string{protocol.PromptVarBranch: "b", protocol.PromptVarBase: "main"}); err != nil {
+		values := map[string]string{}
+		for _, f := range p.Fields {
+			if f.Required {
+				values[f.Name] = "x"
+			}
+		}
+		if _, err := Render(p, values, map[string]string{protocol.PromptVarBranch: "b", protocol.PromptVarBase: "main"}); err != nil {
 			t.Errorf("builtin %s does not render: %v", p.Name, err)
 		}
 	}
-	if want := []string{"restack", "review", "ship-branch", "ship-trunk"}; !slices.Equal(names, want) {
+	if want := []string{"restack", "review", "ship-branch", "ship-trunk", "swarm"}; !slices.Equal(names, want) {
 		t.Fatalf("builtins = %v, want %v", names, want)
 	}
 	var review protocol.SavedPrompt
@@ -261,7 +267,7 @@ func gitCmd(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func newTestLibrary(t *testing.T) (*Library, *store.Store, *agent.Manager) {
+func newTestLibrary(t *testing.T) (*Library, *store.Store, *session.Manager) {
 	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -272,7 +278,7 @@ func newTestLibrary(t *testing.T) (*Library, *store.Store, *agent.Manager) {
 	mock.StepDelay = 0
 	reg := providers.NewRegistry(protocol.DaemonConfig{})
 	reg.Register(mock)
-	am, err := agent.NewManager(st, reg)
+	am, err := session.NewManager(st, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +354,7 @@ func TestLibraryVariablesAndShadowing(t *testing.T) {
 	}
 }
 
-func TestLibraryRunNewAgentAndExisting(t *testing.T) {
+func TestLibraryRunNewSessionAndExisting(t *testing.T) {
 	lib, st, am := newTestLibrary(t)
 	repo := t.TempDir()
 	ws, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-run", Title: "Run", Cwd: repo, Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()})
@@ -359,34 +365,34 @@ func TestLibraryRunNewAgentAndExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", WorkspaceID: ws.ID, NewAgent: true}, RunOptions{}); err == nil {
+	if _, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", WorkspaceID: ws.ID, NewSession: true}, RunOptions{}); err == nil {
 		t.Fatal("a run without a required field succeeded")
 	}
-	res, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", WorkspaceID: ws.ID, NewAgent: true, Fields: map[string]string{"who": "Ada"}}, RunOptions{})
+	res, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", WorkspaceID: ws.ID, NewSession: true, Fields: map[string]string{"who": "Ada"}}, RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Created || res.Text != "Say hi to Ada" || res.Agent.Title != "Greeter" || res.Agent.WorkspaceID != ws.ID || res.Agent.Provider == "" {
-		t.Fatalf("new agent run = %+v", res)
+	if !res.Created || res.Text != "Say hi to Ada" || res.Session.Title != "Greeter" || res.Session.WorkspaceID != ws.ID || res.Session.Provider == "" {
+		t.Fatalf("new session run = %+v", res)
 	}
-	res2, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", AgentID: res.Agent.ID, Fields: map[string]string{"who": "Bob"}}, RunOptions{})
+	res2, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet", SessionID: res.Session.ID, Fields: map[string]string{"who": "Bob"}}, RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res2.Created || res2.Agent.ID != res.Agent.ID || res2.Text != "Say hi to Bob" {
-		t.Fatalf("existing agent run = %+v", res2)
+	if res2.Created || res2.Session.ID != res.Session.ID || res2.Text != "Say hi to Bob" {
+		t.Fatalf("existing session run = %+v", res2)
 	}
 	if _, err := lib.Run(ctx, protocol.PromptRunRequest{Name: "greet"}, RunOptions{}); err == nil {
 		t.Fatal("a run without a target succeeded")
 	}
-	if _, ok := am.Get(res.Agent.ID); !ok {
-		t.Fatal("agent missing")
+	if _, ok := am.Get(res.Session.ID); !ok {
+		t.Fatal("session missing")
 	}
 }
 
-func TestLibraryRunNewAgentFromProfile(t *testing.T) {
+func TestLibraryRunNewSessionFromProfile(t *testing.T) {
 	lib, st, _ := newTestLibrary(t)
-	profile, err := st.SaveProfile(protocol.AgentProfile{ID: "prof-1", Name: "Reviewer", Provider: "demo", SystemPrompt: "Review only."})
+	profile, err := st.SaveProfile(protocol.SessionProfile{ID: "prof-1", Name: "Reviewer", Provider: "demo", SystemPrompt: "Review only."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,27 +409,27 @@ func TestLibraryRunNewAgentFromProfile(t *testing.T) {
 		if _, err := lib.Save(c.prompt); err != nil {
 			t.Fatal(err)
 		}
-		res, err := lib.Run(context.Background(), protocol.PromptRunRequest{Name: c.prompt.Name, WorkspaceID: "ws-run", NewAgent: true, ProfileID: profile.ID, Defaults: protocol.PromptRunSettings{Provider: "demo"}}, RunOptions{})
+		res, err := lib.Run(context.Background(), protocol.PromptRunRequest{Name: c.prompt.Name, WorkspaceID: "ws-run", NewSession: true, ProfileID: profile.ID, Defaults: protocol.PromptRunSettings{Provider: "demo"}}, RunOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Agent.ProfileName != c.want {
-			t.Fatalf("prompt %s started an agent from profile %q, want %q", c.prompt.Name, res.Agent.ProfileName, c.want)
+		if res.Session.ProfileName != c.want {
+			t.Fatalf("prompt %s started a session from profile %q, want %q", c.prompt.Name, res.Session.ProfileName, c.want)
 		}
 	}
 }
 
-func TestNewAgentSettings(t *testing.T) {
+func TestNewSessionSettings(t *testing.T) {
 	lib := &Library{config: func() protocol.DaemonConfig {
 		return protocol.DaemonConfig{DefaultProvider: "claude", DefaultModel: "opus"}
 	}}
-	if got := lib.newAgentSettings(protocol.PromptRunSettings{Provider: "codex"}, protocol.PromptRunSettings{Provider: "claude", Model: "x", ModeID: "plan"}); got != (protocol.PromptRunSettings{Provider: "codex"}) {
+	if got := lib.newSessionSettings(protocol.PromptRunSettings{Provider: "codex"}, protocol.PromptRunSettings{Provider: "claude", Model: "x", ModeID: "plan"}); got != (protocol.PromptRunSettings{Provider: "codex"}) {
 		t.Fatalf("prompt provider = %+v", got)
 	}
-	if got := lib.newAgentSettings(protocol.PromptRunSettings{ModeID: "plan"}, protocol.PromptRunSettings{Provider: "codex", Model: "m", ModeID: "default"}); got != (protocol.PromptRunSettings{Provider: "codex", Model: "m", ModeID: "plan"}) {
+	if got := lib.newSessionSettings(protocol.PromptRunSettings{ModeID: "plan"}, protocol.PromptRunSettings{Provider: "codex", Model: "m", ModeID: "default"}); got != (protocol.PromptRunSettings{Provider: "codex", Model: "m", ModeID: "plan"}) {
 		t.Fatalf("caller defaults = %+v", got)
 	}
-	if got := lib.newAgentSettings(protocol.PromptRunSettings{}, protocol.PromptRunSettings{}); got != (protocol.PromptRunSettings{Provider: "claude", Model: "opus"}) {
+	if got := lib.newSessionSettings(protocol.PromptRunSettings{}, protocol.PromptRunSettings{}); got != (protocol.PromptRunSettings{Provider: "claude", Model: "opus"}) {
 		t.Fatalf("daemon defaults = %+v", got)
 	}
 }

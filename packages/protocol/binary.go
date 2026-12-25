@@ -115,13 +115,16 @@ type FileBeginMeta struct {
 	Size      int64  `json:"size"`
 	MimeType  string `json:"mimeType,omitempty"`
 	Direction string `json:"direction,omitempty"` // "upload" (default) or "download"
-	// MoveID uploads Path as a part of an agent move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
+	// MoveID uploads Path as a part of a session move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
 	MoveID string `json:"moveId,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 	// Blob downloads the version of Path with this git blob id (CheckoutDiffFile.OldBlob or NewBlob) instead of the file as it is now.
 	Blob string `json:"blob,omitempty"`
 	// MirrorPackage downloads Path as a part of the workspace mirror package with this ID (WorkspaceMirrorPackage.PackageID) instead of a file under Cwd.
 	MirrorPackage string `json:"mirrorPackage,omitempty"`
+	// Save makes an upload a versioned write, as file.save.request is for text: the file is replaced only while it still matches ExpectedRevision (empty requires it to be absent), and the daemon's end frame carries a FileSaveResult. Hosts that know it advertise ServerFeatures.SaveFileData; others overwrite the file.
+	Save             bool   `json:"save,omitempty"`
+	ExpectedRevision string `json:"expectedRevision,omitempty"`
 }
 
 // IsImagePath reports whether path names an image whose content is not text. An SVG is text, and its diff shows as such.

@@ -16,9 +16,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,39 +33,39 @@ const listLimit = 50
 type Host interface {
 	// ListReviewNotes returns a workspace's notes placed where their lines now are.
 	ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, error)
-	// SaveAgentReviewNotes stores notes a reviewer wrote, keeping their authorship, and pushes the workspace's notes.
-	SaveAgentReviewNotes(workspaceID string, notes []protocol.ReviewNote) error
-	// MarkReviewNotesSent records that notes went to an agent now and pushes the workspace's notes.
+	// SaveSessionReviewNotes stores notes a reviewer wrote, keeping their authorship, and pushes the workspace's notes.
+	SaveSessionReviewNotes(workspaceID string, notes []protocol.ReviewNote) error
+	// MarkReviewNotesSent records that notes went to a session now and pushes the workspace's notes.
 	MarkReviewNotesSent(workspaceID string, ids []string) error
 	// ProviderModes lists the session modes provider offers.
-	ProviderModes(ctx context.Context, provider string) []protocol.AgentMode
+	ProviderModes(ctx context.Context, provider string) []protocol.SessionMode
 	// ReviewUpdated pushes a changed run to every client.
 	ReviewUpdated(run protocol.ReviewRun)
 }
 
-// Runner starts review agents and follows them to their verdict.
+// Runner starts review sessions and follows them to their verdict.
 type Runner struct {
 	// mu serializes run changes, so a reviewer's turn end cannot race the request that started it.
-	mu      sync.Mutex
-	store   *store.Store
-	agents  *agent.Manager
-	git     *git.Service
-	prompts *prompts.Library
-	config  func() protocol.DaemonConfig
-	host    Host
-	unsub   func()
+	mu       sync.Mutex
+	store    *store.Store
+	sessions *session.Manager
+	git      *git.Service
+	prompts  *prompts.Library
+	config   func() protocol.DaemonConfig
+	host     Host
+	unsub    func()
 }
 
-// NewRunner builds the runner over the daemon's store, agents, git service and saved prompts; config supplies the daemon's review settings.
-func NewRunner(st *store.Store, am *agent.Manager, gitSvc *git.Service, lib *prompts.Library, config func() protocol.DaemonConfig, host Host) *Runner {
-	return &Runner{store: st, agents: am, git: gitSvc, prompts: lib, config: config, host: host}
+// NewRunner builds the runner over the daemon's store, sessions, git service and saved prompts; config supplies the daemon's review settings.
+func NewRunner(st *store.Store, am *session.Manager, gitSvc *git.Service, lib *prompts.Library, config func() protocol.DaemonConfig, host Host) *Runner {
+	return &Runner{store: st, sessions: am, git: gitSvc, prompts: lib, config: config, host: host}
 }
 
-// Start follows reviewer and reviewed agents' turns and settles the runs a restart left behind: a running run whose reviewer no longer works ends, and findings waiting for an idle agent go out.
+// Start follows reviewer and reviewed sessions' turns and settles the runs a restart left behind: a running run whose reviewer no longer works ends, and findings waiting for an idle session go out.
 func (r *Runner) Start() {
-	r.unsub = r.agents.Subscribe("review-runner", agent.Listener{
+	r.unsub = r.sessions.Subscribe("review-runner", session.Listener{
 		OnTurnSettled: r.turnSettled,
-		OnDeleted:     r.agentDeleted,
+		OnDeleted:     r.sessionDeleted,
 	})
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -74,8 +74,8 @@ func (r *Runner) Start() {
 		log.Printf("review: list running runs: %v", err)
 	}
 	for _, run := range running {
-		reviewer, ok := r.agents.Get(run.ReviewerAgentID)
-		if !ok || !agentBusy(reviewer) {
+		reviewer, ok := r.sessions.Get(run.ReviewerSessionID)
+		if !ok || !sessionBusy(reviewer) {
 			r.completeLocked(run)
 		}
 	}
@@ -88,15 +88,15 @@ func (r *Runner) Start() {
 	}
 }
 
-// Close stops following agents.
+// Close stops following sessions.
 func (r *Runner) Close() {
 	if r.unsub != nil {
 		r.unsub()
 	}
 }
 
-func agentBusy(a protocol.AgentSnapshot) bool {
-	return a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || len(a.QueuedMessages) > 0
+func sessionBusy(a protocol.SessionSnapshot) bool {
+	return a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || len(a.QueuedMessages) > 0
 }
 
 // Checks lists the checks a workspace's reviews can apply; repoErr describes repository checks that were left out.
@@ -122,28 +122,28 @@ func (r *Runner) List(workspaceID string) ([]protocol.ReviewRun, error) {
 	return runs, err
 }
 
-// RequestOptions qualify a review request for its caller: ClampMode caps the mode of the reviewer agent it starts (nil keeps it), as an outside MCP client's mode ceiling does.
+// RequestOptions qualify a review request for its caller: ClampMode caps the mode of the reviewer session it starts (nil keeps it), as an outside MCP client's mode ceiling does.
 type RequestOptions struct {
 	ClampMode func(mode string) (string, error)
 }
 
-// Request starts a review of req.AgentID's changes, or attaches the request to the review of that agent still running, which then also covers its scope, checks and focus. The reviewed agent is never interrupted.
+// Request starts a review of req.SessionID's changes, or attaches the request to the review of that session still running, which then also covers its scope, checks and focus. The reviewed session is never interrupted.
 func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opts RequestOptions) (protocol.ReviewRunResponse, error) {
 	// The reviewer reports only through add_review_note and finish_review, which are orchestration tools.
 	if !r.config().KajiToolGroupEnabled(protocol.KajiToolGroupOrchestration) {
-		return protocol.ReviewRunResponse{}, errors.New("the review agent needs Kaji's orchestration tools, which are turned off in this daemon's settings")
+		return protocol.ReviewRunResponse{}, errors.New("the review session needs Kaji's orchestration tools, which are turned off in this daemon's settings")
 	}
-	target, ok := r.agents.Get(strings.TrimSpace(req.AgentID))
+	target, ok := r.sessions.Get(strings.TrimSpace(req.SessionID))
 	if !ok {
-		return protocol.ReviewRunResponse{}, fmt.Errorf("agent %q not found", req.AgentID)
+		return protocol.ReviewRunResponse{}, fmt.Errorf("session %q not found", req.SessionID)
 	}
 	switch {
 	case target.Archived:
-		return protocol.ReviewRunResponse{}, errors.New("agent is archived")
-	case protocol.IsReviewAgent(target):
+		return protocol.ReviewRunResponse{}, errors.New("session is archived")
+	case protocol.IsReviewSession(target):
 		return protocol.ReviewRunResponse{}, errors.New("a reviewer's own work cannot be reviewed")
 	case req.WorkspaceID != "" && req.WorkspaceID != target.WorkspaceID:
-		return protocol.ReviewRunResponse{}, errors.New("agent is not in that workspace")
+		return protocol.ReviewRunResponse{}, errors.New("session is not in that workspace")
 	}
 	scope, err := req.Scope.Normalize()
 	if err != nil {
@@ -154,7 +154,7 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 		return protocol.ReviewRunResponse{}, err
 	}
 	if !ok {
-		return protocol.ReviewRunResponse{}, errors.New("agent has no workspace")
+		return protocol.ReviewRunResponse{}, errors.New("session has no workspace")
 	}
 	cwd := target.Cwd
 	if cwd == "" {
@@ -164,7 +164,9 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}
-	diff, err := r.git.DiffWithOptions(ctx, cwd, diffOpts)
+	statOpts := diffOpts
+	statOpts.StatOnly = true
+	diff, err := r.git.DiffWithOptions(ctx, cwd, statOpts)
 	if err != nil {
 		return protocol.ReviewRunResponse{}, err
 	}
@@ -193,15 +195,15 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 		return protocol.ReviewRunResponse{Run: run, Attached: true}, err
 	}
 	run := protocol.ReviewRun{
-		ID:              "rv-" + uuid.NewString()[:8],
-		WorkspaceID:     target.WorkspaceID,
-		AgentID:         target.ID,
-		ReviewerAgentID: "ag-" + uuid.NewString()[:8],
-		Scope:           scope,
-		Focus:           focus,
-		Requests:        1,
-		Status:          protocol.ReviewStatusRunning,
-		AutoSend:        r.config().Review.AutoSend,
+		ID:                "rv-" + uuid.NewString()[:8],
+		WorkspaceID:       target.WorkspaceID,
+		SessionID:         target.ID,
+		ReviewerSessionID: "se-" + uuid.NewString()[:8],
+		Scope:             scope,
+		Focus:             focus,
+		Requests:          1,
+		Status:            protocol.ReviewStatusRunning,
+		AutoSend:          r.config().Review.AutoSend,
 	}
 	if repoCfg.AutoSend != nil {
 		run.AutoSend = *repoCfg.AutoSend
@@ -243,19 +245,19 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 	if profile.Provider == target.Provider && profile.Model == target.Model {
 		thinking = target.ThinkingOption
 	}
-	if _, err := r.agents.Create(protocol.CreateAgentRequest{
-		AgentID:     run.ReviewerAgentID,
+	if _, err := r.sessions.Create(protocol.CreateSessionRequest{
+		SessionID:   run.ReviewerSessionID,
 		WorkspaceID: target.WorkspaceID,
 		Cwd:         cwd,
-		Config: protocol.AgentConfig{
+		Config: protocol.SessionConfig{
 			Provider:        profile.Provider,
 			Model:           profile.Model,
 			Mode:            profile.Mode,
 			ThinkingOption:  thinking,
 			Title:           reviewerTitle(target),
 			TitleSource:     protocol.TitleSourceAuto,
-			ParentAgentID:   target.ID,
-			Labels:          map[string]string{protocol.ReviewAgentLabel: "1"},
+			ParentSessionID: target.ID,
+			Labels:          map[string]string{protocol.ReviewSessionLabel: "1"},
 			InjectKajiTools: true,
 		},
 		Prompt: text,
@@ -265,13 +267,13 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 		if s, serr := r.store.SaveReviewRun(saved); serr == nil {
 			r.host.ReviewUpdated(s)
 		}
-		if _, ok := r.agents.Get(run.ReviewerAgentID); ok {
-			// Deleting reports to agentDeleted, which takes r.mu, so it runs once this request lets go of it.
+		if _, ok := r.sessions.Get(run.ReviewerSessionID); ok {
+			// Deleting reports to sessionDeleted, which takes r.mu, so it runs once this request lets go of it.
 			go func(id string) {
-				if derr := r.agents.Delete(id); derr != nil {
+				if derr := r.sessions.Delete(id); derr != nil {
 					log.Printf("review: delete reviewer %s: %v", id, derr)
 				}
-			}(run.ReviewerAgentID)
+			}(run.ReviewerSessionID)
 		}
 		return protocol.ReviewRunResponse{}, err
 	}
@@ -279,22 +281,22 @@ func (r *Runner) Request(ctx context.Context, req protocol.ReviewRunRequest, opt
 	return protocol.ReviewRunResponse{Run: saved}, nil
 }
 
-// reviewerTitle names a reviewer after the agent it reviews.
-func reviewerTitle(target protocol.AgentSnapshot) string {
+// reviewerTitle names a reviewer after the session it reviews.
+func reviewerTitle(target protocol.SessionSnapshot) string {
 	if t := strings.TrimSpace(target.Title); t != "" {
 		return "Review: " + t
 	}
 	return "Review"
 }
 
-// activeRunLocked finds the running review of agentID.
-func (r *Runner) activeRunLocked(agentID string) (protocol.ReviewRun, bool) {
+// activeRunLocked finds the running review of sessionID.
+func (r *Runner) activeRunLocked(sessionID string) (protocol.ReviewRun, bool) {
 	running, err := r.store.ListRunningReviewRuns()
 	if err != nil {
 		return protocol.ReviewRun{}, false
 	}
 	for _, run := range running {
-		if run.AgentID == agentID {
+		if run.SessionID == sessionID {
 			return run, true
 		}
 	}
@@ -302,13 +304,13 @@ func (r *Runner) activeRunLocked(agentID string) (protocol.ReviewRun, bool) {
 }
 
 // supersedeLocked acknowledges the finished reviews of target the user has not dismissed yet: a new review replaces their cards, and their notes stay in the diff.
-func (r *Runner) supersedeLocked(target protocol.AgentSnapshot) {
+func (r *Runner) supersedeLocked(target protocol.SessionSnapshot) {
 	runs, err := r.store.ListReviewRuns(target.WorkspaceID, listLimit)
 	if err != nil {
 		return
 	}
 	for _, run := range runs {
-		if run.AgentID == target.ID && run.Finished() && !run.Acknowledged {
+		if run.SessionID == target.ID && run.Finished() && !run.Acknowledged {
 			r.acknowledgeLocked(run)
 		}
 	}
@@ -331,8 +333,8 @@ func (r *Runner) attachLocked(run protocol.ReviewRun, scope protocol.ReviewScope
 	}
 	run.Requests++
 	run.Verdict, run.Summary = "", ""
-	if _, err := r.agents.SendMessage(protocol.SendAgentMessageRequest{
-		AgentID:            run.ReviewerAgentID,
+	if _, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{
+		SessionID:          run.ReviewerSessionID,
 		Text:               attachedRequestPrompt(run, scope, added, focus),
 		ActiveTurnBehavior: protocol.ActiveTurnQueue,
 	}); err != nil {
@@ -346,8 +348,8 @@ func (r *Runner) attachLocked(run protocol.ReviewRun, scope protocol.ReviewScope
 	return saved, nil
 }
 
-// reviewerProfile picks the reviewer's provider, model and mode: the repository's review profile, else the provider the applied checks agree on, else the daemon's profile, else the reviewed agent's own provider and model. A level that names a provider brings its own model and mode, which belong to that provider.
-func (r *Runner) reviewerProfile(target protocol.AgentSnapshot, repo protocol.ReviewProfile, checks []protocol.ReviewCheck) protocol.ReviewProfile {
+// reviewerProfile picks the reviewer's provider, model and mode: the repository's review profile, else the provider the applied checks agree on, else the daemon's profile, else the reviewed session's own provider and model. A level that names a provider brings its own model and mode, which belong to that provider.
+func (r *Runner) reviewerProfile(target protocol.SessionSnapshot, repo protocol.ReviewProfile, checks []protocol.ReviewCheck) protocol.ReviewProfile {
 	daemon := r.config().Review.Profile
 	for _, p := range []protocol.ReviewProfile{repo, checksProfile(checks), daemon} {
 		if p.Provider != "" {
@@ -394,10 +396,10 @@ func (r *Runner) readOnlyMode(ctx context.Context, provider string) (string, boo
 	return "default", false
 }
 
-// diffOptions selects the diff of a scope: the working tree's uncommitted changes, everything since the merge base with the workspace's base branch, or one turn of agentID between its checkpoints.
-func (r *Runner) diffOptions(ws protocol.Workspace, agentID string, scope protocol.ReviewScope) (git.DiffOptions, error) {
+// diffOptions selects the diff of a scope: the working tree's uncommitted changes, everything since the merge base with the workspace's base branch, or one turn of sessionID between its checkpoints.
+func (r *Runner) diffOptions(ws protocol.Workspace, sessionID string, scope protocol.ReviewScope) (git.DiffOptions, error) {
 	if turnID, ok := scope.TurnID(); ok {
-		rows, err := r.store.ListTimelinePrompts(agentID)
+		rows, err := r.store.ListTimelinePrompts(sessionID)
 		if err != nil {
 			return git.DiffOptions{}, err
 		}
@@ -406,7 +408,7 @@ func (r *Runner) diffOptions(ws protocol.Workspace, agentID string, scope protoc
 				return git.DiffOptions{Mode: protocol.DiffModeTurn, FromRef: row.Item.CheckpointRef, ToRef: row.Item.EndCheckpointRef}, nil
 			}
 		}
-		return git.DiffOptions{}, fmt.Errorf("turn %q of agent %s has no checkpoint to review", turnID, agentID)
+		return git.DiffOptions{}, fmt.Errorf("turn %q of session %s has no checkpoint to review", turnID, sessionID)
 	}
 	if scope == protocol.ReviewScopeWorkingTree {
 		return git.DiffOptions{Mode: protocol.DiffModeWorkingTree}, nil
@@ -453,7 +455,7 @@ func (r *Runner) renderReviewPrompt(ctx context.Context, ws protocol.Workspace, 
 type NoteInput struct {
 	// ReviewID names the run; empty means the run Caller reviews for.
 	ReviewID string
-	// Caller is the agent calling the tool, "" for an outside client.
+	// Caller is the session calling the tool, "" for an outside client.
 	Caller    string
 	Path      string
 	StartLine int
@@ -464,7 +466,7 @@ type NoteInput struct {
 	Check     string
 }
 
-// runFor resolves the run a reviewer tool acts on: the one named, else the one the calling agent reviews for. Only that run's reviewer, or a client outside any agent, may write to it.
+// runFor resolves the run a reviewer tool acts on: the one named, else the one the calling session reviews for. Only that run's reviewer, or a client outside any session, may write to it.
 func (r *Runner) runFor(reviewID, caller string) (protocol.ReviewRun, error) {
 	var (
 		run protocol.ReviewRun
@@ -477,16 +479,16 @@ func (r *Runner) runFor(reviewID, caller string) (protocol.ReviewRun, error) {
 	case caller != "":
 		run, ok, err = r.store.ReviewRunByReviewer(caller)
 	default:
-		return run, errors.New("reviewId is required outside a reviewer agent")
+		return run, errors.New("reviewId is required outside a reviewer session")
 	}
 	if err != nil {
 		return run, err
 	}
 	if !ok {
-		return run, errors.New("no such review; only a reviewer agent started by a review can write findings")
+		return run, errors.New("no such review; only a reviewer session started by a review can write findings")
 	}
-	if caller != "" && run.ReviewerAgentID != caller {
-		return run, errors.New("only the review's reviewer agent can write to it")
+	if caller != "" && run.ReviewerSessionID != caller {
+		return run, errors.New("only the review's reviewer session can write to it")
 	}
 	if run.Acknowledged {
 		return run, errors.New("the review was already closed")
@@ -494,7 +496,7 @@ func (r *Runner) runFor(reviewID, caller string) (protocol.ReviewRun, error) {
 	return run, nil
 }
 
-// AddNote writes a reviewer's finding as a durable review note on the reviewed agent's diff, anchored to the text of its lines.
+// AddNote writes a reviewer's finding as a durable review note on the reviewed session's diff, anchored to the text of its lines.
 func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote, protocol.ReviewRun, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -536,7 +538,7 @@ func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote
 		return protocol.ReviewNote{}, run, errors.New("workspace not found")
 	}
 	cwd := ws.Cwd
-	if reviewed, ok := r.agents.Get(run.AgentID); ok && reviewed.Cwd != "" {
+	if reviewed, ok := r.sessions.Get(run.SessionID); ok && reviewed.Cwd != "" {
 		cwd = reviewed.Cwd
 	}
 	check := strings.TrimSpace(in.Check)
@@ -562,21 +564,21 @@ func (r *Runner) AddNote(ctx context.Context, in NoteInput) (protocol.ReviewNote
 		return protocol.ReviewNote{}, run, fmt.Errorf("%s has %d lines on the %s side, so lines %d-%d are not in it", file, lines, side, start, end)
 	}
 	note := protocol.ReviewNote{
-		ID:            "rn-" + uuid.NewString()[:12],
-		WorkspaceID:   run.WorkspaceID,
-		File:          file,
-		StartLine:     start - 1,
-		EndLine:       end - 1,
-		Side:          side,
-		Body:          body,
-		AnchorText:    protocol.ReviewNoteAnchor(content, start-1, end-1),
-		ReviewID:      run.ID,
-		AuthorAgentID: run.ReviewerAgentID,
-		AgentID:       run.AgentID,
-		Severity:      severity,
-		Check:         check,
+		ID:              "rn-" + uuid.NewString()[:12],
+		WorkspaceID:     run.WorkspaceID,
+		File:            file,
+		StartLine:       start - 1,
+		EndLine:         end - 1,
+		Side:            side,
+		Body:            body,
+		AnchorText:      protocol.ReviewNoteAnchor(content, start-1, end-1),
+		ReviewID:        run.ID,
+		AuthorSessionID: run.ReviewerSessionID,
+		SessionID:       run.SessionID,
+		Severity:        severity,
+		Check:           check,
 	}
-	if err := r.host.SaveAgentReviewNotes(run.WorkspaceID, []protocol.ReviewNote{note}); err != nil {
+	if err := r.host.SaveSessionReviewNotes(run.WorkspaceID, []protocol.ReviewNote{note}); err != nil {
 		return protocol.ReviewNote{}, run, err
 	}
 	run.Findings.Add(severity)
@@ -604,7 +606,7 @@ func (r *Runner) checkSeverity(cwd, name string) protocol.ReviewSeverity {
 
 // sideContent is the text of one side of file, which is named from the repository root, in the run's diff; a file the diff does not change has its working tree text on either side.
 func (r *Runner) sideContent(ctx context.Context, ws protocol.Workspace, run protocol.ReviewRun, cwd, file string, side protocol.ReviewNoteSide) (string, error) {
-	opts, err := r.diffOptions(ws, run.AgentID, run.Scope)
+	opts, err := r.diffOptions(ws, run.SessionID, run.Scope)
 	if err == nil {
 		opts.Paths, opts.LoadGenerated = []string{file}, true
 		if diff, derr := r.git.DiffWithOptions(ctx, cwd, opts); derr == nil {
@@ -664,7 +666,7 @@ func (r *Runner) Finish(reviewID, caller, summary string, verdict protocol.Revie
 	}
 	run.Verdict, run.Summary = verdict, strings.TrimSpace(summary)
 	// A run that already ended without a verdict (its reviewer stopped, or the daemon restarted under it) is done once the reviewer gives one, as no later turn end completes it.
-	if reviewer, ok := r.agents.Get(run.ReviewerAgentID); !ok || !agentBusy(reviewer) || run.Finished() {
+	if reviewer, ok := r.sessions.Get(run.ReviewerSessionID); !ok || !sessionBusy(reviewer) || run.Finished() {
 		return r.completeLocked(run), nil
 	}
 	saved, err := r.store.SaveReviewRun(run)
@@ -675,7 +677,7 @@ func (r *Runner) Finish(reviewID, caller, summary string, verdict protocol.Revie
 	return saved, nil
 }
 
-// completeLocked ends a run once its reviewer stopped working: done with a verdict, stopped without one. A done run with findings and auto send sends them once the reviewed agent is idle.
+// completeLocked ends a run once its reviewer stopped working: done with a verdict, stopped without one. A done run with findings and auto send sends them once the reviewed session is idle.
 func (r *Runner) completeLocked(run protocol.ReviewRun) protocol.ReviewRun {
 	run.Status = protocol.ReviewStatusStopped
 	if run.Verdict != "" {
@@ -695,10 +697,10 @@ func (r *Runner) completeLocked(run protocol.ReviewRun) protocol.ReviewRun {
 	return saved
 }
 
-// trySendLocked sends a run's pending findings when the reviewed agent is idle; a busy agent gets them when its turn ends.
+// trySendLocked sends a run's pending findings when the reviewed session is idle; a busy session gets them when its turn ends.
 func (r *Runner) trySendLocked(run protocol.ReviewRun) protocol.ReviewRun {
-	target, ok := r.agents.Get(run.AgentID)
-	if ok && agentBusy(target) {
+	target, ok := r.sessions.Get(run.SessionID)
+	if ok && sessionBusy(target) {
 		return run
 	}
 	sent, err := r.sendLocked(run)
@@ -713,7 +715,7 @@ func (r *Runner) trySendLocked(run protocol.ReviewRun) protocol.ReviewRun {
 	return sent
 }
 
-// Send delivers a finished run's open findings to the reviewed agent as one message from the reviewer and marks those notes sent.
+// Send delivers a finished run's open findings to the reviewed session as one message from the reviewer and marks those notes sent.
 func (r *Runner) Send(ctx context.Context, reviewID string) (protocol.ReviewRun, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -746,12 +748,12 @@ func (r *Runner) sendLocked(run protocol.ReviewRun) (protocol.ReviewRun, error) 
 	if len(notes) == 0 {
 		return run, errors.New("the review has no open findings to send")
 	}
-	reviewer, _ := r.agents.Get(run.ReviewerAgentID)
+	reviewer, _ := r.sessions.Get(run.ReviewerSessionID)
 	text := protocol.ReviewCommentsPrompt(findingsHeading(run, reviewer), notes, r.newContents(run, notes))
-	if _, err := r.agents.Deliver(protocol.SendAgentMessageRequest{
-		AgentID:            run.AgentID,
+	if _, err := r.sessions.Deliver(protocol.SendSessionMessageRequest{
+		SessionID:          run.SessionID,
 		Text:               text,
-		SourceAgentID:      run.ReviewerAgentID,
+		SourceSessionID:    run.ReviewerSessionID,
 		ActiveTurnBehavior: protocol.ActiveTurnQueue,
 	}); err != nil {
 		return run, err
@@ -775,7 +777,7 @@ func (r *Runner) newContents(run protocol.ReviewRun, notes []protocol.ReviewNote
 		return nil
 	}
 	cwd := ws.Cwd
-	if reviewed, ok := r.agents.Get(run.AgentID); ok && reviewed.Cwd != "" {
+	if reviewed, ok := r.sessions.Get(run.SessionID); ok && reviewed.Cwd != "" {
 		cwd = reviewed.Cwd
 	}
 	if root, err := r.git.RepoRoot(context.Background(), cwd); err == nil {
@@ -824,27 +826,27 @@ func (r *Runner) acknowledgeLocked(run protocol.ReviewRun) protocol.ReviewRun {
 		return run
 	}
 	r.host.ReviewUpdated(saved)
-	if reviewer, ok := r.agents.Get(run.ReviewerAgentID); ok && !reviewer.Archived {
-		if _, err := r.agents.Archive(reviewer.ID, true); err != nil {
+	if reviewer, ok := r.sessions.Get(run.ReviewerSessionID); ok && !reviewer.Archived {
+		if _, err := r.sessions.Archive(reviewer.ID, true); err != nil {
 			log.Printf("review %s: archive reviewer: %v", run.ID, err)
 		}
 	}
 	return saved
 }
 
-// turnSettled ends the run of a reviewer whose work is done, and sends pending findings to a reviewed agent that just became idle.
-func (r *Runner) turnSettled(ev agent.TurnSettled) {
+// turnSettled ends the run of a reviewer whose work is done, and sends pending findings to a reviewed session that just became idle.
+func (r *Runner) turnSettled(ev session.TurnSettled) {
 	if ev.Continues {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if protocol.IsReviewAgent(ev.Agent) {
+	if protocol.IsReviewSession(ev.Session) {
 		// A request that joined the run while this turn was ending already started the reviewer's next turn, so the run goes on.
-		if reviewer, ok := r.agents.Get(ev.Agent.ID); ok && (reviewer.Status == protocol.AgentStatusRunning || reviewer.Status == protocol.AgentStatusInitializing) {
+		if reviewer, ok := r.sessions.Get(ev.Session.ID); ok && (reviewer.Status == protocol.SessionStatusRunning || reviewer.Status == protocol.SessionStatusInitializing) {
 			return
 		}
-		if run, ok, err := r.store.ReviewRunByReviewer(ev.Agent.ID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
+		if run, ok, err := r.store.ReviewRunByReviewer(ev.Session.ID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
 			r.completeLocked(run)
 		}
 		return
@@ -854,17 +856,17 @@ func (r *Runner) turnSettled(ev agent.TurnSettled) {
 		return
 	}
 	for _, run := range pending {
-		if run.AgentID == ev.Agent.ID {
+		if run.SessionID == ev.Session.ID {
 			r.trySendLocked(run)
 		}
 	}
 }
 
-// agentDeleted stops the run of a reviewer that was deleted mid-review.
-func (r *Runner) agentDeleted(agentID string) {
+// sessionDeleted stops the run of a reviewer that was deleted mid-review.
+func (r *Runner) sessionDeleted(sessionID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if run, ok, err := r.store.ReviewRunByReviewer(agentID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
+	if run, ok, err := r.store.ReviewRunByReviewer(sessionID); err == nil && ok && run.Status == protocol.ReviewStatusRunning {
 		r.completeLocked(run)
 	}
 }

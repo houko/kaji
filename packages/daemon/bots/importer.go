@@ -34,38 +34,199 @@ func IsSensitiveImportPath(relPath string) bool {
 	return skippedSecretFileRe.MatchString(filepath.ToSlash(relPath))
 }
 
+// mayMatchSecretToken is an exact necessary-condition SIMD pre-filter for secretLinePatterns[0]:
+// every branch contains sk- or xox[bpeoa]- (anchored on '-'), ghp_/gho_/github_pat_/lin_api_
+// (anchored on '_'), or case-insensitive AKIA (anchored on 'k'/'K').
+func mayMatchSecretToken(s string) bool {
+	n := len(s)
+	if n < 19 {
+		return false
+	}
+	// Check '-' anchored prefixes: sk-, sk-ant-, xox[bpeoa]-
+	for off := 0; off < n; {
+		idx := strings.IndexByte(s[off:], '-')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 2 && (s[i-2]|0x20) == 's' && (s[i-1]|0x20) == 'k' {
+			return true
+		}
+		if i >= 4 && (s[i-4]|0x20) == 'x' && (s[i-3]|0x20) == 'o' && (s[i-2]|0x20) == 'x' {
+			switch s[i-1] | 0x20 {
+			case 'b', 'p', 'e', 'o', 'a':
+				return true
+			}
+		}
+		off = i + 1
+	}
+	// Check '_' anchored prefixes: ghp_, gho_, github_pat_, lin_api_
+	for off := 0; off < n; {
+		idx := strings.IndexByte(s[off:], '_')
+		if idx < 0 {
+			break
+		}
+		i := off + idx
+		if i >= 3 && (s[i-3]|0x20) == 'g' && (s[i-2]|0x20) == 'h' {
+			c := s[i-1] | 0x20
+			if c == 'p' || c == 'o' {
+				return true
+			}
+		}
+		if i >= 6 && strings.EqualFold(s[i-6:i], "github") {
+			return true
+		}
+		if i >= 3 && strings.EqualFold(s[i-3:i], "lin") {
+			return true
+		}
+		off = i + 1
+	}
+	// Check AKIA (case-insensitive) anchored on 'k'/'K'.
+	for _, ch := range [2]byte{'k', 'K'} {
+		for off := 1; off+2 < n; {
+			idx := strings.IndexByte(s[off:], ch)
+			if idx < 0 {
+				break
+			}
+			i := off + idx
+			if i+2 < n && (s[i-1]|0x20) == 'a' && (s[i+1]|0x20) == 'i' && (s[i+2]|0x20) == 'a' {
+				return true
+			}
+			off = i + 1
+		}
+	}
+	return false
+}
+
+func endsWithFoldASCII(s, lowerSuffix string) bool {
+	if len(s) < len(lowerSuffix) {
+		return false
+	}
+	start := len(s) - len(lowerSuffix)
+	for i := 0; i < len(lowerSuffix); i++ {
+		if (s[start+i] | 0x20) != lowerSuffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// mayMatchSecretAssignment is an exact necessary-condition SIMD pre-filter for secretLinePatterns[1]:
+// every match has ':' or '=' preceded (ignoring whitespace) by key, token, secret, password, or bearer.
+func mayMatchSecretAssignment(s string) bool {
+	n := len(s)
+	if n < 15 {
+		return false
+	}
+	for _, sep := range [2]byte{':', '='} {
+		for off := 0; off < n; {
+			idx := strings.IndexByte(s[off:], sep)
+			if idx < 0 {
+				break
+			}
+			i := off + idx
+			j := i
+			for j > 0 {
+				c := s[j-1]
+				if c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' {
+					j--
+					continue
+				}
+				break
+			}
+			if j >= 3 {
+				prefix := s[:j]
+				switch prefix[j-1] | 0x20 {
+				case 'y':
+					if endsWithFoldASCII(prefix, "key") {
+						return true
+					}
+				case 'n':
+					if endsWithFoldASCII(prefix, "token") {
+						return true
+					}
+				case 't':
+					if endsWithFoldASCII(prefix, "secret") {
+						return true
+					}
+				case 'd':
+					if endsWithFoldASCII(prefix, "password") {
+						return true
+					}
+				case 'r':
+					if endsWithFoldASCII(prefix, "bearer") {
+						return true
+					}
+				}
+			}
+			off = i + 1
+		}
+	}
+	return false
+}
+
 // RedactSecretLines strips lines that look like tokens, API keys, or private keys.
 func RedactSecretLines(text string) (cleaned string, redacted int) {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	out := make([]string, 0, len(lines))
+	if strings.IndexByte(text, '\r') >= 0 {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+	}
+	// Whole-text SIMD fast path: if no secret marker appears anywhere in text, skip line-by-line scanning.
+	if !strings.Contains(text, "-----BEGIN ") && !mayMatchSecretToken(text) && !mayMatchSecretAssignment(text) {
+		return strings.TrimSpace(text), 0
+	}
+	var out strings.Builder
 	inPrivateKey := false
-	for _, line := range lines {
+	pos := 0
+	n := len(text)
+	for pos <= n {
+		end := strings.IndexByte(text[pos:], '\n')
+		var line string
+		var nextPos int
+		if end < 0 {
+			line = text[pos:]
+			nextPos = n + 1
+		} else {
+			line = text[pos : pos+end]
+			nextPos = pos + end + 1
+		}
+
+		drop := false
 		if strings.Contains(line, "-----BEGIN ") && strings.Contains(line, "PRIVATE KEY-----") {
 			inPrivateKey = true
-			redacted++
-			continue
-		}
-		if inPrivateKey {
-			redacted++
+			drop = true
+		} else if inPrivateKey {
+			drop = true
 			if strings.Contains(line, "-----END ") && strings.Contains(line, "PRIVATE KEY-----") {
 				inPrivateKey = false
 			}
-			continue
-		}
-		matched := false
-		for _, re := range secretLinePatterns {
-			if re.MatchString(line) {
-				matched = true
-				break
+		} else if len(line) >= 15 {
+			if mayMatchSecretToken(line) && secretLinePatterns[0].MatchString(line) {
+				drop = true
+			} else if mayMatchSecretAssignment(line) && secretLinePatterns[1].MatchString(line) {
+				drop = true
 			}
 		}
-		if matched {
+
+		if drop {
+			if redacted == 0 {
+				out.Grow(n)
+				if pos > 0 {
+					out.WriteString(text[:pos])
+				}
+			}
 			redacted++
-			continue
+		} else if redacted > 0 {
+			out.WriteString(line)
+			if end >= 0 {
+				out.WriteByte('\n')
+			}
 		}
-		out = append(out, line)
+		pos = nextPos
 	}
-	return strings.TrimSpace(strings.Join(out, "\n")), redacted
+	if redacted == 0 {
+		return strings.TrimSpace(text), 0
+	}
+	return strings.TrimSpace(out.String()), redacted
 }
 
 // ScanImportDir inspects sourceDir (and an optional pasted reply) read-only and produces a reviewable BotImportPlan.

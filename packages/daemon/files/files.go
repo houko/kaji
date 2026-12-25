@@ -3,12 +3,13 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -24,6 +25,8 @@ type Service struct {
 
 	gitMu   sync.Mutex
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
+
+	walkCache workspaceWalkCache
 }
 
 func NewService() *Service { return &Service{} }
@@ -44,18 +47,28 @@ func (s *Service) Close() {
 
 // resolveSafe is locate for an entry that is to be used, which a file of Kaji's own database must not be.
 func resolveSafe(root, rel string) (string, error) {
-	full, err := locate(root, rel)
-	if err == nil && store.OwnFile(full) {
-		return "", store.ErrOwnFile
-	}
+	_, full, err := resolveSafeWithRoot(root, rel)
 	return full, err
+}
+
+func resolveSafeWithRoot(root, rel string) (string, string, error) {
+	absRoot, full, err := locateWithRoot(root, rel)
+	if err == nil && store.OwnFile(full) {
+		return "", "", store.ErrOwnFile
+	}
+	return absRoot, full, err
 }
 
 // locate finds the entry rel names in root. An absolute path names itself, so it must lie in root.
 func locate(root, rel string) (string, error) {
+	_, full, err := locateWithRoot(root, rel)
+	return full, err
+}
+
+func locateWithRoot(root, rel string) (string, string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	cleanRel := filepath.Clean(rel)
 	if filepath.IsAbs(cleanRel) {
@@ -64,18 +77,18 @@ func locate(root, rel string) (string, error) {
 			inside, ok = relativeInside(real, cleanRel)
 		}
 		if !ok {
-			return "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
+			return "", "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
 		}
 		cleanRel = inside
 	}
 	if cleanRel == "." || cleanRel == "" {
-		return absRoot, nil
+		return absRoot, absRoot, nil
 	}
 	full := filepath.Join(absRoot, cleanRel)
 	if full != absRoot && !strings.HasPrefix(full, absRoot+string(filepath.Separator)) {
-		return "", errors.New("path escapes workspace root")
+		return "", "", errors.New("path escapes workspace root")
 	}
-	return full, nil
+	return absRoot, full, nil
 }
 
 // InWorkspace is how the workspace at root names the entry name: relative to root, in slashes. An absolute name must lie in root.
@@ -97,59 +110,65 @@ var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo":
 
 // List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
-	dir, err := resolveSafe(root, rel)
+	absRoot, dir, err := resolveSafeWithRoot(root, rel)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
+	dirRel := relativeToAbs(absRoot, dir)
+	if dirRel == "." {
+		dirRel = ""
 	}
-	absRoot, _ := filepath.Abs(root)
 	states := s.gitStates(absRoot)
-	var out []protocol.FileEntry
-	for _, e := range entries {
-		name := e.Name()
-		if hiddenEntries[name] {
-			continue
-		}
-		full := filepath.Join(dir, name)
-		// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-		state := states.of(relativeTo(root, full), e.IsDir())
-		for inner := onlyFolder(e, full); inner != nil; inner = onlyFolder(e, full) {
-			e = inner
-			name += "/" + e.Name()
-			full = filepath.Join(full, e.Name())
-		}
-		fe := protocol.FileEntry{
-			Name:     name,
-			Path:     relativeTo(root, full),
-			IsDir:    e.IsDir(),
-			GitState: state,
-		}
-		if info, _ := e.Info(); info != nil {
-			fe.Size = info.Size()
-			fe.ModTime = info.ModTime().UTC()
-		}
-		out = append(out, fe)
+	out, err := listDirEntries(dir, dirRel, states)
+	if err != nil {
+		return nil, err
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].IsDir != out[j].IsDir {
-			return out[i].IsDir
+	slices.SortFunc(out, func(a, b protocol.FileEntry) int {
+		if a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		return compareLowerASCII(a.Name, b.Name)
 	})
 	return out, nil
 }
 
-// onlyFolder returns the folder that is all the tree would show inside e, found at full, or nil.
-func onlyFolder(e os.DirEntry, full string) os.DirEntry {
-	if !e.IsDir() {
-		return nil
+func compareLowerASCII(a, b string) int {
+	n := min(len(a), len(b))
+	for i := 0; i < n; i++ {
+		ca, cb := a[i], b[i]
+		if ca >= 0x80 || cb >= 0x80 {
+			return strings.Compare(strings.ToLower(a), strings.ToLower(b))
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
 	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
+}
+
+// onlyFolderDir returns the name of the single visible subdirectory inside full, or ("", false).
+func onlyFolderDir(full string) (string, bool) {
 	f, err := os.Open(full)
 	if err != nil {
-		return nil
+		return "", false
 	}
 	defer f.Close()
 	// Enough entries to meet a second one past every hidden one, however many the folder holds.
@@ -160,11 +179,14 @@ func onlyFolder(e os.DirEntry, full string) os.DirEntry {
 			continue
 		}
 		if only != nil || !inner.IsDir() {
-			return nil
+			return "", false
 		}
 		only = inner
 	}
-	return only
+	if only == nil {
+		return "", false
+	}
+	return only.Name(), true
 }
 
 // Read reads a file within root and detects language + binary content.
@@ -201,7 +223,7 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 			info = fresh
 		}
 	}
-	isBinary := !utf8.Valid(b) || strings.ContainsRune(string(b[:min(512, len(b))]), '\x00')
+	isBinary := !utf8.Valid(b) || bytes.IndexByte(b[:min(512, len(b))], 0) >= 0
 	kind, mimeType := classifyFile(rel, b)
 	resp := protocol.FileReadResponse{
 		Path:       rel,

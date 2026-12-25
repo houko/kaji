@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Composer power tools ported from T3 Code: the prompt stash (promptStashStore.ts, useComposerStash.ts), the alternate sends (composer-logic.ts composer.sendBackground, composer.sendAndNewThread, composer.sendAlternate), large pastes (docs/user/composer.md "Limits and large pastes"), cited response excerpts (AssistantSelectionToolbar.tsx) and agent references (ThreadLinkPicker.tsx).
+// Composer power tools ported from T3 Code: the prompt stash (promptStashStore.ts, useComposerStash.ts), the alternate sends (composer-logic.ts composer.sendBackground, composer.sendAndNewThread, composer.sendAlternate), large pastes (docs/user/composer.md "Limits and large pastes"), cited response excerpts (AssistantSelectionToolbar.tsx) and session references (ThreadLinkPicker.tsx).
 
 const (
 	// PromptStashMax is how many prompts the stash holds; a full stash refuses another rather than drop one (T3 Code MAX_STASH_ENTRIES).
@@ -32,10 +32,10 @@ const (
 
 // PromptStashEntry is composer content set aside with composer.stash.
 type PromptStashEntry struct {
-	ID          string                     `json:"id"`
-	CreatedAt   time.Time                  `json:"createdAt"`
-	Text        string                     `json:"text,omitempty"`
-	Attachments []protocol.AgentAttachment `json:"attachments,omitempty"`
+	ID          string                       `json:"id"`
+	CreatedAt   time.Time                    `json:"createdAt"`
+	Text        string                       `json:"text,omitempty"`
+	Attachments []protocol.SessionAttachment `json:"attachments,omitempty"`
 }
 
 // DraftReplacement is content waiting for the user to confirm it replaces the non-empty draft of the composer Key, from a stash entry (StashID) or a prompt link.
@@ -48,11 +48,11 @@ type DraftReplacement struct {
 type sendMode int
 
 const (
-	// sendForeground sends to the agent on screen, or creates one and opens it.
+	// sendForeground sends to the session on screen, or creates one and opens it.
 	sendForeground sendMode = iota
-	// sendBackground creates and starts an agent while the composer stays on a fresh new-agent draft.
+	// sendBackground creates and starts a session while the composer stays on a fresh new-session draft.
 	sendBackground
-	// sendAndNew sends to the agent on screen, then opens a new-agent draft.
+	// sendAndNew sends to the session on screen, then opens a new-session draft.
 	sendAndNew
 	// sendSteer joins the running turn instead of queuing behind it.
 	sendSteer
@@ -81,7 +81,7 @@ func (u *ChatUXState) StashSplitComposer() bool {
 	return u.stash(u.app.SplitDraft, u.app.SplitAttachments)
 }
 
-func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.AgentAttachment]) bool {
+func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal[[]protocol.SessionAttachment]) bool {
 	s := u.app
 	text := draft.GetUntracked()
 	atts := attachments.GetUntracked()
@@ -93,7 +93,7 @@ func (u *ChatUXState) stash(draft *core.Signal[string], attachments *core.Signal
 		s.NotifyError(locales.ComposerStashFull(s.Scope, strconv.Itoa(PromptStashMax)))
 		return false
 	}
-	e := PromptStashEntry{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Text: text, Attachments: append([]protocol.AgentAttachment(nil), atts...)}
+	e := PromptStashEntry{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Text: text, Attachments: append([]protocol.SessionAttachment(nil), atts...)}
 	if err := u.Stash.Set(append([]PromptStashEntry{e}, entries...)); err != nil {
 		// A stash that was not written must not take the composer's content.
 		s.NotifyError(err.Error())
@@ -160,7 +160,7 @@ func (u *ChatUXState) ConfirmReplacement() {
 }
 
 func (u *ChatUXState) applyReplacement(r DraftReplacement) {
-	e := ComposerDraftEntry{Text: r.Entry.Text, Attachments: append([]protocol.AgentAttachment(nil), r.Entry.Attachments...)}
+	e := ComposerDraftEntry{Text: r.Entry.Text, Attachments: append([]protocol.SessionAttachment(nil), r.Entry.Attachments...)}
 	if text, atts := u.live(r.Key); text != nil {
 		u.app.Scope.Batch(func() {
 			text.Set(e.Text)
@@ -176,39 +176,39 @@ func (u *ChatUXState) applyReplacement(r DraftReplacement) {
 
 // --- Alternate sends ---
 
-// SendPromptInBackground creates and starts an agent with the composer's prompt while the composer stays on a fresh new-agent draft, for fanning out several tasks; a toast opens the agent. From an existing agent it is SendPromptAndNew.
+// SendPromptInBackground creates and starts a session with the composer's prompt while the composer stays on a fresh new-session draft, for fanning out several tasks; a toast opens the session. From an existing session it is SendPromptAndNew.
 func (s *AppState) SendPromptInBackground(text string) {
-	if s.SelectedAgentID.GetUntracked() != "" {
+	if s.SelectedSessionID.GetUntracked() != "" {
 		s.sendComposerPrompt(text, sendAndNew)
 		return
 	}
 	s.sendComposerPrompt(text, sendBackground)
 }
 
-// SendPromptAndNew sends the composer's prompt to the agent on screen and opens a new-agent draft. From a new-agent draft it is SendPromptInBackground.
+// SendPromptAndNew sends the composer's prompt to the session on screen and opens a new-session draft. From a new-session draft it is SendPromptInBackground.
 func (s *AppState) SendPromptAndNew(text string) { s.SendPromptInBackground(text) }
 
-// SendPromptAlternate steers the running turn of the agent on screen with the composer's prompt instead of queuing it; with nothing running it sends as usual.
+// SendPromptAlternate steers the running turn of the session on screen with the composer's prompt instead of queuing it; with nothing running it sends as usual.
 func (s *AppState) SendPromptAlternate(text string) {
-	if !core.Untracked(s.Scope, s.SelectedAgentRunning) {
+	if !core.Untracked(s.Scope, s.SelectedSessionRunning) {
 		s.SendPrompt(text)
 		return
 	}
 	s.sendComposerPrompt(text, sendSteer)
 }
 
-// SelectedAgentRunning reports whether the agent on screen is running a turn (tracked).
-func (s *AppState) SelectedAgentRunning() bool {
-	a := s.SelectedAgent()
-	return a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing)
+// SelectedSessionRunning reports whether the session on screen is running a turn (tracked).
+func (s *AppState) SelectedSessionRunning() bool {
+	a := s.SelectedSession()
+	return a != nil && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing)
 }
 
 // dispatchComposer sends the composer's prompt as how says.
-func (s *AppState) dispatchComposer(text string, attachments []protocol.AgentAttachment, how sendMode) {
+func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
 	switch how {
 	case sendAndNew:
 		s.dispatchPrompt(text, attachments, true, sendForeground)
-		s.StartNewAgentDraft()
+		s.StartNewSessionDraft()
 	case sendSteer:
 		// A steer joins the turn as text, so a prompt with attachments waits in the queue instead.
 		if len(attachments) > 0 {
@@ -221,23 +221,35 @@ func (s *AppState) dispatchComposer(text string, attachments []protocol.AgentAtt
 	}
 }
 
-// steerPrompt steers agentID's running turn; the daemon queues the text when the provider cannot steer. It runs off the UI thread.
-func (s *AppState) steerPrompt(agentID, text string, fail func(error)) {
-	var ag protocol.AgentSnapshot
+// steerPrompt steers sessionID's running turn; the daemon queues the text when the provider cannot steer. It runs off the UI thread.
+func (s *AppState) steerPrompt(sessionID, text string, fail func(error)) {
+	var ag protocol.SessionSnapshot
 	err := s.callAcrossReconnect(15*time.Second, func(ctx context.Context, cl *client.Client) error {
 		var err error
-		ag, err = cl.SteerAgent(ctx, agentID, text)
+		ag, err = cl.SteerSession(ctx, sessionID, text)
 		return err
 	})
 	if err != nil {
 		fail(err)
 		return
 	}
-	s.Scope.Post(func() { s.upsertAgent(ag) })
+	s.Scope.Post(func() { s.upsertSession(ag) })
 }
 
-// notifyBackgroundStart says an agent started in the background, with an action that opens it. Each start replaces the last one's notice, so fanning out several tasks leaves one toast.
-func (s *AppState) notifyBackgroundStart(ag protocol.AgentSnapshot) {
+// notifyPlaced says which host a task was placed on, with an action that opens it there.
+func (s *AppState) notifyPlaced(host protocol.PlacedHost, workspaceID string) {
+	s.pollRemoteHost(host.ID)
+	s.Toasts.Show(ui.ToastContent{
+		ID:       "home-placed",
+		Type:     ui.ToastSuccess,
+		Title:    locales.HomeStartedOn(s.Scope, host.Name),
+		Action:   locales.ShellOpen(s.Scope),
+		OnAction: func() { s.openOnRemoteHost(host.ID, workspaceID, func(id string) { s.OpenAttention(id) }) },
+	})
+}
+
+// notifyBackgroundStart says a session started in the background, with an action that opens it. Each start replaces the last one's notice, so fanning out several tasks leaves one toast.
+func (s *AppState) notifyBackgroundStart(ag protocol.SessionSnapshot) {
 	host := s.ActiveHostID.GetUntracked()
 	s.Toasts.Show(ui.ToastContent{
 		ID:     "composer-background-start",
@@ -253,13 +265,13 @@ func (s *AppState) notifyBackgroundStart(ag protocol.AgentSnapshot) {
 			}
 			s.ActiveNav.Set(NavWorkspace)
 			s.ActivePane.Set(PaneChat)
-			s.SelectAgent(ag.ID)
+			s.SelectSession(ag.ID)
 		},
 	})
 }
 
 // notifyRestorablePrompt reports a background start that failed, with an action that puts its prompt back into the composer it came from.
-func (s *AppState) notifyRestorablePrompt(err error, key, text string, atts []protocol.AgentAttachment) {
+func (s *AppState) notifyRestorablePrompt(err error, key, text string, atts []protocol.SessionAttachment) {
 	t := ui.ToastContent{Type: ui.ToastError, Title: err.Error()}
 	if text != "" || len(atts) > 0 {
 		t.Action = locales.ComposerRestorePrompt(s.Scope)
@@ -315,47 +327,47 @@ func (s *AppState) PasteComposerText() {
 
 // --- Cited response excerpts ---
 
-// AttachResponseQuote adds an excerpt of the agent's response itemID to the composer on screen, cut to protocol.ResponseQuoteMaxChars with a notice.
-func (s *AppState) AttachResponseQuote(agentID, itemID, text string) {
+// AttachResponseQuote adds an excerpt of the session's response itemID to the composer on screen, cut to protocol.ResponseQuoteMaxChars with a notice.
+func (s *AppState) AttachResponseQuote(sessionID, itemID, text string) {
 	text, clipped := protocol.ClipResponseQuote(text)
 	if text == "" {
 		return
 	}
 	title := ""
-	for _, a := range s.Agents.GetUntracked() {
-		if a.ID == agentID {
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID {
 			title = a.Title
 			break
 		}
 	}
 	// A quote from the split's transcript goes into the split's composer.
 	key := s.Chat.ActiveDraftKey()
-	if s.SplitPane.GetUntracked() == PaneAgentChat && agentID != "" && s.SplitAgentID.GetUntracked() == agentID {
-		key = s.Chat.AgentDraftKey(agentID)
+	if s.SplitPane.GetUntracked() == PaneSessionChat && sessionID != "" && s.SplitSessionID.GetUntracked() == sessionID {
+		key = s.Chat.SessionDraftKey(sessionID)
 	}
-	s.attachOnceTo(key, protocol.AgentAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
+	s.attachOnceTo(key, protocol.SessionAttachment{Type: protocol.AttachmentResponseQuote, Name: title, Path: itemID, MimeType: "application/kaji-response-quote", Data: text})
 	if clipped {
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	}
 }
 
 // ResponseQuoteLabel is a quoted excerpt's chip text.
-func ResponseQuoteLabel(a protocol.AgentAttachment) string {
+func ResponseQuoteLabel(a protocol.SessionAttachment) string {
 	return "“" + clipRunes(strings.Join(strings.Fields(a.Data), " "), 48) + "”"
 }
 
-func quoteKey(a protocol.AgentAttachment) string {
+func quoteKey(a protocol.SessionAttachment) string {
 	sum := sha256.Sum256([]byte(a.Data))
 	return "quote:" + a.Path + ":" + hex.EncodeToString(sum[:6])
 }
 
 // attachOnce adds att to the composer on screen unless it is already there.
-func (s *AppState) attachOnce(att protocol.AgentAttachment) {
+func (s *AppState) attachOnce(att protocol.SessionAttachment) {
 	s.attachOnceTo(s.Chat.ActiveDraftKey(), att)
 }
 
 // attachOnceTo adds att to composer draftKey unless it is already there.
-func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
+func (s *AppState) attachOnceTo(draftKey string, att protocol.SessionAttachment) {
 	key := AttachmentKey(att)
 	for _, a := range s.Chat.Draft(draftKey).Attachments {
 		if AttachmentKey(a) == key {
@@ -365,8 +377,8 @@ func (s *AppState) attachOnceTo(draftKey string, att protocol.AgentAttachment) {
 	s.Chat.appendAttachment(draftKey, att)
 }
 
-// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer, an agent reference or a review comment, which names the comment's file and line.
-func ContextAttachmentLabel(a protocol.AgentAttachment) string {
+// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer, a session reference or a review comment, which names the comment's file and line.
+func ContextAttachmentLabel(a protocol.SessionAttachment) string {
 	switch a.Type {
 	case protocol.AttachmentResponseQuote, protocol.AttachmentSideChatResult:
 		return ResponseQuoteLabel(a)

@@ -35,7 +35,7 @@ const (
 	timelineRequestTimeout  = 15 * time.Second
 )
 
-// TimelineView is the per-agent history window state a chat renders beside its rows.
+// TimelineView is the per-session history window state a chat renders beside its rows.
 type TimelineView struct {
 	HasOlder     *core.Signal[bool]
 	LoadingOlder *core.Signal[bool]
@@ -54,7 +54,7 @@ type timelineWindow struct {
 	unsettledFrom int64
 }
 
-// timelineSync owns which chats this session opened, their history windows, the daemon subscription that streams them, and catch-up scheduling (Paseo viewed-timeline-sync.ts). Chats enter the opened set the first time they are shown and leave when their agent is deleted; reconnects keep the demand.
+// timelineSync owns which chats this session opened, their history windows, the daemon subscription that streams them, and catch-up scheduling (Paseo viewed-timeline-sync.ts). Chats enter the opened set the first time they are shown and leave when their session is deleted; reconnects keep the demand.
 type timelineSync struct {
 	mu         sync.Mutex
 	opened     map[string]bool
@@ -80,12 +80,12 @@ func newTimelineSync() *timelineSync {
 	}
 }
 
-// TimelineView returns (creating if needed) the history window signals for an agent's chat.
-func (s *AppState) TimelineView(agentID string) *TimelineView {
+// TimelineView returns (creating if needed) the history window signals for a session's chat.
+func (s *AppState) TimelineView(sessionID string) *TimelineView {
 	t := s.tsync
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if v, ok := t.views[agentID]; ok {
+	if v, ok := t.views[sessionID]; ok {
 		return v
 	}
 	v := &TimelineView{
@@ -96,17 +96,17 @@ func (s *AppState) TimelineView(agentID string) *TimelineView {
 		Prompts:      core.NewSignalFunc(s.Scope, []protocol.TimelinePrompt(nil), nil),
 		RevealSeq:    core.NewSignal(s.Scope, int64(0)),
 	}
-	t.views[agentID] = v
+	t.views[sessionID] = v
 	return v
 }
 
-// openTimeline makes an agent's chat current: the first open subscribes it and loads its latest turns; later opens run a cheap catch-up after the held range, which also notices a rewind's new epoch.
-func (s *AppState) openTimeline(agentID string) {
+// openTimeline makes a session's chat current: the first open subscribes it and loads its latest turns; later opens run a cheap catch-up after the held range, which also notices a rewind's new epoch.
+func (s *AppState) openTimeline(sessionID string) {
 	t := s.tsync
 	t.mu.Lock()
-	first := !t.opened[agentID]
-	t.opened[agentID] = true
-	_, hasWindow := t.windows[agentID]
+	first := !t.opened[sessionID]
+	t.opened[sessionID] = true
+	_, hasWindow := t.windows[sessionID]
 	t.mu.Unlock()
 	cl := s.Client()
 	if cl == nil {
@@ -119,22 +119,22 @@ func (s *AppState) openTimeline(agentID string) {
 			s.syncTimelineSubscription(cl)
 		}
 		if hasWindow {
-			s.catchUpTimeline(cl, agentID, false, TimelineSynced)
+			s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
 		} else {
-			s.loadTimelineTail(cl, agentID)
+			s.loadTimelineTail(cl, sessionID)
 		}
 	}()
 }
 
-// forgetTimeline drops a deleted agent's chat from the opened set and the subscription.
-func (s *AppState) forgetTimeline(agentID string) {
+// forgetTimeline drops a deleted session's chat from the opened set and the subscription.
+func (s *AppState) forgetTimeline(sessionID string) {
 	t := s.tsync
 	t.mu.Lock()
-	wasOpen := t.opened[agentID]
-	delete(t.opened, agentID)
-	delete(t.windows, agentID)
-	delete(t.retryDelay, agentID)
-	view := t.views[agentID]
+	wasOpen := t.opened[sessionID]
+	delete(t.opened, sessionID)
+	delete(t.windows, sessionID)
+	delete(t.retryDelay, sessionID)
+	view := t.views[sessionID]
 	t.mu.Unlock()
 	if view != nil {
 		view.Loaded.Set(false)
@@ -204,8 +204,8 @@ func (s *AppState) restoreTimelineSync(cl *client.Client) {
 	}
 	for _, id := range ids {
 		if resp.Timelines[id] == protocol.TimelineCurrent {
-			if snap, ok := resp.Agents[id]; ok {
-				s.Scope.Post(func() { s.upsertAgent(snap) })
+			if snap, ok := resp.Sessions[id]; ok {
+				s.Scope.Post(func() { s.upsertSession(snap) })
 			}
 			continue
 		}
@@ -217,40 +217,40 @@ func (s *AppState) restoreTimelineSync(cl *client.Client) {
 	}
 }
 
-// loadTimelineTail installs the agent's latest whole turns as its window.
-func (s *AppState) loadTimelineTail(cl *client.Client, agentID string) {
+// loadTimelineTail installs the session's latest whole turns as its window.
+func (s *AppState) loadTimelineTail(cl *client.Client, sessionID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 	defer cancel()
 	resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{
-		AgentID:    agentID,
+		SessionID:  sessionID,
 		Direction:  protocol.TimelineDirectionTail,
 		Limit:      protocol.DefaultTimelinePageSize,
 		WholeTurns: true,
 	})
 	if err != nil {
-		s.scheduleTimelineRetry(cl, agentID)
+		s.scheduleTimelineRetry(cl, sessionID)
 		return
 	}
-	s.tsync.resetRetry(agentID)
-	s.Scope.Post(func() { s.installTimelineTail(cl, agentID, resp) })
+	s.tsync.resetRetry(sessionID)
+	s.Scope.Post(func() { s.installTimelineTail(cl, sessionID, resp) })
 }
 
-// catchUpTimeline pages forward from the held range until the daemon reports nothing newer. settled starts at the first row that may have changed in place while the client was away. One catch-up runs per agent; a request during it runs again afterwards.
-func (s *AppState) catchUpTimeline(cl *client.Client, agentID string, settled bool, status TimelineSyncStatus) {
+// catchUpTimeline pages forward from the held range until the daemon reports nothing newer. settled starts at the first row that may have changed in place while the client was away. One catch-up runs per session; a request during it runs again afterwards.
+func (s *AppState) catchUpTimeline(cl *client.Client, sessionID string, settled bool, status TimelineSyncStatus) {
 	t := s.tsync
 	t.mu.Lock()
-	if t.busy[agentID] {
-		t.again[agentID] = true
+	if t.busy[sessionID] {
+		t.again[sessionID] = true
 		t.mu.Unlock()
 		return
 	}
-	w := t.windows[agentID]
+	w := t.windows[sessionID]
 	if w == nil {
 		t.mu.Unlock()
-		s.loadTimelineTail(cl, agentID)
+		s.loadTimelineTail(cl, sessionID)
 		return
 	}
-	t.busy[agentID] = true
+	t.busy[sessionID] = true
 	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: w.endSeq}
 	if settled {
 		cursor.Seq = w.settledSeq()
@@ -258,30 +258,30 @@ func (s *AppState) catchUpTimeline(cl *client.Client, agentID string, settled bo
 	t.mu.Unlock()
 	// TimelineView may create the view's signals, which belongs on the graph goroutine; these run on connection goroutines.
 	if status != TimelineSynced {
-		s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(status) })
+		s.Scope.Post(func() { s.TimelineView(sessionID).Status.Set(status) })
 	}
-	err := s.runCatchUp(cl, agentID, cursor)
+	err := s.runCatchUp(cl, sessionID, cursor)
 	t.mu.Lock()
-	delete(t.busy, agentID)
-	rerun := t.again[agentID]
-	delete(t.again, agentID)
+	delete(t.busy, sessionID)
+	rerun := t.again[sessionID]
+	delete(t.again, sessionID)
 	t.mu.Unlock()
 	if err != nil {
-		s.scheduleTimelineRetry(cl, agentID)
+		s.scheduleTimelineRetry(cl, sessionID)
 		return
 	}
-	t.resetRetry(agentID)
-	s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(TimelineSynced) })
+	t.resetRetry(sessionID)
+	s.Scope.Post(func() { s.TimelineView(sessionID).Status.Set(TimelineSynced) })
 	if rerun {
-		s.catchUpTimeline(cl, agentID, false, TimelineSynced)
+		s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
 	}
 }
 
-func (s *AppState) runCatchUp(cl *client.Client, agentID string, cursor protocol.TimelineCursor) error {
+func (s *AppState) runCatchUp(cl *client.Client, sessionID string, cursor protocol.TimelineCursor) error {
 	for range timelineCatchUpMaxPages {
 		ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{
-			AgentID:    agentID,
+			SessionID:  sessionID,
 			Direction:  protocol.TimelineDirectionAfter,
 			Cursor:     &cursor,
 			Limit:      timelineCatchUpPage,
@@ -295,9 +295,9 @@ func (s *AppState) runCatchUp(cl *client.Client, agentID string, cursor protocol
 		s.Scope.Post(func() {
 			defer close(done)
 			if resp.Reset {
-				s.installTimelineTail(cl, agentID, resp)
+				s.installTimelineTail(cl, sessionID, resp)
 			} else {
-				s.applyTimelinePage(agentID, resp)
+				s.applyTimelinePage(sessionID, resp)
 			}
 		})
 		select {
@@ -314,49 +314,49 @@ func (s *AppState) runCatchUp(cl *client.Client, agentID string, cursor protocol
 }
 
 // scheduleTimelineRetry reports a failed load and retries it, doubling from 1s to 30s while the chat stays opened on the same connection.
-func (s *AppState) scheduleTimelineRetry(cl *client.Client, agentID string) {
+func (s *AppState) scheduleTimelineRetry(cl *client.Client, sessionID string) {
 	t := s.tsync
 	t.mu.Lock()
-	delay := t.retryDelay[agentID]
+	delay := t.retryDelay[sessionID]
 	if delay == 0 {
 		delay = timelineRetryMin
 	}
-	t.retryDelay[agentID] = min(delay*2, timelineRetryMax)
+	t.retryDelay[sessionID] = min(delay*2, timelineRetryMax)
 	t.mu.Unlock()
-	s.Scope.Post(func() { s.TimelineView(agentID).Status.Set(TimelineSyncFailed) })
+	s.Scope.Post(func() { s.TimelineView(sessionID).Status.Set(TimelineSyncFailed) })
 	time.AfterFunc(delay, func() {
 		t.mu.Lock()
-		opened := t.opened[agentID]
+		opened := t.opened[sessionID]
 		t.mu.Unlock()
 		if !opened || s.Client() != cl || !cl.Connected() {
 			return
 		}
-		s.catchUpTimeline(cl, agentID, true, TimelineSynced)
+		s.catchUpTimeline(cl, sessionID, true, TimelineSynced)
 	})
 }
 
 // RetryTimelineSync is the chat's manual retry after a failed catch-up.
-func (s *AppState) RetryTimelineSync(agentID string) {
+func (s *AppState) RetryTimelineSync(sessionID string) {
 	cl := s.Client()
-	if cl == nil || agentID == "" {
+	if cl == nil || sessionID == "" {
 		return
 	}
-	s.tsync.resetRetry(agentID)
-	s.TimelineView(agentID).Status.Set(TimelineUpdating)
-	go s.catchUpTimeline(cl, agentID, true, TimelineUpdating)
+	s.tsync.resetRetry(sessionID)
+	s.TimelineView(sessionID).Status.Set(TimelineUpdating)
+	go s.catchUpTimeline(cl, sessionID, true, TimelineUpdating)
 }
 
 // installTimelineTail replaces the chat's rows with a tail page, keeping live rows newer than the page when the epoch is unchanged. Runs on the UI thread.
-func (s *AppState) installTimelineTail(cl *client.Client, agentID string, resp protocol.FetchTimelineResponse) {
+func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp protocol.FetchTimelineResponse) {
 	t := s.tsync
-	sig := s.TimelineSignal(agentID)
+	sig := s.TimelineSignal(sessionID)
 	var end int64
 	if resp.EndCursor != nil {
 		end = resp.EndCursor.Seq
 	}
 	rows := slices.Clone(resp.Rows)
 	t.mu.Lock()
-	prev := t.windows[agentID]
+	prev := t.windows[sessionID]
 	t.mu.Unlock()
 	// Without a window the held rows can only be live rows that arrived while the tail was in flight (the subscription attaches first), so they are as current as the page.
 	if prev == nil || prev.epoch == resp.Epoch {
@@ -366,28 +366,28 @@ func (s *AppState) installTimelineTail(cl *client.Client, agentID string, resp p
 	w := &timelineWindow{epoch: resp.Epoch, endSeq: end}
 	w.unsettledFrom = firstUnsettledSeq(rows)
 	t.mu.Lock()
-	t.windows[agentID] = w
+	t.windows[sessionID] = w
 	t.mu.Unlock()
-	view := s.TimelineView(agentID)
+	view := s.TimelineView(sessionID)
 	view.HasOlder.Set(resp.HasOlder)
 	view.Loaded.Set(true)
 	view.Status.Set(TimelineSynced)
 	if len(rows) > len(resp.Rows) {
 		// Live rows beyond the page may hide a gap; a forward page settles it.
-		go s.catchUpTimeline(cl, agentID, false, TimelineSynced)
+		go s.catchUpTimeline(cl, sessionID, false, TimelineSynced)
 	}
 }
 
 // applyTimelinePage merges a forward page: rows the chat holds are replaced, newer ones inserted in sequence order. Runs on the UI thread.
-func (s *AppState) applyTimelinePage(agentID string, resp protocol.FetchTimelineResponse) {
-	sig := s.TimelineSignal(agentID)
+func (s *AppState) applyTimelinePage(sessionID string, resp protocol.FetchTimelineResponse) {
+	sig := s.TimelineSignal(sessionID)
 	rows := mergeTimelineRows(sig.GetUntracked(), resp.Rows)
 	if len(resp.Rows) > 0 {
 		sig.Set(rows)
 	}
 	t := s.tsync
 	t.mu.Lock()
-	if w := t.windows[agentID]; w != nil {
+	if w := t.windows[sessionID]; w != nil {
 		if resp.EndCursor != nil && resp.EndCursor.Seq > w.endSeq {
 			w.endSeq = resp.EndCursor.Seq
 		}
@@ -398,9 +398,15 @@ func (s *AppState) applyTimelinePage(agentID string, resp protocol.FetchTimeline
 
 // noteLiveTimelineRow tracks coverage for a live row after it was applied, and schedules a catch-up when the row reveals a gap or an epoch this chat has not seen. Runs on the UI thread.
 func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
+	rows := s.TimelineSignal(row.SessionID).GetUntracked()
+	s.noteLiveTimelineRowDelta(row, -1, rows)
+}
+
+// noteLiveTimelineRowDelta updates coverage and unsettledFrom incrementally in O(1) on normal streaming updates instead of scanning the full timeline on every token.
+func (s *AppState) noteLiveTimelineRowDelta(row protocol.TimelineRow, idx int, rows []protocol.TimelineRow) {
 	t := s.tsync
 	t.mu.Lock()
-	w := t.windows[row.AgentID]
+	w := t.windows[row.SessionID]
 	if w == nil {
 		t.mu.Unlock()
 		return
@@ -414,27 +420,59 @@ func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
 	case row.Sequence > w.endSeq+1:
 		resync = true
 	}
-	t.mu.Unlock()
-	rows := s.TimelineSignal(row.AgentID).GetUntracked()
-	t.mu.Lock()
-	w.unsettledFrom = firstUnsettledSeq(rows)
+	switch {
+	case idx < 0:
+		w.unsettledFrom = firstUnsettledSeq(rows)
+	case row.Retired:
+		if w.unsettledFrom == row.Sequence {
+			w.unsettledFrom = firstUnsettledSeqFrom(rows, idx)
+		}
+	case timelineRowUnsettled(row):
+		if w.unsettledFrom == 0 || row.Sequence < w.unsettledFrom {
+			w.unsettledFrom = row.Sequence
+		}
+	default:
+		if w.unsettledFrom == row.Sequence {
+			w.unsettledFrom = firstUnsettledSeqFrom(rows, idx+1)
+		}
+	}
 	t.mu.Unlock()
 	if resync {
 		if cl := s.Client(); cl != nil {
-			go s.catchUpTimeline(cl, row.AgentID, false, TimelineSynced)
+			go s.catchUpTimeline(cl, row.SessionID, false, TimelineSynced)
 		}
 	}
 }
 
+func firstUnsettledSeqFrom(rows []protocol.TimelineRow, start int) int64 {
+	if start < 0 {
+		start = 0
+	}
+	for i := start; i < len(rows); i++ {
+		if timelineRowUnsettled(rows[i]) {
+			return rows[i].Sequence
+		}
+	}
+	return 0
+}
+
 // placeLiveTimelineRow inserts a live row the chat does not hold in sequence order. A row older than the loaded window belongs to history the chat has not paged in, such as a tool call from an earlier turn still reporting progress, so it is left for that page. Runs on the UI thread.
 func (s *AppState) placeLiveTimelineRow(rows []protocol.TimelineRow, row protocol.TimelineRow) []protocol.TimelineRow {
+	out, _ := s.placeLiveTimelineRowAt(rows, row)
+	return out
+}
+
+func (s *AppState) placeLiveTimelineRowAt(rows []protocol.TimelineRow, row protocol.TimelineRow) ([]protocol.TimelineRow, int) {
 	if len(rows) > 0 && row.Sequence < rows[0].Sequence {
 		s.tsync.mu.Lock()
-		_, windowed := s.tsync.windows[row.AgentID]
+		_, windowed := s.tsync.windows[row.SessionID]
 		s.tsync.mu.Unlock()
-		if windowed && s.TimelineView(row.AgentID).HasOlder.GetUntracked() {
-			return rows
+		if windowed && s.TimelineView(row.SessionID).HasOlder.GetUntracked() {
+			return rows, -1
 		}
+	}
+	if len(rows) == 0 || row.Sequence > rows[len(rows)-1].Sequence {
+		return append(rows, row), len(rows)
 	}
 	i, _ := slices.BinarySearchFunc(rows, row.Sequence, func(r protocol.TimelineRow, seq int64) int {
 		switch {
@@ -445,36 +483,36 @@ func (s *AppState) placeLiveTimelineRow(rows []protocol.TimelineRow, row protoco
 		}
 		return 0
 	})
-	return slices.Insert(rows, i, row)
+	return slices.Insert(rows, i, row), i
 }
 
 // LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
-func (s *AppState) LoadOlderTimeline(agentID string) {
-	s.loadOlderTimeline(agentID, 0)
+func (s *AppState) LoadOlderTimeline(sessionID string) {
+	s.loadOlderTimeline(sessionID, 0)
 }
 
 // JumpToTimelinePrompt loads the history back to a prompt and scrolls the chat to it.
-func (s *AppState) JumpToTimelinePrompt(agentID string, seq int64) {
-	rows := s.TimelineSignal(agentID).GetUntracked()
-	view := s.TimelineView(agentID)
+func (s *AppState) JumpToTimelinePrompt(sessionID string, seq int64) {
+	rows := s.TimelineSignal(sessionID).GetUntracked()
+	view := s.TimelineView(sessionID)
 	if len(rows) > 0 && rows[0].Sequence <= seq {
 		view.RevealSeq.Set(seq)
 		return
 	}
-	s.loadOlderTimeline(agentID, seq)
+	s.loadOlderTimeline(sessionID, seq)
 }
 
 // loadOlderTimeline reads the page before the chat's first row. With target > 0 the page reaches back to that row and the chat reveals it.
-func (s *AppState) loadOlderTimeline(agentID string, target int64) {
+func (s *AppState) loadOlderTimeline(sessionID string, target int64) {
 	cl := s.Client()
-	view := s.TimelineView(agentID)
-	rows := s.TimelineSignal(agentID).GetUntracked()
+	view := s.TimelineView(sessionID)
+	rows := s.TimelineSignal(sessionID).GetUntracked()
 	if cl == nil || len(rows) == 0 || view.LoadingOlder.GetUntracked() || !view.HasOlder.GetUntracked() {
 		return
 	}
 	t := s.tsync
 	t.mu.Lock()
-	w := t.windows[agentID]
+	w := t.windows[sessionID]
 	t.mu.Unlock()
 	if w == nil {
 		return
@@ -492,7 +530,7 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 		ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 		defer cancel()
 		resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{
-			AgentID:    agentID,
+			SessionID:  sessionID,
 			Direction:  protocol.TimelineDirectionBefore,
 			Cursor:     &cursor,
 			Limit:      limit,
@@ -505,10 +543,10 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 				return
 			}
 			if resp.Reset {
-				s.installTimelineTail(cl, agentID, resp)
+				s.installTimelineTail(cl, sessionID, resp)
 				return
 			}
-			sig := s.TimelineSignal(agentID)
+			sig := s.TimelineSignal(sessionID)
 			cur := sig.GetUntracked()
 			// A page requested from a range the chat no longer starts at is stale.
 			if len(cur) == 0 || cur[0].Sequence != first {
@@ -529,7 +567,7 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 	}()
 }
 
-// CopyActiveConversation copies the selected agent's whole conversation to the clipboard as Markdown, for the chat header's export button and the command center.
+// CopyActiveConversation copies the selected session's whole conversation to the clipboard as Markdown, for the chat header's export button and the command center.
 func (s *AppState) CopyActiveConversation() {
 	s.ExportActiveConversation(func(md string) {
 		if md == "" {
@@ -541,9 +579,9 @@ func (s *AppState) CopyActiveConversation() {
 	})
 }
 
-// ExportActiveConversation formats the selected agent's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
+// ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
 func (s *AppState) ExportActiveConversation(then func(md string)) {
-	ag := s.SelectedAgent()
+	ag := s.SelectedSession()
 	if ag == nil {
 		then("")
 		return
@@ -566,7 +604,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 		for {
 			ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 			var resp protocol.FetchTimelineResponse
-			resp, err = cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: snap.ID, Direction: protocol.TimelineDirectionBefore, Cursor: &cursor, Limit: 1000})
+			resp, err = cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: snap.ID, Direction: protocol.TimelineDirectionBefore, Cursor: &cursor, Limit: 1000})
 			cancel()
 			if err == nil && resp.Reset {
 				err = errors.New("the conversation was rewound while it was exported; export it again")
@@ -590,17 +628,17 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	}()
 }
 
-// LoadTimelinePrompts refreshes the agent's prompt list for the jump menu.
-func (s *AppState) LoadTimelinePrompts(agentID string) {
+// LoadTimelinePrompts refreshes the session's prompt list for the jump menu.
+func (s *AppState) LoadTimelinePrompts(sessionID string) {
 	cl := s.Client()
-	if cl == nil || agentID == "" {
+	if cl == nil || sessionID == "" {
 		return
 	}
-	view := s.TimelineView(agentID)
+	view := s.TimelineView(sessionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timelineRequestTimeout)
 		defer cancel()
-		resp, err := cl.ListTimelinePrompts(ctx, agentID)
+		resp, err := cl.ListTimelinePrompts(ctx, sessionID)
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
@@ -632,9 +670,9 @@ func (t *timelineSync) replaceSubscription(cl *client.Client, sub *client.Subscr
 	return prev
 }
 
-func (t *timelineSync) resetRetry(agentID string) {
+func (t *timelineSync) resetRetry(sessionID string) {
 	t.mu.Lock()
-	delete(t.retryDelay, agentID)
+	delete(t.retryDelay, sessionID)
 	t.mu.Unlock()
 }
 

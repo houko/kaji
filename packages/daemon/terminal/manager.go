@@ -3,7 +3,6 @@
 package terminal
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -37,17 +37,26 @@ type ptyProcess struct {
 }
 
 // Subscriber receives live terminal output bytes and exit notifications.
+// OnOutput's data slice is only valid for the duration of the call; callers that retain it must copy.
 type Subscriber struct {
 	OnOutput func(slot uint8, data []byte)
 	OnUpdate func(info protocol.TerminalInfo)
+}
+
+var readBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
 }
 
 type session struct {
 	mu         sync.Mutex
 	info       protocol.TerminalInfo
 	proc       *ptyProcess
-	scrollback bytes.Buffer
+	scrollback scrollbackRing
 	subs       map[string]*Subscriber
+	subList    []*Subscriber
 	closed     bool
 
 	// token authenticates the activity reports of the agent hooks running in this terminal.
@@ -66,9 +75,12 @@ type session struct {
 type Manager struct {
 	mu             sync.RWMutex
 	sessions       map[string]*session
+	slots          [256]*session
+	slotCount      int
 	nextSlot       uint8
 	onUpdate       func(protocol.TerminalInfo)
 	workerBin      string
+	workerLink     workerlink.Dialer
 	workerBaseArgs []string
 	stateDir       string
 	activityURL    string
@@ -82,6 +94,13 @@ func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 		nextSlot: 1,
 		onUpdate: onUpdate,
 	}
+}
+
+// SetWorkerLink sets how detached PTY workers are reached; by default directly. Call it before RestoreDetached.
+func (m *Manager) SetWorkerLink(link workerlink.Dialer) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.workerLink = link
 }
 
 // SetWorkerLauncher enables detached PTY workers that survive daemon restarts.
@@ -195,7 +214,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	if m.nextSlot == 0 {
 		m.nextSlot = 1
 	}
-	workerBin := m.workerBin
+	workerBin, workerLink := m.workerBin, m.workerLink
 	workerArgs := append([]string(nil), m.workerBaseArgs...)
 	stateDir := m.stateDir
 	activityURL := m.activityURL
@@ -244,7 +263,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 		err  error
 	)
 	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
+		proc, err = spawnDetachedWorker(workerLink, workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
@@ -259,6 +278,10 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	s := m.newSession(info, proc, token)
 	m.mu.Lock()
 	m.sessions[id] = s
+	if m.slots[info.Slot] == nil {
+		m.slotCount++
+	}
+	m.slots[info.Slot] = s
 	m.mu.Unlock()
 
 	go m.readLoop(s)
@@ -269,38 +292,44 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 }
 
 func (m *Manager) readLoop(s *session) {
-	buf := make([]byte, 8192)
+	bp := readBufPool.Get().(*[]byte)
+	buf := *bp
+	defer readBufPool.Put(bp)
+	var subsArr [4]Subscriber
+	subs := subsArr[:0]
 	for {
 		n, err := s.proc.RW.Read(buf)
 		if n > 0 {
-			chunk := make([]byte, n)
-			copy(chunk, buf[:n])
+			raw := buf[:n:n]
 			s.mu.Lock()
-			s.scrollback.Write(chunk)
-			if s.scrollback.Len() > maxScrollbackBytes {
-				excess := s.scrollback.Len() - maxScrollbackBytes
-				s.scrollback.Next(excess)
-			}
+			s.scrollback.Write(raw)
 			if s.emu != nil {
-				s.emu.Feed(chunk)
+				s.emu.Feed(raw)
 			}
 			s.oscChanged = false
-			s.osc.write(chunk)
+			s.osc.write(raw)
 			var changed *protocol.TerminalInfo
 			if s.oscChanged {
 				info := s.info
 				changed = &info
 			}
 			slot := s.info.Slot
-			subs := make([]Subscriber, 0, len(s.subs))
-			for _, sub := range s.subs {
-				if sub.OnOutput != nil {
-					subs = append(subs, *sub)
+			subs = subs[:0]
+			if len(s.subs) > 0 {
+				if len(s.subList) != len(s.subs) {
+					s.rebuildSubListLocked()
+				}
+				for _, sub := range s.subList {
+					if sub.OnOutput != nil {
+						subs = append(subs, *sub)
+					}
 				}
 			}
 			s.mu.Unlock()
-			for _, sub := range subs {
-				sub.OnOutput(slot, chunk)
+			if len(subs) > 0 {
+				for _, sub := range subs {
+					sub.OnOutput(slot, raw)
+				}
 			}
 			if changed != nil && m.onUpdate != nil {
 				m.onUpdate(*changed)
@@ -328,7 +357,7 @@ func (m *Manager) readLoop(s *session) {
 		s.titleTimer.Stop()
 	}
 	info := s.info
-	subs := make([]Subscriber, 0, len(s.subs))
+	subs = subs[:0]
 	for _, sub := range s.subs {
 		if sub.OnUpdate != nil {
 			subs = append(subs, *sub)
@@ -360,18 +389,51 @@ func (m *Manager) List(workspaceID string) []protocol.TerminalInfo {
 	return out
 }
 
-func (m *Manager) GetBySlot(slot uint8) (protocol.TerminalInfo, bool) {
+func (s *session) rebuildSubListLocked() {
+	s.subList = s.subList[:0]
+	for _, sub := range s.subs {
+		s.subList = append(s.subList, sub)
+	}
+}
+
+func (m *Manager) lookupBySlot(slot uint8) (*session, bool) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	if s := m.slots[slot]; s != nil {
+		m.mu.RUnlock()
+		return s, true
+	}
+	mismatch := m.slotCount != len(m.sessions)
+	m.mu.RUnlock()
+	if !mismatch {
+		return nil, false
+	}
+	// Fallback for tests that populate m.sessions directly: rebuild slot index once.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.slots = [256]*session{}
+	m.slotCount = 0
 	for _, s := range m.sessions {
 		s.mu.Lock()
-		info := s.info
+		sl := s.info.Slot
 		s.mu.Unlock()
-		if info.Slot == slot {
-			return info, true
+		if m.slots[sl] == nil {
+			m.slotCount++
 		}
+		m.slots[sl] = s
 	}
-	return protocol.TerminalInfo{}, false
+	s := m.slots[slot]
+	return s, s != nil
+}
+
+func (m *Manager) GetBySlot(slot uint8) (protocol.TerminalInfo, bool) {
+	s, ok := m.lookupBySlot(slot)
+	if !ok {
+		return protocol.TerminalInfo{}, false
+	}
+	s.mu.Lock()
+	info := s.info
+	s.mu.Unlock()
+	return info, true
 }
 
 // Attach subscribes subID to terminal id and returns the current scrollback snapshot.
@@ -385,13 +447,14 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
 	s.subs[subID] = &sub
+	s.rebuildSubListLocked()
 	info := s.info
 	var snap []byte
 	if s.emu != nil {
 		snap = s.emu.Snapshot()
 	}
 	if snap == nil {
-		snap = append([]byte(nil), s.scrollback.Bytes()...)
+		snap = s.scrollback.Bytes()
 	}
 	s.mu.Unlock()
 	detach := func() {
@@ -399,6 +462,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 		// The same client may have attached again since.
 		if s.subs[subID] == &sub {
 			delete(s.subs, subID)
+			s.rebuildSubListLocked()
 		}
 		s.mu.Unlock()
 	}
@@ -420,11 +484,15 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 }
 
 func (m *Manager) WriteInputBySlot(slot uint8, data []byte) error {
-	info, ok := m.GetBySlot(slot)
+	s, ok := m.lookupBySlot(slot)
 	if !ok {
 		return fmt.Errorf("terminal slot %d not found", slot)
 	}
-	return m.WriteInput(info.ID, data)
+	if isInterruptInput(data) {
+		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
+	}
+	_, err := s.proc.RW.Write(data)
+	return err
 }
 
 func (m *Manager) Resize(id string, rows, cols int) error {
@@ -434,6 +502,18 @@ func (m *Manager) Resize(id string, rows, cols int) error {
 	if !ok {
 		return fmt.Errorf("terminal %q not found", id)
 	}
+	return m.resizeSession(s, rows, cols)
+}
+
+func (m *Manager) ResizeBySlot(slot uint8, rows, cols int) error {
+	s, ok := m.lookupBySlot(slot)
+	if !ok {
+		return fmt.Errorf("terminal slot %d not found", slot)
+	}
+	return m.resizeSession(s, rows, cols)
+}
+
+func (m *Manager) resizeSession(s *session, rows, cols int) error {
 	s.mu.Lock()
 	changed := s.info.Rows != rows || s.info.Cols != cols
 	s.info.Rows = rows
@@ -457,14 +537,6 @@ func (m *Manager) Resize(id string, rows, cols int) error {
 	return nil
 }
 
-func (m *Manager) ResizeBySlot(slot uint8, rows, cols int) error {
-	info, ok := m.GetBySlot(slot)
-	if !ok {
-		return fmt.Errorf("terminal slot %d not found", slot)
-	}
-	return m.Resize(info.ID, rows, cols)
-}
-
 func (m *Manager) Capture(id string) (string, error) {
 	m.mu.RLock()
 	s, ok := m.sessions[id]
@@ -482,6 +554,10 @@ func (m *Manager) Kill(id string) error {
 	s, ok := m.sessions[id]
 	if ok {
 		delete(m.sessions, id)
+		if m.slots[s.info.Slot] == s {
+			m.slots[s.info.Slot] = nil
+			m.slotCount--
+		}
 	}
 	m.mu.Unlock()
 	if !ok {
@@ -534,6 +610,8 @@ func (m *Manager) DetachAll() {
 		sessions = append(sessions, s)
 		delete(m.sessions, id)
 	}
+	m.slots = [256]*session{}
+	m.slotCount = 0
 	m.mu.Unlock()
 	for _, s := range sessions {
 		s.mu.Lock()

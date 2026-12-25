@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
@@ -31,8 +32,8 @@ func LocalAuthToken(wsURL string) string {
 // RequestTimeout bounds short request/response commands.
 const RequestTimeout = 15 * time.Second
 
-// WorktreeTimeout bounds commands that create a worktree. The daemon gives git half an hour to check out a large repository.
-const WorktreeTimeout = 35 * time.Minute
+// WorktreeTimeout bounds commands that create a worktree.
+const WorktreeTimeout = protocol.WorktreeTimeout
 
 // MergeTimeout bounds commands that merge. The daemon gives git two minutes each to merge, to undo a merge that failed and to return to the branch.
 const MergeTimeout = 7 * time.Minute
@@ -42,13 +43,19 @@ func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// ResolveWSURL returns the WebSocket URL the CLI dials, for display: without the password of an AnyTLS server.
-func ResolveWSURL() string {
+// ResolveWSURL returns the WebSocket URL the CLI dials, for display and the hooks endpoint: without the password of an AnyTLS server.
+func ResolveWSURL() (string, error) {
 	t, err := resolveDaemonTarget()
+	return anytls.Redact(t.URL), err
+}
+
+// ShownWSURL is ResolveWSURL for display: when there is no address, it says why.
+func ShownWSURL() string {
+	url, err := ResolveWSURL()
 	if err != nil {
-		return localWSURL()
+		return "unknown (" + err.Error() + ")"
 	}
-	return anytls.Redact(t.URL)
+	return url
 }
 
 func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
@@ -59,7 +66,7 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	if t.AuthToken == "" {
 		t.AuthToken = LocalAuthToken(t.URL)
 	}
-	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
+	// A command that prints live deltas follows a session it is about to create, before any subscription could name it.
 	t.BroadcastDelivery = handlers.OnStreamEvent != nil
 	if FlagOn != "" {
 		return dialOnHost(ctx, t, handlers)

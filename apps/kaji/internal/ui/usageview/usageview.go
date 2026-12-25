@@ -2,10 +2,9 @@
 package usageview
 
 import (
-	"fmt"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -60,12 +60,29 @@ func Meter(cx *core.Scope, colors ui.Colors, pct func() float64, tone func() sta
 	}
 }
 
+var percentInts [101]string
+
+func init() {
+	for i := range percentInts {
+		percentInts[i] = strconv.Itoa(i) + "%"
+	}
+}
+
 // FormatPercent writes a used share the way the usage views do: whole numbers without decimals, others with one.
 func FormatPercent(pct float64) string {
 	if pct == math.Trunc(pct) {
-		return strconv.FormatFloat(pct, 'f', 0, 64) + "%"
+		if pct >= 0 && pct <= 100 && !math.Signbit(pct) {
+			return percentInts[int(pct)]
+		}
+		var buf [32]byte
+		b := strconv.AppendFloat(buf[:0], pct, 'f', 0, 64)
+		b = append(b, '%')
+		return string(b)
 	}
-	return strconv.FormatFloat(pct, 'f', 1, 64) + "%"
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], pct, 'f', 1, 64)
+	b = append(b, '%')
+	return string(b)
 }
 
 // FormatDuration writes a positive duration in its two largest units.
@@ -163,23 +180,31 @@ func PaceLabel(cx *core.Scope, pace state.UsagePace, now time.Time) string {
 
 // WindowRow renders one quota window: label and percent, a tone-colored meter, then the reset countdown and pace forecast. A pinnable row toggles the window in the sidebar summary.
 func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, providerLabel func() string, metric func() protocol.UsageMetric, fetchedAt func() time.Time, pinnable bool) core.Node {
+	return windowRow(cx, app, MinuteClock(cx), provider, providerLabel, metric, fetchedAt, pinnable)
+}
+
+func windowRow(cx *core.Scope, app *state.AppState, now *core.Signal[time.Time], provider func() string, providerLabel func() string, metric func() protocol.UsageMetric, fetchedAt func() time.Time, pinnable bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	now := MinuteClock(cx)
-	pace := func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }
-	tone := func() state.UsageTone { return Tone(metric(), fetchedAt(), now.Get()) }
-	datapoints := func() string {
-		out := ""
-		for _, part := range []string{ResetLabel(cx, metric().ResetAt, now.Get()), PaceLabel(cx, pace(), now.Get())} {
-			if part == "" {
-				continue
-			}
-			if out != "" {
-				out += " · "
-			}
-			out += part
+	pace := core.NewMemo(cx, func() state.UsagePace { return state.ComputeUsagePace(metric(), fetchedAt(), now.Get()) }).Get
+	tone := core.NewMemo(cx, func() state.UsageTone {
+		m, n := metric(), now.Get()
+		if state.UsageWindowReset(m, n) {
+			return state.UsageToneDefault
 		}
-		return out
-	}
+		return state.UsageWindowTone(m, pace())
+	}).Get
+	datapoints := core.NewMemo(cx, func() string {
+		m, n := metric(), now.Get()
+		reset := ResetLabel(cx, m.ResetAt, n)
+		forecast := PaceLabel(cx, pace(), n)
+		if reset == "" {
+			return forecast
+		}
+		if forecast == "" {
+			return reset
+		}
+		return reset + " · " + forecast
+	}).Get
 	pinned := func() bool { return app.IsUsagePinned(provider(), metric().ID) }
 
 	header := []core.Node{
@@ -238,9 +263,14 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 
 // Windows renders the quota windows of a snapshot, pinnable or not, faded when they were kept from before a reading that failed.
 func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnapshot, pinnable bool) core.Node {
+	now := MinuteClock(cx)
 	windows := func() []protocol.UsageMetric {
-		var out []protocol.UsageMetric
-		for _, m := range item().Metrics {
+		metrics := item().Metrics
+		if len(metrics) == 0 {
+			return nil
+		}
+		out := make([]protocol.UsageMetric, 0, len(metrics))
+		for _, m := range metrics {
 			if state.IsUsageWindow(m) {
 				out = append(out, m)
 			}
@@ -253,7 +283,7 @@ func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnap
 		Children: []core.Node{
 			core.Each(windows, func(m protocol.UsageMetric) string { return m.ID },
 				func(cx *core.Scope, m func() protocol.UsageMetric, _ func() int) core.Node {
-					return WindowRow(cx, app,
+					return windowRow(cx, app, now,
 						func() string { return item().Provider },
 						func() string { return item().Label },
 						m,
@@ -276,16 +306,31 @@ func HasWindows(u protocol.UsageSnapshot) bool {
 
 // FormatMetricValue writes a non-window metric (counter, spend, balance) as a chip value.
 func FormatMetricValue(m protocol.UsageMetric) string {
+	var buf [64]byte
+	b := append(buf[:0], m.Label...)
+	b = append(b, ':', ' ')
 	if m.UsedPercent > 0 {
-		return fmt.Sprintf("%s: %s", m.Label, FormatPercent(m.UsedPercent))
+		prec := 1
+		if m.UsedPercent == math.Trunc(m.UsedPercent) {
+			prec = 0
+		}
+		b = strconv.AppendFloat(b, m.UsedPercent, 'f', prec, 64)
+		b = append(b, '%')
+		return string(b)
 	}
 	if m.Unit == "usd" {
-		return fmt.Sprintf("%s: $%.4f", m.Label, m.Used)
+		b = append(b, '$')
+		b = strconv.AppendFloat(b, m.Used, 'f', 4, 64)
+		return string(b)
 	}
+	prec := 0
 	if m.Used != math.Trunc(m.Used) {
-		return fmt.Sprintf("%s: %.2f %s", m.Label, m.Used, m.Unit)
+		prec = 2
 	}
-	return fmt.Sprintf("%s: %.0f %s", m.Label, m.Used, m.Unit)
+	b = strconv.AppendFloat(b, m.Used, 'f', prec, 64)
+	b = append(b, ' ')
+	b = append(b, m.Unit...)
+	return string(b)
 }
 
 // pinnedGroup is one provider's pinned windows in the sidebar summary.
@@ -297,13 +342,31 @@ type pinnedGroup struct {
 }
 
 func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
-	var groups []pinnedGroup
-	for _, w := range windows {
-		if n := len(groups); n > 0 && groups[n-1].provider == w.Provider {
-			groups[n-1].windows = append(groups[n-1].windows, w)
-			continue
+	if len(windows) == 0 {
+		return nil
+	}
+	nGroups := 1
+	for i := 1; i < len(windows); i++ {
+		if windows[i].Provider != windows[i-1].Provider {
+			nGroups++
 		}
-		groups = append(groups, pinnedGroup{provider: w.Provider, label: w.ProviderLabel, snapshot: w.Snapshot, windows: []state.PinnedUsageWindow{w}})
+	}
+	groups := make([]pinnedGroup, 0, nGroups)
+	start := 0
+	for start < len(windows) {
+		end := start + 1
+		provider := windows[start].Provider
+		for end < len(windows) && windows[end].Provider == provider {
+			end++
+		}
+		w := windows[start]
+		groups = append(groups, pinnedGroup{
+			provider: provider,
+			label:    w.ProviderLabel,
+			snapshot: w.Snapshot,
+			windows:  windows[start:end],
+		})
+		start = end
 	}
 	return groups
 }
@@ -318,16 +381,26 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 	return motion.Button{
 		TestID: "sidebar-usage-summary",
 		LabelFunc: func() string {
-			text := locales.NavUsage(cx)
-			for _, g := range groups.Get() {
+			gs := groups.Get()
+			if len(gs) == 0 {
+				return locales.NavUsage(cx)
+			}
+			n := now.Get()
+			var b strings.Builder
+			b.WriteString(locales.NavUsage(cx))
+			for _, g := range gs {
 				for _, w := range g.windows {
-					text += ", " + w.Label + " " + ShareText(cx, w.Metric, now.Get())
+					b.WriteString(", ")
+					b.WriteString(w.Label)
+					b.WriteByte(' ')
+					b.WriteString(ShareText(cx, w.Metric, n))
 				}
 				if state.UsageKept(g.snapshot) {
-					text += ", " + ReadNote(cx, g.snapshot, now.Get())
+					b.WriteString(", ")
+					b.WriteString(ReadNote(cx, g.snapshot, n))
 				}
 			}
-			return text
+			return b.String()
 		},
 		OnPress: func(core.PressEvent) { open() },
 		Style: core.Style{
@@ -461,7 +534,7 @@ func pinnedWindowChip(cx *core.Scope, colors ui.Colors, now *core.Signal[time.Ti
 	}
 }
 
-// AgentAccountUsage shows the account usage windows of the provider an agent runs under, for the context window details; nothing when its usage source reports no windows.
+// AgentAccountUsage shows the account usage windows of the provider a session runs under, for the context window details; nothing when its usage source reports no windows.
 func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	snap := func() protocol.UsageSnapshot {

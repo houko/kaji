@@ -19,13 +19,16 @@ import (
 // maxBranchSuffixAttempts bounds the "-2", "-3"... search for a free generated branch name.
 const maxBranchSuffixAttempts = 50
 
-// metadataService builds the metadata generator over the live provider registry and config, so provider reloads and config edits apply to the next generation.
+// metadataService returns the cached metadata generator over the live provider registry and config, so provider reloads and config edits apply to the next generation without reallocating the service per request.
 func (d *Daemon) metadataService() *metadata.Service {
-	return metadata.NewService(
-		d.git,
-		func() metadata.ProviderSource { return d.providers },
-		func() protocol.MetadataGenerationConfig { return d.cfgMgr.Config().MetadataGeneration },
-	)
+	d.metadataSvcOnce.Do(func() {
+		d.metadataSvc = metadata.NewService(
+			d.git,
+			func() metadata.ProviderSource { return d.providers },
+			func() protocol.MetadataGenerationConfig { return d.cfgMgr.Config().MetadataGeneration },
+		)
+	})
+	return d.metadataSvc
 }
 
 // handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
@@ -74,20 +77,21 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 	return d.handleTitleRPC(ctx, client, sm)
 }
 
-// metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active agent in cwd, otherwise the daemon's default provider.
+// metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active session in cwd, otherwise the daemon's default provider.
 func (d *Daemon) metadataSelectionForCwd(cwd string) *metadata.Candidate {
 	clean := filepath.Clean(cwd)
-	var best *protocol.AgentSnapshot
-	for _, a := range d.agents.List("", false) {
-		if filepath.Clean(a.Cwd) != clean {
+	list := d.sessions.List("", false)
+	bestIdx := -1
+	for i := range list {
+		if filepath.Clean(list[i].Cwd) != clean {
 			continue
 		}
-		if best == nil || a.UpdatedAt.After(best.UpdatedAt) {
-			cp := a
-			best = &cp
+		if bestIdx < 0 || list[i].UpdatedAt.After(list[bestIdx].UpdatedAt) {
+			bestIdx = i
 		}
 	}
-	if best != nil {
+	if bestIdx >= 0 {
+		best := &list[bestIdx]
 		return &metadata.Candidate{Provider: best.Provider, Model: best.Model, ThinkingOptionID: best.ThinkingOption}
 	}
 	cfg := d.cfgMgr.Config()
@@ -140,9 +144,11 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 	}
 
 	// Read the checkout status before re-reading the workspace so the read-modify-write window below stays as short as possible.
-	var renamedStatus protocol.CheckoutStatus
+	var renamedStatus *protocol.CheckoutStatus
 	if renamed != "" {
-		renamedStatus = d.git.Status(ctx, ws.Cwd, ws.BaseBranch)
+		if st, err := d.git.ReadStatus(ctx, ws.Cwd, ws.BaseBranch); err == nil {
+			renamedStatus = &st
+		}
 	}
 
 	// Re-read so concurrent edits made while the model ran are not clobbered.
@@ -157,7 +163,9 @@ func (d *Daemon) autoNameWorkspace(ctx context.Context, n workspaceAutoName) err
 	}
 	if renamed != "" {
 		ws.Branch = renamed
-		ws.CheckoutStatus = &renamedStatus
+		if renamedStatus != nil {
+			ws.CheckoutStatus = renamedStatus
+		}
 		changed = true
 	}
 	if !changed {

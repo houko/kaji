@@ -72,6 +72,7 @@ type Conn struct {
 	notify    chan Notification
 	exited    chan struct{}
 	stderrMu  sync.Mutex
+	stderrRaw []byte
 	stderrBuf []byte
 }
 
@@ -131,9 +132,34 @@ type stderrTail struct{ c *Conn }
 
 func (s stderrTail) Write(p []byte) (int, error) {
 	s.c.stderrMu.Lock()
-	s.c.stderrBuf = append(s.c.stderrBuf, p...)
-	if len(s.c.stderrBuf) > 8192 {
-		s.c.stderrBuf = s.c.stderrBuf[len(s.c.stderrBuf)-8192:]
+	const maxStderr = 8192
+	const compactLimit = maxStderr * 2
+	if len(p) >= maxStderr {
+		if cap(s.c.stderrRaw) < compactLimit {
+			s.c.stderrRaw = make([]byte, maxStderr, compactLimit)
+		} else {
+			s.c.stderrRaw = s.c.stderrRaw[:maxStderr]
+		}
+		copy(s.c.stderrRaw, p[len(p)-maxStderr:])
+		s.c.stderrBuf = s.c.stderrRaw
+	} else {
+		if cap(s.c.stderrRaw) < compactLimit {
+			raw := make([]byte, len(s.c.stderrBuf), compactLimit)
+			copy(raw, s.c.stderrBuf)
+			s.c.stderrRaw = raw
+		}
+		if len(s.c.stderrRaw)+len(p) > compactLimit {
+			// Compact once per maxStderr bytes written instead of shifting on every Write.
+			tail := s.c.stderrRaw[len(s.c.stderrRaw)-maxStderr:]
+			copy(s.c.stderrRaw[:maxStderr], tail)
+			s.c.stderrRaw = s.c.stderrRaw[:maxStderr]
+		}
+		s.c.stderrRaw = append(s.c.stderrRaw, p...)
+		if len(s.c.stderrRaw) > maxStderr {
+			s.c.stderrBuf = s.c.stderrRaw[len(s.c.stderrRaw)-maxStderr:]
+		} else {
+			s.c.stderrBuf = s.c.stderrRaw
+		}
 	}
 	s.c.stderrMu.Unlock()
 	return len(p), nil
@@ -161,13 +187,22 @@ func (c *Conn) wait() {
 
 // classifyExit names a host exit by the exit codes `muse serve` documents.
 func classifyExit(state *os.ProcessState, err error, stderr string) *Error {
-	kinds := map[int]string{0: "cleanExit", 2: "usage", 3: "credentials", 4: "leaseHeld", 5: "surfaceOff"}
 	kind := "crash"
 	code := "signal"
 	if state != nil && state.Exited() {
-		code = strconv.Itoa(state.ExitCode())
-		if k, ok := kinds[state.ExitCode()]; ok {
-			kind = k
+		ec := state.ExitCode()
+		code = strconv.Itoa(ec)
+		switch ec {
+		case 0:
+			kind = "cleanExit"
+		case 2:
+			kind = "usage"
+		case 3:
+			kind = "credentials"
+		case 4:
+			kind = "leaseHeld"
+		case 5:
+			kind = "surfaceOff"
 		}
 	} else if err != nil {
 		code = err.Error()
@@ -190,9 +225,17 @@ func (c *Conn) receive(r *stdiorpc.Request) {
 		}
 		return
 	}
+	notif := Notification{Method: r.Method, Params: r.Params}
 	select {
-	case c.notify <- Notification{Method: r.Method, Params: r.Params}:
-	case <-time.After(30 * time.Second):
+	case c.notify <- notif:
+		return
+	default:
+	}
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
+	select {
+	case c.notify <- notif:
+	case <-timer.C:
 		c.fail(&Error{Kind: "backpressured", Message: "Muse notifications are not being consumed"})
 	}
 }

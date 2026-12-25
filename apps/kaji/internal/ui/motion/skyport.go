@@ -2,6 +2,7 @@ package motion
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -38,8 +39,35 @@ func fillCanvas() core.Style {
 	return core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}
 }
 
+const sqrt2 = float32(math.Sqrt2)
+
+var ringSinCos = func() (pts [12][2]float32) {
+	for i := range pts {
+		a := float64(i+1) * (math.Pi / 6)
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
+var dialSinCos = func() (pts [64][2]float32) {
+	for i := range pts {
+		a := float64(i) * (math.Pi / 32)
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
+func addDiamondPath(d *core.Drawing, x, y, r float32) {
+	h := r * sqrt2
+	d.MoveTo(x, y-h).LineTo(x+h, y).LineTo(x, y+h).LineTo(x-h, y).ClosePath()
+}
+
 func diamond(d *core.Drawing, x, y, r float32, c core.Color) {
-	d.Save().Translate(x, y).Rotate(math.Pi/4).SetFillColor(c).FillRect(-r, -r, 2*r, 2*r).Restore()
+	d.SetFillColor(c).BeginPath()
+	addDiamondPath(d, x, y, r)
+	d.Fill()
 }
 
 // Sky paints the distant star field under transparent controls. Positions are deterministic so scrolling, edits and native repaints never cause flicker.
@@ -52,23 +80,47 @@ func Sky(tint func() core.Color) core.Node {
 			return
 		}
 		color := tint()
-		for i := 1; i <= int(w*h/4400)+9; i++ {
-			x, y := float32((i*631)%997)/997*w, float32((i*271+i*i)%983)/983*h
-			if i%9 == 0 {
-				diamond(d, x, y, 2.1, ui.Alpha(color, .44))
+		starColor := ui.Alpha(color, .38)
+		diamondColor := ui.Alpha(color, .44)
+		ringStroke := ui.Alpha(color, .13)
+		ringDiamond := ui.Alpha(color, .5)
+		n := int(w*h/4400) + 9
+		d.Ops = slices.Grow(d.Ops, n+(n/9)*5+210)
+		wx, hy := w/997, h/983
+		// Batch all star-field diamonds into one path, then all stars into one path, avoiding per-star FillRect Path allocations.
+		if n >= 9 {
+			d.SetFillColor(diamondColor).BeginPath()
+			for i := 9; i <= n; i += 9 {
+				x, y := float32((i*631)%997)*wx, float32((i*271+i*i)%983)*hy
+				addDiamondPath(d, x, y, 2.1)
 			}
-			d.SetFillColor(ui.Alpha(color, .38)).FillRect(x, y, 1.4, 1.4)
+			d.Fill()
 		}
-		d.Save().Translate(.78*w, .1*h)
-		for _, r := range []float32{.36, .38, .59} {
-			radius := min(w, h) * r
-			d.SetLineWidth(1).SetStrokeColor(ui.Alpha(color, .13)).BeginPath().Arc(0, 0, radius, 0, 2*math.Pi, false).Stroke()
-			for i := 0; i < 12; i++ {
-				d.Rotate(math.Pi / 6)
-				diamond(d, 0, radius, 2.2, ui.Alpha(color, .5))
+		d.SetFillColor(starColor).BeginPath()
+		for i := 1; i <= n; i++ {
+			x, y := float32((i*631)%997)*wx, float32((i*271+i*i)%983)*hy
+			d.Rect(x, y, 1.4, 1.4)
+		}
+		d.Fill()
+
+		cx, cy := .78*w, .1*h
+		minDim := min(w, h)
+		d.SetLineWidth(1).SetStrokeColor(ringStroke)
+		radii := [3]float32{minDim * .36, minDim * .38, minDim * .59}
+		for _, radius := range radii {
+			d.BeginPath().Arc(cx, cy, radius, 0, 2*math.Pi, false).Stroke()
+		}
+		const rd = float32(2.2) * sqrt2
+		d.SetFillColor(ringDiamond).BeginPath()
+		for _, radius := range radii {
+			for _, sc := range ringSinCos {
+				px, py := cx-radius*sc[0], cy+radius*sc[1]
+				dx1, dy1 := rd*sc[0], -rd*sc[1]
+				dx2, dy2 := rd*sc[1], rd*sc[0]
+				d.MoveTo(px+dx1, py+dy1).LineTo(px+dx2, py+dy2).LineTo(px-dx1, py-dy1).LineTo(px-dx2, py-dy2).ClosePath()
 			}
 		}
-		d.Restore()
+		d.Fill()
 	}}}
 }
 
@@ -97,10 +149,14 @@ func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.N
 			}
 			d.SetFillColor(fill).BeginPath().Arc(0, 0, r-2, 0, 2*math.Pi, false).Fill()
 			d.SetStrokeColor(trim).SetLineWidth(1.2).BeginPath().Arc(0, 0, r-2, 0, 2*math.Pi, false).Stroke()
-			for i := 0; i < 4; i++ {
-				diamond(d, 0, r-2, min(2, r*.12), trim)
-				d.Rotate(math.Pi / 2)
-			}
+			dm := min(2, r*.12)
+			rad := r - 2
+			d.SetFillColor(trim).BeginPath()
+			addDiamondPath(d, 0, rad, dm)
+			addDiamondPath(d, -rad, 0, dm)
+			addDiamondPath(d, 0, -rad, dm)
+			addDiamondPath(d, rad, 0, dm)
+			d.Fill()
 			d.Restore()
 		}},
 		theme.Icon(icon, size*.47, func() core.Color {
@@ -119,11 +175,13 @@ func Trim() core.Node {
 			return
 		}
 		c := ui.Alpha(Gilt(), .75)
-		for _, y := range []float32{1, h - 2} {
-			d.SetFillColor(c).FillRect(16, y, 22, 1).FillRect(w-38, y, 22, 1)
-			diamond(d, 41, y, 1.8, c)
-			diamond(d, w-41, y, 1.8, c)
+		d.SetFillColor(c).BeginPath()
+		for _, y := range [2]float32{1, h - 2} {
+			d.Rect(16, y, 22, 1).Rect(w-38, y, 22, 1)
+			addDiamondPath(d, 41, y, 1.8)
+			addDiamondPath(d, w-41, y, 1.8)
 		}
+		d.Fill()
 	}}}
 }
 
@@ -285,23 +343,39 @@ func Dial(cx *core.Scope, model string) core.Node {
 		}
 		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
 		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
-			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
-				r := float32(s.Width) * .5
-				d.Save().Translate(r, r)
-				for _, a := range []float32{.74, .88, .94} {
-					d.SetStrokeColor(ui.Alpha(Gilt(), .62)).SetLineWidth(1).BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
-				}
-				for i := 0; i < 64; i++ {
-					if i%16 == 0 {
-						d.Save().Translate(0, -r*.91).Rotate(math.Pi/4).SetFillColor(Gilt()).FillRect(-6, -6, 12, 12).Restore()
-					} else {
-						d.SetFillColor(core.RGBA(0x7ee2cf, .86)).FillRect(-1, -r*.94, 2, 4)
-					}
-					d.Rotate(math.Pi / 32)
-				}
-				d.Restore()
-			}},
+			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: drawDial},
 			Miniature(model, size, size),
 		}}
 	})
+}
+
+func drawDial(d *core.Drawing, s core.Size) {
+	r := float32(s.Width) * .5
+	d.Save().Translate(r, r)
+	gilt := Gilt()
+	tickColor := core.RGBA(0x7ee2cf, .86)
+	d.SetStrokeColor(ui.Alpha(gilt, .62)).SetLineWidth(1)
+	for _, a := range [3]float32{.74, .88, .94} {
+		d.BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
+	}
+	// Batch all 60 non-cardinal ticks into one path and all 4 cardinal diamonds into one path, avoiding 64 Rotate ops.
+	outer := r * .94
+	inner := outer - 4
+	d.SetStrokeColor(tickColor).SetLineWidth(2).BeginPath()
+	for i := range 64 {
+		if i%16 == 0 {
+			continue
+		}
+		sc := dialSinCos[i]
+		d.MoveTo(sc[0]*outer, -sc[1]*outer).LineTo(sc[0]*inner, -sc[1]*inner)
+	}
+	d.Stroke()
+	card := r * .91
+	d.SetFillColor(gilt).BeginPath()
+	addDiamondPath(d, 0, -card, 6)
+	addDiamondPath(d, card, 0, 6)
+	addDiamondPath(d, 0, card, 6)
+	addDiamondPath(d, -card, 0, 6)
+	d.Fill()
+	d.Restore()
 }

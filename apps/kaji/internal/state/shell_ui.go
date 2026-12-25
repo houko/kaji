@@ -100,8 +100,11 @@ func WorkspaceArchiveRisk(w protocol.Workspace) ArchiveRisk {
 
 // ShellUIState holds the workspace shell's UI state ported from Paseo: sidebar grouping and multi-select, per-workspace tab layouts, shortcut overrides, theme variants, onboarding, the changelog and window bounds.
 type ShellUIState struct {
-	TaskFamily *core.Memo[TaskFamily]
-	app        *AppState
+	TaskFamily      *core.Memo[TaskFamily]
+	completedSet    *core.Memo[map[string]bool]
+	projectSections *core.Memo[[]SidebarSection]
+	inboxSections   *core.Memo[cachedInboxSections]
+	app             *AppState
 
 	// SidebarGrouping is how the user has the sidebar group its one list (SidebarGroupStatus or SidebarGroupProject), "" until they choose; GroupingNow is what applies.
 	SidebarGrouping *core.Persisted[string]
@@ -111,10 +114,12 @@ type ShellUIState struct {
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
-	SidebarMigrated     *core.Persisted[bool]
-	SidebarProjectHint  *core.Persisted[bool]
-	CollapsedSections   *core.Persisted[[]string]
-	ThemeVariant        *core.Persisted[string]
+	SidebarMigrated    *core.Persisted[bool]
+	SidebarProjectHint *core.Persisted[bool]
+	CollapsedSections  *core.Persisted[[]string]
+	ThemeVariant       *core.Persisted[string]
+	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
+	ShortcutsRebind     *core.Signal[int]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -149,7 +154,7 @@ type ShellUIState struct {
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
 	frozenView    string
-	// FocusAttentionSlot is raised when AppState.OpenAttention lands on an agent that waits on the user; the attention slot takes focus and lowers it.
+	// FocusAttentionSlot is raised when AppState.OpenAttention lands on a session that waits on the user; the attention slot takes focus and lowers it.
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
@@ -212,12 +217,12 @@ type ShellUIState struct {
 	ShortcutCapture  *core.Signal[string]
 	OpenWindowWithWS func(workspaceID string)
 
-	sessions       map[string]*workspaceSession
+	sessions       map[string]*workspaceLayoutState
 	pendingRestore map[string]bool
 	// paneBefore is the pane TogglePane leaves when it shows another.
-	paneBefore  PaneKind
-	switching   bool
-	preferAgent map[string]string
+	paneBefore    PaneKind
+	switching     bool
+	preferSession map[string]string
 	// undo takes back the last Done, Snooze or Archive while the toast that offers Undo shows (UndoLast); undoSeq numbers the steps, so a toast that closes ends only its own step's window.
 	undo    func()
 	undoSeq int
@@ -239,6 +244,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+		ShortcutsRebind:           core.NewSignal(cx, 0),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
@@ -291,9 +297,9 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),
-		sessions:                  map[string]*workspaceSession{},
+		sessions:                  map[string]*workspaceLayoutState{},
 		pendingRestore:            map[string]bool{},
-		preferAgent:               map[string]string{},
+		preferSession:             map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
 	if next, ok := migrateShortcutOverrides(sh.ShortcutOverrides.GetUntracked()); ok {
@@ -303,8 +309,11 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		if app.ActiveNav.Get() != NavWorkspace || app.CompactLayout.Get() || !app.SidebarOpen.Get() || sh.SelectionActive() {
 			return TaskFamily{}
 		}
-		return BuildTaskFamily(app.Agents.Get(), app.SelectedAgentID.Get())
+		return BuildTaskFamily(app.Sessions.Get(), app.SelectedSessionID.Get())
 	}, nil)
+	sh.completedSet = core.NewMemoFunc(cx, sh.computeCompletedSet, nil)
+	sh.projectSections = core.NewMemoFunc(cx, sh.sidebarSectionsProject, nil)
+	sh.inboxSections = core.NewMemoFunc(cx, sh.computeInboxSections, nil)
 	sh.migrateSidebarModes(cx)
 	sh.watchLayout(cx)
 	sh.watchToolPanes(cx)
@@ -375,13 +384,13 @@ func (sh *ShellUIState) ToggleSection(key string) {
 }
 
 // WorkspaceStatusBucket names the status group of a workspace (Paseo sidebar-status-list): "attention", "running", "idle" or "inactive".
-func (sh *ShellUIState) WorkspaceStatusBucket(wsID string, agents []protocol.AgentSnapshot) string {
+func (sh *ShellUIState) WorkspaceStatusBucket(wsID string, sessions []protocol.SessionSnapshot) string {
 	bucket := "inactive"
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID != wsID || a.Archived {
 			continue
 		}
-		if protocol.AgentNeedsInput(a) {
+		if protocol.SessionNeedsInput(a) {
 			return "attention"
 		}
 		// A side chat's question or approval still calls for the user, but its runs are not the workspace's work.
@@ -389,9 +398,9 @@ func (sh *ShellUIState) WorkspaceStatusBucket(wsID string, agents []protocol.Age
 			continue
 		}
 		switch a.Status {
-		case protocol.AgentStatusRunning, protocol.AgentStatusInitializing:
+		case protocol.SessionStatusRunning, protocol.SessionStatusInitializing:
 			bucket = "running"
-		case protocol.AgentStatusIdle, protocol.AgentStatusError:
+		case protocol.SessionStatusIdle, protocol.SessionStatusError:
 			if bucket == "inactive" {
 				bucket = "idle"
 			}
@@ -863,7 +872,7 @@ func (sh *ShellUIState) CycleTheme() {
 
 // --- Project suggestions & add-project actions ---
 
-// RefreshProjectSuggestions asks the host for folders the user already ran agents in.
+// RefreshProjectSuggestions asks the host for folders the user already ran sessions in.
 func (sh *ShellUIState) RefreshProjectSuggestions() {
 	app := sh.app
 	cl := app.Client()
@@ -1196,12 +1205,12 @@ func fileMatchRank(path, query string) int {
 	return 2
 }
 
-// ResumeCommand returns the CLI command that resumes the agent's provider session, or "" when it has none (Paseo utils/provider-command-templates.ts).
-func ResumeCommand(a protocol.AgentSnapshot) string {
-	if a.Persistence == nil || a.Persistence.SessionID == "" {
+// ResumeCommand returns the CLI command that resumes the session's provider session, or "" when it has none (Paseo utils/provider-command-templates.ts).
+func ResumeCommand(a protocol.SessionSnapshot) string {
+	if a.Persistence == nil || a.Persistence.ProviderSessionID == "" {
 		return ""
 	}
-	sid := a.Persistence.SessionID
+	sid := a.Persistence.ProviderSessionID
 	switch a.Provider {
 	case "codex":
 		return "codex resume " + sid

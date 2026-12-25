@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -22,7 +21,7 @@ const (
 	settingsHostPage  = "host:"
 )
 
-// PhoneSettings is the settings list: the computers, what the agents use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
+// PhoneSettings is the settings list: the computers, what the sessions use, the computer's own pages and settings, then the app's. Search finds a single setting in any of them.
 func PhoneSettings(cx *core.Scope, app *state.AppState) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node { return MoreScreen(cx, app) })
 }
@@ -134,7 +133,7 @@ func settingsList(cx *core.Scope, app *state.AppState) core.Node {
 		settingsLine{TestID: "more-projects", Icon: lucide.FolderGit2, Title: func() string { return locales.NavProjects(cx) }, Value: settingsCount(func() int { return len(app.Projects.Get()) }, strconv.Itoa), Push: true, OnPress: dest(state.NavProjects)},
 		settingsLine{TestID: "more-automations", Icon: lucide.Timer, Title: func() string { return locales.NavAutomations(cx) }, Value: settingsCount(func() int { return settingsRunning(app) }, func(n int) string { return locales.PhSettingsRunning(cx, n) }), Push: true, OnPress: dest(state.NavAutomations)},
 		settingsLine{TestID: "more-remote-desktop", Icon: lucide.AppWindow, Title: func() string { return locales.NavRemoteDesktop(cx) }, Push: true, OnPress: app.RemoteDesktop.Show},
-		group(state.SettingsGroupAgents, lucide.Bot, settingsCount(func() int { return settingsReady(app) }, func(n int) string { return locales.PhSettingsReady(cx, n) })),
+		group(state.SettingsGroupSessions, lucide.Bot, settingsCount(func() int { return settingsReady(app) }, func(n int) string { return locales.PhSettingsReady(cx, n) })),
 		group(state.SettingsGroupCode, lucide.Braces, nil),
 		group(state.SettingsGroupConnections, lucide.Network, nil),
 	}
@@ -171,8 +170,8 @@ func settingsNav(cx *core.Scope, app *state.AppState, sec state.SettingsSectionD
 
 func settingsPhoneGroup(cx *core.Scope, g state.SettingsGroup) string {
 	switch g {
-	case state.SettingsGroupAgents:
-		return locales.PhSettingsAgents(cx)
+	case state.SettingsGroupSessions:
+		return locales.PhSettingsSessions(cx)
 	case state.SettingsGroupCode:
 		return locales.PhSettingsCode(cx)
 	}
@@ -215,7 +214,7 @@ func settingsResults(cx *core.Scope, app *state.AppState, query func() string) c
 		// The sections open without these two, which settingsBesideList leaves out.
 		besideList := []string{"appearance.theme", "appearance.workspace-tabs"}
 		for _, e := range state.SettingsIndex {
-			if e.ID == "about.local-update" && app.LocalUpdate == nil || e.ID == "general.crash-reports" && !errtrack.Supported || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
+			if !app.HasSetting(e.ID) || slices.Contains(besideList, e.ID) || touch && slices.Contains([]string{"hosts.pair", "hosts.directory-sync", "hub.directory-sync"}, e.ID) {
 				continue
 			}
 			icons[e.ID] = icons[e.Section]

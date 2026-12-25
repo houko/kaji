@@ -17,6 +17,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+var locationLabels = [3]func(*core.Scope) string{locales.BeachPier, locales.BeachCove, locales.BeachHuts}
+
 const stopDistance = 10
 
 type point = math3d.Vec3
@@ -61,6 +63,22 @@ func (w walk) camera(width, height float32) *scene3d.Camera {
 	cam := scene3d.NewPerspectiveCamera(pos, .96, width/height, .05, 400)
 	cam.LookAt(pos.Add(point{X: sin(w.yaw), Y: -.17 - w.tilt, Z: -cos(w.yaw)}), point{Y: 1})
 	return cam
+}
+
+// viewProj builds the perspective view-projection matrix on the stack with zero heap allocations.
+func (w walk) viewProj(width, height, sy, cy float32) (math3d.Mat4, point) {
+	pos := w.pos
+	extra := max(0, 1.24*height/width-1) * 6.4
+	pos.Z += extra
+	pos.Y += extra * .32
+	cam := scene3d.Camera{
+		Pos:        pos,
+		Rot:        math3d.QuatIdentity(),
+		Projection: scene3d.PerspectiveProjection(.96, width/height, .05, 400),
+		LayerMask:  scene3d.LayerAll,
+	}
+	cam.LookAt(pos.Add(point{X: sy, Y: -.17 - w.tilt, Z: -cy}), point{Y: 1})
+	return cam.ViewProj(), pos
 }
 
 func (w *walk) tap(x, y, width, height float32) {
@@ -173,7 +191,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 			control("west", lucide.ChevronLeft, func() string { return locales.BeachWest(cx) }, false, func() { stop(-1) }),
 			core.View{Style: core.Style{Background: paper, CornerRadius: 24, Width: core.Pt(156), Height: core.Pt(44), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{
 				theme.Textf(func() string {
-					return []func(*core.Scope) string{locales.BeachPier, locales.BeachCove, locales.BeachHuts}[location.Get()+1](cx)
+					return locationLabels[location.Get()+1](cx)
 				}, 15, ui.Semibold, ink),
 			}},
 			control("east", lucide.ChevronRight, func() string { return locales.BeachEast(cx) }, false, func() { stop(1) }),

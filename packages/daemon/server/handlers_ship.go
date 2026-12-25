@@ -8,23 +8,25 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// shipState serializes the restack bookkeeping: a restack is recorded before its prompt is sent and verified when its turn ends, which can happen on the agent's goroutine before the request handler has finished.
+// shipState serializes the restack bookkeeping: a restack is recorded before its prompt is sent and verified when its turn ends, which can happen on the session's goroutine before the request handler has finished.
 type shipState struct {
-	mu sync.Mutex
+	mu              sync.Mutex
+	pendingLoaded   atomic.Bool
+	pendingRestacks atomic.Int32
 }
 
-// handleShipRPC serves Ship and Restack (Amp's Ship button and Restack): shipping a workspace through its delivery policy's prompt, asking its agent to restack the branch, and settling a restack whose final tree changed.
+// handleShipRPC serves Ship and Restack (Amp's Ship button and Restack): shipping a workspace through its delivery policy's prompt, asking its session to restack the branch, and settling a restack whose final tree changed.
 func (d *Daemon) handleShipRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgWorkspaceShipReq:
@@ -57,7 +59,7 @@ func (d *Daemon) handleShipRPC(ctx context.Context, client *wsClient, sm protoco
 	return true
 }
 
-// shipWorkspace resolves the workspace's delivery policy and target and, unless req is a dry run, renders the policy's prompt and queues it on the workspace's agent, marking the agent with LabelShip until the turn the prompt starts ends.
+// shipWorkspace resolves the workspace's delivery policy and target and, unless req is a dry run, renders the policy's prompt and queues it on the workspace's session, marking the session with LabelShip until the turn the prompt starts ends.
 func (d *Daemon) shipWorkspace(ctx context.Context, req protocol.WorkspaceShipRequest) (protocol.WorkspaceShipResponse, error) {
 	ws, err := d.shipWorkspaceByID(req.WorkspaceID)
 	if err != nil {
@@ -71,16 +73,16 @@ func (d *Daemon) shipWorkspace(ctx context.Context, req protocol.WorkspaceShipRe
 	if err != nil {
 		return protocol.WorkspaceShipResponse{}, err
 	}
-	ag, err := d.workspaceAgent(ws.ID, req.AgentID)
+	ag, err := d.workspaceSession(ws.ID, req.SessionID)
 	if err != nil {
 		return protocol.WorkspaceShipResponse{}, err
 	}
-	resp := protocol.WorkspaceShipResponse{Target: target, Confirm: policy.Confirms(), Agent: ag}
+	resp := protocol.WorkspaceShipResponse{Target: target, Confirm: policy.Confirms(), Session: ag}
 	if req.DryRun {
 		return resp, nil
 	}
 	if ag != nil && len(ag.PendingPermissions) > 0 {
-		return protocol.WorkspaceShipResponse{}, fmt.Errorf("agent %s is waiting for a permission decision; answer it before shipping", ag.Title)
+		return protocol.WorkspaceShipResponse{}, fmt.Errorf("session %s is waiting for a permission decision; answer it before shipping", ag.Title)
 	}
 	fields := make(map[string]string, len(req.Fields)+1)
 	if policy.TestCommand != "" {
@@ -94,23 +96,23 @@ func (d *Daemon) shipWorkspace(ctx context.Context, req protocol.WorkspaceShipRe
 	if err != nil {
 		return protocol.WorkspaceShipResponse{}, err
 	}
-	d.wakeOnUserInput(run.Agent, nil, run.Text)
-	snap := run.Agent
-	if updated, err := d.agents.Update(protocol.UpdateAgentRequest{AgentID: snap.ID, Labels: map[string]string{protocol.LabelShip: messageID}}); err == nil {
+	d.wakeOnUserInput(run.Session, nil, run.Text)
+	snap := run.Session
+	if updated, err := d.sessions.Update(protocol.UpdateSessionRequest{SessionID: snap.ID, Labels: map[string]string{protocol.LabelShip: messageID}}); err == nil {
 		snap = updated
 	}
-	// An agent that finished the ship turn before the label was set never reports that turn again.
+	// A session that finished the ship turn before the label was set never reports that turn again.
 	d.settleShipLabel(snap.ID)
-	resp.Agent, resp.Created, resp.Text = &snap, run.Created, run.Text
+	resp.Session, resp.Created, resp.Text = &snap, run.Created, run.Text
 	return resp, nil
 }
 
-func shipRunRequest(name, workspaceID string, ag *protocol.AgentSnapshot, fields map[string]string) protocol.PromptRunRequest {
+func shipRunRequest(name, workspaceID string, ag *protocol.SessionSnapshot, fields map[string]string) protocol.PromptRunRequest {
 	req := protocol.PromptRunRequest{Name: name, Fields: fields, ActiveTurnBehavior: protocol.ActiveTurnQueue}
 	if ag != nil {
-		req.AgentID = ag.ID
+		req.SessionID = ag.ID
 	} else {
-		req.WorkspaceID, req.NewAgent = workspaceID, true
+		req.WorkspaceID, req.NewSession = workspaceID, true
 	}
 	return req
 }
@@ -165,68 +167,70 @@ func (d *Daemon) shipTarget(ctx context.Context, ws protocol.Workspace, policy p
 	return t, nil
 }
 
-// workspaceAgent picks the agent Ship and Restack prompt: agentID when given, which must belong to the workspace, else the workspace's running agent, else its most recently active one; nil means a new agent is started.
-func (d *Daemon) workspaceAgent(workspaceID, agentID string) (*protocol.AgentSnapshot, error) {
-	if agentID != "" {
-		ag, ok := d.agents.Get(agentID)
+// workspaceSession picks the session Ship and Restack prompt: sessionID when given, which must belong to the workspace, else the workspace's running session, else its most recently active one; nil means a new session is started.
+func (d *Daemon) workspaceSession(workspaceID, sessionID string) (*protocol.SessionSnapshot, error) {
+	if sessionID != "" {
+		ag, ok := d.sessions.Get(sessionID)
 		if !ok {
-			return nil, fmt.Errorf("agent %q not found", agentID)
+			return nil, fmt.Errorf("session %q not found", sessionID)
 		}
 		if ag.WorkspaceID != workspaceID {
-			return nil, fmt.Errorf("agent %q belongs to another workspace", agentID)
+			return nil, fmt.Errorf("session %q belongs to another workspace", sessionID)
 		}
-		if ag.Archived || ag.Status == protocol.AgentStatusClosed {
-			return nil, fmt.Errorf("agent %q is archived", agentID)
+		if ag.Archived || ag.Status == protocol.SessionStatusClosed {
+			return nil, fmt.Errorf("session %q is archived", sessionID)
 		}
 		return &ag, nil
 	}
-	list := d.agents.List(workspaceID, false)
-	var live []protocol.AgentSnapshot
-	for _, a := range list {
-		if a.Archived || a.Status == protocol.AgentStatusClosed || a.ParentAgentID != "" {
+	list := d.sessions.List(workspaceID, false)
+	bestIdx := -1
+	bestRunning := false
+	for i := range list {
+		a := &list[i]
+		if a.Archived || a.Status == protocol.SessionStatusClosed || a.ParentSessionID != "" {
 			continue
 		}
-		live = append(live, a)
+		running := a.Status == protocol.SessionStatusRunning
+		if bestIdx < 0 ||
+			(running && !bestRunning) ||
+			(running == bestRunning && a.UpdatedAt.After(list[bestIdx].UpdatedAt)) {
+			bestIdx = i
+			bestRunning = running
+		}
 	}
-	if len(live) == 0 {
+	if bestIdx < 0 {
 		return nil, nil
 	}
-	sort.SliceStable(live, func(i, j int) bool {
-		ri, rj := live[i].Status == protocol.AgentStatusRunning, live[j].Status == protocol.AgentStatusRunning
-		if ri != rj {
-			return ri
-		}
-		return live[i].UpdatedAt.After(live[j].UpdatedAt)
-	})
-	return &live[0], nil
+	best := list[bestIdx]
+	return &best, nil
 }
 
-// workspaceBusyAgent returns an agent of the workspace that is running a turn or has prompts queued, or nil when all are idle.
-func (d *Daemon) workspaceBusyAgent(workspaceID string) *protocol.AgentSnapshot {
-	for _, a := range d.agents.List(workspaceID, false) {
-		if a.Archived || a.Status == protocol.AgentStatusClosed {
+// workspaceBusySession returns a session of the workspace that is running a turn or has prompts queued, or nil when all are idle.
+func (d *Daemon) workspaceBusySession(workspaceID string) *protocol.SessionSnapshot {
+	for _, a := range d.sessions.List(workspaceID, false) {
+		if a.Archived || a.Status == protocol.SessionStatusClosed {
 			continue
 		}
-		if a.Status == protocol.AgentStatusRunning || len(a.QueuedMessages) > 0 {
+		if a.Status == protocol.SessionStatusRunning || len(a.QueuedMessages) > 0 {
 			return &a
 		}
 	}
 	return nil
 }
 
-// restackWorkspace records the branch's head, tree and merge base, saves the head under refs/kaji/restack/<unix-ts> and queues the built-in restack prompt on the workspace's agent; the turn it starts is verified when it ends (settleRestacks).
+// restackWorkspace records the branch's head, tree and merge base, saves the head under refs/kaji/restack/<unix-ts> and queues the built-in restack prompt on the workspace's session; the turn it starts is verified when it ends (settleRestacks).
 func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRestackRequest) (protocol.WorkspaceRestackResponse, error) {
 	ws, err := d.shipWorkspaceByID(req.WorkspaceID)
 	if err != nil {
 		return protocol.WorkspaceRestackResponse{}, err
 	}
-	ag, err := d.workspaceAgent(ws.ID, req.AgentID)
+	ag, err := d.workspaceSession(ws.ID, req.SessionID)
 	if err != nil {
 		return protocol.WorkspaceRestackResponse{}, err
 	}
-	// The old head and tree are recorded now, so an agent still working in the checkout would change them before the restack turn starts: the verification would report its work as a mismatch, and a reset would throw it away.
-	if busy := d.workspaceBusyAgent(ws.ID); busy != nil {
-		return protocol.WorkspaceRestackResponse{}, fmt.Errorf("agent %s is still working in this workspace; restack once its turn ends", busy.Title)
+	// The old head and tree are recorded now, so a session still working in the checkout would change them before the restack turn starts: the verification would report its work as a mismatch, and a reset would throw it away.
+	if busy := d.workspaceBusySession(ws.ID); busy != nil {
+		return protocol.WorkspaceRestackResponse{}, fmt.Errorf("session %s is still working in this workspace; restack once its turn ends", busy.Title)
 	}
 	r, err := d.git.PrepareRestack(ctx, ws.Cwd, ws.BaseBranch, time.Now())
 	if err != nil {
@@ -237,10 +241,13 @@ func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRes
 	r.MessageID = protocol.RestackMessagePrefix + r.ID
 	r.Status = protocol.RestackPending
 	if ag != nil {
-		r.AgentID = ag.ID
+		r.SessionID = ag.ID
 	}
 	d.ship.mu.Lock()
 	r, err = d.store.SaveRestack(r)
+	if err == nil {
+		d.ship.pendingRestacks.Add(1)
+	}
 	d.ship.mu.Unlock()
 	if err != nil {
 		d.git.DeleteRestackRef(ctx, r)
@@ -250,26 +257,29 @@ func (d *Daemon) restackWorkspace(ctx context.Context, req protocol.WorkspaceRes
 	if err != nil {
 		d.ship.mu.Lock()
 		_ = d.store.DeleteRestack(r.ID)
+		if d.ship.pendingRestacks.Add(-1) < 0 {
+			d.ship.pendingRestacks.Store(0)
+		}
 		d.ship.mu.Unlock()
 		d.git.DeleteRestackRef(ctx, r)
 		return protocol.WorkspaceRestackResponse{}, err
 	}
-	d.wakeOnUserInput(run.Agent, nil, run.Text)
-	if r.AgentID == "" {
+	d.wakeOnUserInput(run.Session, nil, run.Text)
+	if r.SessionID == "" {
 		d.ship.mu.Lock()
-		r.AgentID = run.Agent.ID
+		r.SessionID = run.Session.ID
 		r, err = d.store.SaveRestack(r)
 		d.ship.mu.Unlock()
 		if err != nil {
 			return protocol.WorkspaceRestackResponse{}, err
 		}
 	}
-	// A turn that ended before the restack knew its agent is verified now.
-	d.settleRestacks(run.Agent.ID)
+	// A turn that ended before the restack knew its session is verified now.
+	d.settleRestacks(run.Session.ID)
 	if saved, ok, err := d.store.GetRestack(r.ID); err == nil && ok {
 		r = saved
 	}
-	return protocol.WorkspaceRestackResponse{Restack: r, Agent: run.Agent, Created: run.Created}, nil
+	return protocol.WorkspaceRestackResponse{Restack: r, Session: run.Session, Created: run.Created}, nil
 }
 
 // resolveRestack settles a restack whose final tree changed: reset hard-resets the branch to the saved old head, keep accepts the rewrite. Both update the restack card.
@@ -301,34 +311,34 @@ func (d *Daemon) resolveRestack(ctx context.Context, req protocol.WorkspaceResta
 	if err != nil {
 		return protocol.Restack{}, err
 	}
-	if err := d.agents.UpdateRestackTimeline(r); err != nil {
+	if err := d.sessions.UpdateRestackTimeline(r); err != nil {
 		log.Printf("restack %s card: %v", r.ID, err)
 	}
 	return r, nil
 }
 
-// settleShipTurn hears every turn end: it clears the agent's ship label once the ship turn ended and verifies the agent's restacks whose turn ended.
-func (d *Daemon) settleShipTurn(ev agent.TurnSettled) {
-	d.settleShipLabel(ev.Agent.ID)
-	d.settleRestacks(ev.Agent.ID)
+// settleShipTurn hears every turn end: it clears the session's ship label once the ship turn ended and verifies the session's restacks whose turn ended.
+func (d *Daemon) settleShipTurn(ev session.TurnSettled) {
+	d.settleShipLabel(ev.Session.ID)
+	d.settleRestacks(ev.Session.ID)
 }
 
-// shipPromptDone reports whether the prompt with user row messageID started a turn of agentID that is no longer running. A prompt still in the queue has no row yet.
-func (d *Daemon) shipPromptDone(agentID, messageID string) (turnID string, done bool) {
-	row, ok, err := d.store.FindTimelineRowByItemID(agentID, messageID)
+// shipPromptDone reports whether the prompt with user row messageID started a turn of sessionID that is no longer running. A prompt still in the queue has no row yet.
+func (d *Daemon) shipPromptDone(sessionID, messageID string) (turnID string, done bool) {
+	row, ok, err := d.store.FindTimelineRowByItemID(sessionID, messageID)
 	if err != nil || !ok {
 		return "", false
 	}
-	snap, ok := d.agents.Get(agentID)
+	snap, ok := d.sessions.Get(sessionID)
 	if !ok {
 		return row.Item.TurnID, true
 	}
 	return row.Item.TurnID, snap.ActiveTurnID != row.Item.TurnID
 }
 
-// settleShipLabel removes the agent's ship label once the turn its ship prompt started has ended.
-func (d *Daemon) settleShipLabel(agentID string) {
-	snap, ok := d.agents.Get(agentID)
+// settleShipLabel removes the session's ship label once the turn its ship prompt started has ended.
+func (d *Daemon) settleShipLabel(sessionID string) {
+	snap, ok := d.sessions.Get(sessionID)
 	if !ok {
 		return
 	}
@@ -336,16 +346,19 @@ func (d *Daemon) settleShipLabel(agentID string) {
 	if messageID == "" {
 		return
 	}
-	if _, done := d.shipPromptDone(agentID, messageID); !done {
+	if _, done := d.shipPromptDone(sessionID, messageID); !done {
 		return
 	}
-	if _, err := d.agents.Update(protocol.UpdateAgentRequest{AgentID: agentID, Labels: map[string]string{protocol.LabelShip: ""}}); err != nil {
-		log.Printf("ship label of %s: %v", agentID, err)
+	if _, err := d.sessions.Update(protocol.UpdateSessionRequest{SessionID: sessionID, Labels: map[string]string{protocol.LabelShip: ""}}); err != nil {
+		log.Printf("ship label of %s: %v", sessionID, err)
 	}
 }
 
-// settleRestacks verifies the pending restacks of agentID (all agents when empty) whose restack turn has ended: an unchanged head drops the restack, an unchanged tree records the "Restacked" card, a changed one the mismatch card with the reset and keep actions.
-func (d *Daemon) settleRestacks(agentID string) {
+// settleRestacks verifies the pending restacks of sessionID (all sessions when empty) whose restack turn has ended: an unchanged head drops the restack, an unchanged tree records the "Restacked" card, a changed one the mismatch card with the reset and keep actions.
+func (d *Daemon) settleRestacks(sessionID string) {
+	if d.ship.pendingLoaded.Load() && d.ship.pendingRestacks.Load() == 0 {
+		return
+	}
 	d.ship.mu.Lock()
 	defer d.ship.mu.Unlock()
 	pending, err := d.store.ListPendingRestacks()
@@ -353,11 +366,12 @@ func (d *Daemon) settleRestacks(agentID string) {
 		log.Printf("pending restacks: %v", err)
 		return
 	}
+	remaining := int32(len(pending))
 	for _, r := range pending {
-		if r.AgentID == "" || (agentID != "" && r.AgentID != agentID) {
+		if r.SessionID == "" || (sessionID != "" && r.SessionID != sessionID) {
 			continue
 		}
-		turnID, done := d.shipPromptDone(r.AgentID, r.MessageID)
+		turnID, done := d.shipPromptDone(r.SessionID, r.MessageID)
 		if !done {
 			continue
 		}
@@ -368,6 +382,7 @@ func (d *Daemon) settleRestacks(agentID string) {
 			// The checkout is gone or no longer a repository, so the rewrite cannot be checked; the backup ref keeps the old head.
 			log.Printf("verify restack %s: %v", r.ID, err)
 			_ = d.store.DeleteRestack(r.ID)
+			remaining--
 			continue
 		}
 		if verified.NewHead == r.OldHead {
@@ -375,23 +390,31 @@ func (d *Daemon) settleRestacks(agentID string) {
 			log.Printf("restack %s rewrote nothing", r.ID)
 			_ = d.store.DeleteRestack(r.ID)
 			d.git.DeleteRestackRef(context.Background(), r)
+			remaining--
 			continue
 		}
 		verified.TurnID = turnID
-		if row, err := d.agents.AppendRestackTimeline(verified); err == nil {
+		if row, err := d.sessions.AppendRestackTimeline(verified); err == nil {
 			verified.RowSequence = row.Sequence
 		} else {
 			log.Printf("restack %s card: %v", r.ID, err)
 		}
 		if _, err := d.store.SaveRestack(verified); err != nil {
 			log.Printf("save restack %s: %v", r.ID, err)
+		} else if verified.Status != protocol.RestackPending {
+			remaining--
 		}
 	}
+	if remaining < 0 {
+		remaining = 0
+	}
+	d.ship.pendingRestacks.Store(remaining)
+	d.ship.pendingLoaded.Store(true)
 }
 
-// recoverShipState settles what a restart cut short: ship labels and restacks whose turn ended while the daemon was down. Every agent is idle after a restart, so a prompt with a row has finished its turn.
+// recoverShipState settles what a restart cut short: ship labels and restacks whose turn ended while the daemon was down. Every session is idle after a restart, so a prompt with a row has finished its turn.
 func (d *Daemon) recoverShipState() {
-	for _, a := range d.agents.List("", false) {
+	for _, a := range d.sessions.List("", false) {
 		if a.Labels[protocol.LabelShip] != "" {
 			d.settleShipLabel(a.ID)
 		}

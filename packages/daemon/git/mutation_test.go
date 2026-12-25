@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -84,6 +85,26 @@ func TestGitThatRunsOutOfTimeSaysSo(t *testing.T) {
 	setDuration(t, &gitTimeout, 2*time.Second)
 	if _, err := runGit(r.ctx, r.dir, "wait"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "took too long and was stopped: busy") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// Readers share one read of git, which goes on without the deadline of any of them, so it has to tell by itself that a count was stopped.
+func TestReadStatusSaysThatCountingLinesWasCutOff(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("notes.txt", "one\n")
+	r.git("add", "-A")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *--numstat*) exec sleep 60;; esac\nexec '"+real+"' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setDuration(t, &gitTimeout, 5*time.Second)
+	if st, err := r.svc.ReadStatus(r.ctx, r.dir, "main"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("status with %d added lines, error %v", st.Additions, err)
 	}
 }
 

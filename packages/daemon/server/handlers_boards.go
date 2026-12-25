@@ -11,117 +11,88 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and agent, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.
+// handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and session, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.
 func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
-	var respType string
-	var run func() (any, error)
-	decode := func(v any) error { return json.Unmarshal(sm.Data, v) }
+	var (
+		respType string
+		out      any
+		err      error
+	)
 	switch sm.Type {
 	case protocol.MsgBoardListReq:
 		respType = protocol.MsgBoardListResp
-		run = func() (any, error) {
-			var req protocol.BoardListRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.boards.ListBoards(req.ProjectID)
-			return protocol.BoardListResponse{Boards: list}, err
+		var req protocol.BoardListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			var list []protocol.Board
+			list, err = d.boards.ListBoards(req.ProjectID)
+			out = protocol.BoardListResponse{Boards: list}
 		}
 	case protocol.MsgBoardUpsertReq:
 		respType = protocol.MsgBoardUpsertResp
-		run = func() (any, error) {
-			var req protocol.BoardUpsertRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.UpsertBoard(req.Board)
+		var req protocol.BoardUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.UpsertBoard(req.Board)
 		}
 	case protocol.MsgBoardDeleteReq:
 		respType = protocol.MsgBoardDeleteResp
-		run = func() (any, error) {
-			var req protocol.BoardDeleteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.boards.DeleteBoard(req.BoardID)
+		var req protocol.BoardDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.boards.DeleteBoard(req.BoardID)
 		}
 	case protocol.MsgBoardCardListReq:
 		respType = protocol.MsgBoardCardListResp
-		run = func() (any, error) {
-			var req protocol.BoardCardListRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			b, cards, err := d.boards.Cards(req.BoardID)
-			return protocol.BoardCardListResponse{Board: b, Cards: cards}, err
+		var req protocol.BoardCardListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			var b protocol.Board
+			var cards []protocol.BoardCard
+			b, cards, err = d.boards.Cards(req.BoardID)
+			out = protocol.BoardCardListResponse{Board: b, Cards: cards}
 		}
 	case protocol.MsgBoardCardUpsertReq:
 		respType = protocol.MsgBoardCardUpsertResp
-		run = func() (any, error) {
-			var req protocol.BoardCardUpsertRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.UpsertCard(req.Card)
+		var req protocol.BoardCardUpsertRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.UpsertCard(req.Card)
 		}
 	case protocol.MsgBoardCardDeleteReq:
 		respType = protocol.MsgBoardCardDeleteResp
-		run = func() (any, error) {
-			var req protocol.BoardCardDeleteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.boards.DeleteCard(req.CardID)
+		var req protocol.BoardCardDeleteRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.boards.DeleteCard(req.CardID)
 		}
 	case protocol.MsgBoardCardMoveReq:
 		respType = protocol.MsgBoardCardMoveResp
-		run = func() (any, error) {
-			var req protocol.BoardCardMoveRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.MoveCard(req)
+		var req protocol.BoardCardMoveRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.MoveCard(req)
 		}
 	case protocol.MsgBoardCardStartReq:
 		respType = protocol.MsgBoardCardStartResp
-		run = func() (any, error) {
-			var req protocol.BoardCardStartRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.StartCard(context.WithoutCancel(ctx), req)
+		var req protocol.BoardCardStartRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.StartCard(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBoardCardSendBackReq:
 		respType = protocol.MsgBoardCardSendBackResp
-		run = func() (any, error) {
-			var req protocol.BoardCardSendBackRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.SendBack(req)
+		var req protocol.BoardCardSendBackRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SendBack(req)
 		}
 	case protocol.MsgBoardCardAcceptReq:
 		respType = protocol.MsgBoardCardAcceptResp
-		run = func() (any, error) {
-			var req protocol.BoardCardAcceptRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.Accept(req)
+		var req protocol.BoardCardAcceptRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.Accept(req)
 		}
 	case protocol.MsgBoardAutoRunSetReq:
 		respType = protocol.MsgBoardAutoRunSetResp
-		run = func() (any, error) {
-			var req protocol.BoardAutoRunSetRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.boards.SetAutoRun(req)
+		var req protocol.BoardAutoRunSetRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SetAutoRun(req)
 		}
 	default:
 		return false
 	}
-	out, err := run()
 	if err != nil {
 		d.sendSessionReply(client, respType, sm.RequestID, nil, err)
 		return true
@@ -145,7 +116,7 @@ func (o boardOps) ProjectExists(projectID string) bool {
 	return err == nil && ok
 }
 
-// StartWorkspace creates the card's workspace the way workspace.create does, as a worktree of the board's project when it is a git repository, then its agent with the card's prompt and attachments. A workspace whose agent cannot start is archived again, keeping its worktree.
+// StartWorkspace creates the card's workspace the way workspace.create does, as a worktree of the board's project when it is a git repository, then its session with the card's prompt and attachments. A workspace whose session cannot start is archived again, keeping its worktree.
 func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protocol.BoardCard) error {
 	proj, ok, err := o.d.store.GetProject(b.ProjectID)
 	if err != nil {
@@ -169,9 +140,9 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
-	cfg := protocol.BoardCardAgentConfig(b, c, o.DefaultProvider())
-	if _, err := o.d.agents.Create(protocol.CreateAgentRequest{
-		AgentID:     c.AgentID,
+	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultProvider())
+	if _, err := o.d.sessions.Create(protocol.CreateSessionRequest{
+		SessionID:   c.SessionID,
 		WorkspaceID: ws.ID,
 		Cwd:         ws.Cwd,
 		Config:      cfg,
@@ -186,17 +157,17 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	return nil
 }
 
-func (o boardOps) Agent(agentID string) (protocol.AgentSnapshot, bool) {
-	return o.d.agents.Get(agentID)
+func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {
+	return o.d.sessions.Get(sessionID)
 }
 
-func (o boardOps) SendMessage(agentID, text string, attachments []protocol.AgentAttachment) error {
-	_, err := o.d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: text, Attachments: attachments})
+func (o boardOps) SendMessage(sessionID, text string, attachments []protocol.SessionAttachment) error {
+	_, err := o.d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text, Attachments: attachments})
 	return err
 }
 
-func (o boardOps) LastReply(agentID string) string {
-	return o.d.agents.LastReply(agentID)
+func (o boardOps) LastReply(sessionID string) string {
+	return o.d.sessions.LastReply(sessionID)
 }
 
 func (o boardOps) ArchiveWorkspace(workspaceID string) error {
@@ -226,7 +197,7 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 
 func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
 
-func (o boardOps) ProviderModes(providerID string) []protocol.AgentMode {
+func (o boardOps) ProviderModes(providerID string) []protocol.SessionMode {
 	p, ok := o.d.providers.Get(providerID)
 	if !ok {
 		return nil

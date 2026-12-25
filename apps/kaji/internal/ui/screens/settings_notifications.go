@@ -17,7 +17,7 @@ import (
 // settingsNotificationSoundFile is the sound picker's entry that opens a file picker for a custom sound.
 const settingsNotificationSoundFile = "file"
 
-// settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound, with a volume where the app plays it itself, and a test notification), and which agent and terminal events notify this device.
+// settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound, with a volume where the app plays it itself, and a test notification), and which session and terminal events notify this device.
 func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	prefs := app.NotificationPreferences
 	update := func(change func(*protocol.NotificationPreferences)) {
@@ -201,6 +201,48 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						})
 					},
 				},
+				core.Show{
+					When: func() bool { return app.HasSetting("notifications.live-activity") },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.live-activity", motion.FormRow{
+							TitleFunc:  func() string { return locales.LiveActivity(cx) },
+							DetailFunc: func() string { return locales.LiveActivityDetail(cx) },
+							Control: motion.Switch{
+								TestID:    "settings-live-activity",
+								LabelFunc: func() string { return locales.LiveActivity(cx) },
+								Disabled:  disabled,
+								Checked:   app.Live.Enabled.Get,
+								OnChange: func(v bool) {
+									_ = app.Live.Enabled.Set(v)
+									if v {
+										requestPermission()
+									}
+								},
+							},
+						})
+					},
+				},
+				core.Show{
+					When: func() bool { return app.HasSetting("notifications.live-activity") },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.live-approvals", motion.FormRow{
+							TitleFunc: func() string { return locales.LiveApprovals(cx) },
+							DetailFunc: func() string {
+								if cx.Env().OS() == core.OSAndroid {
+									return locales.LiveApprovalsDetailUnlocked(cx)
+								}
+								return locales.LiveApprovalsDetail(cx)
+							},
+							Control: motion.Switch{
+								TestID:    "settings-live-approvals",
+								LabelFunc: func() string { return locales.LiveApprovals(cx) },
+								Disabled:  func() bool { return disabled() || !app.Live.Enabled.Get() },
+								Checked:   app.Live.Approvals.Get,
+								OnChange:  func(v bool) { _ = app.Live.Approvals.Set(v) },
+							},
+						})
+					},
+				},
 				settingItem(cx, app, "notifications.test", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifyTest(cx) },
 					Value: func() string {
@@ -237,21 +279,21 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: func() string { return locales.NotifyEvents(cx) },
 			Children: []core.Node{
-				eventRow("agent-permission",
-					func() string { return locales.NotifyTitleAgentPermission(cx) },
-					func() string { return locales.NotifyAgentPermissionDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.AgentPermission },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentPermission = v }),
-				eventRow("agent-error",
-					func() string { return locales.NotifyAgentErrorLabel(cx) },
-					func() string { return locales.NotifyAgentErrorDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.AgentError },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentError = v }),
-				eventRow("agent-finished",
-					func() string { return locales.NotifyTitleAgentFinished(cx) },
-					func() string { return locales.NotifyAgentFinishedDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.AgentFinished },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.AgentFinished = v }),
+				eventRow("session-permission",
+					func() string { return locales.NotifyTitleSessionPermission(cx) },
+					func() string { return locales.NotifySessionPermissionDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.SessionPermission },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionPermission = v }),
+				eventRow("session-error",
+					func() string { return locales.NotifySessionErrorLabel(cx) },
+					func() string { return locales.NotifySessionErrorDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.SessionError },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionError = v }),
+				eventRow("session-finished",
+					func() string { return locales.NotifyTitleSessionFinished(cx) },
+					func() string { return locales.NotifySessionFinishedDetail(cx) },
+					func(e protocol.NotificationEventPreferences) bool { return e.SessionFinished },
+					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionFinished = v }),
 				eventRow("terminal-needs-input",
 					func() string { return locales.NotifyTitleTerminalNeedsInput(cx) },
 					func() string { return locales.NotifyTerminalNeedsInputDetail(cx) },

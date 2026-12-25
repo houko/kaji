@@ -17,14 +17,15 @@ import (
 
 // settingsTell are the rows and sections whose second line says how things stand or what turning them on allows. The others' only explain, and a phone leaves that out.
 var settingsTell = map[string]bool{
-	"settings-daemon-keep-awake":         true,
-	"settings-studio-specialists":        true,
-	"settings-studio":                    true,
-	"settings-remote-desktop-switch":     true,
-	"settings-agent-computer-use-switch": true,
+	"settings-daemon-keep-awake":           true,
+	"settings-studio-specialists":          true,
+	"settings-studio":                      true,
+	"settings-remote-desktop-switch":       true,
+	"settings-session-computer-use-switch": true,
+	"settings-live-approvals":              true,
 }
 
-// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and an agent's own option, whose names alone say little.
+// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and a session's own option, whose names alone say little.
 func settingsTells(id string) bool {
 	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "profile-option-")
 }
@@ -352,7 +353,7 @@ type settingsLine struct {
 	// Mono is for a title nobody reads as words, and Lines cuts one off, zero for none.
 	Mono  bool
 	Lines int
-	// DetailLines cuts the second line off, zero for none: a skill describes itself in a paragraph meant for agents.
+	// DetailLines cuts the second line off, zero for none: a skill describes itself in a paragraph meant for sessions.
 	DetailLines int
 	// Checked marks the current one of several.
 	Checked  func() bool

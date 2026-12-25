@@ -34,8 +34,17 @@ func DefaultInstallDirs(home string) []string {
 type Manager struct {
 	mu       sync.Mutex
 	stateDir string
+	selPath  string
+	txnDir   string
 	bundle   fs.FS
 	roots    func() ([]string, error)
+
+	dirPaths   map[string]map[string]string
+	selCached  bool
+	selExists  bool
+	selSize    int64
+	selModNano int64
+	selValue   protocol.AgentSkillSelection
 }
 
 // NewManager stores the selection and transaction backups under stateDir (the daemon home) and resolves the provider skill roots from the user's home directory on each operation.
@@ -50,7 +59,30 @@ func NewManager(stateDir string) *Manager {
 }
 
 func newManager(stateDir string, bundle fs.FS, roots func() ([]string, error)) *Manager {
-	return &Manager{stateDir: stateDir, bundle: bundle, roots: roots}
+	return &Manager{
+		stateDir: stateDir,
+		selPath:  filepath.Join(stateDir, selectionFileName),
+		txnDir:   txnRoot(stateDir),
+		bundle:   bundle,
+		roots:    roots,
+	}
+}
+
+func (m *Manager) skillDir(root, name string) string {
+	if m.dirPaths == nil {
+		m.dirPaths = make(map[string]map[string]string, 4)
+	}
+	byName := m.dirPaths[root]
+	if byName == nil {
+		byName = make(map[string]string, 8)
+		m.dirPaths[root] = byName
+	}
+	if p, ok := byName[name]; ok {
+		return p
+	}
+	p := filepath.Join(root, name)
+	byName[name] = p
+	return p
 }
 
 // Status reports the selection, the catalog, and the operations needed to converge.
@@ -108,7 +140,7 @@ func (m *Manager) Save(req protocol.AgentSkillsSaveRequest) (protocol.AgentSkill
 	if err != nil {
 		return protocol.AgentSkillsSnapshot{}, err
 	}
-	if err := recoverTransactions(m.stateDir); err != nil {
+	if err := recoverTransactionsAt(m.txnDir); err != nil {
 		return protocol.AgentSkillsSnapshot{}, err
 	}
 	previous := m.loadSelection()
@@ -181,7 +213,7 @@ func (m *Manager) converge(run func(roots []string, sel protocol.AgentSkillSelec
 	if err != nil {
 		return protocol.AgentSkillsSnapshot{}, err
 	}
-	if err := recoverTransactions(m.stateDir); err != nil {
+	if err := recoverTransactionsAt(m.txnDir); err != nil {
 		return protocol.AgentSkillsSnapshot{}, err
 	}
 	return run(roots, m.loadSelection())
@@ -227,21 +259,25 @@ func (m *Manager) apply(roots []string, sel protocol.AgentSkillSelection, ops []
 // scan diffs the bundle against every root. A selected skill missing from any root is an add, one whose bundled files differ is an update, and an unselected skill present anywhere is a delete.
 func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protocol.AgentSkillsSnapshot, error) {
 	available := listBundled(m.bundle)
-	desired := map[string]bool{}
-	if sel.Mode == protocol.SkillSelectionAll {
-		for _, n := range available {
+	selectAll := sel.Mode == protocol.SkillSelectionAll
+	var desired map[string]bool
+	if !selectAll {
+		desired = make(map[string]bool, len(sel.Skills))
+		for _, n := range sel.Skills {
 			desired[n] = true
 		}
+	}
+
+	var rootExistsBuf [8]bool
+	var rootExists []bool
+	if len(roots) <= len(rootExistsBuf) {
+		rootExists = rootExistsBuf[:len(roots)]
 	} else {
-		chosen := map[string]bool{}
-		for _, n := range sel.Skills {
-			chosen[n] = true
-		}
-		for _, n := range available {
-			if chosen[n] {
-				desired[n] = true
-			}
-		}
+		rootExists = make([]bool, len(roots))
+	}
+	for ri, root := range roots {
+		st := statFast(root)
+		rootExists[ri] = st.exists && st.isDir
 	}
 
 	snap := protocol.AgentSkillsSnapshot{
@@ -259,8 +295,12 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 			return snap, err
 		}
 		present, changed := 0, false
-		for _, root := range roots {
-			disk, err := hashInstalledSkill(filepath.Join(root, name))
+		for ri, root := range roots {
+			if !rootExists[ri] {
+				continue
+			}
+			dir := m.skillDir(root, name)
+			disk, err := hashInstalledSkill(dir)
 			if err != nil {
 				return snap, err
 			}
@@ -268,7 +308,7 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 				continue
 			}
 			present++
-			if !bundleMatches(want, disk) || hasRetiredFiles(filepath.Join(root, name), want, disk) {
+			if !bundleMatches(want, disk) || (len(disk) > len(want) && hasRetiredFiles(dir, want, disk)) {
 				changed = true
 			}
 		}
@@ -276,12 +316,13 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 			anyInstalled = true
 			snap.Installed = append(snap.Installed, name)
 		}
+		isDesired := selectAll || desired[name]
 		switch {
-		case desired[name] && present < len(roots):
+		case isDesired && present < len(roots):
 			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpAdd, Name: name})
-		case desired[name] && changed:
+		case isDesired && changed:
 			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpUpdate, Name: name})
-		case !desired[name] && present > 0:
+		case !isDesired && present > 0:
 			snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpDelete, Name: name})
 		}
 	}
@@ -301,15 +342,42 @@ type selectionFile struct {
 }
 
 func (m *Manager) loadSelection() protocol.AgentSkillSelection {
-	b, err := os.ReadFile(filepath.Join(m.stateDir, selectionFileName))
+	p := m.selPath
+	st := statFast(p)
+	if !st.exists {
+		m.selCached = true
+		m.selExists = false
+		m.selValue = protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+		return m.selValue
+	}
+	sz := st.size
+	mt := st.modNano
+	if m.selCached && m.selExists && m.selSize == sz && m.selModNano == mt {
+		out := m.selValue
+		if len(out.Skills) > 0 {
+			out.Skills = append([]string(nil), out.Skills...)
+		}
+		return out
+	}
+	b, err := os.ReadFile(p)
 	if err != nil {
 		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
 	}
 	var f selectionFile
-	if json.Unmarshal(b, &f) != nil || f.Selection == nil {
-		return protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	sel := protocol.AgentSkillSelection{Mode: protocol.SkillSelectionAll}
+	if json.Unmarshal(b, &f) == nil && f.Selection != nil {
+		sel = normalizeSelection(*f.Selection)
 	}
-	return normalizeSelection(*f.Selection)
+	m.selCached = true
+	m.selExists = true
+	m.selSize = sz
+	m.selModNano = mt
+	m.selValue = sel
+	out := sel
+	if len(out.Skills) > 0 {
+		out.Skills = append([]string(nil), out.Skills...)
+	}
+	return out
 }
 
 func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
@@ -324,7 +392,12 @@ func (m *Manager) storeSelection(sel protocol.AgentSkillSelection) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(m.stateDir, selectionFileName))
+	dst := filepath.Join(m.stateDir, selectionFileName)
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
+	}
+	m.selCached = false
+	return nil
 }
 
 // normalizeSelection coerces anything other than an explicit custom list to "all" and dedupes and sorts custom names.

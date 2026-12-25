@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 )
 
@@ -27,16 +28,97 @@ type managedManifest struct {
 	Files   map[string]string `json:"files"`
 }
 
+type dirStamp struct {
+	path        string
+	modTimeNano int64
+}
+
+type fileStamp struct {
+	path        string
+	rel         string
+	size        int64
+	modTimeNano int64
+}
+
+type cachedInstalledDir struct {
+	dirs  []dirStamp
+	files []fileStamp
+	sums  skillFiles
+}
+
+type cachedManifest struct {
+	size        int64
+	modTimeNano int64
+	manifest    *managedManifest
+}
+
+var (
+	installedCacheMu     sync.RWMutex
+	installedDirCache    = make(map[string]*cachedInstalledDir)
+	managedManifestCache = make(map[string]cachedManifest)
+)
+
+func invalidateInstalledSkillCache(dir string) {
+	installedCacheMu.Lock()
+	delete(installedDirCache, dir)
+	delete(managedManifestCache, filepath.Join(dir, managedManifestName))
+	installedCacheMu.Unlock()
+}
+
+func (c *cachedInstalledDir) valid() bool {
+	for _, d := range c.dirs {
+		st := lstatFast(d.path)
+		if !st.exists || !st.isDir || st.modNano != d.modTimeNano {
+			return false
+		}
+	}
+	for _, f := range c.files {
+		st := lstatFast(f.path)
+		if !st.exists || !st.isReg || st.size != f.size || st.modNano != f.modTimeNano {
+			return false
+		}
+	}
+	return true
+}
+
 // hashInstalledSkill hashes every regular file under dir except the managed manifest; it returns nil when dir is not a directory.
 func hashInstalledSkill(dir string) (skillFiles, error) {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
+	installedCacheMu.RLock()
+	cached := installedDirCache[dir]
+	installedCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cached.sums, nil
+	}
+
+	if st := statFast(dir); !st.exists || !st.isDir {
+		if cached != nil {
+			invalidateInstalledSkillCache(dir)
+		}
 		return nil, nil
 	}
+
+	var prevFiles map[string]fileStamp
+	if cached != nil {
+		prevFiles = make(map[string]fileStamp, len(cached.files))
+		for _, f := range cached.files {
+			prevFiles[f.path] = f
+		}
+	}
+
 	files := skillFiles{}
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	var dirs []dirStamp
+	var stamps []fileStamp
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() {
+			fi, ierr := d.Info()
+			if ierr != nil {
+				return ierr
+			}
+			dirs = append(dirs, dirStamp{path: p, modTimeNano: fi.ModTime().UnixNano()})
+			return nil
 		}
 		if !d.Type().IsRegular() {
 			return nil
@@ -49,14 +131,34 @@ func hashInstalledSkill(dir string) (skillFiles, error) {
 		if rel == managedManifestName {
 			return nil
 		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		sz := fi.Size()
+		mt := fi.ModTime().UnixNano()
+		if prev, ok := prevFiles[p]; ok && prev.size == sz && prev.modTimeNano == mt {
+			if sum, ok := cached.sums[prev.rel]; ok {
+				files[rel] = sum
+				stamps = append(stamps, fileStamp{path: p, rel: rel, size: sz, modTimeNano: mt})
+				return nil
+			}
+		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
 		files[rel] = sha256Hex(b)
+		stamps = append(stamps, fileStamp{path: p, rel: rel, size: sz, modTimeNano: mt})
 		return nil
 	})
-	return files, err
+	if err != nil {
+		return files, err
+	}
+	installedCacheMu.Lock()
+	installedDirCache[dir] = &cachedInstalledDir{dirs: dirs, files: stamps, sums: files}
+	installedCacheMu.Unlock()
+	return files, nil
 }
 
 // bundleMatches reports whether every bundled file is present on disk with the same content. Extra files the user added are allowed.
@@ -76,23 +178,45 @@ func hasRetiredFiles(dir string, bundle, disk skillFiles) bool {
 		return false
 	}
 	for rel, sum := range m.Files {
-		if _, still := bundle[rel]; !still && disk[rel] == sum {
-			return true
+		if _, still := bundle[rel]; !still {
+			if dsum, ok := disk[rel]; ok && dsum == sum {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 func readManagedManifest(dir string) *managedManifest {
-	b, err := os.ReadFile(filepath.Join(dir, managedManifestName))
+	manifestPath := filepath.Join(dir, managedManifestName)
+	st := statFast(manifestPath)
+	if !st.exists {
+		installedCacheMu.Lock()
+		delete(managedManifestCache, manifestPath)
+		installedCacheMu.Unlock()
+		return nil
+	}
+	sz := st.size
+	mt := st.modNano
+	installedCacheMu.RLock()
+	cached, ok := managedManifestCache[manifestPath]
+	installedCacheMu.RUnlock()
+	if ok && cached.size == sz && cached.modTimeNano == mt {
+		return cached.manifest
+	}
+	b, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return nil
 	}
 	var m managedManifest
-	if json.Unmarshal(b, &m) != nil || m.Version != 1 || m.Files == nil {
-		return nil
+	var parsed *managedManifest
+	if json.Unmarshal(b, &m) == nil && m.Version == 1 && m.Files != nil {
+		parsed = &m
 	}
-	return &m
+	installedCacheMu.Lock()
+	managedManifestCache[manifestPath] = cachedManifest{size: sz, modTimeNano: mt, manifest: parsed}
+	installedCacheMu.Unlock()
+	return parsed
 }
 
 // assertInsideSkill rejects managed paths that escape the skill directory or traverse a symbolic link inside it.
@@ -181,6 +305,7 @@ func syncSkill(bundle fs.FS, name, dst string) error {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
+	defer invalidateInstalledSkillCache(dst)
 	return os.WriteFile(filepath.Join(dst, managedManifestName), manifest, 0o644)
 }
 
@@ -206,7 +331,9 @@ func pruneEmptyParents(root string, rels []string) {
 func removeSkill(name string, roots []string) error {
 	var first error
 	for _, root := range roots {
-		err := os.RemoveAll(filepath.Join(root, name))
+		target := filepath.Join(root, name)
+		invalidateInstalledSkillCache(target)
+		err := os.RemoveAll(target)
 		var pe *fs.PathError
 		if errors.As(err, &pe) && errors.Is(pe.Err, errNotDir) {
 			continue

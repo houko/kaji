@@ -6,18 +6,98 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 
-// sensitiveKeyRe matches config keys whose values are never printed.
-var sensitiveKeyRe = regexp.MustCompile(`(?i)password|(?:api|private|access)[_-]?key|token|secret|authorization`)
+func toLowerASCII(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func hasFoldPrefix(s string, idx int, lowerPrefix string) bool {
+	if idx+len(lowerPrefix) > len(s) {
+		return false
+	}
+	for i := 0; i < len(lowerPrefix); i++ {
+		if toLowerASCII(s[idx+i]) != lowerPrefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+var sensitiveStartMask = func() [256]uint8 {
+	var t [256]uint8
+	t['p'], t['P'] = 1, 1
+	t['a'], t['A'] = 2, 2
+	t['t'], t['T'] = 3, 3
+	t['s'], t['S'] = 4, 4
+	return t
+}()
 
 // IsSensitiveKey reports whether a dotted config path names a credential.
-func IsSensitiveKey(path string) bool { return sensitiveKeyRe.MatchString(path) }
+// Equivalent to (?i)password|(?:api|private|access)[_-]?key|token|secret|authorization.
+func IsSensitiveKey(path string) bool {
+	n := len(path)
+	if n < 5 {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		switch sensitiveStartMask[path[i]] {
+		case 0:
+			continue
+		case 1: // p
+			if hasFoldPrefix(path, i, "password") {
+				return true
+			}
+			if hasFoldPrefix(path, i, "private") {
+				j := i + len("private")
+				if j < n && (path[j] == '_' || path[j] == '-') {
+					j++
+				}
+				if hasFoldPrefix(path, j, "key") {
+					return true
+				}
+			}
+		case 2: // a
+			if hasFoldPrefix(path, i, "authorization") {
+				return true
+			}
+			if hasFoldPrefix(path, i, "api") {
+				j := i + len("api")
+				if j < n && (path[j] == '_' || path[j] == '-') {
+					j++
+				}
+				if hasFoldPrefix(path, j, "key") {
+					return true
+				}
+			}
+			if hasFoldPrefix(path, i, "access") {
+				j := i + len("access")
+				if j < n && (path[j] == '_' || path[j] == '-') {
+					j++
+				}
+				if hasFoldPrefix(path, j, "key") {
+					return true
+				}
+			}
+		case 3: // t
+			if hasFoldPrefix(path, i, "token") {
+				return true
+			}
+		case 4: // s
+			if hasFoldPrefix(path, i, "secret") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // RedactConfigValue replaces every credential-looking key's value in a decoded config tree with "[redacted]".
 func RedactConfigValue(v any) any {
@@ -52,34 +132,56 @@ func dropRetiredKeys(tree map[string]any) {
 	}
 }
 
+func (m *Manager) cachedMaskedTreeRLocked() (map[string]any, error) {
+	cfgSig := statFile(m.configPath())
+	cached := m.treeCache.Load()
+	if cached != nil && cached.configSig == cfgSig {
+		if !cached.hasRef || m.statAgentStorage() == cached.agentSigs {
+			return cached.tree, nil
+		}
+	}
+	tree, ref, _, agentSigs, err := m.readConfigTree()
+	if err != nil {
+		return nil, err
+	}
+	dropRetiredKeys(tree)
+	maskEnvironment(tree)
+	entry := &cachedConfigTree{
+		configSig: statFile(m.configPath()),
+		hasRef:    ref != "",
+		agentSigs: agentSigs,
+		tree:      tree,
+	}
+	m.treeCache.Store(entry)
+	return tree, nil
+}
+
 // ReadConfigTree exposes the logical configuration without returning process environment values.
 func (m *Manager) ReadConfigTree() (map[string]any, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	b, _, err := m.readConfig()
+	tree, err := m.cachedMaskedTreeRLocked()
 	if err != nil {
 		return nil, err
 	}
-	tree := map[string]any{}
-	if err := yaml.Unmarshal(b, &tree); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", m.configPath(), err)
-	}
-	dropRetiredKeys(tree)
-	maskEnvironment(tree)
-	return tree, nil
+	return cloneAnyMap(tree), nil
 }
 
 // GetConfigValue returns the value at a dotted path of config.yaml; ok is false when the path is unset.
 func (m *Manager) GetConfigValue(path string) (value any, ok bool, err error) {
-	tree, err := m.ReadConfigTree()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	tree, err := m.cachedMaskedTreeRLocked()
 	if err != nil {
 		return nil, false, err
 	}
 	if strings.TrimSpace(path) == "" {
-		return tree, true, nil
+		return cloneAnyMap(tree), true, nil
 	}
 	var cur any = tree
-	for _, seg := range strings.Split(path, ".") {
+	rest := path
+	for {
+		seg, next, hasDot := strings.Cut(rest, ".")
 		obj, isMap := cur.(map[string]any)
 		if !isMap {
 			return nil, false, nil
@@ -88,8 +190,11 @@ func (m *Manager) GetConfigValue(path string) (value any, ok bool, err error) {
 		if !ok {
 			return nil, false, nil
 		}
+		if !hasDot {
+			return cloneAnyValue(cur), true, nil
+		}
+		rest = next
 	}
-	return cur, true, nil
 }
 
 // SetConfigValue writes value at a dotted path of config.yaml, creating intermediate maps, and reloads the manager. The result must still decode into protocol.DaemonConfig with only known keys.
@@ -114,15 +219,9 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	b, ref, err := m.readConfig()
+	tree, ref, _, _, err := m.readConfigTree()
 	if err != nil {
 		return m.config, err
-	}
-	tree := map[string]any{}
-	if len(b) > 0 {
-		if err := yaml.Unmarshal(b, &tree); err != nil {
-			return m.config, fmt.Errorf("parse %s: %w", m.configPath(), err)
-		}
 	}
 	dropRetiredKeys(tree)
 	parent := tree

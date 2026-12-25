@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -143,6 +144,49 @@ func (rt *RouteTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	}
 }
 
+func encodeRouteFrame(routeID string, typ websocket.MessageType, data []byte) ([]byte, error) {
+	pe := encodeBufPool.Get().(*pooledClientEncoder)
+	pe.buf.Reset()
+	pe.buf.WriteString(`{"type":"session","payload":{"type":"`)
+	pe.buf.WriteString(protocol.MsgHubRouteFrame)
+	pe.buf.WriteString(`","data":{"routeId":`)
+	if err := pe.writeJSONString(routeID); err != nil {
+		if pe.buf.Cap() <= 64<<10 {
+			encodeBufPool.Put(pe)
+		}
+		return nil, err
+	}
+	if typ == websocket.MessageBinary {
+		if len(data) > 0 {
+			pe.buf.WriteString(`,"binary":"`)
+			encLen := base64.StdEncoding.EncodedLen(len(data))
+			pe.buf.Grow(encLen + 20)
+			dst := pe.buf.AvailableBuffer()[:encLen]
+			base64.StdEncoding.Encode(dst, data)
+			pe.buf.Write(dst)
+			pe.buf.WriteByte('"')
+		}
+		pe.buf.WriteString(`,"isBinary":true}}}`)
+	} else {
+		if len(data) > 0 {
+			pe.buf.WriteString(`,"text":`)
+			if err := pe.writeJSONBytesAsString(data); err != nil {
+				if pe.buf.Cap() <= 64<<10 {
+					encodeBufPool.Put(pe)
+				}
+				return nil, err
+			}
+		}
+		pe.buf.WriteString(`}}}`)
+	}
+	out := make([]byte, pe.buf.Len())
+	copy(out, pe.buf.Bytes())
+	if pe.buf.Cap() <= 64<<10 {
+		encodeBufPool.Put(pe)
+	}
+	return out, nil
+}
+
 func (rt *RouteTransport) Write(ctx context.Context, typ websocket.MessageType, data []byte) error {
 	rt.mu.Lock()
 	closed, err := rt.closed, rt.err
@@ -150,23 +194,8 @@ func (rt *RouteTransport) Write(ctx context.Context, typ websocket.MessageType, 
 	if closed {
 		return err
 	}
-	f := protocol.HostRouteFrame{RouteID: rt.routeID}
-	if typ == websocket.MessageBinary {
-		f.IsBin = true
-		f.Binary = data
-	} else {
-		f.Text = string(data)
-	}
-	raw, err := protocol.MarshalSessionPayload(f)
-	if err != nil {
-		return err
-	}
 	// Frames are fire-and-forget session messages (no request id); a failed write comes back as hub.route.closed.
-	smBytes, err := json.Marshal(protocol.SessionMessage{Type: protocol.MsgHubRouteFrame, Data: raw})
-	if err != nil {
-		return err
-	}
-	envBytes, err := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: smBytes})
+	envBytes, err := encodeRouteFrame(rt.routeID, typ, data)
 	if err != nil {
 		return err
 	}

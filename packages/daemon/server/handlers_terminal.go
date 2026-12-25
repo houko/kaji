@@ -51,7 +51,7 @@ func resolveKajiHookCLI() string {
 	return ""
 }
 
-// applyTerminalAgentHooks installs Kaji's hooks into the agents' configs when enabled and removes them when disabled. Installing edits the user's real agent configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
+// applyTerminalAgentHooks installs Kaji's hooks into the sessions' configs when enabled and removes them when disabled. Installing edits the user's real session configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
 func applyTerminalAgentHooks(enabled bool) {
 	var err error
 	if enabled {
@@ -64,7 +64,7 @@ func applyTerminalAgentHooks(enabled bool) {
 	}
 }
 
-// onTerminalActivity raises terminal attention when a terminal's agent finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
+// onTerminalActivity raises terminal attention when a terminal's session finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.
 func (d *Daemon) onTerminalActivity(info protocol.TerminalInfo, previous *protocol.TerminalActivity) {
 	if info.Activity == nil || info.Activity.AttentionReason == "" {
 		if previous != nil && previous.AttentionReason != "" {
@@ -125,7 +125,9 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 			return true
 		}
 		err := d.terminals.WriteInput(req.TerminalID, []byte(req.Data))
-		d.sendSessionReply(client, protocol.MsgTerminalInputResp, sm.RequestID, map[string]int{"bytes": len(req.Data)}, err)
+		d.sendSessionReply(client, protocol.MsgTerminalInputResp, sm.RequestID, struct {
+			Bytes int `json:"bytes"`
+		}{Bytes: len(req.Data)}, err)
 		return true
 
 	case protocol.MsgTerminalFocusReq:
@@ -137,7 +139,7 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 			return true
 		}
 		cleared, err := d.terminals.ClearAttention(req.TerminalID)
-		d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, map[string]bool{"cleared": cleared}, err)
+		d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, rawJSONBool(rawJSONClearedTrue, rawJSONClearedFalse, cleared), err)
 		return true
 	}
 	return false

@@ -1,5 +1,5 @@
 import { findFile, useLatestRelease } from "../../data/releases";
-import { BrandMark } from "../brand/BrandMarks";
+import { PlatformMark } from "../brand/PlatformMarks";
 import { PageLink } from "../layout/PageLink";
 import { useSite } from "../layout/SiteContext";
 import { pill } from "../ui/Button";
@@ -9,9 +9,10 @@ import { usePlatform } from "./usePlatform";
 export function DownloadButton() {
   const { t } = useSite();
   const platform = usePlatform();
-  const { data } = useLatestRelease();
   // Linux has no desktop app, and the page explains what to do there.
-  const file = platform && platform !== "linux" ? findFile(data, platform) : undefined;
+  const canDownloadDirectly = Boolean(platform && platform !== "linux");
+  const { data } = useLatestRelease(canDownloadDirectly);
+  const file = canDownloadDirectly && platform ? findFile(data, platform) : undefined;
   if (!platform || !file) {
     return (
       <PageLink page="/download" className={pill("white")}>
@@ -21,7 +22,7 @@ export function DownloadButton() {
   }
   return (
     <a href={file.browser_download_url} className={pill("white")}>
-      <BrandMark id={platform} className="size-5" />
+      <PlatformMark id={platform} className="size-5" />
       {t.home.hero.download.replace("{platform}", t.download[platform].name)}
     </a>
   );

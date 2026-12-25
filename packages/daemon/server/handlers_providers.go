@@ -7,28 +7,33 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+const acpLookPathCacheTTL = 5 * time.Second
+
 // handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
-	case protocol.MsgAgentPreferencesGetReq:
-		prefs, err := d.agentPreferences(nil)
-		d.sendSessionReply(client, protocol.MsgAgentPreferencesGetResp, sm.RequestID, prefs, err)
+	case protocol.MsgSessionPreferencesGetReq:
+		prefs, err := d.sessionPreferences(nil)
+		d.sendSessionReply(client, protocol.MsgSessionPreferencesGetResp, sm.RequestID, prefs, err)
 		return true
-	case protocol.MsgAgentPreferencesUpdateReq:
-		var change protocol.AgentPreferenceChange
+	case protocol.MsgSessionPreferencesUpdateReq:
+		var change protocol.SessionPreferenceChange
 		if err := json.Unmarshal(sm.Data, &change); err != nil {
-			d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, nil, err)
+			d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, nil, err)
 			return true
 		}
-		prefs, err := d.agentPreferences(&change)
-		d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, prefs, err)
+		prefs, err := d.sessionPreferences(&change)
+		d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, prefs, err)
 		return true
 	case protocol.MsgProviderVerifyReq:
 		var req protocol.ProviderVerifyRequest
@@ -99,15 +104,86 @@ func (d *Daemon) providerSlashCommands(ctx context.Context, data json.RawMessage
 	return cmds
 }
 
+func (d *Daemon) acpInstalledBins(entries []protocol.ACPCatalogEntry) map[string]bool {
+	pathEnv := os.Getenv("PATH")
+	now := time.Now()
+	d.acpPathMu.Lock()
+	if d.acpPathCached != nil && d.acpPathEnv == pathEnv && now.Before(d.acpPathExpires) {
+		cached := d.acpPathCached
+		d.acpPathMu.Unlock()
+		return cached
+	}
+	d.acpPathMu.Unlock()
+
+	// Deduplicate Command[0] binaries (many presets share npx/uvx/node) and probe PATH in parallel.
+	uniqueBins := make([]string, 0, len(entries))
+	seen := make(map[string]struct{}, len(entries))
+	for i := range entries {
+		if len(entries[i].Command) == 0 || entries[i].Command[0] == "" {
+			continue
+		}
+		bin := entries[i].Command[0]
+		if _, ok := seen[bin]; !ok {
+			seen[bin] = struct{}{}
+			uniqueBins = append(uniqueBins, bin)
+		}
+	}
+	installedSlice := make([]bool, len(uniqueBins))
+	if len(uniqueBins) > 0 {
+		workers := min(len(uniqueBins), 8)
+		if workers == 1 {
+			_, err := exec.LookPath(uniqueBins[0])
+			installedSlice[0] = err == nil
+		} else {
+			ch := make(chan int, len(uniqueBins))
+			for i := range uniqueBins {
+				ch <- i
+			}
+			close(ch)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					for idx := range ch {
+						_, err := exec.LookPath(uniqueBins[idx])
+						installedSlice[idx] = err == nil
+					}
+				}()
+			}
+			wg.Wait()
+		}
+	}
+	result := make(map[string]bool, len(uniqueBins))
+	for i, bin := range uniqueBins {
+		result[bin] = installedSlice[i]
+	}
+
+	d.acpPathMu.Lock()
+	d.acpPathEnv = pathEnv
+	d.acpPathExpires = now.Add(acpLookPathCacheTTL)
+	d.acpPathCached = result
+	d.acpPathMu.Unlock()
+	return result
+}
+
 func (d *Daemon) acpCatalog() []protocol.ACPCatalogEntry {
 	cfg := d.cfgMgr.Config()
 	entries := providers.ACPCatalog()
+	installed := d.acpInstalledBins(entries)
+
+	var customAdded map[string]struct{}
+	if len(cfg.CustomACP) > 0 {
+		customAdded = make(map[string]struct{}, len(cfg.CustomACP))
+		for _, c := range cfg.CustomACP {
+			customAdded[c.ID] = struct{}{}
+		}
+	}
+
 	for i := range entries {
 		e := &entries[i]
-		if len(e.Command) > 0 {
-			if _, err := exec.LookPath(e.Command[0]); err == nil {
-				e.Installed = true
-			}
+		if len(e.Command) > 0 && e.Command[0] != "" {
+			e.Installed = installed[e.Command[0]]
 		}
 		if e.Plugin != "" {
 			e.Added = d.plugins.IsEnabled(e.Plugin)
@@ -115,9 +191,8 @@ func (d *Daemon) acpCatalog() []protocol.ACPCatalogEntry {
 		}
 		if _, ok := cfg.Providers[e.ID]; ok {
 			e.Added = true
-		}
-		for _, c := range cfg.CustomACP {
-			if c.ID == e.ID {
+		} else if customAdded != nil {
+			if _, ok := customAdded[e.ID]; ok {
 				e.Added = true
 			}
 		}
@@ -179,7 +254,7 @@ func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	d.providers = d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(d.providers, cfg)
 	d.registerOptionProviders(d.providers)
-	d.agents.SetProviders(d.providers)
+	d.sessions.SetProviders(d.providers)
 	if old != nil {
 		old.Retire()
 	}

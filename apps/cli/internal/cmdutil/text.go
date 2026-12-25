@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func ShortRev(rev string) string {
@@ -36,10 +38,107 @@ func FirstNonEmpty(vals ...string) string {
 }
 
 func OneLine(s string, max int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) > max {
-		return string(r[:max]) + "…"
+	if s == "" {
+		return ""
 	}
-	return s
+	// Fast path: already normalized ASCII string within max runes.
+	if len(s) <= max && s[0] != ' ' && s[len(s)-1] != ' ' {
+		clean := true
+		prevSpace := false
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= utf8.RuneSelf || c < ' ' {
+				clean = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if clean {
+			return s
+		}
+	}
+	var b strings.Builder
+	if max > 0 {
+		b.Grow(min(len(s), max+3))
+	}
+	runes := 0
+	pendingSpace := false
+	started := false
+	// ASCII fast path: copy contiguous non-space spans without UTF-8 rune decoding or unicode.IsSpace.
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			goto unicodeLoop
+		}
+		if c == ' ' || (c >= '\t' && c <= '\r') {
+			if started {
+				pendingSpace = true
+			}
+			i++
+			continue
+		}
+		if pendingSpace {
+			if runes >= max {
+				b.WriteString("…")
+				return b.String()
+			}
+			b.WriteByte(' ')
+			runes++
+			pendingSpace = false
+		}
+		if runes >= max {
+			b.WriteString("…")
+			return b.String()
+		}
+		spanStart := i
+		rem := max - runes
+		limit := min(len(s), i+rem)
+		for i < limit {
+			ch := s[i]
+			if ch >= utf8.RuneSelf || ch == ' ' || (ch >= '\t' && ch <= '\r') {
+				break
+			}
+			i++
+		}
+		b.WriteString(s[spanStart:i])
+		runes += i - spanStart
+		started = true
+	}
+	return b.String()
+
+unicodeLoop:
+	for _, r := range s[i:] {
+		if unicode.IsSpace(r) {
+			if started {
+				pendingSpace = true
+			}
+			continue
+		}
+		if pendingSpace {
+			if runes >= max {
+				b.WriteString("…")
+				return b.String()
+			}
+			b.WriteByte(' ')
+			runes++
+			pendingSpace = false
+		}
+		if runes >= max {
+			b.WriteString("…")
+			return b.String()
+		}
+		b.WriteRune(r)
+		runes++
+		started = true
+	}
+	return b.String()
 }

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// demoGoalDirective reads the turn number and objective from the directive of a goal turn (see agent.goalDirective).
+// demoGoalDirective reads the turn number and objective from the directive of a goal turn (see session.goalDirective).
 var demoGoalDirective = regexp.MustCompile(`^\[Goal\] Turn (\d+)[^\n]*\n\n([^\n]+)`)
 
 // demoGoal is a goal turn the demo agent received.

@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -39,10 +40,19 @@ type PiRPCProviderSpec struct {
 	Extension func() piRPCExtension
 }
 
+var defaultPiThinkingOptions = []protocol.AgentSelectOption{
+	{ID: "off", Label: "Off"},
+	{ID: "low", Label: "Low"},
+	{ID: "medium", Label: "Medium", IsDefault: true},
+	{ID: "high", Label: "High"},
+	{ID: "max", Label: "Max"},
+}
+
 // PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
 type PiRPCProvider struct {
-	spec PiRPCProviderSpec
-	conf protocol.ProviderUserConf
+	spec          PiRPCProviderSpec
+	conf          protocol.ProviderUserConf
+	defaultModels []protocol.AgentModelDefinition
 	// sessionDir overrides where sessions started outside Kaji are imported from (providers.<id>.options.sessionDir).
 	sessionDir string
 }
@@ -54,7 +64,13 @@ func NewPiRPCProvider(spec PiRPCProviderSpec, conf protocol.ProviderUserConf) *P
 	if spec.SessionDirName == "" {
 		spec.SessionDirName = "." + spec.ID
 	}
-	return &PiRPCProvider{spec: spec, conf: conf}
+	defaultModels := spec.Models
+	if len(defaultModels) == 0 {
+		defaultModels = []protocol.AgentModelDefinition{
+			{Provider: spec.ID, ID: "default", Label: spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: defaultPiThinkingOptions, DefaultThinkingOptionID: "medium"},
+		}
+	}
+	return &PiRPCProvider{spec: spec, conf: conf, defaultModels: defaultModels}
 }
 
 func (p *PiRPCProvider) ID() string { return p.spec.ID }
@@ -79,18 +95,9 @@ func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	if ok {
 		status = protocol.ProviderStatusReady
 	}
-	thinking := []protocol.AgentSelectOption{
-		{ID: "off", Label: "Off"},
-		{ID: "low", Label: "Low"},
-		{ID: "medium", Label: "Medium", IsDefault: true},
-		{ID: "high", Label: "High"},
-		{ID: "max", Label: "Max"},
-	}
 	models := p.spec.Models
 	if len(models) == 0 {
-		models = []protocol.AgentModelDefinition{
-			{Provider: p.spec.ID, ID: "default", Label: p.spec.Label + " Default", IsDefault: true, IsSelectable: true, ThinkingOptions: thinking, DefaultThinkingOptionID: "medium"},
-		}
+		models = p.defaultModels
 	}
 	return protocol.ProviderSnapshotEntry{
 		Provider:       p.spec.ID,
@@ -133,8 +140,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	args := append(prefix, p.spec.Args...)
 	args = append(args, piModelRoleArgs(req.Options)...)
 	rpcTimeout := time.Duration(optionInt(req.Options, "rpcTimeoutMs")) * time.Millisecond
-	if req.Resume != nil && req.Resume.SessionID != "" {
-		args = append(args, "--session", req.Resume.SessionID)
+	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
@@ -162,7 +169,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
 	}
-	trackHarness(cmd, req.AgentID)
+	trackHarness(cmd, req.SessionID)
 	defer untrackHarness(cmd)
 
 	var (
@@ -171,6 +178,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		pendingMu sync.Mutex
 		pending   = make(map[string]chan piRPCResponse)
 		result    TurnResult
+		lastText  strings.Builder
 		resMu     sync.Mutex
 		turnDone  = make(chan error, 1)
 		seenTools = make(map[string]bool)
@@ -264,18 +272,49 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 
 		lines := stdiorpc.NewLineReader(stdout)
 		for rawLine := range lines.Lines() {
-			line := strings.TrimSpace(string(rawLine))
-			if line == "" {
+			line := bytes.TrimSpace(rawLine)
+			if len(line) == 0 {
 				continue
 			}
+			// Fast zero-reflection path for high-frequency streaming deltas and response frames.
+			if kind, delta, ok := fastParsePiRPCFrame(line); ok {
+				switch kind {
+				case piFrameTextDelta:
+					if delta != "" {
+						sink.OnAssistantDelta(delta)
+						resMu.Lock()
+						lastText.WriteString(delta)
+						resMu.Unlock()
+					}
+					continue
+				case piFrameThinkingDelta:
+					if delta != "" {
+						sink.OnReasoningDelta(delta)
+					}
+					continue
+				case piFrameOtherMessageUpdate:
+					continue
+				case piFrameResponse:
+					var resp piRPCResponse
+					if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+						pendingMu.Lock()
+						ch := pending[resp.ID]
+						pendingMu.Unlock()
+						if ch != nil {
+							ch <- resp
+						}
+					}
+					continue
+				}
+			}
 			var raw map[string]any
-			if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			if err := json.Unmarshal(line, &raw); err != nil {
 				continue
 			}
 			typ, _ := raw["type"].(string)
 			if typ == "response" {
 				var resp piRPCResponse
-				if json.Unmarshal([]byte(line), &resp) == nil && resp.ID != "" {
+				if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
 					pendingMu.Lock()
 					ch := pending[resp.ID]
 					pendingMu.Unlock()
@@ -302,7 +341,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					if delta != "" {
 						sink.OnAssistantDelta(delta)
 						resMu.Lock()
-						result.LastText += delta
+						lastText.WriteString(delta)
 						resMu.Unlock()
 					}
 				case "thinking_delta":
@@ -318,7 +357,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 							sink.OnNotice("error", errMsg)
 						}
 						resMu.Lock()
-						empty := result.LastText == ""
+						empty := lastText.Len() == 0
 						resMu.Unlock()
 						if empty {
 							if blocks, ok := msg["content"].([]any); ok {
@@ -328,7 +367,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 										if txt, _ := m["text"].(string); txt != "" {
 											sink.OnAssistantDelta(txt)
 											resMu.Lock()
-											result.LastText += txt
+											lastText.WriteString(txt)
 											resMu.Unlock()
 										}
 									}
@@ -439,10 +478,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 			if sid != "" {
 				resMu.Lock()
-				result.Persistence = &protocol.AgentPersistenceHandle{
-					Provider:  p.spec.ID,
-					SessionID: sid,
-					Metadata:  map[string]any{"sessionId": st.SessionID, "sessionFile": st.SessionFile},
+				result.Persistence = &protocol.SessionPersistenceHandle{
+					Provider:          p.spec.ID,
+					ProviderSessionID: sid,
+					Metadata:          map[string]any{"sessionId": st.SessionID, "sessionFile": st.SessionFile},
 				}
 				resMu.Unlock()
 			}
@@ -520,7 +559,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				ContextUsage *piContextUsage `json:"contextUsage"`
 			}
 			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0 || st.ContextUsage != nil) {
-				u := protocol.AgentUsage{
+				u := protocol.SessionUsage{
 					InputTokens:  st.Tokens.Input,
 					OutputTokens: st.Tokens.Output,
 					TotalCostUSD: st.Cost,
@@ -537,6 +576,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	runErr = exitError(runErr)
 	_ = stdin.Close()
 	<-readDone
+	resMu.Lock()
+	result.LastText = lastText.String()
+	resMu.Unlock()
 	waitErr := waitHarness(cmd)
 	if runErr != nil {
 		return result, runErr
@@ -568,7 +610,7 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 
 	decision := protocol.PermissionAllowOnce
 	if req.AskPermission != nil && (method == "confirm" || method == "select" || strings.Contains(strings.ToLower(method), "permission")) {
-		d, err := req.AskPermission(ctx, protocol.AgentPermissionRequest{
+		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
 			ToolName:    title,
 			Description: desc,
 			Input:       raw,
@@ -595,9 +637,9 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	_ = sendJSON(resp)
 }
 
-func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachment) (string, []map[string]any) {
+func buildPiPromptAndImages(prompt string, attachments []protocol.SessionAttachment) (string, []map[string]any) {
 	var images []map[string]any
-	var textAttachments []protocol.AgentAttachment
+	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
 		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
 			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
@@ -619,7 +661,7 @@ func buildPiPromptAndImages(prompt string, attachments []protocol.AgentAttachmen
 	return text, images
 }
 
-func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
+func (p *PiRPCProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, nil
@@ -648,11 +690,11 @@ func (p *PiRPCProvider) ListSessions(ctx context.Context, cwd string) ([]protoco
 			title = p.spec.Label + " " + strings.TrimSuffix(d.Name(), ".jsonl")
 		}
 		out = append(out, protocol.ProviderSessionSummary{
-			Provider:  p.spec.ID,
-			SessionID: path,
-			Cwd:       sessCwd,
-			Title:     title,
-			UpdatedAt: info.ModTime().UTC(),
+			Provider:          p.spec.ID,
+			ProviderSessionID: path,
+			Cwd:               sessCwd,
+			Title:             title,
+			UpdatedAt:         info.ModTime().UTC(),
 		})
 		return nil
 	})
@@ -700,4 +742,143 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 	}
 	_ = time.Now // keep time import clean if needed
 	return cwd, title
+}
+
+const (
+	piFrameUnknown uint8 = iota
+	piFrameTextDelta
+	piFrameThinkingDelta
+	piFrameOtherMessageUpdate
+	piFrameResponse
+)
+
+// fastParsePiRPCFrame parses high-frequency Pi/OMP JSONL-RPC `message_update` deltas
+// and identifies `response` frames without allocating intermediate map[string]any trees.
+func fastParsePiRPCFrame(raw []byte) (kind uint8, delta string, ok bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return piFrameUnknown, "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	var (
+		isMessageUpdate bool
+		evKind          uint8
+		hasEv           bool
+	)
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
+		if !kok {
+			return piFrameUnknown, "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return piFrameUnknown, "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		switch string(raw[kStart:kEnd]) {
+		case "type":
+			vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+			if !vok {
+				return piFrameUnknown, "", false
+			}
+			switch string(raw[vStart:vEnd]) {
+			case "response":
+				return piFrameResponse, "", true
+			case "message_update":
+				isMessageUpdate = true
+			default:
+				return piFrameUnknown, "", false
+			}
+			i = vnext
+		case "assistantMessageEvent":
+			if hasEv || i >= len(raw) || raw[i] != '{' {
+				return piFrameUnknown, "", false
+			}
+			hasEv = true
+			i = skipJSONWS(raw, i+1)
+			for i < len(raw) && raw[i] != '}' {
+				ekStart, ekEnd, enext, eok := scanSimpleJSONString(raw, i)
+				if !eok {
+					return piFrameUnknown, "", false
+				}
+				i = skipJSONWS(raw, enext)
+				if i >= len(raw) || raw[i] != ':' {
+					return piFrameUnknown, "", false
+				}
+				i = skipJSONWS(raw, i+1)
+				switch string(raw[ekStart:ekEnd]) {
+				case "type":
+					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
+					if !vok {
+						return piFrameUnknown, "", false
+					}
+					switch string(raw[vStart:vEnd]) {
+					case "text_delta":
+						evKind = piFrameTextDelta
+					case "thinking_delta":
+						evKind = piFrameThinkingDelta
+					default:
+						evKind = piFrameOtherMessageUpdate
+					}
+					i = vnext
+				case "delta":
+					if i < len(raw) && raw[i] == '"' {
+						s, vnext, vok := readFastJSONString(raw, i)
+						if !vok {
+							return piFrameUnknown, "", false
+						}
+						delta = s
+						i = vnext
+					} else {
+						var sok bool
+						i, sok = skipJSONValue(raw, i, 0)
+						if !sok {
+							return piFrameUnknown, "", false
+						}
+					}
+				default:
+					var sok bool
+					i, sok = skipJSONValue(raw, i, 0)
+					if !sok {
+						return piFrameUnknown, "", false
+					}
+				}
+				i = skipJSONWS(raw, i)
+				if i < len(raw) && raw[i] == ',' {
+					i = skipJSONWS(raw, i+1)
+					if i >= len(raw) || raw[i] == '}' {
+						return piFrameUnknown, "", false
+					}
+				} else if i >= len(raw) || raw[i] != '}' {
+					return piFrameUnknown, "", false
+				}
+			}
+			if i >= len(raw) || raw[i] != '}' {
+				return piFrameUnknown, "", false
+			}
+			i++
+		default:
+			var sok bool
+			i, sok = skipJSONValue(raw, i, 0)
+			if !sok {
+				return piFrameUnknown, "", false
+			}
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return piFrameUnknown, "", false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return piFrameUnknown, "", false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || !isMessageUpdate {
+		return piFrameUnknown, "", false
+	}
+	if !hasEv || evKind == piFrameUnknown {
+		return piFrameOtherMessageUpdate, "", true
+	}
+	return evKind, delta, true
 }

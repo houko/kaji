@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -112,7 +113,7 @@ func newWorkspaceMarkCmd(unread bool) *cobra.Command {
 	if unread {
 		return &cobra.Command{
 			Use:   "mark-unread <workspace-id>",
-			Short: "Mark a workspace's latest finished agent as unread, to come back to it",
+			Short: "Mark a workspace's latest finished session as unread, to come back to it",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -120,7 +121,7 @@ func newWorkspaceMarkCmd(unread bool) *cobra.Command {
 					if err != nil {
 						return err
 					}
-					cmdutil.PrintOutput(protocol.WorkspaceMarkUnreadResponse{WorkspaceID: args[0], MarkedAgentID: id}, func() {
+					cmdutil.PrintOutput(protocol.WorkspaceMarkUnreadResponse{WorkspaceID: args[0], MarkedSessionID: id}, func() {
 						fmt.Printf("%-12s unread (%s)\n", args[0], id)
 					})
 					return nil
@@ -130,7 +131,7 @@ func newWorkspaceMarkCmd(unread bool) *cobra.Command {
 	}
 	return &cobra.Command{
 		Use:   "mark-read <workspace-id>",
-		Short: "Mark the finishes and errors of a workspace's agents and terminals as read",
+		Short: "Mark the finishes and errors of a workspace's sessions and terminals as read",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -138,8 +139,8 @@ func newWorkspaceMarkCmd(unread bool) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(protocol.WorkspaceClearAttentionResponse{WorkspaceID: args[0], ClearedAgentIDs: ids}, func() {
-					fmt.Printf("%-12s read (%d agent(s) cleared)\n", args[0], len(ids))
+				cmdutil.PrintOutput(protocol.WorkspaceClearAttentionResponse{WorkspaceID: args[0], ClearedSessionIDs: ids}, func() {
+					fmt.Printf("%-12s read (%d session(s) cleared)\n", args[0], len(ids))
 				})
 				return nil
 			})
@@ -152,7 +153,7 @@ func newWorkspaceMarkCmd(unread bool) *cobra.Command {
 func newWorkspaceEnvCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "env",
-		Short: "Show and change the environment variables of a workspace's agents, terminals and scripts",
+		Short: "Show and change the environment variables of a workspace's sessions, terminals and scripts",
 		Long:  "A workspace's processes get the variables of its .env file, then the ones set here, then its secrets (kaji secret). Set and unset keep the variables in Kaji and leave .env alone. With --dotenv they change .env instead, leaving its other lines as they are, and move the variables kept in Kaji into it.",
 	}
 	cmd.AddCommand(
@@ -302,24 +303,39 @@ func newLabelListCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListLabels(ctx)
-				if err != nil {
-					return err
+				var (
+					list       []protocol.WorkspaceLabel
+					workspaces []protocol.Workspace
+					listErr    error
+					wsErr      error
+					wg         sync.WaitGroup
+				)
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					list, listErr = cl.ListLabels(ctx)
+				}()
+				go func() {
+					defer wg.Done()
+					workspaces, wsErr = cl.ListWorkspaces(ctx, false)
+				}()
+				wg.Wait()
+				if listErr != nil {
+					return listErr
 				}
-				workspaces, err := cl.ListWorkspaces(ctx, false)
-				if err != nil {
-					return err
+				if wsErr != nil {
+					return wsErr
 				}
 				cmdutil.PrintOutput(list, func() {
+					counts := make(map[string]int, len(list))
+					for _, w := range workspaces {
+						for _, id := range w.LabelIDs {
+							counts[id]++
+						}
+					}
 					rows := make([][]string, len(list))
 					for i, l := range list {
-						n := 0
-						for _, w := range workspaces {
-							if slices.Contains(w.LabelIDs, l.ID) {
-								n++
-							}
-						}
-						rows[i] = []string{l.ID, l.Name, cmdutil.OrDash(l.Color), fmt.Sprint(n)}
+						rows[i] = []string{l.ID, l.Name, cmdutil.OrDash(l.Color), fmt.Sprint(counts[l.ID])}
 					}
 					cmdutil.PrintTable([]string{"LABEL ID", "NAME", "COLOR", "WORKSPACES"}, rows)
 				})

@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
@@ -81,7 +82,7 @@ func (d *Daemon) unlinkedSharedPaths(ctx context.Context, p protocol.Project) []
 	return out
 }
 
-// removableWorktree returns the main checkout of ws when removing its worktree would delete files. Other kinds, worktrees already gone from disk, and worktrees another active workspace still uses (startWorktreeRemoval keeps those) have nothing to lose.
+// removableWorktree returns the main checkout of ws when removing its worktree would delete files. Other kinds, worktrees already gone from disk, worktrees another active workspace still uses (startWorktreeRemoval keeps those), and what git left of one it has already given up have nothing to lose.
 func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (main string, ok bool) {
 	if ws.Kind != protocol.WorkspaceKindWorktree {
 		return "", false
@@ -90,6 +91,9 @@ func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (
 		return "", false
 	}
 	if d.worktreeUsedByOtherWorkspace(ws) {
+		return "", false
+	}
+	if ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial && git.WorktreeForgotten(ws.Cwd) {
 		return "", false
 	}
 	if main, ok = d.git.MainRepoRoot(ctx, ws.Cwd); !ok {
@@ -127,5 +131,26 @@ func (d *Daemon) inspectWorkspaceArchive(ctx context.Context, workspaceID string
 	if !ok {
 		return protocol.WorkspaceArchiveInspection{}, fmt.Errorf("workspace not found: %s", workspaceID)
 	}
-	return protocol.WorkspaceArchiveInspection{WorkspaceID: ws.ID, LocalFiles: d.workspaceLocalFilesAtRisk(ctx, ws), UncommittedChanges: d.workspaceUncommitted(ctx, ws)}, nil
+	main, removable := d.removableWorktree(ctx, ws)
+	if !removable {
+		return protocol.WorkspaceArchiveInspection{WorkspaceID: ws.ID}, nil
+	}
+	var (
+		localFiles protocol.AtRiskLocalFiles
+		dirty      bool
+		dirtyErr   error
+		wg         sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		dirty, dirtyErr = d.git.WorktreeDirty(ctx, ws.Cwd, main)
+	}()
+	localFiles = d.git.AtRiskLocalFiles(ctx, ws.Cwd, main)
+	wg.Wait()
+	return protocol.WorkspaceArchiveInspection{
+		WorkspaceID:        ws.ID,
+		LocalFiles:         localFiles,
+		UncommittedChanges: dirtyErr == nil && dirty,
+	}, nil
 }

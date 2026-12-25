@@ -1,6 +1,6 @@
 package protocol
 
-// Streaming dictation, local speech model management, and the voice-mode orchestration agent (ported from Paseo's dictation-stream-manager, speech-models-session, and voice-session).
+// Streaming dictation, local speech model management, and the voice-mode orchestration session (ported from Paseo's dictation-stream-manager, speech-models-session, and voice-session).
 const (
 	// Streaming dictation. Start and finish are correlated RPCs; chunk and cancel are fire-and-forget and answered through MsgDictationStreamEvent (ack, partial, final, error).
 	MsgDictationStartReq    = "dictation.start.request"
@@ -19,9 +19,9 @@ const (
 	MsgSpeechLocalModelsDeleteReq    = "speech.local_models.delete.request"
 	MsgSpeechLocalModelsDeleteResp   = "speech.local_models.delete.response"
 
-	// Voice-mode orchestration agent.
-	MsgVoiceAgentEnsureReq  = "voice.agent.ensure.request"
-	MsgVoiceAgentEnsureResp = "voice.agent.ensure.response"
+	// Voice-mode orchestration session.
+	MsgVoiceSessionEnsureReq  = "voice.session.ensure.request"
+	MsgVoiceSessionEnsureResp = "voice.session.ensure.response"
 )
 
 // DictationPCMFormat is the default wire format for dictation chunks: little-endian 16-bit mono PCM.
@@ -33,8 +33,8 @@ const (
 	SpeechSiteVoiceMode = "voiceMode"
 )
 
-// VoiceAgentLabel marks the hidden voice-mode orchestration agent; clients hide agents carrying it.
-const VoiceAgentLabel = "kaji.voice"
+// VoiceSessionLabel marks the hidden voice-mode orchestration session; clients hide sessions carrying it.
+const VoiceSessionLabel = "kaji.voice"
 
 // Dictation stream event kinds.
 const (
@@ -109,7 +109,7 @@ type LocalSpeechModelRequest struct {
 	ModelID string `json:"modelId"`
 }
 
-type VoiceAgentEnsureRequest struct {
+type VoiceSessionEnsureRequest struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Cwd         string `json:"cwd,omitempty"`
 }
@@ -133,7 +133,7 @@ type SpeechEngineConfig struct {
 	APIKeyEnv string  `json:"apiKeyEnv,omitempty" yaml:"api_key_env,omitempty"`
 }
 
-// VoiceLLMConfig selects the provider/model of the voice-mode orchestration agent.
+// VoiceLLMConfig selects the provider/model of the voice-mode orchestration session.
 type VoiceLLMConfig struct {
 	Provider string `json:"provider,omitempty" yaml:"provider,omitempty"`
 	Model    string `json:"model,omitempty" yaml:"model,omitempty"`

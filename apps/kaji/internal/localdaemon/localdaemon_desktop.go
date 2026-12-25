@@ -44,7 +44,7 @@ type LaunchOptions struct {
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
+// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.Listen == "" {
 		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {
@@ -88,15 +88,16 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 			return &Handle{mode: ModeExternal, home: opts.Home, addr: defaultListen}, nil
 		}
 	}
-	if ActiveCLI(opts.Home) == "" {
+	if bin := ActiveCLI(opts.Home); bin == "" {
 		return nil, ErrNoDaemonBinary
+	} else {
+		h, err := startManagedWithBin(opts.Home, bin, opts.Listen, opts.StartTimeout)
+		if err != nil && opts.Listen == "" && isAddrInUseErr(err) {
+			// Fall back to an ephemeral port when 6767 is taken by another service.
+			h, err = startManagedWithBin(opts.Home, bin, "127.0.0.1:0", opts.StartTimeout)
+		}
+		return h, err
 	}
-	h, err := StartManaged(opts.Home, opts.Listen, opts.StartTimeout)
-	if err != nil && opts.Listen == "" && isAddrInUseErr(err) {
-		// Fall back to an ephemeral port when 6767 is taken by another service.
-		h, err = StartManaged(opts.Home, "127.0.0.1:0", opts.StartTimeout)
-	}
-	return h, err
 }
 
 // keepNewer reports whether the running daemon inst is a newer build than version and new enough for this app's RPCs.
@@ -152,6 +153,10 @@ func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, e
 	if bin == "" {
 		return nil, ErrNoDaemonBinary
 	}
+	return startManagedWithBin(homeDir, bin, listenAddr, timeout)
+}
+
+func startManagedWithBin(homeDir, bin, listenAddr string, timeout time.Duration) (*Handle, error) {
 	var args []string
 	if listenAddr != "" {
 		args = append(args, "--listen", listenAddr)
@@ -217,25 +222,33 @@ func BundledCLI() string {
 	return bundledSiblingCLI()
 }
 
+var (
+	bundledSiblingOnce sync.Once
+	bundledSiblingPath string
+)
+
 func bundledSiblingCLI() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	dir := filepath.Dir(exe)
-	candidates := []string{filepath.Join(dir, "kaji-cli"), filepath.Join(dir, "kaji-cli.exe")}
-	if matches, _ := filepath.Glob(filepath.Join(dir, "*.kaji-cli")); len(matches) > 0 {
-		candidates = append(matches, candidates...)
-	}
-	for _, c := range candidates {
-		if c != exe && isExecutable(c) {
-			return c
+	bundledSiblingOnce.Do(func() {
+		exe, err := os.Executable()
+		if err != nil {
+			return
 		}
-	}
-	return ""
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = resolved
+		}
+		dir := filepath.Dir(exe)
+		candidates := []string{filepath.Join(dir, "kaji-cli"), filepath.Join(dir, "kaji-cli.exe")}
+		if matches, _ := filepath.Glob(filepath.Join(dir, "*.kaji-cli")); len(matches) > 0 {
+			candidates = append(matches, candidates...)
+		}
+		for _, c := range candidates {
+			if c != exe && isExecutable(c) {
+				bundledSiblingPath = c
+				return
+			}
+		}
+	})
+	return bundledSiblingPath
 }
 
 func isExecutable(p string) bool {
@@ -246,6 +259,10 @@ func isExecutable(p string) bool {
 func sameExecutable(a, b string) bool {
 	if a == "" || b == "" {
 		return false
+	}
+	if a == b {
+		_, err := os.Stat(a)
+		return err == nil
 	}
 	ia, errA := os.Stat(a)
 	ib, errB := os.Stat(b)

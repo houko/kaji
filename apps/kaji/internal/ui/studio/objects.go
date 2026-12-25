@@ -116,6 +116,101 @@ func (w *world) seatPosition() vec {
 	return r.at(r.Seats[w.seatUse.slot].Pos)
 }
 
+func (w *world) ensurePickables() *officeScene {
+	s := w.officeNodes()
+	if s.pickablesReady {
+		return s
+	}
+	s.pickablesReady = true
+	byRoom := make(map[string][]pickableEntry, 16)
+	var roomOrder []string
+	var dynEntries []pickableEntry
+	total := 0
+	for _, d := range w.built.Drawables {
+		id, ok := officeRoom(d.Object)
+		// Upholstery buttons and trim sit on the interactive mesh. Let the ray reach the underlying chair, panel or equipment.
+		if !ok || d.Node.Name == "fittings" {
+			continue
+		}
+		station := strings.HasPrefix(d.Node.Name, "detail_")
+		if station && d.Node.Name != "detail_"+id {
+			continue
+		}
+		dyn := d.Node == s.booth[0] || d.Node == s.booth[1]
+		if !dyn {
+			for p := d.Node; p != nil; p = p.Parent() {
+				if p == s.terraceLeaves[0] || p == s.terraceLeaves[1] ||
+					p == s.liftLeaves[0][0] || p == s.liftLeaves[0][1] ||
+					p == s.liftLeaves[1][0] || p == s.liftLeaves[1][1] {
+					dyn = true
+					break
+				}
+			}
+		}
+		entry := pickableEntry{
+			drawable: d,
+			room:     id,
+			station:  station,
+			dynamic:  dyn,
+			bounds:   d.Node.WorldBounds(),
+		}
+		total++
+		if dyn {
+			dynEntries = append(dynEntries, entry)
+			continue
+		}
+		if _, seen := byRoom[id]; !seen {
+			roomOrder = append(roomOrder, id)
+		}
+		byRoom[id] = append(byRoom[id], entry)
+	}
+	entries := make([]pickableEntry, 0, total)
+	groups := make([]pickableGroup, 0, len(roomOrder))
+	for _, rm := range roomOrder {
+		items := byRoom[rm]
+		start := len(entries)
+		box := items[0].bounds
+		for i := range items {
+			entries = append(entries, items[i])
+			box = box.Union(items[i].bounds)
+		}
+		groups = append(groups, pickableGroup{room: rm, box: box, start: start, end: len(entries)})
+	}
+	dynIdx := make([]int, 0, len(dynEntries))
+	for i := range dynEntries {
+		dynIdx = append(dynIdx, len(entries))
+		entries = append(entries, dynEntries[i])
+	}
+	s.pickables = entries
+	s.pickableGroups = groups
+	s.pickableDynamic = dynIdx
+	return s
+}
+
+func (e *pickableEntry) ensureParts() []pickablePart {
+	if e.partsReady {
+		return e.parts
+	}
+	e.partsReady = true
+	d := e.drawable
+	parts := make([]pickablePart, len(d.Parts))
+	for i, p := range d.Parts {
+		texName := ""
+		hasTex := p.Material.BaseColorTexture != nil
+		if hasTex {
+			texName = p.Material.BaseColorTexture.Name
+		}
+		parts[i] = pickablePart{
+			mesh:       p.Mesh,
+			meshBounds: p.Mesh.Bounds(),
+			texName:    texName,
+			hasTex:     hasTex,
+		}
+	}
+	e.parts = parts
+	return parts
+}
+
 // A click tests visible triangles only. Keep the original ray parameter when moving into model space.
 func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.Node, vec) {
 	if w.built == nil || f.Lift != 0 || f.Closeup || f.Menu {
@@ -125,47 +220,64 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	if f.FirstPerson {
 		limit = 6
 	}
+	floorPlan := f.storey()
 	var picked *scene3d.Node
 	var room, kind string
-	for _, d := range w.built.Drawables {
-		id, ok := officeRoom(d.Object)
-		// Upholstery buttons and trim sit on the interactive mesh. Let the ray reach the underlying chair, panel or equipment.
-		if !ok || d.Node.Name == "fittings" {
-			continue
-		}
-		station := strings.HasPrefix(d.Node.Name, "detail_")
+	s := w.ensurePickables()
+	entries := s.pickables
+	testEntry := func(e *pickableEntry) {
+		d := e.drawable
+		id := e.room
+		station := e.station
+		var r *roomLayout
 		if station {
-			r, found := f.storey().room(id)
-			if !found || (!r.upper && !island(*r) && id != "lobby" && id != "meeting") || d.Node.Name != "detail_"+id {
-				continue
+			var found bool
+			r, found = floorPlan.room(id)
+			if !found || (!r.upper && !island(*r) && id != "lobby" && id != "meeting") {
+				return
 			}
 		}
-		near, _, hit := ray.IntersectAABB(d.Node.WorldBounds())
-		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
-			continue
+		bounds := e.bounds
+		if e.dynamic {
+			bounds = d.Node.WorldBounds()
 		}
-		mat, ok := d.Node.WorldMatrix().Inverse()
+		near, _, hit := ray.IntersectAABB(bounds)
+		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
+			return
+		}
+		var mat math3d.Mat4
+		var ok bool
+		if e.dynamic {
+			mat, ok = d.Node.WorldMatrix().Inverse()
+		} else {
+			if !e.invReady {
+				e.invWorld, e.invOK = d.Node.WorldMatrix().Inverse()
+				e.invReady = true
+			}
+			mat, ok = e.invWorld, e.invOK
+		}
 		if !ok {
-			continue
+			return
 		}
 		local := math3d.Ray{Origin: mat.TransformPoint(ray.Origin), Dir: mat.TransformDir(ray.Dir)}
-		for _, p := range d.Parts {
-			tex := p.Material.BaseColorTexture
-			live := tex != nil && (tex.Name == "studio-wall0" || id == "lobby" && tex.Name == "studio-build")
-			review := station && p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-review"
-			if station && !review && !live && (f.Upper || id == "meeting" && tex == nil) {
-				r, _ := f.storey().room(id)
+		parts := e.ensureParts()
+		for pi := range parts {
+			pp := &parts[pi]
+			live := pp.hasTex && (pp.texName == "studio-wall0" || id == "lobby" && pp.texName == "studio-build")
+			review := station && pp.hasTex && pp.texName == "studio-review"
+			if station && !review && !live && (f.Upper || id == "meeting" && !pp.hasTex) {
 				if !island(*r) {
 					continue
 				}
 			}
-			mesh := p.Mesh
-			if _, _, ok := local.IntersectAABB(mesh.Bounds()); !ok {
+			if _, _, ok := local.IntersectAABB(pp.meshBounds); !ok {
 				continue
 			}
-			for j := 0; j+2 < len(mesh.Indices); j += 3 {
-				ix := mesh.Indices[j : j+3]
-				t, _, _, hit := local.IntersectTriangle(mesh.Positions[ix[0]], mesh.Positions[ix[1]], mesh.Positions[ix[2]])
+			mesh := &pp.mesh
+			positions := mesh.Positions
+			indices := mesh.Indices
+			for j := 0; j+2 < len(indices); j += 3 {
+				t, _, _, hit := local.IntersectTriangle(positions[indices[j]], positions[indices[j+1]], positions[indices[j+2]])
 				if !hit || t < .035 || t >= limit {
 					continue
 				}
@@ -182,7 +294,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					if review {
 						continue
 					}
-					kind = stationUse(f.Kind, id, f.Level, tex != nil && tex.Name == "studio-play")
+					kind = stationUse(f.Kind, id, f.Level, pp.hasTex && pp.texName == "studio-play")
 					if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
 						kind = exhibitPick(f.Kind)
 					}
@@ -204,6 +316,19 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 				}
 			}
 		}
+	}
+	for gi := range s.pickableGroups {
+		g := &s.pickableGroups[gi]
+		near, _, hit := ray.IntersectAABB(g.box)
+		if !hit || near >= limit {
+			continue
+		}
+		for idx := g.start; idx < g.end; idx++ {
+			testEntry(&entries[idx])
+		}
+	}
+	for _, idx := range s.pickableDynamic {
+		testEntry(&entries[idx])
 	}
 	at := ray.At(limit)
 	if picked != nil && kind == "" {

@@ -1,4 +1,4 @@
-import { useDeferredValue, useId, useRef, useState } from "react";
+import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import { CLI_GROUPS } from "../../data/cli";
 import { PageHeader } from "../layout/PageHeader";
 import { useSite } from "../layout/SiteContext";
@@ -9,18 +9,44 @@ import { SearchIcon } from "../ui/icons";
 export function CliPage() {
   const { t } = useSite();
   const [query, setQuery] = useState("");
-  const words = useDeferredValue(query).toLowerCase().split(/\s+/).filter(Boolean);
+  const deferredQuery = useDeferredValue(query);
   const searchId = useId();
   const input = useRef<HTMLInputElement>(null);
 
-  const groups = CLI_GROUPS.map((group) => ({
-    ...group,
-    commands: group.commands.filter((item) => {
-      const text = `${item.command} ${t.cli.commands[item.id]} ${t.cli.groups[group.id]}`.toLowerCase();
-      return words.every((word) => text.includes(word));
-    }),
-  })).filter((group) => group.commands.length > 0);
-  const count = groups.reduce((sum, group) => sum + group.commands.length, 0);
+  const indexedGroups = useMemo(
+    () =>
+      CLI_GROUPS.map((group) => {
+        const groupLabel = t.cli.groups[group.id];
+        return {
+          ...group,
+          commands: group.commands.map((item) => ({
+            item,
+            searchable: `${item.command} ${t.cli.commands[item.id]} ${groupLabel}`.toLowerCase(),
+          })),
+        };
+      }),
+    [t],
+  );
+
+  const { groups, count } = useMemo(() => {
+    const words = deferredQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      const total = CLI_GROUPS.reduce((sum, group) => sum + group.commands.length, 0);
+      return { groups: CLI_GROUPS, count: total };
+    }
+    const filtered: typeof CLI_GROUPS = [];
+    let total = 0;
+    for (const group of indexedGroups) {
+      const commands = group.commands
+        .filter((entry) => words.every((word) => entry.searchable.includes(word)))
+        .map((entry) => entry.item);
+      if (commands.length > 0) {
+        filtered.push({ id: group.id, commands });
+        total += commands.length;
+      }
+    }
+    return { groups: filtered, count: total };
+  }, [indexedGroups, deferredQuery]);
 
   return (
     <>

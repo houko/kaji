@@ -7,9 +7,9 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,12 +70,13 @@ func (s *Service) InvalidateGitStatus(dir string) {
 		return
 	}
 	s.gitMu.Lock()
-	defer s.gitMu.Unlock()
 	for root := range s.gitRuns {
 		if within(root, abs) || within(abs, root) {
 			delete(s.gitRuns, root)
 		}
 	}
+	s.gitMu.Unlock()
+	s.walkCache.invalidate(abs)
 }
 
 // within reports whether p is dir or inside it.
@@ -85,60 +86,117 @@ func within(p, dir string) bool {
 
 // readGitStates reads the change marks of the workspace at absRoot, none outside a Git work tree.
 func readGitStates(absRoot string) gitStates {
-	out := gitStates{paths: make(map[string]string), dirs: make(map[string]string)}
+	var out gitStates
+	hasEnvOverride := os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_CEILING_DIRECTORIES") != ""
+	atRepoRoot := false
+	if !hasEnvOverride {
+		if _, err := os.Lstat(filepath.Join(absRoot, ".git")); err == nil {
+			atRepoRoot = true
+		} else if !hasAncestorDotGit(absRoot) {
+			return out
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	git := func(args ...string) (string, bool) {
+	git := func(args ...string) ([]byte, bool) {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = absRoot
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		var stdout bytes.Buffer
+		stdout.Grow(4096)
 		cmd.Stdout = &stdout
 		err := cmd.Run()
-		return stdout.String(), err == nil
+		return stdout.Bytes(), err == nil
 	}
-	// Git names paths from the repository's root, which is above the workspace when that is a folder of the repository.
-	prefix, ok := git("rev-parse", "--show-prefix")
-	if !ok {
+
+	var (
+		prefixBytes []byte
+		prefixOK    = true
+		status      []byte
+		statusOK    bool
+	)
+	if atRepoRoot {
+		// .git sits directly at absRoot, so the repository prefix is "".
+		status, statusOK = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+	} else {
+		// Git names paths from the repository's root, which is above the workspace when that is a folder of the repository.
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			prefixBytes, prefixOK = git("rev-parse", "--show-prefix")
+		}()
+		go func() {
+			defer wg.Done()
+			status, statusOK = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+		}()
+		wg.Wait()
+	}
+	if !prefixOK || !statusOK || len(status) == 0 {
 		return out
 	}
-	prefix = strings.TrimSuffix(prefix, "\n")
-	// Every untracked file is listed by itself, so the files of a new folder are marked too. With -z git neither quotes nor escapes names.
-	status, ok := git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
-	if !ok {
-		return out
+	if nRec := bytes.Count(status, []byte{0}); nRec > 0 {
+		out.paths = make(map[string]string, nRec)
+	} else {
+		out.paths = make(map[string]string)
 	}
-	records := strings.Split(status, "\x00")
-	for i := 0; i < len(records); i++ {
-		if len(records[i]) < 4 {
+	prefix := bytes.TrimSuffix(prefixBytes, []byte{'\n'})
+	for len(status) > 0 {
+		var rec []byte
+		if z := bytes.IndexByte(status, 0); z >= 0 {
+			rec, status = status[:z], status[z+1:]
+		} else {
+			rec, status = status, nil
+		}
+		if len(rec) < 4 {
 			continue
 		}
-		code, name := records[i][:2], records[i][3:]
-		if strings.ContainsAny(code, "RC") {
+		c0, c1 := rec[0], rec[1]
+		name := rec[3:]
+		if c0 == 'R' || c1 == 'R' || c0 == 'C' || c1 == 'C' {
 			// The next record is the path it was renamed or copied from.
-			i++
+			if z := bytes.IndexByte(status, 0); z >= 0 {
+				status = status[z+1:]
+			} else {
+				status = nil
+			}
 		}
-		rel, ok := strings.CutPrefix(strings.TrimSuffix(name, "/"), prefix)
+		if len(name) > 0 && name[len(name)-1] == '/' {
+			name = name[:len(name)-1]
+		}
+		relBytes, ok := bytes.CutPrefix(name, prefix)
 		if !ok {
 			continue
 		}
 		state := "M"
 		switch {
-		case strings.Contains(code, "?"):
+		case c0 == '?' || c1 == '?':
 			state = "?"
-		case strings.Contains(code, "D"):
+		case c0 == 'D' || c1 == 'D':
 			state = "D"
-		case strings.Contains(code, "A"):
+		case c0 == 'A' || c1 == 'A':
 			state = "A"
-		case strings.Contains(code, "R"):
+		case c0 == 'R' || c1 == 'R':
 			state = "R"
 		}
+		rel := string(relBytes)
 		out.paths[rel] = state
-		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
-			if have := out.dirs[dir]; have == "" {
-				out.dirs[dir] = state
-			} else if have != state {
-				out.dirs[dir] = "M"
+		if slash := strings.LastIndexByte(rel, '/'); slash > 0 {
+			if out.dirs == nil {
+				out.dirs = make(map[string]string, 16)
+			}
+			for dir := rel[:slash]; ; {
+				if have := out.dirs[dir]; have == "" {
+					out.dirs[dir] = state
+				} else if have != state {
+					out.dirs[dir] = "M"
+				}
+				next := strings.LastIndexByte(dir, '/')
+				if next <= 0 {
+					break
+				}
+				dir = dir[:next]
 			}
 		}
 	}

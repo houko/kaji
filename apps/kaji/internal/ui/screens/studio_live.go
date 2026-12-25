@@ -9,6 +9,7 @@ import (
 	"runtime/metrics"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -59,11 +60,16 @@ type studioAccounts struct {
 }
 
 func (a *studioAccounts) record(it protocol.BotItem) {
+	a.recordPtr(&it)
+}
+
+func (a *studioAccounts) recordPtr(it *protocol.BotItem) {
 	m := it.Studio
 	if m == nil {
 		return
 	}
-	for _, c := range m.Charges {
+	for i := range m.Charges {
+		c := &m.Charges[i]
 		a.turns++
 		a.usd += c.USD
 		if c.USD == 0 {
@@ -108,27 +114,133 @@ type wallStats struct {
 	levels [8]int
 }
 
+type wallOrderKey struct {
+	idx    int
+	upSec  int64
+	upNsec int32
+	crSec  int64
+	crNsec int32
+}
+
+var wallOrderPool = sync.Pool{
+	New: func() any {
+		s := make([]wallOrderKey, 0, 256)
+		return &s
+	},
+}
+
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
-	s := wallStats{officeSummary: total, recent: officeItems(items, ""), floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
-	for _, it := range s.recent {
-		s.accounts.record(it)
+	recent := make([]protocol.BotItem, 0, len(items))
+	for i := range items {
+		if items[i].Studio != nil {
+			recent = append(recent, items[i])
+		}
 	}
-	for _, it := range officeQueue(s.recent) {
-		s.floor[prefs.levelFor(it)][officePriority(it)]++
+	s := wallStats{officeSummary: total, recent: recent, floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
+	loc := now.Location()
+	var weekDays [7][2]int
+	for i := range weekDays {
+		d := now.AddDate(0, 0, i-6)
+		weekDays[i] = [2]int{d.Year(), d.YearDay()}
 	}
-	for i := range s.week {
-		day := now.AddDate(0, 0, i-6)
-		for _, it := range s.recent {
-			if acceptedToday(it, day) {
-				s.week[i]++
+	var replaced map[string]bool
+	for i := range recent {
+		it := &recent[i]
+		s.accounts.recordPtr(it)
+		if it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
+			if replaced == nil {
+				replaced = make(map[string]bool, 8)
+			}
+			replaced[it.Studio.Previous] = true
+		}
+		if it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
+			at := it.UpdatedAt.In(loc)
+			y, yd := at.Year(), at.YearDay()
+			for wi, wd := range weekDays {
+				if wd[0] == y && wd[1] == yd {
+					s.week[wi]++
+					break
+				}
 			}
 		}
 	}
-	slices.SortStableFunc(s.recent, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	s.all = s.recent
-	s.recent = s.recent[:min(len(s.recent), len(s.levels))]
-	for i, it := range s.recent {
-		s.levels[i] = prefs.levelFor(it)
+	for i := range recent {
+		it := &recent[i]
+		if prio := officePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
+			s.floor[prefs.levelForPtr(it)][prio]++
+		}
+	}
+	if len(recent) > 1 {
+		// Sort lightweight L1-resident timestamp keys and apply in-place via cycle permutation instead of touching 344-byte BotItem structs during sort.
+		orderPtr := wallOrderPool.Get().(*[]wallOrderKey)
+		order := *orderPtr
+		if cap(order) < len(recent) {
+			order = make([]wallOrderKey, len(recent))
+		} else {
+			order = order[:len(recent)]
+		}
+		for i := range recent {
+			it := &recent[i]
+			order[i] = wallOrderKey{
+				idx:    i,
+				upSec:  it.UpdatedAt.Unix(),
+				upNsec: int32(it.UpdatedAt.Nanosecond()),
+				crSec:  it.CreatedAt.Unix(),
+				crNsec: int32(it.CreatedAt.Nanosecond()),
+			}
+		}
+		slices.SortStableFunc(order, func(a, b wallOrderKey) int {
+			if a.upSec != b.upSec {
+				if b.upSec < a.upSec {
+					return -1
+				}
+				return 1
+			}
+			if a.upNsec != b.upNsec {
+				if b.upNsec < a.upNsec {
+					return -1
+				}
+				return 1
+			}
+			if a.crSec != b.crSec {
+				if b.crSec < a.crSec {
+					return -1
+				}
+				return 1
+			}
+			if a.crNsec != b.crNsec {
+				if b.crNsec < a.crNsec {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(recent[b.idx].ID, recent[a.idx].ID)
+		})
+		for i := range order {
+			if order[i].idx < 0 || order[i].idx == i {
+				order[i].idx = -1
+				continue
+			}
+			tmp := recent[i]
+			dst := i
+			for {
+				src := order[dst].idx
+				order[dst].idx = -1
+				if src == i {
+					recent[dst] = tmp
+					break
+				}
+				recent[dst] = recent[src]
+				dst = src
+			}
+		}
+		*orderPtr = order[:0]
+		wallOrderPool.Put(orderPtr)
+	}
+	s.all = recent
+	s.recent = recent[:min(len(recent), len(s.levels))]
+	for i := range s.recent {
+		s.levels[i] = prefs.levelForPtr(&s.recent[i])
 	}
 	return s
 }
@@ -379,8 +491,8 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	}
 	margin := float32(20)
 	panel := func(x, y, width, height float32, label string) {
-		d.SetFillColor(core.RGBA(0x0b2545, .73)).FillRect(x, y, width, height)
-		d.SetFillColor(core.RGBA(0x134775, .55)).FillRect(x, y, width, 36)
+		d.SetFillColor(core.RGBA(0x0b2545, .73)).BeginPath().Rect(x, y, width, height).Fill()
+		d.SetFillColor(core.RGBA(0x134775, .55)).BeginPath().Rect(x, y, width, 36).Fill()
 		wallLine(d, core.RGB(0x1e5780), 1, x, y+height, x, y, x+width, y, x+width, y+height, x, y+height)
 		wallLine(d, core.RGB(wallCyan), 2, x, y+11, x, y, x+26, y)
 		wallLine(d, core.RGB(0x368ccd), 1.5, x+width-17, y+height, x+width, y+height, x+width, y+height-9)
@@ -454,7 +566,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		tint := uint32(wallBlue)
 		hits = append(hits, wallHit{y: (y - lineH*.42) * k, end: (y + lineH*.58) * k, left: margin * k, right: (margin + side) * k, level: i})
 		if i == focus {
-			d.SetFillColor(core.RGBA(wallMint, .08)).FillRect(margin+2, y-lineH*.42, side-4, lineH)
+			d.SetFillColor(core.RGBA(wallMint, .08)).BeginPath().Rect(margin+2, y-lineH*.42, side-4, lineH).Fill()
 			tint = wallMint
 		}
 		text(studioFloorLabel(cx, s.kind, i), margin+15, y, 14, side-66, white)
@@ -884,7 +996,7 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 			tint = 0xff938e
 		}
 		d.SetFillColor(core.RGBA(0x0c3054, .8)).BeginPath().RoundRect(14, y+2, w-28, height-5, 3).Fill()
-		d.SetFillColor(core.RGB(tint)).FillRect(16, y+8, 3, height-17)
+		d.SetFillColor(core.RGB(tint)).BeginPath().Rect(16, y+8, 3, height-17).Fill()
 		if row.second != "" {
 			text(row.title, 32, y+height*.24, min(17, height*.24), w-164, 0xf0f5ff)
 			text(row.detail, 32, y+height*.54, min(14, height*.21), w-158, 0xb7cce6)
@@ -895,7 +1007,7 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 		}
 		text(row.value, w-120, y+height*.52, min(17, height*.3), 100, tint)
 		if row.progress > 0 {
-			d.SetFillColor(core.RGB(tint)).FillRect(w-120, y+height*.72, row.progress*90, 3)
+			d.SetFillColor(core.RGB(tint)).BeginPath().Rect(w-120, y+height*.72, row.progress*90, 3).Fill()
 		}
 		hit := wallHit{y: y, end: y + height, left: 14, right: w - 14, id: row.id}
 		hit.nameRow(d, start+i, row, row.detail+" "+row.second)
@@ -1035,7 +1147,7 @@ func drawNetwork(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow
 		for j, v := range r.network {
 			x := 16 + float32(j)*cell
 			d.SetFillColor(core.RGBA(0x0c3054, .82)).BeginPath().RoundRect(x, y+2, cell-24, height-6, 5).Fill()
-			d.SetFillColor(core.RGBA(accent, .65)).FillRect(x, y+6, 2, height-14)
+			d.SetFillColor(core.RGBA(accent, .65)).BeginPath().Rect(x, y+6, 2, height-14).Fill()
 			color := uint32(0xf0f5ff)
 			if j == 3 {
 				color = accent
@@ -1046,9 +1158,9 @@ func drawNetwork(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow
 			if j < 3 {
 				start := x + cell - 24
 				mid := y + height*.5
-				d.SetFillColor(core.RGBA(accent, .45)).FillRect(start, mid, 24, 1)
+				d.SetFillColor(core.RGBA(accent, .45)).BeginPath().Rect(start, mid, 24, 1).Fill()
 				if r.running && !m.reduced {
-					d.SetFillColor(core.RGB(accent)).FillRect(start+float32(math.Mod(float64(m.seconds)*22, 19)), mid-1, 5, 3)
+					d.SetFillColor(core.RGB(accent)).BeginPath().Rect(start+float32(math.Mod(float64(m.seconds)*22, 19)), mid-1, 5, 3).Fill()
 				}
 				text("›", start+14, mid+5, 10, 16, accent)
 			}

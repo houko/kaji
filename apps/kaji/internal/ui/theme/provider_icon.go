@@ -1,8 +1,10 @@
 package theme
 
 import (
+	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -74,43 +76,73 @@ var providerFills = map[string]core.Color{
 	"traecli":        core.RGB(0x21A15E),
 }
 
+// normalizeProviderID trims spaces and lowercases ASCII provider IDs without allocating when already normalized.
+func normalizeProviderID(s string) string {
+	start, end := 0, len(s)
+	for start < end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
+		start++
+	}
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\n' || s[end-1] == '\r') {
+		end--
+	}
+	trimmed := s[start:end]
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c >= 'A' && c <= 'Z' || c >= 0x80 {
+			return strings.ToLower(strings.TrimSpace(s))
+		}
+	}
+	return trimmed
+}
+
 // ProviderFill is the color of a tile that stands for a provider and carries its ProviderMonoSVG in white: the brand's own, or that of the provider it extends.
 func ProviderFill(provider, extends string) core.Color {
-	for _, id := range []string{provider, extends} {
-		if c, ok := providerFills[strings.ToLower(strings.TrimSpace(id))]; ok {
+	if id := normalizeProviderID(provider); id != "" {
+		if c, ok := providerFills[id]; ok {
+			return c
+		}
+	}
+	if id := normalizeProviderID(extends); id != "" {
+		if c, ok := providerFills[id]; ok {
 			return c
 		}
 	}
 	return ProviderNeutral
 }
 
-// demoProvider is the built-in demo agent, drawn with Kaji's own mark like the Kaji agent itself.
+// demoProvider is the built-in demo agent, drawn with Kaji's own mark like the Kaji session itself.
 const demoProvider = "demo"
 
-// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent and the Kaji agent wear, for a dark surface.
+// ProviderIconSVG returns the brand mark for a provider: its own AI Logo mark, else the mark of a same-named AI Logo entry, else the mark of the provider it extends, else a neutral bot icon. Unknown ids never leave a gap. Dark picks the colors of Kaji's own mark, which the demo agent and the Kaji session wear, for a dark surface.
 func ProviderIconSVG(provider, extends string, dark bool) *core.SVG {
-	for _, id := range []string{provider, extends} {
-		if isDemo(id) || strings.EqualFold(strings.TrimSpace(id), protocol.KajiAgentProviderID) {
+	if id := normalizeProviderID(provider); id != "" {
+		if id == demoProvider || id == protocol.KajiAgentProviderID {
 			return KajiMarkSVG(dark)
 		}
-		if svg := providerMark(id); svg != nil {
+		if svg := providerMarkNormalized(id); svg != nil {
+			return svg
+		}
+	}
+	if id := normalizeProviderID(extends); id != "" {
+		if id == demoProvider || id == protocol.KajiAgentProviderID {
+			return KajiMarkSVG(dark)
+		}
+		if svg := providerMarkNormalized(id); svg != nil {
 			return svg
 		}
 	}
 	return lucide.Bot()
 }
 
-// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells agents apart, or its ProviderIconSVG where it has no such mark.
+// ProviderMonoSVG is a provider's mark in one color, for a tile whose fill already tells sessions apart, or its ProviderIconSVG where it has no such mark.
 func ProviderMonoSVG(provider, extends string) *core.SVG {
-	for _, id := range []string{provider, extends} {
-		id = strings.ToLower(strings.TrimSpace(id))
-		if m, ok := providerMarks[id]; ok && id != "claude" {
-			id = m.id
+	if id := normalizeProviderID(provider); id != "" {
+		if svg := providerMonoMark(id); svg != nil {
+			return svg
 		}
-		if id == "" {
-			continue
-		}
-		if svg, err := ailogo.Parse(id, ailogo.Mono); err == nil {
+	}
+	if id := normalizeProviderID(extends); id != "" {
+		if svg := providerMonoMark(id); svg != nil {
 			return svg
 		}
 	}
@@ -124,7 +156,7 @@ func ProviderIcon(cx *core.Scope, provider, extends string) func() *core.SVG {
 
 // isDemo reports whether a provider id is the built-in demo agent.
 func isDemo(provider string) bool {
-	return strings.ToLower(strings.TrimSpace(provider)) == demoProvider
+	return normalizeProviderID(provider) == demoProvider
 }
 
 // ProviderMark draws a provider's brand mark at Size points. Mono marks take Tint, the theme's text color when nil; colored marks keep their own colors.
@@ -149,20 +181,68 @@ func (m ProviderMark) Render(cx *core.Scope) core.Node {
 	}
 }
 
-// resolvedMarks caches providerMark per id, including misses, so rendering a provider list does not rescan the mark archive.
-var resolvedMarks sync.Map // map[string]*core.SVG
+// resolvedMarks and resolvedMonoMarks cache provider mark lookups per normalized id, including misses,
+// using copy-on-write atomic maps so steady-state lookups are lock-free and allocation-free.
+type svgCache struct {
+	mu   sync.Mutex
+	snap atomic.Pointer[map[string]*core.SVG]
+}
+
+func (c *svgCache) getOrLoad(id string, load func(string) *core.SVG) *core.SVG {
+	if m := c.snap.Load(); m != nil {
+		if svg, ok := (*m)[id]; ok {
+			return svg
+		}
+	}
+	svg := load(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cur := c.snap.Load()
+	if cur != nil {
+		if existing, ok := (*cur)[id]; ok {
+			return existing
+		}
+	}
+	next := make(map[string]*core.SVG, 16)
+	if cur != nil {
+		next = make(map[string]*core.SVG, len(*cur)+1)
+		maps.Copy(next, *cur)
+	}
+	next[id] = svg
+	c.snap.Store(&next)
+	return svg
+}
+
+var (
+	resolvedMarks     svgCache
+	resolvedMonoMarks svgCache
+)
 
 func providerMark(provider string) *core.SVG {
-	id := strings.ToLower(strings.TrimSpace(provider))
+	id := normalizeProviderID(provider)
 	if id == "" {
 		return nil
 	}
-	if svg, ok := resolvedMarks.Load(id); ok {
-		return svg.(*core.SVG)
+	return providerMarkNormalized(id)
+}
+
+func providerMarkNormalized(id string) *core.SVG {
+	return resolvedMarks.getOrLoad(id, resolveMark)
+}
+
+func providerMonoMark(id string) *core.SVG {
+	return resolvedMonoMarks.getOrLoad(id, resolveMonoMark)
+}
+
+func resolveMonoMark(id string) *core.SVG {
+	lookup := id
+	if m, ok := providerMarks[id]; ok && id != "claude" {
+		lookup = m.id
 	}
-	svg := resolveMark(id)
-	resolvedMarks.Store(id, svg)
-	return svg
+	if parsed, err := ailogo.Parse(lookup, ailogo.Mono); err == nil {
+		return parsed
+	}
+	return nil
 }
 
 func resolveMark(id string) *core.SVG {

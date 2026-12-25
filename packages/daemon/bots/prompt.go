@@ -5,38 +5,63 @@ package bots
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // BuildBotSystemPrompt composes the persistent system instructions for a bot's
-// backing agent (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
+// backing session (SOUL.md, MEMORY.md, abilities, and enforced guardrails).
 func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) string {
+	soul := strings.TrimSpace(snap.Soul)
+	mem := strings.TrimSpace(snap.Memory)
+	est := 512 + len(soul) + len(mem) + len(snap.Topics)*32
+	if bot.IsPrimary {
+		est += 1800
+	}
+	for i := range snap.Skills {
+		est += len(snap.Skills[i].Slug) + len(snap.Skills[i].Content) + 16
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Kaji Bot Context: %s (@%s) | id=%s | permission=%s]\n\n", bot.Name, bot.Handle, bot.ID, bot.PermissionMode)
+	b.Grow(est)
+	b.WriteString("[Kaji Bot Context: ")
+	b.WriteString(bot.Name)
+	b.WriteString(" (@")
+	b.WriteString(bot.Handle)
+	b.WriteString(") | id=")
+	b.WriteString(bot.ID)
+	b.WriteString(" | permission=")
+	b.WriteString(string(bot.PermissionMode))
+	b.WriteString("]\n\n")
 
-	if strings.TrimSpace(snap.Soul) != "" {
+	if soul != "" {
 		b.WriteString("## Bot Soul (SOUL.md)\n")
-		b.WriteString(strings.TrimSpace(snap.Soul))
+		b.WriteString(soul)
 		b.WriteString("\n\n")
 	}
-	if strings.TrimSpace(snap.Memory) != "" {
+	if mem != "" {
 		b.WriteString("## Bot Memory (MEMORY.md)\n")
-		b.WriteString(strings.TrimSpace(snap.Memory))
+		b.WriteString(mem)
 		b.WriteString("\n\n")
 	}
 	if len(snap.Topics) > 0 {
 		b.WriteString("## Memory Topics Available\n")
-		for _, topic := range snap.Topics {
-			fmt.Fprintf(&b, "- memory/%s.md\n", topic.Slug)
+		for i := range snap.Topics {
+			b.WriteString("- memory/")
+			b.WriteString(snap.Topics[i].Slug)
+			b.WriteString(".md\n")
 		}
 		b.WriteString("\n")
 	}
 	if len(snap.Skills) > 0 {
 		b.WriteString("## Bot Abilities (Skills)\n")
-		for _, skill := range snap.Skills {
-			fmt.Fprintf(&b, "### %s\n%s\n\n", skill.Slug, strings.TrimSpace(skill.Content))
+		for i := range snap.Skills {
+			b.WriteString("### ")
+			b.WriteString(snap.Skills[i].Slug)
+			b.WriteByte('\n')
+			b.WriteString(strings.TrimSpace(snap.Skills[i].Content))
+			b.WriteString("\n\n")
 		}
 	}
 
@@ -196,55 +221,92 @@ func AttributionLine(askedBy, botName string) string {
 
 // BuildBotGroupSystemPrompt appends shared multi-bot group chat context, shared memory, and collaboration rules.
 func BuildBotGroupSystemPrompt(g protocol.BotGroup, self protocol.Bot, members []protocol.Bot, sharedMemory string, sharedFiles []protocol.BotGroupFile) string {
+	mem := strings.TrimSpace(sharedMemory)
+	desc := strings.TrimSpace(g.Description)
+	est := 900 + len(desc) + len(mem) + len(members)*96 + min(len(sharedFiles), 20)*48
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Multi-Bot Group Chat Context\n")
-	fmt.Fprintf(&b, "- Group: %s (group_id=%s)\n", g.Name, g.ID)
-	if strings.TrimSpace(g.Description) != "" {
-		fmt.Fprintf(&b, "- Goal: %s\n", strings.TrimSpace(g.Description))
+	b.Grow(est)
+	var numBuf [24]byte
+
+	b.WriteString("## Multi-Bot Group Chat Context\n- Group: ")
+	b.WriteString(g.Name)
+	b.WriteString(" (group_id=")
+	b.WriteString(g.ID)
+	b.WriteString(")\n")
+	if desc != "" {
+		b.WriteString("- Goal: ")
+		b.WriteString(desc)
+		b.WriteByte('\n')
 	}
 	if strings.TrimSpace(g.Dir) != "" {
-		fmt.Fprintf(&b, "- Shared group workspace: %s (all member bots can read/write shared plans, drafts, and notes here)\n", g.Dir)
+		b.WriteString("- Shared group workspace: ")
+		b.WriteString(g.Dir)
+		b.WriteString(" (all member bots can read/write shared plans, drafts, and notes here)\n")
 	}
-	fmt.Fprintf(&b, "- Routing mode: %s | Max autonomous bot-to-bot hops: %d\n", g.EffectiveRoutingMode(), g.EffectiveMaxAutoHops())
+	b.WriteString("- Routing mode: ")
+	b.WriteString(string(g.EffectiveRoutingMode()))
+	b.WriteString(" | Max autonomous bot-to-bot hops: ")
+	b.Write(strconv.AppendInt(numBuf[:0], int64(g.EffectiveMaxAutoHops()), 10))
+	b.WriteByte('\n')
 	if g.LeadBotID == self.ID {
 		b.WriteString("- Role in this group: **Lead / Coordinator** — answer directly when it fits your specialty, or delegate specific steps to teammates by mentioning their `@handle`.\n")
 	}
 
 	b.WriteString("\n### Group Members\n")
-	for _, m := range members {
-		var tags []string
-		if m.ID == self.ID {
-			tags = append(tags, "YOU")
+	for i := range members {
+		m := &members[i]
+		b.WriteString("- **")
+		b.WriteString(m.Name)
+		b.WriteString("** (`@")
+		b.WriteString(m.Handle)
+		b.WriteString("`)")
+		isYou := m.ID == self.ID
+		isLead := m.ID == g.LeadBotID
+		if isYou || isLead || m.Paused {
+			b.WriteString(" [")
+			wrote := false
+			if isYou {
+				b.WriteString("YOU")
+				wrote = true
+			}
+			if isLead {
+				if wrote {
+					b.WriteString(", ")
+				}
+				b.WriteString("Lead")
+				wrote = true
+			}
+			if m.Paused {
+				if wrote {
+					b.WriteString(", ")
+				}
+				b.WriteString("Paused")
+			}
+			b.WriteByte(']')
 		}
-		if m.ID == g.LeadBotID {
-			tags = append(tags, "Lead")
-		}
-		if m.Paused {
-			tags = append(tags, "Paused")
-		}
-		tagStr := ""
-		if len(tags) > 0 {
-			tagStr = " [" + strings.Join(tags, ", ") + "]"
-		}
+		b.WriteString(": ")
 		purpose := strings.TrimSpace(m.Purpose)
 		if purpose == "" {
 			purpose = "General assistant"
 		}
-		fmt.Fprintf(&b, "- **%s** (`@%s`)%s: %s\n", m.Name, m.Handle, tagStr, purpose)
+		b.WriteString(purpose)
+		b.WriteByte('\n')
 	}
 
-	if strings.TrimSpace(sharedMemory) != "" {
+	if mem != "" {
 		b.WriteString("\n### Shared Group Memory (SHARED_MEMORY.md)\n")
-		b.WriteString(strings.TrimSpace(sharedMemory))
-		b.WriteString("\n")
+		b.WriteString(mem)
+		b.WriteByte('\n')
 	}
 	if len(sharedFiles) > 0 {
 		b.WriteString("\n### Shared Group Files\n")
-		for i, f := range sharedFiles {
-			if i >= 20 {
-				break
-			}
-			fmt.Fprintf(&b, "- %s (%d bytes)\n", f.Name, f.SizeBytes)
+		limit := min(len(sharedFiles), 20)
+		for i := 0; i < limit; i++ {
+			b.WriteString("- ")
+			b.WriteString(sharedFiles[i].Name)
+			b.WriteString(" (")
+			b.Write(strconv.AppendInt(numBuf[:0], sharedFiles[i].SizeBytes, 10))
+			b.WriteString(" bytes)\n")
 		}
 	}
 
@@ -260,36 +322,77 @@ func BuildBotGroupSystemPrompt(g protocol.BotGroup, self protocol.Bot, members [
 
 // BuildBotGroupTurnPrompt formats the recent shared group transcript and triggering message for one bot turn.
 func BuildBotGroupTurnPrompt(g protocol.BotGroup, self protocol.Bot, recent []protocol.BotGroupMessage, trigger protocol.BotGroupMessage, hop, maxHops int, allowPass bool) string {
+	est := 256 + len(trigger.Content)
+	for i := range recent {
+		est += len(recent[i].SenderName) + len(recent[i].SenderHandle) + len(recent[i].Content) + 24
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[Group %q · msg %s]\n", g.Name, trigger.ID)
+	b.Grow(est)
+	var numBuf [24]byte
+
+	b.WriteString("[Group ")
+	b.Write(strconv.AppendQuote(numBuf[:0], g.Name))
+	b.WriteString(" · msg ")
+	b.WriteString(trigger.ID)
+	b.WriteString("]\n")
 	if len(recent) > 0 {
 		b.WriteString("Recent group conversation:\n")
-		for _, rm := range recent {
-			sender := rm.SenderName
+		for i := range recent {
+			rm := &recent[i]
+			b.WriteString("- ")
+			b.WriteString(rm.SenderName)
 			if rm.SenderHandle != "" {
-				sender = fmt.Sprintf("%s (@%s)", rm.SenderName, rm.SenderHandle)
+				b.WriteString(" (@")
+				b.WriteString(rm.SenderHandle)
+				b.WriteByte(')')
 			}
 			if rm.ReplyToSender != "" && rm.ReplyToSnippet != "" {
-				fmt.Fprintf(&b, "- %s (replying to %s: %q): %s\n", sender, rm.ReplyToSender, rm.ReplyToSnippet, rm.Content)
+				b.WriteString(" (replying to ")
+				b.WriteString(rm.ReplyToSender)
+				b.WriteString(": ")
+				b.WriteString(strconv.Quote(rm.ReplyToSnippet))
+				b.WriteString("): ")
 			} else {
-				fmt.Fprintf(&b, "- %s: %s\n", sender, rm.Content)
+				b.WriteString(": ")
 			}
+			b.WriteString(rm.Content)
+			b.WriteByte('\n')
 		}
-		b.WriteString("\n")
+		b.WriteByte('\n')
 	}
 	if trigger.SenderType == "bot" {
-		fmt.Fprintf(&b, "Latest message from teammate %s (@%s) [handoff hop %d/%d]:\n%s\n\n", trigger.SenderName, trigger.SenderHandle, hop, maxHops, trigger.Content)
+		b.WriteString("Latest message from teammate ")
+		b.WriteString(trigger.SenderName)
+		b.WriteString(" (@")
+		b.WriteString(trigger.SenderHandle)
+		b.WriteString(") [handoff hop ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(hop), 10))
+		b.WriteByte('/')
+		b.Write(strconv.AppendInt(numBuf[:0], int64(maxHops), 10))
+		b.WriteString("]:\n")
+		b.WriteString(trigger.Content)
+		b.WriteString("\n\n")
 	} else {
-		fmt.Fprintf(&b, "Latest message from Owner:\n%s\n\n", trigger.Content)
+		b.WriteString("Latest message from Owner:\n")
+		b.WriteString(trigger.Content)
+		b.WriteString("\n\n")
 	}
 	if allowPass {
-		fmt.Fprintf(&b, "This message was sent to the group without an explicit @mention. If it fits your role as %s (@%s) or you have distinct, concrete value to add, respond concisely. If another teammate is clearly better suited and you have nothing critical to add, reply with literally `[PASS]` to stay silent.", self.Name, self.Handle)
+		b.WriteString("This message was sent to the group without an explicit @mention. If it fits your role as ")
+		b.WriteString(self.Name)
+		b.WriteString(" (@")
+		b.WriteString(self.Handle)
+		b.WriteString(") or you have distinct, concrete value to add, respond concisely. If another teammate is clearly better suited and you have nothing critical to add, reply with literally `[PASS]` to stay silent.")
 		return strings.TrimSpace(b.String())
 	}
 	if maxHops > 0 && hop >= maxHops {
 		b.WriteString("Note: this is the final autonomous handoff step — summarize clearly for the owner without handing off to additional bots.\n")
 	} else {
-		fmt.Fprintf(&b, "Respond concisely as %s (@%s). Mention another member's @handle only if you want them to take the next step.", self.Name, self.Handle)
+		b.WriteString("Respond concisely as ")
+		b.WriteString(self.Name)
+		b.WriteString(" (@")
+		b.WriteString(self.Handle)
+		b.WriteString("). Mention another member's @handle only if you want them to take the next step.")
 	}
 	return strings.TrimSpace(b.String())
 }

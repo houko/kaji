@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/bits"
 	"runtime"
 	"strings"
 	"time"
@@ -31,43 +32,102 @@ type modelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
+// containsFoldASCII reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle.
+func containsFoldASCII(s, lowerNeedle string) bool {
+	return containsFoldASCIIAnchored(s, lowerNeedle, findFoldAnchor(lowerNeedle))
+}
+
 // modelBrowserEntries are the models of every provider that answer query (tracked).
 func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry {
-	q := strings.ToLower(strings.TrimSpace(query))
-	var out []modelBrowserEntry
-	for _, p := range app.Providers.Get() {
+	q := toLowerFast(strings.TrimSpace(query))
+	providers := app.Providers.Get()
+	if len(providers) == 0 {
+		return nil
+	}
+	qASCII := isASCII(q)
+	qAnchor := -1
+	if qASCII && q != "" {
+		qAnchor = findFoldAnchor(q)
+	}
+	type idxPair struct{ pi, mi int }
+	var stackPairs [64]idxPair
+	pairs := stackPairs[:0]
+	keyBytes := 0
+	for pi := range providers {
+		p := &providers[pi]
+		if len(p.Models) == 0 {
+			continue
+		}
 		pName := p.Label
 		if pName == "" {
 			pName = p.Provider
 		}
-		for _, m := range p.Models {
-			if q != "" &&
-				!strings.Contains(strings.ToLower(m.Label), q) &&
-				!strings.Contains(strings.ToLower(m.ID), q) &&
-				!strings.Contains(strings.ToLower(pName), q) {
-				continue
+		pMatch := q == ""
+		if !pMatch {
+			if qASCII {
+				pMatch = containsFoldASCIIAnchored(pName, q, qAnchor)
+			} else {
+				pMatch = containsFoldLower(pName, q)
 			}
-			out = append(out, modelBrowserEntry{
-				Key:             p.Provider + ":" + m.ID,
-				ProviderID:      p.Provider,
-				ProviderName:    pName,
-				ProviderExtends: p.Extends,
-				Model:           m,
-			})
 		}
+		for mi := range p.Models {
+			m := &p.Models[mi]
+			if !pMatch {
+				if qASCII {
+					if !containsFoldASCIIAnchored(m.Label, q, qAnchor) && !containsFoldASCIIAnchored(m.ID, q, qAnchor) {
+						continue
+					}
+				} else if !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
+					continue
+				}
+			}
+			pairs = append(pairs, idxPair{pi, mi})
+			keyBytes += len(p.Provider) + 1 + len(m.ID)
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	var kb strings.Builder
+	kb.Grow(keyBytes)
+	for _, pair := range pairs {
+		p := &providers[pair.pi]
+		kb.WriteString(p.Provider)
+		kb.WriteByte(':')
+		kb.WriteString(p.Models[pair.mi].ID)
+	}
+	allKeys := kb.String()
+	out := make([]modelBrowserEntry, len(pairs))
+	off := 0
+	for i, pair := range pairs {
+		p := &providers[pair.pi]
+		m := &p.Models[pair.mi]
+		pName := p.Label
+		if pName == "" {
+			pName = p.Provider
+		}
+		end := off + len(p.Provider) + 1 + len(m.ID)
+		out[i] = modelBrowserEntry{
+			Key:             allKeys[off:end],
+			ProviderID:      p.Provider,
+			ProviderName:    pName,
+			ProviderExtends: p.Extends,
+			Model:           *m,
+		}
+		off = end
 	}
 	return out
 }
 
-// chooseBrowsedModel puts the composer and the open agent on e and closes the browser.
+// chooseBrowsedModel puts the composer and the open session on e and closes the browser.
 func chooseBrowsedModel(app *state.AppState, e modelBrowserEntry) {
 	app.ComposerProvider.Set(e.ProviderID)
 	app.ComposerModel.Set(e.Model.ID)
-	if ag := app.SelectedAgent(); ag != nil {
-		app.UpdateActiveAgent(protocol.UpdateAgentRequest{
-			AgentID:  ag.ID,
-			Provider: e.ProviderID,
-			Model:    e.Model.ID,
+	if ag := app.SelectedSession(); ag != nil {
+		app.UpdateActiveSession(protocol.UpdateSessionRequest{
+			SessionID: ag.ID,
+			Provider:  e.ProviderID,
+			Model:     e.Model.ID,
 		})
 	}
 	app.RememberComposerSelection()
@@ -190,24 +250,68 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// importableSessions are the sessions of the host's providers that answer query (tracked).
-func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
-	q := strings.ToLower(strings.TrimSpace(query))
-	var out []protocol.ProviderSessionSummary
-	for _, s := range app.Sessions.Get() {
-		if q != "" &&
-			!strings.Contains(strings.ToLower(s.Title), q) &&
-			!strings.Contains(strings.ToLower(s.Provider), q) &&
-			!strings.Contains(strings.ToLower(s.Cwd), q) {
-			continue
+// filterSessions filters sessions by a pre-lowercased query q with a single output allocation.
+func filterSessions(sessions []protocol.ProviderSessionSummary, q string) []protocol.ProviderSessionSummary {
+	if q == "" || len(sessions) == 0 {
+		return sessions
+	}
+	qASCII := isASCII(q)
+	var stackMask [128]uint64
+	var mask []uint64
+	words := (len(sessions) + 63) >> 6
+	if words <= len(stackMask) {
+		mask = stackMask[:words]
+	} else {
+		mask = make([]uint64, words)
+	}
+	matched := 0
+	if qASCII {
+		qAnchor := findFoldAnchor(q)
+		for i := range sessions {
+			s := &sessions[i]
+			if containsFoldASCIIAnchored(s.Title, q, qAnchor) || containsFoldASCIIAnchored(s.Provider, q, qAnchor) || containsFoldASCIIAnchored(s.Cwd, q, qAnchor) {
+				mask[i>>6] |= 1 << (uint(i) & 63)
+				matched++
+			}
 		}
-		out = append(out, s)
+	} else {
+		for i := range sessions {
+			s := &sessions[i]
+			if containsFoldLower(s.Title, q) || containsFoldLower(s.Provider, q) || containsFoldLower(s.Cwd, q) {
+				mask[i>>6] |= 1 << (uint(i) & 63)
+				matched++
+			}
+		}
+	}
+	if matched == 0 {
+		return nil
+	}
+	if matched == len(sessions) {
+		out := make([]protocol.ProviderSessionSummary, len(sessions))
+		copy(out, sessions)
+		return out
+	}
+	out := make([]protocol.ProviderSessionSummary, matched)
+	idx := 0
+	for wi, w := range mask {
+		base := wi << 6
+		for w != 0 {
+			bit := bits.TrailingZeros64(w)
+			out[idx] = sessions[base+bit]
+			idx++
+			w &= w - 1
+		}
 	}
 	return out
 }
 
+// importableSessions are the sessions of the host's providers that answer query (tracked).
+func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
+	return filterSessions(app.ProviderSessions.Get(), toLowerFast(strings.TrimSpace(query)))
+}
+
 // importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.
-func importSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
+func importProviderSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
 	cl := app.Client()
 	if cl == nil {
 		done()
@@ -218,11 +322,11 @@ func importSession(app *state.AppState, s protocol.ProviderSessionSummary, done 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		ag, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{
+		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
 			WorkspaceID: wsID,
 			Cwd:         s.Cwd,
-			Config:      protocol.AgentConfig{Provider: s.Provider, Title: s.Title},
-			ResumeFrom:  &protocol.AgentPersistenceHandle{Provider: s.Provider, SessionID: s.SessionID},
+			Config:      protocol.SessionConfig{Provider: s.Provider, Title: s.Title},
+			ResumeFrom:  &protocol.SessionPersistenceHandle{Provider: s.Provider, ProviderSessionID: s.ProviderSessionID},
 		})
 		app.Scope.Post(func() {
 			done()
@@ -234,7 +338,7 @@ func importSession(app *state.AppState, s protocol.ProviderSessionSummary, done 
 			if target != "" {
 				app.SelectWorkspace(target)
 			}
-			app.SelectAgent(ag.ID)
+			app.SelectSession(ag.ID)
 			app.ActiveNav.Set(state.NavWorkspace)
 		})
 		app.RefreshAll()
@@ -274,7 +378,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(620)),
 				Children: []core.Node{
 					shellkit.MissionHeading("session-archive", lucide.ClockFading, func() string { return locales.CampusSession(cx) }, func() string {
-						return fmt.Sprintf("%s  ·  %d / %d", app.ActiveHostName(), len(filtered.Get()), len(app.Sessions.Get()))
+						return fmt.Sprintf("%s  ·  %d / %d", app.ActiveHostName(), len(filtered.Get()), len(app.ProviderSessions.Get()))
 					}),
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -315,7 +419,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 6},
 										Children: []core.Node{
-											core.Each(filtered.Get, func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.SessionID },
+											core.Each(filtered.Get, func(s protocol.ProviderSessionSummary) string { return s.Provider + ":" + s.ProviderSessionID },
 												func(cx *core.Scope, item func() protocol.ProviderSessionSummary, _ func() int) core.Node {
 													s := item()
 													return core.View{
@@ -344,7 +448,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
-																OnPress:  func() { importSession(app, s, func() {}) },
+																OnPress:  func() { importProviderSession(app, s, func() {}) },
 															},
 														},
 													}
@@ -417,7 +521,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 		case state.VoicePhaseWaiting:
 			return locales.VoiceStateThinking(cx)
 		}
-		if ag := app.SelectedAgent(); ag != nil && ag.Status == protocol.AgentStatusRunning {
+		if ag := app.SelectedSession(); ag != nil && ag.Status == protocol.SessionStatusRunning {
 			return locales.VoiceStateThinking(cx)
 		}
 		return locales.VoiceStateListening(cx)
@@ -549,7 +653,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if w.ID == "" {
 			return ""
 		}
-		parts := []string{state.WorkspaceProvenanceText(cx, w, app.Agents.Get())}
+		parts := []string{state.WorkspaceProvenanceText(cx, w, app.Sessions.Get())}
 		if w.ParentWorkspaceID != "" {
 			for _, p := range app.Workspaces.Get() {
 				if p.ID == w.ParentWorkspaceID {
@@ -714,21 +818,28 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
 	// Rows follow the live bindings, overrides included, and filter by action name or key (Paseo keyboard/shortcut-help-search.ts).
-	visible := func() []state.ShortcutAction {
+	visible := core.NewMemoFunc(cx, func() []state.ShortcutAction {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
-		var out []state.ShortcutAction
+		hasSpace := strings.ContainsRune(q, ' ')
+		out := make([]state.ShortcutAction, 0, len(state.ShortcutActions))
 		for _, a := range state.ShortcutActions {
 			combo := app.Shell.ShortcutCombo(a.ID)
 			if combo == "" {
 				continue
 			}
-			if q != "" && !strings.Contains(strings.ToLower(shortcuts.Label(cx, a.ID)+" "+shortcuts.Display(cx, combo)+" "+combo), q) {
-				continue
+			if q != "" {
+				lbl := shortcuts.Label(cx, a.ID)
+				disp := shortcuts.Display(cx, combo)
+				if !containsFoldLower(lbl, q) && !containsFoldLower(disp, q) && !containsFoldLower(combo, q) {
+					if !hasSpace || !containsFoldLower(lbl+" "+disp+" "+combo, q) {
+						continue
+					}
+				}
 			}
 			out = append(out, a)
 		}
 		return out
-	}
+	}, nil).Get
 	return motion.Dialog{
 		TestID:    "shortcuts-dialog",
 		Open:      app.ShortcutsDialogOpen.Get,
@@ -801,22 +912,22 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// selectedUsage is what the open agent has used, the zero one while none is open (tracked).
-func selectedUsage(app *state.AppState) protocol.AgentUsage {
-	if ag := app.SelectedAgent(); ag != nil && ag.Usage != nil {
+// selectedUsage is what the open session has used, the zero one while none is open (tracked).
+func selectedUsage(app *state.AppState) protocol.SessionUsage {
+	if ag := app.SelectedSession(); ag != nil && ag.Usage != nil {
 		return *ag.Usage
 	}
-	return protocol.AgentUsage{}
+	return protocol.SessionUsage{}
 }
 
-// compactContext has the open agent shorten what it holds.
+// compactContext has the open session shorten what it holds.
 func compactContext(app *state.AppState) {
 	app.ContextWindowOpen.Set(false)
 	app.SendPrompt("/compact")
 }
 
 // contextWindowDetailsDialog displays detailed token usage, cached tokens, context fill progress,
-// and a one-click Compact Context trigger for the active agent.
+// and a one-click Compact Context trigger for the active session.
 func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return contextWindowSheet(cx, app)
@@ -841,7 +952,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	usageOf := func() protocol.AgentUsage { return selectedUsage(app) }
+	usageOf := func() protocol.SessionUsage { return selectedUsage(app) }
 
 	return motion.Dialog{
 		TestID:    "context-window-dialog",
@@ -915,7 +1026,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					usageview.AgentAccountUsage(cx, app, func() string {
-						if ag := app.SelectedAgent(); ag != nil {
+						if ag := app.SelectedSession(); ag != nil {
 							return ag.Provider
 						}
 						return ""
@@ -946,7 +1057,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// readyProviders counts the providers that can run an agent, and all of them (tracked).
+// readyProviders counts the providers that can run a session, and all of them (tracked).
 func readyProviders(app *state.AppState) (ready, all int) {
 	list := app.Providers.Get()
 	for _, p := range list {
@@ -973,7 +1084,7 @@ func copyDiagnostics(cx *core.Scope, app *state.AppState) {
 		"providersReady": ready,
 		"providersTotal": all,
 		"workspaces":     len(app.Workspaces.GetUntracked()),
-		"agents":         len(app.Agents.GetUntracked()),
+		"sessions":       len(app.Sessions.GetUntracked()),
 		"hubHosts":       len(app.HubHosts.GetUntracked()),
 	}, "", "  ")
 	cx.SetClipboard(string(b))
@@ -1034,8 +1145,8 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 								ready, all := readyProviders(app)
 								return fmt.Sprintf("%d ready / %d total", ready, all)
 							}),
-							diagRow("Workspaces / Agents", func() string {
-								return fmt.Sprintf("%d workspaces · %d agents", len(app.Workspaces.Get()), len(app.Agents.Get()))
+							diagRow("Workspaces / Sessions", func() string {
+								return fmt.Sprintf("%d workspaces · %d sessions", len(app.Workspaces.Get()), len(app.Sessions.Get()))
 							}),
 						},
 					},

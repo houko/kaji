@@ -5,7 +5,7 @@ NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).
 NSMicrophoneUsageDescription:
-  message: Dictate messages and talk to your agents.
+  message: Dictate messages and talk in your sessions.
   description: Why the system asks for this permission (iOS and macOS).
 NSSpeechRecognitionUsageDescription:
   message: Turn what you say into text.
@@ -41,9 +41,9 @@ openProject:
 commandCenter:
   message: Command Center
 commandSearchPlaceholder:
-  message: Search workspaces, agents, projects, or actions...
+  message: Search workspaces, sessions, projects, or actions...
 commandSearchPrefixes:
-  message: "Search…  >actions  @agents  #PRs  ,settings  label: host: is:archived"
+  message: "Search…  >actions  @sessions  #PRs  ,settings  label: host: is:archived"
   description: The command center's placeholder, which names the prefixes that narrow a search.
 commandNoResults:
   message: No matching commands
@@ -101,8 +101,8 @@ machineOnBattery:
   message: "On battery"
 machineIdle:
   message: "Idle {duration}"
-machineAgentsRunning:
-  message: "{count, plural, one {# agent running} other {# agents running}}"
+machineSessionsRunning:
+  message: "{count, plural, one {# session running} other {# sessions running}}"
 machineNeedsUpdate:
   message: "Needs update"
 hostRestartDaemon:
@@ -127,6 +127,26 @@ paneBrowser:
   message: Browser
 paneScripts:
   message: Scripts
+paneRepository:
+  message: "Repository"
+repositoryUnavailable:
+  message: "No repository view for this workspace"
+repositorySessionTitle:
+  message: "A session is working here"
+repositorySessionDesc:
+  message: "{sessions} is running in this checkout. This changes its files or history."
+repositorySessionContinue:
+  message: "Continue anyway"
+repositorySessionHeld:
+  message: "Held back while a session is working"
+repositoryFileChanged:
+  message: "The file changed meanwhile, so it was left alone"
+repositoryStashLeft:
+  message: "The connection was lost. If your changes are missing, look in the newest stash."
+repositoryOutsideWorkspace:
+  message: "{path} is outside this workspace's folder"
+repositoryNoWorkspace:
+  message: "No workspace is open for {path}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -139,33 +159,33 @@ paneSplitReview:
   message: "Review side by side"
 paneSplitClose:
   message: "Close split"
-agentStatusInitializing:
+sessionStatusInitializing:
   message: Starting
-agentStatusIdle:
+sessionStatusIdle:
   message: Idle
-agentStatusRunning:
+sessionStatusRunning:
   message: Running
-agentStatusError:
+sessionStatusError:
   message: Error
-agentStatusClosed:
+sessionStatusClosed:
   message: Closed
-agentStatusAttention:
+sessionStatusAttention:
   message: Needs attention
-agentNew:
-  message: New agent
-agentStop:
+sessionNew:
+  message: New session
+sessionStop:
   message: Stop
-agentSend:
+sessionSend:
   message: Send
-agentQueue:
+sessionQueue:
   message: Queue
-agentRewind:
+sessionRewind:
   message: Rewind
-agentFork:
+sessionFork:
   message: Fork
-agentForked:
-  message: "Forked agent: {title}"
-agentArchive:
+sessionForked:
+  message: "Forked session: {title}"
+sessionArchive:
   message: Archive
 titleRegenerate:
   message: "Regenerate title"
@@ -175,95 +195,95 @@ titleRegenerateConfirmDescription:
   message: "You chose this title. Kaji will write a new one from the first prompt, and won't keep your title."
 titleRegenerateConfirm:
   message: "Replace title"
-agentMoveAction:
+sessionMoveAction:
   message: "Continue on host…"
-agentMoveTitle:
+sessionMoveTitle:
   message: "Continue on another host"
-agentMoveHost:
+sessionMoveHost:
   message: "Host"
-agentMoveNoHosts:
+sessionMoveNoHosts:
   message: "No connected hosts. Add one under Settings → Hosts."
-agentMoveHostOffline:
+sessionMoveHostOffline:
   message: "{name} (offline)"
-agentMoveModeMove:
+sessionMoveModeMove:
   message: "Move"
-agentMoveModeCopy:
+sessionMoveModeCopy:
   message: "Copy"
-agentMoveModeMoveHint:
-  message: "This agent becomes read-only here and links to the new one."
-agentMoveModeCopyHint:
-  message: "This agent stays here unchanged."
-agentMoveEstimating:
+sessionMoveModeMoveHint:
+  message: "This session becomes read-only here and links to the new one."
+sessionMoveModeCopyHint:
+  message: "This session stays here unchanged."
+sessionMoveEstimating:
   message: "Measuring changes…"
-agentMoveFiles:
+sessionMoveFiles:
   message: "{count, plural, one {# file} other {# files}}"
-agentMoveCommits:
+sessionMoveCommits:
   message: "{count, plural, one {# unpushed commit} other {# unpushed commits}}"
-agentMoveProject:
+sessionMoveProject:
   message: "Into {name}"
-agentMoveSkipped:
+sessionMoveSkipped:
   message: "{count, plural, one {# untracked entry stays behind} other {# untracked entries stay behind}}"
-agentMoveAddProject:
+sessionMoveAddProject:
   message: "Clone the repository on {host}"
-agentMoveStartMove:
+sessionMoveStartMove:
   message: "Move to {host}"
-agentMoveStartCopy:
+sessionMoveStartCopy:
   message: "Copy to {host}"
-agentMovePreparing:
+sessionMovePreparing:
   message: "Packing changes"
-agentMoveSending:
+sessionMoveSending:
   message: "Sending to {host}"
-agentMoveImporting:
+sessionMoveImporting:
   message: "Setting up on {host}"
-agentMoveProgress:
+sessionMoveProgress:
   message: "{sent} / {total} · avg {rate}/s"
-agentMoveDone:
+sessionMoveDone:
   message: "Continued on {host}"
-agentMoveDoneBranch:
+sessionMoveDoneBranch:
   message: "Branch {branch}"
-agentMoveFailed:
+sessionMoveFailed:
   message: "Move failed"
-agentMoveCanceled:
+sessionMoveCanceled:
   message: "Move canceled"
-agentMoveCancel:
+sessionMoveCancel:
   message: "Cancel move"
-agentMoveOpen:
+sessionMoveOpen:
   message: "Open on {host}"
-agentMoveRetry:
+sessionMoveRetry:
   message: "Try again"
-agentMoveBlockBusy:
-  message: "The agent must be idle with nothing queued or waiting for an answer."
-agentMoveBlockMoved:
-  message: "This agent already moved to {host}."
-agentMoveBlockNotRepo:
-  message: "The agent's folder is not a git repository with commits."
-agentMoveBlockNoRemote:
+sessionMoveBlockBusy:
+  message: "The session must be idle with nothing queued or waiting for an answer."
+sessionMoveBlockMoved:
+  message: "This session already moved to {host}."
+sessionMoveBlockNotRepo:
+  message: "The session's folder is not a git repository with commits."
+sessionMoveBlockNoRemote:
   message: "The repository has no origin remote."
-agentMoveBlockLFS:
+sessionMoveBlockLFS:
   message: "Repositories with Git LFS files stay on this host."
-agentMoveBlockSubmodules:
+sessionMoveBlockSubmodules:
   message: "Repositories with git submodules cannot move."
-agentMoveBlockConflicts:
+sessionMoveBlockConflicts:
   message: "Resolve the merge conflicts first."
-agentMoveBlockTooLarge:
+sessionMoveBlockTooLarge:
   message: "{size} of changes is over the {limit} limit. Push the branch first."
-agentMoveBlockTooManyFiles:
+sessionMoveBlockTooManyFiles:
   message: "{files} is over the limit of {limit}."
-agentMoveBlockHostOffline:
+sessionMoveBlockHostOffline:
   message: "{host} is offline."
-agentMoveBlockProviderMissing:
+sessionMoveBlockProviderMissing:
   message: "{provider} is not available on {host}."
-agentMoveBlockProjectMissing:
+sessionMoveBlockProjectMissing:
   message: "{host} has no project with this repository."
-agentMoveBlockBranchDiverged:
-  message: "{branch} on {host} has commits this agent lacks."
-agentMovedBanner:
+sessionMoveBlockBranchDiverged:
+  message: "{branch} on {host} has commits this session lacks."
+sessionMovedBanner:
   message: "Moved to {host}. This conversation is read-only here."
-agentMoveProposalMove:
-  message: "The agent asks to continue on {host}."
-agentMoveProposalCopy:
-  message: "The agent asks to copy itself to {host}."
-agentMoveProposalReview:
+sessionMoveProposalMove:
+  message: "The session asks to continue on {host}."
+sessionMoveProposalCopy:
+  message: "The session asks to copy itself to {host}."
+sessionMoveProposalReview:
   message: "Review"
 workspaceMirrorAction:
   message: "Mirror to local checkout…"
@@ -286,7 +306,7 @@ workspaceMirrorModeLive:
 workspaceMirrorModeOnce:
   message: "Once"
 workspaceMirrorModeLiveHint:
-  message: "Follows the agent's commits and edits until you stop it. Editing the checkout pauses it."
+  message: "Follows the session's commits and edits until you stop it. Editing the checkout pauses it."
 workspaceMirrorModeOnceHint:
   message: "Copies the workspace as it is now."
 workspaceMirrorStart:
@@ -337,40 +357,40 @@ workspaceAutomations:
   message: "{count, plural, one {# automation} other {# automations}}"
 workspaceAutomationsOpen:
   message: Open in Automations
-agentMoveProposalDismiss:
+sessionMoveProposalDismiss:
   message: "Decline"
-agentPRChecksFailed:
+sessionPRChecksFailed:
   message: Checks failed
-agentPRUnresolvedThreads:
+sessionPRUnresolvedThreads:
   message: "{count, plural, one {# unresolved thread} other {# unresolved threads}}"
-agentPRConflict:
+sessionPRConflict:
   message: Merge conflict
-agentPRBehind:
+sessionPRBehind:
   message: Behind the base branch
-agentPRCreated:
-  message: Opened by this agent
-agentPRFailureCLIMissing:
+sessionPRCreated:
+  message: Opened by this session
+sessionPRFailureCLIMissing:
   message: "Install {cli} to follow this change request"
-agentPRFailureNotAuthenticated:
+sessionPRFailureNotAuthenticated:
   message: "Sign in with {command} to follow this change request"
-agentPRFailureNotFound:
+sessionPRFailureNotFound:
   message: Not found, or no access with the signed-in account
-agentPRFailureRateLimited:
+sessionPRFailureRateLimited:
   message: Rate limited; retrying later
-agentPRFailureError:
+sessionPRFailureError:
   message: Status could not be read
-agentDelete:
+sessionDelete:
   message: Delete
-agentCopyMessage:
+sessionCopyMessage:
   message: Copy
-agentWorkingFor:
+sessionWorkingFor:
   message: "Working for {duration}"
-agentWorkedFor:
+sessionWorkedFor:
   message: "Worked for {duration}"
-agentTurnStalled:
+sessionTurnStalled:
   message: "No progress for {minutes} min — turn stopped"
   description: Error shown when the stall watchdog stops a running turn that produced no events.
-agentTurnStalledTools:
+sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
 turnLimitTimeNotice:
@@ -405,16 +425,16 @@ turnLimitUnitTurns:
   message: turns
 turnLimitUnitTokens:
   message: tokens
-agentReasoning:
+sessionReasoning:
   message: Thinking
-agentToolOutput:
+sessionToolOutput:
   message: Output
-agentNoMessages:
+sessionNoMessages:
   message: Start a conversation
-agentNoMessagesHint:
+sessionNoMessagesHint:
   message: Describe a task, reference files with @, or run a slash command.
 composerPlaceholder:
-  message: Ask an agent to work on this workspace...
+  message: Ask a session to work on this workspace...
 composerProvider:
   message: Provider
 composerModel:
@@ -432,8 +452,8 @@ composerVoiceStop:
 composerMicHint:
   message: "Dictate · hold for a voice conversation"
   description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
-composerAgentConfig:
-  message: "Agent configuration"
+composerSessionConfig:
+  message: "Session configuration"
   description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
 composerCommands:
   message: Slash commands
@@ -539,10 +559,10 @@ diffNoteSent:
   message: Sent
 diffSendNotesTo:
   message: Send comments to
-diffSendNotesNewAgent:
-  message: New agent
+diffSendNotesNewSession:
+  message: New session
 diffSendNotesShortcut:
-  message: Send comments to agent
+  message: Send comments to session
 diffNotesClearAll:
   message: Clear all
 diffNotesClearTitle:
@@ -567,12 +587,12 @@ diffCommentToComposerLabel:
   message: Quote in the composer
 diffCommentQuoted:
   message: Quoted in the composer
-diffThreadToAgent:
-  message: To agent
+diffThreadToSession:
+  message: To session
 diffSendTo:
-  message: "Send to {agent}"
-diffSendToNewAgent:
-  message: Send to new agent
+  message: "Send to {session}"
+diffSendToNewSession:
+  message: Send to new session
 diffSendToChoose:
   message: Send to…
 reviewNextFile:
@@ -585,18 +605,18 @@ reviewPrevHunk:
   message: Previous change
 gitPRThreadsUnresolved:
   message: "{count, plural, one {# unresolved thread → Review} other {# unresolved threads → Review}}"
-diffReviewAgent:
+diffReviewSession:
   message: Review
-diffReviewAgentChecks:
+diffReviewSessionChecks:
   message: Checks
-diffReviewAgentAllChecks:
+diffReviewSessionAllChecks:
   message: All applicable checks
-diffReviewAgentRun:
+diffReviewSessionRun:
   message: Run review
-diffReviewAgentChecksSkipped:
+diffReviewSessionChecksSkipped:
   message: Some repository checks could not be read
-reviewNeedsAgent:
-  message: Select an agent whose changes to review
+reviewNeedsSession:
+  message: Select a session whose changes to review
 reviewAttached:
   message: Added to the review already running
 reviewRunning:
@@ -613,8 +633,8 @@ reviewVerdictChanges:
   message: changes requested
 reviewStopped:
   message: Reviewer stopped without a verdict
-reviewSendToAgent:
-  message: Send to agent
+reviewSendToSession:
+  message: Send to session
 reviewOpenInDiff:
   message: Open in diff
 reviewOpenReviewer:
@@ -622,7 +642,7 @@ reviewOpenReviewer:
 reviewDismiss:
   message: Dismiss
 reviewSendPending:
-  message: Sends when the agent is idle
+  message: Sends when the session is idle
 reviewNoteReviewer:
   message: Reviewer
 reviewSeverityInfo:
@@ -724,7 +744,7 @@ sidebarScriptsRunning:
   message: "Running: {names}"
   description: "Tooltip in the workspace list; names are the scripts that run there, separated by commas."
 scriptsConfigure:
-  message: Let an agent set them up
+  message: Let a session set them up
 scriptsConfigFailed:
   message: The scripts in kaji.yaml could not be loaded
 projectsTitle:
@@ -973,16 +993,16 @@ settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
   message: Tunnels & Hub
-settingsAgentAutomation:
-  message: "Agent automation"
+settingsSessionAutomation:
+  message: "Session automation"
 settingsComputerAccess:
   message: "Browser & computer access"
 settingsAllOff:
   message: "All off"
 settingsEnabledCount:
   message: "{count} enabled"
-settingsGroupAgents:
-  message: Agents
+settingsGroupSessions:
+  message: Sessions
 settingsGroupCode:
   message: Code
 settingsGroupConnections:
@@ -1064,7 +1084,7 @@ usageTabQuotas:
 usageTabResources:
   message: "Resources"
 resourcesEmpty:
-  message: "No agents, terminals or scripts are running."
+  message: "No sessions, terminals or scripts are running."
 resourcesSortMemory:
   message: "Memory"
 resourcesSortCPU:
@@ -1073,8 +1093,8 @@ resourcesSortName:
   message: "Name"
 resourcesOther:
   message: "Other"
-resourcesKindAgent:
-  message: "Agent"
+resourcesKindSession:
+  message: "Session"
 resourcesKindTerminal:
   message: "Terminal"
 resourcesKindScript:
@@ -1085,14 +1105,14 @@ resourcesEnd:
   message: "End"
 resourcesEndTitle:
   message: "End {name}?"
-resourcesEndAgent:
-  message: "Stops the agent's running turn and every process it started. The conversation stays."
+resourcesEndSession:
+  message: "Stops the session's running turn and every process it started. The conversation stays."
 resourcesEndTerminal:
   message: "Closes the terminal and every process running in it."
 resourcesEndScript:
   message: "Stops the script and its process group."
 pressureMemoryTitle:
-  message: "Memory is slowing agents down"
+  message: "Memory is slowing sessions down"
 pressureDiskTitle:
   message: "Almost out of disk space"
 pressureCPUTitle:
@@ -1132,7 +1152,7 @@ workflowsCancel:
 workflowsGateWaiting:
   message: Approval Required
 profilesTitle:
-  message: Agent Profiles
+  message: Session Profiles
 profilesSubtitle:
   message: Save reusable provider, model, mode, reasoning effort, and system prompt presets.
 profilesNewTitle:
@@ -1145,8 +1165,8 @@ profilesApply:
   message: Apply
 profileApplied:
   message: "Applied profile {name}"
-profileAppliedToAgent:
-  message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new agents."
+profileAppliedToSession:
+  message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new sessions."
 skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
@@ -1326,7 +1346,7 @@ toolOutputLabel:
 toolDiffLabel:
   message: File Changes
 rewindModalTitle:
-  message: Rewind Agent
+  message: Rewind Session
 rewindModeConversation:
   message: Conversation only
 rewindModeFiles:
@@ -1388,7 +1408,7 @@ voiceAudioInvalid:
 voicePlaybackFailed:
   message: "Couldn't play audio: {error}"
 voiceStateThinking:
-  message: Agent thinking…
+  message: Thinking…
 voiceStateSpeaking:
   message: Speaking…
 voiceEndSession:
@@ -1411,10 +1431,10 @@ workspaceCreatedByUser:
   message: "Created in the app"
 workspaceCreatedByCLI:
   message: "Created from the CLI"
-workspaceCreatedByAgent:
-  message: "Created by an agent"
-workspaceCreatedByNamedAgent:
-  message: "Created by {agent}"
+workspaceCreatedBySession:
+  message: "Created by a session"
+workspaceCreatedByNamedSession:
+  message: "Created by {session}"
 workspaceCreatedByOtherClient:
   message: "Created from another device"
 workspaceCreatedBySchedule:
@@ -1511,6 +1531,32 @@ visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
   message: "Open"
+workerTitle:
+  message: "Worker"
+workerNone:
+  message: "None"
+workerRunning:
+  message: "Working"
+workerBackground:
+  message: "Background work"
+workerIdle:
+  message: "Idle"
+workerDetail:
+  message: "The process that runs this session. Kaji starts and ends it by itself."
+workerNoneDetail:
+  message: "No worker runs for this session. Its next turn starts one if it needs it."
+workerState:
+  message: "State"
+workerTurn:
+  message: "Current turn"
+workerVersion:
+  message: "Version"
+workerProcess:
+  message: "Process"
+workerDaemon:
+  message: "Attached to daemon"
+workerOutdated:
+  message: "The daemon runs another build. Once this worker has no work left, the next turn starts a new one."
 contextWindowTitle:
   message: Context Window Breakdown
 contextWindowUsage:
@@ -1597,7 +1643,7 @@ chatDropFilesTitle:
 chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
-  message: Images and source files will be uploaded to the active agent
+  message: Images and source files will be uploaded to the active session
 navStudio:
   message: "CEO Studio"
 studioEndShift:
@@ -1837,7 +1883,7 @@ studioAgendaTitle:
 studioParallel:
   message: "Parallel turns"
 studioTurns:
-  message: "Estimated agent turns"
+  message: "Estimated session turns"
 studioSwarmRange:
   message: "Enter 2–64 members and a parallel limit from 1 to the team size."
 studioSwarmOffice:
@@ -2113,7 +2159,7 @@ studioPractice:
 studioDemo:
   message: "Demo team · simulated work only"
 studioReal:
-  message: "Live agents use the lead’s permissions and may incur provider charges."
+  message: "Live sessions use the lead’s permissions and may incur provider charges."
 studioHire:
   message: "Hire on dispatch"
 studioContinue:
@@ -2153,7 +2199,7 @@ studioWaiting:
 studioEmpty:
   message: "Your first commission starts the company timeline."
 navFleet:
-  message: Agent Fleet
+  message: Session Fleet
 navHome:
   message: "Home"
 navMore:
@@ -2162,7 +2208,7 @@ navSpaces:
   message: "Spaces"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
-  message: Agent Fleet & Kanban
+  message: Session Fleet & Kanban
 fleetSubtitle:
   message: Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.
 fleetViewLanes:
@@ -2279,8 +2325,8 @@ cleanupKeepWaiting:
   message: "{days, plural, one {Inactive rule in # day} other {Inactive rule in # days}}"
 cleanupKeepRecentlyActive:
   message: Active in the last hour
-cleanupKeepAgentRunning:
-  message: Agent running
+cleanupKeepSessionRunning:
+  message: Session running
 cleanupKeepTerminalRunning:
   message: Terminal running a command
 cleanupKeepSetupRunning:
@@ -2416,7 +2462,7 @@ sidebarProjectHint:
   message: "Group by project?"
 sidebarStatusApproval:
   message: "Approval"
-  description: "Status of a sidebar row whose agent waits on a permission prompt."
+  description: "Status of a sidebar row whose session waits on a permission prompt."
 sidebarStatusQuestion:
   message: "Question"
 sidebarStatusLimit:
@@ -2436,7 +2482,7 @@ arenaSubtitle:
 arenaBaseRepo:
   message: Base workspace / repository
 arenaPromptPlaceholder:
-  message: Describe the feature or fix to race across parallel worktree agents…
+  message: Describe the feature or fix to race across parallel worktree sessions…
 arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
@@ -2448,13 +2494,13 @@ workspaceEnvSaved:
 browserDesignMode:
   message: Design Mode
 browserDesignHint:
-  message: Click any element in the page to capture its selector, HTML, and computed CSS for your agent.
+  message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
 browserDesignCaptureSample:
   message: Pick active element
 browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
-  message: Send to Agent
+  message: Send to Session
 explorerPorts:
   message: Ports
 explorerPortsEmpty:
@@ -2476,9 +2522,9 @@ wsEnvSyncDisk:
 secretsTitle:
   message: Secrets
 secretsSubtitle:
-  message: Injected into agents, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.
+  message: Injected into sessions, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.
 secretsModelNote:
-  message: Masking happens in Kaji. A model still sees a value its agent prints, because the provider receives the output first.
+  message: Masking happens in Kaji. A model still sees a value its session prints, because the provider receives the output first.
 secretsEmpty:
   message: No secrets
 secretsAdd:
@@ -2541,8 +2587,8 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
-gitChecksSendAgent:
-  message: Send Failing Checks to Agent
+gitChecksSendSession:
+  message: Send Failing Checks to Session
 settingsAccess:
   message: Access
 accessClientsTitle:
@@ -2568,11 +2614,11 @@ accessPresetOwnerDesc:
 accessPresetOperator:
   message: Operator
 accessPresetOperatorDesc:
-  message: Run agents, edit files and terminals, manage workspaces and automations
+  message: Run sessions, edit files and terminals, manage workspaces and automations
 accessPresetViewer:
   message: Viewer
 accessPresetViewerDesc:
-  message: Read workspaces, agents, and daemon status
+  message: Read workspaces, sessions, and daemon status
 accessPresetCustom:
   message: Custom
 accessCreateInvite:
@@ -2616,15 +2662,15 @@ accessMCPNamePlaceholder:
 accessMCPPresetRead:
   message: Read only
 accessMCPPresetReadDesc:
-  message: Inspect workspaces, agents, schedules, and chats
+  message: Inspect workspaces, sessions, schedules, and chats
 accessMCPPresetSupervised:
   message: Supervised
 accessMCPPresetSupervisedDesc:
-  message: Also start, message, and stop agents that ask before risky tools
+  message: Also start, message, and stop sessions that ask before risky tools
 accessMCPPresetFull:
   message: Full access
 accessMCPPresetFullDesc:
-  message: Also manage workspaces, terminals, schedules, and approval-skipping agents
+  message: Also manage workspaces, terminals, schedules, and approval-skipping sessions
 accessMCPExpiry:
   message: Sign-in lasts
 accessMCPDays:
@@ -2658,9 +2704,9 @@ accessMCPExpired:
 creatingWorkspace:
   message: Creating workspace…
   description: Create button label while a new workspace is being provisioned.
-startingAgent:
-  message: Starting agent…
-  description: Create button label while the new workspace's first agent starts.
+startingSession:
+  message: Starting session…
+  description: Create button label while the new workspace's first session starts.
 sendingPrompt:
   message: Sending prompt…
   description: Create button label while the new workspace's initial prompt is sent.
@@ -2677,7 +2723,7 @@ timelineReconnecting:
   message: Reconnecting
   description: Status shown in a chat while its host connection is down.
 timelineSyncFailed:
-  message: Couldn't refresh agent history.
+  message: Couldn't refresh session history.
 timelineSyncRetry:
   message: Retry
 timelineJumpToPrompt:
@@ -2693,7 +2739,7 @@ inboxNeedsYou:
   message: "Needs you"
 inboxDrafts:
   message: "Drafts"
-  description: "Sidebar group of workspaces no agent has worked on yet."
+  description: "Sidebar group of workspaces no session has worked on yet."
 inboxWorking:
   message: "Working"
 inboxSnoozed:
@@ -2745,7 +2791,7 @@ inboxSnoozeInvalid:
   message: "Pick a time within the next year."
 attentionNeedsPermission:
   message: "Needs permission"
-  description: "Accessibility name of the sidebar status glyph of a workspace whose agent waits on a permission prompt."
+  description: "Accessibility name of the sidebar status glyph of a workspace whose session waits on a permission prompt."
 attentionHasQuestion:
   message: "Has a question"
 attentionFailed:
@@ -2757,30 +2803,30 @@ attentionReady:
   description: "Accessibility name of the status glyph of a workspace with an unread finish."
 attentionWorking:
   message: "Working"
-attentionWaitingAgents:
-  message: "Waiting for {count, plural, one {# agent} other {# agents}}"
-  description: "Status of a workspace whose agent ended its turn and goes on when the other agents it waits for are done."
+attentionWaitingSessions:
+  message: "Waiting for {count, plural, one {# session} other {# sessions}}"
+  description: "Status of a workspace whose session ended its turn and goes on when the other sessions it waits for are done."
 attentionWaitingLock:
   message: "Waiting for lock {name}"
-  description: "Status of a workspace whose agent goes on when it gets the lock called name, which another agent holds."
+  description: "Status of a workspace whose session goes on when it gets the lock called name, which another session holds."
 activityWriting:
   message: "Writing code"
-  description: "Status of an agent that changes files. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that changes files. Shown in the narrow workspace list, so keep it short."
 activityTesting:
   message: "Running tests"
-  description: "Status of an agent that runs tests. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that runs tests. Shown in the narrow workspace list, so keep it short."
 activityBuilding:
   message: "Compiling"
-  description: "Status of an agent that compiles or bundles. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that compiles or bundles. Shown in the narrow workspace list, so keep it short."
 activityReading:
   message: "Reading"
-  description: "Status of an agent that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that reads or searches files or pages. Shown in the narrow workspace list, so keep it short."
 activityCommand:
   message: "Running command"
-  description: "Status of an agent that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that runs a shell command that is neither a test nor a build. Shown in the narrow workspace list, so keep it short."
 activityWaiting:
   message: "Waiting"
-  description: "Status of an agent that goes on once a subagent, another agent or a command it waits for is done. Shown in the narrow workspace list, so keep it short."
+  description: "Status of a session that goes on once a subagent, another session or a command it waits for is done. Shown in the narrow workspace list, so keep it short."
 attentionSnoozed:
   message: "Snoozed"
 attentionIdle:
@@ -2838,7 +2884,7 @@ settingsNotifications:
 notifyEnabled:
   message: Enable notifications
 notifyEnabledDetail:
-  message: Receive notifications from agents and terminals on this device
+  message: Receive notifications from sessions and terminals on this device
 notifyPausedDetail:
   message: All notifications are paused on this device
 notifyPlaySound:
@@ -2874,23 +2920,23 @@ notifyTestNotShown:
 notifyTestTitle:
   message: "Kaji notifications work"
 notifyTestBody:
-  message: "Agents and terminals will notify you like this."
+  message: "Sessions and terminals will notify you like this."
 notifyEvents:
   message: Events
-notifyTitleAgentPermission:
-  message: Agent needs permission
-notifyAgentPermissionDetail:
+notifyTitleSessionPermission:
+  message: Session needs permission
+notifySessionPermissionDetail:
   message: Approvals, plans, and questions
-notifyAgentErrorLabel:
-  message: Agent errored
-notifyAgentErrorDetail:
-  message: When an agent stops with an error
-notifyTitleAgentError:
-  message: Agent needs attention
-notifyTitleAgentFinished:
-  message: Agent finished
-notifyAgentFinishedDetail:
-  message: When an agent completes a turn
+notifySessionErrorLabel:
+  message: Session errored
+notifySessionErrorDetail:
+  message: When a session stops with an error
+notifyTitleSessionError:
+  message: Session needs attention
+notifyTitleSessionFinished:
+  message: Session finished
+notifySessionFinishedDetail:
+  message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
   message: Terminal needs input
 notifyTerminalNeedsInputDetail:
@@ -2902,7 +2948,7 @@ notifyTerminalFinishedDetail:
 notifyMutedUrgent:
   message: "Prompts from muted workspaces"
 notifyMutedUrgentDetail:
-  message: "Permission requests and questions still notify when a workspace or agent is muted"
+  message: "Permission requests and questions still notify when a workspace or session is muted"
 notifyPermission:
   message: System permission
 notifyPermissionGranted:
@@ -2916,19 +2962,60 @@ notifyPermissionUnavailable:
 notifyPermissionAllow:
   message: Allow
 notifyActionNotDelivered:
-  message: "Could not reach the daemon. Open the agent to answer."
+  message: "Could not reach the daemon. Open the session to answer."
 notifyActionStale:
   message: "This request was already handled or has changed."
-settingsAgentTools:
-  message: Agent tools
+widgetSessionsName:
+  message: "Sessions"
+  description: "The name of the Home Screen widget in the system widget gallery."
+widgetSessionsDescription:
+  message: "Sessions that are running or waiting for you."
+  description: "What the widget shows, in the system widget gallery."
+liveActivity:
+  message: "Live Activity"
+  description: "Setting: keep the running sessions on the Lock Screen and in the Dynamic Island, as Apple calls it; an ongoing notification on Android."
+liveActivityDetail:
+  message: "Shows running sessions by title on the Lock Screen"
+liveApprovals:
+  message: "Approve from the Lock Screen"
+liveApprovalsDetail:
+  message: "Shows short commands there, with Allow once and Deny"
+liveApprovalsDetailUnlocked:
+  message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
+  description: "Android only, where the system lets anyone holding the phone press the buttons."
+liveWaitingApproval:
+  message: "Waiting for approval"
+liveWaitingAnswer:
+  message: "Waiting for an answer"
+liveFinished:
+  message: "Finished"
+liveSending:
+  message: "Sending…"
+  description: "Shown on the Lock Screen while an Allow once or Deny is on its way to the computer."
+liveUnconfirmed:
+  message: "Not confirmed. Open Kaji to answer."
+  description: "Shown on the Lock Screen when Allow once or Deny did not reach the computer, or it did not reply."
+liveMore:
+  message: "{count} more running"
+  description: "count is how many other sessions run."
+liveAsOf:
+  message: "as of {time}"
+  description: "When the Lock Screen or a widget last heard from the computer; time is a time of day, as 15:04."
+liveWhileRunning:
+  message: "while Kaji runs"
+  description: "In the title of the Android notification that asks to allow a command, after the time: its buttons do nothing once Kaji is closed. Keep it as short as this."
+liveNone:
+  message: "No sessions running"
+settingsSessionTools:
+  message: Session tools
 settingsKajiTools:
-  message: Kaji tools for agents
+  message: Kaji tools for sessions
 settingsKajiToolsDesc:
-  message: Agents launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+  message: Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
 settingsToolGroupOrchestration:
   message: Orchestration
 settingsToolGroupOrchestrationDesc:
-  message: Agents, queues and providers
+  message: Sessions, queues and providers
 settingsToolGroupWorkspace:
   message: Workspaces
 settingsToolGroupWorkspaceDesc:
@@ -2944,13 +3031,13 @@ settingsToolGroupBrowser:
 settingsToolGroupVisuals:
   message: "Visual replies"
 settingsToolGroupVisualsDesc:
-  message: "Charts, tables and diagrams agents show in the chat"
+  message: "Charts, tables and diagrams sessions show in the chat"
 composerSubagents:
   message: "Subagents: {model}"
-  description: "What the agents run that this agent creates; model is a model's name or composerSubagentsFollow."
+  description: "What the sessions run that this session creates; model is a model's name or composerSubagentsFollow."
 composerSubagentsFollow:
-  message: "Same as the main agent"
-  description: "The choice that subagents run the same model as the agent that creates them."
+  message: "Same as the main session"
+  description: "The choice that subagents run the same model as the session that creates them."
 composerSubagentsScope:
   message: "For every conversation on {host}"
   description: "Heading of the subagent model menu; host is the computer's name."
@@ -3047,9 +3134,9 @@ subagentDetach:
 subagentDetachTitle:
   message: "Detach subagent?"
 subagentDetachMessage:
-  message: "{title} will leave this track and continue as a standalone agent."
+  message: "{title} will leave this track and continue as a standalone session."
 subagentParent:
-  message: "Parent agent"
+  message: "Parent session"
 subagentStatusRunning:
   message: "Running"
 subagentStatusIdle:
@@ -3083,13 +3170,13 @@ sideChatOpenMain:
 sideChatPlaceholder:
   message: "Ask about this conversation"
 sideChatEmpty:
-  message: "Ask a quick question while the agent keeps working."
+  message: "Ask a quick question while the session keeps working."
 sideChatNoAnswer:
   message: "The side chat has no answer yet"
-sideChatNeedsAgent:
-  message: "Open an agent to start a side chat"
-compactNeedsAgent:
-  message: "Open an agent to compact its conversation"
+sideChatNeedsSession:
+  message: "Open a session to start a side chat"
+compactNeedsSession:
+  message: "Open a session to compact its conversation"
 connRelayRemoved:
   message: "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
 connAnyTLSRefused:
@@ -3100,22 +3187,22 @@ connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
-agentSplitOpen:
+sessionSplitOpen:
   message: "Open in split"
-agentSplitToggle:
-  message: "Toggle agent split"
-agentSplitSwap:
+sessionSplitToggle:
+  message: "Toggle session split"
+sessionSplitSwap:
   message: "Swap"
-agentSplitOpenMain:
+sessionSplitOpenMain:
   message: "Open in main view"
-agentSplitUngroup:
+sessionSplitUngroup:
   message: "Ungroup"
-agentSplitEmpty:
+sessionSplitEmpty:
   message: "No messages yet."
-agentSplitPlaceholder:
-  message: "Message this agent"
-agentSplitNoOther:
-  message: "No other agent to open beside this one"
+sessionSplitPlaceholder:
+  message: "Message this session"
+sessionSplitNoOther:
+  message: "No other session to open beside this one"
 setupTitle:
   message: Worktree setup
 setupStatusRunning:
@@ -3217,7 +3304,7 @@ gitRecoveryInstruction:
 gitRecoveryTarget:
   message: Send to
 gitRecoveryFix:
-  message: Fix with agent
+  message: Fix with session
 gitRenameBranch:
   message: Rename branch
 gitBranchRenamed:
@@ -3238,12 +3325,12 @@ gitShipTargetBranchUpdate:
   message: "Push branch {branch} and update its open PR"
 gitShipTargetCustom:
   message: "Run the saved prompt {prompt} on {branch}"
-gitShipAgent:
-  message: "Agent: {agent}"
-gitShipNewAgent:
-  message: "Agent: a new agent"
+gitShipSession:
+  message: "Session: {session}"
+gitShipNewSession:
+  message: "Session: a new session"
 gitShipSent:
-  message: "Shipping with {agent}"
+  message: "Shipping with {session}"
 gitShipping:
   message: Shipping
 shipApprove:
@@ -3253,7 +3340,7 @@ shipAnswer:
 shipStop:
   message: Stop
 shipResolve:
-  message: Resolve with agent
+  message: Resolve with session
 shipRebase:
   message: "Rebase onto {upstream}"
 shipReview:
@@ -3273,7 +3360,7 @@ shipCreatePR:
 shipCreatePRForm:
   message: "Create {cr}…"
 shipFixChecks:
-  message: Send failed checks to agent
+  message: Send failed checks to session
 shipMerge:
   message: Merge
 shipArchive:
@@ -3359,7 +3446,7 @@ shipCommitFileToggle:
 gitRestack:
   message: Restack commits
 gitRestackSent:
-  message: "Restacking {count, plural, one {# commit} other {# commits}} with {agent}"
+  message: "Restacking {count, plural, one {# commit} other {# commits}} with {session}"
 gitRestackDone:
   message: "Restacked: {from} → {count, plural, one {# commit} other {# commits}}"
 gitRestackViewCommits:
@@ -3396,8 +3483,8 @@ gitCheckNoFailedJobs:
   message: No failed job logs are available for this check
 gitOpenInBrowser:
   message: Open in browser
-gitSendLogsToAgent:
-  message: Send logs to agent
+gitSendLogsToSession:
+  message: Send logs to session
 gitReviews:
   message: Reviews
 gitReviewsEmpty:
@@ -3423,11 +3510,11 @@ diffTurnInProgress:
 diffTurnStat:
   message: "+{additions} −{deletions} · {files, plural, one {# file} other {# files}}"
 diffNoTurns:
-  message: No agent turn with a checkpoint yet
+  message: No session turn with a checkpoint yet
 diffCheckpointMissing:
   message: This turn's checkpoint is no longer in the repository
 diffSharedWorktree:
-  message: "Shared worktree: other agents ran here during this turn, so their edits are included"
+  message: "Shared worktree: other sessions ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
 diffFileOrder:
@@ -3579,7 +3666,7 @@ metadataSaveError:
 autoReviewTitle:
   message: "Auto review"
 autoReviewDescription:
-  message: "The model that reviews tool requests of agents in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
+  message: "The model that reviews tool requests of sessions in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation model"
 autoReviewModel:
   message: "Reviewer model"
 autoReviewModelHint:
@@ -3591,7 +3678,7 @@ autoReviewSaveError:
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:
-  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one agent with kaji agent limits.
+  message: Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.
 settingsLimitsTurnTime:
   message: Turn time limit
 settingsLimitsTurnTimeDetail:
@@ -3600,14 +3687,14 @@ settingsLimitsTurnCost:
   message: Turn cost limit
 settingsLimitsCostDetail:
   message: Stops a turn that costs more
-settingsLimitsAgentCost:
-  message: Cost cap per agent
-settingsLimitsAgentCostDetail:
-  message: Holds an agent's next turn until you raise its cap
+settingsLimitsSessionCost:
+  message: Cost cap per session
+settingsLimitsSessionCostDetail:
+  message: Holds a session's next turn until you raise its cap
 settingsLimitsChildTurns:
   message: Subagent turn budget
 settingsLimitsChildDetail:
-  message: For agents another agent creates without a budget; they are warned at 80%
+  message: For sessions another session creates without a budget; they are warned at 80%
 settingsLimitsChildTokens:
   message: Subagent token budget
 settingsLimitsChildCost:
@@ -3697,7 +3784,7 @@ terminalNewFromProfile:
 newWsLaunch:
   message: Launch
 newWsLaunchChat:
-  message: Chat agent
+  message: Chat session
 newWsLaunchTerminal:
   message: Blank terminal
 settingsTerminalHooks:
@@ -3766,14 +3853,14 @@ schedulesTimezone:
   message: "Time zone"
 schedulesTarget:
   message: "Target"
-schedulesTargetNewAgent:
-  message: "New agent each run"
-schedulesTargetExistingAgent:
-  message: "Existing agent (heartbeat)"
-schedulesAgent:
-  message: "Agent"
-schedulesAgentRequired:
-  message: "Choose the agent to send the prompt to"
+schedulesTargetNewSession:
+  message: "New session each run"
+schedulesTargetExistingSession:
+  message: "Existing session (heartbeat)"
+schedulesSession:
+  message: "Session"
+schedulesSessionRequired:
+  message: "Choose the session to send the prompt to"
 schedulesProvider:
   message: "Provider"
 schedulesModel:
@@ -3797,13 +3884,13 @@ schedulesArchiveOnFinish:
 schedulesPreRun:
   message: "Pre-run check"
 schedulesPreRunDetail:
-  message: "Exit 0 runs the agent, exit 2 skips the run"
+  message: "Exit 0 runs the session, exit 2 skips the run"
 schedulesPreRunTimeout:
   message: "Check timeout"
 schedulesSilent:
   message: "Silent runs"
 schedulesSilentDetail:
-  message: "Notify only when the agent asks for you"
+  message: "Notify only when the session asks for you"
 schedulesWebhook:
   message: "Webhook"
 schedulesWebhookOff:
@@ -3880,10 +3967,10 @@ schedulesRuntimeDeferred:
   message: "{count} deferred"
 schedulesDeferredBadge:
   message: "Deferred ×{count}"
-schedulesDeferredAgentRunning:
-  message: "Agent busy, retry {time}"
+schedulesDeferredSessionRunning:
+  message: "Session busy, retry {time}"
 schedulesDeferredUserActive:
-  message: "Agent in a conversation, retry {time}"
+  message: "Session in a conversation, retry {time}"
 schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
 schedulesDeferredDaemonRestart:
@@ -3921,7 +4008,7 @@ daemonStart:
 daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
-  message: "Agents keep working when Kaji is closed"
+  message: "Sessions keep working when Kaji is closed"
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:
@@ -3931,17 +4018,17 @@ daemonManageBuiltIn:
 daemonManageBuiltInDetail:
   message: "Applies at next launch"
 daemonQuitGuard:
-  message: "Confirm quit while agents run"
+  message: "Confirm quit while sessions run"
 daemonQuitGuardDetail:
-  message: "Quitting asks twice when it would stop running agents"
+  message: "Quitting asks twice when it would stop running sessions"
 daemonKeepAwake:
   message: "Keep computer awake"
 daemonKeepAwakeOff:
   message: "Off"
 daemonKeepAwakeOn:
   message: "On"
-daemonKeepAwakeAgent:
-  message: "While agents run"
+daemonKeepAwakeSession:
+  message: "While sessions run"
 daemonKeepAwakeActive:
   message: "Keeping the computer awake"
 daemonKeepAwakeFailed:
@@ -3953,17 +4040,19 @@ daemonRunningWorkDetail:
 daemonBusyIdle:
   message: "Idle"
 daemonBusyTurns:
-  message: "{count, plural, one {# running agent} other {# running agents}}"
+  message: "{count, plural, one {# running session} other {# running sessions}}"
 daemonBusySchedules:
   message: "{count, plural, one {# schedule run} other {# schedule runs}}"
 daemonBusyWorkflows:
   message: "{count, plural, one {# workflow run} other {# workflow runs}}"
 daemonBusyMoves:
-  message: "{count, plural, one {# agent move} other {# agent moves}}"
+  message: "{count, plural, one {# session move} other {# session moves}}"
 daemonBusyKilnJobs:
   message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
 daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
+daemonBusyGitCommands:
+  message: "{count, plural, one {# Git command} other {# Git commands}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4012,8 +4101,8 @@ daemonUpdateConfirmTitle:
   message: "Restart the daemon now?"
 daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
-quitGuardAgentsRunning:
-  message: "{count, plural, one {# agent running} other {# agents running}}"
+quitGuardSessionsRunning:
+  message: "{count, plural, one {# session running} other {# sessions running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -4022,6 +4111,90 @@ daemonRunAsService:
   message: "Run as a login service"
 daemonRunAsServiceDetail:
   message: "Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app"
+clusterTitle:
+  message: "Running daemons"
+clusterBalancer:
+  message: "Load balancer"
+clusterBalancerDetail:
+  message: "Clients and workers connect only to it, and it picks the daemon for each of them"
+clusterAlone:
+  message: "Does all work, without a load balancer"
+clusterActive:
+  message: "Active"
+clusterDraining:
+  message: "Draining"
+clusterUpdating:
+  message: "Updating"
+clusterWaiting:
+  message: "Waiting"
+clusterFailed:
+  message: "Failed"
+clusterNewWork:
+  message: "The load balancer sends all work here"
+clusterDrainingDetail:
+  message: "The load balancer sends no work here; leaves when its scripts end"
+clusterStandbyDetail:
+  message: "Starting; the load balancer sends work here once it is ready"
+clusterUptime:
+  message: "up {time}"
+clusterWorkers:
+  message: "{count, plural, one {# worker} other {# workers}}"
+clusterTerminals:
+  message: "{count, plural, one {# terminal} other {# terminals}}"
+clusterScripts:
+  message: "{count, plural, one {# script} other {# scripts}}"
+clusterLastChange:
+  message: "Last change"
+clusterRolloutRunning:
+  message: "The load balancer is moving work from v{from} to v{to}"
+clusterRolloutWaiting:
+  message: "The load balancer moves work to v{to} once the daemon is free ({reason})"
+clusterRolloutFailed:
+  message: "The load balancer did not move work to v{to}: {reason}"
+clusterRolloutDone:
+  message: "The load balancer moved work from v{from} to v{to}"
+clusterUpdates:
+  message: "Daemon updates"
+clusterUnmanaged:
+  message: "This daemon is updated by the app that started it"
+clusterUpdateOwnBuild:
+  message: "This is not an official release, so it does not update itself"
+clusterUpdateChecking:
+  message: "Looking for a newer release"
+clusterUpdateInstalling:
+  message: "Installing v{version}"
+clusterUpdateCurrent:
+  message: "This is the newest release"
+clusterUpdateWaiting:
+  message: "v{version} waits until the daemon is free"
+clusterUpdateSkipped:
+  message: "v{version} did not work here and is skipped until you choose Update now"
+clusterUpdateError:
+  message: "Could not look for a release: {reason}"
+clusterUpdateOff:
+  message: "Automatic updates are off"
+clusterUpdatePinned:
+  message: "A local build is selected and stays"
+clusterUpdateSoon:
+  message: "The first check runs soon"
+clusterUpdateNow:
+  message: "Update now"
+clusterDrain:
+  message: "Drain"
+clusterRollBack:
+  message: "Roll back"
+clusterStopScripts:
+  message: "Stop scripts"
+clusterDrainTitle:
+  message: "Drain this daemon?"
+clusterDrainActiveText:
+  message: "The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect."
+clusterDrainScriptsText:
+  message: "{count, plural, one {This stops the # script it still runs, and the daemon leaves.} other {This stops the # scripts it still runs, and the daemon leaves.}}"
+clusterRollBackTitle:
+  message: "Roll back to v{version}?"
+clusterRollBackText:
+  message: "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
 daemonLogs:
   message: "Logs"
 daemonViewLogs:
@@ -4145,7 +4318,7 @@ hostSetupErrFailed:
 hostUpgradeRunning:
   message: "Updating Kaji on {host} to {version}"
 hostUpgradeKeepsWork:
-  message: "Its agents and terminals keep running"
+  message: "Its sessions and terminals keep running"
 hostUpgradeDone:
   message: "Kaji on {host} is now {version}"
 hostUpgradeFailed:
@@ -4207,11 +4380,11 @@ pluginsHooks:
 pluginsHookPriority:
   message: "Priority {priority}"
 pluginsHookTurnBefore:
-  message: "Can rewrite or cancel each prompt before the agent receives it."
+  message: "Can rewrite or cancel each prompt before the session receives it."
 pluginsHookPermissionBefore:
-  message: "Can approve or deny tool requests before auto review or you see them. Agents in Full access never ask."
+  message: "Can approve or deny tool requests before auto review or you see them. Sessions in Full access never ask."
 pluginsHookTurnAfter:
-  message: "Can ask an idle agent to continue, at most 3 turns in a row."
+  message: "Can ask an idle session to continue, at most 3 turns in a row."
 pluginsCheckUpdates:
   message: "Check for updates"
 pluginsApplyUpdate:
@@ -4230,16 +4403,16 @@ pluginsColorThemeDefault:
   message: "Default"
 pluginsActions:
   message: "Actions"
-browserAgentTab:
-  message: Opened by agent
+browserSessionTab:
+  message: Opened by session
 browserViewportReset:
   message: Reset viewport
 browserCopyHostName:
   message: Copy browser host name
 settingsBrowserTools:
-  message: Agent browser tools
+  message: Session browser tools
 settingsBrowserToolsDetail:
-  message: Let agents open, read and control browser tabs through the browser_* MCP tools
+  message: Let sessions open, read and control browser tabs through the browser_* MCP tools
 settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
@@ -4247,11 +4420,11 @@ settingsUsageLimitAutoResumeDetail:
 settingsReviewAutoSend:
   message: Send review findings automatically
 settingsReviewAutoSendDetail:
-  message: "When a review agent finishes with findings, send them to the reviewed agent once it is idle. A repository's kaji.yaml review.auto_send overrides this"
+  message: "When a review session finishes with findings, send them to the reviewed session once it is idle. A repository's kaji.yaml review.auto_send overrides this"
 settingsAutoCompact:
   message: Auto-compact context
 settingsAutoCompactDetail:
-  message: Once a finished turn fills an agent's context window to the threshold, compact it with the provider's native /compact before the agent continues
+  message: Once a finished turn fills a session's context window to the threshold, compact it with the provider's native /compact before the session continues
 settingsAutoCompactThreshold:
   message: Auto-compact threshold
 settingsAutoCompactInstructions:
@@ -4267,7 +4440,7 @@ voiceStateMuted:
 voiceStateTranscribing:
   message: Transcribing…
 voiceAssistantToggle:
-  message: Send voice mode to a voice assistant agent
+  message: Send voice mode to a voice assistant session
 voiceAssistantProvider:
   message: Voice assistant provider
 voiceLanguage:
@@ -4316,10 +4489,10 @@ skillsBundleKeep:
   message: Keep
 skillsBundleFolders:
   message: "Installed into {folders}"
-agentArchivedToast:
+sessionArchivedToast:
   message: "Archived {title}"
-agentNothingToArchive:
-  message: No agent to archive
+sessionNothingToArchive:
+  message: No session to archive
 queueOrder:
   message: Reorder message
 queueFirst:
@@ -4356,18 +4529,18 @@ shareTitle:
   message: Share to Kaji
 shareHost:
   message: Host
-shareExistingAgent:
-  message: Existing agent
-shareNewAgent:
-  message: New agent
+shareExistingSession:
+  message: Existing session
+shareNewSession:
+  message: New session
 shareWorkspace:
   message: Workspace
 shareMessage:
   message: Message
-shareSearchAgents:
-  message: Search agents
-shareNoAgents:
-  message: No agents match
+shareSearchSessions:
+  message: Search sessions
+shareNoSessions:
+  message: No sessions match
 shareHostOffline:
   message: The host is offline. The message waits and sends when it connects.
 shareDiscard:
@@ -4408,10 +4581,10 @@ chatMoreActions:
 composerSendBackground:
   message: Start in background
 composerSendAndNew:
-  message: Send and start new agent
+  message: Send and start new session
 composerSendSteer:
   message: Steer running turn
-agentSteered:
+sessionSteered:
   message: "Message sent"
 composerSteerQueued:
   message: Attachments cannot join a running turn, so the message was queued
@@ -4427,7 +4600,7 @@ composerQuote:
   message: Quote
 composerQuoteClipped:
   message: "Quote shortened to {limit} characters"
-composerReferenceAgent:
+composerReferenceSession:
   message: Reference in prompt
 composerCopyPromptLink:
   message: Copy prompt link
@@ -4494,9 +4667,9 @@ savedPromptTypeBool:
 savedPromptTypeNumber:
   message: Number
 savedPromptRunSettings:
-  message: New agent settings
+  message: New session settings
 savedPromptRunSettingsDetail:
-  message: Used when the prompt starts an agent; empty ones keep the composer's choice
+  message: Used when the prompt starts a session; empty ones keep the composer's choice
 savedPromptProviderAny:
   message: Composer's choice
 savedPromptSaved:
@@ -4576,7 +4749,7 @@ chatDetailLevelTitle:
 chatDisplayLabel:
   message: Chat display
 chatDisplayDescription:
-  message: How much of an agent's work the chat shows
+  message: How much of a session's work the chat shows
 chatDisplayFull:
   message: Full
 chatDisplayCollapseToolCalls:
@@ -4671,8 +4844,8 @@ goalTurnRowOf:
   message: "Goal turn {turn}/{max}"
 goalAchieved:
   message: "Goal achieved · {count, plural, one {# turn} other {# turns}} · {duration}"
-goalNeedsAgent:
-  message: Select an agent to give it a goal
+goalNeedsSession:
+  message: Select a session to give it a goal
 goalNoAttachments:
   message: /goal does not take attachments
 goalCommandUsage:
@@ -4705,8 +4878,8 @@ shellAddProject:
   message: "Add project"
 shellAddSelected:
   message: "{count, plural, one {Add # project} other {Add # projects}}"
-shellAgent:
-  message: "Agent"
+shellSession:
+  message: "Session"
 shellArchiveCountTitle:
   message: "{count, plural, one {Archive # workspace?} other {Archive # workspaces?}}"
 shellArchiveProject:
@@ -4761,8 +4934,8 @@ shellFolderRequired:
   message: "Choose a folder"
 shellGroupActions:
   message: "Actions"
-shellGroupAgent:
-  message: "Agent"
+shellGroupSession:
+  message: "Session"
 shellGroupArchived:
   message: "Archived workspaces"
 shellGroupByProject:
@@ -4783,17 +4956,17 @@ shellSidebarView:
   message: "Group and filter"
 shellGroupTabs:
   message: "Tabs"
-shellInterruptAgent:
-  message: "Interrupt agent"
+shellInterruptSession:
+  message: "Interrupt session"
 shellLinesAdded:
   message: "{count, plural, one {# line added} other {# lines added}}"
 shellLinesDeleted:
   message: "{count, plural, one {# line deleted} other {# lines deleted}}"
 homeDispatchLead:
   message: "In"
-  description: "Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the agent do?"
+  description: "Words before the project and host pickers of Home's dispatch bar, which read: In [project] · [host], what should the session do?"
 homeDispatchTrail:
-  message: "what should the agent do?"
+  message: "what should the session do?"
   description: "Words after the project and host pickers of Home's dispatch bar."
 homeDispatchPlaceholder:
   message: "Describe a task"
@@ -4835,35 +5008,35 @@ homeHostOffline:
 homeShowMore:
   message: "{count, plural, one {Show # more} other {Show # more}}"
   description: "Button under a Home section that shows the rows past its first fifty."
-homeAgentConfig:
+homeSessionConfig:
   message: "Agent"
 homeWorktree:
   message: "Worktree"
   description: "Switch that gives a dispatched task its own git worktree."
-homeAgentCount:
-  message: "{count, plural, one {# agent} other {# agents}}"
-  description: "How many agents a dispatched task starts; more than one runs them side by side in an arena."
+homeSessionCount:
+  message: "{count, plural, one {# session} other {# sessions}}"
+  description: "How many sessions a dispatched task starts; more than one runs them side by side in an arena."
 homeOtherLocation:
   message: "Other location…"
 homeManageProjects:
   message: "Manage projects…"
 homeReady:
   message: "Ready"
-  description: "Home section of workspaces whose agent finished and the user has not looked yet."
-homeMoreAgents:
-  message: "{count, plural, one {+# agent} other {+# agents}}"
-  description: "Toggle that shows the other agents of a workspace that also wait on the user."
+  description: "Home section of workspaces whose session finished and the user has not looked yet."
+homeMoreSessions:
+  message: "{count, plural, one {+# session} other {+# sessions}}"
+  description: "Toggle that shows the other sessions of a workspace that also wait on the user."
 homeMoreActions:
   message: "More actions"
 homeTryDemo:
   message: "Try demo"
 homeLastTurn:
   message: "Last turn"
-  description: "Heading of the detail pane's summary of the agent's last turn."
+  description: "Heading of the detail pane's summary of the session's last turn."
 homeReply:
   message: "Reply"
 homeReplyPlaceholder:
-  message: "Reply to the agent"
+  message: "Reply to the session"
 homeDenyPlaceholder:
   message: "Deny with a reason"
 homeWakes:
@@ -4892,7 +5065,7 @@ shellNextWorkspace:
 shellNoProject:
   message: "No project"
 shellNoSuggestions:
-  message: "No recent agent sessions outside your projects"
+  message: "No recent sessions outside your projects"
 shellOnboardAppearance:
   message: "Choose a theme"
 shellOnboardPhone:
@@ -4922,7 +5095,7 @@ shellOnboardExample:
 shellOnboardCharges:
   message: "This task uses your provider account and may incur charges."
 shellOnboardReviewDraft:
-  message: "Finish setup to review attachments or multiple agents on Home before sending."
+  message: "Finish setup to review attachments or multiple sessions on Home before sending."
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
@@ -4936,7 +5109,7 @@ shellPanes:
 shellParentFolder:
   message: "Parent folder"
 shellPhoneHint:
-  message: "Scan the pairing code with Kaji or Paseo on your phone to follow your agents away from your desk."
+  message: "Scan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk."
 shellPinned:
   message: "Pinned"
 shellPinWorkspace:
@@ -4956,11 +5129,11 @@ shellProviderReady:
 shellProviderSettings:
   message: "Provider settings"
 shellReadingHistory:
-  message: "Reading agent history…"
+  message: "Reading session history…"
 shellRecordShortcut:
   message: "Record shortcut"
-shellReloadAgent:
-  message: "Reload agent"
+shellReloadSession:
+  message: "Reload session"
 shellRename:
   message: "Rename"
 shellRepoPlaceholder:
@@ -4974,7 +5147,7 @@ shellResetAll:
 shellResetShortcut:
   message: "Reset to default"
 shellResumeUnavailable:
-  message: "This agent has no resume command"
+  message: "This session has no resume command"
 shellRevealInFiles:
   message: "Reveal in files"
 shellSearchFiles:
@@ -5003,7 +5176,7 @@ shellSkip:
 shellStepOf:
   message: "Step {step} of {total}"
 shellSuggested:
-  message: "Suggested from agent history"
+  message: "Suggested from session history"
 shellSwitchMode:
   message: "Mode: {name}"
 shellSwitchModel:
@@ -5058,13 +5231,13 @@ shellKeepLegacyKeys:
   message: "Keep previous shortcuts"
   description: "Switch that binds the panes to their keys from before the update again."
 
-composerAgentLinkCopied:
-  message: Agent link copied
+composerSessionLinkCopied:
+  message: Session link copied
 
-composerCopyAgentLink:
-  message: Copy agent link
+composerCopySessionLink:
+  message: Copy session link
 
-composerAgentRefArchived:
+composerSessionRefArchived:
   message: Archived
 
 composerSuggestMentions:
@@ -5274,7 +5447,7 @@ botsAccessPrincipalPlaceholder:
   message: "U12345 or @username"
 botsAccessNamePlaceholder:
   message: Display name
-botsHomeAgentTitle:
+botsHomeSessionTitle:
   message: Live bot session
 botsNewChat:
   message: New chat
@@ -5341,13 +5514,13 @@ newWsTitlePlaceholder:
 newWsWorktreeTitle:
   message: Create isolated Git worktree
 newWsWorktreeDetail:
-  message: Run this agent on a separate branch without touching your main checkout
+  message: Run this session on a separate branch without touching your main checkout
 newWsBranchPlaceholder:
   message: feat/my-task (auto-generated if blank)
 newWsInitialPrompt:
   message: Initial prompt (optional)
 newWsInitialPromptPlaceholder:
-  message: Describe the first task for this workspace's agent...
+  message: Describe the first task for this workspace's session...
 settingsAcpProviderId:
   message: Provider ID
 settingsAcpCommand:
@@ -5385,11 +5558,11 @@ integrationsJiraRefresh:
 projectsCloneGitHub:
   message: Clone GitHub
 fleetLaneApprovalSummary:
-  message: "{total, plural, one {# agent} other {# agents}} · {attn} needs approval"
+  message: "{total, plural, one {# session} other {# sessions}} · {attn} needs approval"
 fleetLaneRunningSummary:
-  message: "{total, plural, one {# agent} other {# agents}} · {running} running"
+  message: "{total, plural, one {# session} other {# sessions}} · {running} running"
 fleetLaneIdleSummary:
-  message: "{total, plural, one {# agent} other {# agents}} · idle"
+  message: "{total, plural, one {# session} other {# sessions}} · idle"
 workspaceKindDirectory:
   message: Directory
 workspaceKindWorktree:
@@ -5434,8 +5607,8 @@ gitCommitsLoading:
   message: "Loading commits"
 gitReadRetry:
   message: "Retry"
-agentStopFailed:
-  message: "Couldn't stop the agent: {reason}"
+sessionStopFailed:
+  message: "Couldn't stop the session: {reason}"
 hostAnswerTimeout:
   message: "no answer in time"
 gitNoCommits:
@@ -5560,19 +5733,19 @@ chatForkFromHere:
   message: Fork from here
 chatRewindToHere:
   message: Rewind to here
-eventAgentFinished:
+eventSessionFinished:
   message: "{name} finished"
-eventAgentErrored:
+eventSessionErrored:
   message: "{name} did not finish"
-eventAgentNeedsPermission:
+eventSessionNeedsPermission:
   message: "{name} needs permission"
-eventAgentClosed:
+eventSessionClosed:
   message: "{name} was closed"
-eventAgentQuestion:
+eventSessionQuestion:
   message: "{name} asks"
-eventAgentReply:
+eventSessionReply:
   message: "{name} replied"
-eventAgentMessage:
+eventSessionMessage:
   message: "Message from {name}"
 eventPluginContinue:
   message: "{name} continued the conversation"
@@ -5632,7 +5805,7 @@ usageErrorNotInstalled:
 usageErrorNoQuota:
   message: "No quota reported"
 usageErrorExpired:
-  message: "Sign-in expired. Open the agent or sign in again."
+  message: "Sign-in expired. Open the session or sign in again."
 usageErrorRateLimited:
   message: "The provider is limiting how often usage can be read"
 usageErrorUnreachable:
@@ -5705,10 +5878,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
-settingsAgentComputerUse:
-  message: "Let agents control this computer"
-settingsAgentComputerUseDetail:
-  message: "Agents and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
+settingsSessionComputerUse:
+  message: "Let sessions control this computer"
+settingsSessionComputerUseDetail:
+  message: "Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:
@@ -5750,7 +5923,7 @@ designRevise:
 designImplement:
   message: "Implement in project"
 designConfirm:
-  message: "Ask the agent to change project code?"
+  message: "Ask the session to change project code?"
 designPhone:
   message: "Phone width"
 designDesktop:
@@ -5764,9 +5937,17 @@ designReload:
 designSource:
   message: "Edit HTML"
 designWaiting:
-  message: "Waiting for the agent’s file"
+  message: "Waiting for the session’s file"
 designInvalid:
   message: "Cannot preview this HTML file."
+designStopped:
+  message: "The session stopped without this file"
+designRetry:
+  message: "Try again"
+designMissing:
+  message: "This file is no longer in the workspace."
+designTooLarge:
+  message: "HTML files over {limit} cannot be previewed."
 designClear:
   message: "Clear selection"
 designStyle:
@@ -5783,6 +5964,46 @@ workspaceTools:
   message: "Tools"
 designNoFiles:
   message: "No HTML designs yet"
+designLogo:
+  message: "Logo"
+designLogoBrief:
+  message: "Product name, purpose and style. Name reference pictures by their path in the workspace."
+designLogoPage:
+  message: "Show page"
+designLogoIcons:
+  message: "Show icons"
+designLogoExport:
+  message: "Export icons"
+designLogoNone:
+  message: "This page has no logo that icons can be made from."
+logoDock:
+  message: "Dock"
+logoTaskbar:
+  message: "Taskbar"
+logoSkipped:
+  message: "Not exported: {formats}"
+logoBadCanvas:
+  message: "The drawing area must be 0 0 1024 1024."
+logoNoBackground:
+  message: "The background layer is missing or empty."
+logoNoForeground:
+  message: "The mark’s layer is missing or empty."
+logoLoose:
+  message: "{part} is outside the background and mark layers."
+logoUnsupported:
+  message: "{part} cannot be used in icon files."
+logoExternal:
+  message: "{part} refers to something outside the drawing."
+logoBroken:
+  message: "The drawing cannot be read: {reason}"
+logoSeeThrough:
+  message: "The background does not fill the square."
+logoCut:
+  message: "The mark reaches the edge or the rounded corners."
+logoOutsideSafe:
+  message: "The mark leaves the area that every Android phone shows."
+logoFaint:
+  message: "At 16 px the mark hardly stands out from the background."
 navigationBack:
   message: "Back"
 navigationForward:
@@ -6533,7 +6754,7 @@ studioLevel5LoungePitch:
   message: "Collect player feedback and usability issues"
 petTitle:
   message: "Desktop pet"
-  description: "The setting that shows a small character on the desktop that acts out what the agents are doing."
+  description: "The setting that shows a small character on the desktop that acts out what the sessions are doing."
 petHide:
   message: "Hide for now"
 petSettings:
@@ -7323,7 +7544,7 @@ shellOnboardSpecialists:
 shellOnboardHeadcount:
   message: "{count, plural, one {# person} other {# people}}"
 shellOnboardWorkLanguage:
-  message: "Agents write in"
+  message: "Sessions write in"
 shellOnboardWorkLanguageOwner:
   message: "Your language"
 shellOnboardNoLimit:
@@ -7426,7 +7647,7 @@ studioControlReassign:
 studioControlAutoRoom:
   message: "Auto-assign"
 studioControlStandalone:
-  message: "Agent"
+  message: "Session"
 studioControlReplyPlaceholder:
   message: "Type reply…"
 studioControlReply:
@@ -7632,7 +7853,7 @@ phoneAlwaysAllow:
 phoneAlwaysAllowAsk:
   message: "Always allow {tool}?"
 phoneAlwaysAllowScope:
-  message: "This agent will not ask again before it uses {tool}, whatever it runs with it."
+  message: "This session will not ask again before it uses {tool}, whatever it runs with it."
 phoneAlwaysAllowed:
   message: "Always allowed"
 phoneApproved:
@@ -7782,7 +8003,7 @@ phThreadPermissions:
 phThreadStash:
   message: "Stash draft"
 phThreadSendNew:
-  message: "Send to a new agent"
+  message: "Send to a new session"
 phThreadScopeTurn:
   message: "This turn"
 phThreadScopeUncommitted:
@@ -7832,7 +8053,7 @@ phThreadFetched:
 phThreadCommandRan:
   message: "Ran a command"
 phThreadSubagent:
-  message: "Started an agent"
+  message: "Started a session"
 phThreadTasks:
   message: "Tasks {done}/{total}"
 phThreadOutputLines:
@@ -7882,7 +8103,7 @@ phThreadCommit:
 phOpsMonthSpend:
   message: "Spent this month"
 phThreadBrief:
-  message: "Instructions for the agent"
+  message: "Instructions for the session"
 phThreadShowAll:
   message: "Show all"
 phThreadScope:
@@ -7913,7 +8134,7 @@ phWorkPickProject:
 phWorkOptions:
   message: "Options"
 phWorkFind:
-  message: "Find a person or an agent"
+  message: "Find a person or a session"
 phWorkNewTask:
   message: "New task"
 phWorkFindIn:
@@ -7948,10 +8169,10 @@ phWorkNewGroup:
   message: "New group"
 phWorkFree:
   message: "Free"
-phWorkAgents:
-  message: "Agents"
-phWorkNewAgent:
-  message: "New agent"
+phWorkSessions:
+  message: "Sessions"
+phWorkNewSession:
+  message: "New session"
 phWorkImport:
   message: "Import a session"
 phWorkCleanup:
@@ -8005,8 +8226,8 @@ phSpaceYesterday:
   message: "Yesterday"
 phSettingsCode:
   message: "Code"
-phSettingsAgents:
-  message: "Agents"
+phSettingsSessions:
+  message: "Sessions"
 phSettingsConnection:
   message: "Connection"
 phSettingsResets:
@@ -8087,6 +8308,18 @@ forgeAccountSignedOut:
   message: "Not signed in"
 forgeAccountUnknown:
   message: "Sign-in could not be checked"
+paneCanvas:
+  message: "Canvas"
+canvasPainting:
+  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+canvasLeft:
+  message: "{count, plural, one {# done} other {# done}}"
+canvasNames:
+  message: "Show names"
+canvasNone:
+  message: "No swarm is painting in this workspace."
+canvasFailed:
+  message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
 nodeActive:
@@ -8123,3 +8356,97 @@ nodeTerminals:
   message: "{count, plural, one {# terminal} other {# terminals}}"
 nodeLoadMinute:
   message: "1 min avg"
+homeAutomatic:
+  message: "Automatic"
+homeAutomaticComputer:
+  message: "Choose the computer automatically"
+homeStartedOn:
+  message: "Started on {host}"
+placementNext:
+  message: "Next task goes here"
+placementReady:
+  message: "Has room for tasks"
+placementOff:
+  message: "No automatic tasks: turned off"
+placementRestarting:
+  message: "No automatic tasks: restarting"
+placementFull:
+  message: "No automatic tasks: {max} sessions run already"
+placementCPU:
+  message: "No automatic tasks: CPU is over {limit}"
+placementMemory:
+  message: "No automatic tasks: memory is over {limit}"
+placementDisk:
+  message: "No automatic tasks: less than {size} of disk free"
+placementSilent:
+  message: "No automatic tasks: no answer"
+placementUsed:
+  message: "{percent} of its limits"
+placementSessions:
+  message: "{running} of {max} sessions"
+placementQueued:
+  message: "{count} queued"
+placementOutdated:
+  message: "No automatic tasks: its daemon needs an update"
+placementNotLinked:
+  message: "No automatic tasks: not linked to the current computer"
+placementLimits:
+  message: "Limits: CPU {cpu}, memory {memory}, {disk} disk free"
+nodeDrainTitle:
+  message: "Drain the daemon with PID {pid} on {host}?"
+nodeRollBackTitle:
+  message: "Roll back {host} to v{version}?"
+nodeUpdateTitle:
+  message: "Update the daemon on {host} now?"
+nodeUpdateText:
+  message: "Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect."
+settingsPlacement:
+  message: "Automatic tasks"
+settingsPlacementAccept:
+  message: "Accept automatic tasks"
+settingsPlacementAcceptDetail:
+  message: "Kaji starts tasks on the least busy computer. These limits keep room for the other work on this one."
+settingsPlacementSessions:
+  message: "Sessions at once"
+settingsPlacementCPU:
+  message: "CPU limit"
+settingsPlacementMemory:
+  message: "Memory limit"
+settingsPlacementDisk:
+  message: "Free disk space to keep"
+settingsPlacementDefault:
+  message: "Default"
+officeLoading:
+  message: "Opening document…"
+officeProtected:
+  message: "This document is password-protected or in an older Office format, so it can’t be shown."
+officeTooLarge:
+  message: "This document is too large to show. The limit is {limit}."
+officeOpenFailed:
+  message: "Can’t open this document: {error}"
+officeOffline:
+  message: "This document has no offline copy."
+officeHostTooOld:
+  message: "Update Kaji on this host to save Office documents."
+officeSlide:
+  message: "Slide {number}"
+officeNotes:
+  message: "Speaker notes"
+officeChart:
+  message: "Chart (not shown)"
+officePicture:
+  message: "Picture (not shown)"
+officeObject:
+  message: "Object (not shown)"
+officeSlideFailed:
+  message: "This slide can’t be shown."
+officeSheetFailed:
+  message: "This sheet can’t be shown."
+officeSheets:
+  message: "Sheets"
+officeCell:
+  message: "Cell {cell}"
+officeCellPlaceholder:
+  message: "Value or =formula"
+officeEditText:
+  message: "Edit text"

@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to agents.
+// handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to sessions.
 func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgForgeInfoReq:
@@ -59,7 +59,7 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 			return true
 		}
 		err := d.git.SetChangeRequestAutoMerge(ctx, req.Cwd, req.Number, req.Method, req.Enabled)
-		d.sendSessionReply(client, protocol.MsgForgeAutoMergeResp, sm.RequestID, map[string]bool{"enabled": err == nil && req.Enabled}, err)
+		d.sendSessionReply(client, protocol.MsgForgeAutoMergeResp, sm.RequestID, rawJSONBool(rawJSONEnabledTrue, rawJSONEnabledFalse, req.Enabled), err)
 		return true
 
 	case protocol.MsgForgePRThreadReplyReq:
@@ -69,7 +69,7 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 			return true
 		}
 		err := d.git.ReplyToChangeRequestThread(ctx, req)
-		d.sendSessionReply(client, protocol.MsgForgePRThreadReplyResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgForgePRThreadReplyResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
 	case protocol.MsgForgePRThreadResolveReq:
@@ -79,7 +79,7 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 			return true
 		}
 		err := d.git.SetChangeRequestThreadResolved(ctx, req)
-		d.sendSessionReply(client, protocol.MsgForgePRThreadResolveResp, sm.RequestID, map[string]bool{"resolved": err == nil && req.Resolved}, err)
+		d.sendSessionReply(client, protocol.MsgForgePRThreadResolveResp, sm.RequestID, rawJSONBool(rawJSONResolvedTrue, rawJSONResolvedFalse, req.Resolved), err)
 		return true
 
 	case protocol.MsgForgePRReviewSubmitReq:
@@ -89,20 +89,20 @@ func (d *Daemon) handleForgeSessionRPC(ctx context.Context, client *wsClient, sm
 			return true
 		}
 		err := d.git.SubmitChangeRequestReview(ctx, req)
-		d.sendSessionReply(client, protocol.MsgForgePRReviewSubmitResp, sm.RequestID, map[string]bool{"ok": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgForgePRReviewSubmitResp, sm.RequestID, rawJSONOKTrue, err)
 		return true
 
-	case protocol.MsgAgentPRRefListReq:
+	case protocol.MsgSessionPRRefListReq:
 		var req struct {
-			AgentID string `json:"agentId"`
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if d.cr == nil {
-			d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, nil, errors.New("change request tracking is unavailable"))
+			d.sendSessionReply(client, protocol.MsgSessionPRRefListResp, sm.RequestID, nil, errors.New("change request tracking is unavailable"))
 			return true
 		}
-		refs, err := d.cr.listAgentPRRefs(req.AgentID)
-		d.sendSessionReply(client, protocol.MsgAgentPRRefListResp, sm.RequestID, refs, err)
+		refs, err := d.cr.listSessionPRRefs(req.SessionID)
+		d.sendSessionReply(client, protocol.MsgSessionPRRefListResp, sm.RequestID, refs, err)
 		return true
 	}
 	return false

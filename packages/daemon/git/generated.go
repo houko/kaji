@@ -5,9 +5,12 @@ package git
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -135,11 +138,170 @@ type generatedIndex struct {
 	load bool
 }
 
+type statBoolEntry struct {
+	meta fastFileMeta
+	val  bool
+}
+
+var (
+	attrFileCacheMu sync.RWMutex
+	attrFileCache   = make(map[string]statBoolEntry, 16)
+	cfgAttrCacheMu  sync.RWMutex
+	cfgAttrCache    = make(map[string]statBoolEntry, 16)
+)
+
+// fileHasActiveAttrLines reports whether path exists and contains at least one non-empty, non-comment line.
+func fileHasActiveAttrLines(p string) bool {
+	meta := fastStat(p)
+	if !meta.exists || meta.size == 0 {
+		return false
+	}
+	if meta.size > 64*1024 {
+		return true
+	}
+	attrFileCacheMu.RLock()
+	cached, hit := attrFileCache[p]
+	attrFileCacheMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached.val
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return true
+	}
+	hasActive := false
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i], b[i+1:]
+		} else {
+			b = nil
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) > 0 && line[0] != '#' {
+			hasActive = true
+			break
+		}
+	}
+	attrFileCacheMu.Lock()
+	if len(attrFileCache) >= 128 {
+		clear(attrFileCache)
+	}
+	attrFileCache[p] = statBoolEntry{meta: meta, val: hasActive}
+	attrFileCacheMu.Unlock()
+	return hasActive
+}
+
+// configMentionsAttributesFile reports whether git config file p exists and mentions attributesfile.
+func configMentionsAttributesFile(p string) bool {
+	meta := fastStat(p)
+	if !meta.exists || meta.size == 0 {
+		return false
+	}
+	if meta.size > 256*1024 {
+		return true
+	}
+	cfgAttrCacheMu.RLock()
+	cached, hit := cfgAttrCache[p]
+	cfgAttrCacheMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached.val
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return true
+	}
+	mentions := bytes.Contains(bytes.ToLower(b), []byte("attributesfile"))
+	cfgAttrCacheMu.Lock()
+	if len(cfgAttrCache) >= 128 {
+		clear(cfgAttrCache)
+	}
+	cfgAttrCache[p] = statBoolEntry{meta: meta, val: mentions}
+	cfgAttrCacheMu.Unlock()
+	return mentions
+}
+
+// mayHaveGitAttributes checks whether any .gitattributes, info/attributes, or global/system
+// git attributes file could possibly apply to paths, avoiding `git check-attr` when none exist.
+func mayHaveGitAttributes(layout repoLayout, paths []string) bool {
+	if layout.topLevel == "" || layout.commonDir == "" {
+		return true
+	}
+	if fileHasActiveAttrLines(filepath.Join(layout.commonDir, "info", "attributes")) {
+		return true
+	}
+	if configMentionsAttributesFile(filepath.Join(layout.commonDir, "config")) {
+		return true
+	}
+	if sysCfg := os.Getenv("GIT_CONFIG_SYSTEM"); sysCfg == "" {
+		if fastStat("/etc/gitattributes").exists || configMentionsAttributesFile("/etc/gitconfig") {
+			return true
+		}
+	} else if sysCfg != os.DevNull {
+		if configMentionsAttributesFile(sysCfg) {
+			return true
+		}
+	}
+	if globCfg := os.Getenv("GIT_CONFIG_GLOBAL"); globCfg == "" {
+		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+			if fastStat(filepath.Join(xdg, "git", "attributes")).exists || configMentionsAttributesFile(filepath.Join(xdg, "git", "config")) {
+				return true
+			}
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if fastStat(filepath.Join(home, ".config", "git", "attributes")).exists ||
+				configMentionsAttributesFile(filepath.Join(home, ".gitconfig")) ||
+				configMentionsAttributesFile(filepath.Join(home, ".config", "git", "config")) {
+				return true
+			}
+		}
+	} else if globCfg != os.DevNull {
+		if configMentionsAttributesFile(globCfg) {
+			return true
+		}
+	}
+	if fastStat(filepath.Join(layout.topLevel, ".gitattributes")).exists {
+		return true
+	}
+	checked := make(map[string]struct{}, 8)
+	checked["."] = struct{}{}
+	checked[""] = struct{}{}
+	for _, p := range paths {
+		dir := path.Dir(strings.ReplaceAll(p, "\\", "/"))
+		for dir != "." && dir != "" && dir != "/" {
+			if _, seen := checked[dir]; seen {
+				break
+			}
+			checked[dir] = struct{}{}
+			if fastStat(filepath.Join(layout.topLevel, filepath.FromSlash(dir), ".gitattributes")).exists {
+				return true
+			}
+			dir = path.Dir(dir)
+		}
+	}
+	return false
+}
+
 // newGeneratedIndex reads .gitattributes for every changed path of a diff in one git call.
 func newGeneratedIndex(ctx context.Context, cwd string, files []protocol.CheckoutDiffFile, load bool) *generatedIndex {
+	return newGeneratedIndexWithLayout(ctx, cwd, repoLayout{}, files, load)
+}
+
+func newGeneratedIndexWithLayout(ctx context.Context, cwd string, layout repoLayout, files []protocol.CheckoutDiffFile, load bool) *generatedIndex {
 	paths := make([]string, 0, len(files))
 	for _, f := range files {
 		paths = append(paths, f.Path)
+	}
+	return newGeneratedIndexFromPathsWithLayout(ctx, cwd, layout, paths, load)
+}
+
+func newGeneratedIndexFromPaths(ctx context.Context, cwd string, paths []string, load bool) *generatedIndex {
+	return newGeneratedIndexFromPathsWithLayout(ctx, cwd, repoLayout{}, paths, load)
+}
+
+func newGeneratedIndexFromPathsWithLayout(ctx context.Context, cwd string, layout repoLayout, paths []string, load bool) *generatedIndex {
+	if !mayHaveGitAttributes(layout, paths) {
+		return &generatedIndex{load: load}
 	}
 	return &generatedIndex{attrs: generatedAttributes(ctx, cwd, paths), load: load}
 }

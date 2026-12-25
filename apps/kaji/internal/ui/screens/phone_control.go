@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -105,9 +106,9 @@ type controlPage struct {
 	swipes *ui.SwipeActionsGroup
 	// later is the workspace whose menu of times to come back is open, and task the dispatch whose actions are.
 	later, task *core.Signal[string]
-	// retrying are the agents whose last message is on its way to them again.
+	// retrying are the sessions whose last message is on its way to them again.
 	retrying *core.Signal[map[string]bool]
-	// followed are the agents whose timeline the page has asked for.
+	// followed are the sessions whose timeline the page has asked for.
 	followed map[string]bool
 }
 
@@ -214,42 +215,102 @@ func (c *controlPage) build() controlView {
 	return next
 }
 
+var (
+	controlByKeyPool = sync.Pool{
+		New: func() any {
+			return make(map[string]int, 128)
+		},
+	}
+	controlInDeckPool = sync.Pool{
+		New: func() any {
+			return make(map[string]struct{}, 64)
+		},
+	}
+)
+
 // frozen is v with every row and card where it is, each saying what it says now. One that has left keeps its last words.
 func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch) controlView {
-	v.Rows, v.Tasks = slices.Clone(v.Rows), slices.Clone(v.Tasks)
-	for i, r := range v.Rows {
-		if j := slices.IndexFunc(rows, func(n state.ControlRow) bool { return n.Key == r.Key }); j >= 0 {
-			v.Rows[i] = rows[j]
+	if len(v.Rows) > 0 {
+		outRows := make([]state.ControlRow, len(v.Rows))
+		if len(rows) > 0 {
+			byKey := controlByKeyPool.Get().(map[string]int)
+			for j := range rows {
+				if _, exists := byKey[rows[j].Key]; !exists {
+					byKey[rows[j].Key] = j
+				}
+			}
+			for i := range v.Rows {
+				if j, ok := byKey[v.Rows[i].Key]; ok {
+					outRows[i] = rows[j]
+				} else {
+					outRows[i] = v.Rows[i]
+				}
+			}
+			clear(byKey)
+			controlByKeyPool.Put(byKey)
+		} else {
+			copy(outRows, v.Rows)
 		}
+		v.Rows = outRows
 	}
-	for i, t := range v.Tasks {
-		if j := slices.IndexFunc(tasks, func(n state.HomeDispatch) bool { return n.Key == t.Key }); j >= 0 {
-			v.Tasks[i] = tasks[j]
+	if len(v.Tasks) > 0 {
+		outTasks := make([]state.HomeDispatch, len(v.Tasks))
+		if len(tasks) > 0 {
+			byKey := controlByKeyPool.Get().(map[string]int)
+			for j := range tasks {
+				if _, exists := byKey[tasks[j].Key]; !exists {
+					byKey[tasks[j].Key] = j
+				}
+			}
+			for i := range v.Tasks {
+				if j, ok := byKey[v.Tasks[i].Key]; ok {
+					outTasks[i] = tasks[j]
+				} else {
+					outTasks[i] = v.Tasks[i]
+				}
+			}
+			clear(byKey)
+			controlByKeyPool.Put(byKey)
+		} else {
+			copy(outTasks, v.Tasks)
 		}
+		v.Tasks = outTasks
 	}
 	return v
 }
 
 // controlFront is the key of the card in front: the one the user went to, else the one that is there, else the one that stood behind it, else the oldest.
 func controlFront(last controlView, deck []state.ControlRequest, at string) string {
-	has := func(key string) bool {
-		return slices.ContainsFunc(deck, func(r state.ControlRequest) bool { return r.Key == key })
+	if len(deck) == 0 {
+		return ""
 	}
-	for _, key := range []string{at, last.Front} {
-		if has(key) {
-			return key
+	inDeck := controlInDeckPool.Get().(map[string]struct{})
+	defer func() {
+		clear(inDeck)
+		controlInDeckPool.Put(inDeck)
+	}()
+	for i := range deck {
+		inDeck[deck[i].Key] = struct{}{}
+	}
+	if _, ok := inDeck[at]; ok {
+		return at
+	}
+	if _, ok := inDeck[last.Front]; ok {
+		return last.Front
+	}
+	was := -1
+	for i := range last.Deck {
+		if last.Deck[i].Key == last.Front {
+			was = i
+			break
 		}
 	}
-	was := slices.IndexFunc(last.Deck, func(r state.ControlRequest) bool { return r.Key == last.Front })
-	for _, r := range last.Deck[was+1:] {
-		if has(r.Key) {
-			return r.Key
+	for i := was + 1; i < len(last.Deck); i++ {
+		if _, ok := inDeck[last.Deck[i].Key]; ok {
+			return last.Deck[i].Key
 		}
 	}
-	if len(deck) > 0 {
-		return deck[0].Key
-	}
-	return ""
+	return deck[0].Key
 }
 
 // cards are the requests that show.
@@ -448,10 +509,10 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows. A Scroll should not anchor while it rests at the top: https://github.com/nsgo-dev/nsgo/issues/5468
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
-		core.Each(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, c.card),
-		core.Each(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, c.taskRow),
+		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, equalControlRequest, c.card),
+		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, equalHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
-			core.Each(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, c.thread),
+			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, equalControlRow, c.thread),
 		}},
 		core.Show{When: nothing, Then: c.empty},
 	)
@@ -503,9 +564,9 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 	})
 }
 
-// near is whom to write to while nothing waits: the staff with the least to do, then the agents, then the others.
+// near is whom to write to while nothing waits: the staff with the least to do, then the sessions, then the others.
 func (c *controlPage) near() []phone.StripItem {
-	const first = 3 // the staff who stand before the agents
+	const first = 3 // the staff who stand before the sessions
 	app := c.app
 	var out []phone.StripItem
 	if studio := app.Shell.Studio.Get(); studio != nil {
@@ -521,13 +582,13 @@ func (c *controlPage) near() []phone.StripItem {
 			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
 		}
 	}
-	var agents []phone.StripItem
+	var sessions []phone.StripItem
 	for _, p := range app.Providers.Get() {
 		if p.Enabled && p.Status == protocol.ProviderStatusReady {
-			agents = append(agents, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
+			sessions = append(sessions, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
 		}
 	}
-	return slices.Insert(out, min(first, len(out)), agents...)
+	return slices.Insert(out, min(first, len(out)), sessions...)
 }
 
 func (c *controlPage) strip(cx *core.Scope) core.Node {

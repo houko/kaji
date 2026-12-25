@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,8 +29,13 @@ func (p *inDaemon) RunTurn(context.Context, providers.TurnRequest, providers.Eve
 	return providers.TurnResult{LastText: "in the daemon"}, nil
 }
 
-// fakeWorker returns a host that took up agent "a" from a worker whose requests handle answers.
+// fakeWorker returns a host that took up session "a" from a worker whose requests handle answers.
 func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
+	t.Helper()
+	return fakeWorkerVia(t, nil, handle)
+}
+
+func fakeWorkerVia(t *testing.T, link workerlink.Dialer, handle func(conn *stdiorpc.Conn, r *stdiorpc.Request)) *agentworker.Host {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "kaji-old-")
 	if err != nil {
@@ -55,29 +61,26 @@ func fakeWorker(t *testing.T, handle func(conn *stdiorpc.Conn, r *stdiorpc.Reque
 		}})
 		close(ready)
 	}()
-	meta, _ := json.Marshal(obj{"agentId": "a", "socketPath": socket, "build": "old", "pid": 1})
+	meta, _ := json.Marshal(obj{"sessionId": "a", "socketPath": socket, "build": "old", "pid": 1})
 	if err := os.WriteFile(filepath.Join(dir, "a.json"), meta, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{"/usr/bin/false"}, Dir: dir})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{"/usr/bin/false"}, Dir: dir, Link: link})
 	if err != nil {
 		t.Fatal(err)
 	}
 	host.Restore()
 	t.Cleanup(host.Detach)
-	if _, ok := host.LiveTurns("a"); !ok {
-		t.Fatal("the worker must be taken up")
-	}
 	return host
 }
 
-// oldWorker stands in for a busy worker of the first protocol version, which only runs Claude. Its turns ask a question whatever the request says, and end with the answer.
-func oldWorker(t *testing.T) *agentworker.Host {
+// askingWorker stands in for a busy worker. Its turns ask a question whatever the request says, and end with the answer.
+func askingWorker(t *testing.T) *agentworker.Host {
 	t.Helper()
 	return fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
 		switch r.Method {
 		case "attach":
-			_ = r.Reply(obj{"wire": 1, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
+			_ = r.Reply(obj{"wire": 3, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
 		case "turn.start":
 			_ = r.Reply(obj{}, nil)
 			_ = conn.Notify("events", []obj{{"seq": 1, "kind": "question", "turnId": "turn-1", "askId": "ask-1", "question": obj{"id": "q-1"}}})
@@ -96,21 +99,35 @@ func oldWorker(t *testing.T) *agentworker.Host {
 	})
 }
 
-func TestBusyWorkerOfAnEarlierVersionOnlyRunsClaude(t *testing.T) {
-	host := oldWorker(t)
+func TestWorkerLearnsThatNobodyAnswersItsQuestions(t *testing.T) {
+	host := askingWorker(t)
+	if _, ok := host.LiveTurns("a"); !ok {
+		t.Fatal("the worker must be taken up")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	req := providers.TurnRequest{AgentID: "a", TurnID: "turn-1", Detachable: true}
-
-	codex := &inDaemon{}
-	if res, err := host.Wrap(codex, providers.Adapter{Kind: "codex"}).RunTurn(ctx, req, nil); err != nil || res.LastText != "in the daemon" {
-		t.Fatalf("the daemon must run a Codex turn itself: %+v %v", res, err)
-	}
-
-	// Nobody can answer this request's questions.
+	req := providers.TurnRequest{SessionID: "a", TurnID: "turn-1", Detachable: true}
 	claude := &inDaemon{}
 	res, err := host.Wrap(claude, providers.Adapter{Kind: "claude", Conf: protocol.ProviderUserConf{}}).RunTurn(ctx, req, nil)
 	if err != nil || res.LastText != "nobody can answer questions of this agent" || claude.turns != 0 {
 		t.Fatalf("the worker must run a Claude turn and learn that nobody answers: %+v %v", res, err)
+	}
+}
+
+func TestWorkerOfAnotherWireVersionIsToldToExit(t *testing.T) {
+	exited := make(chan struct{}, 1)
+	host := fakeWorker(t, func(_ *stdiorpc.Conn, r *stdiorpc.Request) {
+		if r.Method == "exit" {
+			exited <- struct{}{}
+		}
+		_ = r.Reply(obj{"wire": 2, "build": "old"}, nil)
+	})
+	if _, ok := host.LiveTurns("a"); ok {
+		t.Fatal("a worker of another version must not be taken up")
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker was not told to exit")
 	}
 }

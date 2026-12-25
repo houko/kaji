@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -82,6 +83,17 @@ func (d *Daemon) handleWorkspaceCleanupRPC(ctx context.Context, client *wsClient
 	return false
 }
 
+// cwdSharedSentinel marks a cleaned directory shared by 2+ active workspaces (cannot match any workspace ID).
+const cwdSharedSentinel = "\x00shared"
+
+// cleanupWSRuntime aggregates per-workspace agent and terminal activity in a single pass
+// without copying AgentSnapshot or TerminalInfo slices per workspace.
+type cleanupWSRuntime struct {
+	lastActivity    time.Time
+	agentRunning    bool
+	terminalRunning bool
+}
+
 // cleanupContext is what one evaluation pass reads once for every workspace.
 type cleanupContext struct {
 	cfg      protocol.DaemonConfig
@@ -94,6 +106,9 @@ type cleanupContext struct {
 	// unreadableProjects and unreadableActive are the projects and active workspaces whose record cannot be read.
 	unreadableProjects map[string]bool
 	unreadableActive   []store.UnreadableRow
+	// Pre-indexed maps built once in loadCleanupContext to avoid O(W^2) samePath scans and 4*W List calls.
+	cwdOwner  map[string]string
+	wsRuntime map[string]cleanupWSRuntime
 }
 
 func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
@@ -130,10 +145,57 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	if cc.active, cc.unreadableActive, err = d.store.ScanWorkspaces(false); err != nil {
 		return cc, err
 	}
+	cc.cwdOwner = make(map[string]string, len(cc.active)+len(cc.unreadableActive))
+	recordCwd := func(cwd, id string) {
+		if cwd == "" {
+			return
+		}
+		clean := filepath.Clean(cwd)
+		if prev, exists := cc.cwdOwner[clean]; !exists {
+			cc.cwdOwner[clean] = id
+		} else if prev != id {
+			cc.cwdOwner[clean] = cwdSharedSentinel
+		}
+	}
 	for _, ws := range cc.active {
 		if ws.ArenaGroupID != "" && ws.BoardStatus == protocol.BoardDone {
 			cc.arenaWinners[ws.ArenaGroupID] = true
 		}
+		recordCwd(ws.Cwd, ws.ID)
+	}
+	for _, u := range cc.unreadableActive {
+		recordCwd(u.Cwd, u.ID)
+	}
+	allSessions := d.sessions.List("", true)
+	allTerms := d.terminals.List("")
+	cc.wsRuntime = make(map[string]cleanupWSRuntime, len(cc.active))
+	for i := range allSessions {
+		a := &allSessions[i]
+		if a.WorkspaceID == "" {
+			continue
+		}
+		rt := cc.wsRuntime[a.WorkspaceID]
+		if a.UpdatedAt.After(rt.lastActivity) {
+			rt.lastActivity = a.UpdatedAt
+		}
+		if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a)) {
+			rt.agentRunning = true
+		}
+		cc.wsRuntime[a.WorkspaceID] = rt
+	}
+	for i := range allTerms {
+		t := &allTerms[i]
+		if t.WorkspaceID == "" {
+			continue
+		}
+		rt := cc.wsRuntime[t.WorkspaceID]
+		if t.CreatedAt.After(rt.lastActivity) {
+			rt.lastActivity = t.CreatedAt
+		}
+		if t.ExitCode == nil && (t.Busy || t.CommandRunning) {
+			rt.terminalRunning = true
+		}
+		cc.wsRuntime[t.WorkspaceID] = rt
 	}
 	return cc, nil
 }
@@ -193,11 +255,10 @@ func (d *Daemon) workspaceMergedRuleOn(ws protocol.Workspace) bool {
 	return rules.Merged
 }
 
-// cleanupEvidence gathers a workspace's cleanup input: fresh local git state, the PR state the PR poller stored, live agents, terminals and setup, and the schedule run or arena group it belongs to.
+// cleanupEvidence gathers a workspace's cleanup input: fresh local git state, the PR state the PR poller stored, live sessions, terminals and setup, and the schedule run or arena group it belongs to.
 func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws protocol.Workspace) cleanupInput {
 	in := cleanupInput{
 		ws:            ws,
-		lastActivity:  d.workspaceLastActivity(ws),
 		setupRunning:  d.setupRunning(ws.ID),
 		scheduleRun:   cc.scheduleRuns[ws.ID],
 		arenaFinished: ws.ArenaGroupID != "" && ws.BoardStatus != protocol.BoardDone && (ws.Archived || cc.arenaWinners[ws.ArenaGroupID]),
@@ -205,26 +266,65 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if p, ok := cc.projects[ws.ProjectID]; ok && samePath(p.Path, ws.Cwd) {
 		in.mainCheckout = true
 	}
-	// Nothing says whether an agent whose record cannot be read has work here, so it counts as working.
-	in.agentRunning = d.agents.HasUnreadable(ws.ID)
-	for _, a := range d.agents.List(ws.ID, false) {
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || protocol.AgentNeedsInput(a) {
-			in.agentRunning = true
+	// Nothing says whether a session whose record cannot be read has work here, so it counts as working.
+	in.sessionRunning = d.sessions.HasUnreadable(ws.ID)
+
+	last := ws.CreatedAt
+	if ws.ArchivedAt != nil && ws.ArchivedAt.After(last) {
+		last = *ws.ArchivedAt
+	}
+	if cc.wsRuntime != nil {
+		if rt, ok := cc.wsRuntime[ws.ID]; ok {
+			if rt.lastActivity.After(last) {
+				last = rt.lastActivity
+			}
+			if rt.agentRunning {
+				in.sessionRunning = true
+			}
+			if rt.terminalRunning {
+				in.terminalRunning = true
+			}
+		}
+	} else {
+		for _, a := range d.sessions.List(ws.ID, true) {
+			if a.UpdatedAt.After(last) {
+				last = a.UpdatedAt
+			}
+			if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(a)) {
+				in.sessionRunning = true
+			}
+		}
+		for _, t := range d.terminals.List(ws.ID) {
+			if t.CreatedAt.After(last) {
+				last = t.CreatedAt
+			}
+			if t.ExitCode == nil && (t.Busy || t.CommandRunning) {
+				in.terminalRunning = true
+			}
 		}
 	}
-	for _, t := range d.terminals.List(ws.ID) {
-		if t.ExitCode == nil && (t.Busy || t.CommandRunning) {
-			in.terminalRunning = true
+	in.lastActivity = last
+
+	if cc.cwdOwner != nil {
+		if ws.Cwd != "" {
+			if owner := cc.cwdOwner[filepath.Clean(ws.Cwd)]; owner != "" && owner != ws.ID {
+				in.shared = true
+			}
 		}
-	}
-	for _, other := range cc.active {
-		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
-			in.shared = true
+	} else {
+		for _, other := range cc.active {
+			if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+				in.shared = true
+				break
+			}
 		}
-	}
-	for _, other := range cc.unreadableActive {
-		if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
-			in.shared = true
+		if !in.shared {
+			for _, other := range cc.unreadableActive {
+				if other.ID != ws.ID && samePath(other.Cwd, ws.Cwd) {
+					in.shared = true
+					break
+				}
+			}
 		}
 	}
 	if pr := cleanupStoredPR(ws); pr != nil {
@@ -255,13 +355,13 @@ func cleanupStoredPR(ws protocol.Workspace) *protocol.PullRequestInfo {
 	return ws.CheckoutStatus.PullRequest
 }
 
-// workspaceLastActivity is the latest of the workspace's creation, archive, agent updates and terminal launches.
+// workspaceLastActivity is the latest of the workspace's creation, archive, session updates and terminal launches.
 func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	last := ws.CreatedAt
 	if ws.ArchivedAt != nil && ws.ArchivedAt.After(last) {
 		last = *ws.ArchivedAt
 	}
-	for _, a := range d.agents.List(ws.ID, true) {
+	for _, a := range d.sessions.List(ws.ID, true) {
 		if a.UpdatedAt.After(last) {
 			last = a.UpdatedAt
 		}

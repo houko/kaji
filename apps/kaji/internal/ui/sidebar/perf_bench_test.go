@@ -1,0 +1,246 @@
+//go:build !js
+
+package sidebar
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func seedSidebarBenchData(nWorkspaces, sessionsPerWS int) ([]protocol.Project, []protocol.Workspace, []protocol.SessionSnapshot) {
+	now := time.Now()
+	projects := make([]protocol.Project, 20)
+	for i := range projects {
+		projects[i] = protocol.Project{
+			ID:   fmt.Sprintf("proj-%02d", i),
+			Name: fmt.Sprintf("Project %02d", i),
+			Path: fmt.Sprintf("/repo/proj-%02d", i),
+		}
+	}
+	workspaces := make([]protocol.Workspace, nWorkspaces)
+	sessions := make([]protocol.SessionSnapshot, 0, nWorkspaces*sessionsPerWS)
+	for i := range nWorkspaces {
+		wsID := fmt.Sprintf("ws-%04d", i)
+		projID := projects[i%len(projects)].ID
+		parentID := ""
+		if i > 0 && i%10 == 0 {
+			parentID = fmt.Sprintf("ws-%04d", i-1)
+		}
+		workspaces[i] = protocol.Workspace{
+			ID:                wsID,
+			ProjectID:         projID,
+			ParentWorkspaceID: parentID,
+			Title:             fmt.Sprintf("Workspace %04d feature branch", i),
+			Branch:            fmt.Sprintf("feat/task-%04d", i),
+			UpdatedAt:         now.Add(-time.Duration(i) * time.Minute),
+			CheckoutStatus: &protocol.CheckoutStatus{
+				Additions: i % 50,
+				Deletions: i % 20,
+			},
+		}
+		for j := range sessionsPerWS {
+			st := protocol.SessionStatusIdle
+			var turnStart *time.Time
+			if i%5 == 0 && j == 0 {
+				st = protocol.SessionStatusRunning
+				t0 := now.Add(-2 * time.Minute)
+				turnStart = &t0
+			}
+			sessions = append(sessions, protocol.SessionSnapshot{
+				ID:            fmt.Sprintf("se-%04d-%d", i, j),
+				WorkspaceID:   wsID,
+				Title:         fmt.Sprintf("Session %d", j),
+				Provider:      "claude",
+				Status:        st,
+				TurnStartedAt: turnStart,
+				UpdatedAt:     now.Add(-time.Duration(i+j) * time.Second),
+				LastSequence:  int64(j + 1),
+			})
+		}
+	}
+	return projects, workspaces, sessions
+}
+
+func startSidebarBench(b *testing.B, nWorkspaces, sessionsPerWS int) (*nsgotest.App, *state.AppState, []protocol.SessionSnapshot) {
+	b.Helper()
+	projects, workspaces, sessions := seedSidebarBenchData(nWorkspaces, sessionsPerWS)
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Projects.Set(projects)
+		s.Workspaces.Set(workspaces)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(workspaces[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(320, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	return app, s, sessions
+}
+
+// BenchmarkSidebarSessionsUpdate300 measures reactive update cost of a mounted 300-workspace / 900-session sidebar when sessions update.
+func BenchmarkSidebarSessionsUpdate300(b *testing.B) {
+	app, s, sessions := startSidebarBench(b, 300, 3)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
+		next[0].LastSequence = int64(100 + i)
+		next[0].UpdatedAt = next[0].UpdatedAt.Add(time.Second)
+		app.Post(func() { s.Sessions.Set(next) })
+		app.Settle()
+	}
+}
+
+// BenchmarkSidebarSelectSwitch300 measures reactive update cost of switching SelectedWorkspaceID in a 300-workspace sidebar.
+func BenchmarkSidebarSelectSwitch300(b *testing.B) {
+	app, s, _ := startSidebarBench(b, 300, 3)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		id := fmt.Sprintf("ws-%04d", i%300)
+		app.Post(func() { s.SelectedWorkspaceID.Set(id) })
+		app.Settle()
+	}
+}
+
+// BenchmarkSidebarPhoneArchived1000 measures grouping and filtering 1,000 archived workspaces across 50 projects.
+func BenchmarkSidebarPhoneArchived1000(b *testing.B) {
+	now := time.Now()
+	projects := make([]protocol.Project, 50)
+	for i := range projects {
+		projects[i] = protocol.Project{ID: fmt.Sprintf("p-%02d", i), Name: fmt.Sprintf("Project %02d", i)}
+	}
+	workspaces := make([]protocol.Workspace, 1000)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{
+			ID:        fmt.Sprintf("ws-%04d", i),
+			ProjectID: projects[i%len(projects)].ID,
+			Title:     fmt.Sprintf("Archived task %04d", i),
+			Branch:    fmt.Sprintf("archive/branch-%04d", i),
+			Comment:   "completed work",
+			Archived:  true,
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
+		}
+	}
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Projects.Set(projects)
+		s.Workspaces.Set(workspaces)
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		var secs []state.SidebarSection
+		app.Post(func() {
+			secs = phoneArchived(s)
+		})
+		app.Settle()
+		if len(secs) != 50 {
+			b.Fatalf("got %d sections, want 50", len(secs))
+		}
+	}
+}
+
+func TestSidebarIndexHelpers(t *testing.T) {
+	now := time.Now()
+	sessions := []protocol.SessionSnapshot{
+		{ID: "child", WorkspaceID: "ws-1", ParentSessionID: "root", Title: "Child", UpdatedAt: now.Add(time.Minute)},
+		{ID: "archived", WorkspaceID: "ws-1", Archived: true, Title: "Old", UpdatedAt: now.Add(2 * time.Minute)},
+		{ID: "root-old", WorkspaceID: "ws-1", Title: "Root Old", UpdatedAt: now.Add(-time.Minute)},
+		{ID: "root-new", WorkspaceID: "ws-1", Title: "Root New", UpdatedAt: now},
+	}
+	if id, title := rowSessionFrom(sessions); id != "root-new" || title != "Root New" {
+		t.Fatalf("rowSessionFrom = (%q, %q), want (root-new, Root New)", id, title)
+	}
+	if id, title := rowSessionFrom(nil); id != "" || title != "" {
+		t.Fatalf("rowSessionFrom(nil) = (%q, %q), want empty", id, title)
+	}
+
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Projects.Set([]protocol.Project{{ID: "p1", Name: "Alpha"}, {ID: "p2", Name: "Beta"}})
+		s.Workspaces.Set([]protocol.Workspace{
+			{ID: "w1", ProjectID: "p1", Title: "Fix bug", Branch: "fix/a", Archived: true, UpdatedAt: now},
+			{ID: "w2", ProjectID: "p2", Title: "Add feat", Branch: "feat/b", Comment: "ready", Archived: true, UpdatedAt: now.Add(-time.Minute)},
+			{ID: "w3", ProjectID: "p1", Title: "Active", Archived: false, UpdatedAt: now},
+		})
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	var secs []state.SidebarSection
+	app.Post(func() { secs = phoneArchived(s) })
+	app.Settle()
+	if len(secs) != 2 || secs[0].Name != "Alpha" || secs[1].Name != "Beta" {
+		t.Fatalf("phoneArchived() = %+v", secs)
+	}
+	app.Post(func() {
+		s.SidebarFilter.Set("feat/b ready")
+		secs = phoneArchived(s)
+	})
+	app.Settle()
+	if len(secs) != 1 || len(secs[0].Workspaces) != 1 || secs[0].Workspaces[0].ID != "w2" {
+		t.Fatalf("phoneArchived(cross-field query) = %+v", secs)
+	}
+}
+
+func TestPass4SidebarSummaryParity(t *testing.T) {
+	now := time.Now()
+	tStart := now.Add(-3 * time.Minute)
+	workspaces := []protocol.Workspace{
+		{ID: "ws-write", Title: "Writing", UpdatedAt: now},
+		{ID: "ws-lock", Title: "Locked", UpdatedAt: now},
+		{ID: "ws-wait-child", Title: "Child wait", UpdatedAt: now},
+		{ID: "ws-idle", Title: "Idle", UpdatedAt: now},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s1", WorkspaceID: "ws-write", Status: protocol.SessionStatusRunning, Activity: protocol.ActivityWriting, TurnStartedAt: &tStart, UpdatedAt: now},
+		{ID: "s2", WorkspaceID: "ws-lock", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{Lock: "cargo"}, UpdatedAt: now},
+		{ID: "s3", WorkspaceID: "ws-wait-child", Status: protocol.SessionStatusIdle, WaitingOn: &protocol.SessionWaitingOn{SessionIDs: []string{"other"}, Subagents: 1}, UpdatedAt: now.Add(-time.Minute)},
+		{ID: "s3-child", WorkspaceID: "ws-wait-child", ParentSessionID: "s3", Status: protocol.SessionStatusRunning, Activity: protocol.ActivityWaiting, UpdatedAt: now},
+		{ID: "s4", WorkspaceID: "ws-idle", Status: protocol.SessionStatusIdle, UpdatedAt: now},
+	}
+	ix := buildSessionIndex(sessions)
+	for _, w := range workspaces {
+		var wsSess []protocol.SessionSnapshot
+		for _, a := range sessions {
+			if a.WorkspaceID == w.ID {
+				wsSess = append(wsSess, a)
+			}
+		}
+		var st wsSessionSummary
+		if i, ok := ix.byWS[w.ID]; ok {
+			st = ix.entries[i].summary
+		}
+		if got, want := st.activity, state.WorkspaceActivity(wsSess, w.ID); got != want {
+			t.Errorf("%s: summary.activity = %q, want %q", w.ID, got, want)
+		}
+		wantRank := state.RankWorkspace(w, wsSess, now)
+		if st.kind != wantRank.Kind {
+			t.Errorf("%s: summary.kind = %v, want %v", w.ID, st.kind, wantRank.Kind)
+		}
+		if w.ID == "ws-lock" && (!st.hasWaitingOn || st.waitingLock != "cargo") {
+			t.Errorf("ws-lock: waiting = (%v, %q), want (true, cargo)", st.hasWaitingOn, st.waitingLock)
+		}
+		if w.ID == "ws-wait-child" && (!st.hasWaitingOn || st.waitingCount != 2) {
+			t.Errorf("ws-wait-child: waiting = (%v, %d), want (true, 2)", st.hasWaitingOn, st.waitingCount)
+		}
+		if w.ID == "ws-idle" && !st.hasSettled {
+			t.Errorf("ws-idle: expected hasSettled=true")
+		}
+	}
+}

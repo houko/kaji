@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
@@ -43,14 +44,49 @@ type Sender struct {
 	closed bool
 	queue  chan delivery
 
+	reqTmpl atomic.Pointer[cachedReqTemplate]
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
+type cachedReqTemplate struct {
+	rawURL string
+	req    *http.Request
+}
+
+type bytesReadCloser struct {
+	bytes.Reader
+}
+
+func (*bytesReadCloser) Close() error { return nil }
+
+var (
+	hdrContentTypeJSON      = []string{"application/json"}
+	hdrUserAgentKaji        = []string{"Kaji"}
+	genericTimestampHeader  = schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC)
+	postScratchPool         = sync.Pool{
+		New: func() any {
+			return &postScratch{
+				hdr: make(http.Header, 4),
+			}
+		},
+	}
+)
+
+type postScratch struct {
+	req     http.Request
+	body    bytesReadCloser
+	hdr     http.Header
+	sigVals [2]string
+}
+
 type delivery struct {
 	id, eventType string
 	body          []byte
+	ev            protocol.HookEvent
+	hasEvent      bool
 }
 
 // New starts a sender. config is read for every event, so a changed config applies at once.
@@ -78,21 +114,20 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
 	}
+	ev.ID, ev.Time, ev.ServerID = uuid.NewString(), time.Now().UTC(), s.serverID
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return
 	}
 	s.seq++
-	ev.ID, ev.Time, ev.ServerID, ev.Sequence = uuid.NewString(), time.Now().UTC(), s.serverID, s.seq
-	body, err := json.Marshal(ev)
-	if err != nil {
-		s.log.Error("event webhook: encode event", "event", ev.Type, "error", err)
-		return
-	}
+	ev.Sequence = s.seq
+	d := delivery{id: ev.ID, eventType: ev.Type, ev: ev, hasEvent: true}
 	select {
-	case s.queue <- delivery{id: ev.ID, eventType: ev.Type, body: body}:
+	case s.queue <- d:
+		s.mu.Unlock()
 	default:
+		s.mu.Unlock()
 		s.log.Warn("event webhook: event dropped, too many are waiting", "event", ev.Type, "id", ev.ID)
 	}
 }
@@ -113,7 +148,22 @@ func (s *Sender) Close(grace time.Duration) {
 
 func (s *Sender) run() {
 	defer close(s.done)
+	var encBuf bytes.Buffer
+	enc := json.NewEncoder(&encBuf)
 	for d := range s.queue {
+		if d.body == nil && d.hasEvent {
+			encBuf.Reset()
+			if err := enc.Encode(&d.ev); err != nil {
+				s.log.Error("event webhook: encode event", "event", d.eventType, "error", err)
+				continue
+			}
+			raw := encBuf.Bytes()
+			if len(raw) > 0 && raw[len(raw)-1] == '\n' {
+				raw = raw[:len(raw)-1]
+			}
+			d.body = raw
+			d.hasEvent = false
+		}
 		if err := s.deliver(d); err != nil {
 			s.log.Warn("event webhook: event not delivered", "event", d.eventType, "id", d.id, "error", err)
 		}
@@ -124,10 +174,41 @@ func (s *Sender) deliver(d delivery) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
+	// Fast path: most deliveries succeed on the first attempt without allocating backoff machinery.
+	err := s.post(d)
+	if err == nil {
+		return nil
+	}
+	if perm, ok := errors.AsType[*backoff.PermanentError](err); ok {
+		return perm.Err
+	}
 	b := backoff.NewExponentialBackOff()
 	b.InitialInterval = s.retryDelay
-	_, err := backoff.Retry(s.ctx, func() (struct{}, error) { return struct{}{}, s.post(d) }, backoff.WithBackOff(b), backoff.WithMaxTries(maxTries))
+	delay := b.NextBackOff()
+	if delay == backoff.Stop {
+		return err
+	}
+	timer := time.NewTimer(delay)
+	select {
+	case <-s.ctx.Done():
+		timer.Stop()
+		return s.ctx.Err()
+	case <-timer.C:
+	}
+	_, err = backoff.Retry(s.ctx, func() (struct{}, error) { return struct{}{}, s.post(d) }, backoff.WithBackOff(b), backoff.WithMaxTries(maxTries-1))
 	return err
+}
+
+func (s *Sender) requestTemplate(rawURL string) (*http.Request, error) {
+	if tmpl := s.reqTmpl.Load(); tmpl != nil && tmpl.rawURL == rawURL {
+		return tmpl.req, nil
+	}
+	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.reqTmpl.Store(&cachedReqTemplate{rawURL: rawURL, req: req})
+	return req, nil
 }
 
 // post makes one attempt. Its errors leave the URL out, which may hold a credential.
@@ -137,20 +218,38 @@ func (s *Sender) post(d delivery) error {
 		// Switched off while the event waited.
 		return nil
 	}
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, cfg.URL, bytes.NewReader(d.body))
+	tmpl, err := s.requestTemplate(cfg.URL)
 	if err != nil {
 		return backoff.Permanent(errors.New("invalid URL"))
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Kaji")
+	sc := postScratchPool.Get().(*postScratch)
+	defer func() {
+		sc.body.Reset(nil)
+		sc.req = http.Request{}
+		clear(sc.hdr)
+		sc.sigVals[0], sc.sigVals[1] = "", ""
+		postScratchPool.Put(sc)
+	}()
+
+	sc.req = *tmpl
+	sc.body.Reset(d.body)
+	sc.req.Body = &sc.body
+	sc.req.ContentLength = int64(len(d.body))
+
+	hdr := sc.hdr
+	hdr["Content-Type"] = hdrContentTypeJSON
+	hdr["User-Agent"] = hdrUserAgentKaji
 	if cfg.Secret != "" {
 		const preset = protocol.WebhookPresetGenericHMAC
 		ts := time.Now().Unix()
 		name, sig := schedule.SignWebhook(preset, cfg.Secret, d.body, ts)
-		req.Header.Set(name, sig)
-		req.Header.Set(schedule.WebhookTimestampHeader(preset), strconv.FormatInt(ts, 10))
+		sc.sigVals[0] = sig
+		sc.sigVals[1] = strconv.FormatInt(ts, 10)
+		hdr[name] = sc.sigVals[0:1:1]
+		hdr[genericTimestampHeader] = sc.sigVals[1:2:2]
 	}
-	resp, err := s.client.Do(req)
+	sc.req.Header = hdr
+	resp, err := s.client.Do(&sc.req)
 	if err != nil {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
@@ -159,7 +258,9 @@ func (s *Sender) post(d delivery) error {
 	}
 	defer resp.Body.Close()
 	// Read a short answer to its end, so the connection is used again.
-	_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+	if resp.Body != http.NoBody && resp.ContentLength != 0 {
+		_, _ = io.CopyN(io.Discard, resp.Body, 64<<10)
+	}
 	switch code := resp.StatusCode; {
 	case code >= 200 && code < 300:
 		return nil

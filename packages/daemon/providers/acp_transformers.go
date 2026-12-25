@@ -162,31 +162,49 @@ func AntigravityToolCall(call ACPToolCall, _ *ACPToolCall) (string, *protocol.To
 
 // antigravityMCPCall resolves "mcp_<server>_<tool>": the wire uses the same separator inside names and between server and tool, so a server is only named when exactly one configured server matches.
 func antigravityMCPCall(call ACPToolCall, wireName string) (string, *protocol.ToolCallDetail) {
-	qualified := strings.TrimPrefix(wireName, "mcp_")
-	seen := map[string]bool{}
-	var matches []string
-	for _, s := range append(append([]string(nil), call.MCPServers...), "kaji") {
-		if seen[s] {
+	qualified := wireName[len("mcp_"):]
+	var matched string
+	ambiguous := false
+	for _, s := range call.MCPServers {
+		if s == "" || s == matched {
 			continue
 		}
-		seen[s] = true
-		if strings.HasPrefix(qualified, s+"_") {
-			matches = append(matches, s)
+		if len(qualified) > len(s) && qualified[len(s)] == '_' && strings.HasPrefix(qualified, s) {
+			if matched == "" {
+				matched = s
+			} else {
+				ambiguous = true
+				break
+			}
 		}
 	}
+	if !ambiguous && matched != "kaji" && len(qualified) > len("kaji") && qualified[len("kaji")] == '_' && strings.HasPrefix(qualified, "kaji") {
+		if matched == "" {
+			matched = "kaji"
+		} else {
+			ambiguous = true
+		}
+	}
+
 	name := wireName
-	if len(matches) == 1 {
-		name = matches[0] + "." + strings.TrimPrefix(qualified, matches[0]+"_")
+	if matched != "" && !ambiguous {
+		name = matched + "." + qualified[len(matched)+1:]
 	}
 	in := inputMap(call.Input)
 	if in != nil {
-		args := make(map[string]any, len(in))
-		for k, v := range in {
-			if k != "toolSummary" {
-				args[k] = v
+		if _, hasSummary := in["toolSummary"]; hasSummary {
+			if len(in) == 1 {
+				in = nil
+			} else {
+				args := make(map[string]any, len(in)-1)
+				for k, v := range in {
+					if k != "toolSummary" {
+						args[k] = v
+					}
+				}
+				in = args
 			}
 		}
-		in = args
 	}
 	return name, &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, RawInput: in, Output: stringOf(call.Output)}
 }

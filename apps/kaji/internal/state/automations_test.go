@@ -15,20 +15,20 @@ func TestWorkspaceSchedules(t *testing.T) {
 		{ID: "later", WorkspaceID: "ws-1", NextRunAt: at(2 * time.Hour)},
 		{ID: "event", WorkspaceID: "ws-1"},
 		{ID: "soon", WorkspaceID: "ws-1", NextRunAt: at(time.Hour)},
-		{ID: "heartbeat", TargetAgentID: "agent-1", NextRunAt: at(3 * time.Hour)},
+		{ID: "heartbeat", TargetSessionID: "session-1", NextRunAt: at(3 * time.Hour)},
 		{ID: "done", WorkspaceID: "ws-1", Completed: true},
 		{ID: "other", WorkspaceID: "ws-2"},
-		{ID: "other-agent", TargetAgentID: "agent-2"},
+		{ID: "other-session", TargetSessionID: "session-2"},
 	}
-	agents := []protocol.AgentSnapshot{{ID: "agent-1", WorkspaceID: "ws-1"}, {ID: "agent-2", WorkspaceID: "ws-2"}}
+	sessions := []protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1"}, {ID: "session-2", WorkspaceID: "ws-2"}}
 	var ids []string
-	for _, sc := range WorkspaceSchedules(schedules, agents, "ws-1") {
+	for _, sc := range WorkspaceSchedules(schedules, sessions, "ws-1") {
 		ids = append(ids, sc.ID)
 	}
 	if want := []string{"soon", "later", "heartbeat", "event"}; !reflect.DeepEqual(ids, want) {
 		t.Fatalf("WorkspaceSchedules = %v, want %v", ids, want)
 	}
-	if got := WorkspaceSchedules(schedules, agents, ""); got != nil {
+	if got := WorkspaceSchedules(schedules, sessions, ""); got != nil {
 		t.Fatalf("no workspace has no schedules: %v", got)
 	}
 }

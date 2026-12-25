@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -17,32 +17,32 @@ const buildServer = "Build Server"
 
 func onBuildServer(args ...string) []string { return append(args, "--on", buildServer) }
 
-func TestCLIAnswersAgentOnConnectedHost(t *testing.T) {
+func TestCLIAnswersSessionOnConnectedHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	h := linkHost(t, d, remote, buildServer)
 	addr := d.Addr()
 	type host struct {
 		HostID  string
-		Waiting []struct{ AgentID, Reason, Command string }
+		Waiting []struct{ SessionID, Reason, Command string }
 	}
 	for _, c := range []struct{ prompt, status, list, hint, want string }{
 		{"please run shell check with permission", "permission", "permit", "kaji permit allow ", "permission"},
 		{"please ask a question", "question", "question", "kaji question answer ", "PostgreSQL"},
 		{"write a plan", "question", "question", "kaji question approve ", "Plan approved"},
 	} {
-		run := cliJSON[agentcmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", t.TempDir(), c.prompt)...)
+		run := cliJSON[sessioncmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", t.TempDir(), c.prompt)...)
 		if run.Status != c.status {
 			t.Fatalf("%s: run = %+v", c.prompt, run)
 		}
-		if list, err := d.cl.ListAgents(d.ctx, "", true); err != nil || len(list) != 0 {
-			t.Fatalf("%s: the agent runs on the local daemon: %+v %v", c.prompt, list, err)
+		if list, err := d.cl.ListSessions(d.ctx, "", true); err != nil || len(list) != 0 {
+			t.Fatalf("%s: the session runs on the local daemon: %+v %v", c.prompt, list, err)
 		}
-		// The message has to name a command that reaches the agent.
-		wait := cliJSON[agentcmd.WaitResult](t, addr, onBuildServer("wait", strings.TrimPrefix(run.AgentID, "ag-"))...)
-		if wait.AgentID != run.AgentID || !strings.Contains(wait.Message, c.hint+run.AgentID+" --on 'Build Server'") {
+		// The message has to name a command that reaches the session.
+		wait := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("wait", strings.TrimPrefix(run.SessionID, "se-"))...)
+		if wait.SessionID != run.SessionID || !strings.Contains(wait.Message, c.hint+run.SessionID+" --on 'Build Server'") {
 			t.Fatalf("%s: wait = %+v", c.prompt, wait)
 		}
-		if out := runCLICapture(t, addr, onBuildServer(c.list, "ls")...); !strings.Contains(out, run.AgentID) {
+		if out := runCLICapture(t, addr, onBuildServer(c.list, "ls")...); !strings.Contains(out, run.SessionID) {
 			t.Fatalf("%s ls --on = %s", c.list, out)
 		}
 		if out := strings.TrimSpace(runCLICapture(t, addr, c.list, "ls")); out != "[]" {
@@ -58,7 +58,7 @@ func TestCLIAnswersAgentOnConnectedHost(t *testing.T) {
 			t.Fatalf("%s: command = %v", c.prompt, answer)
 		}
 		runCLICapture(t, addr, answer[1:]...)
-		wait = cliJSON[agentcmd.WaitResult](t, addr, onBuildServer("wait", run.AgentID, "--timeout", "30s")...)
+		wait = cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("wait", run.SessionID, "--timeout", "30s")...)
 		if wait.Status != "idle" || !strings.Contains(wait.Message, c.want) {
 			t.Fatalf("%s: after the answer: %+v", c.prompt, wait)
 		}
@@ -80,30 +80,30 @@ func TestCLIAnswersAgentOnConnectedHost(t *testing.T) {
 	cliFails(t, addr, "not online: "+buildServer, onBuildServer("permit", "ls")...)
 }
 
-func TestCLIAgentsOnConnectedHost(t *testing.T) {
+func TestCLISessionsOnConnectedHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	linkHost(t, d, remote, buildServer)
 	addr, dir := d.Addr(), t.TempDir()
-	remoteAgent := func(id string) protocol.AgentSnapshot {
+	remoteSession := func(id string) protocol.SessionSnapshot {
 		t.Helper()
-		a, err := remote.cl.GetAgent(remote.ctx, id)
+		a, err := remote.cl.GetSession(remote.ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return a
 	}
 
-	// The image is on this computer; the agent gets its contents.
+	// The image is on this computer; the session gets its contents.
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "shot.png"), []byte("\x89PNG\r\n\x1a\nkaji"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(work)
-	run := cliJSON[agentcmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", dir, "--image", "shot.png", "say hello")...)
-	if run.Status != "completed" || remoteAgent(run.AgentID).Cwd != dir {
+	run := cliJSON[sessioncmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", dir, "--image", "shot.png", "say hello")...)
+	if run.Status != "completed" || remoteSession(run.SessionID).Cwd != dir {
 		t.Fatalf("run = %+v", run)
 	}
-	page, err := remote.cl.FetchTimeline(remote.ctx, protocol.FetchTimelineRequest{AgentID: run.AgentID, Limit: 50})
+	page, err := remote.cl.FetchTimeline(remote.ctx, protocol.FetchTimelineRequest{SessionID: run.SessionID, Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,62 +116,62 @@ func TestCLIAgentsOnConnectedHost(t *testing.T) {
 		}
 	}
 	if images != 1 {
-		t.Fatalf("the agent on the host has %d images", images)
+		t.Fatalf("the session on the host has %d images", images)
 	}
 
-	// The group and its shortcuts find the agent by a prefix of its ID there, and only there.
-	prefix := strings.TrimPrefix(run.AgentID, "ag-")[:8]
-	for _, args := range [][]string{{"inspect", prefix}, {"agent", "inspect", prefix}, {"logs", prefix}, {"agent", "queue", "ls", prefix}, {"agent", "limits", prefix}, {"agent", "prompts", prefix}, {"agent", "brief", prefix}} {
+	// The group and its shortcuts find the session by a prefix of its ID there, and only there.
+	prefix := strings.TrimPrefix(run.SessionID, "se-")[:8]
+	for _, args := range [][]string{{"inspect", prefix}, {"session", "inspect", prefix}, {"logs", prefix}, {"session", "queue", "ls", prefix}, {"session", "limits", prefix}, {"session", "prompts", prefix}, {"session", "brief", prefix}} {
 		runCLICapture(t, addr, onBuildServer(args...)...)
-		cliFails(t, addr, "agent not found", args...)
+		cliFails(t, addr, "session not found", args...)
 	}
 	cliFails(t, addr, "kaji ls -a --on 'Build Server'", onBuildServer("inspect", "nosuch")...)
-	if list := cliJSON[[]protocol.AgentSnapshot](t, addr, onBuildServer("ls", "--cwd", filepath.Dir(dir))...); len(list) != 1 || list[0].ID != run.AgentID {
+	if list := cliJSON[[]protocol.SessionSnapshot](t, addr, onBuildServer("ls", "--cwd", filepath.Dir(dir))...); len(list) != 1 || list[0].ID != run.SessionID {
 		t.Fatalf("ls = %+v", list)
 	}
-	if list := cliJSON[[]protocol.AgentSnapshot](t, addr, onBuildServer("ls", "--cwd", work)...); len(list) != 0 {
+	if list := cliJSON[[]protocol.SessionSnapshot](t, addr, onBuildServer("ls", "--cwd", work)...); len(list) != 0 {
 		t.Fatalf("ls of another directory = %+v", list)
 	}
-	if res := cliJSON[agentcmd.WaitResult](t, addr, onBuildServer("send", prefix, "please run shell check with permission")...); res.Status != "permission" {
+	if res := cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("send", prefix, "please run shell check with permission")...); res.Status != "permission" {
 		t.Fatalf("send = %+v", res)
 	}
 	runCLICapture(t, addr, onBuildServer("stop", prefix)...)
-	waitUntil(t, "the turn on the host to stop", func() bool { return remoteAgent(run.AgentID).Status != protocol.AgentStatusRunning })
+	waitUntil(t, "the turn on the host to stop", func() bool { return remoteSession(run.SessionID).Status != protocol.SessionStatusRunning })
 
 	// This computer's directories say nothing about the host.
-	for _, args := range [][]string{{"run", "--provider", "demo", "hello"}, {"agent", "import", "s1", "--provider", "demo"}} {
+	for _, args := range [][]string{{"run", "--provider", "demo", "hello"}, {"session", "import", "s1", "--provider", "demo"}} {
 		cliFails(t, addr, "--on needs a directory", onBuildServer(args...)...)
 	}
 	for _, args := range [][]string{
 		{"run", "--provider", "demo", "--cwd", "sub", "hello"},
 		{"ls", "--cwd", "."},
-		{"agent", "import", "s1", "--provider", "demo", "--cwd", "~/app"},
+		{"session", "import", "s1", "--provider", "demo", "--cwd", "~/app"},
 		{"delete", "--cwd", "."},
 	} {
 		cliFails(t, addr, "--on needs an absolute path", onBuildServer(args...)...)
 	}
 	ws := remote.workspace(t, work)
-	cliFails(t, addr, "project not found: .", onBuildServer("agent", "preferences", "--project", ".", "--worktree", "on")...)
-	runCLICapture(t, addr, onBuildServer("agent", "preferences", "--project", ws.ProjectID, "--worktree", "on")...)
+	cliFails(t, addr, "project not found: .", onBuildServer("session", "preferences", "--project", ".", "--worktree", "on")...)
+	runCLICapture(t, addr, onBuildServer("session", "preferences", "--project", ws.ProjectID, "--worktree", "on")...)
 
 	runCLICapture(t, addr, onBuildServer("archive", prefix)...)
-	if !remoteAgent(run.AgentID).Archived {
-		t.Fatal("the agent on the host is not archived")
+	if !remoteSession(run.SessionID).Archived {
+		t.Fatal("the session on the host is not archived")
 	}
 	runCLICapture(t, addr, onBuildServer("delete", "--cwd", dir)...)
-	if list, err := remote.cl.ListAgents(remote.ctx, "", true); err != nil || len(list) != 0 {
-		t.Fatalf("agents on the host after delete: %+v %v", list, err)
+	if list, err := remote.cl.ListSessions(remote.ctx, "", true); err != nil || len(list) != 0 {
+		t.Fatalf("sessions on the host after delete: %+v %v", list, err)
 	}
 }
 
-// An agent of this daemon that runs a command for a connected host is unknown there.
-func TestCLIOnConnectedHostFromAgent(t *testing.T) {
+// A session of this daemon that runs a command for a connected host is unknown there.
+func TestCLIOnConnectedHostFromSession(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	linkHost(t, d, remote, buildServer)
-	caller := cliJSON[agentcmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").AgentID
-	target := cliJSON[agentcmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").AgentID
+	caller := cliJSON[sessioncmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").SessionID
+	target := cliJSON[sessioncmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").SessionID
 	t.Setenv("KAJI_HOST", d.Addr())
-	t.Setenv("KAJI_AGENT_ID", caller)
+	t.Setenv("KAJI_SESSION_ID", caller)
 	t.Setenv("KAJI_WORKSPACE_ID", "ws-local")
 	cli := func(args ...string) (string, error) {
 		return runCLI(t, onBuildServer(append([]string{"-o", "json"}, args...)...)...)
@@ -188,16 +188,16 @@ func TestCLIOnConnectedHostFromAgent(t *testing.T) {
 	if out, err := cli("run", "--provider", "demo", "--cwd", t.TempDir(), "hello"); err != nil {
 		t.Fatalf("run: %v\n%s", err, out)
 	}
-	list, err := remote.cl.ListAgents(remote.ctx, "", true)
+	list, err := remote.cl.ListSessions(remote.ctx, "", true)
 	if err != nil || len(list) != 2 {
-		t.Fatalf("agents on the host = %+v %v", list, err)
+		t.Fatalf("sessions on the host = %+v %v", list, err)
 	}
 	for _, a := range list {
-		if a.ParentAgentID != "" {
-			t.Fatalf("%s is a subagent of %s, which the host does not have", a.ID, a.ParentAgentID)
+		if a.ParentSessionID != "" {
+			t.Fatalf("%s is a subagent of %s, which the host does not have", a.ID, a.ParentSessionID)
 		}
 	}
-	if out, err := cli("review", "--workspace", list[0].WorkspaceID); err == nil || !strings.Contains(err.Error(), "--agent") {
+	if out, err := cli("review", "--workspace", list[0].WorkspaceID); err == nil || !strings.Contains(err.Error(), "--session") {
 		t.Fatalf("review: %v\n%s", err, out)
 	}
 	if out, err := cli("review", "checks"); err == nil || !strings.Contains(err.Error(), "--workspace") {
@@ -205,10 +205,10 @@ func TestCLIOnConnectedHostFromAgent(t *testing.T) {
 	}
 }
 
-func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
+func TestCLIFollowsSessionOnConnectedHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	linkHost(t, d, remote, buildServer)
-	agent := cliJSON[agentcmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").AgentID
+	session := cliJSON[sessioncmd.RunResult](t, remote.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "say hello").SessionID
 	clients := func() map[string]bool {
 		snap, err := remote.cl.ListConnectedClients(remote.ctx, true, false)
 		if err != nil {
@@ -227,7 +227,7 @@ func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		out, err := runCLI(t, onBuildServer("--host", d.Addr(), "-o", "json", "logs", agent, "--follow", "--tail", "0")...)
+		out, err := runCLI(t, onBuildServer("--host", d.Addr(), "-o", "json", "logs", session, "--follow", "--tail", "0")...)
 		done <- result{out, err}
 	}()
 	waitUntil(t, "logs to reach the host", func() bool {
@@ -239,21 +239,21 @@ func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := remote.cl.SendMessage(remote.ctx, protocol.SendAgentMessageRequest{AgentID: agent, Text: "please ask a question about storage"}); err != nil {
+	if _, err := remote.cl.SendMessage(remote.ctx, protocol.SendSessionMessageRequest{SessionID: session, Text: "please ask a question about storage"}); err != nil {
 		t.Fatal(err)
 	}
-	var pending []protocol.AgentQuestionRequest
+	var pending []protocol.SessionQuestionRequest
 	waitUntil(t, "the question", func() bool {
-		a, err := remote.cl.GetAgent(remote.ctx, agent)
+		a, err := remote.cl.GetSession(remote.ctx, session)
 		pending = a.PendingQuestions
 		return err == nil && len(pending) == 1
 	})
-	// Only the stream can bring what the agent writes after this answer.
-	if err := remote.cl.AnswerQuestion(remote.ctx, protocol.QuestionAnswerRequest{AgentID: agent, QuestionID: pending[0].ID, Approved: true, Answers: map[string]string{"Storage": "PostgreSQL"}}); err != nil {
+	// Only the stream can bring what the session writes after this answer.
+	if err := remote.cl.AnswerQuestion(remote.ctx, protocol.QuestionAnswerRequest{SessionID: session, QuestionID: pending[0].ID, Approved: true, Answers: map[string]string{"Storage": "PostgreSQL"}}); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := remote.cl.WaitForFinish(remote.ctx, agent, 60000); err != nil || !strings.Contains(res.LastMessage, "PostgreSQL") {
-		t.Fatalf("the agent on the host: %+v %v", res, err)
+	if res, err := remote.cl.WaitForFinish(remote.ctx, session, 60000); err != nil || !strings.Contains(res.LastMessage, "PostgreSQL") {
+		t.Fatalf("the session on the host: %+v %v", res, err)
 	}
 	remote.Close()
 	res := <-done
@@ -320,11 +320,11 @@ func TestCLIHintsNameConnectedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := remote.workspace(t, dir)
-	plan := cliJSON[agentcmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", dir, "write a plan")...).AgentID
+	plan := cliJSON[sessioncmd.RunResult](t, addr, onBuildServer("run", "--provider", "demo", "--cwd", dir, "write a plan")...).SessionID
 	for want, args := range map[string][]string{
 		"kaji provider ls":          {"run", "--provider", "nosuch", "--cwd", dir, "hello"},
 		"kaji provider models demo": {"run", "--provider", "demo/nosuch", "--cwd", dir, "hello"},
-		"kaji agent prompts":        {"agent", "rewind", plan, "--to", "0", "-y"},
+		"kaji session prompts":      {"session", "rewind", plan, "--to", "0", "-y"},
 		"kaji question approve":     {"question", "answer", plan, "yes"},
 		"kaji file download":        {"file", "cat", "data.bin", "--workspace", ws.ID},
 		"kaji terminal ls":          {"terminal", "kill", "nosuch"},

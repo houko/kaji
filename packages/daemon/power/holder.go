@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package power keeps the daemon's host awake while agents work (Orca's agent-awake-service and T3 Code's KeepAwake) and tells background pollers when the host runs on battery or in a low-power mode (T3 Code's BackgroundPolicy).
+// Package power keeps the daemon's host awake while sessions work (Orca's agent-awake-service and T3 Code's KeepAwake) and tells background pollers when the host runs on battery or in a low-power mode (T3 Code's BackgroundPolicy).
 package power
 
 import (
@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// ReleaseDelay keeps the assertion briefly after the last lease ends, so an agent finishing one turn and starting the next, or a schedule handing over to its agent, does not drop and respawn it.
+	// ReleaseDelay keeps the assertion briefly after the last lease ends, so a session finishing one turn and starting the next, or a schedule handing over to its session, does not drop and respawn it.
 	ReleaseDelay = 30 * time.Second
 	// retryMin and retryMax bound the backoff between attempts to take an assertion that failed or whose helper process exited.
 	retryMin = 5 * time.Second
@@ -30,7 +30,7 @@ type acquireFunc func(lost func(error)) (Assertion, error)
 // afterFunc runs fn after d; the returned func cancels it, as time.AfterFunc's Stop does.
 type afterFunc func(d time.Duration, fn func()) func() bool
 
-// Holder keeps the host awake according to a protocol.KeepAwakeMode: always for on, never for off, and while any lease is held for agent. Leases are keyed ("agent:<id>", "schedule-run:<id>", "workflow-run:<id>"), so repeated updates for the same work count once.
+// Holder keeps the host awake according to a protocol.KeepAwakeMode: always for on, never for off, and while any lease is held for session. Leases are keyed ("session:<id>", "schedule-run:<id>", "workflow-run:<id>"), so repeated updates for the same work count once.
 type Holder struct {
 	mu       sync.Mutex
 	mode     protocol.KeepAwakeMode
@@ -75,18 +75,61 @@ func newHolder(mode protocol.KeepAwakeMode, acquire acquireFunc, after afterFunc
 
 // SetMode switches the mode; off releases at once, on holds at once.
 func (h *Holder) SetMode(mode protocol.KeepAwakeMode) {
-	h.update(func() { h.mode = mode })
+	h.mu.Lock()
+	if h.mode == mode {
+		h.mu.Unlock()
+		return
+	}
+	before := h.statusLocked()
+	h.mode = mode
+	h.reconcileLocked()
+	after := h.statusLocked()
+	notify := h.onChange
+	h.mu.Unlock()
+	if notify != nil && before != after {
+		notify(after)
+	}
 }
 
 // Set takes the lease key while active is true and drops it otherwise.
 func (h *Holder) Set(key string, active bool) {
-	h.update(func() {
-		if active {
-			h.leases[key] = struct{}{}
-		} else {
-			delete(h.leases, key)
+	h.mu.Lock()
+	_, exists := h.leases[key]
+	if active == exists {
+		h.mu.Unlock()
+		return
+	}
+	// Fast path: when already holding an assertion in session mode and the lease count stays > 0,
+	// neither wanted state nor held status can change.
+	if active {
+		prevLen := len(h.leases)
+		h.leases[key] = struct{}{}
+		if prevLen > 0 && h.held != nil && h.mode == protocol.KeepAwakeSession && !h.closed && h.supported {
+			h.mu.Unlock()
+			return
 		}
-	})
+	} else {
+		delete(h.leases, key)
+		if len(h.leases) > 0 && h.held != nil && h.mode == protocol.KeepAwakeSession && !h.closed && h.supported {
+			h.mu.Unlock()
+			return
+		}
+	}
+	notify := h.onChange
+	var before protocol.KeepAwakeStatus
+	if notify != nil {
+		before = h.statusLocked()
+	}
+	h.reconcileLocked()
+	if notify == nil {
+		h.mu.Unlock()
+		return
+	}
+	after := h.statusLocked()
+	h.mu.Unlock()
+	if before != after {
+		notify(after)
+	}
 }
 
 // Leases reports how many leases are held.
@@ -120,7 +163,7 @@ func (h *Holder) wantLocked() bool {
 	switch h.mode {
 	case protocol.KeepAwakeOn:
 		return true
-	case protocol.KeepAwakeAgent:
+	case protocol.KeepAwakeSession:
 		return len(h.leases) > 0
 	}
 	return false
@@ -153,8 +196,8 @@ func (h *Holder) reconcileLocked() {
 	if h.held == nil {
 		return
 	}
-	// Leaving agent mode's last lease waits out the release delay; switching off, or closing, releases at once.
-	if h.mode == protocol.KeepAwakeAgent && !h.closed {
+	// Leaving session mode's last lease waits out the release delay; switching off, or closing, releases at once.
+	if h.mode == protocol.KeepAwakeSession && !h.closed {
 		if h.stopRelease == nil {
 			h.releaseGen++
 			gen := h.releaseGen

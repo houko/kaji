@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,7 +34,7 @@ type BrowserElementPick struct {
 	ScreenshotData string `json:"screenshotData,omitempty"`
 }
 
-// EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its agents.
+// EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its sessions.
 func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.WorkspaceBoardStatus {
 	if card, ok := s.Boards.CardForWorkspace(ws); ok {
 		return card.Status
@@ -41,21 +42,27 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 	if ws.BoardStatus != "" {
 		return ws.BoardStatus
 	}
-	hasRunning := false
-	hasAttention := false
-	hasCompleted := false
-	for _, a := range s.Agents.GetUntracked() {
-		if a.WorkspaceID != ws.ID || a.Archived {
-			continue
+	var hasRunning, hasAttention, hasCompleted bool
+	if s.wsSessionSummary != nil && s.Scope != nil {
+		idx := core.Untracked(s.Scope, s.wsSessionSummary.Get)
+		if st, ok := idx.byWS[ws.ID]; ok {
+			hasAttention, hasRunning, hasCompleted = st.hasAttention, st.hasRunning, st.hasCompleted
 		}
-		if protocol.AgentNeedsInput(a) {
-			hasAttention = true
-		}
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
-			hasRunning = true
-		}
-		if a.LastSequence > 0 && a.Status == protocol.AgentStatusIdle {
-			hasCompleted = true
+	} else {
+		for i := range s.Sessions.GetUntracked() {
+			a := &s.Sessions.GetUntracked()[i]
+			if a.WorkspaceID != ws.ID || a.Archived {
+				continue
+			}
+			if protocol.SessionNeedsInput(*a) {
+				hasAttention = true
+			}
+			if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+				hasRunning = true
+			}
+			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
+				hasCompleted = true
+			}
 		}
 	}
 	if hasAttention {
@@ -281,8 +288,8 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest, finish func() bo
 func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool) {
 	for _, lane := range resp.Lanes {
 		s.upsertWorkspace(lane.Workspace)
-		if lane.Agent != nil {
-			s.upsertAgent(*lane.Agent)
+		if lane.Session != nil {
+			s.upsertSession(*lane.Session)
 		}
 	}
 	if open {
@@ -391,7 +398,7 @@ func (s *AppState) OpenTaskDrawer(source string) {
 	s.ActivePane.Set(PaneGit)
 }
 
-// StartWorkspaceFromIssue creates an isolated worktree and an agent briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
+// StartWorkspaceFromIssue creates an isolated worktree and a session briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	ws := s.SelectedWorkspace()
 	if ws == nil {
@@ -402,7 +409,7 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 		baseCwd = ws.OriginalWorkDir
 	}
 	profileID := ""
-	if s.SelectedAgentID.GetUntracked() == "" {
+	if s.SelectedSessionID.GetUntracked() == "" {
 		profileID = s.SelectedProfileID.GetUntracked()
 	}
 	s.CreateWorkspace(protocol.CreateWorkspaceRequest{
@@ -410,7 +417,7 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 		Cwd:            baseCwd,
 		CreateWorktree: true,
 		BaseBranch:     ws.BaseBranch,
-		InitialAgent: &protocol.AgentConfig{
+		InitialSession: &protocol.SessionConfig{
 			ProfileID:       profileID,
 			Provider:        s.ComposerProvider.GetUntracked(),
 			Model:           s.ComposerModel.GetUntracked(),
@@ -422,8 +429,8 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 	})
 }
 
-// SendDesignPickToAgent formats a Browser Design Mode element capture into a structured agent prompt.
-func (s *AppState) SendDesignPickToAgent(pick BrowserElementPick, instruction string) {
+// SendDesignPickToSession formats a Browser Design Mode element capture into a structured session prompt.
+func (s *AppState) SendDesignPickToSession(pick BrowserElementPick, instruction string) {
 	var b strings.Builder
 	b.WriteString("[Browser Design Mode Capture]\n")
 	if pick.URL != "" {
@@ -456,7 +463,7 @@ func (s *AppState) SendDesignPickToAgent(pick BrowserElementPick, instruction st
 	if pick.ScreenshotData != "" {
 		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
 		if _, err := base64.StdEncoding.DecodeString(pick.ScreenshotData); err == nil {
-			s.PendingAttachments.Set([]protocol.AgentAttachment{{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}})
+			s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}})
 		}
 	}
 	s.BrowserPickedElement.Set(nil)

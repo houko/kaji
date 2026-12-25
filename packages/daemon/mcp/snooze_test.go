@@ -15,7 +15,7 @@ func TestSetWorkspaceSnoozeTool(t *testing.T) {
 	if _, err := srv.st.SaveWorkspace(protocol.Workspace{ID: "ws-1", Title: "Inbox", Cwd: dir}); err != nil {
 		t.Fatal(err)
 	}
-	lead, err := am.Create(protocol.CreateAgentRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.AgentConfig{Provider: "demo"}})
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
 		t.Fatal(err)
 	}

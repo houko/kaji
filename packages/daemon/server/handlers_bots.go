@@ -23,7 +23,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		StudioPractice: d.opts.StudioPractice,
 		HomeDir:        d.cfgMgr.HomeDir(),
 		Store:          d.store,
-		Agents:         d.agents,
+		Sessions:       d.sessions,
 		Config:         d.cfgMgr.Config,
 		SetPrimaryBotID: func(botID string) error {
 			_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
@@ -72,571 +72,446 @@ func (d *Daemon) newBotsService() *bots.Service {
 	})
 }
 
+func decodeOptionalJSON(data json.RawMessage, v any) error {
+	if len(data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(data, v)
+}
+
 // handleBotsRPC serves all Orca Bots session RPCs.
 func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	if d.bots == nil {
 		return false
 	}
-	var respType string
-	var run func() (any, error)
-	decode := func(v any) error {
-		if len(sm.Data) == 0 {
-			return nil
-		}
-		return json.Unmarshal(sm.Data, v)
-	}
+	var (
+		respType string
+		out      any
+		err      error
+	)
 
 	switch sm.Type {
 	case protocol.MsgBotListReq:
 		respType = protocol.MsgBotListResp
-		run = func() (any, error) {
-			list, err := d.bots.ListBots()
-			return map[string]any{"bots": list}, err
-		}
+		var list []protocol.Bot
+		list, err = d.bots.ListBots()
+		out = struct {
+			Bots []protocol.Bot `json:"bots"`
+		}{Bots: list}
 	case protocol.MsgBotGetReq:
 		respType = protocol.MsgBotGetResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.GetBot(req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.GetBot(req.BotID)
 		}
 	case protocol.MsgBotCreateReq:
 		respType = protocol.MsgBotCreateResp
-		run = func() (any, error) {
-			var req protocol.BotCreateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.CreateBot(req)
+		var req protocol.BotCreateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.CreateBot(req)
 		}
 	case protocol.MsgBotUpdateReq:
 		respType = protocol.MsgBotUpdateResp
-		run = func() (any, error) {
-			var req protocol.BotUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.UpdateBot(req)
+		var req protocol.BotUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.UpdateBot(req)
 		}
 	case protocol.MsgBotDeleteReq:
 		respType = protocol.MsgBotDeleteResp
-		run = func() (any, error) {
-			var req struct {
-				BotID       string `json:"botId"`
-				RemoveFiles bool   `json:"removeFiles"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.DeleteBot(req.BotID, req.RemoveFiles)
+		var req struct {
+			BotID       string `json:"botId"`
+			RemoveFiles bool   `json:"removeFiles"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.DeleteBot(req.BotID, req.RemoveFiles)
 		}
 	case protocol.MsgBotSetPrimaryReq:
 		respType = protocol.MsgBotSetPrimaryResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var bot *protocol.Bot
+			if bot, err = d.bots.SetPrimaryBot(req.BotID); err == nil {
+				id := ""
+				if bot != nil {
+					id = bot.ID
+				}
+				out = struct {
+					Bot          *protocol.Bot `json:"bot"`
+					PrimaryBotID string        `json:"primaryBotId"`
+				}{Bot: bot, PrimaryBotID: id}
 			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			bot, err := d.bots.SetPrimaryBot(req.BotID)
-			if err != nil {
-				return nil, err
-			}
-			id := ""
-			if bot != nil {
-				id = bot.ID
-			}
-			return map[string]any{"bot": bot, "primaryBotId": id}, nil
 		}
 	case protocol.MsgBotTemplatesReq:
 		respType = protocol.MsgBotTemplatesResp
-		run = func() (any, error) {
-			return map[string]any{"templates": d.bots.Templates()}, nil
-		}
+		out = struct {
+			Templates []protocol.BotTemplate `json:"templates"`
+		}{Templates: d.bots.Templates()}
 	case protocol.MsgBotChatReq:
 		respType = protocol.MsgBotChatResp
-		run = func() (any, error) {
-			var req protocol.BotChatRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.Chat(context.WithoutCancel(ctx), req)
+		var req protocol.BotChatRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.Chat(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgStudioPackageReq:
 		respType = protocol.MsgStudioPackageResp
-		run = func() (any, error) {
-			var req protocol.StudioControl
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.StudioPackage(ctx, req)
+		var req protocol.StudioControl
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.StudioPackage(ctx, req)
 		}
 	case protocol.MsgStudioOperationsReq:
 		respType = protocol.MsgStudioOperationsResp
-		run = func() (any, error) { return d.bots.StudioOperations() }
+		out, err = d.bots.StudioOperations()
 	case protocol.MsgStudioLimitsReq:
 		respType = protocol.MsgStudioLimitsResp
-		run = func() (any, error) {
-			var limits protocol.StudioLimits
-			if err := decode(&limits); err != nil {
-				return nil, err
-			}
-			return d.bots.SetStudioLimits(limits)
+		var limits protocol.StudioLimits
+		if err = decodeOptionalJSON(sm.Data, &limits); err == nil {
+			out, err = d.bots.SetStudioLimits(limits)
 		}
 	case protocol.MsgStudioProfileReq:
 		respType = protocol.MsgStudioProfileResp
-		run = func() (any, error) {
-			var profile protocol.StudioProfile
-			if err := decode(&profile); err != nil {
-				return nil, err
-			}
-			return d.bots.SetStudioProfile(profile)
+		var profile protocol.StudioProfile
+		if err = decodeOptionalJSON(sm.Data, &profile); err == nil {
+			out, err = d.bots.SetStudioProfile(profile)
 		}
 	case protocol.MsgStudioReportsReq:
 		respType = protocol.MsgStudioReportsResp
-		run = func() (any, error) { return d.bots.StudioReports() }
+		out, err = d.bots.StudioReports()
 	case protocol.MsgStudioStaffReq:
 		respType = protocol.MsgStudioStaffResp
-		run = func() (any, error) { return d.bots.StudioStaff() }
+		out, err = d.bots.StudioStaff()
 	case protocol.MsgStudioEmployReq:
 		respType = protocol.MsgStudioEmployResp
-		run = func() (any, error) {
-			var req protocol.StudioEmployee
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.Employ(req)
+		var req protocol.StudioEmployee
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.Employ(req)
 		}
 	case protocol.MsgStudioControlReq:
 		respType = protocol.MsgStudioControlResp
-		run = func() (any, error) {
-			var req protocol.StudioControl
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.StudioControl(req)
+		var req protocol.StudioControl
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.StudioControl(req)
 		}
 	case protocol.MsgStudioOrderReq:
 		respType = protocol.MsgStudioOrderResp
-		run = func() (any, error) {
-			var req protocol.StudioOrder
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.StudioOrder(ctx, req)
+		var req protocol.StudioOrder
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.StudioOrder(ctx, req)
 		}
 	case protocol.MsgBotWorkerSpawnReq:
 		respType = protocol.MsgBotWorkerSpawnResp
-		run = func() (any, error) {
-			var req protocol.BotWorkerSpawnRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SpawnWorker(context.WithoutCancel(ctx), req)
+		var req protocol.BotWorkerSpawnRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SpawnWorker(context.WithoutCancel(ctx), req)
 		}
 
 	case protocol.MsgBotMemoryGetReq:
 		respType = protocol.MsgBotMemoryGetResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.GetMemory(req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.GetMemory(req.BotID)
 		}
 	case protocol.MsgBotSoulSetReq:
 		respType = protocol.MsgBotSoulSetResp
-		run = func() (any, error) {
-			var req protocol.BotTextUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SetSoul(req)
+		var req protocol.BotTextUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetSoul(req)
 		}
 	case protocol.MsgBotMemorySetReq:
 		respType = protocol.MsgBotMemorySetResp
-		run = func() (any, error) {
-			var req protocol.BotTextUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SetMemory(req)
+		var req protocol.BotTextUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetMemory(req)
 		}
 	case protocol.MsgBotMemoryTopicSetReq:
 		respType = protocol.MsgBotMemoryTopicSetResp
-		run = func() (any, error) {
-			var req protocol.BotTextUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SetMemoryTopic(req)
+		var req protocol.BotTextUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetMemoryTopic(req)
 		}
 	case protocol.MsgBotSkillSetReq:
 		respType = protocol.MsgBotSkillSetResp
-		run = func() (any, error) {
-			var req protocol.BotTextUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SetSkill(req)
+		var req protocol.BotTextUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetSkill(req)
 		}
 	case protocol.MsgBotMemoryUpkeepReq:
 		respType = protocol.MsgBotMemoryUpkeepResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.RunMemoryUpkeep(context.WithoutCancel(ctx), req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.RunMemoryUpkeep(context.WithoutCancel(ctx), req.BotID)
 		}
 	case protocol.MsgBotMemoryUndoReq:
 		respType = protocol.MsgBotMemoryUndoResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.UndoMemory(req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.UndoMemory(req.BotID)
 		}
 
 	case protocol.MsgBotItemListReq:
 		respType = protocol.MsgBotItemListResp
-		run = func() (any, error) {
-			var req protocol.BotItemListRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.bots.ListItems(req)
-			return map[string]any{"items": list}, err
+		var req protocol.BotItemListRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotItem
+			list, err = d.bots.ListItems(req)
+			out = struct {
+				Items []protocol.BotItem `json:"items"`
+			}{Items: list}
 		}
 	case protocol.MsgBotItemUpsertReq:
 		respType = protocol.MsgBotItemUpsertResp
-		run = func() (any, error) {
-			var req protocol.BotItem
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.UpsertItem(req)
+		var req protocol.BotItem
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.UpsertItem(req)
 		}
 	case protocol.MsgBotItemReplyReq:
 		respType = protocol.MsgBotItemReplyResp
-		run = func() (any, error) {
-			var req protocol.BotItemReplyRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ReplyItem(context.WithoutCancel(ctx), req)
+		var req protocol.BotItemReplyRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ReplyItem(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBotItemReassignReq:
 		respType = protocol.MsgBotItemReassignResp
-		run = func() (any, error) {
-			var req protocol.BotItemReassignRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ReassignItem(context.WithoutCancel(ctx), req)
+		var req protocol.BotItemReassignRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ReassignItem(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBotItemDeleteReq:
 		respType = protocol.MsgBotItemDeleteResp
-		run = func() (any, error) {
-			var req struct {
-				ItemID string `json:"itemId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.DeleteItem(req.ItemID)
+		var req struct {
+			ItemID string `json:"itemId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.DeleteItem(req.ItemID)
 		}
 
 	case protocol.MsgBotLookAroundReq:
 		respType = protocol.MsgBotLookAroundResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.RunLookAround(context.WithoutCancel(ctx), req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.RunLookAround(context.WithoutCancel(ctx), req.BotID)
 		}
 	case protocol.MsgBotSuggestionListReq:
 		respType = protocol.MsgBotSuggestionListResp
-		run = func() (any, error) {
-			var req struct {
-				BotID           string `json:"botId"`
-				IncludeResolved bool   `json:"includeResolved"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.bots.ListSuggestions(req.BotID, req.IncludeResolved)
-			return map[string]any{"suggestions": list}, err
+		var req struct {
+			BotID           string `json:"botId"`
+			IncludeResolved bool   `json:"includeResolved"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotSuggestion
+			list, err = d.bots.ListSuggestions(req.BotID, req.IncludeResolved)
+			out = struct {
+				Suggestions []protocol.BotSuggestion `json:"suggestions"`
+			}{Suggestions: list}
 		}
 	case protocol.MsgBotSuggestionAcceptReq:
 		respType = protocol.MsgBotSuggestionAcceptResp
-		run = func() (any, error) {
-			var req struct {
-				SuggestionID string `json:"suggestionId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.AcceptSuggestion(context.WithoutCancel(ctx), req.SuggestionID)
+		var req struct {
+			SuggestionID string `json:"suggestionId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.AcceptSuggestion(context.WithoutCancel(ctx), req.SuggestionID)
 		}
 	case protocol.MsgBotSuggestionDismissReq:
 		respType = protocol.MsgBotSuggestionDismissResp
-		run = func() (any, error) {
-			var req struct {
-				SuggestionID string `json:"suggestionId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.DismissSuggestion(req.SuggestionID)
+		var req struct {
+			SuggestionID string `json:"suggestionId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.DismissSuggestion(req.SuggestionID)
 		}
 
 	case protocol.MsgBotGroupListReq:
 		respType = protocol.MsgBotGroupListResp
-		run = func() (any, error) {
-			list, err := d.bots.ListGroups()
-			return map[string]any{"groups": list}, err
-		}
+		var list []protocol.BotGroup
+		list, err = d.bots.ListGroups()
+		out = struct {
+			Groups []protocol.BotGroup `json:"groups"`
+		}{Groups: list}
 	case protocol.MsgBotGroupUpsertReq:
 		respType = protocol.MsgBotGroupUpsertResp
-		run = func() (any, error) {
-			var req protocol.BotGroup
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.UpsertGroup(req)
+		var req protocol.BotGroup
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.UpsertGroup(req)
 		}
 	case protocol.MsgBotGroupDeleteReq:
 		respType = protocol.MsgBotGroupDeleteResp
-		run = func() (any, error) {
-			var req struct {
-				GroupID string `json:"groupId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.DeleteGroup(req.GroupID)
+		var req struct {
+			GroupID string `json:"groupId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.DeleteGroup(req.GroupID)
 		}
 	case protocol.MsgBotGroupMessagesReq:
 		respType = protocol.MsgBotGroupMessagesResp
-		run = func() (any, error) {
-			var req struct {
-				GroupID string `json:"groupId"`
-				Limit   int    `json:"limit"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.bots.ListGroupMessages(req.GroupID, req.Limit)
-			return map[string]any{"messages": list}, err
+		var req struct {
+			GroupID string `json:"groupId"`
+			Limit   int    `json:"limit"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotGroupMessage
+			list, err = d.bots.ListGroupMessages(req.GroupID, req.Limit)
+			out = struct {
+				Messages []protocol.BotGroupMessage `json:"messages"`
+			}{Messages: list}
 		}
 	case protocol.MsgBotGroupSendReq:
 		respType = protocol.MsgBotGroupSendResp
-		run = func() (any, error) {
-			var req protocol.BotGroupSendRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SendGroupMessage(context.WithoutCancel(ctx), req)
+		var req protocol.BotGroupSendRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SendGroupMessage(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBotGroupStopReq:
 		respType = protocol.MsgBotGroupStopResp
-		run = func() (any, error) {
-			var req struct {
-				GroupID string `json:"groupId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			stopped, err := d.bots.StopGroup(req.GroupID)
-			return map[string]any{"stopped": stopped}, err
+		var req struct {
+			GroupID string `json:"groupId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var stopped int
+			stopped, err = d.bots.StopGroup(req.GroupID)
+			out = struct {
+				Stopped int `json:"stopped"`
+			}{Stopped: stopped}
 		}
 	case protocol.MsgBotGroupClearReq:
 		respType = protocol.MsgBotGroupClearResp
-		run = func() (any, error) {
-			var req struct {
-				GroupID string `json:"groupId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ClearGroupMessages(req.GroupID)
+		var req struct {
+			GroupID string `json:"groupId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ClearGroupMessages(req.GroupID)
 		}
 	case protocol.MsgBotGroupContinueReq:
 		respType = protocol.MsgBotGroupContinueResp
-		run = func() (any, error) {
-			var req protocol.BotGroupContinueRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ContinueWithBot(context.WithoutCancel(ctx), req)
+		var req protocol.BotGroupContinueRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ContinueWithBot(context.WithoutCancel(ctx), req)
 		}
 	case protocol.MsgBotGroupMemoryGetReq:
 		respType = protocol.MsgBotGroupMemoryGetResp
-		run = func() (any, error) {
-			var req struct {
-				GroupID string `json:"groupId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.GetGroupMemory(req.GroupID)
+		var req struct {
+			GroupID string `json:"groupId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.GetGroupMemory(req.GroupID)
 		}
 	case protocol.MsgBotGroupMemorySetReq:
 		respType = protocol.MsgBotGroupMemorySetResp
-		run = func() (any, error) {
-			var req protocol.BotGroupMemoryUpdateRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.SetGroupMemory(req)
+		var req protocol.BotGroupMemoryUpdateRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.SetGroupMemory(req)
 		}
 	case protocol.MsgBotGroupFileWriteReq:
 		respType = protocol.MsgBotGroupFileWriteResp
-		run = func() (any, error) {
-			var req protocol.BotGroupFileWriteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.WriteGroupFile(req)
+		var req protocol.BotGroupFileWriteRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.WriteGroupFile(req)
 		}
 	case protocol.MsgBotGroupFileDeleteReq:
 		respType = protocol.MsgBotGroupFileDeleteResp
-		run = func() (any, error) {
-			var req protocol.BotGroupFileDeleteRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.DeleteGroupFile(req)
+		var req protocol.BotGroupFileDeleteRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.DeleteGroupFile(req)
 		}
 
 	case protocol.MsgBotAccessListReq:
 		respType = protocol.MsgBotAccessListResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.bots.ListAccessRules(req.BotID)
-			return map[string]any{"rules": list}, err
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotAccessRule
+			list, err = d.bots.ListAccessRules(req.BotID)
+			out = struct {
+				Rules []protocol.BotAccessRule `json:"rules"`
+			}{Rules: list}
 		}
 	case protocol.MsgBotAccessAddReq:
 		respType = protocol.MsgBotAccessAddResp
-		run = func() (any, error) {
-			var req protocol.BotAccessRule
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.AddAccessRule(req)
+		var req protocol.BotAccessRule
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.AddAccessRule(req)
 		}
 	case protocol.MsgBotAccessRemoveReq:
 		respType = protocol.MsgBotAccessRemoveResp
-		run = func() (any, error) {
-			var req struct {
-				RuleID string `json:"ruleId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.RemoveAccessRule(req.RuleID)
+		var req struct {
+			RuleID string `json:"ruleId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.RemoveAccessRule(req.RuleID)
 		}
 	case protocol.MsgBotAccessOwnerOnlyReq:
 		respType = protocol.MsgBotAccessOwnerOnlyResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.KeepOnlyMe(req.BotID)
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.KeepOnlyMe(req.BotID)
 		}
 
 	case protocol.MsgBotConnectorListReq:
 		respType = protocol.MsgBotConnectorListResp
-		run = func() (any, error) {
-			var req struct {
-				BotID string `json:"botId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			list, err := d.bots.ListConnectors(req.BotID)
-			return map[string]any{"connectors": list}, err
+		var req struct {
+			BotID string `json:"botId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			var list []protocol.BotConnector
+			list, err = d.bots.ListConnectors(req.BotID)
+			out = struct {
+				Connectors []protocol.BotConnector `json:"connectors"`
+			}{Connectors: list}
 		}
 	case protocol.MsgBotConnectorUpsertReq:
 		respType = protocol.MsgBotConnectorUpsertResp
-		run = func() (any, error) {
-			var req protocol.BotConnector
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.UpsertConnector(req)
+		var req protocol.BotConnector
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.UpsertConnector(req)
 		}
 	case protocol.MsgBotConnectorRotateKeyReq:
 		respType = protocol.MsgBotConnectorRotateKeyResp
-		run = func() (any, error) {
-			var req struct {
-				ConnectorID string `json:"connectorId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.RotateConnectorKey(req.ConnectorID)
+		var req struct {
+			ConnectorID string `json:"connectorId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.RotateConnectorKey(req.ConnectorID)
 		}
 	case protocol.MsgBotConnectorDeleteReq:
 		respType = protocol.MsgBotConnectorDeleteResp
-		run = func() (any, error) {
-			var req struct {
-				ConnectorID string `json:"connectorId"`
-			}
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return map[string]bool{"ok": true}, d.bots.DeleteConnector(req.ConnectorID)
+		var req struct {
+			ConnectorID string `json:"connectorId"`
+		}
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.DeleteConnector(req.ConnectorID)
 		}
 
 	case protocol.MsgBotImportScanReq:
 		respType = protocol.MsgBotImportScanResp
-		run = func() (any, error) {
-			var req protocol.BotImportScanRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ScanImport(req)
+		var req protocol.BotImportScanRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ScanImport(req)
 		}
 	case protocol.MsgBotImportApplyReq:
 		respType = protocol.MsgBotImportApplyResp
-		run = func() (any, error) {
-			var req protocol.BotImportApplyRequest
-			if err := decode(&req); err != nil {
-				return nil, err
-			}
-			return d.bots.ApplyImport(req)
+		var req protocol.BotImportApplyRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.ApplyImport(req)
 		}
 
 	default:
 		return false
 	}
 
-	out, err := run()
 	if err != nil {
 		d.sendSessionReply(client, respType, sm.RequestID, nil, err)
 		return true

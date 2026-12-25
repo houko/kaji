@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package resources reports the daemon machine's status (Cindy machineStatus), attributes memory and CPU to the process trees Kaji started for agents, terminals and scripts (Orca resource manager), and detects host pressure with hysteresis (T3 Code resourceTelemetry).
+// Package resources reports the daemon machine's status (Cindy machineStatus), attributes memory and CPU to the process trees Kaji started for sessions, terminals and scripts (Orca resource manager), and detects host pressure with hysteresis (T3 Code resourceTelemetry).
 package resources
 
 import (
@@ -31,8 +31,8 @@ type Sources struct {
 	// WorkspaceDirs lists active workspace directories, whose volumes are reported beside the home volume.
 	WorkspaceDirs func() []string
 	// Owners lists the process tree roots to attribute.
-	Owners        func() []Owner
-	RunningAgents func() int
+	Owners          func() []Owner
+	RunningSessions func() int
 	// Forget is told about owners whose root process is gone or was replaced; nil ignores them.
 	Forget func(Owner)
 }
@@ -72,6 +72,8 @@ type Monitor struct {
 	onBattery   *bool
 	idleSeconds *int64
 	powerAt     time.Time
+	// load is the last answer of Load.
+	load protocol.MachineStatus
 
 	mu       sync.Mutex
 	tracker  *pressureTracker
@@ -109,6 +111,19 @@ func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 	return st
 }
 
+// Load is MachineStatus without the battery and input idle readings, cheap enough to be asked every few seconds for good.
+func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
+	m.machineMu.Lock()
+	defer m.machineMu.Unlock()
+	if m.machine.CollectedAt.After(m.load.CollectedAt) {
+		m.load = m.machine
+	}
+	if time.Since(m.load.CollectedAt) >= machineCacheTTL {
+		m.load = m.readMachine(ctx)
+	}
+	return m.load
+}
+
 // readMachine reads every field but those of readPower, which run external commands on macOS: the sampler and clients that ask every second must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.
 func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 	st := protocol.MachineStatus{Cores: runtime.NumCPU(), CollectedAt: time.Now().UTC()}
@@ -122,20 +137,26 @@ func (m *Monitor) readMachine(ctx context.Context) protocol.MachineStatus {
 		st.MemoryTotal, st.MemoryAvailable = &total, &avail
 	}
 	st.Disks = m.readDisks()
-	if m.src.RunningAgents != nil {
-		st.RunningAgents = m.src.RunningAgents()
+	if m.src.RunningSessions != nil {
+		st.RunningSessions = m.src.RunningSessions()
 	}
 	return st
 }
 
 // readPower reads whether the machine runs on battery and how long nobody used it, nil where that is unknown.
 func readPower(ctx context.Context) (onBattery *bool, idleSeconds *int64) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if v, ok := readIdleSeconds(ctx); ok {
+			idleSeconds = &v
+		}
+	}()
 	if v, ok := readOnBattery(ctx); ok {
 		onBattery = &v
 	}
-	if v, ok := readIdleSeconds(ctx); ok {
-		idleSeconds = &v
-	}
+	wg.Wait()
 	return onBattery, idleSeconds
 }
 
@@ -174,7 +195,17 @@ func (m *Monitor) Usage(ctx context.Context) ([]protocol.ResourceUsage, error) {
 	}
 	m.sampleMu.Lock()
 	defer m.sampleMu.Unlock()
-	procs, err := m.sys.processes(ctx)
+	var (
+		procs []procInfo
+		err   error
+	)
+	if tp, ok := m.sys.(interface {
+		processesForOwners(context.Context, []Owner) ([]procInfo, error)
+	}); ok {
+		procs, err = tp.processesForOwners(ctx, owners)
+	} else {
+		procs, err = m.sys.processes(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

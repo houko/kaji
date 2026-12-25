@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -40,10 +41,11 @@ func composerTextMax(free, top core.Points, attachments bool) core.Points {
 	return max(2*composerLine, min(free*2/5, free*2/3-top-threadHead-chrome))
 }
 
-// phoneComposer writes to the agent on screen: a field at the page's foot, which opens into a card with the send's options as the user writes.
+// phoneComposer writes to the session on screen: a field at the page's foot, which opens into a card with the send's options as the user writes.
 type phoneComposer struct {
 	t      *phoneThread
 	editor *core.Ref
+	recall chatview.Recall
 	// text is the height of the draft.
 	text    *core.Signal[core.Points]
 	focused *core.Signal[bool]
@@ -79,11 +81,11 @@ func (c *phoneComposer) steers() bool {
 	return c.steer.Get() && len(c.t.app.PendingAttachments.Get()) == 0
 }
 
-// denies is the permission Send says no to, with the text as the reason: the request on screen, when it is one of the agent the composer writes to (tracked).
+// denies is the permission Send says no to, with the text as the reason: the request on screen, when it is one of the session the composer writes to (tracked).
 func (c *phoneComposer) denies() (state.SlotCard, bool) {
 	app := c.t.app
 	all := app.Control.Requests()
-	if len(all) == 0 || all[0].Kind != state.ControlPermission || all[0].Card.HostID != "" || all[0].Card.Agent.ID != app.SelectedAgentID.Get() {
+	if len(all) == 0 || all[0].Kind != state.ControlPermission || all[0].Card.HostID != "" || all[0].Card.Session.ID != app.SelectedSessionID.Get() {
 		return state.SlotCard{}, false
 	}
 	_, held := app.Control.Held(all[0].Key)
@@ -138,7 +140,7 @@ func (c *phoneComposer) follow(cx *core.Scope) {
 		}
 	})
 	cx.Effect(func() {
-		if !c.focused.Get() || app.SelectedAgentID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
+		if !c.focused.Get() || app.SelectedSessionID.Get() == "" || app.SelectedWorkspaceID.Get() == "" {
 			return
 		}
 		cx.Untrack(func() {
@@ -160,7 +162,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
-	return core.View{TestID: "agent-composer", OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	return core.View{TestID: "session-composer", OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
 			if cx.Env().KeyboardHeight() > 0 {
@@ -168,7 +170,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}
 			return st
 		}, Children: []core.Node{
-			promptRecall(cx, app, c.t.Timeline.GetUntracked, c.focused.Get),
+			c.promptRecall(cx, app, c.t.Timeline.GetUntracked),
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 			}},
@@ -189,15 +191,18 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},
 				}},
-				core.Show{When: func() bool { return idle() && app.SelectedAgentRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
+				core.Show{When: func() bool {
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && len(app.PendingAttachments.Get()) == 0
+				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
+				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(50)}, Children: []core.Node{
 						plus(cx),
 						core.View{OnLayout: func(b core.Bounds) { c.tools.Set(b.Size.Width) }, Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: []core.Node{
 							composerConfigMenu(cx, app, c.modelFace(cx, fit)),
-							core.Show{When: app.SelectedAgentRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
+							core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.how(cx, fit) }},
 						}},
-						core.Show{When: app.SelectedAgentRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},
+						core.Show{When: app.SelectedSessionRunning, Then: func(cx *core.Scope) core.Node { return c.stop(cx, false) }},
 						core.Show{When: func() bool { return !c.filled() || app.VoiceRecording.Get() }, Then: c.mic},
 						core.Show{When: c.filled, Then: c.sendButton},
 					}}
@@ -205,6 +210,28 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// quickReplies exposes Alma's high-frequency follow-ups while the mobile composer is empty. A choice fills the editable draft and leaves sending to the user.
+func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
+	app, colors := c.t.app, c.t.colors
+	phrases := phoneQuickReplyPhrases()
+	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
+			core.Each(func() []string { return phrases }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
+					app.UpdateComposerDraft(item())
+					c.editor.Focus()
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
+			}),
+		}},
+	}}
+}
+
+func phoneQuickReplyPhrases() []string {
+	return []string{"Continue", "OK, go ahead", "Commit and push", "Explain that again, simpler", "Stop, don't change anything yet", "Thanks!"}
 }
 
 func (c *phoneComposer) placeholder(cx *core.Scope) string {
@@ -247,22 +274,23 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
+	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.send(cx) },
+		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
+		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
+		OnFocus:             func() { c.focused.Set(true) },
+		OnBlur:              func() { c.focused.Set(false) },
+		OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
+		Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
+		StyleFunc: func() core.Style {
+			st := core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
+			if !open() {
+				st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, core.Shrink(1), core.Pt(0)
+			}
+			return st
+		}}
 	return core.Group{
-		base.Input{TestID: "agent-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.send(cx) },
-			LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
-			Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
-			OnFocus:             func() { c.focused.Set(true) },
-			OnBlur:              func() { c.focused.Set(false) },
-			OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
-			Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
-			StyleFunc: func() core.Style {
-				st := core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
-				if !open() {
-					st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, core.Shrink(1), core.Pt(0)
-				}
-				return st
-			}},
-		base.SuggestList{Suggest: suggest, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8, TestID: "agent-composer-suggestions", LabelFunc: func() string { return opened().Label },
+		c.historyInput(cx, app, input),
+		base.SuggestList{Suggest: suggest, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8, TestID: "session-composer-suggestions", LabelFunc: func() string { return opened().Label },
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) },
 			PopupStyle: core.Style{MaxHeight: core.Pt(236), Padding: core.Symmetric(6, 0), Overflow: core.Hidden, BorderWidth: 1}.Merge(phone.Rounded(phone.RadiusCard)),
 			PopupStyleFunc: func() core.Style {
@@ -337,9 +365,9 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 	if disc {
 		size = composerField
 	}
-	return base.Button{TestID: "composer-stop", LabelFunc: func() string { return locales.AgentStop(cx) }, OnPress: func(core.PressEvent) {
+	return base.Button{TestID: "composer-stop", LabelFunc: func() string { return locales.SessionStop(cx) }, OnPress: func(core.PressEvent) {
 		cx.PlayHaptic(core.HapticLight)
-		app.StopActiveAgent()
+		app.StopActiveSession()
 	}, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		st := phone.Pressed(cx)()
 		if disc {
@@ -352,13 +380,13 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 // sendButton sends, and holds the other things a draft can become.
 func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 	colors := c.t.colors
-	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.AgentSend(cx) }, Disabled: c.t.app.SelectedAgentMoved, OnPress: func(core.PressEvent) { c.send(cx) },
+	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: c.t.app.SelectedSessionMoved, OnPress: func(core.PressEvent) { c.send(cx) },
 		OnLongPress: func(core.PressEvent) {
 			cx.PlayHaptic(core.HapticLight)
 			c.more.Set(true)
 		},
 		Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-			if c.t.app.SelectedAgentMoved() {
+			if c.t.app.SelectedSessionMoved() {
 				return core.Style{Opacity: core.Alpha(.4)}
 			}
 			return phone.Pressed(cx)()
@@ -412,7 +440,7 @@ func (c *phoneComposer) fit(cx *core.Scope) func() toolFit {
 			return core.Points(cx.MeasureText(text, core.Font{Size: toolType.FontSize * core.Points(cx.Env().FontScale()), Weight: toolType.FontWeight}).Width) + 1
 		}
 		how := ""
-		if c.t.app.SelectedAgentRunning() {
+		if c.t.app.SelectedSessionRunning() {
 			how = c.howText(cx)
 		}
 		return fitTools(c.tools.Get(), width(c.modelName()), width(c.thinks()), width(how))
@@ -495,7 +523,7 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 	app, colors := c.t.app, c.t.colors
 	return core.Scroll{Behavior: phone.Typing, TestID: "composer-attachments", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(composerThumb + 8), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Left: 7, Right: 7, Top: 6}}, Children: []core.Node{
-			core.Each(app.PendingAttachments.Get, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+			core.Each(app.PendingAttachments.Get, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 				att := core.Untracked(cx, item)
 				name, detail := attachmentWords(att)
 				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name }
@@ -521,7 +549,7 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 }
 
 // attachmentWords name an attachment, with the first line of what it quotes.
-func attachmentWords(att protocol.AgentAttachment) (name, detail string) {
+func attachmentWords(att protocol.SessionAttachment) (name, detail string) {
 	switch {
 	case protocol.IsForgeAttachment(att):
 		return "#" + strconv.Itoa(att.Number), att.Name
@@ -640,12 +668,12 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 }
 
 // IsPicture reports whether att is an image.
-func IsPicture(att protocol.AgentAttachment) bool {
+func IsPicture(att protocol.SessionAttachment) bool {
 	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
 }
 
 // HostImage is a picture an attachment carries, or keeps in the workspace.
-func HostImage(cx *core.Scope, app *state.AppState, att protocol.AgentAttachment, style core.Style, fit core.ResizeMode) core.Node {
+func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
 	colors := phone.ColorsOf(cx)
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	if att.Data != "" {

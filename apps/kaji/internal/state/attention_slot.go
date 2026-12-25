@@ -18,36 +18,36 @@ const (
 	SlotPermission SlotCardKind = iota
 	// SlotQuestion is a question form or a plan waiting for approval.
 	SlotQuestion
-	// SlotTurnLimit is a turn limit, cost cap or budget that stopped the agent's turn or holds its next one.
+	// SlotTurnLimit is a turn limit, cost cap or budget that stopped the session's turn or holds its next one.
 	SlotTurnLimit
-	// SlotGitRecovery is the workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick an agent can fix.
+	// SlotGitRecovery is the workspace's failed commit hook, rejected push or conflicted merge, rebase or cherry-pick a session can fix.
 	SlotGitRecovery
 	// SlotUsageLimit is a turn the account's usage limit stopped.
 	SlotUsageLimit
-	// SlotCompactHandoff is the fresh-start offer for an agent whose provider cannot compact.
+	// SlotCompactHandoff is the fresh-start offer for a session whose provider cannot compact.
 	SlotCompactHandoff
-	// SlotMoveProposal is an agent's request to move to another host.
+	// SlotMoveProposal is a session's request to move to another host.
 	SlotMoveProposal
-	// SlotMoved is the selected agent, moved to another host and read-only here.
+	// SlotMoved is the selected session, moved to another host and read-only here.
 	SlotMoved
 )
 
-// SlotCard is one card of the attention slot: what waits, the agent that waits (the zero agent for the workspace's git recovery), and since when.
+// SlotCard is one card of the attention slot: what waits, the session that waits (the zero session for the workspace's git recovery), and since when.
 type SlotCard struct {
 	Origin, HostID, ServerID string
 	// Key identifies the card while it waits.
 	Key        string
 	Kind       SlotCardKind
-	Agent      protocol.AgentSnapshot
-	Permission protocol.AgentPermissionRequest
-	Question   protocol.AgentQuestionRequest
+	Session    protocol.SessionSnapshot
+	Permission protocol.SessionPermissionRequest
+	Question   protocol.SessionQuestionRequest
 	Since      time.Time
 }
 
-// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace, its agents' child agents and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
+// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace, its sessions' child sessions and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
 type AttentionSlotState struct {
 	app *AppState
-	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the agent's other state live.
+	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
 	Cards *core.Memo[[]SlotCard]
 	// current is the key of the card on show; while no card has it the first shows.
 	current *core.Signal[string]
@@ -64,20 +64,82 @@ const nextDuration = 3 * time.Second
 
 func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	type sessionStamp struct {
+		id       string
+		epoch    int
+		sequence int64
+		title    string
+		perms    int
+		quests   int
+		status   protocol.SessionStatus
+	}
+	var (
+		hasPrev    bool
+		prevWSID   string
+		prevSelID  string
+		prevHost   string
+		prevHand   string
+		prevFail   *GitFailure
+		prevStamps []sessionStamp
+		prevCards  []SlotCard
+	)
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard {
 		var failure *GitFailure
 		if s.GitRecovery != nil {
 			failure = s.GitRecovery.Active()
 		}
-		cards := slotCards(s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get(), s.Agents.Get(), failure, s.Compaction.HandoffOffer.Get())
+		wsID := s.SelectedWorkspaceID.Get()
+		selectedID := s.SelectedSessionID.Get()
+		sessions := s.Sessions.Get()
+		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
+
+		var idxBuf [16]int
+		indices := collectSlotIndices(wsID, sessions, idxBuf[:0])
+		if hasPrev && wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
+			same := true
+			for i, ai := range indices {
+				a := &sessions[ai]
+				st := &prevStamps[i]
+				if a.ID != st.id || a.Epoch != st.epoch || a.Sequence != st.sequence || a.Title != st.title ||
+					len(a.PendingPermissions) != st.perms || len(a.PendingQuestions) != st.quests || a.Status != st.status {
+					same = false
+					break
+				}
+			}
+			if same {
+				return prevCards
+			}
+		}
+
+		cards := slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
 		for i := range cards {
 			cards[i].Origin = host
 		}
+		hasPrev = true
+		prevWSID, prevSelID, prevHost, prevHand, prevFail = wsID, selectedID, host, handoff, failure
+		if cap(prevStamps) < len(indices) {
+			prevStamps = make([]sessionStamp, len(indices))
+		} else {
+			prevStamps = prevStamps[:len(indices)]
+		}
+		for i, ai := range indices {
+			a := &sessions[ai]
+			prevStamps[i] = sessionStamp{
+				id:       a.ID,
+				epoch:    a.Epoch,
+				sequence: a.Sequence,
+				title:    a.Title,
+				perms:    len(a.PendingPermissions),
+				quests:   len(a.PendingQuestions),
+				status:   a.Status,
+			}
+		}
+		prevCards = cards
 		return cards
 	}, func(a, b []SlotCard) bool {
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
-			return x.Origin == y.Origin && x.Agent.ID == y.Agent.ID && x.Agent.Epoch == y.Agent.Epoch && x.Key == y.Key && x.Agent.Title == y.Agent.Title
+			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
 		})
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
@@ -104,63 +166,250 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 	return sl
 }
 
-// slotCards lists the waits of workspace wsID, most urgent first: its live agents' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to agent handoff, the selected agent's move away, and the checkout's git failure. Its agents' child agents and side chats count as its own, at any depth, even those an agent placed in another workspace, so the parent unblocks its delegated tree without opening each child.
-func slotCards(wsID, selectedID string, agents []protocol.AgentSnapshot, failure *GitFailure, handoff string) []SlotCard {
+func collectSlotIndices(wsID string, sessions []protocol.SessionSnapshot, buf []int) []int {
+	if wsID == "" {
+		return buf[:0]
+	}
+	direct := buf[:0]
+	hasParents := false
+	for i := range sessions {
+		if sessions[i].WorkspaceID == wsID {
+			direct = append(direct, i)
+		}
+		if sessions[i].ParentSessionID != "" {
+			hasParents = true
+		}
+	}
+	indices := direct
+	if hasParents && len(direct) > 0 {
+		var inScopeArr [16]string
+		inScopeIDs := inScopeArr[:0]
+		for _, idx := range direct {
+			inScopeIDs = append(inScopeIDs, sessions[idx].ID)
+		}
+		var inScopeSet map[string]struct{}
+		containsID := func(id string) bool {
+			if inScopeSet != nil {
+				_, ok := inScopeSet[id]
+				return ok
+			}
+			for _, s := range inScopeIDs {
+				if s == id {
+					return true
+				}
+			}
+			return false
+		}
+		addID := func(id string) {
+			if inScopeSet != nil {
+				inScopeSet[id] = struct{}{}
+				return
+			}
+			inScopeIDs = append(inScopeIDs, id)
+			if len(inScopeIDs) > 12 {
+				inScopeSet = make(map[string]struct{}, len(inScopeIDs)*2)
+				for _, s := range inScopeIDs {
+					inScopeSet[s] = struct{}{}
+				}
+			}
+		}
+		directLen := len(direct)
+		for grew := true; grew; {
+			grew = false
+			for i := range sessions {
+				p := sessions[i].ParentSessionID
+				if p == "" || !containsID(p) || containsID(sessions[i].ID) {
+					continue
+				}
+				addID(sessions[i].ID)
+				indices = append(indices, i)
+				grew = true
+			}
+		}
+		if len(indices) > directLen {
+			slices.Sort(indices)
+		}
+	}
+	return indices
+}
+
+// slotCards lists the waits of workspace wsID, most urgent first: its live sessions' permissions, questions, turn limit stops, usage limits, move proposals and the compact handoff offer to session handoff, the selected session's move away, and the checkout's git failure. Its sessions' child sessions and side chats count as its own, at any depth, even those a session placed in another workspace, so the parent unblocks its delegated tree without opening each child.
+func slotCards(wsID, selectedID string, sessions []protocol.SessionSnapshot, failure *GitFailure, handoff string) []SlotCard {
 	if wsID == "" {
 		return nil
 	}
-	inScope := map[string]bool{}
-	for _, a := range agents {
-		if a.WorkspaceID == wsID {
-			inScope[a.ID] = true
+	var buf [16]int
+	indices := collectSlotIndices(wsID, sessions, buf[:0])
+	return slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
+}
+
+func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSnapshot, indices []int, failure *GitFailure, handoff string) []SlotCard {
+	nCards := 0
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
+			continue
+		}
+		nCards += len(a.PendingPermissions) + len(a.PendingQuestions)
+		if a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID != "" {
+			nCards++
+		}
+		if a.UsageLimit != nil && a.Status == protocol.SessionStatusError {
+			nCards++
+		}
+		if a.ID == handoff {
+			nCards++
+		}
+		_, _, _, moved := protocol.SessionMovedTo(*a)
+		if (moved && a.ID == selectedID) || (!moved && a.MoveProposal != nil) {
+			nCards++
 		}
 	}
-	for grew := true; grew; {
-		grew = false
-		for _, a := range agents {
-			if !inScope[a.ID] && a.ParentAgentID != "" && inScope[a.ParentAgentID] {
-				inScope[a.ID], grew = true, true
-			}
-		}
+	if failure != nil && failure.WorkspaceID == wsID {
+		nCards++
 	}
-	var out []SlotCard
-	for _, a := range agents {
-		if !inScope[a.ID] || a.Archived {
+	if nCards == 0 {
+		return nil
+	}
+	out := make([]SlotCard, 0, nCards)
+	for _, idx := range indices {
+		a := &sessions[idx]
+		if a.Archived {
 			continue
 		}
 		for _, p := range a.PendingPermissions {
-			out = append(out, SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Agent: a, Permission: p, Since: p.CreatedAt})
+			out = append(out, SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: p, Since: p.CreatedAt})
 		}
 		for _, q := range a.PendingQuestions {
-			out = append(out, SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Agent: a, Question: q, Since: q.CreatedAt})
+			out = append(out, SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: q, Since: q.CreatedAt})
 		}
 		if a.Limits != nil && a.Limits.Stop != nil && a.Limits.Stop.StopID != "" {
-			out = append(out, SlotCard{Key: "limit:" + a.Limits.Stop.StopID, Kind: SlotTurnLimit, Agent: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "limit:" + a.Limits.Stop.StopID, Kind: SlotTurnLimit, Session: *a, Since: a.UpdatedAt})
 		}
-		if a.UsageLimit != nil && a.Status == protocol.AgentStatusError {
-			out = append(out, SlotCard{Key: "usage:" + a.ID, Kind: SlotUsageLimit, Agent: a, Since: a.UpdatedAt})
+		if a.UsageLimit != nil && a.Status == protocol.SessionStatusError {
+			out = append(out, SlotCard{Key: "usage:" + a.ID, Kind: SlotUsageLimit, Session: *a, Since: a.UpdatedAt})
 		}
 		if a.ID == handoff {
-			out = append(out, SlotCard{Key: "handoff:" + a.ID, Kind: SlotCompactHandoff, Agent: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "handoff:" + a.ID, Kind: SlotCompactHandoff, Session: *a, Since: a.UpdatedAt})
 		}
-		_, _, _, moved := protocol.AgentMovedTo(a)
+		_, _, _, moved := protocol.SessionMovedTo(*a)
 		switch {
 		case moved && a.ID == selectedID:
-			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Agent: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "moved:" + a.ID, Kind: SlotMoved, Session: *a, Since: a.UpdatedAt})
 		case !moved && a.MoveProposal != nil:
-			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Agent: a, Since: a.UpdatedAt})
+			out = append(out, SlotCard{Key: "move:" + a.ID, Kind: SlotMoveProposal, Session: *a, Since: a.UpdatedAt})
 		}
 	}
 	if failure != nil && failure.WorkspaceID == wsID {
 		out = append(out, SlotCard{Key: "git:" + string(failure.Kind) + ":" + string(failure.Operation), Kind: SlotGitRecovery})
 	}
-	slices.SortStableFunc(out, func(a, b SlotCard) int {
-		if a.Kind != b.Kind {
-			return cmp.Compare(a.Kind, b.Kind)
-		}
-		return a.Since.Compare(b.Since)
-	})
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b SlotCard) int {
+			if a.Kind != b.Kind {
+				return cmp.Compare(a.Kind, b.Kind)
+			}
+			return a.Since.Compare(b.Since)
+		})
+	}
 	return out
+}
+
+type decisionCardRef struct {
+	sessionIdx int
+	itemIdx    int
+	kind       SlotCardKind
+	since      time.Time
+}
+
+// collectHomeRowDecisionRefs resolves a HomeNeedsYou workspace's primary decision card and deduped sub-row decision cards as lightweight descriptors (zero SlotCard or string allocations).
+func collectHomeRowDecisionRefs(wsID string, ix *sessionTreeIndex, subRefs []decisionCardRef, scopeBuf []int, refsBuf []decisionCardRef) (hasCard bool, primary decisionCardRef, nextSubRefs []decisionCardRef, nextScopeBuf []int, nextRefsBuf []decisionCardRef) {
+	indices := ix.scopeIndices(wsID, scopeBuf)
+	if len(indices) == 0 {
+		return false, decisionCardRef{}, subRefs, indices, refsBuf
+	}
+	total := 0
+	var single decisionCardRef
+	for _, idx := range indices {
+		a := &ix.sessions[idx]
+		if a.Archived {
+			continue
+		}
+		if n := len(a.PendingPermissions); n > 0 {
+			if total == 0 {
+				single = decisionCardRef{sessionIdx: idx, itemIdx: 0, kind: SlotPermission, since: a.PendingPermissions[0].CreatedAt}
+			}
+			total += n
+		}
+		if n := len(a.PendingQuestions); n > 0 {
+			if total == 0 {
+				single = decisionCardRef{sessionIdx: idx, itemIdx: 0, kind: SlotQuestion, since: a.PendingQuestions[0].CreatedAt}
+			}
+			total += n
+		}
+	}
+	if total == 0 {
+		return false, decisionCardRef{}, subRefs, indices, refsBuf
+	}
+	if total == 1 {
+		return true, single, subRefs, indices, refsBuf
+	}
+	refs := refsBuf[:0]
+	for _, idx := range indices {
+		a := &ix.sessions[idx]
+		if a.Archived {
+			continue
+		}
+		for pi := range a.PendingPermissions {
+			refs = append(refs, decisionCardRef{sessionIdx: idx, itemIdx: pi, kind: SlotPermission, since: a.PendingPermissions[pi].CreatedAt})
+		}
+		for qi := range a.PendingQuestions {
+			refs = append(refs, decisionCardRef{sessionIdx: idx, itemIdx: qi, kind: SlotQuestion, since: a.PendingQuestions[qi].CreatedAt})
+		}
+	}
+	slices.SortStableFunc(refs, func(a, b decisionCardRef) int {
+		if a.kind != b.kind {
+			return cmp.Compare(a.kind, b.kind)
+		}
+		return a.since.Compare(b.since)
+	})
+	primary = refs[0]
+	var seenArr [4]string
+	seenArr[0] = ix.sessions[primary.sessionIdx].ID
+	nSeen := 1
+	var seenMap map[string]struct{}
+	for _, r := range refs[1:] {
+		aid := ix.sessions[r.sessionIdx].ID
+		dup := false
+		if seenMap != nil {
+			_, dup = seenMap[aid]
+			if !dup {
+				seenMap[aid] = struct{}{}
+			}
+		} else {
+			for j := 0; j < nSeen; j++ {
+				if seenArr[j] == aid {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				if nSeen < len(seenArr) {
+					seenArr[nSeen] = aid
+					nSeen++
+				} else {
+					seenMap = make(map[string]struct{}, 8)
+					for j := 0; j < nSeen; j++ {
+						seenMap[seenArr[j]] = struct{}{}
+					}
+					seenMap[aid] = struct{}{}
+				}
+			}
+		}
+		if !dup {
+			subRefs = append(subRefs, r)
+		}
+	}
+	return true, primary, subRefs, indices, refs
 }
 
 // Current returns the card on show and its index, or false when the slot is empty (tracked).
@@ -305,14 +554,14 @@ func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 // DeniesOnSend reports whether sending the composer's text denies the permission on show with the text as the reason (tracked).
 func (sl *AttentionSlotState) DeniesOnSend() bool {
 	c, _, ok := sl.Current()
-	return ok && c.Kind == SlotPermission && c.HostID == "" && c.Agent.ID == sl.app.SelectedAgentID.Get()
+	return ok && c.Kind == SlotPermission && c.HostID == "" && c.Session.ID == sl.app.SelectedSessionID.Get()
 }
 
 // DenyWithReason denies the permission on show with text as the reason and clears the composer, when a permission is on show and text is no slash command. It reports whether it did, else the composer sends text as a prompt.
 func (sl *AttentionSlotState) DenyWithReason(text string) bool {
 	text = strings.TrimSpace(text)
 	c, _, ok := sl.currentUntracked()
-	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Agent.ID != sl.app.SelectedAgentID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") {
+	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Session.ID != sl.app.SelectedSessionID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") {
 		return false
 	}
 	// A stale decision must never fall through to sending the reason as a prompt.
@@ -326,7 +575,7 @@ func (sl *AttentionSlotState) DenyWithReason(text string) bool {
 func (sl *AttentionSlotState) offerNext(wsID string) {
 	s := sl.app
 	next := ""
-	for _, r := range RankWorkspaces(s.Workspaces.GetUntracked(), s.Agents.GetUntracked(), time.Now()) {
+	for _, r := range RankWorkspaces(s.Workspaces.GetUntracked(), s.Sessions.GetUntracked(), time.Now()) {
 		if r.Workspace.ID != wsID && r.Kind.NeedsUser() {
 			next = r.Workspace.ID
 			break

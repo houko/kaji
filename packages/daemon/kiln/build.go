@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 )
 
@@ -60,7 +59,11 @@ func Binary() string {
 
 func command(ctx context.Context, bin, dir, op string, args ...string) (report, error) {
 	var r report
-	cmd := exec.CommandContext(ctx, bin, append([]string{op, "-json"}, args...)...)
+	cmdArgs := make([]string, 2, 2+len(args))
+	cmdArgs[0] = op
+	cmdArgs[1] = "-json"
+	cmdArgs = append(cmdArgs, args...)
+	cmd := exec.CommandContext(ctx, bin, cmdArgs...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
 	raw, err := cmd.Output()
@@ -88,11 +91,58 @@ func command(ctx context.Context, bin, dir, op string, args ...string) (report, 
 	return r, fmt.Errorf("kiln %s · %s", op, r.Error)
 }
 
+func hasASCIIFoldSuffix(s, lowerSuffix string) bool {
+	n := len(lowerSuffix)
+	if len(s) < n {
+		return false
+	}
+	tail := s[len(s)-n:]
+	for i := 0; i < n; i++ {
+		c := tail[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lowerSuffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func buildCommand(source string) string {
-	path := strings.ToLower(source)
-	for suffix, op := range map[string]string{".scene.yaml": "export", ".cad.yaml": "cad", ".sculpt.yaml": "sculpt", ".assembly.yaml": "assemble", ".glb": "inspect", ".gltf": "inspect", ".obj": "inspect", ".stl": "inspect"} {
-		if strings.HasSuffix(path, suffix) {
-			return op
+	if len(source) < 4 {
+		return ""
+	}
+	switch source[len(source)-1] | 0x20 {
+	case 'l':
+		if hasASCIIFoldSuffix(source, ".yaml") {
+			stem := source[:len(source)-5]
+			switch {
+			case hasASCIIFoldSuffix(stem, ".scene"):
+				return "export"
+			case hasASCIIFoldSuffix(stem, ".cad"):
+				return "cad"
+			case hasASCIIFoldSuffix(stem, ".sculpt"):
+				return "sculpt"
+			case hasASCIIFoldSuffix(stem, ".assembly"):
+				return "assemble"
+			}
+			return ""
+		}
+		if hasASCIIFoldSuffix(source, ".stl") {
+			return "inspect"
+		}
+	case 'b':
+		if hasASCIIFoldSuffix(source, ".glb") {
+			return "inspect"
+		}
+	case 'f':
+		if hasASCIIFoldSuffix(source, ".gltf") {
+			return "inspect"
+		}
+	case 'j':
+		if hasASCIIFoldSuffix(source, ".obj") {
+			return "inspect"
 		}
 	}
 	return ""

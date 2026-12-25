@@ -27,7 +27,7 @@ func fits(t *testing.T, app *nsgotest.App, width core.Points, sels ...string) {
 	}
 }
 
-// MobileSpacesViews covers what stands beside the list on the phone's Spaces page: the board by column, the prompts several agents work on, the archive, each of which back leaves for the list, and the sheet that arranges the list and starts choosing rows.
+// MobileSpacesViews covers what stands beside the list on the phone's Spaces page: the board by column, the prompts several sessions work on, the archive, each of which back leaves for the list, and the sheet that arranges the list and starts choosing rows.
 func MobileSpacesViews(t *testing.T) {
 	app, st := startSpaces(t, "Mac Studio", nil)
 	app.Post(func() {
@@ -133,8 +133,8 @@ func MobileSettingsPages(t *testing.T) {
 
 	// 3. The sections of a group are one page further.
 	app.WaitFor("id:more-list", 3*time.Second)
-	app.ScrollIntoView("id:settings-group-agents")
-	app.Press("id:settings-group-agents")
+	app.ScrollIntoView("id:settings-group-sessions")
+	app.Press("id:settings-group-sessions")
 	app.WaitFor("id:settings-group >> id:settings-nav-models", 3*time.Second)
 	app.Settle()
 	app.Screenshot("settings/phone-group")
@@ -144,11 +144,11 @@ func MobileSettingsPages(t *testing.T) {
 	app.Screenshot("settings/phone-models")
 	app.Back()
 	app.WaitFor("id:settings-group", 3*time.Second)
-	// Agents do not get a profile's skills yet, so the form does not offer them.
+	// Sessions do not get a profile's skills yet, so the form does not offer them.
 	app.Press("id:settings-nav-profiles")
 	app.WaitFor("id:profile-mcp-input", 5*time.Second)
 	if app.Exists("id:profile-skills") {
-		t.Fatal("the profile form offers skills that no agent gets")
+		t.Fatal("the profile form offers skills that no session gets")
 	}
 	app.Back()
 	app.WaitFor("id:settings-group", 3*time.Second)

@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Git failure recovery, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts, source-control-conflict-prompts.ts, source-control-recovery-admission.ts): a failed commit hook, a rejected push or a merge, rebase or cherry-pick stopped on conflicts can be handed to an agent with the failing output, the conflicted files and operation-specific instructions.
+// Git failure recovery, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts, source-control-conflict-prompts.ts, source-control-recovery-admission.ts): a failed commit hook, a rejected push or a merge, rebase or cherry-pick stopped on conflicts can be handed to a session with the failing output, the conflicted files and operation-specific instructions.
 
 // GitRecoveryKind is what failed.
 type GitRecoveryKind string
@@ -21,10 +21,10 @@ const (
 	GitRecoveryConflict GitRecoveryKind = "conflict"
 )
 
-// GitRecoveryNewAgent is the recovery target that starts a new agent in the workspace instead of messaging an existing one.
-const GitRecoveryNewAgent = "new"
+// GitRecoveryNewSession is the recovery target that starts a new session in the workspace instead of messaging an existing one.
+const GitRecoveryNewSession = "new"
 
-// GitFailure is a git failure an agent can be asked to fix.
+// GitFailure is a git failure a session can be asked to fix.
 type GitFailure struct {
 	Kind        GitRecoveryKind
 	WorkspaceID string
@@ -39,11 +39,11 @@ type GitFailure struct {
 	OutputTruncated bool
 	Operation       protocol.GitOperation
 	ConflictFiles   []string
-	// Paused marks conflicts git is still stopped on in the checkout (from the checkout status); otherwise Kaji aborted the merge and the agent redoes it.
+	// Paused marks conflicts git is still stopped on in the checkout (from the checkout status); otherwise Kaji aborted the merge and the session redoes it.
 	Paused bool
 }
 
-// GitRecoveryState holds, per workspace, the failure the recovery card offers to an agent and the checkout operations in flight, plus the user's extra instruction and target.
+// GitRecoveryState holds, per workspace, the failure the recovery card offers to a session and the checkout operations in flight, plus the user's extra instruction and target.
 type GitRecoveryState struct {
 	app *AppState
 	// failures and inFlight are keyed by workspace ID, so an operation in one workspace neither clears nor blocks another workspace's card.
@@ -51,7 +51,7 @@ type GitRecoveryState struct {
 	inFlight *core.Signal[map[string]int]
 	// Instruction is the optional extra instruction appended to the recovery prompt.
 	Instruction *core.Signal[string]
-	// Target is the agent ID that receives the prompt, GitRecoveryNewAgent, or "" for the selected agent of the workspace.
+	// Target is the session ID that receives the prompt, GitRecoveryNewSession, or "" for the selected session of the workspace.
 	Target *core.Signal[string]
 }
 
@@ -108,7 +108,7 @@ func (g *GitRecoveryState) Busy() bool {
 	return ws != nil && g.inFlight.Get()[ws.ID] > 0
 }
 
-// RecordFailure keeps a failed commit, push or merge of ws for the recovery card when an agent can fix it, and reports whether it did. commitMessage is the attempted commit's message; baseBranch is the branch a merge was merging with, set only by the merge operations.
+// RecordFailure keeps a failed commit, push or merge of ws for the recovery card when a session can fix it, and reports whether it did. commitMessage is the attempted commit's message; baseBranch is the branch a merge was merging with, set only by the merge operations.
 func (g *GitRecoveryState) RecordFailure(ws protocol.Workspace, err error, commitMessage, baseBranch string) bool {
 	f := GitFailureFromError(err)
 	if f == nil || (f.Kind == GitRecoveryConflict && baseBranch == "") {
@@ -124,7 +124,7 @@ func (g *GitRecoveryState) RecordFailure(ws protocol.Workspace, err error, commi
 	return true
 }
 
-// GitFailureFromError turns a typed checkout failure into a recoverable failure, or nil when no agent can fix it.
+// GitFailureFromError turns a typed checkout failure into a recoverable failure, or nil when no session can fix it.
 func GitFailureFromError(err error) *GitFailure {
 	var ce *protocol.CheckoutError
 	if !errors.As(err, &ce) {
@@ -148,17 +148,23 @@ func GitFailureFromError(err error) *GitFailure {
 
 // Active is the failure the selected workspace's recovery card shows: conflicts git is stopped on in the checkout first, then the last recorded failure.
 func (g *GitRecoveryState) Active() *GitFailure {
-	ws := g.app.SelectedWorkspace()
+	st := g.app.CheckoutStatus.Get()
+	failures := g.failures.Get()
+	hasConflict := st != nil && len(st.ConflictFiles) > 0
+	if !hasConflict && len(failures) == 0 {
+		return nil
+	}
+	ws := g.app.selectedWorkspaceRef()
 	if ws == nil {
 		return nil
 	}
-	if st := g.app.CheckoutStatus.Get(); st != nil && st.Cwd == ws.Cwd && len(st.ConflictFiles) > 0 {
+	if hasConflict && st.Cwd == ws.Cwd {
 		return &GitFailure{Kind: GitRecoveryConflict, WorkspaceID: ws.ID, Cwd: ws.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 	}
-	return g.failures.Get()[ws.ID]
+	return failures[ws.ID]
 }
 
-// CanSend reports whether the active failure can go to an agent now: no checkout operation is running and, for conflicts, unresolved files remain.
+// CanSend reports whether the active failure can go to a session now: no checkout operation is running and, for conflicts, unresolved files remain.
 func (g *GitRecoveryState) CanSend() bool {
 	f := g.Active()
 	if f == nil || g.Busy() || g.app.Client() == nil {
@@ -175,42 +181,42 @@ func (g *GitRecoveryState) Dismiss() {
 	g.Instruction.Set("")
 }
 
-// TargetAgents are the agents of the selected workspace that can receive the prompt, top-level and not archived.
-func (g *GitRecoveryState) TargetAgents() []protocol.AgentSnapshot {
+// TargetSessions are the sessions of the selected workspace that can receive the prompt, top-level and not archived.
+func (g *GitRecoveryState) TargetSessions() []protocol.SessionSnapshot {
 	ws := g.app.SelectedWorkspace()
 	if ws == nil {
 		return nil
 	}
-	var out []protocol.AgentSnapshot
-	for _, a := range g.app.Agents.Get() {
-		if a.WorkspaceID == ws.ID && !a.Archived && a.ParentAgentID == "" {
+	var out []protocol.SessionSnapshot
+	for _, a := range g.app.Sessions.Get() {
+		if a.WorkspaceID == ws.ID && !a.Archived && a.ParentSessionID == "" {
 			out = append(out, a)
 		}
 	}
 	return out
 }
 
-// EffectiveTarget resolves Target: a chosen agent that still belongs to the workspace, else the selected agent when it does, else a new agent.
+// EffectiveTarget resolves Target: a chosen session that still belongs to the workspace, else the selected session when it does, else a new session.
 func (g *GitRecoveryState) EffectiveTarget() string {
-	agents := g.TargetAgents()
+	sessions := g.TargetSessions()
 	has := func(id string) bool {
-		for _, a := range agents {
+		for _, a := range sessions {
 			if a.ID == id {
 				return true
 			}
 		}
 		return false
 	}
-	if t := g.Target.Get(); t == GitRecoveryNewAgent || has(t) {
+	if t := g.Target.Get(); t == GitRecoveryNewSession || has(t) {
 		return t
 	}
-	if sel := g.app.SelectedAgentID.Get(); has(sel) {
+	if sel := g.app.SelectedSessionID.Get(); has(sel) {
 		return sel
 	}
-	return GitRecoveryNewAgent
+	return GitRecoveryNewSession
 }
 
-// Send hands the active failure to the target agent, or to a new agent of the workspace, and switches to the chat.
+// Send hands the active failure to the target session, or to a new session of the workspace, and switches to the chat.
 func (g *GitRecoveryState) Send() {
 	if !core.Untracked(g.app.Scope, g.CanSend) {
 		return
@@ -218,10 +224,10 @@ func (g *GitRecoveryState) Send() {
 	f := core.Untracked(g.app.Scope, g.Active)
 	target := core.Untracked(g.app.Scope, g.EffectiveTarget)
 	prompt := BuildGitRecoveryPrompt(*f, g.Instruction.GetUntracked())
-	if target == GitRecoveryNewAgent {
-		g.app.StartNewAgentDraft()
-	} else if target != g.app.SelectedAgentID.GetUntracked() {
-		g.app.SelectAgent(target)
+	if target == GitRecoveryNewSession {
+		g.app.StartNewSessionDraft()
+	} else if target != g.app.SelectedSessionID.GetUntracked() {
+		g.app.SelectSession(target)
 	}
 	g.app.ActivePane.Set(PaneChat)
 	g.app.dispatchPrompt(prompt, nil, false, sendForeground)
@@ -240,7 +246,7 @@ const (
 	protectWorkRule          = "- Protect unrelated staged and unstaged changes. Do not run broad cleanup commands like git reset --hard, git checkout ., git restore ., git clean, git stash, or abort commands."
 )
 
-// BuildGitRecoveryPrompt renders the agent prompt for a failure, with the user's extra instruction placed before the closing reply contract (Orca's append*CustomInstruction).
+// BuildGitRecoveryPrompt renders the session prompt for a failure, with the user's extra instruction placed before the closing reply contract (Orca's append*CustomInstruction).
 func BuildGitRecoveryPrompt(f GitFailure, instruction string) string {
 	var lines []string
 	var reply string
@@ -261,7 +267,7 @@ func BuildGitRecoveryPrompt(f GitFailure, instruction string) string {
 	return strings.Join(lines, "\n")
 }
 
-// jsonString quotes untrusted text (paths, branch names, git output) so the agent reads it as data.
+// jsonString quotes untrusted text (paths, branch names, git output) so the session reads it as data.
 func jsonString(s string) string {
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
@@ -373,7 +379,7 @@ func replayedHead(op protocol.GitOperation) string {
 	return ""
 }
 
-// pausedConflictPrompt asks the agent to resolve the conflicts git is stopped on and complete the operation (Orca's buildResolveConflictsPrompt).
+// pausedConflictPrompt asks the session to resolve the conflicts git is stopped on and complete the operation (Orca's buildResolveConflictsPrompt).
 func pausedConflictPrompt(f GitFailure) []string {
 	op := f.Operation
 	label, cont, skip := operationLabel(op), continueCommand(op), skipCommand(op)
@@ -416,7 +422,7 @@ func pausedConflictPrompt(f GitFailure) []string {
 	)
 }
 
-// abortedMergePrompt asks the agent to redo a merge with the base branch that Kaji aborted on conflicts, resolving them on the workspace branch (Orca's buildResolvePullRequestConflictsPrompt).
+// abortedMergePrompt asks the session to redo a merge with the base branch that Kaji aborted on conflicts, resolving them on the workspace branch (Orca's buildResolvePullRequestConflictsPrompt).
 func abortedMergePrompt(f GitFailure) []string {
 	base := orDefault(f.BaseBranch, "the base branch")
 	lines := []string{

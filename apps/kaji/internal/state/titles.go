@@ -11,9 +11,9 @@ import (
 // titleRegenerateTimeout leaves room for the daemon's five minute metadata generation deadline.
 const titleRegenerateTimeout = 6 * time.Minute
 
-// TitleRegeneration is a Regenerate title action on an agent or a workspace (one ID is set) that waits for the user to confirm it replaces the title they chose.
+// TitleRegeneration is a Regenerate title action on a session or a workspace (one ID is set) that waits for the user to confirm it replaces the title they chose.
 type TitleRegeneration struct {
-	AgentID     string
+	SessionID   string
 	WorkspaceID string
 	Title       string
 }
@@ -24,7 +24,7 @@ type TitlesState struct {
 
 	// Pending is the regeneration the confirm dialog asks about; the dialog is open while it is set.
 	Pending *core.Signal[*TitleRegeneration]
-	// running holds the agents and workspaces whose title is being generated, keyed by titleKey.
+	// running holds the sessions and workspaces whose title is being generated, keyed by titleKey.
 	running *core.Signal[map[string]bool]
 }
 
@@ -37,15 +37,15 @@ func newTitlesState(cx *core.Scope, app *AppState) *TitlesState {
 }
 
 func titleKey(r TitleRegeneration) string {
-	if r.AgentID != "" {
-		return "agent:" + r.AgentID
+	if r.SessionID != "" {
+		return "session:" + r.SessionID
 	}
 	return "workspace:" + r.WorkspaceID
 }
 
-// AgentRunning reports whether agentID's title is being generated. Reactive.
-func (t *TitlesState) AgentRunning(agentID string) bool {
-	return t.running.Get()[titleKey(TitleRegeneration{AgentID: agentID})]
+// SessionRunning reports whether sessionID's title is being generated. Reactive.
+func (t *TitlesState) SessionRunning(sessionID string) bool {
+	return t.running.Get()[titleKey(TitleRegeneration{SessionID: sessionID})]
 }
 
 // WorkspaceRunning reports whether workspaceID's title is being generated. Reactive.
@@ -53,11 +53,11 @@ func (t *TitlesState) WorkspaceRunning(workspaceID string) bool {
 	return t.running.Get()[titleKey(TitleRegeneration{WorkspaceID: workspaceID})]
 }
 
-// RegenerateAgent regenerates an agent's title, asking first when the user chose the current one.
-func (t *TitlesState) RegenerateAgent(agentID string) {
-	for _, a := range t.app.Agents.GetUntracked() {
-		if a.ID == agentID {
-			t.request(TitleRegeneration{AgentID: agentID, Title: a.Title}, a.UserTitled())
+// RegenerateSession regenerates a session's title, asking first when the user chose the current one.
+func (t *TitlesState) RegenerateSession(sessionID string) {
+	for _, a := range t.app.Sessions.GetUntracked() {
+		if a.ID == sessionID {
+			t.request(TitleRegeneration{SessionID: sessionID, Title: a.Title}, a.UserTitled())
 			return
 		}
 	}
@@ -101,12 +101,12 @@ func (t *TitlesState) run(r TitleRegeneration, force bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), titleRegenerateTimeout)
 		defer cancel()
 		var (
-			ag  protocol.AgentSnapshot
+			ag  protocol.SessionSnapshot
 			ws  protocol.Workspace
 			err error
 		)
-		if r.AgentID != "" {
-			ag, err = cl.RegenerateAgentTitle(ctx, r.AgentID, force)
+		if r.SessionID != "" {
+			ag, err = cl.RegenerateSessionTitle(ctx, r.SessionID, force)
 		} else {
 			ws, err = cl.RegenerateWorkspaceTitle(ctx, r.WorkspaceID, force)
 		}
@@ -115,8 +115,8 @@ func (t *TitlesState) run(r TitleRegeneration, force bool) {
 			switch {
 			case err != nil:
 				t.app.NotifyError(err.Error())
-			case r.AgentID != "":
-				t.app.upsertAgent(ag)
+			case r.SessionID != "":
+				t.app.upsertSession(ag)
 			default:
 				t.app.upsertWorkspace(ws)
 			}

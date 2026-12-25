@@ -147,19 +147,19 @@ func runFakeClaudeSession() {
 func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	t.Cleanup(func() { cl.CloseSession("ag-1") })
+	t.Cleanup(func() { cl.CloseSession("se-1") })
 	reporter := &recordingReporter{}
-	allow := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}
-	req := TurnRequest{AgentID: "ag-1", Cwd: t.TempDir(), Prompt: "first", AskPermission: allow, Background: reporter}
+	req := TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "first", AskPermission: allow, Background: reporter}
 
 	sink1 := newRecordingSink()
 	res1, err := cl.RunTurn(context.Background(), req, sink1)
 	if err != nil {
 		t.Fatalf("turn 1: %v", err)
 	}
-	if res1.Persistence == nil || res1.Persistence.SessionID != "sess-live" {
+	if res1.Persistence == nil || res1.Persistence.ProviderSessionID != "sess-live" {
 		t.Fatalf("turn 1 persistence: %+v", res1.Persistence)
 	}
 	if !strings.HasPrefix(res1.LastText, "turn 1 pid ") {
@@ -214,13 +214,13 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := cl.StopBackgroundWork(ctx, "ag-1", "bash-1"); err != nil {
+	if err := cl.StopBackgroundWork(ctx, "se-1", "bash-1"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	if bg := reporter.lastBackground(); len(bg) != 0 {
 		t.Fatalf("stopped shell still listed: %+v", bg)
 	}
-	if err := cl.StopBackgroundWork(ctx, "ag-1", "bash-1"); err == nil {
+	if err := cl.StopBackgroundWork(ctx, "se-1", "bash-1"); err == nil {
 		t.Fatal("stopping work that is gone must fail")
 	}
 
@@ -248,11 +248,11 @@ func TestClaudeNormalizeTaskToolIsSubagent(t *testing.T) {
 func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	t.Cleanup(func() { cl.CloseSession("ag-int") })
-	allow := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	t.Cleanup(func() { cl.CloseSession("se-int") })
+	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}
-	req := TurnRequest{AgentID: "ag-int", Cwd: t.TempDir(), Prompt: "hang", AskPermission: allow, Background: &recordingReporter{}}
+	req := TurnRequest{SessionID: "se-int", Cwd: t.TempDir(), Prompt: "hang", AskPermission: allow, Background: &recordingReporter{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	sink := newRecordingSink()
 	go func() {
@@ -272,7 +272,7 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 		t.Fatalf("an aborted turn must report cancellation, got %v", err)
 	}
 	cl.sessions.mu.Lock()
-	sess := cl.sessions.byAgent["ag-int"]
+	sess := cl.sessions.bySession["se-int"]
 	cl.sessions.mu.Unlock()
 	if sess == nil {
 		t.Fatal("an interrupted turn must keep the Claude process alive")
@@ -288,11 +288,11 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
-	t.Cleanup(func() { cl.CloseSession("ag-gone") })
-	allow := func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+	t.Cleanup(func() { cl.CloseSession("se-gone") })
+	allow := func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		return protocol.PermissionAllowOnce, nil
 	}
-	req := TurnRequest{AgentID: "ag-gone", Cwd: t.TempDir(), Prompt: "first", AskPermission: allow, Background: &recordingReporter{}}
+	req := TurnRequest{SessionID: "se-gone", Cwd: t.TempDir(), Prompt: "first", AskPermission: allow, Background: &recordingReporter{}}
 	sess, err := cl.acquireSession(bin, nil, req)
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +324,7 @@ func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 		t.Fatalf("turn: %v", err)
 	}
 	cl.sessions.mu.Lock()
-	live := cl.sessions.byAgent["ag-gone"]
+	live := cl.sessions.bySession["se-gone"]
 	cl.sessions.mu.Unlock()
 	// The fake harness leaves a background shell from turn 1; pretend it finished so the session is idle.
 	live.mu.Lock()

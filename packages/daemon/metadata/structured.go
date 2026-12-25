@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -27,8 +26,14 @@ const DefaultMaxRetries = 2
 
 // Schema describes the JSON a generation must return: Name labels it in logs and errors, JSON is the JSON Schema shown to the model.
 type Schema struct {
-	Name string
-	JSON map[string]any
+	Name      string
+	JSON      map[string]any
+	marshaled string
+}
+
+func newStaticSchema(name string, schema map[string]any) Schema {
+	b, _ := json.MarshalIndent(schema, "", "  ")
+	return Schema{Name: name, JSON: schema, marshaled: string(b)}
 }
 
 // Caller sends one prompt to a model and returns its final reply text.
@@ -41,7 +46,7 @@ type ResponseError struct {
 }
 
 func (e *ResponseError) Error() string {
-	return "agent response did not match the required JSON schema: " + strings.Join(e.ValidationErrors, "; ")
+	return "session response did not match the required JSON schema: " + strings.Join(e.ValidationErrors, "; ")
 }
 
 // TimeoutError reports that the shared generation deadline passed.
@@ -99,8 +104,12 @@ func IsGenerationFailure(err error) bool {
 
 // BuildPrompt appends the JSON-only instruction and the schema to a task prompt.
 func BuildPrompt(prompt string, schema Schema) string {
-	schemaText, _ := json.MarshalIndent(schema.JSON, "", "  ")
-	return strings.TrimSpace(prompt) + "\n\nYou must respond with JSON only that matches this JSON Schema:\n" + string(schemaText)
+	schemaStr := schema.marshaled
+	if schemaStr == "" {
+		schemaText, _ := json.MarshalIndent(schema.JSON, "", "  ")
+		schemaStr = string(schemaText)
+	}
+	return strings.TrimSpace(prompt) + "\n\nYou must respond with JSON only that matches this JSON Schema:\n" + schemaStr
 }
 
 func buildRetryPrompt(base string, errs []string) string {
@@ -117,12 +126,10 @@ func buildRetryPrompt(base string, errs []string) string {
 	return b.String()
 }
 
-var fencedJSONRe = regexp.MustCompile("(?s)```(?:json)?[ \\t]*\\r?\\n(.*?)\\r?\\n```")
-
 // ExtractJSON pulls the JSON payload out of a model reply: a fenced code block first, otherwise the first balanced object or array that parses, otherwise the trimmed text.
 func ExtractJSON(text string) string {
-	if m := fencedJSONRe.FindStringSubmatch(text); m != nil {
-		return strings.TrimSpace(m[1])
+	if fenced, ok := extractFencedJSON(text); ok {
+		return fenced
 	}
 	if s, ok := firstJSONSnippet(text); ok {
 		return s
@@ -130,11 +137,68 @@ func ExtractJSON(text string) string {
 	return strings.TrimSpace(text)
 }
 
+// extractFencedJSON matches ```(?:json)?[ \t]*\r?\n(.*?)\r?\n``` without regex overhead.
+func extractFencedJSON(text string) (string, bool) {
+	pos := 0
+	for {
+		idx := strings.Index(text[pos:], "```")
+		if idx < 0 {
+			return "", false
+		}
+		i := pos + idx + 3
+		if strings.HasPrefix(text[i:], "json") {
+			i += 4
+		}
+		for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
+			i++
+		}
+		if i < len(text) && text[i] == '\r' {
+			i++
+		}
+		if i >= len(text) || text[i] != '\n' {
+			pos = pos + idx + 3
+			continue
+		}
+		bodyStart := i + 1
+		// Find the earliest \r?\n``` closing fence.
+		scan := bodyStart
+		for {
+			nl := strings.IndexByte(text[scan:], '\n')
+			if nl < 0 {
+				return "", false
+			}
+			afterNL := scan + nl + 1
+			if strings.HasPrefix(text[afterNL:], "```") {
+				bodyEnd := scan + nl
+				if bodyEnd > bodyStart && text[bodyEnd-1] == '\r' {
+					bodyEnd--
+				}
+				return strings.TrimSpace(text[bodyStart:bodyEnd]), true
+			}
+			scan = afterNL
+		}
+	}
+}
+
 func firstJSONSnippet(text string) (string, bool) {
 	src := strings.TrimSpace(text)
+	if len(src) == 0 {
+		return "", false
+	}
 	for i := 0; i < len(src); i++ {
-		if src[i] != '{' && src[i] != '[' {
+		ch := src[i]
+		if ch != '{' && ch != '[' {
 			continue
+		}
+		// A valid JSON object must begin with '"' (a quoted key) or '}' after optional whitespace.
+		if ch == '{' {
+			j := i + 1
+			for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
+				j++
+			}
+			if j >= len(src) || (src[j] != '"' && src[j] != '}') {
+				continue
+			}
 		}
 		if s, ok := balancedCandidate(src, i); ok {
 			return s, true
@@ -173,10 +237,12 @@ func balancedCandidate(src string, start int) (string, bool) {
 		case closeCh:
 			depth--
 			if depth == 0 {
-				candidate := strings.TrimSpace(src[start : i+1])
-				if json.Valid([]byte(candidate)) {
-					return candidate, true
+				cand := src[start : i+1]
+				if json.Valid([]byte(cand)) {
+					return cand, true
 				}
+				// Once the opening bracket is closed, no longer prefix starting at start can be valid JSON.
+				return "", false
 			}
 		}
 	}
@@ -269,7 +335,7 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 	return zero, &FallbackError{Attempts: attempts}
 }
 
-// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback agents or project files.
+// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback sessions or project files.
 func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.ProviderVerifyRequest) protocol.ProviderVerification {
 	p, ok := src.Get(req.Provider)
 	if !ok || req.Provider == "demo" {
@@ -334,14 +400,14 @@ func providerCaller(p providers.Provider, cwd string, c Candidate) Caller {
 			defer closer.CloseSession(id)
 		}
 		res, err := p.RunTurn(ctx, providers.TurnRequest{
-			AgentID:        id,
+			SessionID:      id,
 			TurnID:         "turn-" + uuid.NewString()[:8],
 			Cwd:            cwd,
 			Prompt:         prompt,
 			Model:          c.Model,
 			ThinkingOption: c.ThinkingOptionID,
 			Mode:           "plan",
-			AskPermission: func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 				return protocol.PermissionDeny, nil
 			},
 		}, sink)
@@ -364,4 +430,4 @@ func (s *collectSink) OnToolCallStart(string, string, *protocol.ToolCallDetail) 
 func (s *collectSink) OnToolCallUpdate(string, protocol.ToolCallStatus, *protocol.ToolCallDetail) {}
 func (s *collectSink) OnTodos([]protocol.TodoItem)                                                {}
 func (s *collectSink) OnNotice(string, string)                                                    {}
-func (s *collectSink) OnUsage(protocol.AgentUsage)                                                {}
+func (s *collectSink) OnUsage(protocol.SessionUsage)                                              {}

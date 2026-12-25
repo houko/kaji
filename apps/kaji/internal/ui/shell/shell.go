@@ -114,28 +114,32 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {
-		ws := app.SelectedWorkspace()
 		nav := app.ActiveNav.Get()
-		bot := app.Bots.SelectedBot()
-		grp := app.Bots.SelectedGroup()
+		var prefix string
+		switch nav {
+		case state.NavWorkspace:
+			if ws := app.SelectedWorkspace(); ws != nil {
+				prefix = ws.Title
+			}
+		case state.NavBotHub:
+			if bot := app.Bots.SelectedBot(); bot != nil {
+				prefix = bot.Name
+			} else if grp := app.Bots.SelectedGroup(); grp != nil {
+				prefix = grp.Name
+			} else {
+				prefix = locales.BotsSectionTitle(cx)
+			}
+		}
 		cx.Untrack(func() {
 			title := locales.AppName(cx)
-			if nav == state.NavWorkspace && ws != nil {
-				title = ws.Title + " — " + title
-			} else if nav == state.NavBotHub {
-				if bot != nil {
-					title = bot.Name + " — " + title
-				} else if grp != nil {
-					title = grp.Name + " — " + title
-				} else {
-					title = locales.BotsSectionTitle(cx) + " — " + title
-				}
+			if prefix != "" {
+				title = prefix + " — " + title
 			}
 			desktop.SetTitle(cx, title)
 		})
 	})
 
-	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the agent (see shortcuts.Bindings).
+	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
 	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
 
 	j := newJourney(cx, app)
@@ -180,7 +184,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	dispatchAction := func(id string) bool {
 		ok := runAction(cx, app, id)
-		if ok && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "agent.new" || id == "terminal.dock") {
+		if ok && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "session.new" || id == "terminal.dock") {
 			reveal()
 		}
 		return ok
@@ -195,7 +199,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		installQuitGuard(cx, app)
 	}
 
-	// Native OS notification press -> jump straight to the agent or terminal that raised it. Only the primary window owns notifications and the badge.
+	// Native OS notification press -> jump straight to the session or terminal that raised it. Only the primary window owns notifications and the badge.
 	notificationsOwner := !r.Secondary
 	cx.OnNotificationPress(func(id string) {
 		if !notificationsOwner {
@@ -209,15 +213,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
 	cx.OnNotificationAction(app.AnswerNotificationAction)
 
-	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's agent_attention_required events, which pick one device (see state.handleAgentAttention).
+	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
 
-	// Handle incoming kaji://pair?..., kaji://agent/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, agent links (kaji://h/<serverId>/agent/<agentId>) that wait until their agent loads, and prompt links that wait until their project has a workspace.
-	app.WatchPendingAgentLinks(cx)
+	// Handle incoming kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, session links (kaji://h/<serverId>/session/<sessionId>) that wait until their session loads, and prompt links that wait until their project has a workspace.
+	app.WatchPendingSessionLinks(cx)
 	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
 		for _, u := range links {
-			// Prompt links (kaji://new?prompt=…, an agent link with ?prompt=) open a draft and never send it.
+			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 			if link, err := state.ParsePromptLink(u); err != nil {
 				app.NotifyError(state.PromptLinkErrorText(cx, err))
 				continue
@@ -225,8 +229,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				app.OpenPromptLink(*link)
 				continue
 			}
-			if link := state.ParseAgentDeepLink(u); link != nil {
-				app.OpenAgentDeepLink(*link)
+			if link := state.ParseSessionDeepLink(u); link != nil {
+				app.OpenSessionDeepLink(*link)
 				continue
 			}
 			if target := state.NotificationLinkTarget(u); target != "" {
@@ -372,7 +376,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
 						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.CompactLayout.Get() || app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
 							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: func() { app.ToggleReviewSplit() }},
-							{Label: locales.AgentSplitToggle(cx), Shortcut: key("agent.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneAgentChat, OnSelect: app.ToggleAgentSplit},
+							{Label: locales.SessionSplitToggle(cx), Shortcut: key("session.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneSessionChat, OnSelect: app.ToggleSessionSplit},
 							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: func() { app.CloseSplit() }},
 						}},
 						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: func() { app.Shell.ToggleTerminalDock() }},
@@ -385,10 +389,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					},
 				},
 				{
-					Label: locales.ShellAgent(cx),
+					Label: locales.ShellSession(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.AgentNew(cx), Shortcut: key("agent.new"), OnSelect: func() { dispatchAction("agent.new") }},
-						{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
+						{Label: locales.SessionNew(cx), Shortcut: key("session.new"), OnSelect: func() { dispatchAction("session.new") }},
+						{Label: locales.SessionStop(cx), OnSelect: func() { app.StopActiveSession() }},
 						{Separator: true},
 						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
 					},
@@ -549,7 +553,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			}
 		},
-		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent, or on the chat's right edge to open in the agent split.
+		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its session, or on the chat's right edge to open in the session split.
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{

@@ -91,7 +91,7 @@ type BrowserHostRegisterResponse struct {
 	BrowserHostID string `json:"browserHostId"`
 }
 
-// BrowserHostTarget describes a registered browser host as agents see it.
+// BrowserHostTarget describes a registered browser host as sessions see it.
 type BrowserHostTarget struct {
 	BrowserHostID string `json:"browserHostId"`
 	Label         string `json:"label"`
@@ -135,7 +135,7 @@ type BrowserAutomationCommand struct {
 // BrowserAutomationRequest is pushed from the daemon to the browser host that should run Command.
 type BrowserAutomationRequest struct {
 	RequestID   string                   `json:"requestId"`
-	AgentID     string                   `json:"agentId,omitempty"`
+	SessionID   string                   `json:"sessionId,omitempty"`
 	Cwd         string                   `json:"cwd,omitempty"`
 	WorkspaceID string                   `json:"workspaceId,omitempty"`
 	Command     BrowserAutomationCommand `json:"command"`

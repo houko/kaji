@@ -3,6 +3,7 @@ package phone
 
 import (
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -51,7 +52,7 @@ var (
 	TypeName     = core.Style{FontSize: 17, LineHeight: 24, FontWeight: ui.Semibold}
 	// TypeWork is what a person works on, after the name.
 	TypeWork = core.Style{FontSize: 15, LineHeight: 24}
-	// TypeReading is an agent's text, TypeBubble the user's, TypeComposer the open composer's and TypeCompose a new conversation's.
+	// TypeReading is a session's text, TypeBubble the user's, TypeComposer the open composer's and TypeCompose a new conversation's.
 	TypeReading  = core.Style{FontSize: 16, LineHeight: 25}
 	TypeBubble   = core.Style{FontSize: 16, LineHeight: 23}
 	TypeComposer = core.Style{FontSize: 17, LineHeight: 25}
@@ -146,23 +147,67 @@ func Label(text func() string, style core.Style, tint func() core.Color, lines i
 	return core.Text{ContentFunc: text, Style: style, StyleFunc: theme.Colored(tint), MaxLines: lines}
 }
 
+var asciiInitials = [128]string{
+	'0': "0", '1': "1", '2': "2", '3': "3", '4': "4", '5': "5", '6': "6", '7': "7", '8': "8", '9': "9",
+	'A': "A", 'B': "B", 'C': "C", 'D': "D", 'E': "E", 'F': "F", 'G': "G", 'H': "H", 'I': "I", 'J': "J",
+	'K': "K", 'L': "L", 'M': "M", 'N': "N", 'O': "O", 'P': "P", 'Q': "Q", 'R': "R", 'S': "S", 'T': "T",
+	'U': "U", 'V': "V", 'W': "W", 'X': "X", 'Y': "Y", 'Z': "Z",
+	'a': "A", 'b': "B", 'c': "C", 'd': "D", 'e': "E", 'f': "F", 'g': "G", 'h': "H", 'i': "I", 'j': "J",
+	'k': "K", 'l': "L", 'm': "M", 'n': "N", 'o': "O", 'p': "P", 'q': "Q", 'r': "R", 's': "S", 't': "T",
+	'u': "U", 'v': "V", 'w': "W", 'x': "X", 'y': "Y", 'z': "Z",
+}
+
+// isCommonCJKLetter reports whether r lies in the primary BMP CJK/Hiragana/Katakana/Hangul blocks (every rune in these blocks is a Unicode letter and in Han/Hiragana/Katakana/Hangul).
+func isCommonCJKLetter(r rune) bool {
+	return (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
+		(r >= 0xAC00 && r <= 0xD7A3) || // Hangul Syllables
+		(r >= 0x3041 && r <= 0x3096) || // Hiragana letters
+		(r >= 0x30A1 && r <= 0x30FA) // Katakana letters
+}
+
 // Initial is the letter an avatar shows for a name: its first, or its last character for a Chinese, Japanese or Korean name, whose first is the family's or a diminutive.
 func Initial(name string) string {
-	var first, last rune
-	for _, r := range name {
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+	for i := 0; i < len(name); {
+		b := name[i]
+		if b < utf8.RuneSelf {
+			if s := asciiInitials[b]; s != "" {
+				return s
+			}
+			i++
 			continue
 		}
-		if first == 0 {
-			first = r
+		r, size := utf8.DecodeRuneInString(name[i:])
+		cjk := isCommonCJKLetter(r)
+		if !cjk {
+			if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
+				i += size
+				continue
+			}
+			cjk = unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 		}
-		last = r
+		if cjk {
+			// Scan backwards to find the last letter or number without walking the middle.
+			for j := len(name); j > i; {
+				if name[j-1] < utf8.RuneSelf {
+					if asciiInitials[name[j-1]] != "" {
+						return name[j-1 : j]
+					}
+					j--
+					continue
+				}
+				lr, ls := utf8.DecodeLastRuneInString(name[:j])
+				if isCommonCJKLetter(lr) || unicode.IsLetter(lr) || unicode.IsNumber(lr) {
+					return name[j-ls : j]
+				}
+				j -= ls
+			}
+			return name[i : i+size]
+		}
+		up := unicode.ToUpper(r)
+		if up == r {
+			return name[i : i+size]
+		}
+		return string(up)
 	}
-	if first == 0 {
-		return ""
-	}
-	if unicode.In(first, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
-		return string(last)
-	}
-	return string(unicode.ToUpper(first))
+	return ""
 }

@@ -4,7 +4,7 @@ import "fmt"
 
 // Turn stall watchdog limits, in minutes of a running turn without progress events.
 const (
-	// DefaultTurnStallMinutes is longer than the harnesses' own 30-minute upstream-idle watchdogs, so an agent gets the chance to recover first.
+	// DefaultTurnStallMinutes is longer than the harnesses' own 30-minute upstream-idle watchdogs, so a session gets the chance to recover first.
 	DefaultTurnStallMinutes = 45
 	// MaxTurnStallMinutes caps the limit at one day.
 	MaxTurnStallMinutes = 1440

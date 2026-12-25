@@ -45,11 +45,11 @@ func AcceptI18nApp(t *testing.T, lang string, w, h core.Points, idiom core.Idiom
 	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Bug Triage", Handle: "triage", Purpose: "Reproduces incoming bugs", Provider: "demo"}); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "release-notes", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Draft the release notes"})
-	if err != nil || ws.Agent == nil {
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "release-notes", InitialSession: &protocol.SessionConfig{Provider: "demo"}, InitialPrompt: "Draft the release notes"})
+	if err != nil || ws.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if _, err := cl.WaitForFinish(ctx, ws.Agent.ID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, ws.Session.ID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# i18n\n\nLocalised everywhere.\n"), 0o644); err != nil {

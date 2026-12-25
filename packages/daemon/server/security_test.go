@@ -133,7 +133,7 @@ func TestConfiguredHostnamesAndOrigins(t *testing.T) {
 	}
 	d := startTestDaemon(t, home)
 
-	req, _ := http.NewRequest(http.MethodOptions, "http://"+d.Addr()+"/mcp/agents", nil)
+	req, _ := http.NewRequest(http.MethodOptions, "http://"+d.Addr()+"/mcp/sessions", nil)
 	req.Host = "box.kaji.test"
 	req.Header.Set("Origin", "https://app.kaji.test")
 	resp, err := http.DefaultClient.Do(req)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/files"
@@ -88,48 +89,132 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 	if err != nil {
 		return protocol.ProjectSuggestionsResponse{}, err
 	}
-	sessions := d.providers.ListAllSessions(ctx, "")
+	var sessions []protocol.ProviderSessionSummary
 	if len(req.Providers) > 0 {
-		allowed := make(map[string]bool, len(req.Providers))
-		for _, p := range req.Providers {
-			allowed[p] = true
-		}
-		kept := sessions[:0]
-		for _, s := range sessions {
-			if allowed[s.Provider] {
-				kept = append(kept, s)
+		// Query only the requested providers in parallel instead of scanning every provider's session history on disk.
+		seen := make(map[string]struct{}, len(req.Providers))
+		unique := make([]string, 0, len(req.Providers))
+		for _, id := range req.Providers {
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				unique = append(unique, id)
 			}
 		}
-		sessions = kept
+		if len(unique) == 1 {
+			if p, ok := d.providers.Get(unique[0]); ok {
+				if list, err := p.ListProviderSessions(ctx, ""); err == nil {
+					sessions = list
+				}
+			}
+		} else {
+			results := make([][]protocol.ProviderSessionSummary, len(unique))
+			var wg sync.WaitGroup
+			for i, id := range unique {
+				p, ok := d.providers.Get(id)
+				if !ok {
+					continue
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if list, err := p.ListProviderSessions(ctx, ""); err == nil {
+						results[i] = list
+					}
+				}()
+			}
+			wg.Wait()
+			total := 0
+			for _, r := range results {
+				total += len(r)
+			}
+			sessions = make([]protocol.ProviderSessionSummary, 0, total)
+			for _, r := range results {
+				sessions = append(sessions, r...)
+			}
+		}
+	} else {
+		sessions = d.providers.ListAllSessions(ctx, "")
 	}
 
 	home, _ := os.UserHomeDir()
 	var projectPaths []string
-	if projects, err := d.store.ListProjects(); err == nil {
+	if projects, err := d.store.ListProjects(); err == nil && len(projects) > 0 {
+		projectPaths = make([]string, 0, len(projects))
 		for _, p := range projects {
 			projectPaths = append(projectPaths, p.Path)
 		}
 	}
 	excluded := suggestionExclusions(home, projectPaths)
 
+	// Deduplicate candidate cwds and resolve their git repo roots with bounded parallelism.
+	cwdSet := make(map[string]struct{}, len(sessions))
+	uniqueCwds := make([]string, 0, len(sessions))
+	for _, s := range sessions {
+		if s.Cwd == "" || s.UpdatedAt.Before(since) {
+			continue
+		}
+		cwd := filepath.Clean(s.Cwd)
+		if _, dup := cwdSet[cwd]; !dup {
+			cwdSet[cwd] = struct{}{}
+			uniqueCwds = append(uniqueCwds, cwd)
+		}
+	}
+	type resolvedRoot struct {
+		root string
+		ok   bool
+	}
+	resolved := make(map[string]resolvedRoot, len(uniqueCwds))
+	if len(uniqueCwds) > 0 {
+		out := make([]resolvedRoot, len(uniqueCwds))
+		workers := min(len(uniqueCwds), 8)
+		if workers == 1 {
+			out[0].root, out[0].ok = d.resolveSuggestionCwd(ctx, uniqueCwds[0])
+		} else {
+			ch := make(chan int, len(uniqueCwds))
+			for i := range uniqueCwds {
+				ch <- i
+			}
+			close(ch)
+			var wg sync.WaitGroup
+			wg.Add(workers)
+			for range workers {
+				go func() {
+					defer wg.Done()
+					for i := range ch {
+						out[i].root, out[i].ok = d.resolveSuggestionCwd(ctx, uniqueCwds[i])
+					}
+				}()
+			}
+			wg.Wait()
+		}
+		for i, cwd := range uniqueCwds {
+			resolved[cwd] = out[i]
+		}
+	}
+
 	resolve := func(cwd string) (string, bool) {
-		if !isDir(cwd) {
-			return "", false
-		}
-		root := cwd
-		if main, ok := d.git.MainRepoRoot(ctx, cwd); ok {
-			root = main
-		}
-		if root != cwd && !isDir(root) {
-			return "", false
-		}
-		return root, true
+		r := resolved[cwd]
+		return r.root, r.ok
 	}
 
 	return protocol.ProjectSuggestionsResponse{
 		Suggestions:    buildProjectSuggestions(sessions, since, req.Limit, excluded, resolve),
 		ProviderErrors: []protocol.ProviderSuggestionError{},
 	}, nil
+}
+
+func (d *Daemon) resolveSuggestionCwd(ctx context.Context, cwd string) (string, bool) {
+	if !isDir(cwd) {
+		return "", false
+	}
+	root := cwd
+	if main, ok := d.git.MainRepoRoot(ctx, cwd); ok {
+		root = main
+	}
+	if root != cwd && !isDir(root) {
+		return "", false
+	}
+	return root, true
 }
 
 // suggestionExclusions returns the folders never suggested: the home directory, the filesystem root and the added projects. Each is keyed both as written and with symlinks resolved, because git reports repository roots with symlinks resolved (/var is /private/var on macOS) while projects keep the path they were added with.

@@ -22,11 +22,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 		height = 40
 	}
 	submit := func() {
-		req := design.Brief{Text: d.Text.GetUntracked(), Kind: d.Kind.GetUntracked(), Style: d.Style.GetUntracked(), Source: source, Element: d.Element.GetUntracked()}.Generate()
-		app.RememberDesignOrigin(source, req.Path)
-		app.SendDesignPrompt(req.Prompt)
-		d.Pending.Set(req.Path)
-		d.LastBrief = d.Text.GetUntracked()
+		send(app, d, design.Brief{Text: d.Text.GetUntracked(), Kind: d.Kind.GetUntracked(), Style: d.Style.GetUntracked(), Source: source, Element: d.Element.GetUntracked()})
 		d.Text.Set("")
 	}
 	return core.View{
@@ -50,6 +46,9 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 					if source != "" {
 						return locales.DesignChanges(cx)
 					}
+					if d.Kind.Get() == design.Logo {
+						return locales.DesignLogoBrief(cx)
+					}
 					return locales.DesignBrief(cx)
 				},
 				Style: core.Style{Height: core.Pt(height), FontSize: 15, TextAlignVertical: core.TextAlignVerticalTop, Padding: core.Symmetric(5, 6)},
@@ -61,7 +60,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if source != "" {
-							return styleSelector(cx, d)
+							return styleSelector(cx, d, !wide.Get())
 						}
 						return formats(cx, d, !wide.Get())
 					}),
@@ -78,6 +77,14 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 				}},
 		},
 	}
+}
+
+func send(app *state.AppState, d *state.DesignDraft, brief design.Brief) {
+	req := brief.Generate()
+	app.RememberDesignOrigin(brief.Source, req.Path)
+	app.SendDesignPrompt(req.Prompt)
+	d.Pending.Set(req.Path)
+	d.Last = brief
 }
 
 func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
@@ -108,12 +115,16 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 	}
 	return core.View{TestID: "design-format", Style: row,
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
-		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides)},
+		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides), option(design.Logo, lucide.Hexagon, locales.DesignLogo)},
 	}
 }
 
-func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
-	return motion.Select[string]{TestID: "design-style", LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
+func styleSelector(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
+	var style core.Style
+	if compact {
+		style.Width = core.Pt(140) // leaves room for the button beside it on a phone
+	}
+	return motion.Select[string]{TestID: "design-style", Style: style, LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
 		OptionsFunc: func() []ui.Option[string] {
 			return []ui.Option[string]{
 				{Label: locales.DesignKeep(cx), Value: ""}, {Label: "Minimal", Value: "Minimal"}, {Label: "Bento", Value: "Bento"}, {Label: "Neon", Value: "Neon"},
