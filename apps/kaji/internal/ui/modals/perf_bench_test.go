@@ -35,10 +35,15 @@ func TestPaletteFilterMatchesBaseFilterCommands(t *testing.T) {
 		"aut",
 		"auth",
 		"auth ",
+		"auth  ",
 		"auth f",
 		"auth fi",
 		"auth fix",
+		"auth fix ",
+		"auth fi",
+		"auth f",
 		"auth",
+		"AUTH FIX",
 		"fix",
 		"FIX AUTH",
 		"über",
@@ -47,7 +52,10 @@ func TestPaletteFilterMatchesBaseFilterCommands(t *testing.T) {
 		"日本語",
 		"a b c d e f g h i j k l",
 		"nonexistent",
+		"nonexistent extra",
 		"session",
+		"session ",
+		"session token",
 	}
 	idsOf := func(list []base.CommandItem) []string {
 		out := make([]string, len(list))
@@ -76,9 +84,16 @@ func TestPaletteFilterMatchesBaseFilterCommands(t *testing.T) {
 func TestFoldHelpersMatchToLower(t *testing.T) {
 	cases := []struct{ s, sub string }{
 		{"Claude Sonnet 4", "sonnet"},
+		{"Claude Sonnet 4", "sonnet 4"},
 		{"Claude Sonnet 4", "claude"},
 		{"Claude Sonnet 4", "claude sonnet 4"},
 		{"Claude Sonnet 4", "gpt"},
+		{"Provider 12 Model Sonnet 12", "sonnet 12"},
+		{"Provider 12 Model Sonnet 13", "sonnet 12"},
+		{"@[`{", "a"},
+		{"@[`{", "z"},
+		{"1234567890-abc/DEF_xyz", "abc/def"},
+		{"Kelvin", "k"},
 		{"Über Café", "café"},
 		{"日本語テスト", "テスト"},
 		{"", ""},
@@ -90,11 +105,36 @@ func TestFoldHelpersMatchToLower(t *testing.T) {
 		if got, want := containsFoldLower(tc.s, tc.sub), strings.Contains(low, tc.sub); got != want {
 			t.Errorf("containsFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 		}
+		if isASCII(tc.sub) {
+			if got, want := containsFoldASCII(tc.s, tc.sub), strings.Contains(low, tc.sub); got != want {
+				t.Errorf("containsFoldASCII(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
+			}
+		}
 		if got, want := hasPrefixFoldLower(tc.s, tc.sub), strings.HasPrefix(low, tc.sub); got != want {
 			t.Errorf("hasPrefixFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 		}
 		if got, want := equalFoldLower(tc.s, tc.sub), low == tc.sub; got != want {
 			t.Errorf("equalFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
+		}
+	}
+	// Verify SWAR isASCII across all 8-byte alignment offsets.
+	for n := 0; n <= 24; n++ {
+		pure := strings.Repeat("a", n)
+		if !isASCII(pure) {
+			t.Fatalf("isASCII(%q) = false, want true", pure)
+		}
+		for pos := 0; pos < n; pos++ {
+			b := []byte(pure)
+			b[pos] = 0x80
+			if isASCII(string(b)) {
+				t.Fatalf("isASCII with non-ASCII at %d/%d = true, want false", pos, n)
+			}
+		}
+	}
+	// Verify toLowerFast parity.
+	for _, s := range []string{"", "abc 123", "Abc", "ABC", "über", "auth fix"} {
+		if got, want := toLowerFast(s), strings.ToLower(s); got != want {
+			t.Errorf("toLowerFast(%q) = %q, want %q", s, got, want)
 		}
 	}
 }
