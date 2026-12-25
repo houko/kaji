@@ -4690,7 +4690,7 @@ shellClone:
 shellCloneInto:
   message: "Clone into folder"
 shellCloneIntoPlaceholder:
-  message: "Parent folder on the host (optional)"
+  message: "Into the host's home folder (~)"
 shellCloning:
   message: "Cloning {repo}…"
 shellCloseLeft:

@@ -4634,7 +4634,7 @@ shellClone:
 shellCloneInto:
   message: "克隆到文件夹"
 shellCloneIntoPlaceholder:
-  message: "主机上的父文件夹（可选）"
+  message: "克隆到主机的主目录（~）"
 shellCloning:
   message: "正在克隆 {repo}…"
 shellCloseLeft:
