@@ -5,6 +5,8 @@ package workspace
 import (
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestReadableReply(t *testing.T) {

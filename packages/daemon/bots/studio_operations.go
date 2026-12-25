@@ -307,7 +307,7 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 		}
 		return cmp.Compare(a.ItemID, b.ItemID)
 	}
-	slices.SortStableFunc(op.Minutes, order)
+	slices.SortFunc(op.Minutes, order)
 	slices.SortStableFunc(op.Attention, order)
 }
 
