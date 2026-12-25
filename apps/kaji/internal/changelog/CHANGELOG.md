@@ -13,6 +13,7 @@ What changed since the first release.
 ### Agents
 
 - Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
+- Claude Code's replies appear while they are written.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - The composer can choose one model for all subagents, and "Task instructions" shows what a subagent was told.
