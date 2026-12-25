@@ -405,8 +405,13 @@ func TestCancel(t *testing.T) {
 		t.Fatal("the command kept running")
 	}
 	pid, _ := os.ReadFile(pidFile)
-	if err := exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run(); err == nil {
-		t.Fatal("the hook outlived the cancelled command")
+	// Git is gone before the hook, so init reaps the hook, and until it does the pid still answers.
+	gone := time.Now().Add(10 * time.Second)
+	for exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() == nil {
+		if time.Now().After(gone) {
+			t.Fatal("the hook outlived the cancelled command")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	// The cancellation may overtake the request it is for.
 	if err := f.s.Cancel(f.ctx, "client", "early"); err != nil {
