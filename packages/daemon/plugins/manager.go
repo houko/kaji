@@ -444,6 +444,10 @@ func (m *Manager) ExecuteCommand(ctx context.Context, commandName, args, cwd str
 				if res.Prompt == "" && strings.TrimSpace(stdout) != "" {
 					res.Prompt = strings.TrimSpace(stdout)
 				}
+				if execErr != nil && stderr != "" {
+					// Callers get either a result or an error, so the error has to carry what the script said.
+					execErr = fmt.Errorf("%w: %s", execErr, stderr)
+				}
 				return res, execErr
 			}
 			return res, nil

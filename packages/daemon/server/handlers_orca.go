@@ -427,6 +427,14 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 
 	// If this is a real git worktree with an original repository root, merge the winning branch back.
 	if winner.Kind == protocol.WorkspaceKindWorktree && targetCwd != "" && winner.Branch != "" {
+		// Merging takes commits only, and archiving the other lanes leaves nothing to compare with.
+		dirty, err := d.git.WorktreeDirty(ctx, winner.Cwd, targetCwd)
+		if err != nil {
+			return protocol.ArenaAdoptResponse{}, err
+		}
+		if dirty {
+			return protocol.ArenaAdoptResponse{}, fmt.Errorf("%s has uncommitted changes, which would not be merged: commit them first", winner.Title)
+		}
 		if _, err := d.git.MergeBranch(ctx, targetCwd, winner.Branch); err != nil {
 			return protocol.ArenaAdoptResponse{}, fmt.Errorf("merge winning branch %q into %s: %w", winner.Branch, targetCwd, err)
 		}
