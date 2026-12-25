@@ -32,6 +32,7 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - An archive that asked first can be undone as well.
 - A file on another computer can be saved to this one.
+- Kaji says when a worktree could not be deleted, and tries again when you ask.
 
 ### Hosts
 
