@@ -126,6 +126,7 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		if len(cat.Models) > 0 {
 			snap.Models = cat.Models
 		}
+		snap.ModelsComplete = cat.ModelsComplete
 		if len(cat.Modes) > 0 {
 			snap.Modes = cat.Modes
 			if !hasMode(cat.Modes, snap.DefaultModeID) {
@@ -137,6 +138,7 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		}
 		snap.CatalogError = errText
 	} else {
+		_, snap.CatalogPending = p.base.(CatalogProvider)
 		snap.CatalogError = errText
 	}
 
@@ -149,6 +151,10 @@ func (p *profileProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 		if md, ok := describe(id); ok {
 			snap.Models = append(snap.Models, md)
 		}
+	}
+	if len(p.conf.Models) > 0 {
+		// The user's own list may leave out models that the provider runs.
+		snap.ModelsComplete = false
 	}
 	for i := range snap.Models {
 		snap.Models[i].Provider = p.id

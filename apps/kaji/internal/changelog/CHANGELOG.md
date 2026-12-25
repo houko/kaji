@@ -86,6 +86,9 @@ What changed since the first release.
 - A worktree asked for outside a Git repository, and a workspace or an agent for a folder that does not exist, are refused instead of working in the wrong place.
 - Commands that create a worktree wait as long as a large repository needs, and `kaji pr checkout --prompt` checks its agent before it creates anything.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
+- `kaji agent update` moves an agent to another provider or model, and `--option key=value` on `kaji run`, `kaji agent update` and `kaji profile` sets the options that `kaji provider models --options` lists.
+- `kaji agent goal show` and `kaji agent inspect` show an agent's goal, and `inspect` also its usage limit and background work.
+- `kaji run`, `kaji schedule` and `kaji board` accept a model the provider runs without listing it, and refuse one it does not have before anything is created.
 
 ### Everything else
 

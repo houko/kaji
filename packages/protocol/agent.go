@@ -96,6 +96,10 @@ type ProviderSnapshotEntry struct {
 	Extends         string                 `json:"extends,omitempty"`
 	Controls        []AgentOptionControl   `json:"controls,omitempty"`
 	CatalogError    string                 `json:"catalogError,omitempty"`
+	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
+	ModelsComplete bool `json:"modelsComplete,omitempty"`
+	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
+	CatalogPending bool `json:"catalogPending,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.

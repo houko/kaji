@@ -191,7 +191,7 @@ func newAgentSideChatCmd() *cobra.Command {
 				cmdutil.PrintOutput(WaitResult{AgentID: side.ID, Status: "sent"}, func() { fmt.Printf("Asked in side chat %s\n", side.ID) })
 				return nil
 			}
-			out, err := waitForAgent(ctx, cl, watch, side.ID, timeout, nil)
+			out, err := waitForSentMessage(ctx, cl, watch, side.ID, queuedMessageID(side, "", question), timeout, nil)
 			if err != nil {
 				return err
 			}

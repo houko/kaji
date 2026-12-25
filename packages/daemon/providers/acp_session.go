@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -258,17 +257,10 @@ func acpModeAlias(st *acpSessionState, mode string) string {
 	if mode == "" || (mode != protocol.AgentModeAuto && st.hasMode(mode)) {
 		return mode
 	}
-	var candidates []string
-	switch mode {
-	case "full-access":
-		candidates = []string{"bypassPermissions", "yolo", "full-access", "auto", "agent"}
-	case "plan":
-		candidates = []string{"plan", "read-only", "readonly"}
-	case "default":
-		candidates = defaultLikeModes
-	case protocol.AgentModeAuto:
+	candidates := protocol.AgentModeAliases(mode)
+	if mode == protocol.AgentModeAuto {
 		// Auto runs on the agent's ask-before-acting mode, never on a native "auto" that may approve tools itself, so every permission request reaches Kaji's review. Only an agent without a default-like mode keeps its native auto, which withAutoMode then offers in place of Kaji's.
-		candidates = append(slices.Clone(defaultLikeModes), protocol.AgentModeAuto)
+		candidates = append(candidates, protocol.AgentModeAuto)
 	}
 	for _, c := range candidates {
 		for _, m := range st.Modes {
@@ -512,5 +504,6 @@ func (p *ACPProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (
 	if len(cmds) > 0 {
 		p.SetCommands(cmds)
 	}
-	return ProviderCatalog{Models: st.Models, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
+	// acpSelectionCalls leaves a session that lists models on its own model when asked for one it does not list.
+	return ProviderCatalog{Models: st.Models, ModelsComplete: len(st.Models) > 0, Modes: withAutoMode(st.Modes), Commands: cmds}, nil
 }

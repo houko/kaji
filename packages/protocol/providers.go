@@ -1,5 +1,10 @@
 package protocol
 
+import (
+	"slices"
+	"strings"
+)
+
 // Provider catalog, profile, diagnostic, update, and ACP preset RPCs.
 const (
 	MsgProviderVerifyReq       = "provider.verify.request"
@@ -56,6 +61,14 @@ type AgentOptionControl struct {
 	// Models and ModelPrefixes limit the control to the models with one of these ids or id prefixes; both empty means every model of the provider.
 	Models        []string `json:"models,omitempty"`
 	ModelPrefixes []string `json:"modelPrefixes,omitempty"`
+}
+
+// AppliesTo reports whether the control is offered for model.
+func (c AgentOptionControl) AppliesTo(model string) bool {
+	if len(c.Models) == 0 && len(c.ModelPrefixes) == 0 {
+		return true
+	}
+	return slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) })
 }
 
 // ProviderDiagnostic is a label/value report about one provider's installation and catalog.

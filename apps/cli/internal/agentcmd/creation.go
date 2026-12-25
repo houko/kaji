@@ -38,7 +38,7 @@ func NewCreationCmd() *cobra.Command {
 					if snap.Kind != kind || snap.IdempotencyKey != args[1] {
 						return
 					}
-					if !cmdutil.FlagJSONOut {
+					if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 						printCreationProgress(snap)
 					}
 					if snap.Phase.Terminal() {
@@ -62,7 +62,7 @@ func NewCreationCmd() *cobra.Command {
 			}
 			fromEvent := false
 			if follow && !snap.Phase.Terminal() {
-				if !cmdutil.FlagJSONOut {
+				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 					printCreationProgress(*snap)
 				}
 				select {

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,13 +67,13 @@ var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
 // IsWindowsPath reports whether p is an absolute path of a Windows computer, whatever this one runs.
 func IsWindowsPath(p string) bool { return windowsPath.MatchString(p) }
 
-// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written and has to be absolute, because this computer's directories mean nothing there.
+// WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A path for a connected host is sent as written and has to be absolute, because this computer's directories mean nothing there. An absolute path for the computer of a remote --host is sent as written too, because that computer may run another system than this one.
 func WorkingDir(explicit string) (string, error) {
 	if FlagOn != "" {
 		if explicit == "" {
 			return "", errors.New("--on needs a directory or workspace of that host, this computer's current directory means nothing there")
 		}
-		if !strings.HasPrefix(explicit, "/") && !IsWindowsPath(explicit) {
+		if !absoluteSomewhere(explicit) {
 			return "", fmt.Errorf("--on needs an absolute path of that host, not %q", explicit)
 		}
 		return explicit, nil
@@ -79,7 +81,33 @@ func WorkingDir(explicit string) (string, error) {
 	if explicit == "" {
 		return os.Getwd()
 	}
+	if absoluteSomewhere(explicit) && targetsRemoteHost() {
+		return explicit, nil
+	}
 	return filepath.Abs(explicit)
+}
+
+// absoluteSomewhere reports whether path is absolute on Unix or on Windows, whichever this computer runs.
+func absoluteSomewhere(path string) bool {
+	return strings.HasPrefix(path, "/") || IsWindowsPath(path)
+}
+
+// targetsRemoteHost reports whether --host or $KAJI_HOST names a daemon that another computer runs.
+func targetsRemoteHost() bool {
+	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
+	if err != nil || host == "" {
+		return false
+	}
+	target, err := targetFromHost(host, "")
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(target.URL)
+	if err != nil || u.Hostname() == "" || strings.EqualFold(u.Hostname(), "localhost") {
+		return false
+	}
+	addr, err := netip.ParseAddr(u.Hostname())
+	return err != nil || !addr.IsLoopback() && !addr.IsUnspecified()
 }
 
 // hostRoute closes the connection it travels through along with itself.
