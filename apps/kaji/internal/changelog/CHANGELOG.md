@@ -44,6 +44,7 @@ What changed since the first release.
 ### Everything else
 
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
+- Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.
 - Crash reports can be sent to the developers. This is off until you turn it on.
