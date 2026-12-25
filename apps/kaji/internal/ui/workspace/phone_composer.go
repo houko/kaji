@@ -283,14 +283,10 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		OnContentSizeChange: func(s core.Size) { c.text.Set(s.Height) },
 		Style:               core.Style{Padding: core.Edges{}, TextAlignVertical: core.TextAlignVerticalTop, MinWidth: core.Pt(0)}.Merge(phone.TypeComposer),
 		StyleFunc: func() core.Style {
-			st := core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
-			if !open() {
-				st.FlexGrow, st.FlexShrink, st.FlexBasis = 1, core.Shrink(1), core.Pt(0)
-			}
-			return st
+			return core.Style{Height: core.Pt(height()), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Waiting()}
 		}}
 	return core.Group{
-		c.historyInput(cx, app, input),
+		c.historyInput(app, open, input),
 		base.SuggestList{Suggest: suggest, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8, TestID: "session-composer-suggestions", LabelFunc: func() string { return opened().Label },
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) },
 			PopupStyle: core.Style{MaxHeight: core.Pt(236), Padding: core.Symmetric(6, 0), Overflow: core.Hidden, BorderWidth: 1}.Merge(phone.Rounded(phone.RadiusCard)),

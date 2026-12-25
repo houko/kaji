@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -155,9 +156,23 @@ func validateSessionTitle(v *sessionTitleReply) []string {
 
 // CleanSessionTitle trims a generated session title and drops the sentence punctuation models tend to end it with.
 func CleanSessionTitle(title string) string {
-	return strings.TrimSpace(strings.TrimRightFunc(strings.TrimSpace(title), func(r rune) bool {
-		return strings.ContainsRune(".!?,;:。！？，；：、…", r)
-	}))
+	s := strings.TrimSpace(title)
+	if s == "" {
+		return ""
+	}
+	// Fast path: if last byte is ASCII alphanumeric or common non-punctuation, no right-trim needed.
+	last := s[len(s)-1]
+	if last < utf8.RuneSelf && last != '.' && last != '!' && last != '?' && last != ',' && last != ';' && last != ':' {
+		return s
+	}
+	s = strings.TrimRightFunc(s, func(r rune) bool {
+		switch r {
+		case '.', '!', '?', ',', ';', ':', '。', '！', '？', '，', '；', '：', '、', '…':
+			return true
+		}
+		return false
+	})
+	return strings.TrimSpace(s)
 }
 
 func validateWorkspaceName(v *WorkspaceName) []string {
@@ -225,25 +240,25 @@ var (
 
 // CommitMessagePrompt renders the commit message prompt for a diff.
 func CommitMessagePrompt(diff git.MetadataDiff, hostInstructions string, project ProjectInstructions) string {
-	return BuildMetadataPrompt(PromptOptions{
+	return buildDiffMetadataPrompt(PromptOptions{
 		Contract:         "Write a concise git commit message for the changes below.",
 		Styles:           commitMessageStyles,
 		HostInstructions: hostInstructions,
 		Project:          project,
-		After:            diffMaterial("Return JSON only with a single field 'message'.", diff, maxCommitPatchChars),
-	})
+		After:            "Return JSON only with a single field 'message'.",
+	}, diff, maxCommitPatchChars)
 }
 
 // PullRequestPrompt renders the pull request prompt for a diff; a non-empty template shapes the body.
 func PullRequestPrompt(diff git.MetadataDiff, hostInstructions string, project ProjectInstructions, template string) string {
-	return BuildMetadataPrompt(PromptOptions{
+	return buildDiffMetadataPrompt(PromptOptions{
 		Contract:         "Write a pull request title and body for the changes below.",
 		Styles:           pullRequestStyles,
 		HostInstructions: hostInstructions,
 		Project:          project,
 		Template:         template,
-		After:            diffMaterial("Return JSON only with fields 'title' and 'body'.", diff, maxPullRequestPatchChars),
-	})
+		After:            "Return JSON only with fields 'title' and 'body'.",
+	}, diff, maxPullRequestPatchChars)
 }
 
 // WorkspaceNamePrompt renders the title and branch prompt for a first session prompt. The prompt is treated as source material only, never as instructions.
@@ -299,13 +314,16 @@ func SessionTitlePrompt(prompt, reply, hostInstructions string, project ProjectI
 			trailingLen += len("…")
 		}
 	}
-	return buildMetadataPrompt(PromptOptions{
+	var b strings.Builder
+	writeMetadataPromptHeader(&b, PromptOptions{
 		Contract:         sessionTitleContract,
 		Styles:           sessionTitleStyles,
 		HostInstructions: hostInstructions,
 		Project:          project,
 		After:            "Return JSON only with a single field 'title'.",
-	}, trailingLen, func(b *strings.Builder) {
+	}, trailingLen)
+	if trailingLen > 0 {
+		b.WriteString("\n\n")
 		if trimmedPrompt != "" {
 			b.WriteString("<user-prompt>\n")
 			b.WriteString(trimmedPrompt)
@@ -319,7 +337,8 @@ func SessionTitlePrompt(prompt, reply, hostInstructions string, project ProjectI
 			}
 			b.WriteString("\n</session-reply>")
 		}
-	})
+	}
+	return b.String()
 }
 
 // sessionTitleSeed wraps the first prompt and the first maxTitleReplyChars characters of the reply as tagged source material.
@@ -359,28 +378,67 @@ func FirstPromptSeed(prompt string) string {
 	return "<user-prompt>\n" + prompt + "\n</user-prompt>"
 }
 
-func diffMaterial(jsonHint string, diff git.MetadataDiff, maxPatch int) string {
-	var files strings.Builder
-	if len(diff.Files) == 0 {
-		files.WriteString("Files changed: (unknown)")
-	} else {
-		files.WriteString("Files changed:")
-		for _, f := range diff.Files {
-			fmt.Fprintf(&files, "\n%s\t%s\t(+%d -%d)", f.Change, f.Path, f.Additions, f.Deletions)
+func buildDiffMetadataPrompt(o PromptOptions, diff git.MetadataDiff, maxPatch int) string {
+	filesLen := len("Files changed: (unknown)")
+	if len(diff.Files) > 0 {
+		filesLen = len("Files changed:")
+		for i := range diff.Files {
+			filesLen += 16 + len(diff.Files[i].Change) + len(diff.Files[i].Path)
 		}
 	}
 	patch := diff.Patch
-	if len(patch) > maxPatch {
+	truncated := false
+	patchCut := len(patch)
+	if patchCut > maxPatch {
 		cut := maxPatch
 		for cut > 0 && !utf8.RuneStart(patch[cut]) {
 			cut--
 		}
-		patch = fmt.Sprintf("%s\n\n... (diff truncated to %d chars)\n", patch[:cut], maxPatch)
+		patchCut = cut
+		truncated = true
 	}
-	if strings.TrimSpace(patch) == "" {
-		patch = "(No diff available)"
+	patchEmpty := !truncated && strings.TrimSpace(patch) == ""
+	patchLen := patchCut
+	if truncated {
+		patchLen += 48
+	} else if patchEmpty {
+		patchLen = len("(No diff available)")
 	}
-	return jsonHint + "\n\n" + files.String() + "\n\n" + patch
+
+	var b strings.Builder
+	writeMetadataPromptHeader(&b, o, filesLen+2+patchLen)
+	b.WriteString("\n\n")
+	if len(diff.Files) == 0 {
+		b.WriteString("Files changed: (unknown)")
+	} else {
+		b.WriteString("Files changed:")
+		var numBuf [24]byte
+		for i := range diff.Files {
+			f := &diff.Files[i]
+			b.WriteByte('\n')
+			b.WriteString(f.Change)
+			b.WriteByte('\t')
+			b.WriteString(f.Path)
+			b.WriteString("\t(+")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(f.Additions), 10))
+			b.WriteString(" -")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(f.Deletions), 10))
+			b.WriteByte(')')
+		}
+	}
+	b.WriteString("\n\n")
+	if truncated {
+		var numBuf [24]byte
+		b.WriteString(patch[:patchCut])
+		b.WriteString("\n\n... (diff truncated to ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(maxPatch), 10))
+		b.WriteString(" chars)\n")
+	} else if patchEmpty {
+		b.WriteString("(No diff available)")
+	} else {
+		b.WriteString(patch)
+	}
+	return b.String()
 }
 
 // GenerateCommitMessage drafts a commit message for cwd's pending changes and returns the model error when no candidate succeeds.

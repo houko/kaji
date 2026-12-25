@@ -47,9 +47,9 @@ var ErrTriggerQueueFull = errors.New("too many events are waiting for this sched
 
 // Runner executes cron or interval scheduled sessions (new sessions or heartbeats into an existing session) and records run history.
 type Runner struct {
-	mu       sync.Mutex
-	store    *store.Store
-	sessions *session.Manager
+	mu           sync.Mutex
+	store        *store.Store
+	sessions     *session.Manager
 	cron         *cron.Cron
 	entries      map[string]cron.EntryID
 	nextByID     map[cron.EntryID]time.Time
@@ -66,7 +66,9 @@ type Runner struct {
 	userInput          map[string]time.Time
 	lastUserInputPrune time.Time
 	// deferred tracks active schedules with a non-nil Deferred state so Runtime() avoids scanning SQLite.
-	deferred map[string]struct{}
+	deferred       map[string]struct{}
+	deferredSorted []string
+	deferredDirty  bool
 	// limits reads the daemon's schedules settings; nil uses the defaults.
 	limits func() protocol.SchedulesConfig
 	// onRuntime hears every change of the run slots, waiting runs and deferrals.
@@ -106,13 +108,13 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		nextByID:    make(map[cron.EntryID]time.Time),
 		nextBySched: make(map[string]time.Time),
 		expiry:      make(map[string]*time.Timer),
-		inflight:  make(map[string]*inflightRun),
-		userInput: make(map[string]time.Time),
-		deferred:  make(map[string]struct{}),
-		onUpdate:  onUpdate,
-		ctx:       ctx,
-		cancel:    cancel,
-		now:       func() time.Time { return time.Now().UTC() },
+		inflight:    make(map[string]*inflightRun),
+		userInput:   make(map[string]time.Time),
+		deferred:    make(map[string]struct{}),
+		onUpdate:    onUpdate,
+		ctx:         ctx,
+		cancel:      cancel,
+		now:         func() time.Time { return time.Now().UTC() },
 	}
 	list, err := st.ListSchedules()
 	if err != nil {
@@ -127,6 +129,7 @@ func NewRunner(st *store.Store, am *session.Manager, onUpdate func(protocol.Sche
 		}
 		if sc.Deferred != nil {
 			r.deferred[sc.ID] = struct{}{}
+			r.deferredDirty = true
 		}
 		_ = r.registerLocked(sc)
 	}
@@ -215,15 +218,15 @@ func silentIfNotifiable(sc protocol.Schedule, notifiable func(providerID, sessio
 }
 
 func (r *Runner) Close() {
-	ctx := r.cron.Stop()
-	<-ctx.Done()
 	r.cancel()
 	r.mu.Lock()
+	ctx := r.cron.Stop()
 	for id, t := range r.expiry {
 		t.Stop()
 		delete(r.expiry, id)
 	}
 	r.mu.Unlock()
+	<-ctx.Done()
 }
 
 // recoverLocked keeps the runs whose session's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
@@ -607,12 +610,19 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	if !idle {
 		if saved.Deferred != nil {
 			r.deferred[saved.ID] = struct{}{}
+			r.deferredDirty = true
 		} else {
-			delete(r.deferred, saved.ID)
+			if _, had := r.deferred[saved.ID]; had {
+				delete(r.deferred, saved.ID)
+				r.deferredDirty = true
+			}
 		}
 		_ = r.registerLocked(saved)
 	} else {
-		delete(r.deferred, saved.ID)
+		if _, had := r.deferred[saved.ID]; had {
+			delete(r.deferred, saved.ID)
+			r.deferredDirty = true
+		}
 		r.removePRTriggerLocked(saved.ID)
 		r.dropWaitingLocked(saved.ID)
 		// A paused schedule takes no events, and the ones that waited for it are dropped rather than run on resume.
@@ -670,7 +680,10 @@ func (r *Runner) Delete(id string) error {
 	r.mu.Lock()
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
-	delete(r.deferred, id)
+	if _, had := r.deferred[id]; had {
+		delete(r.deferred, id)
+		r.deferredDirty = true
+	}
 	_ = r.store.ClearScheduleTriggers(id)
 	_ = r.store.DeleteWebhookEndpoint(protocol.WebhookTargetSchedule, id)
 	r.mu.Unlock()
@@ -788,7 +801,10 @@ func (r *Runner) takeTrigger(scheduleID string) (*protocol.ScheduleRunTrigger, b
 		if sc.Webhook.MaxRuns > 0 && sc.Webhook.Dispatched >= sc.Webhook.MaxRuns {
 			sc.Paused = true
 			sc.Deferred = nil
-			delete(r.deferred, sc.ID)
+			if _, had := r.deferred[sc.ID]; had {
+				delete(r.deferred, sc.ID)
+				r.deferredDirty = true
+			}
 			r.unregisterLocked(sc.ID)
 			r.dropWaitingLocked(sc.ID)
 			_ = r.store.ClearScheduleTriggers(sc.ID)
@@ -844,7 +860,10 @@ func (r *Runner) complete(id string) {
 	}
 	sc.Completed = true
 	sc.Deferred = nil
-	delete(r.deferred, id)
+	if _, had := r.deferred[id]; had {
+		delete(r.deferred, id)
+		r.deferredDirty = true
+	}
 	r.unregisterLocked(id)
 	r.dropWaitingLocked(id)
 	_ = r.store.ClearScheduleTriggers(id)
@@ -1323,7 +1342,10 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	sc.LastStatus = status
 	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
 	sc.Deferred = nil
-	delete(r.deferred, scheduleID)
+	if _, had := r.deferred[scheduleID]; had {
+		delete(r.deferred, scheduleID)
+		r.deferredDirty = true
+	}
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}

@@ -6,6 +6,7 @@ package cronwake
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -30,9 +31,7 @@ func fingerprintEntries(entries map[string]cron.EntryID) entriesFingerprint {
 	var idMax, idXOR cron.EntryID
 	var idMix uint64
 	for _, id := range entries {
-		if id > idMax {
-			idMax = id
-		}
+		idMax = max(idMax, id)
 		idXOR ^= id
 		idMix += uint64(id) * 0x9e3779b97f4a7c15
 	}
@@ -45,14 +44,56 @@ func fingerprintEntries(entries map[string]cron.EntryID) entriesFingerprint {
 }
 
 type cronWakeState struct {
+	c            *cron.Cron
 	fp           entriesFingerprint
 	earliestNext time.Time
 }
 
 var (
+	hotCron0    atomic.Pointer[cronWakeState]
+	hotCron1    atomic.Pointer[cronWakeState]
 	cronCacheMu sync.RWMutex
-	cronCache   = make(map[*cron.Cron]cronWakeState, 4)
+	cronCache   = make(map[*cron.Cron]*cronWakeState, 4)
 )
+
+func loadCronWakeState(c *cron.Cron) *cronWakeState {
+	if st := hotCron0.Load(); st != nil && st.c == c {
+		return st
+	}
+	if st := hotCron1.Load(); st != nil && st.c == c {
+		return st
+	}
+	cronCacheMu.RLock()
+	st := cronCache[c]
+	cronCacheMu.RUnlock()
+	return st
+}
+
+func storeCronWakeState(st *cronWakeState) {
+	cronCacheMu.Lock()
+	if len(cronCache) >= maxCronCacheEntries {
+		clear(cronCache)
+	}
+	cronCache[st.c] = st
+	cronCacheMu.Unlock()
+	if h0 := hotCron0.Load(); h0 == nil || h0.c == st.c {
+		hotCron0.Store(st)
+	} else {
+		hotCron1.Store(st)
+	}
+}
+
+func deleteCronWakeState(c *cron.Cron) {
+	if h0 := hotCron0.Load(); h0 != nil && h0.c == c {
+		hotCron0.Store(nil)
+	}
+	if h1 := hotCron1.Load(); h1 != nil && h1.c == c {
+		hotCron1.Store(nil)
+	}
+	cronCacheMu.Lock()
+	delete(cronCache, c)
+	cronCacheMu.Unlock()
+}
 
 // wallNow strips the monotonic reading, so elapsed time includes any system sleep.
 func wallNow() time.Time { return time.Now().Round(0) }
@@ -85,10 +126,7 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 	var fp entriesFingerprint
 	if !slept {
 		fp = fingerprintEntries(entries)
-		cronCacheMu.RLock()
-		st, ok := cronCache[c]
-		cronCacheMu.RUnlock()
-		if ok && st.fp == fp && !st.earliestNext.IsZero() && now.Sub(st.earliestNext) <= Tick {
+		if st := loadCronWakeState(c); st != nil && st.fp == fp && !st.earliestNext.IsZero() && now.Sub(st.earliestNext) <= Tick {
 			return nil
 		}
 	}
@@ -114,19 +152,12 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 		}
 		if !anyLate {
 			if !hasZero && !earliest.IsZero() {
-				cronCacheMu.Lock()
-				if len(cronCache) >= maxCronCacheEntries {
-					clear(cronCache)
-				}
-				cronCache[c] = cronWakeState{fp: fp, earliestNext: earliest}
-				cronCacheMu.Unlock()
+				storeCronWakeState(&cronWakeState{c: c, fp: fp, earliestNext: earliest})
 			}
 			return nil
 		}
 	}
-	cronCacheMu.Lock()
-	delete(cronCache, c)
-	cronCacheMu.Unlock()
+	deleteCronWakeState(c)
 
 	if len(all) == 0 {
 		return nil
@@ -202,8 +233,20 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 		}
 	}
 
-	// Remove all entries before re-scheduling so robfig/cron shrinks c.entries instead of
-	// copying and re-sorting a full slice on every single remove/add pair.
+	// Remove all entries before re-scheduling. When re-arming a batch of entries on a
+	// running cron, pause the scheduler loop across the batch so robfig/cron does not
+	// allocate a new timer and run O(N log N) sort on every individual Remove/Schedule.
+	wasRunning := false
+	for i := range all {
+		if !all[i].Next.IsZero() {
+			wasRunning = true
+			break
+		}
+	}
+	pauseBatch := wasRunning && len(toRearm) >= 8
+	if pauseBatch {
+		c.Stop()
+	}
 	for i := range toRearm {
 		c.Remove(toRearm[i].id)
 	}
@@ -211,6 +254,9 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 		r := &toRearm[i]
 		e := &all[r.idx]
 		entries[r.key] = c.Schedule(e.Schedule, e.Job)
+	}
+	if pauseBatch {
+		c.Start()
 	}
 	return missed
 }
