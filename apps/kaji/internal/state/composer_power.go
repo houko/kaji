@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"path"
 	"slices"
 	"strconv"
@@ -54,6 +55,8 @@ const (
 	sendBackground
 	// sendAndNew sends to the session on screen, then opens a new-session draft.
 	sendAndNew
+	// sendToNew creates a session beside the one on screen, set up like it, and opens it.
+	sendToNew
 	// sendSteer joins the running turn instead of queuing behind it.
 	sendSteer
 )
@@ -189,6 +192,15 @@ func (s *AppState) SendPromptInBackground(text string) {
 // SendPromptAndNew sends the composer's prompt to the session on screen and opens a new-session draft. From a new-session draft it is SendPromptInBackground.
 func (s *AppState) SendPromptAndNew(text string) { s.SendPromptInBackground(text) }
 
+// SendPromptToNewSession creates a session in the selected workspace with the composer's prompt and opens it; the session on screen gets nothing. From a new-session draft it is SendPromptInBackground.
+func (s *AppState) SendPromptToNewSession(text string) {
+	if s.SelectedSessionID.GetUntracked() == "" {
+		s.SendPromptInBackground(text)
+		return
+	}
+	s.sendComposerPrompt(text, sendToNew)
+}
+
 // SendPromptAlternate steers the running turn of the session on screen with the composer's prompt instead of queuing it; with nothing running it sends as usual.
 func (s *AppState) SendPromptAlternate(text string) {
 	if !core.Untracked(s.Scope, s.SelectedSessionRunning) {
@@ -210,6 +222,10 @@ func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionA
 	case sendAndNew:
 		s.dispatchPrompt(text, attachments, true, sendForeground)
 		s.StartNewSessionDraft()
+	case sendToNew:
+		s.dispatchPrompt(text, attachments, true, how)
+		// The draft it starts from stays set up as it was sent, and the session opens there once it is created.
+		s.SelectedSessionID.Set("")
 	case sendSteer:
 		// A steer joins the turn as text, so a prompt with attachments waits in the queue instead.
 		if len(attachments) > 0 {
@@ -222,12 +238,16 @@ func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionA
 	}
 }
 
-// steerPrompt steers sessionID's running turn; the daemon queues the text when the provider cannot steer. It runs off the UI thread.
-func (s *AppState) steerPrompt(sessionID, text string, fail func(error)) {
+// steerPrompt steers sessionID's running turn; the daemon queues the text when the provider cannot steer. A steer cut off by a dropped connection is sent again under the same ID, but not to a daemon that would deliver it twice. It runs off the UI thread.
+func (s *AppState) steerPrompt(sessionID, text, messageID string, fail func(error)) {
 	var ag protocol.SessionSnapshot
 	err := s.callAcrossReconnect(15*time.Second, func(ctx context.Context, cl *client.Client) error {
 		var err error
-		ag, err = cl.SteerSession(ctx, sessionID, text)
+		ag, err = cl.SteerSession(ctx, protocol.SteerSessionRequest{SessionID: sessionID, Text: text, ClientMessageID: messageID})
+		if outboxRetryable(err) && !cl.ServerInfo().Features.IdempotentSteer {
+			// Only the text of the error is kept, so nothing sends the steer again.
+			return errors.New(err.Error())
+		}
 		return err
 	})
 	if err != nil {
@@ -251,24 +271,29 @@ func (s *AppState) notifyPlaced(host protocol.PlacedHost, workspaceID string) {
 
 // notifyBackgroundStart says a session started in the background, with an action that opens it. Each start replaces the last one's notice, so fanning out several tasks leaves one toast.
 func (s *AppState) notifyBackgroundStart(ag protocol.SessionSnapshot) {
-	host := s.ActiveHostID.GetUntracked()
 	s.Toasts.Show(ui.ToastContent{
-		ID:     "composer-background-start",
-		Type:   ui.ToastSuccess,
-		Title:  locales.ComposerBackgroundStarted(s.Scope, ag.Title),
-		Action: locales.ShellOpen(s.Scope),
-		OnAction: func() {
-			if host != s.ActiveHostID.GetUntracked() {
-				return
-			}
-			if s.SelectedWorkspaceID.GetUntracked() != ag.WorkspaceID {
-				s.SelectWorkspace(ag.WorkspaceID)
-			}
-			s.ActiveNav.Set(NavWorkspace)
-			s.ActivePane.Set(PaneChat)
-			s.SelectSession(ag.ID)
-		},
+		ID:       "composer-background-start",
+		Type:     ui.ToastSuccess,
+		Title:    locales.ComposerBackgroundStarted(s.Scope, ag.Title),
+		Action:   locales.ShellOpen(s.Scope),
+		OnAction: s.openStarted(ag),
 	})
+}
+
+// openStarted opens ag, which started while something else was on screen, from its notice.
+func (s *AppState) openStarted(ag protocol.SessionSnapshot) func() {
+	host := s.ActiveHostID.GetUntracked()
+	return func() {
+		if host != s.ActiveHostID.GetUntracked() {
+			return
+		}
+		if s.SelectedWorkspaceID.GetUntracked() != ag.WorkspaceID {
+			s.SelectWorkspace(ag.WorkspaceID)
+		}
+		s.ActiveNav.Set(NavWorkspace)
+		s.ActivePane.Set(PaneChat)
+		s.SelectSession(ag.ID)
+	}
 }
 
 // notifyRestorablePrompt reports a background start that failed, with an action that puts its prompt back into the composer it came from.

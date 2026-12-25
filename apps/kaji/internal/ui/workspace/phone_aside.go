@@ -241,7 +241,7 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	line := phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, MinHeight: core.Pt(56), Padding: core.Symmetric(8, 0)})
 	body := core.Node(core.View{Style: line, Children: []core.Node{icon, words}})
 	if r.OnPress != nil {
-		body = base.Button{TestID: r.TestID, LabelFunc: r.Text, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, theme.Icon(lucide.ChevronRight, 18, colors.Faint)}}
+		body = base.Button{TestID: r.TestID, LabelFunc: func() string { return phone.Spoken(r.Text(), strings.ReplaceAll(r.Detail(), "\n", ", ")) }, OnPress: func(core.PressEvent) { r.OnPress() }, Style: line, StyleFunc: phone.Pressed(cx), Children: []core.Node{icon, words, theme.Icon(lucide.ChevronRight, 18, colors.Faint)}}
 	}
 	kids := []core.Node{body}
 	if r.Action != nil {

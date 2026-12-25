@@ -46,8 +46,9 @@ type OutboxState struct {
 	// store maps a host ID to its waiting messages, oldest first.
 	store *core.Persisted[map[string][]OutboxEntry]
 
-	flushing bool
-	again    bool
+	// flushing are the hosts whose messages are being sent, and again those to go over once more after that.
+	flushing map[string]bool
+	again    map[string]bool
 	// cancelled are entries the user withdrew while a flush that may still send them runs.
 	mu        sync.Mutex
 	cancelled map[string]bool
@@ -57,14 +58,19 @@ func newOutboxState(cx *core.Scope, s *AppState) *OutboxState {
 	return &OutboxState{
 		app:       s,
 		store:     core.NewPersisted(cx, "kaji.outbox", map[string][]OutboxEntry{}, core.PersistOptions{}),
+		flushing:  map[string]bool{},
+		again:     map[string]bool{},
 		cancelled: map[string]bool{},
 	}
 }
 
 // Entries returns the active host's waiting messages, oldest first (tracked).
 func (o *OutboxState) Entries() []OutboxEntry {
-	return o.store.Get()[o.app.ActiveHostID.Get()]
+	return o.EntriesOf(o.app.ActiveHostID.Get())
 }
+
+// EntriesOf returns host hostID's waiting messages, oldest first (tracked).
+func (o *OutboxState) EntriesOf(hostID string) []OutboxEntry { return o.store.Get()[hostID] }
 
 // ForComposer returns the waiting messages of the composer on screen: the selected session's, else the selected workspace's new sessions (tracked).
 func (o *OutboxState) ForComposer() []OutboxEntry {
@@ -124,7 +130,7 @@ func (o *OutboxState) Enqueue(hostID string, e OutboxEntry) {
 		}
 		return append(list, e)
 	})
-	o.Flush()
+	o.Flush(hostID)
 }
 
 // remove drops an entry from hostID's outbox; it reports the entry it removed.
@@ -175,46 +181,50 @@ type outboxSend struct {
 	cwd   string
 }
 
-// Flush sends the active host's waiting messages in order when it is connected. A message that fails for good is taken out and put back into its composer; a dropped connection stops the flush, and the next connect resumes it with the same IDs.
-func (o *OutboxState) Flush() {
-	if o.flushing {
-		o.again = true
+// Flush sends host's waiting messages in order when it is connected, whether the app shows it or reaches it in the background. A message that fails for good is taken out and put back into its composer; a dropped connection stops the flush, and the next connect resumes it with the same IDs.
+func (o *OutboxState) Flush(host string) {
+	if o.flushing[host] {
+		o.again[host] = true
 		return
 	}
-	host := o.app.ActiveHostID.GetUntracked()
-	cl := o.app.Client()
+	cl := o.app.hostClient(host)
 	entries := o.hostEntries(host)
 	if cl == nil || len(entries) == 0 {
 		return
 	}
 	sends := make([]outboxSend, 0, len(entries))
 	for _, e := range entries {
-		sends = append(sends, outboxSend{entry: e, cwd: o.uploadCwd(e)})
+		sends = append(sends, outboxSend{entry: e, cwd: o.uploadCwd(host, e)})
 	}
-	o.flushing = true
-	o.again = false
+	o.flushing[host] = true
+	delete(o.again, host)
 	go func() {
 		o.drain(cl, host, sends)
 		o.app.Scope.Post(func() {
-			o.flushing = false
-			if o.again {
-				o.Flush()
+			delete(o.flushing, host)
+			if o.again[host] {
+				o.Flush(host)
 			}
 		})
 	}()
 }
 
-// uploadCwd is the directory an entry's files upload into: its session's, else its workspace's.
-func (o *OutboxState) uploadCwd(e OutboxEntry) string {
+// uploadCwd is the directory the files of host's entry e upload into: its session's, else its workspace's.
+func (o *OutboxState) uploadCwd(host string, e OutboxEntry) string {
+	sessions, workspaces := o.app.Sessions.GetUntracked(), o.app.Workspaces.GetUntracked()
+	if host != o.app.ActiveHostID.GetUntracked() {
+		h := o.app.RemoteSessions.GetUntracked()[host]
+		sessions, workspaces = h.Sessions, h.Workspaces
+	}
 	if e.SessionID != "" {
-		for _, a := range o.app.Sessions.GetUntracked() {
+		for _, a := range sessions {
 			if a.ID == e.SessionID {
 				return a.Cwd
 			}
 		}
 		return ""
 	}
-	for _, w := range o.app.Workspaces.GetUntracked() {
+	for _, w := range workspaces {
 		if w.ID == e.WorkspaceID {
 			return w.Cwd
 		}
