@@ -281,7 +281,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return editorSurface(cx, app)
+							return editorSurface(cx, app, true)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{

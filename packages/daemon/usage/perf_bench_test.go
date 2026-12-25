@@ -201,3 +201,39 @@ func TestParseAntigravityUsageFastMatchesSlow(t *testing.T) {
 		}
 	}
 }
+
+func TestObserveResetMetaCoherence(t *testing.T) {
+	svc := NewService(nil)
+	now := time.Now().UTC().Truncate(time.Second)
+	later := now.Add(2 * time.Hour).Format(time.RFC3339)
+	sooner := now.Add(10 * time.Second).Format(time.RFC3339)
+	svc.cached = []protocol.UsageSnapshot{
+		{
+			Provider: "claude",
+			Status:   "ok",
+			Metrics:  []protocol.UsageMetric{{ID: "five_hour", UsedPercent: 10, ResetAt: later}},
+		},
+		{
+			Provider: "codex",
+			Status:   "ok",
+			Metrics:  []protocol.UsageMetric{{ID: "five_hour", UsedPercent: 20, ResetAt: later}},
+		},
+	}
+	svc.cachedAt = now
+	if _, ok := svc.freshCache(now.Add(1 * time.Second)); !ok {
+		t.Fatal("expected initial cache hit")
+	}
+	// Observing an earlier reset on codex must keep metadata valid and expire freshCache at that earlier reset.
+	if _, ok := svc.Observe(Observation{
+		Provider: "codex",
+		Windows:  []protocol.UsageMetric{{ID: "five_hour", UsedPercent: 50, ResetAt: sooner}},
+	}); !ok {
+		t.Fatal("expected observe hit")
+	}
+	if _, ok := svc.freshCache(now.Add(5 * time.Second)); !ok {
+		t.Fatal("expected cache hit before sooner reset")
+	}
+	if _, ok := svc.freshCache(now.Add(11 * time.Second)); ok {
+		t.Fatal("expected cache miss after sooner reset")
+	}
+}

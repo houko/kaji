@@ -164,7 +164,6 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		return sessionIndex{}
 	}
 	n := len(all)
-	wsNext := make([]int, n)
 	capHint := n/2 + 1
 	byWS := make(map[string]int, capHint)
 	entries := make([]wsSummaryEntry, 0, capHint)
@@ -176,8 +175,8 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		wsBuildTrackPool.Put(trackPtr)
 	}()
 
+	var wsNext []int
 	for i := range all {
-		wsNext[i] = -1
 		a := &all[i]
 		wsID := a.WorkspaceID
 		idx, ok := byWS[wsID]
@@ -196,7 +195,7 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 				},
 			})
 			tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
-		} else {
+		} else if wsNext != nil {
 			tr := &tracks[idx]
 			wsNext[tr.tail] = i
 			tr.tail = i
@@ -273,7 +272,8 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		if e.kind == state.AttentionWorking && tr.winIdx >= 0 {
 			top := &all[tr.winIdx]
 			if top.ParentSessionID != "" {
-				// Walk parent chain within this workspace's linked list (typically 1-3 sessions).
+				// Walk parent chain within this workspace (rare: only when a child session is the working winner).
+				wsID := top.WorkspaceID
 				curIdx := tr.winIdx
 				var seen [8]int
 				seen[0] = curIdx
@@ -284,8 +284,8 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 						break
 					}
 					pIdx := -1
-					for j := entries[idx].head; j >= 0; j = wsNext[j] {
-						if !all[j].Archived && all[j].ID == pid {
+					for j := entries[idx].head; j < n; j++ {
+						if all[j].WorkspaceID == wsID && !all[j].Archived && all[j].ID == pid {
 							pIdx = j
 							break
 						}
@@ -318,7 +318,7 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 			}
 		}
 	}
-	return sessionIndex{all: all, wsNext: wsNext, byWS: byWS, entries: entries}
+	return sessionIndex{all: all, byWS: byWS, entries: entries}
 }
 
 func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
@@ -327,13 +327,11 @@ func (ix sessionIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
 		return nil
 	}
 	head := ix.entries[idx].head
-	n := 0
-	for i := head; i >= 0; i = ix.wsNext[i] {
-		n++
-	}
-	out := make([]protocol.SessionSnapshot, 0, n)
-	for i := head; i >= 0; i = ix.wsNext[i] {
-		out = append(out, ix.all[i])
+	var out []protocol.SessionSnapshot
+	for i := head; i < len(ix.all); i++ {
+		if ix.all[i].WorkspaceID == wsID {
+			out = append(out, ix.all[i])
+		}
 	}
 	return out
 }

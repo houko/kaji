@@ -1,6 +1,7 @@
 package office
 
 import (
+	"bytes"
 	"path"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 // wordStyle is what a paragraph style says that the viewer shows.
 type wordStyle struct {
+	id            string
 	name, basedOn string
 	numID, level  string
 }
@@ -25,6 +27,7 @@ type word struct {
 	styles map[string]wordStyle
 	// formats are the marker formats of a list's levels by (numID, level), and counts the numbers given so far.
 	formats map[listKey]string
+	numIDs  map[string]string
 	counts  map[listKey]int
 }
 
@@ -57,11 +60,11 @@ func (w *word) readStyles() {
 	if stylesPart == "" {
 		return
 	}
-	data, release, err := w.doc.pkg.readPooled(stylesPart)
+	data, bp, err := w.doc.pkg.readPooled(stylesPart)
 	if err != nil {
 		return
 	}
-	defer release()
+	defer releaseZipBuf(bp)
 	sc := newXMLScanner(data)
 	depth := 0
 	var inParaStyle bool
@@ -82,7 +85,7 @@ func (w *word) readStyles() {
 					if typ, ok := xmlAttrRaw(attrs, "type", false); ok && string(typ) == "paragraph" {
 						inParaStyle = true
 						styleID = xmlAttr(attrs, "styleId")
-						st = wordStyle{}
+						st = wordStyle{id: styleID}
 					}
 				}
 			case 3:
@@ -133,11 +136,11 @@ func (w *word) readLists() {
 	if numPart == "" {
 		return
 	}
-	data, release, err := w.doc.pkg.readPooled(numPart)
+	data, bp, err := w.doc.pkg.readPooled(numPart)
 	if err != nil {
 		return
 	}
-	defer release()
+	defer releaseZipBuf(bp)
 	type lvlFmt struct {
 		lvl int
 		fmt string
@@ -203,7 +206,9 @@ func (w *word) readLists() {
 			depth--
 		}
 	}
+	w.numIDs = make(map[string]string, len(nums))
 	for _, nr := range nums {
+		w.numIDs[nr.numID] = nr.numID
 		for _, lf := range kinds[nr.abstractID] {
 			w.formats[listKey{nr.numID, lf.lvl}] = lf.fmt
 		}
@@ -271,6 +276,16 @@ func (w *word) describe(p *Paragraph, pr *etree.Element) {
 }
 
 func (w *word) describeValues(p *Paragraph, align, numID, level, id string) {
+	lvl := 0
+	hasLvl := false
+	if level != "" {
+		lvl, _ = strconv.Atoi(level)
+		hasLvl = true
+	}
+	w.describeFast(p, align, numID, lvl, hasLvl, id)
+}
+
+func (w *word) describeFast(p *Paragraph, align, numID string, lvl int, hasLvl bool, id string) {
 	switch align {
 	case "center":
 		p.Align = "center"
@@ -297,18 +312,15 @@ func (w *word) describeValues(p *Paragraph, align, numID, level, id string) {
 		}
 		if numID == "" && s.numID != "" {
 			numID = s.numID
-			if level == "" {
-				level = s.level
+			if !hasLvl && s.level != "" {
+				lvl, _ = strconv.Atoi(s.level)
+				hasLvl = true
 			}
 		}
 		id = s.basedOn
 	}
 	if numID == "" || numID == "0" {
 		return
-	}
-	lvl := 0
-	if level != "" {
-		lvl, _ = strconv.Atoi(level)
 	}
 	key := listKey{numID, lvl}
 	format, listed := w.formats[key]
@@ -405,22 +417,22 @@ func picture(part string, width, height float64) Block {
 // Streaming read-only Word parser (bypasses etree DOM construction when document.xml has no edits).
 
 func (w *word) scanDocument(part string) error {
-	data, release, err := w.doc.pkg.readPooled(part)
+	data, bp, err := w.doc.pkg.readPooled(part)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer releaseZipBuf(bp)
 	sh := w.pool()
 	sh.useArena = true
-	if est := len(data) / 8; est > 1024 {
+	if est := len(data) / 6; est > 1024 {
 		sh.textArena = make([]byte, 0, est)
 	}
-	if estP := len(data) / 256; estP > 64 {
+	if estP := len(data) / 220; estP > 64 {
 		sh.paraSlab = make([]Paragraph, estP)
-		sh.keyArena = make([]byte, 0, estP*(len(part)+5))
+		sh.keyArena = make([]byte, 0, estP*(len(part)+4))
 		sh.keyPatches = make([]keyPatch, 0, estP)
-		sh.runSlab = make([]Run, estP*2)
-		sh.textPatches = make([]runTextPatch, 0, estP*2)
+		sh.runSlab = make([]Run, estP+estP/2)
+		sh.textPatches = make([]runTextPatch, 0, estP+estP/2)
 	}
 	sc := newXMLScanner(data)
 	// Find root element.
@@ -516,11 +528,13 @@ func wordFlagOnRaw(attrs []byte) bool {
 func (w *word) scanWordParagraph(sc *xmlScanner, out *[]Block) {
 	p := w.allocParagraphNextKey()
 	acc := w.newRunAcc()
-	var align, numID, level, styleID string
+	var align, numID, styleID string
+	var lvl int
+	var hasLvl bool
 	var media []Block
-	w.scanWordParaChildren(sc, &acc, &align, &numID, &level, &styleID, &media, true)
+	w.scanWordParaChildren(sc, &acc, &align, &numID, &lvl, &hasLvl, &styleID, &media, true)
 	p.Runs = acc.finish()
-	w.describeValues(p, align, numID, level, styleID)
+	w.describeFast(p, align, numID, lvl, hasLvl, styleID)
 	if len(media) == 0 || len(p.Runs) > 0 {
 		*out = append(*out, Block{Paragraph: p})
 	}
@@ -529,7 +543,7 @@ func (w *word) scanWordParagraph(sc *xmlScanner, out *[]Block) {
 	}
 }
 
-func (w *word) scanWordParaChildren(sc *xmlScanner, acc *runAcc, align, numID, level, styleID *string, media *[]Block, topLevel bool) {
+func (w *word) scanWordParaChildren(sc *xmlScanner, acc *runAcc, align, numID *string, lvl *int, hasLvl *bool, styleID *string, media *[]Block, topLevel bool) {
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -541,7 +555,7 @@ func (w *word) scanWordParaChildren(sc *xmlScanner, acc *runAcc, align, numID, l
 		switch string(name) {
 		case "pPr":
 			if topLevel {
-				w.scanWordPPr(sc, align, numID, level, styleID)
+				w.scanWordPPr(sc, align, numID, lvl, hasLvl, styleID)
 			} else {
 				sc.skipElement()
 			}
@@ -550,7 +564,7 @@ func (w *word) scanWordParaChildren(sc *xmlScanner, acc *runAcc, align, numID, l
 		case "drawing":
 			w.scanWordDrawing(sc, media)
 		case "hyperlink", "ins", "moveTo", "smartTag", "sdt", "sdtContent", "fldSimple", "customXml", "dir", "bdo":
-			w.scanWordParaChildren(sc, acc, align, numID, level, styleID, media, false)
+			w.scanWordParaChildren(sc, acc, align, numID, lvl, hasLvl, styleID, media, false)
 		case "Fallback", "txbxContent":
 			sc.skipElement()
 		default:
@@ -580,7 +594,7 @@ func (w *word) scanWordNonRunMedia(sc *xmlScanner, media *[]Block) {
 	}
 }
 
-func (w *word) scanWordPPr(sc *xmlScanner, align, numID, level, styleID *string) {
+func (w *word) scanWordPPr(sc *xmlScanner, align, numID *string, lvl *int, hasLvl *bool, styleID *string) {
 	for {
 		kind, name, attrs, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -591,10 +605,25 @@ func (w *word) scanWordPPr(sc *xmlScanner, align, numID, level, styleID *string)
 		}
 		switch string(name) {
 		case "jc":
-			*align = xmlAttr(attrs, "val")
+			if raw, ok := xmlAttrRaw(attrs, "val", false); ok {
+				switch string(raw) {
+				case "center":
+					*align = "center"
+				case "right":
+					*align = "right"
+				case "end":
+					*align = "end"
+				}
+			}
 			sc.skipElement()
 		case "pStyle":
-			*styleID = xmlAttr(attrs, "val")
+			if raw, ok := xmlAttrRaw(attrs, "val", false); ok && len(raw) > 0 {
+				if st, exists := w.styles[string(raw)]; exists {
+					*styleID = st.id
+				} else if bytes.IndexByte(raw, '&') >= 0 {
+					*styleID = xmlUnescapeString(raw)
+				}
+			}
 			sc.skipElement()
 		case "numPr":
 			for {
@@ -607,9 +636,20 @@ func (w *word) scanWordPPr(sc *xmlScanner, align, numID, level, styleID *string)
 				}
 				switch string(nname) {
 				case "numId":
-					*numID = xmlAttr(nattrs, "val")
+					if raw, ok := xmlAttrRaw(nattrs, "val", false); ok && len(raw) > 0 {
+						if interned, found := w.numIDs[string(raw)]; found {
+							*numID = interned
+						} else if string(raw) == "0" {
+							*numID = "0"
+						} else if bytes.IndexByte(raw, '&') >= 0 {
+							*numID = xmlUnescapeString(raw)
+						}
+					}
 				case "ilvl":
-					*level = xmlAttr(nattrs, "val")
+					if v, ok := xmlAttrInt(nattrs, "val"); ok {
+						*lvl = v
+						*hasLvl = true
+					}
 				}
 				sc.skipElement()
 			}
@@ -682,7 +722,9 @@ func (w *word) scanWordRun(sc *xmlScanner, acc *runAcc, media *[]Block) {
 				case "strike":
 					look.Strike = wordFlagOnRaw(rattrs)
 				case "color":
-					look.Color = rgb(xmlAttr(rattrs, "val"))
+					if raw, ok := xmlAttrRaw(rattrs, "val", false); ok {
+						look.Color = acc.sh.internRGB(raw)
+					}
 				}
 				sc.skipElement()
 			}
@@ -837,12 +879,17 @@ func sizeAttrs(attrs []byte, wAttr, hAttr string) (float64, float64) {
 }
 
 func (w *word) scanWordTable(sc *xmlScanner) *Table {
-	t := &Table{}
-	w.scanWordTableRows(sc, &t.Rows)
+	sh := w.pool()
+	t := sh.allocTable()
+	var rowBuf [8][]TableCell
+	rows := rowBuf[:0]
+	w.scanWordTableRows(sc, &rows)
+	t.Rows = sh.copyTableRows(rows)
 	return t
 }
 
 func (w *word) scanWordTableRows(sc *xmlScanner, rows *[][]TableCell) {
+	sh := w.pool()
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
@@ -853,9 +900,10 @@ func (w *word) scanWordTableRows(sc *xmlScanner, rows *[][]TableCell) {
 		}
 		switch string(name) {
 		case "tr":
-			var row []TableCell
+			var cellBuf [8]TableCell
+			row := cellBuf[:0]
 			w.scanWordTableCells(sc, &row)
-			*rows = append(*rows, row)
+			*rows = append(*rows, sh.copyCells(row))
 		case "Fallback", "tc":
 			sc.skipElement()
 		default:
@@ -886,11 +934,12 @@ func (w *word) scanWordTableCells(sc *xmlScanner, row *[]TableCell) {
 
 func (w *word) scanWordTableCell(sc *xmlScanner) TableCell {
 	span := 1
-	var blocks []Block
+	var blkBuf [4]Block
+	blocks := blkBuf[:0]
 	for {
 		kind, name, _, _ := sc.next()
 		if kind == xmlEOF || kind == xmlEnd {
-			return TableCell{Span: span, Blocks: blocks}
+			return TableCell{Span: span, Blocks: w.pool().copyBlocks(blocks)}
 		}
 		if kind != xmlStart {
 			continue

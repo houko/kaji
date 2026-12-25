@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+turnRetrySeconds:
+  message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
+turnRetryMinutes:
+  message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
@@ -424,6 +428,12 @@ sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
   message: このワークスペースでセッションに依頼する...
+composerQueues:
+  message: "{enter}でこのターンの後に送信"
+composerQueuesOrSteers:
+  message: "{enter}でキューに追加、{steer}で実行中のターンに指示"
+composerSteers:
+  message: "{steer}で実行中のターンに指示"
 composerProvider:
   message: プロバイダー
 composerModel:
@@ -452,6 +462,18 @@ permissionAllowOnce:
   message: 今回のみ許可
 permissionAllowAlways:
   message: 常に許可
+permissionAllowAlwaysCommand:
+  message: "{command} を常に許可"
+permissionAllowAlwaysExact:
+  message: "このコマンドを常に許可"
+permissionAllowAlwaysAny:
+  message: "{tool} をすべて常に許可"
+permissionRuleAny:
+  message: "{tool} すべて"
+composerAllowed:
+  message: "常に許可: {what}"
+composerAllowedRevoke:
+  message: "再び確認する"
 permissionDeny:
   message: 拒否
 attentionFocus:
@@ -854,6 +876,8 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+settingsEnterToSendOffDetail:
+  message: "Return で改行、{key} で送信します"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1446,6 +1470,28 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+markupTitle:
+  message: 画像に書き込む
+markupBox:
+  message: 四角
+markupArrow:
+  message: 矢印
+markupPen:
+  message: ペン
+markupNote:
+  message: 番号付きメモ
+markupUndo:
+  message: 元に戻す
+markupRedo:
+  message: やり直す
+markupNoteText:
+  message: "メモ {number}"
+markupNoteRemove:
+  message: "メモ {number} を削除"
+markupSave:
+  message: メッセージに追加
+markupUnreadable:
+  message: 画像を開けませんでした。
 browserDevtoolsTitle:
   message: DevTools コンソール
 browserInspectDom:
@@ -3641,6 +3687,18 @@ settingsLimitsChildTokens:
   message: サブエージェントのトークン予算
 settingsLimitsChildCost:
   message: サブエージェントの費用予算
+settingsLimitsSwarmTasks:
+  message: "スウォームのタスク数"
+settingsLimitsSwarmTasksDetail:
+  message: "エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。"
+settingsLimitsSwarmWorkers:
+  message: "スウォームの同時ワーカー数"
+settingsLimitsSwarmWorkersDetail:
+  message: "1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。"
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, other {# 件}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, other {# ワーカー}}"
 settingsLimitsOff:
   message: オフ
 settingsLimitsMinutes:
@@ -4553,6 +4611,8 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "{location} をメッセージに追加しました"
 composerQuoteClipped:
   message: "引用を {limit} 文字に短縮しました"
 composerReferenceSession:
@@ -5952,6 +6012,10 @@ searchScopeAll:
   message: "すべて"
 searchEverywhere:
   message: "どこでも検索"
+ruleProposalTitle:
+  message: "このプロジェクトの今後のセッション用のルールにしますか？"
+ruleProposalDecline:
+  message: "不要"
 taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:

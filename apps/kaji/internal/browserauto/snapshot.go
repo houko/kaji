@@ -418,40 +418,57 @@ func (p *snapshotParser) parseString() (string, bool) {
 	}
 	i++
 	start := i
-	for i < len(s) {
-		c := s[i]
-		if c == '"' {
-			p.pos = i + 1
-			return s[start:i], true
+	rel := strings.IndexByte(s[start:], '"')
+	if rel < 0 {
+		return "", false
+	}
+	end := start + rel
+	sub := s[start:end]
+	// Fast validation of s[start:end] for unescaped control chars (< 0x20) or backslash ('\\') using 8-byte SWAR.
+	hasSpecial := false
+	k := 0
+	for ; k+8 <= len(sub); k += 8 {
+		w := uint64(sub[k]) | uint64(sub[k+1])<<8 | uint64(sub[k+2])<<16 | uint64(sub[k+3])<<24 |
+			uint64(sub[k+4])<<32 | uint64(sub[k+5])<<40 | uint64(sub[k+6])<<48 | uint64(sub[k+7])<<56
+		x := w ^ 0x5c5c5c5c5c5c5c5c
+		if (((w - 0x2020202020202020) & ^w) | ((x - 0x0101010101010101) & ^x)) & 0x8080808080808080 != 0 {
+			hasSpecial = true
+			break
 		}
-		if c == '\\' {
-			// Scan to end of escaped string and decode with encoding/json for exact RFC 8259 semantics.
-			j := i
-			for j < len(s) {
-				ch := s[j]
-				if ch == '\\' {
-					j += 2
-					continue
-				}
-				if ch == '"' {
-					var out string
-					if err := json.Unmarshal([]byte(s[start-1:j+1]), &out); err != nil {
-						return "", false
-					}
-					p.pos = j + 1
-					return out, true
-				}
-				if ch < 0x20 {
-					return "", false
-				}
-				j++
+	}
+	if !hasSpecial {
+		for ; k < len(sub); k++ {
+			c := sub[k]
+			if c == '\\' || c < 0x20 {
+				hasSpecial = true
+				break
 			}
+		}
+	}
+	if !hasSpecial {
+		p.pos = end + 1
+		return sub, true
+	}
+	// Slow path: string contains escape sequences or invalid control characters.
+	j := start + k
+	for j < len(s) {
+		ch := s[j]
+		if ch == '\\' {
+			j += 2
+			continue
+		}
+		if ch == '"' {
+			var out string
+			if err := json.Unmarshal([]byte(s[start-1:j+1]), &out); err != nil {
+				return "", false
+			}
+			p.pos = j + 1
+			return out, true
+		}
+		if ch < 0x20 {
 			return "", false
 		}
-		if c < 0x20 {
-			return "", false
-		}
-		i++
+		j++
 	}
 	return "", false
 }
@@ -1067,9 +1084,9 @@ func parseSnapshotFast(resultJSON string) (Snapshot, bool, error) {
 	}
 
 	var b strings.Builder
-	est := nodeCount * 52
+	est := nodeCount * 38
 	if est <= 0 {
-		est = len(arena.nodes) * 52
+		est = len(arena.nodes) * 38
 	}
 	if est > maxRenderedTextLength+1024 {
 		est = maxRenderedTextLength + 1024
@@ -1168,11 +1185,24 @@ func renderNodeTo(b *strings.Builder, n *snapshotNode, depth int, hasLine *bool)
 	}
 }
 
+// jsonSafeChar marks ASCII bytes that require no escaping in encoding/json.Marshal.
+var jsonSafeChar = func() [256]bool {
+	var t [256]bool
+	for c := 0x20; c < 0x7f; c++ {
+		t[c] = true
+	}
+	t['"'] = false
+	t['\\'] = false
+	t['<'] = false
+	t['>'] = false
+	t['&'] = false
+	return t
+}()
+
 // writeJSONString appends json.Marshal(s) directly to b without allocation for common ASCII strings.
 func writeJSONString(b *strings.Builder, s string) {
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+		if !jsonSafeChar[s[i]] {
 			raw, _ := json.Marshal(s)
 			b.Write(raw)
 			return
