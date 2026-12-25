@@ -194,3 +194,73 @@ func TestStitchPNGNRGBAPath(t *testing.T) {
 		t.Fatalf("bottom pixel mismatch: %+v", got)
 	}
 }
+
+func TestStitchPNGWithinNRGBAPath(t *testing.T) {
+	makeAlphaPNG := func(w, h int, seed uint32) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			seed = seed*1664525 + 1013904223
+			img.Pix[i] = uint8(seed >> 24)
+			if i%4 == 3 {
+				img.Pix[i] = 180
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	segs := make([]Segment, 4)
+	for i := range segs {
+		segs[i] = Segment{PNG: makeAlphaPNG(64, 48, uint32(i+1)), OffsetY: float64(i * 48)}
+	}
+	two, _, _, err := StitchPNG(segs[:2], 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, w, h, dropped, err := StitchPNGWithin(segs, 48, len(two)+256)
+	if err != nil || !dropped || w != 64 || h != 96 {
+		t.Fatalf("got w=%d h=%d dropped=%v err=%v", w, h, dropped, err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := decoded.(*image.NRGBA); !ok {
+		t.Fatalf("expected *image.NRGBA, got %T", decoded)
+	}
+}
+
+func TestSnapshotParseStringSWAREdgeCases(t *testing.T) {
+	// Verify SWAR string scanning across 8-byte alignments, escapes, UTF-8, and invalid control chars.
+	for n := 0; n <= 24; n++ {
+		plain := `"` + string(bytes.Repeat([]byte{'a'}, n)) + `"`
+		p := snapshotParser{s: plain}
+		got, ok := p.parseString()
+		if !ok || len(got) != n || p.pos != len(plain) {
+			t.Fatalf("plain len=%d: got=%q ok=%v pos=%d", n, got, ok, p.pos)
+		}
+		// Control char at every offset must be rejected.
+		for pos := 0; pos < n; pos++ {
+			b := bytes.Repeat([]byte{'a'}, n)
+			b[pos] = 0x1f
+			p := snapshotParser{s: `"` + string(b) + `"`}
+			if _, ok := p.parseString(); ok {
+				t.Fatalf("control byte at %d/%d should fail", pos, n)
+			}
+		}
+	}
+	for raw, want := range map[string]string{
+		`"hello \"world\""`:            `hello "world"`,
+		`"line1\nline2\t\\end"`:        "line1\nline2\t\\end",
+		`"abcdefgh\"ijklmno\\pqrstuv"`: "abcdefgh\"ijklmno\\pqrstuv",
+		`"日本語テスト — Kaji"`:             "日本語テスト — Kaji",
+	} {
+		p := snapshotParser{s: raw}
+		got, ok := p.parseString()
+		if !ok || got != want || p.pos != len(raw) {
+			t.Fatalf("parseString(%s) = (%q, %v, pos=%d), want %q", raw, got, ok, p.pos, want)
+		}
+	}
+}

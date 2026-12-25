@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+turnRetrySeconds:
+  message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
+turnRetryMinutes:
+  message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -424,6 +428,12 @@ sessionNoMessagesHint:
   message: 描述任务、使用 @ 引用文件或输入斜杠命令。
 composerPlaceholder:
   message: 让会话在这个工作区中执行任务...
+composerQueues:
+  message: "{enter} 排队，本回合结束后发送"
+composerQueuesOrSteers:
+  message: "{enter} 排队，{steer} 引导进行中的回合"
+composerSteers:
+  message: "{steer} 引导进行中的回合"
 composerProvider:
   message: 提供商
 composerModel:
@@ -452,6 +462,18 @@ permissionAllowOnce:
   message: 仅允许一次
 permissionAllowAlways:
   message: 始终允许
+permissionAllowAlwaysCommand:
+  message: "始终允许 {command}"
+permissionAllowAlwaysExact:
+  message: "始终允许这条命令"
+permissionAllowAlwaysAny:
+  message: "始终允许所有 {tool}"
+permissionRuleAny:
+  message: "所有 {tool}"
+composerAllowed:
+  message: "始终允许：{what}"
+composerAllowedRevoke:
+  message: "恢复询问"
 permissionDeny:
   message: 拒绝
 attentionFocus:
@@ -854,6 +876,8 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsEnterToSendOffDetail:
+  message: "回车换行，{key} 发送"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1446,6 +1470,28 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+markupTitle:
+  message: 标注图片
+markupBox:
+  message: 方框
+markupArrow:
+  message: 箭头
+markupPen:
+  message: 画笔
+markupNote:
+  message: 编号备注
+markupUndo:
+  message: 撤销
+markupRedo:
+  message: 重做
+markupNoteText:
+  message: "备注 {number}"
+markupNoteRemove:
+  message: "删除备注 {number}"
+markupSave:
+  message: 加入消息
+markupUnreadable:
+  message: 无法打开这张图片。
 browserDevtoolsTitle:
   message: 开发者控制台
 browserInspectDom:
@@ -3099,6 +3145,10 @@ subagentStatusAwaitingApproval:
   message: "等待审批"
 subagentTranscriptEmpty:
   message: "暂无活动"
+toolStatusWaiting:
+  message: 等待中
+toolStatusFailedExit:
+  message: "失败，退出码 {code}"
 toolOpenSubagent:
   message: "打开子智能体记录"
 sideChatTitle:
@@ -3645,6 +3695,18 @@ settingsLimitsChildTokens:
   message: 子代理 token 预算
 settingsLimitsChildCost:
   message: 子代理费用预算
+settingsLimitsSwarmTasks:
+  message: "蜂群任务数"
+settingsLimitsSwarmTasksDetail:
+  message: "代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。"
+settingsLimitsSwarmWorkers:
+  message: "蜂群同时运行数"
+settingsLimitsSwarmWorkersDetail:
+  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。"
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, other {# 个任务}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, other {# 个工作者}}"
 settingsLimitsOff:
   message: 关闭
 settingsLimitsMinutes:
@@ -4557,6 +4619,8 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "已将 {location} 添加到消息"
 composerQuoteClipped:
   message: "引用已截短至 {limit} 个字符"
 composerReferenceSession:
@@ -4727,6 +4791,8 @@ toolGroupSearches:
   message: "搜索了 {count} 次"
 toolGroupOtherTools:
   message: "使用了 {count} 个其他工具"
+toolGroupFailed:
+  message: "{count} 个失败"
 toolGroupAnd:
   message: 并
 turnSummaryDetails:
@@ -5704,6 +5770,24 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+messageCopied:
+  message: "已复制消息"
+messageEdit:
+  message: "编辑后重新发送"
+messageResend:
+  message: "重新发送"
+messageEditing:
+  message: "正在修改已发送的消息。发送后，对话中它之后的内容会被移除，文件保持不变。"
+messageResendTitle:
+  message: "重新发送这条消息？"
+messageResendDescription:
+  message: "对话中它之后的内容会被移除，文件保持不变。"
+messageResendRunning:
+  message: "正在进行的工作会停止。对话中这条消息之后的内容会被移除，文件保持不变。"
+messageGone:
+  message: "那条消息已不在对话中。再次发送会作为新消息发出。"
+messageBehindQueue:
+  message: "这个会话还有排队的消息，请先发送或移除它们。"
 composerViewDiff:
   message: 查看差异
 workspaceResizePanes:
@@ -5954,6 +6038,10 @@ searchScopeAll:
   message: "全部"
 searchEverywhere:
   message: "全局搜索"
+ruleProposalTitle:
+  message: "要设为此项目后续会话的规则吗？"
+ruleProposalDecline:
+  message: "不需要"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:

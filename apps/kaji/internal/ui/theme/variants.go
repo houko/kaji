@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"cmp"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,6 +16,8 @@ type DarkVariant struct {
 	Border, BorderAccent, Accent, AccentBright       core.Color
 	// AccentFill is Accent as the fill of a pressed button, a checkbox and a switch: light enough for the dark text on it, deep enough for the switch's light knob.
 	AccentFill, Destructive core.Color
+	// Selected is how much of Accent a selected row and selected text are tinted with, 0.28 unless set.
+	Selected float32
 }
 
 // DarkVariants lists the variants in Paseo's THEME_OPTIONS order.
@@ -25,6 +28,8 @@ var DarkVariants = []DarkVariant{
 		SurfaceSidebar: core.RGB(0x131316), ForegroundMuted: core.RGB(0xa1a1aa), ForegroundFaint: core.RGB(0x71717a),
 		Border: core.RGB(0x27272a), BorderAccent: core.RGB(0x303036), Accent: core.RGB(0xe4e4e7), AccentBright: core.RGB(0xfafafa),
 		AccentFill: core.RGB(0xe4e4e7), Destructive: core.RGB(0xc44a4a),
+		// The accent is nearly white, so more of it leaves the muted text on it unreadable.
+		Selected: 0.14,
 	},
 	{
 		Name: "midnight", Swatch: core.RGB(0x4a6ba8),
@@ -89,7 +94,7 @@ func buildVariantTheme(v *DarkVariant) *core.Theme {
 	p.Accent, p.AccentText = v.AccentBright, v.Surface0
 	p.AccentHover, p.AccentPressed = v.AccentBright, v.AccentFill
 	p.Danger = v.Destructive
-	p.Selection = v.Accent.Faded(0.28)
+	p.Selection = v.Accent.Faded(cmp.Or(v.Selected, 0.28))
 	p.Focus = v.AccentBright.Faded(0.8)
 	p.Scrollbar = v.Surface4
 	p.SetColor("inset", v.Surface1)

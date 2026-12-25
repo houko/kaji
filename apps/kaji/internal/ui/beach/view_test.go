@@ -104,3 +104,45 @@ func TestDrawFrameOpsBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestSeaTrigIdentityParity(t *testing.T) {
+	for _, tm := range []float32{0, 0.75, 2.34, 15.9} {
+		s87t, c87t := math.Sincos(float64(.87 * tm))
+		sin87t, cos87t := float32(s87t), float32(c87t)
+		s2t, c2t := math.Sincos(float64(2 * tm))
+		sin2t, cos2t := float32(s2t), float32(c2t)
+		for i := range 155 {
+			f := float32(i)
+			got1 := sin87t*seaRippleCosF[i] + cos87t*seaRippleSinF[i]
+			want1 := sin(.87*tm + f)
+			if math.Abs(float64(got1-want1)) > 1e-5 {
+				t.Fatalf("ripple sin87 mismatch at t=%v i=%d: got=%v want=%v", tm, i, got1, want1)
+			}
+			got2 := sin2t*seaRippleCosF[i] + cos2t*seaRippleSinF[i]
+			want2 := sin(2*tm + f)
+			if math.Abs(float64(got2-want2)) > 1e-5 {
+				t.Fatalf("ripple sin2 mismatch at t=%v i=%d: got=%v want=%v", tm, i, got2, want2)
+			}
+		}
+		sT, cT := math.Sincos(float64(tm))
+		sinT, cosT := float32(sT), float32(cT)
+		s63t, c63t := math.Sincos(float64(.63 * tm))
+		sin63t, cos63t := float32(s63t), float32(c63t)
+		s18t, c18t := math.Sincos(float64(1.8 * tm))
+		sin18t, cos18t := float32(s18t), float32(c18t)
+		for i := range 74 {
+			f := float32(i)
+			checks := [][2]float32{
+				{sparkleSin5F[i]*cosT + sparkleCos5F[i]*sinT, sin(5*f + tm)},
+				{sparkleSin16F[i]*cos63t + sparkleCos16F[i]*sin63t, sin(16*f + .63*tm)},
+				{sin18t*sparkleCosF[i] + cos18t*sparkleSinF[i], sin(1.8*tm + f)},
+				{sparkleCosF[i]*cos2t - sparkleSinF[i]*sin2t, cos(f + tm*2)},
+			}
+			for ci, pair := range checks {
+				if math.Abs(float64(pair[0]-pair[1])) > 1e-4 {
+					t.Fatalf("sparkle check %d mismatch at t=%v i=%d: got=%v want=%v", ci, tm, i, pair[0], pair[1])
+				}
+			}
+		}
+	}
+}
