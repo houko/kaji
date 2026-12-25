@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Worktree lifecycle messages: setup progress and re-run, and recovery of archived or missing worktrees (Paseo workspace.setup.* and workspace.recovery.*).
@@ -162,6 +163,17 @@ type WorkspaceArchiveInspectRequest struct {
 type WorkspaceArchiveInspection struct {
 	WorkspaceID string           `json:"workspaceId"`
 	LocalFiles  AtRiskLocalFiles `json:"localFiles"`
+}
+
+// WorktreeRemovalError is a deletion of an archived workspace's worktree that failed. Archiving the workspace again with removeWorktree tries it again.
+type WorktreeRemovalError struct {
+	// Message is what teardown or git said.
+	Message string `json:"message"`
+	// Partial is set when the deletion had begun, so files of the worktree may be gone; otherwise nothing was deleted.
+	Partial bool `json:"partial,omitempty"`
+	// Force is whether the deletion was to take uncommitted work along, for the next attempt to ask for the same.
+	Force bool      `json:"force,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // WorkspaceRecoveryAction is what restoring a workspace will do.
