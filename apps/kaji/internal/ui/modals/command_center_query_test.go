@@ -16,7 +16,7 @@ func TestParsePaletteQuery(t *testing.T) {
 		{"actions", ">ship", paletteQuery{Scope: scopeActions, Text: "ship"}},
 		{"actions prefix alone", ">", paletteQuery{Scope: scopeActions}},
 		{"actions after spaces", "  > ship it", paletteQuery{Scope: scopeActions, Text: "ship it"}},
-		{"agents", "@claude", paletteQuery{Scope: scopeAgents, Text: "claude"}},
+		{"sessions", "@claude", paletteQuery{Scope: scopeSessions, Text: "claude"}},
 		{"change requests and issues", "#91", paletteQuery{Scope: scopeForge, Text: "91"}},
 		{"settings", ",auto", paletteQuery{Scope: scopeSettings, Text: "auto"}},
 		{"settings keep the case of their words", ",Auto Review", paletteQuery{Scope: scopeSettings, Text: "Auto Review"}},

@@ -54,7 +54,7 @@ func read(ctx context.Context, cl *client.Client, cwd, source string) (protocol.
 
 type gallery struct {
 	size          *core.Signal[int64]
-	stopped       *core.Signal[bool] // the agent is done and Pending is not there
+	stopped       *core.Signal[bool] // the session is done and Pending is not there
 	paths         *core.Signal[[]string]
 	html, problem *core.Signal[string]
 	refresh       func()
@@ -69,8 +69,8 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 		html:  core.NewSignal(cx, ""), problem: core.NewSignal(cx, ""),
 		refresh: func() { busy.Set(true); reload.Set(reload.GetUntracked() + 1) },
 	}
-	status := core.NewMemo(cx, func() protocol.AgentStatus {
-		if a := app.SelectedAgent(); a != nil {
+	status := core.NewMemo(cx, func() protocol.SessionStatus {
+		if a := app.SelectedSession(); a != nil {
 			return a.Status
 		}
 		return ""
@@ -144,7 +144,7 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 			})
 		}()
 	})
-	// The preview follows the files on disk, so an agent's work shows while it still runs.
+	// The preview follows the files on disk, so a session's work shows while it still runs.
 	var watches []func()
 	unwatch := func() {
 		for _, stop := range watches {

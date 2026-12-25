@@ -81,7 +81,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{When: func() bool { return len(groups.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 							return theme.Textf(func() string { return locales.HomeNoProjects(cx) }, 13, ui.Regular, colors.Muted)
 						}},
-						core.Each(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
+						core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, equalHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
 							return projectGroup(cx, app, group, index, groups.Get, selectProject)
 						}),
 					}}},
@@ -135,7 +135,7 @@ func projectGroup(cx *core.Scope, app *state.AppState, group func() state.HomePr
 	return core.View{TestID: "home-group-" + key, Style: core.Style{Gap: 7}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: header},
 		core.View{OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
-			Children: []core.Node{core.Each(items, func(e state.HomeProject) string { return e.Project.ID }, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
+			Children: []core.Node{core.EachFunc(items, func(e state.HomeProject) string { return e.Project.ID }, equalHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
 				return projectCard(cx, app, item, width.Get, choose)
 			})}},
 	}}

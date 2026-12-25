@@ -37,7 +37,7 @@ func diagnosticsSheet(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 				fact(locales.SettingsProviders, func() string { ready, all := readyProviders(app); return fmt.Sprintf("%d / %d", ready, all) }),
 				fact(locales.NavWorkspaces, func() string { return strconv.Itoa(len(app.Workspaces.Get())) }),
-				fact(locales.PhSettingsAgents, func() string { return strconv.Itoa(len(app.Agents.Get())) }),
+				fact(locales.PhSettingsSessions, func() string { return strconv.Itoa(len(app.Sessions.Get())) }),
 			),
 			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{
 				phone.Button{TestID: "btn-copy-daemon-diagnostics", Text: func() string { return locales.DiagnosticsCopyDaemon(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { copyDaemonDiagnostics(cx, app) }},

@@ -68,7 +68,7 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 	}
 	stale := create(repo, "feat/stale")
 	damaged := create(repo, "feat/damaged")
-	withAgent := create(repo, "feat/agent")
+	withSession := create(repo, "feat/session")
 	ofProject := create(otherRepo, "feat/project")
 	// sharing works in the directory of the workspace that gets damaged.
 	sharing := damaged
@@ -76,10 +76,10 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 	if _, err := d.store.SaveWorkspace(sharing); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.store.SaveAgent(protocol.AgentSnapshot{ID: "ag-damaged", WorkspaceID: withAgent.ID, Cwd: withAgent.Cwd, Provider: "demo"}); err != nil {
+	if _, err := d.store.SaveSession(protocol.SessionSnapshot{ID: "se-damaged", WorkspaceID: withSession.ID, Cwd: withSession.Cwd, Provider: "demo"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.store.AppendTimelineRow("ag-damaged", 0, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "hello"}); err != nil {
+	if _, err := d.store.AppendTimelineRow("se-damaged", 0, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
@@ -91,7 +91,7 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 	_ = cl.Close()
 	d.Close()
 	damageRecords(t, home, "workspaces", damaged.ID)
-	damageRecords(t, home, "agents", "ag-damaged")
+	damageRecords(t, home, "sessions", "se-damaged")
 	damageRecords(t, home, "projects", ofProject.ProjectID)
 
 	d, cl, ctx = startAt(t, home)
@@ -109,8 +109,8 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 	if row := cleanupRow(t, run, sharing.ID); row.Keep != protocol.KeepSharedWorktree {
 		t.Fatalf("the directory of a damaged workspace: %+v", row)
 	}
-	if row := cleanupRow(t, run, withAgent.ID); row.Keep != protocol.KeepAgentRunning {
-		t.Fatalf("the directory of a damaged agent: %+v", row)
+	if row := cleanupRow(t, run, withSession.ID); row.Keep != protocol.KeepSessionRunning {
+		t.Fatalf("the directory of a damaged session: %+v", row)
 	}
 	if ofProjectNow, ok, err := d.store.GetWorkspace(ofProject.ID); err != nil || !ok || ofProjectNow.Archived || d.workspaceMergedRuleOn(ofProjectNow) {
 		t.Fatalf("a workspace of a damaged project was cleaned up by rules nobody knows: %+v, %v", ofProjectNow, err)
@@ -127,7 +127,7 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 		}
 		d.waitWorktreeRemoval(id)
 	}
-	for _, ws := range []protocol.Workspace{damaged, withAgent, ofProject} {
+	for _, ws := range []protocol.Workspace{damaged, withSession, ofProject} {
 		if !isDir(ws.Cwd) {
 			t.Errorf("the directory of %s was deleted", ws.Branch)
 		}
@@ -138,8 +138,8 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 	if err := d.assertWorkspaceAutomationAllowed(damaged.ID, damaged.Cwd); err == nil {
 		t.Error("scripts run in a workspace that may be untrusted")
 	}
-	if rows, _, _, err := d.store.FetchTimeline("ag-damaged", 0, 10, false); err != nil || len(rows) != 1 {
-		t.Errorf("the damaged agent's timeline = %+v, %v", rows, err)
+	if rows, _, _, err := d.store.FetchTimeline("se-damaged", 0, 10, false); err != nil || len(rows) != 1 {
+		t.Errorf("the damaged session's timeline = %+v, %v", rows, err)
 	}
 	_ = cl.Close()
 	d.Close()
@@ -149,7 +149,7 @@ func TestDaemonStartsWithDamagedRecordsAndCleansUpAroundThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for table, id := range map[string]string{"workspaces": damaged.ID, "agents": "ag-damaged", "projects": ofProject.ProjectID} {
+	for table, id := range map[string]string{"workspaces": damaged.ID, "sessions": "se-damaged", "projects": ofProject.ProjectID} {
 		var raw string
 		if err := db.QueryRow(`SELECT data FROM `+table+` WHERE id = ?`, id).Scan(&raw); err != nil || raw != damagedRecord {
 			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)

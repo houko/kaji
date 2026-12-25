@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -81,7 +80,7 @@ func ExportMovie(ctx context.Context, bin string, r Result, progress func(int)) 
 	}
 	lines := bufio.NewScanner(pipe)
 	for lines.Scan() {
-		if pct, e := strconv.Atoi(lines.Text()); e == nil && pct >= 0 && pct <= 100 {
+		if pct, ok := parsePercentBytes(lines.Bytes()); ok {
 			if progress != nil {
 				progress(pct)
 			}
@@ -114,4 +113,21 @@ func ExportMovie(ctx context.Context, bin string, r Result, progress func(int)) 
 	}
 	keep = true
 	return Movie{Path: path, Cover: data}, nil
+}
+
+func parsePercentBytes(b []byte) (int, bool) {
+	if len(b) == 0 || len(b) > 3 {
+		return 0, false
+	}
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n > 100 {
+		return 0, false
+	}
+	return n, true
 }

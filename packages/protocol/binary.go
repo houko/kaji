@@ -115,7 +115,7 @@ type FileBeginMeta struct {
 	Size      int64  `json:"size"`
 	MimeType  string `json:"mimeType,omitempty"`
 	Direction string `json:"direction,omitempty"` // "upload" (default) or "download"
-	// MoveID uploads Path as a part of an agent move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
+	// MoveID uploads Path as a part of a session move package into the daemon's staging area instead of Cwd; SHA256 is the part's digest, checked when the upload ends.
 	MoveID string `json:"moveId,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 	// Blob downloads the version of Path with this git blob id (CheckoutDiffFile.OldBlob or NewBlob) instead of the file as it is now.

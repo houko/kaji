@@ -64,13 +64,13 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Else: func(cx *core.Scope) core.Node {
 											return core.Each(app.ChatSearchResults.Get,
 												func(m protocol.ChatSearchMatch) string {
-													return fmt.Sprintf("%s:%d:%s:%s", m.AgentID, m.Sequence, m.MatchKind, m.Path)
+													return fmt.Sprintf("%s:%d:%s:%s", m.SessionID, m.Sequence, m.MatchKind, m.Path)
 												},
 												func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
 													m := item()
 													return motion.Button{
-														TestID:  "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
-														Label:   m.AgentTitle,
+														TestID:  "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
+														Label:   m.SessionTitle,
 														OnPress: func(core.PressEvent) { openChatMatch(app, m) },
 														Style: core.Style{
 															Padding:      core.All(10),
@@ -85,7 +85,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																Children: []core.Node{
-																	core.Text{Content: m.AgentTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+																	core.Text{Content: m.SessionTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
 																	motion.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
 																	core.View{
 																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

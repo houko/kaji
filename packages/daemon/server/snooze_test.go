@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -16,42 +16,42 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	events := make(chan protocol.AgentAttentionEvent, 16)
+	events := make(chan protocol.SessionAttentionEvent, 16)
 	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "snooze"}, client.EventHandlers{
-		OnAgentAttention: func(ev protocol.AgentAttentionEvent) { events <- ev },
+		OnSessionAttention: func(ev protocol.SessionAttentionEvent) { events <- ev },
 	})
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
-	// Present but looking at another agent, so a finish would normally notify this client.
-	if err := cl.SendClientHeartbeat(ctx, protocol.ClientHeartbeat{DeviceType: "desktop", AppVisible: true, LastActivityAt: time.Now().UTC(), FocusedAgentID: "elsewhere"}); err != nil {
+	// Present but looking at another session, so a finish would normally notify this client.
+	if err := cl.SendClientHeartbeat(ctx, protocol.ClientHeartbeat{DeviceType: "desktop", AppVisible: true, LastActivityAt: time.Now().UTC(), FocusedSessionID: "elsewhere"}); err != nil {
 		t.Fatal(err)
 	}
 
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           t.TempDir(),
-		Title:         "Snooze",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            t.TempDir(),
+		Title:          "Snooze",
+		InitialSession: &protocol.SessionConfig{Provider: "demo"},
+		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	next := func() protocol.AgentAttentionEvent {
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
+	next := func() protocol.SessionAttentionEvent {
 		select {
 		case ev := <-events:
 			return ev
 		case <-ctx.Done():
-			t.Fatal("timed out waiting for agent_attention_required")
+			t.Fatal("timed out waiting for session_attention_required")
 		}
-		return protocol.AgentAttentionEvent{}
+		return protocol.SessionAttentionEvent{}
 	}
-	if first := next(); first.AgentID != agentID || !first.ShouldNotify {
+	if first := next(); first.SessionID != sessionID || !first.ShouldNotify {
 		t.Fatalf("initial finish: %+v", first)
 	}
-	snap, err := cl.GetAgent(ctx, agentID)
+	snap, err := cl.GetSession(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,14 +93,14 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	}
 
 	// A finish while snoozed stays quiet and keeps the snooze; an error wakes the workspace and notifies.
-	d.dispatchAgentAttention(agent.AttentionSignal{Agent: snap, Reason: protocol.AttentionFinished})
+	d.dispatchSessionAttention(session.AttentionSignal{Session: snap, Reason: protocol.AttentionFinished})
 	if ev := next(); ev.ShouldNotify {
 		t.Fatal("a snoozed workspace's finish must not notify")
 	}
 	if !stored().IsSnoozed(time.Now()) {
 		t.Fatal("a finish must not wake the workspace")
 	}
-	d.dispatchAgentAttention(agent.AttentionSignal{Agent: snap, Reason: protocol.AttentionError})
+	d.dispatchSessionAttention(session.AttentionSignal{Session: snap, Reason: protocol.AttentionError})
 	if ev := next(); !ev.ShouldNotify {
 		t.Fatal("an error must notify")
 	}
@@ -111,10 +111,10 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 		t.Fatalf("indefinite snooze: %v", ws.SnoozedUntil)
 	}
 	// A prompt an automation sends (a schedule round, a PR watch update) runs quietly and keeps the snooze.
-	if _, err := d.agents.SendMessage(protocol.SendAgentMessageRequest{AgentID: agentID, Text: "Schedule fired: check the build"}); err != nil {
+	if _, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: "Schedule fired: check the build"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.WaitForFinish(ctx, agentID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, sessionID, 15000); err != nil {
 		t.Fatal(err)
 	}
 	if ev := next(); ev.ShouldNotify {
@@ -123,14 +123,14 @@ func TestWorkspaceSnoozeLifecycle(t *testing.T) {
 	if !protocol.IsSnoozeIndefinite(stored().SnoozedUntil) {
 		t.Fatal("an automated prompt must not wake the workspace")
 	}
-	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: "One more thing"}); err != nil {
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: "One more thing"}); err != nil {
 		t.Fatal(err)
 	}
 	waitWoken("new input")
-	if _, err := cl.WaitForFinish(ctx, agentID, 15000); err != nil {
+	if _, err := cl.WaitForFinish(ctx, sessionID, 15000); err != nil {
 		t.Fatal(err)
 	}
-	if snap, _ := cl.GetAgent(ctx, agentID); snap.LastUserText != "One more thing" {
+	if snap, _ := cl.GetSession(ctx, sessionID); snap.LastUserText != "One more thing" {
 		t.Fatalf("last user text: %q", snap.LastUserText)
 	}
 

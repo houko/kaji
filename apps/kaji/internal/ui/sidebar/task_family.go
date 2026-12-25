@@ -60,7 +60,7 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 				},
 			},
 			core.Show{When: expanded, Then: func(cx *core.Scope) core.Node {
-				return core.Each(rows, taskKey, func(cx *core.Scope, item func() state.TaskEntry, _ func() int) core.Node {
+				return core.EachFunc(rows, taskKey, equalTaskEntry, func(cx *core.Scope, item func() state.TaskEntry, _ func() int) core.Node {
 					return taskRow(cx, app, item, false)
 				})
 			}},
@@ -70,9 +70,9 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 
 func taskKey(t state.TaskEntry) string {
 	if t.TranscriptID != "" {
-		return "transcript-" + t.AgentID + "-" + t.TranscriptID
+		return "transcript-" + t.SessionID + "-" + t.TranscriptID
 	}
-	return "agent-" + t.AgentID
+	return "session-" + t.SessionID
 }
 
 func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, main bool) core.Node {
@@ -81,7 +81,7 @@ func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, m
 	if main {
 		id = "main"
 	}
-	selected := func() bool { return item().TranscriptID == "" && item().AgentID == app.SelectedAgentID.Get() }
+	selected := func() bool { return item().TranscriptID == "" && item().SessionID == app.SelectedSessionID.Get() }
 	label := func() string {
 		t := item()
 		status := theme.AttentionLabel(cx, t.Kind)
@@ -137,10 +137,10 @@ func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, m
 			core.Show{When: func() bool { return item().TranscriptID == "" && !selected() }, Then: func(cx *core.Scope) core.Node {
 				return motion.IconButton{
 					TestID: "task-split-" + id, Icon: lucide.Columns2, Size: 22, IconSize: 13,
-					LabelFunc: func() string { return locales.AgentSplitOpen(cx) + " · " + item().Title },
+					LabelFunc: func() string { return locales.SessionSplitOpen(cx) + " · " + item().Title },
 					OnPress: func() {
 						app.ActivePane.Set(state.PaneChat)
-						app.OpenAgentSplit(item().AgentID)
+						app.OpenSessionSplit(item().SessionID)
 					},
 				}
 			}},

@@ -33,7 +33,7 @@ type repositoryApp struct {
 
 const greetSource = "package main\n\nimport \"fmt\"\n\n// greet says hello to name.\nfunc greet(name string) string {\n\treturn fmt.Sprintf(\"Hello, %s\", name)\n}\n"
 
-func startRepositoryApp(t *testing.T, agent *protocol.AgentConfig, prompt string) *repositoryApp {
+func startRepositoryApp(t *testing.T, session *protocol.SessionConfig, prompt string) *repositoryApp {
 	t.Helper()
 	d := fixture.StartTestDaemon(t)
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -62,7 +62,7 @@ func startRepositoryApp(t *testing.T, agent *protocol.AgentConfig, prompt string
 	a.cl = fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if a.created, err = a.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: a.repo, Title: "Greeter", InitialAgent: agent, InitialPrompt: prompt}); err != nil {
+	if a.created, err = a.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: a.repo, Title: "Greeter", InitialSession: session, InitialPrompt: prompt}); err != nil {
 		t.Fatal(err)
 	}
 	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
@@ -240,11 +240,11 @@ func RepositoryViewVisualAcceptance(t *testing.T) {
 	a.WaitForGone("id:tab-repository", 3*time.Second)
 }
 
-// RepositoryViewHoldsBackBesideAgent asks before an operation changes the checkout an agent is working in, and leaves it alone when the user declines.
-func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
-	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+// RepositoryViewHoldsBackBesideSession asks before an operation changes the checkout a session is working in, and leaves it alone when the user declines.
+func RepositoryViewHoldsBackBesideSession(t *testing.T) {
+	a := startRepositoryApp(t, &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
 	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
-		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+		return len(a.st.SessionsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
 	})
 	fixture.ShowDocument(a.App, "repository")
 	a.WaitFor(commitRow("feat: greet by name"), 15*time.Second)
@@ -257,20 +257,20 @@ func RepositoryViewHoldsBackBesideAgent(t *testing.T) {
 	start := func() {
 		a.Press("id:toolbar-tools")
 		a.ChoosePopup("Start Bisect…")
-		a.WaitFor("id:repository-agent-confirm >> text:Release notes is running in this checkout. This changes its files or history.", 5*time.Second)
+		a.WaitFor("id:repository-session-confirm >> text:Release notes is running in this checkout. This changes its files or history.", 5*time.Second)
 	}
 	start()
-	a.shootDialog("repository-agent-confirm", "08-agent-at-work")
-	a.Press("id:repository-agent-confirm >> text:Cancel")
-	a.WaitForGone("id:repository-agent-confirm", 3*time.Second)
-	a.WaitFor("text:/Held back while an agent is working/ >> nth=0", 5*time.Second)
+	a.shootDialog("repository-session-confirm", "08-session-at-work")
+	a.Press("id:repository-session-confirm >> text:Cancel")
+	a.WaitForGone("id:repository-session-confirm", 3*time.Second)
+	a.WaitFor("text:/Held back while a session is working/ >> nth=0", 5*time.Second)
 	a.Settle()
 	if bisecting() {
 		t.Fatal("the bisect started although the user declined")
 	}
 	fixture.ExpireToasts(a.App)
 	start()
-	a.Press("id:repository-agent-confirm-run")
+	a.Press("id:repository-session-confirm-run")
 	a.WaitUntil(10*time.Second, bisecting)
 	// The same agreement covers the next commands of what the user is doing.
 	a.WaitFor("id:bisect-reset", 10*time.Second)
@@ -330,25 +330,25 @@ func RepositoryViewKeepsUpWithEdits(t *testing.T) {
 	}
 }
 
-// RepositoryViewAsksBeforeWritingBesideAgent asks before the view writes a file in the checkout an agent is working in, and leaves the file alone when the agent changed it meanwhile.
-func RepositoryViewAsksBeforeWritingBesideAgent(t *testing.T) {
-	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+// RepositoryViewAsksBeforeWritingBesideSession asks before the view writes a file in the checkout a session is working in, and leaves the file alone when the session changed it meanwhile.
+func RepositoryViewAsksBeforeWritingBesideSession(t *testing.T) {
+	a := startRepositoryApp(t, &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
 	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
-		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+		return len(a.st.SessionsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
 	})
 	a.write("greet.go", greeting("!"))
 	fixture.ShowDocument(a.App, "repository")
 	a.discardHunk("greet.go", "text:/Hello, %s!/")
 	a.Press("id:discard-change-dialog >> id:confirm")
-	a.WaitFor("id:repository-agent-confirm", 10*time.Second)
+	a.WaitFor("id:repository-session-confirm", 10*time.Second)
 	if got := a.read("greet.go"); got != greeting("!") {
 		t.Fatalf("the file was written before the user agreed: %q", got)
 	}
 	a.write("greet.go", greeting("..."))
-	a.Press("id:repository-agent-confirm-run")
+	a.Press("id:repository-session-confirm-run")
 	a.WaitFor("text:/changed meanwhile/ >> nth=0", 10*time.Second)
 	if got := a.read("greet.go"); got != greeting("...") {
-		t.Fatalf("the agent's edit was overwritten: %q", got)
+		t.Fatalf("the session's edit was overwritten: %q", got)
 	}
 }
 
@@ -400,13 +400,13 @@ func (a *repositoryApp) checkoutWithStash(confirmed func()) (finish func()) {
 
 // RepositoryViewFinishesWriteAfterItsTabCloses closes the tab while a checkout has the user's changes in a stash. The write goes on: stopped there, it would leave them behind.
 func RepositoryViewFinishesWriteAfterItsTabCloses(t *testing.T) {
-	a := startRepositoryApp(t, &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
+	a := startRepositoryApp(t, &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Release notes"}, "Tail the build log and hang forever")
 	fixture.WaitState(t, a.App, 10*time.Second, func() bool {
-		return len(a.st.AgentsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
+		return len(a.st.SessionsWorkingIn(a.created.Workspace.ID, []string{a.repo}, nil)) == 1
 	})
 	finish := a.checkoutWithStash(func() {
-		a.WaitFor("id:repository-agent-confirm", 10*time.Second)
-		a.Press("id:repository-agent-confirm-run")
+		a.WaitFor("id:repository-session-confirm", 10*time.Second)
+		a.Press("id:repository-session-confirm-run")
 	})
 	a.Press("id:tab-close-repository")
 	a.WaitForGone("id:tab-repository", 3*time.Second)

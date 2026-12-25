@@ -119,7 +119,7 @@ func TestDaemonPhaseADFullBackendSuite(t *testing.T) {
 	if err != nil || len(profiles) < 4 {
 		t.Fatalf("expected builtin profiles, got %d (err=%v)", len(profiles), err)
 	}
-	savedProf, err := cl.SaveProfile(ctx, protocol.AgentProfile{
+	savedProf, err := cl.SaveProfile(ctx, protocol.SessionProfile{
 		Name:         "Go Refactorer",
 		Provider:     "demo",
 		Mode:         "default",
@@ -151,7 +151,7 @@ func TestDaemonPhaseADFullBackendSuite(t *testing.T) {
 		Title:          "Feature WT",
 		CreateWorktree: true,
 		BranchName:     "feat/wt-include",
-		InitialAgent:   &protocol.AgentConfig{Provider: "demo"},
+		InitialSession: &protocol.SessionConfig{Provider: "demo"},
 		InitialPrompt:  "Inspect architecture token_search_needle_987",
 	})
 	if err != nil {
@@ -166,19 +166,19 @@ func TestDaemonPhaseADFullBackendSuite(t *testing.T) {
 		t.Fatalf("expected >=2 worktrees, got %d (err=%v)", len(wts), err)
 	}
 
-	// Wait for initial agent turn and test Full-Text Chat Search
-	if wtResp.Agent == nil {
-		t.Fatal("expected initial agent")
+	// Wait for initial session turn and test Full-Text Chat Search
+	if wtResp.Session == nil {
+		t.Fatal("expected initial session")
 	}
-	if _, err := cl.WaitForFinish(ctx, wtResp.Agent.ID, 5000); err != nil {
-		t.Fatalf("wait agent: %v", err)
+	if _, err := cl.WaitForFinish(ctx, wtResp.Session.ID, 5000); err != nil {
+		t.Fatalf("wait session: %v", err)
 	}
-	searchRes, err := cl.SearchChats(ctx, protocol.SearchAgentsRequest{Query: "token_search_needle_987"})
+	searchRes, err := cl.SearchChats(ctx, protocol.SearchSessionsRequest{Query: "token_search_needle_987"})
 	if err != nil || len(searchRes.Matches) == 0 {
 		t.Fatalf("expected search match, got %+v (err=%v)", searchRes, err)
 	}
 
-	// 5. YAML Workflow Engine (shell + condition + parallel + agent)
+	// 5. YAML Workflow Engine (shell + condition + parallel + session)
 	yamlWF := `
 id: wf-verify
 name: Verify Build Pipeline

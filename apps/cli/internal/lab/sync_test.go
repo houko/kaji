@@ -19,9 +19,9 @@ import (
 func TestSyncSeparatesManualAndIncompleteGroups(t *testing.T) {
 	l := newLab(t)
 	l.Active = "current"
-	l.Groups["manual"] = &Group{Owner: "old", Agent: "a", Move: &Transfer{Phase: "prepared", To: "current", From: "old"}}
+	l.Groups["manual"] = &Group{Owner: "old", Session: "a", Move: &Transfer{Phase: "prepared", To: "current", From: "old"}}
 	l.Groups["starting"] = &Group{Owner: "old"}
-	l.Groups["already"] = &Group{Owner: "current", Agent: "b"}
+	l.Groups["already"] = &Group{Owner: "current", Session: "b"}
 	r, err := l.syncGroups(t.Context())
 	if err != nil || len(r) != 3 || r[0].State != "current" || r[1].State != "manual" || r[2].State != "starting" {
 		t.Fatalf("report %+v: %v", r, err)
@@ -86,7 +86,7 @@ func TestWatchReleasesRegistryBetweenPasses(t *testing.T) {
 
 func TestRetestRequiresAFailedDeliveredRound(t *testing.T) {
 	l := newLab(t)
-	g := &Group{Agent: "a", Owner: "v1"}
+	g := &Group{Session: "a", Owner: "v1"}
 	l.Groups["task"] = g
 	for _, r := range []Round{{Result: "pass", Delivered: true}, {Result: "fail", Delivered: false}, {Result: "fail", Delivered: true, Build: "v2"}} {
 		g.Rounds = []Round{r}
@@ -137,7 +137,7 @@ func TestWatcherEmitsChangesAndStops(t *testing.T) {
 
 func TestInterruptedCheckCannotRunAgainOnReplay(t *testing.T) {
 	l := newLab(t)
-	g := &Group{Owner: "old", Agent: "a", Rounds: []Round{{Case: "case", Change: "test", Check: []string{"never"}, Build: "old", Result: "interrupted"}}}
+	g := &Group{Owner: "old", Session: "a", Rounds: []Round{{Case: "case", Change: "test", Check: []string{"never"}, Build: "old", Result: "interrupted"}}}
 	l.Groups["a"] = g
 	if err := l.retest(t.Context(), "a", "new", "revision"); err == nil || !strings.Contains(err.Error(), "eligible") {
 		t.Fatal("automatic repeat of unknown result", err)
@@ -158,8 +158,8 @@ func TestStoppedInventoryRefusesMissingOrBusyData(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "kaji.db")); !os.IsNotExist(err) {
 		t.Fatal("initialized a new database", err)
 	}
-	agents := []protocol.AgentSnapshot{{ID: "pending", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "request"}}}}
-	if _, err := devrelease.IdleAgents(agents); !errors.Is(err, devrelease.ErrBusy) {
+	sessions := []protocol.SessionSnapshot{{ID: "pending", PendingPermissions: []protocol.SessionPermissionRequest{{ID: "request"}}}}
+	if _, err := devrelease.IdleSessions(sessions); !errors.Is(err, devrelease.ErrBusy) {
 		t.Fatal("ignored permission", err)
 	}
 }

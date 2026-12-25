@@ -25,8 +25,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// commandCenter is the ⌘K palette: actions, navigation, panes, workspaces and agents, plus Paseo's workspace file search (command-center/workspace-file-search.ts), agent controls (agent-control-contributions.ts), archived workspace search (archived-workspaces), tab commands (workspace-contributions.ts) and sidebar grouping (root-contributions.ts).
-// The empty query triages instead: the workspaces that need the user, which the digits 1 to 6 open, the recently opened agents and the actions that apply now. A prefix narrows a search (parsePaletteQuery): ">" to the actions, "@" to the agents, "#" to the change requests and issues, "," to the settings, and label:, host: and is:archived to the workspaces they keep.
+// commandCenter is the ⌘K palette: actions, navigation, panes, workspaces and sessions, plus Paseo's workspace file search (command-center/workspace-file-search.ts), session controls (agent-control-contributions.ts), archived workspace search (archived-workspaces), tab commands (workspace-contributions.ts) and sidebar grouping (root-contributions.ts).
+// The empty query triages instead: the workspaces that need the user, which the digits 1 to 6 open, the recently opened sessions and the actions that apply now. A prefix narrows a search (parsePaletteQuery): ">" to the actions, "@" to the sessions, "#" to the change requests and issues, "," to the settings, and label:, host: and is:archived to the workspaces they keep.
 // run performs a keyboard action by id, for the rows of actions the palette has no row of its own for.
 func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool) core.Node {
 	sh := app.Shell
@@ -55,7 +55,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return paletteNeeds(app)
 	}, nil)
 	digits := core.NewMemo(cx, func() int { return min(len(needs.Get()), paletteDigitKeys) })
-	// slotFocus is set when a Needs you row landed on an agent that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
+	// slotFocus is set when a Needs you row landed on a session that waits: its attention slot takes the keyboard once the palette is gone, since no view below a modal can.
 	slotFocus := false
 	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
@@ -261,7 +261,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case strings.HasPrefix(id, "needs:"):
 			openAttention(strings.TrimPrefix(id, "needs:"))
 		case strings.HasPrefix(id, "recent:"):
-			app.OpenAgent(strings.TrimPrefix(id, "recent:"))
+			app.OpenSession(strings.TrimPrefix(id, "recent:"))
 		case id == "verb:snooze":
 			sh.SnoozeCustomWS.Set(wsID)
 		case strings.HasPrefix(id, "verb:"):
@@ -322,9 +322,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ContextWindowOpen.Set(true)
 		case id == "action:split-pane":
 			app.ToggleReviewSplit()
-		case id == "action:agent-split":
+		case id == "action:session-split":
 			app.ActiveNav.Set(state.NavWorkspace)
-			app.ToggleAgentSplit()
+			app.ToggleSessionSplit()
 		case id == "action:diagnostics":
 			app.DiagnosticsOpen.Set(true)
 		case id == "action:shortcuts":
@@ -404,10 +404,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "tab:archive":
 			sh.RequestArchiveWorkspaces([]string{wsID})
-		case id == "tab:reload-agent":
-			app.LoadTimeline(app.SelectedAgentID.GetUntracked())
+		case id == "tab:reload-session":
+			app.LoadTimeline(app.SelectedSessionID.GetUntracked())
 		case id == "tab:copy-resume":
-			if a := app.SelectedAgent(); a != nil {
+			if a := app.SelectedSession(); a != nil {
 				if cmd := state.ResumeCommand(*a); cmd != "" {
 					cx.SetClipboard(cmd)
 					app.NotifyInfo(locales.ShellCopied(cx, cmd))
@@ -424,36 +424,36 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "tab:reveal":
 			app.ExplorerTab.Set("files")
 			app.ExplorerOpen.Set(true)
-		case id == "agent-move":
-			app.AgentMove.Open(app.SelectedAgentID.GetUntracked(), "", "")
-		case id == "agent-side-chat":
+		case id == "session-move":
+			app.SessionMove.Open(app.SelectedSessionID.GetUntracked(), "", "")
+		case id == "session-side-chat":
 			app.AskInSideChat()
-		case id == "agent-fork":
-			app.ForkAgent(app.SelectedAgentID.GetUntracked(), 0)
-		case id == "agent-rewind":
+		case id == "session-fork":
+			app.ForkSession(app.SelectedSessionID.GetUntracked(), 0)
+		case id == "session-rewind":
 			if !app.RewindLastPrompt() {
 				app.NotifyError(locales.PaletteNothingToRewind(cx))
 			}
-		case id == "agent-regenerate-title":
-			app.Titles.RegenerateAgent(app.SelectedAgentID.GetUntracked())
-		case id == "agent-export":
+		case id == "session-regenerate-title":
+			app.Titles.RegenerateSession(app.SelectedSessionID.GetUntracked())
+		case id == "session-export":
 			app.CopyActiveConversation()
-		case id == "agent-copy-link":
-			app.CopyAgentLink(app.SelectedAgentID.GetUntracked())
-		case id == "agent-archive":
-			app.ArchiveAgent(app.SelectedAgentID.GetUntracked())
-		case strings.HasPrefix(id, "agent-model:"):
-			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: strings.TrimPrefix(id, "agent-model:")})
-		case strings.HasPrefix(id, "agent-mode:"):
-			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Mode: strings.TrimPrefix(id, "agent-mode:")})
-		case strings.HasPrefix(id, "agent-thinking:"):
-			app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), ThinkingOption: strings.TrimPrefix(id, "agent-thinking:")})
-		case strings.HasPrefix(id, "agent-profile:"):
-			pid := strings.TrimPrefix(id, "agent-profile:")
+		case id == "session-copy-link":
+			app.CopySessionLink(app.SelectedSessionID.GetUntracked())
+		case id == "session-archive":
+			app.ArchiveSession(app.SelectedSessionID.GetUntracked())
+		case strings.HasPrefix(id, "session-model:"):
+			app.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: app.SelectedSessionID.GetUntracked(), Model: strings.TrimPrefix(id, "session-model:")})
+		case strings.HasPrefix(id, "session-mode:"):
+			app.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: app.SelectedSessionID.GetUntracked(), Mode: strings.TrimPrefix(id, "session-mode:")})
+		case strings.HasPrefix(id, "session-thinking:"):
+			app.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: app.SelectedSessionID.GetUntracked(), ThinkingOption: strings.TrimPrefix(id, "session-thinking:")})
+		case strings.HasPrefix(id, "session-profile:"):
+			pid := strings.TrimPrefix(id, "session-profile:")
 			for _, p := range app.Profiles.GetUntracked() {
 				if p.ID == pid {
 					app.ApplyProfile(p)
-					app.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: app.SelectedAgentID.GetUntracked(), Model: p.Model, Mode: p.Mode})
+					app.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: app.SelectedSessionID.GetUntracked(), Model: p.Model, Mode: p.Mode})
 				}
 			}
 		case id == "composer:stash":
@@ -480,8 +480,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.SelectWorkspace(archivedID)
 		case strings.HasPrefix(id, "ws:"):
 			app.SelectWorkspace(strings.TrimPrefix(id, "ws:"))
-		case strings.HasPrefix(id, "agent:"):
-			app.OpenAgent(strings.TrimPrefix(id, "agent:"))
+		case strings.HasPrefix(id, "session:"):
+			app.OpenSession(strings.TrimPrefix(id, "session:"))
 		}
 	}
 
@@ -550,7 +550,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 func searchTabs(cx *core.Scope, app *state.AppState, current func() paletteScope, selectScope func(paletteScope)) core.Node {
 	colors := ui.ColorsOf(cx)
 	cycle := func(delta int) {
-		scopes := []paletteScope{scopeAll, scopeWorkspaces, scopeAgents, scopeActions}
+		scopes := []paletteScope{scopeAll, scopeWorkspaces, scopeSessions, scopeActions}
 		if app.SelectedWorkspaceID.GetUntracked() != "" {
 			scopes = append(scopes, scopeFiles)
 		}
@@ -582,7 +582,7 @@ func searchTabs(cx *core.Scope, app *state.AppState, current func() paletteScope
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.Edges{Left: 10, Top: 9, Right: 10, Bottom: 3}}, Children: []core.Node{
 		tab(scopeAll, "all", locales.SearchScopeAll),
 		tab(scopeWorkspaces, "workspaces", locales.NavWorkspaces),
-		tab(scopeAgents, "agents", locales.SettingsGroupAgents),
+		tab(scopeSessions, "sessions", locales.SettingsGroupSessions),
 		tab(scopeActions, "actions", locales.ShellGroupActions),
 		core.Show{When: func() bool { return app.SelectedWorkspaceID.Get() != "" }, Then: func(*core.Scope) core.Node { return tab(scopeFiles, "files", locales.ShellGroupFiles) }},
 		tab(scopeSettings, "settings", locales.NavSettings),
@@ -810,13 +810,13 @@ func activeWorkspaceItems(cx *core.Scope, app *state.AppState) []base.CommandIte
 	return out
 }
 
-// workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or agent title (Paseo use-archived-workspace-search), which their row brings back.
+// workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or session title (Paseo use-archived-workspace-search), which their row brings back.
 func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	workspaces := app.Workspaces.Get()
 	return appendWorkspaceItems(cx, app, workspaces, nil, make([]base.CommandItem, 0, len(workspaces)))
 }
 
-func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, out []base.CommandItem) []base.CommandItem {
+func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, out []base.CommandItem) []base.CommandItem {
 	activeGroup := locales.NavWorkspaces(cx)
 	folderIcon := lucide.Folder()
 	archivedCount := 0
@@ -836,8 +836,8 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 	if archivedCount == 0 {
 		return out
 	}
-	if agents == nil {
-		agents = app.Agents.Get()
+	if sessions == nil {
+		sessions = app.Sessions.Get()
 	}
 	archivedGroup := locales.ShellGroupArchived(cx)
 	restoreIcon := lucide.ArchiveRestore()
@@ -852,7 +852,7 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 		}
 	}
 	totalKW := archivedCount
-	for _, a := range agents {
+	for _, a := range sessions {
 		if i, ok := archIdx[a.WorkspaceID]; ok {
 			counts[i]++
 			totalKW++
@@ -873,7 +873,7 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 		pos += c
 		idx++
 	}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if i, ok := archIdx[a.WorkspaceID]; ok {
 			kwSlices[i] = append(kwSlices[i], a.Title)
 		}
@@ -935,7 +935,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
 		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitReview(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneDiff})
-		out = append(out, base.CommandItem{ID: "action:agent-split", Label: locales.AgentSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneAgentChat})
+		out = append(out, base.CommandItem{ID: "action:session-split", Label: locales.SessionSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneSessionChat})
 		dictate, dictateIcon := locales.ComposerVoice(cx), lucide.Mic()
 		if app.VoiceRecording.Get() {
 			dictate, dictateIcon = locales.ComposerVoiceStop(cx), lucide.MicOff()
@@ -987,7 +987,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
 		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneRepository), Label: label(), Keywords: []string{"git", "rebase", "bisect", "blame"}, Group: panes, Icon: icon()})
 	}
-	if app.CanvasAgent() != "" {
+	if app.CanvasSession() != "" {
 		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
 		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneCanvas), Label: label(), Group: panes, Icon: icon()})
 	}
@@ -1020,9 +1020,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 			base.CommandItem{ID: "tab:new-window", Label: locales.ShellOpenInNewWindow(cx), Group: tabs, Icon: lucide.AppWindow()},
 			base.CommandItem{ID: "tab:archive", Label: locales.ShellArchiveWorkspace(cx), Group: tabs, Icon: lucide.Archive()},
 		)
-		if app.SelectedAgentID.Get() != "" {
+		if app.SelectedSessionID.Get() != "" {
 			out = append(out,
-				base.CommandItem{ID: "tab:reload-agent", Label: locales.ShellReloadAgent(cx), Group: tabs, Icon: lucide.RefreshCw()},
+				base.CommandItem{ID: "tab:reload-session", Label: locales.ShellReloadSession(cx), Group: tabs, Icon: lucide.RefreshCw()},
 				base.CommandItem{ID: "tab:copy-resume", Label: locales.ShellCopyResume(cx), Group: tabs, Icon: lucide.Copy()},
 			)
 		}
@@ -1034,8 +1034,8 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		}
 	}
 
-	// Agent controls for the focused agent (Paseo agent-control-contributions)
-	out = appendAgentControlItems(cx, app, out)
+	// Session controls for the focused session (Paseo agent-control-contributions)
+	out = appendSessionControlItems(cx, app, out)
 
 	// Composer stash and prompt links (T3 Code composer.stash, "Copy prompt link")
 	out = appendComposerItems(cx, app, out)
@@ -1045,15 +1045,15 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 // commandItems lists the palette's rows, with files among them. A row that performs a keyboard action shows the key bound to it now, and every action that works outside a focused list, slot or Review pane has a row.
 func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem) []base.CommandItem {
 	workspaces := app.Workspaces.Get()
-	agents := app.Agents.Get()
-	out := make([]base.CommandItem, 0, 128+len(files)+len(workspaces)+len(agents)+len(state.ShortcutActions))
+	sessions := app.Sessions.Get()
+	out := make([]base.CommandItem, 0, 128+len(files)+len(workspaces)+len(sessions)+len(state.ShortcutActions))
 	out = appendBaseCommandItems(cx, app, out)
 
 	// Workspace files
 	out = append(out, files...)
 
-	out = appendWorkspaceItems(cx, app, workspaces, agents, out)
-	out = appendAgentItems(cx, app, agents, out)
+	out = appendWorkspaceItems(cx, app, workspaces, sessions, out)
+	out = appendSessionItems(cx, app, sessions, out)
 
 	return withShortcuts(cx, app, out)
 }
@@ -1063,8 +1063,8 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	switch q.Scope {
 	case scopeActions:
 		return actionItems(cx, app)
-	case scopeAgents:
-		return agentItems(cx, app)
+	case scopeSessions:
+		return sessionItems(cx, app)
 	case scopeForge:
 		return forgeItems(cx, app)
 	case scopeSettings:
@@ -1078,20 +1078,20 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	return commandItems(cx, app, files())
 }
 
-type agentDescKey struct {
+type sessionDescKey struct {
 	provider string
-	status   protocol.AgentStatus
+	status   protocol.SessionStatus
 }
 
 var (
-	agentDescMu    sync.Mutex
-	agentDescTable atomic.Pointer[map[agentDescKey]string]
+	sessionDescMu    sync.Mutex
+	sessionDescTable atomic.Pointer[map[sessionDescKey]string]
 )
 
-func internAgentDescription(k agentDescKey) (string, *map[agentDescKey]string) {
-	agentDescMu.Lock()
-	defer agentDescMu.Unlock()
-	cur := agentDescTable.Load()
+func internSessionDescription(k sessionDescKey) (string, *map[sessionDescKey]string) {
+	sessionDescMu.Lock()
+	defer sessionDescMu.Unlock()
+	cur := sessionDescTable.Load()
 	if cur != nil {
 		if s, ok := (*cur)[k]; ok {
 			return s, cur
@@ -1102,28 +1102,28 @@ func internAgentDescription(k agentDescKey) (string, *map[agentDescKey]string) {
 	if cur != nil && len(*cur) < 512 {
 		size = len(*cur) + 1
 	}
-	next := make(map[agentDescKey]string, size)
+	next := make(map[sessionDescKey]string, size)
 	if cur != nil && len(*cur) < 512 {
 		for ek, ev := range *cur {
 			next[ek] = ev
 		}
 	}
 	next[k] = s
-	agentDescTable.Store(&next)
+	sessionDescTable.Store(&next)
 	return s, &next
 }
 
-// agentItems are the palette's agent rows, the live agents of the active host, which "@" searches alone.
-func agentItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
-	agents := app.Agents.Get()
-	if len(agents) == 0 {
+// sessionItems are the palette's session rows, the live sessions of the active host, which "@" searches alone.
+func sessionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	sessions := app.Sessions.Get()
+	if len(sessions) == 0 {
 		return nil
 	}
-	return appendAgentItems(cx, app, agents, make([]base.CommandItem, 0, len(agents)))
+	return appendSessionItems(cx, app, sessions, make([]base.CommandItem, 0, len(sessions)))
 }
 
-func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.AgentSnapshot, out []base.CommandItem) []base.CommandItem {
-	if len(agents) == 0 {
+func appendSessionItems(cx *core.Scope, app *state.AppState, sessions []protocol.SessionSnapshot, out []base.CommandItem) []base.CommandItem {
+	if len(sessions) == 0 {
 		return out
 	}
 	dark := cx.Dark()
@@ -1139,8 +1139,8 @@ func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.Age
 		}
 	}
 	icons := make(map[string]*core.SVG, len(providers)+2)
-	descMap := agentDescTable.Load()
-	for _, a := range agents {
+	descMap := sessionDescTable.Load()
+	for _, a := range sessions {
 		if a.Archived {
 			continue
 		}
@@ -1149,7 +1149,7 @@ func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.Age
 			icon = theme.ProviderIconSVG(a.Provider, extends[a.Provider], dark)
 			icons[a.Provider] = icon
 		}
-		dk := agentDescKey{provider: a.Provider, status: a.Status}
+		dk := sessionDescKey{provider: a.Provider, status: a.Status}
 		var desc string
 		if descMap != nil {
 			desc, ok = (*descMap)[dk]
@@ -1157,10 +1157,10 @@ func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.Age
 			ok = false
 		}
 		if !ok {
-			desc, descMap = internAgentDescription(dk)
+			desc, descMap = internSessionDescription(dk)
 		}
 		out = append(out, base.CommandItem{
-			ID:          "agent:" + a.ID,
+			ID:          "session:" + a.ID,
 			Label:       a.Title,
 			Description: desc,
 			Group:       group,
@@ -1170,12 +1170,12 @@ func appendAgentItems(cx *core.Scope, app *state.AppState, agents []protocol.Age
 	return out
 }
 
-// isEntityRow reports whether a palette row stands for a workspace, an agent or a file rather than an action.
+// isEntityRow reports whether a palette row stands for a workspace, a session or a file rather than an action.
 func isEntityRow(id string) bool {
-	return strings.HasPrefix(id, "ws:") || strings.HasPrefix(id, "archived:") || strings.HasPrefix(id, "agent:") || strings.HasPrefix(id, "file:")
+	return strings.HasPrefix(id, "ws:") || strings.HasPrefix(id, "archived:") || strings.HasPrefix(id, "session:") || strings.HasPrefix(id, "file:")
 }
 
-// actionItems are the rows ">" searches: every row of commandItems that acts rather than opens a workspace, an agent or a file.
+// actionItems are the rows ">" searches: every row of commandItems that acts rather than opens a workspace, a session or a file.
 func actionItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	out := make([]base.CommandItem, 0, 128+len(state.ShortcutActions))
 	out = appendBaseCommandItems(cx, app, out)
@@ -1219,7 +1219,7 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 		out = append(out, base.CommandItem{
 			ID:          "needs:" + rankedKey(r),
 			Label:       cmp.Or(r.Workspace.Title, r.Workspace.ID),
-			Description: state.WaitSummary(r, app.HostAgents(r.HostID)),
+			Description: state.WaitSummary(r, app.HostSessions(r.HostID)),
 			Group:       group,
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
@@ -1230,21 +1230,21 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 	return append(out, verbItems(cx, app, len(needs) > 0)...)
 }
 
-// recentItems are the empty query's Recent rows: the agents last shown in the main view, one per workspace, without the agent on screen and the workspaces Needs you lists. A row shows the key that opens its workspace by its place in the sidebar.
+// recentItems are the empty query's Recent rows: the sessions last shown in the main view, one per workspace, without the session on screen and the workspaces Needs you lists. A row shows the key that opens its workspace by its place in the sidebar.
 func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) []base.CommandItem {
 	sh := app.Shell
-	recentIDs := app.RecentAgentIDs()
+	recentIDs := app.RecentSessionIDs()
 	if len(recentIDs) == 0 {
 		return nil
 	}
-	agents, workspaces := app.Agents.Get(), app.Workspaces.Get()
+	sessions, workspaces := app.Sessions.Get(), app.Workspaces.Get()
 	onScreen := ""
 	if app.ActiveNav.Get() == state.NavWorkspace {
-		onScreen = app.SelectedAgentID.Get()
+		onScreen = app.SelectedSessionID.Get()
 	}
-	agentByID := make(map[string]int, len(agents))
-	for i := range agents {
-		agentByID[agents[i].ID] = i
+	sessionByID := make(map[string]int, len(sessions))
+	for i := range sessions {
+		sessionByID[sessions[i].ID] = i
 	}
 	wsByID := make(map[string]int, len(workspaces))
 	for i := range workspaces {
@@ -1259,11 +1259,11 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 		if len(out) == paletteRecentMax {
 			break
 		}
-		i, ok := agentByID[id]
-		if !ok || agents[i].Archived || id == onScreen {
+		i, ok := sessionByID[id]
+		if !ok || sessions[i].Archived || id == onScreen {
 			continue
 		}
-		a := agents[i]
+		a := sessions[i]
 		w, ok := wsByID[a.WorkspaceID]
 		if !ok || workspaces[w].Archived || waiting[a.WorkspaceID] || seen[a.WorkspaceID] {
 			continue
@@ -1274,29 +1274,29 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 		if n := sh.JumpHint(order, ws.ID); n > 0 {
 			key = sh.ShortcutCombo(state.WorkspaceJumpAction(n))
 		}
-		agentTitle := ""
+		sessionTitle := ""
 		if a.Title != ws.Title {
-			agentTitle = a.Title
+			sessionTitle = a.Title
 		}
 		out = append(out, base.CommandItem{
 			ID:          "recent:" + a.ID,
 			Label:       cmp.Or(ws.Title, ws.ID),
-			Description: agentTitle,
+			Description: sessionTitle,
 			Group:       group,
-			Leading:     attentionGlyph(cx, state.RankWorkspace(ws, agents, now).Kind),
+			Leading:     attentionGlyph(cx, state.RankWorkspace(ws, sessions, now).Kind),
 			Shortcut:    key,
 		})
 	}
 	return out
 }
 
-// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the agent, Done, Snooze, opening Review and a new task.
+// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
 func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.CommandItem {
 	sh := app.Shell
 	inWorkspace := app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspace() != nil
 	running := false
-	if a := app.SelectedAgent(); inWorkspace && a != nil {
-		running = a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing
+	if a := app.SelectedSession(); inWorkspace && a != nil {
+		running = a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
 	}
 	ship := false
 	if inWorkspace && !app.CompactLayout.Get() {
@@ -1314,7 +1314,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 		{"workspace.navigate.next_attention", nil, lucide.ArrowRight, needsUser},
 		{"ship.primary", func() string { return workspace.ShipPrimaryLabel(cx, app) }, lucide.GitPullRequest, ship},
 		{"review.sendNotes", nil, lucide.MessageSquareText, inWorkspace && len(app.ReviewNotes.Sendable()) > 0},
-		{"agent.interrupt", nil, lucide.Square, running},
+		{"session.interrupt", nil, lucide.Square, running},
 		{"workspace.done_next", nil, lucide.CircleCheck, inWorkspace},
 		{"snooze", func() string { return locales.PaletteSnooze(cx) }, lucide.Moon, inWorkspace},
 		{"pane.review.toggle", nil, lucide.FileDiff, inWorkspace && app.ActivePane.Get() != state.PaneDiff},
@@ -1624,7 +1624,7 @@ var commandShortcuts = map[string]string{
 	"action:toggle-explorer": "sidebar.toggle.right",
 	"action:focus-mode":      "view.toggle.focus",
 	"action:cycle-theme":     "theme.cycle",
-	"action:agent-split":     "agent.split.toggle",
+	"action:session-split":   "session.split.toggle",
 	"action:split-pane":      "split.review",
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
@@ -1690,13 +1690,13 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 	return items
 }
 
-// agentControlItems switches the focused agent's profile, model, mode and thinking effort from the palette.
-func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
-	return appendAgentControlItems(cx, app, nil)
+// sessionControlItems switches the focused session's profile, model, mode and thinking effort from the palette.
+func sessionControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	return appendSessionControlItems(cx, app, nil)
 }
 
-func appendAgentControlItems(cx *core.Scope, app *state.AppState, out []base.CommandItem) []base.CommandItem {
-	a := app.SelectedAgent()
+func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.CommandItem) []base.CommandItem {
+	a := app.SelectedSession()
 	if a == nil || app.ActiveNav.Get() != state.NavWorkspace {
 		return out
 	}
@@ -1707,22 +1707,22 @@ func appendAgentControlItems(cx *core.Scope, app *state.AppState, out []base.Com
 			prov = &cp
 		}
 	}
-	group := locales.ShellGroupAgent(cx)
-	if !app.SelectedAgentMoved() {
-		out = append(out, base.CommandItem{ID: "agent-move", Label: locales.AgentMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
+	group := locales.ShellGroupSession(cx)
+	if !app.SelectedSessionMoved() {
+		out = append(out, base.CommandItem{ID: "session-move", Label: locales.SessionMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
-	// The chat header's ⋯ (agent_menu.go)
+	// The chat header's ⋯ (session_menu.go)
 	out = append(out,
-		base.CommandItem{ID: "agent-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
-		base.CommandItem{ID: "agent-fork", Label: locales.AgentFork(cx), Keywords: []string{"fork agent"}, Group: group, Icon: lucide.GitFork()},
-		base.CommandItem{ID: "agent-rewind", Label: locales.AgentRewind(cx), Keywords: []string{"rewind", "undo turn"}, Group: group, Icon: lucide.RotateCcw()},
-		base.CommandItem{ID: "agent-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
-		base.CommandItem{ID: "agent-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
-		base.CommandItem{ID: "agent-copy-link", Label: locales.ComposerCopyAgentLink(cx), Group: group, Icon: lucide.Link()},
-		base.CommandItem{ID: "agent-archive", Label: locales.AgentArchive(cx), Keywords: []string{"archive agent"}, Group: group, Icon: lucide.Archive()},
+		base.CommandItem{ID: "session-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
+		base.CommandItem{ID: "session-fork", Label: locales.SessionFork(cx), Keywords: []string{"fork session", "fork session"}, Group: group, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "session-rewind", Label: locales.SessionRewind(cx), Keywords: []string{"rewind", "undo turn"}, Group: group, Icon: lucide.RotateCcw()},
+		base.CommandItem{ID: "session-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "session-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
+		base.CommandItem{ID: "session-copy-link", Label: locales.ComposerCopySessionLink(cx), Group: group, Icon: lucide.Link()},
+		base.CommandItem{ID: "session-archive", Label: locales.SessionArchive(cx), Keywords: []string{"archive session", "archive session"}, Group: group, Icon: lucide.Archive()},
 	)
 	for _, p := range app.Profiles.Get() {
-		out = append(out, base.CommandItem{ID: "agent-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.UsesProfile(p)})
+		out = append(out, base.CommandItem{ID: "session-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.UsesProfile(p)})
 	}
 	if prov == nil {
 		return out
@@ -1736,14 +1736,14 @@ func appendAgentControlItems(cx *core.Scope, app *state.AppState, out []base.Com
 		if label == "" {
 			label = m.ID
 		}
-		out = append(out, base.CommandItem{ID: "agent-model:" + m.ID, Label: locales.ShellSwitchModel(cx, label), Description: m.Description, Group: group, Icon: lucide.Cpu(), Checked: m.ID == a.Model})
+		out = append(out, base.CommandItem{ID: "session-model:" + m.ID, Label: locales.ShellSwitchModel(cx, label), Description: m.Description, Group: group, Icon: lucide.Cpu(), Checked: m.ID == a.Model})
 	}
 	for _, m := range prov.Modes {
 		label := m.Label
 		if label == "" {
 			label = m.ID
 		}
-		out = append(out, base.CommandItem{ID: "agent-mode:" + m.ID, Label: locales.ShellSwitchMode(cx, label), Description: m.Description, Group: group, Icon: lucide.Shield(), Checked: m.ID == a.Mode})
+		out = append(out, base.CommandItem{ID: "session-mode:" + m.ID, Label: locales.ShellSwitchMode(cx, label), Description: m.Description, Group: group, Icon: lucide.Shield(), Checked: m.ID == a.Mode})
 	}
 	if current != nil {
 		for _, t := range current.ThinkingOptions {
@@ -1751,7 +1751,7 @@ func appendAgentControlItems(cx *core.Scope, app *state.AppState, out []base.Com
 			if label == "" {
 				label = t.ID
 			}
-			out = append(out, base.CommandItem{ID: "agent-thinking:" + t.ID, Label: locales.ShellSwitchThinking(cx, label), Group: group, Icon: lucide.Brain(), Checked: t.ID == a.ThinkingOption})
+			out = append(out, base.CommandItem{ID: "session-thinking:" + t.ID, Label: locales.ShellSwitchThinking(cx, label), Group: group, Icon: lucide.Brain(), Checked: t.ID == a.ThinkingOption})
 		}
 	}
 	return out

@@ -43,7 +43,7 @@ func newScheduleRuntimeCmd() *cobra.Command {
 					fmt.Printf("Slots: %d of %d in use\n", snap.SlotsInUse, snap.MaxConcurrentRuns)
 					var rows [][]string
 					for _, r := range snap.InFlight {
-						rows = append(rows, []string{r.ScheduleID, cmdutil.OrDash(names[r.ScheduleID]), r.Phase, cmdutil.OrDash(r.AgentID), "since " + formatOptTime(&r.StartedAt)})
+						rows = append(rows, []string{r.ScheduleID, cmdutil.OrDash(names[r.ScheduleID]), r.Phase, cmdutil.OrDash(r.SessionID), "since " + formatOptTime(&r.StartedAt)})
 					}
 					for _, id := range snap.Waiting {
 						rows = append(rows, []string{id, cmdutil.OrDash(names[id]), "waiting", "-", "for a free slot"})
@@ -52,7 +52,7 @@ func newScheduleRuntimeCmd() *cobra.Command {
 						rows = append(rows, []string{id, cmdutil.OrDash(names[id]), "deferred", "-", cmdutil.OrDash(deferred[id])})
 					}
 					if len(rows) > 0 {
-						cmdutil.PrintTable([]string{"SCHEDULE ID", "NAME", "STATE", "AGENT", "NOTE"}, rows)
+						cmdutil.PrintTable([]string{"SCHEDULE ID", "NAME", "STATE", "SESSION", "NOTE"}, rows)
 					}
 				})
 				return nil

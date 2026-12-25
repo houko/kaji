@@ -1,6 +1,6 @@
 package protocol
 
-// Keep-awake RPCs and event (Orca's computer-awake mode): the daemon holds an OS sleep assertion always, never, or while agents, schedule runs and workflow runs are working.
+// Keep-awake RPCs and event (Orca's computer-awake mode): the daemon holds an OS sleep assertion always, never, or while sessions, schedule runs and workflow runs are working.
 const (
 	MsgKeepAwakeGetReq  = "daemon.keep_awake.get.request"
 	MsgKeepAwakeGetResp = "daemon.keep_awake.get.response"
@@ -16,30 +16,30 @@ type KeepAwakeMode string
 const (
 	KeepAwakeOff KeepAwakeMode = "off"
 	KeepAwakeOn  KeepAwakeMode = "on"
-	// KeepAwakeAgent holds the assertion only while an agent, schedule run or workflow run is working; it is the default.
-	KeepAwakeAgent KeepAwakeMode = "agent"
+	// KeepAwakeSession holds the assertion only while a session, schedule run or workflow run is working; it is the default.
+	KeepAwakeSession KeepAwakeMode = "session"
 )
 
 // KeepAwakeModes lists the modes in the order clients offer them.
-var KeepAwakeModes = []KeepAwakeMode{KeepAwakeOff, KeepAwakeOn, KeepAwakeAgent}
+var KeepAwakeModes = []KeepAwakeMode{KeepAwakeOff, KeepAwakeOn, KeepAwakeSession}
 
-// ParseKeepAwakeMode accepts off, on and agent, plus Orca's "auto" spelling of agent.
+// ParseKeepAwakeMode accepts off, on and session, plus Orca's "auto" spelling of session.
 func ParseKeepAwakeMode(s string) (KeepAwakeMode, bool) {
 	switch KeepAwakeMode(s) {
-	case KeepAwakeOff, KeepAwakeOn, KeepAwakeAgent:
+	case KeepAwakeOff, KeepAwakeOn, KeepAwakeSession:
 		return KeepAwakeMode(s), true
 	case "auto":
-		return KeepAwakeAgent, true
+		return KeepAwakeSession, true
 	}
 	return "", false
 }
 
-// KeepAwakeMode returns the configured mode, falling back to KeepAwakeAgent when the key is unset or unrecognized.
+// KeepAwakeMode returns the configured mode, falling back to KeepAwakeSession when the key is unset or unrecognized.
 func (c DaemonConfig) KeepAwakeMode() KeepAwakeMode {
 	if m, ok := ParseKeepAwakeMode(string(c.KeepAwake)); ok {
 		return m
 	}
-	return KeepAwakeAgent
+	return KeepAwakeSession
 }
 
 // KeepAwakeStatus is the daemon's keep-awake mode and whether it holds the sleep assertion right now.

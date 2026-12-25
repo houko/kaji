@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// resourceEndDialog confirms ending an agent, terminal or script from the pressure notice or the Resources tab (Orca resource-usage-kill-dialog).
+// resourceEndDialog confirms ending a session, terminal or script from the pressure notice or the Resources tab (Orca resource-usage-kill-dialog).
 func resourceEndDialog(cx *core.Scope, app *state.AppState) core.Node {
 	res := app.Resources
 	title := func() string {
@@ -30,7 +30,7 @@ func resourceEndDialog(cx *core.Scope, app *state.AppState) core.Node {
 		case protocol.ResourceKindScript:
 			return locales.ResourcesEndScript(cx)
 		}
-		return locales.ResourcesEndAgent(cx)
+		return locales.ResourcesEndSession(cx)
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return resourceEndSheet(cx, app, title, description)

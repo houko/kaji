@@ -31,10 +31,10 @@ type ShareDraft struct {
 	ReceivedAt time.Time    `json:"receivedAt"`
 }
 
-// ShareTarget is where the share sheet sends a share: AgentID's chat, or with AgentID empty a new agent of Provider in WorkspaceID, on host HostID.
+// ShareTarget is where the share sheet sends a share: SessionID's chat, or with SessionID empty a new session of Provider in WorkspaceID, on host HostID.
 type ShareTarget struct {
 	HostID      string
-	AgentID     string
+	SessionID   string
 	WorkspaceID string
 	Provider    string
 }
@@ -203,7 +203,7 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	if text == "" && len(keep) == 0 {
 		return
 	}
-	if target.AgentID == "" && target.WorkspaceID == "" {
+	if target.SessionID == "" && target.WorkspaceID == "" {
 		return
 	}
 	draft, ok := sh.take(id)
@@ -224,12 +224,12 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	}
 	app := sh.app
 	entry := OutboxEntry{Text: text, Files: files}
-	if target.AgentID != "" {
+	if target.SessionID != "" {
 		entry.ID = newClientMessageID()
-		entry.AgentID = target.AgentID
+		entry.SessionID = target.SessionID
 	} else {
-		cfg := app.Chat.newAgentConfig(target.Provider)
-		entry.ID = newIdempotencyKey(protocol.CreationKindAgent)
+		cfg := app.Chat.newSessionConfig(target.Provider)
+		entry.ID = newIdempotencyKey(protocol.CreationKindSession)
 		entry.WorkspaceID, entry.Config = target.WorkspaceID, &cfg
 	}
 	_ = sh.LastHost.Set(target.HostID)
@@ -237,24 +237,24 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	// Open the chat the share went to, where it shows as waiting until the host takes it.
 	app.ActiveNav.Set(NavWorkspace)
 	app.ActivePane.Set(PaneChat)
-	if target.AgentID != "" {
-		for _, a := range app.Agents.GetUntracked() {
-			if a.ID == target.AgentID && app.SelectedWorkspaceID.GetUntracked() != a.WorkspaceID {
+	if target.SessionID != "" {
+		for _, a := range app.Sessions.GetUntracked() {
+			if a.ID == target.SessionID && app.SelectedWorkspaceID.GetUntracked() != a.WorkspaceID {
 				app.SelectWorkspace(a.WorkspaceID)
 				break
 			}
 		}
-		app.SelectAgent(target.AgentID)
+		app.SelectSession(target.SessionID)
 	} else {
 		if app.SelectedWorkspaceID.GetUntracked() != target.WorkspaceID {
 			app.SelectWorkspace(target.WorkspaceID)
 		}
-		app.SelectedAgentID.Set("")
+		app.SelectedSessionID.Set("")
 	}
 	app.Outbox.Enqueue(target.HostID, entry)
 }
 
-// SelectHost makes hostID the active host, connecting to it, so the share sheet lists its agents and workspaces.
+// SelectHost makes hostID the active host, connecting to it, so the share sheet lists its sessions and workspaces.
 func (sh *ShareInState) SelectHost(hostID string) {
 	if hostID == sh.app.ActiveHostID.GetUntracked() {
 		return
@@ -275,17 +275,17 @@ func (sh *ShareInState) HostsByRecent() []HostEntry {
 	return hosts
 }
 
-// ShareAgents lists the active host's agents a share can go to, those that need attention first, then the most recently active, filtered by query over their titles and workspaces (tracked).
-func (sh *ShareInState) ShareAgents(query string) []protocol.AgentSnapshot {
+// ShareSessions lists the active host's sessions a share can go to, those that need attention first, then the most recently active, filtered by query over their titles and workspaces (tracked).
+func (sh *ShareInState) ShareSessions(query string) []protocol.SessionSnapshot {
 	app := sh.app
 	wsTitles := map[string]string{}
 	for _, w := range app.Workspaces.Get() {
 		wsTitles[w.ID] = w.Title
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
-	var out []protocol.AgentSnapshot
-	for _, a := range app.Agents.Get() {
-		if a.Archived || a.ParentAgentID != "" || a.SideChatOf != "" {
+	var out []protocol.SessionSnapshot
+	for _, a := range app.Sessions.Get() {
+		if a.Archived || a.ParentSessionID != "" || a.SideChatOf != "" {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(a.Title), q) && !strings.Contains(strings.ToLower(wsTitles[a.WorkspaceID]), q) {
@@ -302,8 +302,8 @@ func (sh *ShareInState) ShareAgents(query string) []protocol.AgentSnapshot {
 	return out
 }
 
-// newAgentConfig is a new agent's configuration for provider with the model, mode and thinking level last used with it.
-func (u *ChatUXState) newAgentConfig(provider string) protocol.AgentConfig {
+// newSessionConfig is a new session's configuration for provider with the model, mode and thinking level last used with it.
+func (u *ChatUXState) newSessionConfig(provider string) protocol.SessionConfig {
 	if provider == "" {
 		provider = u.Preferences.GetUntracked().Provider
 	}
@@ -311,7 +311,7 @@ func (u *ChatUXState) newAgentConfig(provider string) protocol.AgentConfig {
 		provider = u.app.ComposerProvider.GetUntracked()
 	}
 	pref := u.Preferences.GetUntracked().ProviderPreferences[provider]
-	cfg := protocol.AgentConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode}
+	cfg := protocol.SessionConfig{Provider: provider, Model: pref.Model, Mode: pref.Mode}
 	if pref.Model != "" {
 		cfg.ThinkingOption = pref.ThinkingByModel[pref.Model]
 	}

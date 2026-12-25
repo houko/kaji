@@ -41,13 +41,13 @@ func SwarmCanvas(t *testing.T) {
 	if os.Getenv("KAJI_CANVAS_FULL") != "" {
 		prompt = "Paint a sunset with a swarm"
 	}
-	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Sunset", InitialAgent: &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Lead painter"}, InitialPrompt: prompt})
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Sunset", InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Lead painter"}, InitialPrompt: prompt})
 	if err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 15*time.Second)
 	app.Press("id:ws-row-" + res.Workspace.ID)
-	app.WaitFor("id:agent-conversation", 5*time.Second)
+	app.WaitFor("id:session-conversation", 5*time.Second)
 	app.WaitFor("id:station-canvas", 15*time.Second)
 	app.Press("id:station-canvas")
 	app.WaitFor("id:canvas-picture", 5*time.Second)
@@ -65,12 +65,12 @@ func SwarmCanvas(t *testing.T) {
 	app.WaitFor("label:Canvas, 0 painters at work", 5*time.Second)
 
 	fixture.ShowTools(app)
-	agents, err := cl.ListAgents(ctx, res.Workspace.ID, false)
+	sessions, err := cl.ListSessions(ctx, res.Workspace.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range agents {
-		if tab := "id:agent-tab-" + a.ID; app.Exists(tab) != (a.Labels[protocol.LabelCanvas] == a.ID) {
+	for _, a := range sessions {
+		if tab := "id:session-tab-" + a.ID; app.Exists(tab) != (a.Labels[protocol.LabelCanvas] == a.ID) {
 			t.Errorf("tab of %s: shown is %v", a.Title, app.Exists(tab))
 		}
 	}

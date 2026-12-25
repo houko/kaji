@@ -104,16 +104,16 @@ func AcceptDiffGit(t *testing.T) {
 	}
 
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           repo,
-		Title:         "Accept",
-		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Builder"},
-		InitialPrompt: "Summarize this workspace",
+		Cwd:            repo,
+		Title:          "Accept",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Builder"},
+		InitialPrompt:  "Summarize this workspace",
 	})
-	if err != nil || res.Agent == nil {
+	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	wsID, agentID := res.Workspace.ID, res.Agent.ID
-	if _, err := cl.WaitForFinish(ctx, agentID, 20000); err != nil {
+	wsID, sessionID := res.Workspace.ID, res.Session.ID
+	if _, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,7 +264,7 @@ func AcceptDiffGit(t *testing.T) {
 	app.WaitFor("id:diff-order-"+state.DiffOrderImportance, 3*time.Second)
 	shot("09-diff-order-picker")
 	app.Key("escape")
-	app.Press("id:btn-review-agent")
+	app.Press("id:btn-review-session")
 	app.WaitFor("id:review-run", 3*time.Second)
 	shot("10-diff-review-menu")
 	app.Key("escape")
@@ -330,7 +330,7 @@ func AcceptDiffGit(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return git("symbolic-ref", "--short", "HEAD") == "feat/accept" })
 	app.WaitFor("id:git-branch-select >> text:feat/accept", 10*time.Second)
 
-	// 14. The PR card follows its checks: running, then failed with the agent hand-off.
+	// 14. The PR card follows its checks: running, then failed with the session hand-off.
 	app.WaitFor("text:Accept the diff pane", 15*time.Second)
 	app.WaitFor("text:Checks: 1 running", 5*time.Second)
 	shot("15-git-pr-card-running")
@@ -365,14 +365,14 @@ func AcceptDiffGit(t *testing.T) {
 	// 16. Ship asks first; Cancel sends nothing.
 	app.Press("id:git-ship-btn")
 	app.WaitFor("id:git-ship-dialog", 20*time.Second)
-	if got := app.Find("id:git-ship-agent").Text; got != "Agent: Builder" {
-		t.Fatalf("ship agent = %q", got)
+	if got := app.Find("id:git-ship-session").Text; got != "Session: Builder" {
+		t.Fatalf("ship session = %q", got)
 	}
 	shot("18-git-ship-confirm")
 	app.Press(`id:git-ship-dialog >> role:button "Cancel"`)
 	app.WaitForGone("id:git-ship-dialog", 3*time.Second)
-	a, err := cl.GetAgent(ctx, agentID)
+	a, err := cl.GetSession(ctx, sessionID)
 	if err != nil || a.Labels[protocol.LabelShip] != "" {
-		t.Fatalf("cancelled ship labelled the agent: %+v %v", a.Labels, err)
+		t.Fatalf("cancelled ship labelled the session: %+v %v", a.Labels, err)
 	}
 }

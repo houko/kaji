@@ -113,7 +113,7 @@ func TestPiCompactSendsCompactCommand(t *testing.T) {
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin, Args: []string{"--mode", "rpc"}}, protocol.ProviderUserConf{BinaryPath: bin})
 	sink := newRecordingSink()
 	res, err := p.Compact(context.Background(), CompactRequest{
-		TurnRequest:  TurnRequest{Cwd: t.TempDir(), Resume: &protocol.AgentPersistenceHandle{Provider: "pi", SessionID: "/tmp/pi-42.jsonl"}},
+		TurnRequest:  TurnRequest{Cwd: t.TempDir(), Resume: &protocol.SessionPersistenceHandle{Provider: "pi", ProviderSessionID: "/tmp/pi-42.jsonl"}},
 		Instructions: "keep the API decisions",
 	}, sink)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestPiCompactSendsCompactCommand(t *testing.T) {
 		t.Fatalf("a requested compaction must not add Pi's compacting notices: %v", sink.notices)
 	}
 	if _, err := p.Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{Cwd: t.TempDir()}}, sink); err == nil {
-		t.Fatal("an agent without a session has nothing to compact")
+		t.Fatal("a session without a provider session has nothing to compact")
 	}
 }
 
@@ -187,10 +187,10 @@ func TestProfileCompactForwardsOrRefuses(t *testing.T) {
 	if !demo.Capabilities().SupportsCompaction {
 		t.Fatal("the demo provider compacts")
 	}
-	if _, err := demo.RunTurn(context.Background(), TurnRequest{AgentID: "ag-1", Cwd: t.TempDir(), Prompt: "fill context"}, newRecordingSink()); err != nil {
+	if _, err := demo.RunTurn(context.Background(), TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "fill context"}, newRecordingSink()); err != nil {
 		t.Fatal(err)
 	}
-	res, err := demo.(Compactor).Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{AgentID: "ag-1"}}, newRecordingSink())
+	res, err := demo.(Compactor).Compact(context.Background(), CompactRequest{TurnRequest: TurnRequest{SessionID: "se-1"}}, newRecordingSink())
 	if err != nil || res.Persistence == nil || res.Persistence.Provider != "demo" || res.Usage == nil || res.Usage.ContextWindowUsed != demoFilledContext/demoCompactedShare {
 		t.Fatalf("demo compact = %+v, %v", res, err)
 	}

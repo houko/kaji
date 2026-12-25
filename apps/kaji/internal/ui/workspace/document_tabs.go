@@ -15,12 +15,12 @@ import (
 )
 
 // The strip belongs to the main panel. A split and the file explorer have their own controls.
-func documentTabs(cx *core.Scope, app *state.AppState, c *agentConversation) core.Node {
+func documentTabs(cx *core.Scope, app *state.AppState, c *sessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	tabs := []core.Node{
-		agentTabs(cx, app),
-		// An active agent already owns a tab. Keep the draft reachable when no agent is selected.
-		core.Show{When: func() bool { return app.SelectedAgent() == nil }, Then: func(cx *core.Scope) core.Node {
+		sessionTabs(cx, app),
+		// An active session already owns a tab. Keep the draft reachable when no session is selected.
+		core.Show{When: func() bool { return app.SelectedSession() == nil }, Then: func(cx *core.Scope) core.Node {
 			return documentTab(cx, app, state.PaneChat)
 		}},
 		core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
@@ -38,7 +38,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *agentConversation) cor
 			newDocumentMenu(cx, app),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			canvasButton(cx, app),
-			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedAgent() != nil }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedSession() != nil }, Then: func(cx *core.Scope) core.Node {
 				rewind := func() {
 					if row, ok := lastPromptRow(c.Timeline.GetUntracked()); ok {
 						app.RewindTargetRow.Set(&row)
@@ -115,8 +115,8 @@ func tabFrame(cx *core.Scope, active func() bool, children ...core.Node) core.No
 func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	items := []core.Node{motion.MenuItem{
-		TestID: "btn-new-agent", TextFunc: func() string { return locales.AgentNew(cx) }, Icon: lucide.MessageSquare,
-		OnSelect: func() { open.Set(false); app.StartNewAgentDraft(); app.OpenPane(state.PaneChat) },
+		TestID: "btn-new-session", TextFunc: func() string { return locales.SessionNew(cx) }, Icon: lucide.MessageSquare,
+		OnSelect: func() { open.Set(false); app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) },
 	}}
 	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
 		return motion.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
@@ -140,24 +140,24 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 
-func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
+func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
+	workspaceSessions := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
 		// Only fold chats reachable in the current navigator. Independent
-		// agents and the active child's tab keep their menus and shortcuts.
+		// sessions and the active child's tab keep their menus and shortcuts.
 		family := app.Shell.TaskFamily.Get()
-		selected := app.SelectedAgentID.Get()
+		selected := app.SelectedSessionID.Get()
 		folded := make(map[string]bool)
 		for _, group := range [][]state.TaskEntry{family.Working, family.Completed} {
 			for _, entry := range group {
-				if entry.TranscriptID == "" && entry.AgentID != selected {
-					folded[entry.AgentID] = true
+				if entry.TranscriptID == "" && entry.SessionID != selected {
+					folded[entry.SessionID] = true
 				}
 			}
 		}
-		var out []protocol.AgentSnapshot
-		for _, a := range app.Agents.Get() {
+		var out []protocol.SessionSnapshot
+		for _, a := range app.Sessions.Get() {
 			if folded[a.ID] {
 				continue
 			}
@@ -173,17 +173,17 @@ func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return core.Each(workspaceAgents.Get, func(a protocol.AgentSnapshot) string { return a.ID },
-		func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-			selected := func() bool { return app.SelectedAgentID.Get() == item().ID }
+	return core.EachFunc(workspaceSessions.Get, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+			selected := func() bool { return app.SelectedSessionID.Get() == item().ID }
 			dotCol := func() core.Color {
-				return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
+				return theme.StateBucketDot(protocol.SessionStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 			}
 			active := func() bool { return app.ActivePane.Get() == state.PaneChat && selected() }
 			pill := motion.Button{Selected: active,
-				TestID:    "agent-tab-" + item().ID,
+				TestID:    "session-tab-" + item().ID,
 				LabelFunc: func() string { return item().Title },
-				OnPress:   func(core.PressEvent) { app.SelectAgent(item().ID); app.OpenPane(state.PaneChat) },
+				OnPress:   func(core.PressEvent) { app.SelectSession(item().ID); app.OpenPane(state.PaneChat) },
 				Style: core.Style{
 					Direction:  core.Row,
 					MaxWidth:   core.Pt(210),
@@ -207,28 +207,28 @@ func agentTabs(cx *core.Scope, app *state.AppState) core.Node {
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)},
 					},
-					agentMutedGlyph(cx, item),
+					sessionMutedGlyph(cx, item),
 					core.Show{
-						When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
-						Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
+						When: func() bool { return len(app.SessionPRRefsFor(item().ID)) > 0 },
+						Then: func(cx *core.Scope) core.Node { return sessionPRBadge(cx, app, item().ID) },
 					},
 				},
 			}
 			menu := ui.ContextMenu{
 				Trigger: pill,
 				Children: []core.Node{
-					agentMenuItems(cx, app, func() string { return item().ID }, func(action string) string { return "agent-tab-" + action + "-" + item().ID }),
+					sessionMenuItems(cx, app, func() string { return item().ID }, func(action string) string { return "session-tab-" + action + "-" + item().ID }),
 					ui.MenuSeparator{},
-					openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
-					agentMuteMenu(cx, app, item),
+					openInSplitItem(cx, app, "session-tab-split-"+item().ID, func() string { return item().ID }),
+					sessionMuteMenu(cx, app, item),
 					core.Show{
 						When: func() bool { return !selected() },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.MenuItem{
-								TestID:   "agent-tab-reference-" + item().ID,
+								TestID:   "session-tab-reference-" + item().ID,
 								Icon:     lucide.AtSign,
-								TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
-								OnSelect: func() { app.AttachAgentRef(item().ID) },
+								TextFunc: func() string { return locales.ComposerReferenceSession(cx) },
+								OnSelect: func() { app.AttachSessionRef(item().ID) },
 							}
 						},
 					},

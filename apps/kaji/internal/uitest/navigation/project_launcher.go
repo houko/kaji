@@ -139,7 +139,7 @@ func ProjectLauncher(t *testing.T) {
 		}
 		return true
 	})
-	// Opening tools should create one agent-free workspace on the original checkout, then reuse it.
+	// Opening tools should create one session-free workspace on the original checkout, then reuse it.
 	for _, pane := range []string{"terminal", "diff", "scripts"} {
 		app.Press("id:home-tool-" + pane)
 		app.WaitFor("id:pane-"+pane, 6*time.Second)
@@ -151,7 +151,7 @@ func ProjectLauncher(t *testing.T) {
 		t.Fatalf("project tools created extra workspaces: %v %v", len(list), err)
 	}
 	for _, w := range list {
-		if w.Kind != protocol.WorkspaceKindWorktree && w.Cwd == repo && len(w.ActiveAgentIDs) == 0 {
+		if w.Kind != protocol.WorkspaceKindWorktree && w.Cwd == repo && len(w.ActiveSessionIDs) == 0 {
 			return
 		}
 	}

@@ -52,7 +52,7 @@ func TestOwnHomeIsNotRead(t *testing.T) {
 			t.Fatalf("pending diff = %+v, %v", d, err)
 		}
 		snap, err := r.svc.BuildMoveSnapshot(r.ctx, r.dir, defaultMoveOptions(t))
-		if err != nil || !slices.ContainsFunc(snap.Skipped, func(s protocol.AgentMoveSkipped) bool { return s.Path == db }) {
+		if err != nil || !slices.ContainsFunc(snap.Skipped, func(s protocol.SessionMoveSkipped) bool { return s.Path == db }) {
 			t.Fatalf("move skipped %+v, %v", snap.Skipped, err)
 		}
 

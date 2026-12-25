@@ -152,14 +152,14 @@ func (d *Daemon) secretRedactor(workspaceID string) *secrets.Redactor {
 	return d.secrets.Redactor(workspaceID)
 }
 
-// agentSecrets gives agents their workspace's secrets (agent.SecretSource).
-type agentSecrets struct{ d *Daemon }
+// sessionSecrets gives sessions their workspace's secrets (session.SecretSource).
+type sessionSecrets struct{ d *Daemon }
 
-func (a agentSecrets) SecretEnv(workspaceID string) map[string]string {
+func (a sessionSecrets) SecretEnv(workspaceID string) map[string]string {
 	return a.d.workspaceSecretEnv(workspaceID)
 }
 
-func (a agentSecrets) SecretRedactor(workspaceID string) *secrets.Redactor {
+func (a sessionSecrets) SecretRedactor(workspaceID string) *secrets.Redactor {
 	return a.d.secretRedactor(workspaceID)
 }
 

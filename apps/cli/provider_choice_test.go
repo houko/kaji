@@ -27,7 +27,7 @@ func (tunableProvider) ID() string { return "tunable" }
 func (tunableProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{
 		Provider: "tunable", Label: "Tunable", Status: protocol.ProviderStatusReady, Enabled: true, DefaultModeID: "default",
-		Modes: []protocol.AgentMode{{ID: "default", Label: "Default"}, {ID: "yolo", Label: "YOLO"}},
+		Modes: []protocol.SessionMode{{ID: "default", Label: "Default"}, {ID: "yolo", Label: "YOLO"}},
 		Models: []protocol.AgentModelDefinition{
 			{Provider: "tunable", ID: "big", Label: "Big", IsDefault: true, DefaultThinkingOptionID: "high", ThinkingOptions: []protocol.AgentSelectOption{{ID: "low", Label: "Low"}, {ID: "high", Label: "High"}}},
 			{Provider: "tunable", ID: "small", Label: "Small", DefaultThinkingOptionID: "none", ThinkingOptions: []protocol.AgentSelectOption{{ID: "none", Label: "None"}}},
@@ -63,27 +63,27 @@ func TestCLIProviderOptions(t *testing.T) {
 	}
 
 	var ran struct {
-		AgentID string `json:"agentId"`
+		SessionID string `json:"sessionId"`
 	}
 	f.ok(&ran, "run", "--provider", "tunable", "--cwd", dir, "--option", "fast=on", "--option", "speed=quick", "hello")
-	id := ran.AgentID
-	if o := f.agent(id).ProviderOptions; len(o) != 2 || o["fast"] != true || o["speed"] != "quick" {
+	id := ran.SessionID
+	if o := f.session(id).ProviderOptions; len(o) != 2 || o["fast"] != true || o["speed"] != "quick" {
 		t.Fatalf("options of the run = %v", o)
 	}
-	f.fails("must be one of", "agent", "update", id, "--option", "speed=slow")
-	f.ok(nil, "agent", "update", id, "--option", "fast=off", "--option", "speed=")
-	if o := f.agent(id).ProviderOptions; len(o) != 1 || o["fast"] != false {
+	f.fails("must be one of", "session", "update", id, "--option", "speed=slow")
+	f.ok(nil, "session", "update", id, "--option", "fast=off", "--option", "speed=")
+	if o := f.session(id).ProviderOptions; len(o) != 1 || o["fast"] != false {
 		t.Fatalf("options after the update = %v", o)
 	}
 	var shown struct {
 		ProviderOptions map[string]any `json:"providerOptions"`
 	}
-	f.ok(&shown, "agent", "inspect", id)
+	f.ok(&shown, "session", "inspect", id)
 	if shown.ProviderOptions["fast"] != false {
 		t.Fatalf("inspect shows the options %v", shown.ProviderOptions)
 	}
 
-	var p protocol.AgentProfile
+	var p protocol.SessionProfile
 	f.fails("has no option", "profile", "create", "Quick", "--provider", "tunable", "--option", "nope=1")
 	f.fails("needs a value", "profile", "create", "Quick", "--provider", "tunable", "--option", "fast=")
 	f.ok(&p, "profile", "create", "Quick", "--provider", "tunable", "--option", "fast=on", "--option", "speed=quick")
@@ -92,7 +92,7 @@ func TestCLIProviderOptions(t *testing.T) {
 		t.Fatalf("options of the profile = %v", p.ProviderOptions)
 	}
 	f.ok(&ran, "run", "--profile", "Quick", "--cwd", dir, "--option", "speed=quick", "hello")
-	if o := f.agent(ran.AgentID).ProviderOptions; o["fast"] != true || o["speed"] != "quick" {
+	if o := f.session(ran.SessionID).ProviderOptions; o["fast"] != true || o["speed"] != "quick" {
 		t.Fatalf("options of a run with the profile = %v", o)
 	}
 
@@ -115,33 +115,33 @@ func TestCLIProviderOptions(t *testing.T) {
 func TestCLIAgentUpdateChangesProviderAndModel(t *testing.T) {
 	f := newConversationFixture(t, tunableProvider{})
 	id := f.run("--cwd", t.TempDir(), "--mode", "plan", "--thinking", "low", "hello")
-	f.fails("unknown provider", "agent", "update", id, "--provider", "nope")
-	f.fails("has no model", "agent", "update", id, "--model", "nope")
-	f.fails("has no model", "agent", "update", id, "--provider", "demo/nope", "--name", "Renamed")
-	f.fails("has no thinking option", "agent", "update", id, "--provider", "tunable", "--thinking", "medium")
-	f.fails("--model cannot be empty", "agent", "update", id, "--model", "")
-	f.fails("--provider cannot be empty", "agent", "update", id, "--provider", "")
-	if a := f.agent(id); a.Provider != "demo" || a.Mode != "plan" || a.ThinkingOption != "low" || a.Title == "Renamed" {
-		t.Fatalf("refused updates changed the agent: %+v", a)
+	f.fails("unknown provider", "session", "update", id, "--provider", "nope")
+	f.fails("has no model", "session", "update", id, "--model", "nope")
+	f.fails("has no model", "session", "update", id, "--provider", "demo/nope", "--name", "Renamed")
+	f.fails("has no thinking option", "session", "update", id, "--provider", "tunable", "--thinking", "medium")
+	f.fails("--model cannot be empty", "session", "update", id, "--model", "")
+	f.fails("--provider cannot be empty", "session", "update", id, "--provider", "")
+	if a := f.session(id); a.Provider != "demo" || a.Mode != "plan" || a.ThinkingOption != "low" || a.Title == "Renamed" {
+		t.Fatalf("refused updates changed the session: %+v", a)
 	}
 
 	// The new provider starts on its default model, keeps the thinking level it has too and has no plan mode.
-	f.ok(nil, "agent", "update", id, "--provider", "tunable")
-	if a := f.agent(id); a.Provider != "tunable" || a.Model != "big" || a.ThinkingOption != "low" || a.Mode != "default" {
+	f.ok(nil, "session", "update", id, "--provider", "tunable")
+	if a := f.session(id); a.Provider != "tunable" || a.Model != "big" || a.ThinkingOption != "low" || a.Mode != "default" {
 		t.Fatalf("on the new provider: %s/%s, thinking %q, mode %q", a.Provider, a.Model, a.ThinkingOption, a.Mode)
 	}
-	f.ok(nil, "agent", "update", id, "--model", "small")
-	if a := f.agent(id); a.Model != "small" || a.ThinkingOption != "none" {
+	f.ok(nil, "session", "update", id, "--model", "small")
+	if a := f.session(id); a.Model != "small" || a.ThinkingOption != "none" {
 		t.Fatalf("on the new model: %s, thinking %q", a.Model, a.ThinkingOption)
 	}
 	// This provider does not say that its list is complete, so a newer model is let through.
-	f.ok(nil, "agent", "update", id, "--model", "big-next")
-	if a := f.agent(id); a.Model != "big-next" {
+	f.ok(nil, "session", "update", id, "--model", "big-next")
+	if a := f.session(id); a.Model != "big-next" {
 		t.Fatalf("the unlisted model became %q", a.Model)
 	}
 	f.ok(nil, "send", id, "go on")
-	f.ok(nil, "agent", "update", id, "--provider", "demo/kaji-fast", "--thinking", "high")
-	if a := f.agent(id); a.Provider != "demo" || a.Model != "kaji-fast" || a.ThinkingOption != "high" {
+	f.ok(nil, "session", "update", id, "--provider", "demo/kaji-fast", "--thinking", "high")
+	if a := f.session(id); a.Provider != "demo" || a.Model != "kaji-fast" || a.ThinkingOption != "high" {
 		t.Fatalf("back on the first provider: %s/%s, thinking %q", a.Provider, a.Model, a.ThinkingOption)
 	}
 }
@@ -170,7 +170,7 @@ func (f *conversationFixture) addACPAgents(scripts map[string]string) string {
 	t := f.t
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("the fake agent is a shell script")
+		t.Skip("the fake session is a shell script")
 	}
 	dir := t.TempDir()
 	cfg, err := f.cl.GetDaemonConfig(f.ctx)
@@ -237,16 +237,16 @@ func TestCLIChecksAChoiceInItsProject(t *testing.T) {
 		t.Fatalf("the refused run left %d workspaces", n-before)
 	}
 	id := f.run("--cwd", project, "hello")
-	f.fails("has no model", "agent", "update", id, "--provider", "answers/m3")
-	f.ok(nil, "agent", "update", id, "--provider", "answers/m2")
-	if a := f.agent(id); a.Provider != "answers" || a.Model != "m2" {
-		t.Fatalf("the agent runs %s/%s", a.Provider, a.Model)
+	f.fails("has no model", "session", "update", id, "--provider", "answers/m3")
+	f.ok(nil, "session", "update", id, "--provider", "answers/m2")
+	if a := f.session(id); a.Provider != "answers" || a.Model != "m2" {
+		t.Fatalf("the session runs %s/%s", a.Provider, a.Model)
 	}
 
-	// The agent's own model has a name that no list needs to have.
+	// The session's own model has a name that no list needs to have.
 	f.ok(nil, create(dir, "answers/default")...)
 	// A profile belongs to no project, so nobody can tell where its model has to be.
-	var p protocol.AgentProfile
+	var p protocol.SessionProfile
 	if f.ok(&p, "profile", "create", "Shipper", "--provider", "answers/m2", "--mode", "ship"); p.Model != "m2" || p.Mode != "ship" {
 		t.Fatalf("profile = %+v", p)
 	}
@@ -260,9 +260,9 @@ func TestCLIGoesOnWithoutTheModelsOfAProvider(t *testing.T) {
 		"hangs":  "#!/bin/sh\n[ \"$1\" = \"--version\" ] && exit 0\nwhile read -r line; do :; done\n",
 	})
 	id := f.run("--cwd", dir, "hello")
-	f.ok(nil, "agent", "update", id, "--provider", "silent", "--model", "a/b")
-	if a := f.agent(id); a.Provider != "silent" || a.Model != "a/b" {
-		t.Fatalf("the agent runs %s/%s", a.Provider, a.Model)
+	f.ok(nil, "session", "update", id, "--provider", "silent", "--model", "a/b")
+	if a := f.session(id); a.Provider != "silent" || a.Model != "a/b" {
+		t.Fatalf("the session runs %s/%s", a.Provider, a.Model)
 	}
 	asked, err := os.ReadFile(filepath.Join(dir, "silent.asked"))
 	if err != nil || strings.Count(string(asked), "asked") != 1 {
@@ -310,7 +310,7 @@ func TestCLISubagentModelKeepsSettingsChangedMeanwhile(t *testing.T) {
 		}
 		changed <- err
 	}()
-	f.ok(nil, "agent", "subagents", "model", "slow/a")
+	f.ok(nil, "session", "subagents", "model", "slow/a")
 	if err := <-changed; err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +318,8 @@ func TestCLISubagentModelKeepsSettingsChangedMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.HostPressureWarnings == before.HostPressureWarnings || after.ChildAgentModel.Provider != "slow" || after.ChildAgentModel.Model != "a" {
-		t.Fatalf("host pressure warnings %v, was %v; subagent model %+v", after.HostPressureWarnings, before.HostPressureWarnings, after.ChildAgentModel)
+	if after.HostPressureWarnings == before.HostPressureWarnings || after.ChildSessionModel.Provider != "slow" || after.ChildSessionModel.Model != "a" {
+		t.Fatalf("host pressure warnings %v, was %v; subagent model %+v", after.HostPressureWarnings, before.HostPressureWarnings, after.ChildSessionModel)
 	}
 }
 
@@ -331,25 +331,25 @@ func TestCLIHeldPromptIsReportedAsQueued(t *testing.T) {
 		t.Fatalf("hold = %+v, %v", res, err)
 	}
 	var res struct {
-		AgentID string `json:"agentId"`
-		Status  string `json:"status"`
+		SessionID string `json:"sessionId"`
+		Status    string `json:"status"`
 	}
 	var held []string
 	f.failsWith(&res, "still in its queue", "run", "--provider", "demo", "--cwd", dir, "one")
 	if res.Status != "queued" {
 		t.Fatalf("run during a restart hold = %+v", res)
 	}
-	held = append(held, res.AgentID)
-	f.failsWith(&res, "still in its queue", "agent", "side-chat", parent, "two")
+	held = append(held, res.SessionID)
+	f.failsWith(&res, "still in its queue", "session", "side-chat", parent, "two")
 	if res.Status != "queued" {
 		t.Fatalf("side chat during a restart hold = %+v", res)
 	}
-	held = append(held, res.AgentID)
+	held = append(held, res.SessionID)
 	f.failsWith(&res, "still in its queue", "run", "--provider", "demo", "--cwd", dir, "--idempotency-key", "k1", "four")
 	if res.Status != "queued" {
 		t.Fatalf("keyed run during a restart hold = %+v", res)
 	}
-	held = append(held, res.AgentID)
+	held = append(held, res.SessionID)
 	f.fails("still in its queue", "run", "--provider", "demo", "--cwd", dir, "--output-schema", `{"type":"object"}`, "three")
 	f.fails("still in its queue", "run", "--provider", "demo", "--cwd", dir, "--output-schema", `{"type":"object"}`, "--idempotency-key", "k2", "five")
 	note := filepath.Join(t.TempDir(), "note.txt")
@@ -362,8 +362,8 @@ func TestCLIHeldPromptIsReportedAsQueued(t *testing.T) {
 	}
 	for _, id := range held {
 		f.until("the held prompt to run", func() bool {
-			a := f.agent(id)
-			return a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) == 0 && len(f.prompts(id)) == 1
+			a := f.session(id)
+			return a.Status == protocol.SessionStatusIdle && len(a.QueuedMessages) == 0 && len(f.prompts(id)) == 1
 		})
 	}
 }
@@ -391,30 +391,30 @@ func TestCLISendBehindAFailingTurn(t *testing.T) {
 	release := make(chan struct{})
 	f := newConversationFixture(t, failingProvider{release: release})
 	var res struct {
-		AgentID string `json:"agentId"`
-		Status  string `json:"status"`
-		Message string `json:"message"`
+		SessionID string `json:"sessionId"`
+		Status    string `json:"status"`
+		Message   string `json:"message"`
 	}
 	f.ok(&res, "run", "--provider", "failing", "--cwd", t.TempDir(), "--no-wait", "first")
-	id := res.AgentID
-	f.until("the turn to start", func() bool { return f.agent(id).Status == protocol.AgentStatusRunning })
+	id := res.SessionID
+	f.until("the turn to start", func() bool { return f.session(id).Status == protocol.SessionStatusRunning })
 
 	// An older message stays queued, so only this one's ID tells which of them was sent.
 	f.ok(&res, "send", id, "--no-wait", "second")
 	if res.Status != "queued" {
-		t.Fatalf("send --no-wait to a busy agent = %+v", res)
+		t.Fatalf("send --no-wait to a busy session = %+v", res)
 	}
 	go func() {
 		defer close(release)
 		for f.ctx.Err() == nil {
-			if a, err := f.cl.GetAgent(f.ctx, id); err != nil || len(a.QueuedMessages) == 2 {
+			if a, err := f.cl.GetSession(f.ctx, id); err != nil || len(a.QueuedMessages) == 2 {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
 	f.failsWith(&res, "still in its queue", "send", id, "third")
-	queue := f.agent(id).QueuedMessages
+	queue := f.session(id).QueuedMessages
 	i := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool { return q.Text == "third" })
 	if i < 0 || res.Status != "queued" || !strings.Contains(res.Message, "the service is down") || !strings.Contains(res.Message, "send-now "+id+" "+queue[i].ID) {
 		t.Fatalf("send behind a failing turn = %+v, queue %+v", res, queue)
@@ -427,7 +427,7 @@ func TestCLISendReportsItsOwnQueueEntry(t *testing.T) {
 	probe := f.run("--cwd", t.TempDir(), "hello")
 	id := f.run("--cwd", t.TempDir(), "hello")
 	f.ok(nil, "send", id, "--no-wait", "please hang forever")
-	f.until("the turn to start", func() bool { return f.agent(id).Status == protocol.AgentStatusRunning })
+	f.until("the turn to start", func() bool { return f.session(id).Status == protocol.SessionStatusRunning })
 	f.ok(nil, "send", id, "--no-wait", "the patient one")
 
 	// Under a restart hold the stopped turn starts nothing, so both messages stay in the queue.
@@ -438,18 +438,18 @@ func TestCLISendReportsItsOwnQueueEntry(t *testing.T) {
 	t.Cleanup(func() { _ = other.Close() })
 	go func() { _, _ = other.PrepareRestart(f.ctx, time.Now().Add(time.Minute)) }()
 	f.until("the restart hold", func() bool {
-		a, err := f.cl.SendMessage(f.ctx, protocol.SendAgentMessageRequest{AgentID: probe, Text: "hello"})
+		a, err := f.cl.SendMessage(f.ctx, protocol.SendSessionMessageRequest{SessionID: probe, Text: "hello"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) > 0
+		return a.Status == protocol.SessionStatusIdle && len(a.QueuedMessages) > 0
 	})
 	var res struct {
 		Status  string `json:"status"`
 		Message string `json:"message"`
 	}
 	f.failsWith(&res, "still in its queue", "send", id, "--behavior", "interrupt", "the urgent one")
-	queue := f.agent(id).QueuedMessages
+	queue := f.session(id).QueuedMessages
 	if len(queue) != 2 || queue[0].Text != "the urgent one" || res.Status != "queued" || !strings.Contains(res.Message, "send-now "+id+" "+queue[0].ID) {
 		t.Fatalf("send --behavior interrupt = %+v, queue %+v", res, queue)
 	}
@@ -462,46 +462,46 @@ func TestCLIAgentGoalShowAndInspect(t *testing.T) {
 	f := newConversationFixture(t)
 	id := f.run("--cwd", t.TempDir(), "hello")
 	type goal struct {
-		Goal *protocol.AgentGoal `json:"goal"`
+		Goal *protocol.SessionGoal `json:"goal"`
 	}
 	var none goal
-	f.ok(&none, "agent", "goal", "show", id)
+	f.ok(&none, "session", "goal", "show", id)
 	if none.Goal != nil {
-		t.Fatalf("goal of an agent without one = %+v", none.Goal)
+		t.Fatalf("goal of a session without one = %+v", none.Goal)
 	}
-	f.fails("not found", "agent", "goal", "show", "nosuch")
-	if _, err := f.cl.SetAgentGoal(f.ctx, protocol.AgentGoalSetRequest{AgentID: id, Objective: "please hang forever", MaxTurns: 3}); err != nil {
+	f.fails("not found", "session", "goal", "show", "nosuch")
+	if _, err := f.cl.SetSessionGoal(f.ctx, protocol.SessionGoalSetRequest{SessionID: id, Objective: "please hang forever", MaxTurns: 3}); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"agent", "goal", "show", id}, {"agent", "inspect", id}} {
+	for _, args := range [][]string{{"session", "goal", "show", id}, {"session", "inspect", id}} {
 		var got goal
 		f.ok(&got, args...)
 		if got.Goal == nil || got.Goal.Objective != "please hang forever" || got.Goal.MaxTurns != 3 {
 			t.Fatalf("%v shows the goal %+v", args, got.Goal)
 		}
 	}
-	table, err := runCLI(t, "--host", f.d.Addr(), "-o", "table", "agent", "inspect", id)
+	table, err := runCLI(t, "--host", f.d.Addr(), "-o", "table", "session", "inspect", id)
 	if err != nil || !strings.Contains(table, "please hang forever") {
 		t.Fatalf("inspect printed %q, %v", table, err)
 	}
-	f.ok(nil, "agent", "goal", "clear", id)
-	f.until("the goal turn to end", func() bool { return f.agent(id).Status != protocol.AgentStatusRunning })
+	f.ok(nil, "session", "goal", "clear", id)
+	f.until("the goal turn to end", func() bool { return f.session(id).Status != protocol.SessionStatusRunning })
 
 	limited := f.run("--cwd", t.TempDir(), "--no-wait", "usage limit")
-	f.until("the limit", func() bool { return f.agent(limited).UsageLimit != nil })
+	f.until("the limit", func() bool { return f.session(limited).UsageLimit != nil })
 	var inspected struct {
-		UsageLimit *protocol.AgentUsageLimit `json:"usageLimit"`
+		UsageLimit *protocol.SessionUsageLimit `json:"usageLimit"`
 	}
-	f.ok(&inspected, "agent", "inspect", limited)
+	f.ok(&inspected, "session", "inspect", limited)
 	if inspected.UsageLimit == nil {
 		t.Fatal("inspect does not show the usage limit")
 	}
 	busy := f.run("--cwd", t.TempDir(), "--no-wait", "background")
-	f.until("the background work", func() bool { return len(f.agent(busy).BackgroundWork) > 0 })
+	f.until("the background work", func() bool { return len(f.session(busy).BackgroundWork) > 0 })
 	var working struct {
 		BackgroundWork []protocol.BackgroundWorkItem `json:"backgroundWork"`
 	}
-	f.ok(&working, "agent", "inspect", busy)
+	f.ok(&working, "session", "inspect", busy)
 	if len(working.BackgroundWork) == 0 {
 		t.Fatal("inspect does not show the background work")
 	}

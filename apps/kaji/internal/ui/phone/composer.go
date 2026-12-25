@@ -12,7 +12,7 @@ func MessageField(colors Colors) core.Style {
 	return core.Style{MinHeight: core.Pt(buttonHeight), CornerRadius: buttonHeight / 2, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
 }
 
-// Composer writes to a bot or a group at the page's foot. It looks like a conversation's composer, without the choices only an agent has: the field grows with its lines, and Send comes into it with the text.
+// Composer writes to a bot or a group at the page's foot. It looks like a conversation's composer, without the choices only a session has: the field grows with its lines, and Send comes into it with the text.
 type Composer struct {
 	TestID, SendID string
 	Value          func() string

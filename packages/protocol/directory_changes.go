@@ -26,15 +26,15 @@ const (
 	DirectorySnapshotCursorExpired = "cursor_expired"
 )
 
-// DirectoryChangesResponse carries upserts and removals after the cursor (mode "changes"), or every current value (mode "snapshot", where removals are empty and the client replaces its copy). Workspaces include archived ones and carry no CheckoutStatus; agents exclude archived ones.
+// DirectoryChangesResponse carries upserts and removals after the cursor (mode "changes"), or every current value (mode "snapshot", where removals are empty and the client replaces its copy). Workspaces include archived ones and carry no CheckoutStatus; sessions exclude archived ones.
 type DirectoryChangesResponse struct {
-	Mode              string          `json:"mode"`
-	Reason            string          `json:"reason,omitempty"`
-	Cursor            DirectoryCursor `json:"cursor"`
-	Projects          []Project       `json:"projects"`
-	Workspaces        []Workspace     `json:"workspaces"`
-	Agents            []AgentSnapshot `json:"agents"`
-	RemovedProjects   []string        `json:"removedProjects,omitempty"`
-	RemovedWorkspaces []string        `json:"removedWorkspaces,omitempty"`
-	RemovedAgents     []string        `json:"removedAgents,omitempty"`
+	Mode              string            `json:"mode"`
+	Reason            string            `json:"reason,omitempty"`
+	Cursor            DirectoryCursor   `json:"cursor"`
+	Projects          []Project         `json:"projects"`
+	Workspaces        []Workspace       `json:"workspaces"`
+	Sessions          []SessionSnapshot `json:"sessions"`
+	RemovedProjects   []string          `json:"removedProjects,omitempty"`
+	RemovedWorkspaces []string          `json:"removedWorkspaces,omitempty"`
+	RemovedSessions   []string          `json:"removedSessions,omitempty"`
 }

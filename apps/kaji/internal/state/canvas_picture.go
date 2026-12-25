@@ -40,7 +40,7 @@ type CanvasPicture struct {
 	lines    map[int]*CanvasLine
 	queue    []protocol.CanvasFrame
 	qHead    int
-	topLayer int // highest layer index with at least one line, or -1
+	topLayer int   // highest layer index with at least one line, or -1
 	last     int64 // T of the last frame applied
 	// lag is the viewer's clock minus the canvas's, in milliseconds.
 	lag   int64

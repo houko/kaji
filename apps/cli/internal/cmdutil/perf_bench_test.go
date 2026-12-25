@@ -12,32 +12,32 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func makeBenchmarkAgents(n int) []protocol.AgentSnapshot {
+func makeBenchmarkSessions(n int) []protocol.SessionSnapshot {
 	now := time.Now()
-	out := make([]protocol.AgentSnapshot, n)
+	out := make([]protocol.SessionSnapshot, n)
 	for i := range out {
-		out[i] = protocol.AgentSnapshot{
-			ID:             fmt.Sprintf("ag-%06d", i),
-			WorkspaceID:    fmt.Sprintf("ws-%04d", i%20),
-			Provider:       "claude",
-			Model:          "claude-sonnet-4-5",
-			Title:          fmt.Sprintf("Refactor service module %d and update integration tests", i),
-			Status:         protocol.AgentStatusIdle,
-			Activity:       protocol.ActivityIdle,
-			Cwd:            fmt.Sprintf("/Users/developer/workspace/project/worktree-%d", i%20),
-			CreatedAt:      now,
-			Labels:         map[string]string{"team": "platform", "env": "dev"},
+		out[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%06d", i),
+			WorkspaceID: fmt.Sprintf("ws-%04d", i%20),
+			Provider:    "claude",
+			Model:       "claude-sonnet-4-5",
+			Title:       fmt.Sprintf("Refactor service module %d and update integration tests", i),
+			Status:      protocol.SessionStatusIdle,
+			Activity:    protocol.ActivityIdle,
+			Cwd:         fmt.Sprintf("/Users/developer/workspace/project/worktree-%d", i%20),
+			CreatedAt:   now,
+			Labels:      map[string]string{"team": "platform", "env": "dev"},
 		}
 	}
 	return out
 }
 
 func BenchmarkQuietIDsStructSlice(b *testing.B) {
-	agents := makeBenchmarkAgents(200)
+	sessions := makeBenchmarkSessions(200)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		ids := quietIDs(agents)
+		ids := quietIDs(sessions)
 		if len(ids) != 200 {
 			b.Fatalf("got %d ids", len(ids))
 		}
@@ -45,7 +45,7 @@ func BenchmarkQuietIDsStructSlice(b *testing.B) {
 }
 
 func BenchmarkQuietIDsSingleStruct(b *testing.B) {
-	resp := protocol.AgentReloadResponse{Agent: makeBenchmarkAgents(1)[0]}
+	resp := protocol.SessionReloadResponse{Session: makeBenchmarkSessions(1)[0]}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -57,11 +57,11 @@ func BenchmarkQuietIDsSingleStruct(b *testing.B) {
 }
 
 func BenchmarkWriteTable(b *testing.B) {
-	headers := []string{"AGENT ID", "STATUS", "PROVIDER", "MODEL", "WORKSPACE", "TITLE"}
+	headers := []string{"SESSION ID", "STATUS", "PROVIDER", "MODEL", "WORKSPACE", "TITLE"}
 	rows := make([][]string, 200)
 	for i := range rows {
 		rows[i] = []string{
-			fmt.Sprintf("ag-%06d", i),
+			fmt.Sprintf("se-%06d", i),
 			"idle",
 			"claude",
 			"claude-sonnet-4-5",
@@ -133,13 +133,13 @@ func TestOneLineParity(t *testing.T) {
 }
 
 func TestQuietIDsFastMatchesJSON(t *testing.T) {
-	agents := makeBenchmarkAgents(5)
-	got := quietIDs(agents)
-	want := quietIDsViaJSON(agents)
+	sessions := makeBenchmarkSessions(5)
+	got := quietIDs(sessions)
+	want := quietIDsViaJSON(sessions)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("struct slice mismatch: got %v want %v", got, want)
 	}
-	single := protocol.AgentReloadResponse{Agent: agents[0]}
+	single := protocol.SessionReloadResponse{Session: sessions[0]}
 	if g, w := quietIDs(single), quietIDsViaJSON(single); strings.Join(g, ",") != strings.Join(w, ",") {
 		t.Fatalf("single struct mismatch: got %v want %v", g, w)
 	}

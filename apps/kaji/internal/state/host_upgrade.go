@@ -215,7 +215,7 @@ func (s *AppState) finishHostUpgrade(host HostEntry, to string, err error) {
 	})
 }
 
-// protocolHelp says which side to update when the app and the host's daemon share no protocol version, "" for other errors.
+// protocolHelp says which side to update when the app and the host's daemon share no protocol version, "" for other errors. It reads the language, so only the UI goroutine may call it.
 func (s *AppState) protocolHelp(host HostEntry, err error) string {
 	var mismatch *protocol.ProtocolMismatchError
 	switch {

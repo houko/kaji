@@ -119,7 +119,7 @@ func Command() *cobra.Command {
 			return nil, err
 		}
 		defer cl.Close()
-		a, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: l.Groups[args[0]].Agent, ClientMessageID: "lab-follow-" + args[1], Text: args[2]})
+		a, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: l.Groups[args[0]].Session, ClientMessageID: "lab-follow-" + args[1], Text: args[2]})
 		return a.ID, err
 	})
 	sub := add("check GROUP CASE CHANGE -- COMMAND [ARG...]", "Run an explicit verification and send the last 4 KiB of output to this task (three attempts maximum)", 4, func(ctx context.Context, l *Lab, args []string) (any, error) {
@@ -147,7 +147,7 @@ func Command() *cobra.Command {
 		}
 		id := l.Groups[name].Owner
 		app := exec.Command(devrelease.Binary(l.Release(id), "kaji"))
-		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws", "KAJI_LAB_SERVER="+inst.ServerID, "KAJI_LAB_AGENT="+l.Groups[name].Agent)
+		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws", "KAJI_LAB_SERVER="+inst.ServerID, "KAJI_LAB_SESSION="+l.Groups[name].Session)
 		if err = app.Start(); err != nil {
 			return nil, err
 		}

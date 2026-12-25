@@ -35,17 +35,17 @@ func TestTitleProvenanceAndRegenerate(t *testing.T) {
 
 	dir := t.TempDir()
 	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-		Cwd:           dir,
-		InitialPrompt: "Please add a greeting helper to the demo app",
-		InitialAgent:  &protocol.AgentConfig{Provider: "fakemeta"},
+		Cwd:            dir,
+		InitialPrompt:  "Please add a greeting helper to the demo app",
+		InitialSession: &protocol.SessionConfig{Provider: "fakemeta"},
 	})
-	if err != nil || resp.Agent == nil {
+	if err != nil || resp.Session == nil {
 		t.Fatalf("create workspace: %v", err)
 	}
-	if resp.Workspace.TitleSource != protocol.TitleSourceAuto || resp.Agent.TitleSource != protocol.TitleSourceAuto {
-		t.Fatalf("new titles are not Kaji's: workspace %q, agent %q", resp.Workspace.TitleSource, resp.Agent.TitleSource)
+	if resp.Workspace.TitleSource != protocol.TitleSourceAuto || resp.Session.TitleSource != protocol.TitleSourceAuto {
+		t.Fatalf("new titles are not Kaji's: workspace %q, session %q", resp.Workspace.TitleSource, resp.Session.TitleSource)
 	}
-	wsID, agentID := resp.Workspace.ID, resp.Agent.ID
+	wsID, sessionID := resp.Workspace.ID, resp.Session.ID
 	waitUntil := func(what string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
@@ -56,9 +56,9 @@ func TestTitleProvenanceAndRegenerate(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	// The first turn titles the agent; trailing punctuation is dropped.
-	waitUntil("the generated agent title", func() bool {
-		ag, _ := d.agents.Get(agentID)
+	// The first turn titles the session; trailing punctuation is dropped.
+	waitUntil("the generated session title", func() bool {
+		ag, _ := d.sessions.Get(sessionID)
 		return ag.Title == "Greeting helper for the demo app" && ag.TitleSource == protocol.TitleSourceAuto
 	})
 	waitUntil("the generated workspace title", func() bool {
@@ -85,16 +85,16 @@ func TestTitleProvenanceAndRegenerate(t *testing.T) {
 		t.Fatalf("cleared title = %+v, %v", ws, err)
 	}
 
-	// Agents follow the same rules through update_agent and the regenerate RPC.
-	ag, err := cl.UpdateAgent(ctx, protocol.UpdateAgentRequest{AgentID: agentID, Title: "Greeter"})
+	// Sessions follow the same rules through update_session and the regenerate RPC.
+	ag, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: sessionID, Title: "Greeter"})
 	if err != nil || ag.TitleSource != protocol.TitleSourceUser {
-		t.Fatalf("rename agent = %+v, %v", ag, err)
+		t.Fatalf("rename session = %+v, %v", ag, err)
 	}
-	if _, err := cl.RegenerateAgentTitle(ctx, agentID, false); err == nil || !strings.Contains(err.Error(), "set by the user") {
-		t.Fatalf("regenerate a user agent title without force = %v", err)
+	if _, err := cl.RegenerateSessionTitle(ctx, sessionID, false); err == nil || !strings.Contains(err.Error(), "set by the user") {
+		t.Fatalf("regenerate a user session title without force = %v", err)
 	}
-	ag, err = cl.RegenerateAgentTitle(ctx, agentID, true)
+	ag, err = cl.RegenerateSessionTitle(ctx, sessionID, true)
 	if err != nil || ag.Title != "Greeting helper for the demo app" || ag.TitleSource != protocol.TitleSourceAuto {
-		t.Fatalf("forced agent regenerate = %+v, %v", ag, err)
+		t.Fatalf("forced session regenerate = %+v, %v", ag, err)
 	}
 }

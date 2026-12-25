@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Kanban boards that dispatch work (Alma's boards with agent chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and agent; its finished agent puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
+// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
 
 // fleetBoardColumn is one column of the Fleet board.
 type fleetBoardColumn struct {
@@ -59,7 +59,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 		return out
 	}, maps.Equal)
 
-	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated agent stats.
+	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated session stats.
 	columnWorkspaces := core.NewMemoFunc(cx, func() map[protocol.WorkspaceBoardStatus][]protocol.Workspace {
 		ids := boardCardIDs.Get()
 		stats := statsFn()
@@ -203,11 +203,11 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 								}, func() { adding.Set(false) })
 							},
 						},
-						core.Each(cards, func(card protocol.BoardCard) string { return card.ID },
+						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, equalBoardCard,
 							func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
 								return boardCardView(cx, app, item, prev, next)
 							}),
-						core.Each(items, func(w protocol.Workspace) string { return w.ID },
+						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 							func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
 							}),
@@ -361,7 +361,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// boardSettingsPanel edits the board's name, the agent its cards start and what accepting a card does.
+// boardSettingsPanel edits the board's name, the session its cards start and what accepting a card does.
 func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, done func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	name := core.NewSignal(cx, bd.Name)
@@ -383,7 +383,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 					motion.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
-			boardAgentPickers(cx, app, "board", provider, model),
+			boardSessionPickers(cx, app, "board", provider, model),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
@@ -414,8 +414,8 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	}
 }
 
-// boardAgentPickers picks a provider and one of its models; empty values fall back to the board's, or the daemon's default provider.
-func boardAgentPickers(cx *core.Scope, app *state.AppState, idPrefix string, provider, model *core.Signal[string]) core.Node {
+// boardSessionPickers picks a provider and one of its models; empty values fall back to the board's, or the daemon's default provider.
+func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, provider, model *core.Signal[string]) core.Node {
 	selected := func() protocol.ProviderSnapshotEntry {
 		for _, p := range app.Providers.Get() {
 			if p.Provider == provider.Get() {
@@ -487,7 +487,7 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 		Children: []core.Node{
 			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
 			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
-			boardAgentPickers(cx, app, "board-card", provider, model),
+			boardSessionPickers(cx, app, "board-card", provider, model),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
 				Children: []core.Node{
@@ -509,8 +509,8 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 							})
 						},
 					},
-					core.Each(attachments.Get, func(a protocol.AgentAttachment) string { return a.Path },
-						func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+					core.Each(attachments.Get, func(a protocol.SessionAttachment) string { return a.Path },
+						func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 							a := item()
 							return motion.Action{
 								Text:    a.Name,
@@ -518,7 +518,7 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 								Variant: ui.ButtonSecondary,
 								Size:    ui.SizeSmall,
 								OnPress: func() {
-									attachments.Set(slices.DeleteFunc(slices.Clone(attachments.GetUntracked()), func(x protocol.AgentAttachment) bool { return x.Path == a.Path }))
+									attachments.Set(slices.DeleteFunc(slices.Clone(attachments.GetUntracked()), func(x protocol.SessionAttachment) bool { return x.Path == a.Path }))
 								},
 							}
 						}),
@@ -548,7 +548,7 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 	}
 }
 
-// boardCardView is one card: draggable to another column, with its agent's live state, its error or last message, and the actions its column offers.
+// boardCardView is one card: draggable to another column, with its session's live state, its error or last message, and the actions its column offers.
 func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := item().ID
@@ -559,19 +559,19 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		card, titleSize, textSize = core.Style{Padding: core.Edges{Top: 6, Left: 16, Right: 6, Bottom: 6}, BorderWidth: 1, Gap: 4}.Merge(phone.Rounded(phone.RadiusCard)), 16, 13
 	}
 	message := core.NewSignal(cx, "")
-	cardAgent := func() (protocol.AgentSnapshot, bool) {
-		agentID := item().AgentID
-		if agentID == "" {
-			return protocol.AgentSnapshot{}, false
+	cardSession := func() (protocol.SessionSnapshot, bool) {
+		sessionID := item().SessionID
+		if sessionID == "" {
+			return protocol.SessionSnapshot{}, false
 		}
-		if a := app.Agent(agentID); a != nil {
+		if a := app.Session(sessionID); a != nil {
 			return *a, true
 		}
-		return protocol.AgentSnapshot{}, false
+		return protocol.SessionSnapshot{}, false
 	}
 	needsYou := func() bool {
-		if a, ok := cardAgent(); ok {
-			return protocol.AgentNeedsInput(a)
+		if a, ok := cardSession(); ok {
+			return protocol.SessionNeedsInput(a)
 		}
 		return item().NeedsYou
 	}
@@ -580,11 +580,11 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		if !c.Started() || c.Status == protocol.BoardDone {
 			return ""
 		}
-		a, ok := cardAgent()
+		a, ok := cardSession()
 		switch {
 		case !ok:
 			return locales.BoardCardStarting(cx)
-		case a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing:
+		case a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing:
 			return locales.BoardCardRunning(cx)
 		}
 		return locales.BoardCardIdle(cx)
@@ -632,7 +632,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									When: func() bool { return liveState() != "" },
 									Then: func(cx *core.Scope) core.Node {
 										return motion.Badge{TextFunc: liveState, VariantFunc: func() ui.BadgeVariant {
-											if a, ok := cardAgent(); ok && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
+											if a, ok := cardSession(); ok && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing) {
 												return ui.BadgeAccent
 											}
 											return ui.BadgeNeutral
@@ -734,7 +734,7 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 				},
 			},
 			core.Show{
-				When: func() bool { return item().AgentID != "" || item().WorkspaceID != "" },
+				When: func() bool { return item().SessionID != "" || item().WorkspaceID != "" },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Action{TestID: "board-card-open-" + id, TextFunc: func() string { return locales.BoardCardOpenChat(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.Boards.OpenChat(item()) }}
 				},
@@ -823,7 +823,7 @@ func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []fle
 	}
 }
 
-// fleetWorkspaceKanbanCard is a workspace not started from one of the board's cards, in the column its agents or its set status put it.
+// fleetWorkspaceKanbanCard is a workspace not started from one of the board's cards, in the column its sessions or its set status put it.
 func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	colors := ui.ColorsOf(cx)
 	w := item()

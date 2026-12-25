@@ -13,7 +13,7 @@ import (
 
 func TestProviderChoiceAgainstTheReportedList(t *testing.T) {
 	listed := protocol.ProviderSnapshotEntry{
-		Provider: "p", Modes: []protocol.AgentMode{{ID: "default"}, {ID: "bypassPermissions"}},
+		Provider: "p", Modes: []protocol.SessionMode{{ID: "default"}, {ID: "bypassPermissions"}},
 		Models: []protocol.AgentModelDefinition{{ID: "one", IsDefault: true, ThinkingOptions: []protocol.AgentSelectOption{{ID: "low"}}}},
 	}
 	complete := listed

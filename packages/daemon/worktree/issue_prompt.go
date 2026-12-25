@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Starting a workspace from an issue briefs its first agent with a per-repository prompt, ported from Orca's issueCommand (src/main/workspace-hooks/issue-command-file.ts): worktree.issuePrompt in kaji.yaml or paseo.json is the shared default, and an untracked, git-ignored .kaji/issue-prompt file is a personal override.
+// Starting a workspace from an issue briefs its first session with a per-repository prompt, ported from Orca's issueCommand (src/main/workspace-hooks/issue-command-file.ts): worktree.issuePrompt in kaji.yaml or paseo.json is the shared default, and an untracked, git-ignored .kaji/issue-prompt file is a personal override.
 
 // DefaultIssuePrompt is the issue prompt of a repository that sets none.
 const DefaultIssuePrompt = "Resolve {{provider}} issue {{ref}}: {{title}}\n\n{{body}}"

@@ -123,7 +123,7 @@ func (b Brief) Generate() Request {
 
 	var p strings.Builder
 	p.Grow(320 + len(b.Source) + len(b.Element) + len(text) + len(target) + len(system))
-	// First, so that an agent's preview of the prompt says which file its turn is for.
+	// First, so that a session's preview of the prompt says which file its turn is for.
 	p.WriteString("Create only ")
 	p.WriteString(strconv.Quote(target))
 	p.WriteString(" as a new file. Never overwrite an existing file.\n")

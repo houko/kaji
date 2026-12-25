@@ -14,12 +14,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// shareSheetAgents is how many matching agents the share sheet lists on a phone, which leaves the message and the send button in sight.
-const shareSheetAgents = 5
+// shareSheetSessions is how many matching sessions the share sheet lists on a phone, which leaves the message and the send button in sight.
+const shareSheetSessions = 5
 
 // shareForm is what the share dialog and its phone sheet share.
 type shareForm struct {
-	text, target, query, agent, workspace, provider *core.Signal[string]
+	text, target, query, session, workspace, provider *core.Signal[string]
 
 	files              func() []state.OutboxFile
 	removeFile         func(path string)
@@ -34,9 +34,9 @@ func shareTargetSheet(cx *core.Scope, app *state.AppState, f shareForm) core.Nod
 	sh, colors := app.Shares, phone.ColorsOf(cx)
 	label := func(target string) string {
 		if target == shareTargetNew {
-			return locales.ShareNewAgent(cx)
+			return locales.ShareNewSession(cx)
 		}
-		return locales.ShareExistingAgent(cx)
+		return locales.ShareExistingSession(cx)
 	}
 	return phone.Sheet{TestID: "share-target-dialog", Open: func() bool { return sh.Current() != nil }, OnClose: func() {}, Title: func() string { return locales.ShareTitle(cx) }, Children: []core.Node{
 		core.Show{When: func() bool { return len(app.Hosts.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
@@ -54,7 +54,7 @@ func shareTargetSheet(cx *core.Scope, app *state.AppState, f shareForm) core.Nod
 					phone.Hairline(cx, phone.LabelEdge),
 					sheetPick{TestID: "share-provider", Icon: lucide.Bot, Text: func() string { return locales.ComposerProvider(cx) }, Options: func() []ui.Option[string] { return shareProviders(app) }, Value: func() string { return shareProvider(app, f.provider) }, OnChange: f.provider.Set},
 				}
-			}, Else: func(cx *core.Scope) core.Node { return shareAgents(cx, app, f.query, f.agent) }}
+			}, Else: func(cx *core.Scope) core.Node { return shareSessions(cx, app, f.query, f.session) }}
 		}},
 		sheetPart(phone.Field{TestID: "share-text", Multiline: true, Value: f.text.Get, OnChange: f.text.Set, Placeholder: func() string { return locales.ShareMessage(cx) }}),
 		core.Show{When: func() bool { return len(f.files()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -83,30 +83,30 @@ func shareTargetSheet(cx *core.Scope, app *state.AppState, f shareForm) core.Nod
 	}}
 }
 
-// shareAgents is shareAgentPicker on a phone. The agent a share goes to is always among them, so that it never goes to one out of sight.
-func shareAgents(cx *core.Scope, app *state.AppState, query, picked *core.Signal[string]) core.Node {
+// shareSessions is shareSessionPicker on a phone. The session a share goes to is always among them, so that it never goes to one out of sight.
+func shareSessions(cx *core.Scope, app *state.AppState, query, picked *core.Signal[string]) core.Node {
 	colors := phone.ColorsOf(cx)
-	rows := func() []protocol.AgentSnapshot {
-		list := app.Shares.ShareAgents(query.Get())
-		if len(list) <= shareSheetAgents {
+	rows := func() []protocol.SessionSnapshot {
+		list := app.Shares.ShareSessions(query.Get())
+		if len(list) <= shareSheetSessions {
 			return list
 		}
-		out := slices.Clone(list[:shareSheetAgents])
-		if i := slices.IndexFunc(list, func(a protocol.AgentSnapshot) bool { return a.ID == picked.Get() }); i >= shareSheetAgents {
-			out[shareSheetAgents-1] = list[i]
+		out := slices.Clone(list[:shareSheetSessions])
+		if i := slices.IndexFunc(list, func(a protocol.SessionSnapshot) bool { return a.ID == picked.Get() }); i >= shareSheetSessions {
+			out[shareSheetSessions-1] = list[i]
 		}
 		return out
 	}
 	return core.Group{
-		sheetPart(phone.Field{TestID: "share-agent-search", Value: query.Get, OnChange: query.Set, Placeholder: func() string { return locales.ShareSearchAgents(cx) }}),
+		sheetPart(phone.Field{TestID: "share-session-search", Value: query.Get, OnChange: query.Set, Placeholder: func() string { return locales.ShareSearchSessions(cx) }}),
 		core.Show{When: func() bool { return len(rows()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return sheetPart(phone.Label(func() string { return locales.ShareNoAgents(cx) }, phone.TypeBody, colors.Muted, 0))
+			return sheetPart(phone.Label(func() string { return locales.ShareNoSessions(cx) }, phone.TypeBody, colors.Muted, 0))
 		}},
-		core.Each(rows, func(a protocol.AgentSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.AgentSnapshot, _ func() int) core.Node {
-			agent := core.Untracked(cx, a)
+		core.Each(rows, func(a protocol.SessionSnapshot) string { return a.ID }, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
+			session := core.Untracked(cx, a)
 			return core.Group{
-				choiceRow(cx, "share-agent-"+agent.ID, theme.ProviderMark{Provider: agent.Provider, Size: 20}, func() string { return a().Title }, func() string { return shareWorkspaceTitle(app, a().WorkspaceID) }, phone.TypeMeta,
-					func() bool { return picked.Get() == agent.ID }, func() { picked.Set(agent.ID) }),
+				choiceRow(cx, "share-session-"+session.ID, theme.ProviderMark{Provider: session.Provider, Size: 20}, func() string { return a().Title }, func() string { return shareWorkspaceTitle(app, a().WorkspaceID) }, phone.TypeMeta,
+					func() bool { return picked.Get() == session.ID }, func() { picked.Set(session.ID) }),
 				phone.Hairline(cx, phone.LabelEdge),
 			}
 		}),

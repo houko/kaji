@@ -190,7 +190,7 @@ func rgb(c int) color.RGBA {
 }
 
 func (s sketch) rect(x, y, w, h, c int) {
-	draw.Draw(s.img, image.Rect(x, y, x+w, y+h), image.NewUniform(rgb(c)), image.Point{}, draw.Src)
+	fillRGBARect(s.img, x, y, w, h, c)
 }
 
 func (s sketch) label(x, y, scale, c int, str string) {

@@ -8,7 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AttentionKind is what an agent or a workspace waits on, the one ranking the sidebar, the inbox, Bots, the Dock badge and OpenAttention share. Kinds order by urgency, most urgent first, so a smaller kind outranks a larger one.
+// AttentionKind is what a session or a workspace waits on, the one ranking the sidebar, the inbox, Bots, the Dock badge and OpenAttention share. Kinds order by urgency, most urgent first, so a smaller kind outranks a larger one.
 type AttentionKind int
 
 // Attention kinds, most urgent first. A new kind must be placed in every switch over kinds (attentionInboxSection, the theme's glyphs); TestAttentionKindsPlaced fails until it is.
@@ -23,7 +23,7 @@ const (
 	AttentionUsageLimited
 	// AttentionReady is an unread finish, ready for review.
 	AttentionReady
-	// AttentionWorking is an agent running its turn, or waiting between two turns for other agents, its own subagents or a lock.
+	// AttentionWorking is a session running its turn, or waiting between two turns for other sessions, its own subagents or a lock.
 	AttentionWorking
 	// AttentionSnoozed is a workspace snoozed until its wake time.
 	AttentionSnoozed
@@ -37,21 +37,21 @@ var AttentionKinds = []AttentionKind{AttentionPermission, AttentionQuestion, Att
 // NeedsUser reports whether the kind asks something of the user: everything up to an unread finish. The Dock badge counts workspaces of kinds up to AttentionUsageLimited.
 func (k AttentionKind) NeedsUser() bool { return k <= AttentionReady }
 
-// AgentAttention classifies one agent, as protocol.AgentStateBucket does, telling a question or plan apart from a permission prompt. An archived agent is idle.
-func AgentAttention(a protocol.AgentSnapshot) AttentionKind {
+// SessionAttention classifies one session, as protocol.SessionStateBucket does, telling a question or plan apart from a permission prompt. An archived session is idle.
+func SessionAttention(a protocol.SessionSnapshot) AttentionKind {
 	switch {
 	case a.Archived:
 		return AttentionIdle
-	case protocol.AgentNeedsInput(a):
+	case protocol.SessionNeedsInput(a):
 		if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
 			return AttentionQuestion
 		}
 		return AttentionPermission
-	case a.UsageLimit.WaitingForReset() && a.Status == protocol.AgentStatusError:
+	case a.UsageLimit.WaitingForReset() && a.Status == protocol.SessionStatusError:
 		return AttentionUsageLimited
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return AttentionFailed
-	case protocol.AgentWorking(a):
+	case protocol.SessionWorking(a):
 		return AttentionWorking
 	case a.AttentionRequired:
 		return AttentionReady
@@ -59,34 +59,34 @@ func AgentAttention(a protocol.AgentSnapshot) AttentionKind {
 	return AttentionIdle
 }
 
-// RankedWorkspace is a workspace with its place in the ranking: its kind, the top-level agent that carries it (the zero agent when the workspace has none), how many other top-level agents also need the user, and since when it waits (for a kind that needs the user) or was last active (otherwise).
+// RankedWorkspace is a workspace with its place in the ranking: its kind, the top-level session that carries it (the zero session when the workspace has none), how many other top-level sessions also need the user, and since when it waits (for a kind that needs the user) or was last active (otherwise).
 type RankedWorkspace struct {
 	// HostID is the remote host the workspace belongs to (RemoteHost), "" for the active host's.
 	HostID    string
 	Workspace protocol.Workspace
 	Kind      AttentionKind
-	Top       protocol.AgentSnapshot
+	Top       protocol.SessionSnapshot
 	Others    int
 	Since     time.Time
 }
 
-// WorkspaceAttention ranks one workspace at now: its most urgent agent's kind, or AttentionSnoozed while it is snoozed; top is the top-level agent that kind belongs to, since a child agent or side chat waits through its top-level agent, whose chat carries its approvals; others counts the other top-level agents that need the user. An archived workspace is idle.
-func WorkspaceAttention(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) (kind AttentionKind, top protocol.AgentSnapshot, others int) {
-	r := rankWorkspace(ws, agents, now)
+// WorkspaceAttention ranks one workspace at now: its most urgent session's kind, or AttentionSnoozed while it is snoozed; top is the top-level session that kind belongs to, since a child session or side chat waits through its top-level session, whose chat carries its approvals; others counts the other top-level sessions that need the user. An archived workspace is idle.
+func WorkspaceAttention(ws protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) (kind AttentionKind, top protocol.SessionSnapshot, others int) {
+	r := rankWorkspace(ws, sessions, now)
 	return r.Kind, r.Top, r.Others
 }
 
-// RankWorkspace ranks one workspace at now: its kind, the agent that carries it, and since when it waits or was last active.
-func RankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) RankedWorkspace {
-	return rankWorkspace(ws, agents, now)
+// RankWorkspace ranks one workspace at now: its kind, the session that carries it, and since when it waits or was last active.
+func RankWorkspace(ws protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) RankedWorkspace {
+	return rankWorkspace(ws, sessions, now)
 }
 
 // RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first; within the others the most recently active.
-func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) []RankedWorkspace {
+func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) []RankedWorkspace {
 	if len(workspaces) == 0 {
 		return nil
 	}
-	metas := rankHostMetas(0, workspaces, agents, now, nil)
+	metas := rankHostMetas(0, workspaces, sessions, now, nil)
 	sortRankMetas(metas)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
@@ -98,15 +98,15 @@ func RankWorkspaces(workspaces []protocol.Workspace, agents []protocol.AgentSnap
 			Since:     m.since,
 		}
 		if m.topIdx >= 0 {
-			r.Top = agents[m.topIdx]
+			r.Top = sessions[m.topIdx]
 		}
 		out[i] = r
 	}
 	return out
 }
 
-// RankAllWorkspaces ranks the active host's workspaces (when local) together with those of the remote hosts, in one order as RankWorkspaces ranks one host's; each host's workspaces rank against its own agents, and a remote one carries its host's ID.
-func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, remote []RemoteHost, now time.Time) []RankedWorkspace {
+// RankAllWorkspaces ranks the active host's workspaces (when local) together with those of the remote hosts, in one order as RankWorkspaces ranks one host's; each host's workspaces rank against its own sessions, and a remote one carries its host's ID.
+func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, remote []RemoteHost, now time.Time) []RankedWorkspace {
 	total := 0
 	if local {
 		total += len(workspaces)
@@ -119,10 +119,10 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, agents []pro
 	}
 	metas := make([]rankMeta, 0, total)
 	if local {
-		metas = rankHostMetas(-1, workspaces, agents, now, metas)
+		metas = rankHostMetas(-1, workspaces, sessions, now, metas)
 	}
 	for i := range remote {
-		metas = rankHostMetas(i, remote[i].Workspaces, remote[i].Agents, now, metas)
+		metas = rankHostMetas(i, remote[i].Workspaces, remote[i].Sessions, now, metas)
 	}
 	sortRankMetas(metas)
 	out := make([]RankedWorkspace, len(metas))
@@ -136,7 +136,7 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, agents []pro
 				Since:     m.since,
 			}
 			if m.topIdx >= 0 {
-				r.Top = agents[m.topIdx]
+				r.Top = sessions[m.topIdx]
 			}
 			out[i] = r
 		} else {
@@ -149,7 +149,7 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, agents []pro
 				Since:     m.since,
 			}
 			if m.topIdx >= 0 {
-				r.Top = h.Agents[m.topIdx]
+				r.Top = h.Sessions[m.topIdx]
 			}
 			out[i] = r
 		}
@@ -168,16 +168,16 @@ type rankMeta struct {
 	since   time.Time
 }
 
-func rankHostMetas(hostIdx int, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time, out []rankMeta) []rankMeta {
+func rankHostMetas(hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, out []rankMeta) []rankMeta {
 	if len(workspaces) == 0 {
 		return out
 	}
 	wsSpan := make(map[string]idxSpan, len(workspaces))
-	nextIdx := make([]int, len(agents))
-	liveIdx := make(map[string]int, len(agents))
-	for i := range agents {
+	nextIdx := make([]int, len(sessions))
+	liveIdx := make(map[string]int, len(sessions))
+	for i := range sessions {
 		nextIdx[i] = -1
-		a := &agents[i]
+		a := &sessions[i]
 		wsID := a.WorkspaceID
 		if sp, ok := wsSpan[wsID]; ok {
 			nextIdx[sp.tail] = i
@@ -190,17 +190,17 @@ func rankHostMetas(hostIdx int, workspaces []protocol.Workspace, agents []protoc
 			liveIdx[a.ID] = i
 		}
 	}
-	return rankHostMetasIndexed(hostIdx, workspaces, agents, wsSpan, nextIdx, liveIdx, now, true, out)
+	return rankHostMetasIndexed(hostIdx, workspaces, sessions, wsSpan, nextIdx, liveIdx, now, true, out)
 }
 
-func rankHostMetasIndexed(hostIdx int, workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, wsSpan map[string]idxSpan, nextIdx []int, liveIdx map[string]int, now time.Time, needTop bool, out []rankMeta) []rankMeta {
+func rankHostMetasIndexed(hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, wsSpan map[string]idxSpan, nextIdx []int, liveIdx map[string]int, now time.Time, needTop bool, out []rankMeta) []rankMeta {
 	if cap(out)-len(out) < len(workspaces) {
 		grown := make([]rankMeta, len(out), len(out)+len(workspaces))
 		copy(grown, out)
 		out = grown
 	}
 	for wi := range workspaces {
-		out = append(out, rankWorkspaceMeta(hostIdx, wi, &workspaces[wi], agents, wsSpan, nextIdx, liveIdx, now, needTop))
+		out = append(out, rankWorkspaceMeta(hostIdx, wi, &workspaces[wi], sessions, wsSpan, nextIdx, liveIdx, now, needTop))
 	}
 	return out
 }
@@ -218,10 +218,10 @@ func sortRankMetas(out []rankMeta) {
 	})
 }
 
-func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, agents []protocol.AgentSnapshot, wsSpan map[string]idxSpan, nextIdx []int, liveIdx map[string]int, now time.Time, needTop bool) rankMeta {
+func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, sessions []protocol.SessionSnapshot, wsSpan map[string]idxSpan, nextIdx []int, liveIdx map[string]int, now time.Time, needTop bool) rankMeta {
 	m := rankMeta{hostIdx: hostIdx, wsIdx: wsIdx, topIdx: -1, kind: AttentionIdle, since: ws.UpdatedAt}
-	sp, hasAgents := wsSpan[ws.ID]
-	if !hasAgents {
+	sp, hasSessions := wsSpan[ws.ID]
+	if !hasSessions {
 		if !ws.Archived && ws.IsSnoozed(now) {
 			m.kind = AttentionSnoozed
 		}
@@ -230,8 +230,8 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, agents []prot
 	m.started = true
 	if ws.Archived {
 		for i := sp.head; i >= 0; i = nextIdx[i] {
-			if agents[i].UpdatedAt.After(m.since) {
-				m.since = agents[i].UpdatedAt
+			if sessions[i].UpdatedAt.After(m.since) {
+				m.since = sessions[i].UpdatedAt
 			}
 		}
 		return m
@@ -276,38 +276,38 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, agents []prot
 	}
 
 	for i := sp.head; i >= 0; i = nextIdx[i] {
-		a := &agents[i]
+		a := &sessions[i]
 		if a.UpdatedAt.After(m.since) {
 			m.since = a.UpdatedAt
 		}
 		if a.Archived {
 			continue
 		}
-		k := agentAttentionPtr(a)
+		k := sessionAttentionPtr(a)
 		if needTop && k.NeedsUser() {
-			topI := topAgentIndex(agents, liveIdx, ws.ID, i)
-			addNeed(agents[topI].ID)
+			topI := topSessionIndex(sessions, liveIdx, ws.ID, i)
+			addNeed(sessions[topI].ID)
 		}
-		if k < kind || (k == kind && k != AttentionIdle && (waitingIdx < 0 || a.UpdatedAt.After(agents[waitingIdx].UpdatedAt))) {
+		if k < kind || (k == kind && k != AttentionIdle && (waitingIdx < 0 || a.UpdatedAt.After(sessions[waitingIdx].UpdatedAt))) {
 			kind, waitingIdx = k, i
 		}
 	}
 	m.kind = kind
 	if kind != AttentionIdle && waitingIdx >= 0 {
 		if needTop {
-			topI := topAgentIndex(agents, liveIdx, ws.ID, waitingIdx)
+			topI := topSessionIndex(sessions, liveIdx, ws.ID, waitingIdx)
 			m.topIdx = topI
 			totalNeeding := needCount
 			if needOverflow != nil {
 				totalNeeding = len(needOverflow)
 			}
 			m.others = totalNeeding
-			if hasNeed(agents[topI].ID) {
+			if hasNeed(sessions[topI].ID) {
 				m.others--
 			}
 		}
 		if kind.NeedsUser() {
-			m.since = waitingSincePtr(&agents[waitingIdx])
+			m.since = waitingSincePtr(&sessions[waitingIdx])
 		}
 	}
 	if ws.IsSnoozed(now) {
@@ -316,16 +316,16 @@ func rankWorkspaceMeta(hostIdx, wsIdx int, ws *protocol.Workspace, agents []prot
 	return m
 }
 
-func waitingSincePtr(a *protocol.AgentSnapshot) time.Time {
+func waitingSincePtr(a *protocol.SessionSnapshot) time.Time {
 	if a.AttentionRequired && a.AttentionTimestamp != nil {
 		return *a.AttentionTimestamp
 	}
 	return a.UpdatedAt
 }
 
-func topAgentIndex(agents []protocol.AgentSnapshot, liveIdx map[string]int, wsID string, idx int) int {
-	a := &agents[idx]
-	if a.ParentAgentID == "" {
+func topSessionIndex(sessions []protocol.SessionSnapshot, liveIdx map[string]int, wsID string, idx int) int {
+	a := &sessions[idx]
+	if a.ParentSessionID == "" {
 		return idx
 	}
 	var visited [8]int
@@ -334,12 +334,12 @@ func topAgentIndex(agents []protocol.AgentSnapshot, liveIdx map[string]int, wsID
 	var overflow map[int]struct{}
 	cur := idx
 	for {
-		parentID := agents[cur].ParentAgentID
+		parentID := sessions[cur].ParentSessionID
 		if parentID == "" {
 			return cur
 		}
 		pIdx, ok := liveIdx[parentID]
-		if !ok || agents[pIdx].WorkspaceID != wsID {
+		if !ok || sessions[pIdx].WorkspaceID != wsID {
 			return cur
 		}
 		if overflow != nil {
@@ -373,9 +373,9 @@ func topAgentIndex(agents []protocol.AgentSnapshot, liveIdx map[string]int, wsID
 	}
 }
 
-func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) RankedWorkspace {
+func rankWorkspace(ws protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) RankedWorkspace {
 	r := RankedWorkspace{Workspace: ws, Kind: AttentionIdle, Since: ws.UpdatedAt}
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID == ws.ID && a.UpdatedAt.After(r.Since) {
 			r.Since = a.UpdatedAt
 		}
@@ -383,8 +383,8 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	if ws.Archived {
 		return r
 	}
-	var waiting protocol.AgentSnapshot
-	r.Kind, r.Top, waiting, r.Others = agentsAttention(agents, ws.ID)
+	var waiting protocol.SessionSnapshot
+	r.Kind, r.Top, waiting, r.Others = sessionsAttention(sessions, ws.ID)
 	if r.Kind.NeedsUser() {
 		r.Since = waitingSince(waiting)
 	}
@@ -394,18 +394,18 @@ func rankWorkspace(ws protocol.Workspace, agents []protocol.AgentSnapshot, now t
 	return r
 }
 
-// waitingSince is since when an agent that needs the user does.
-func waitingSince(a protocol.AgentSnapshot) time.Time {
+// waitingSince is since when a session that needs the user does.
+func waitingSince(a protocol.SessionSnapshot) time.Time {
 	if a.AttentionRequired && a.AttentionTimestamp != nil {
 		return *a.AttentionTimestamp
 	}
 	return a.UpdatedAt
 }
 
-// liveAgents are the agents of workspace wsID that are not archived, by ID.
-func liveAgents(agents []protocol.AgentSnapshot, wsID string) map[string]protocol.AgentSnapshot {
-	live := map[string]protocol.AgentSnapshot{}
-	for _, a := range agents {
+// liveSessions are the sessions of workspace wsID that are not archived, by ID.
+func liveSessions(sessions []protocol.SessionSnapshot, wsID string) map[string]protocol.SessionSnapshot {
+	live := map[string]protocol.SessionSnapshot{}
+	for _, a := range sessions {
 		if a.WorkspaceID == wsID && !a.Archived {
 			live[a.ID] = a
 		}
@@ -413,11 +413,11 @@ func liveAgents(agents []protocol.AgentSnapshot, wsID string) map[string]protoco
 	return live
 }
 
-// topAgent is the top-level agent a belongs to among live, a itself when it is one.
-func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) protocol.AgentSnapshot {
+// topSession is the top-level session a belongs to among live, a itself when it is one.
+func topSession(live map[string]protocol.SessionSnapshot, a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	seen := map[string]bool{a.ID: true}
 	for {
-		parent, ok := live[a.ParentAgentID]
+		parent, ok := live[a.ParentSessionID]
 		if !ok || seen[parent.ID] {
 			return a
 		}
@@ -426,25 +426,25 @@ func topAgent(live map[string]protocol.AgentSnapshot, a protocol.AgentSnapshot) 
 	}
 }
 
-// agentsAttention collapses the live agents of workspace wsID into its most urgent kind, the most recently active agent on a tie. top is the top-level agent the winner waits through, waiting the winner itself, and others the number of other top-level agents that need the user.
-func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.AgentSnapshot, others int) {
-	live := liveAgents(agents, wsID)
+// sessionsAttention collapses the live sessions of workspace wsID into its most urgent kind, the most recently active session on a tie. top is the top-level session the winner waits through, waiting the winner itself, and others the number of other top-level sessions that need the user.
+func sessionsAttention(sessions []protocol.SessionSnapshot, wsID string) (kind AttentionKind, top, waiting protocol.SessionSnapshot, others int) {
+	live := liveSessions(sessions, wsID)
 	if len(live) == 0 {
 		return AttentionIdle, top, waiting, 0
 	}
-	topOf := func(a protocol.AgentSnapshot) protocol.AgentSnapshot {
-		if a.ParentAgentID == "" {
+	topOf := func(a protocol.SessionSnapshot) protocol.SessionSnapshot {
+		if a.ParentSessionID == "" {
 			return a
 		}
-		return topAgent(live, a)
+		return topSession(live, a)
 	}
 	kind = AttentionIdle
 	var needing map[string]bool
-	for _, a := range agents {
+	for _, a := range sessions {
 		if a.WorkspaceID != wsID || a.Archived {
 			continue
 		}
-		k := AgentAttention(a)
+		k := SessionAttention(a)
 		if k.NeedsUser() {
 			if needing == nil {
 				needing = make(map[string]bool, 4)
@@ -466,7 +466,7 @@ func agentsAttention(agents []protocol.AgentSnapshot, wsID string) (kind Attenti
 	return kind, top, waiting, others
 }
 
-// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running agents Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
+// attentionInboxSection places a workspace kind in the sidebar's status list: a permission or a question is Needs you, an error or a usage limit Failed, an unread finish Ready, running sessions Working, a snoozed workspace Snoozed, and an idle one Ready until the user marks it Done, unless an active automation keeps it Working.
 func attentionInboxSection(k AttentionKind, automated bool) string {
 	switch k {
 	case AttentionPermission, AttentionQuestion:
@@ -489,11 +489,11 @@ func attentionInboxSection(k AttentionKind, automated bool) string {
 }
 
 // BadgeCount is the number on the app's icon: the workspaces whose kind is at most AttentionUsageLimited, those that wait on the user to act. Archived and snoozed workspaces never count.
-func BadgeCount(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot, now time.Time) int {
-	if len(workspaces) == 0 || len(agents) == 0 {
+func BadgeCount(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) int {
+	if len(workspaces) == 0 || len(sessions) == 0 {
 		return 0
 	}
-	// A workspace counts iff it is neither archived nor snoozed and has at least one live agent with AgentAttention <= AttentionUsageLimited.
+	// A workspace counts iff it is neither archived nor snoozed and has at least one live session with SessionAttention <= AttentionUsageLimited.
 	var eligible map[string]struct{}
 	for i := range workspaces {
 		w := &workspaces[i]
@@ -509,15 +509,15 @@ func BadgeCount(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 		return 0
 	}
 	n := 0
-	for i := range agents {
-		a := &agents[i]
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
 		if _, ok := eligible[a.WorkspaceID]; !ok {
 			continue
 		}
-		if AgentAttention(*a) <= AttentionUsageLimited {
+		if SessionAttention(*a) <= AttentionUsageLimited {
 			n++
 			delete(eligible, a.WorkspaceID)
 			if len(eligible) == 0 {

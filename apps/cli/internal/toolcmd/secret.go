@@ -19,7 +19,7 @@ import (
 
 // NewSecretCmd manages write-only secrets: values are read from stdin or a prompt that does not echo, and no command prints one back (Amp's secret store).
 func NewSecretCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "secret", Short: "Manage write-only secrets injected into agents, terminals and scripts as environment variables"}
+	cmd := &cobra.Command{Use: "secret", Short: "Manage write-only secrets injected into sessions, terminals and scripts as environment variables"}
 	var scope secretScopeFlags
 	setCmd := &cobra.Command{
 		Use:   "set <NAME>",

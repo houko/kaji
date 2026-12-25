@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-// searchBackfill indexes, in the background, the agent timelines recorded before the search index existed (see store.BackfillSearchIndex).
+// searchBackfill indexes, in the background, the session timelines recorded before the search index existed (see store.BackfillSearchIndex).
 type searchBackfill struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -19,7 +19,7 @@ func (d *Daemon) startSearchBackfill() {
 	d.searchBackfill = searchBackfill{cancel: cancel, done: done}
 	go func() {
 		defer close(done)
-		if err := d.agents.BackfillSearchIndex(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		if err := d.sessions.BackfillSearchIndex(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			d.logger().Warn("search index backfill", "err", err)
 		}
 	}()

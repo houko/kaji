@@ -3,9 +3,16 @@
 package nettunnel
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net"
 	"net/netip"
+	"sync"
 	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestDestinationPolicy(t *testing.T) {
@@ -54,4 +61,132 @@ func TestTicketsAreSingleUseAndRevocable(t *testing.T) {
 	if _, ok := s.RedeemTicket(b.Ticket); ok {
 		t.Fatal("revoked ticket must not redeem")
 	}
+}
+
+func TestSessionFlowControlAndEcho(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				_, _ = io.Copy(conn, conn)
+			}(c)
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	svc := NewService(Options{})
+	defer svc.Close()
+
+	clientT, serverT := newMemTransportPair()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		svc.Serve(ctx, serverT, "test")
+	}()
+
+	sendFrame := func(f protocol.NetTunnelFrame) {
+		raw, err := protocol.EncodeNetTunnelFrame(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := clientT.Write(ctx, websocket.MessageBinary, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sendFrame(protocol.NetTunnelFrame{Type: protocol.NetTunnelOpen, StreamID: 1, Host: "127.0.0.1", Port: uint16(port)})
+	_, raw, err := clientT.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := protocol.DecodeNetTunnelFrame(raw)
+	if err != nil || opened.Type != protocol.NetTunnelOpened {
+		t.Fatalf("expected Opened, got %+v %v", opened, err)
+	}
+
+	// Send 1.5 MiB (exceeds 512 KiB stream window) in mixed chunk sizes and verify exact byte-for-byte echo.
+	want := bytes.Repeat([]byte("tunnel-flow-control-check-012345"), 48*1024)
+	var (
+		winMu      sync.Mutex
+		winCond    = sync.NewCond(&winMu)
+		streamCred = int64(opened.Window)
+		connCred   = int64(protocol.NetTunnelInitialConnWindow)
+		got        bytes.Buffer
+		readDone   = make(chan struct{})
+	)
+	got.Grow(len(want))
+
+	go func() {
+		defer close(readDone)
+		var pStream, pConn uint32
+		for got.Len() < len(want) {
+			_, raw, err := clientT.Read(ctx)
+			if err != nil {
+				return
+			}
+			f, err := protocol.DecodeNetTunnelFrame(raw)
+			if err != nil {
+				return
+			}
+			switch f.Type {
+			case protocol.NetTunnelData:
+				got.Write(f.Data)
+				n := uint32(len(f.Data))
+				pStream += n
+				pConn += n
+				if pStream >= 64*1024 {
+					sendFrame(protocol.NetTunnelFrame{Type: protocol.NetTunnelWindowUpdate, StreamID: 1, Window: pStream})
+					pStream = 0
+				}
+				if pConn >= 256*1024 {
+					sendFrame(protocol.NetTunnelFrame{Type: protocol.NetTunnelWindowUpdate, StreamID: 0, Window: pConn})
+					pConn = 0
+				}
+			case protocol.NetTunnelWindowUpdate:
+				winMu.Lock()
+				if f.StreamID == 0 {
+					connCred += int64(f.Window)
+				} else {
+					streamCred += int64(f.Window)
+				}
+				winCond.Broadcast()
+				winMu.Unlock()
+			}
+		}
+	}()
+
+	chunkSizes := []int{777, 4096, 16384, 32768}
+	sent := 0
+	for i := 0; sent < len(want); i++ {
+		n := min(chunkSizes[i%len(chunkSizes)], len(want)-sent)
+		winMu.Lock()
+		for streamCred < int64(n) || connCred < int64(n) {
+			winCond.Wait()
+		}
+		streamCred -= int64(n)
+		connCred -= int64(n)
+		winMu.Unlock()
+		sendFrame(protocol.NetTunnelFrame{Type: protocol.NetTunnelData, StreamID: 1, Data: want[sent : sent+n]})
+		sent += n
+	}
+	<-readDone
+	if !bytes.Equal(got.Bytes(), want) {
+		t.Fatalf("echo mismatch: got %d bytes, want %d bytes", got.Len(), len(want))
+	}
+	cancel()
+	_ = clientT.Close(websocket.StatusNormalClosure, "")
+	_ = serverT.Close(websocket.StatusNormalClosure, "")
+	wg.Wait()
 }

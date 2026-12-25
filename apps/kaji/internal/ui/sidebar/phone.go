@@ -329,7 +329,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 				return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 			}},
 			core.Show{When: isEmpty, Then: func(cx *core.Scope) core.Node { return phoneEmpty(cx, app) }, Else: func(cx *core.Scope) core.Node {
-				return core.Each(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+				return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, equalSidebarSection, func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 					return phoneSection(cx, app, item, l)
 				})
 			}},
@@ -368,7 +368,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 		return core.View{TestID: "sidebar-group-" + item().Key, Children: []core.Node{
 			header,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Children: []core.Node{core.Each(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+				return core.View{Children: []core.Node{core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, equalWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
 					slot := func() treeSlot { return treeSlot{} }
 					if nested {
 						slot = func() treeSlot {
@@ -441,7 +441,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 	}}
 	if project && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
 		id := item().ProjectID
-		kids = append(kids, phone.IconButton{TestID: "spaces-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewAgent(cx) + ", " + title() }, Tint: colors.Muted, OnPress: func() { app.Shell.OpenCompose(state.ComposeTarget{Project: id}) }})
+		kids = append(kids, phone.IconButton{TestID: "spaces-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + title() }, Tint: colors.Muted, OnPress: func() { app.Shell.OpenCompose(state.ComposeTarget{Project: id}) }})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: kids}
 }
@@ -475,7 +475,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	id := item().ID
 	menuOpen := core.NewSignal(cx, false)
 	now := usageview.MinuteClock(cx)
-	summary := core.NewMemo(cx, func() wsAgentSummary { return l.idx.summaryFor(id) }).Get
+	summary := core.NewMemo(cx, func() wsSessionSummary { return l.idx.summaryFor(id) }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return kindFromSummary(item(), summary(), time.Now())
 	}).Get
@@ -497,9 +497,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	}
 	stateWord := core.NewMemo(cx, func() string {
 		if working() {
-			wsAgents := l.idx.agentsFor(id)
-			_, top, _ := state.WorkspaceAttention(item(), wsAgents, now.Get())
-			return cmp.Or(theme.WorkingLabel(cx, wsAgents, id, top), theme.AttentionLabel(cx, state.AttentionWorking))
+			wsSessions := l.idx.sessionsFor(id)
+			_, top, _ := state.WorkspaceAttention(item(), wsSessions, now.Get())
+			return cmp.Or(theme.WorkingLabel(cx, wsSessions, id, top), theme.AttentionLabel(cx, state.AttentionWorking))
 		}
 		return rowStatusTextFromSummary(cx, app, item(), summary(), l.idx, kind(), now.Get(), phoneAge(cx, now.Get()))
 	}).Get
@@ -624,7 +624,7 @@ func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 			}
 			return []base.SwipeAction{
 				action("pin", lucide.Pin, pin, colors.Surface3, colors.Text, func() { sh.TogglePin(id) }),
-				action("archive", lucide.Archive, func() string { return locales.AgentArchive(cx) }, colors.Danger, colors.Background, func() { sh.ConfirmArchiveWorkspace(item(), false) }),
+				action("archive", lucide.Archive, func() string { return locales.SessionArchive(cx) }, colors.Danger, colors.Background, func() { sh.ConfirmArchiveWorkspace(item(), false) }),
 			}
 		}}
 }
@@ -646,7 +646,7 @@ func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		return core.Show{When: when, Then: func(*core.Scope) core.Node { return theme.IconOf(svg, 14, colors.Faint) }}
 	}
 	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
-		return idx.agents.Get().provenanceOf(item())
+		return idx.sessions.Get().provenanceOf(item())
 	}).Get
 	counts := func() *protocol.CheckoutStatus {
 		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
@@ -749,7 +749,7 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 	return core.Show{When: func() bool { return len(rows()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
 			phone.SectionHeader(cx, func() string { return locales.HostOtherHosts(cx) }, nil),
-			core.Each(rows, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID }, func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
+			core.EachFunc(rows, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID }, equalHostWorkspace, func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
 				key := item().HostID + "-" + item().Workspace.ID
 				canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
 				menuOpen := core.NewSignal(cx, false)

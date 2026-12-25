@@ -64,7 +64,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 	}).Get
 	list := phone.Column("team-list",
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
-		core.Each(rooms, func(r teamRoom) string { return r.Key }, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
+		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return room().Name }, nil),
 				core.Each(func() []string { return room().People }, func(id string) string { return id }, func(cx *core.Scope, id func() string, _ func() int) core.Node {
@@ -314,9 +314,9 @@ func (t workTeam) line(cx *core.Scope, e controlEmployee) teamLine {
 // open goes to e's conversation when there is one, else to the page about them.
 func (t workTeam) open(e controlEmployee) {
 	switch r, ok := t.row(e); {
-	case ok && (r.Agent.ID != "" || r.Workspace.ID != ""):
+	case ok && (r.Session.ID != "" || r.Workspace.ID != ""):
 		t.app.Control.Open(r)
-	case e.AgentID != "" && t.app.OpenAgent(e.AgentID):
+	case e.SessionID != "" && t.app.OpenSession(e.SessionID):
 	case e.StaffRecord == nil && e.BotID != "":
 		t.app.Bots.SelectBot(e.BotID)
 	default:
@@ -382,8 +382,8 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 	add := func() string { return locales.PhWorkNewGroup(cx) }
 	away := func() bool { return !phone.Online(app) }
 	list := phone.Column("team-group-list",
-		core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
-			active := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.GroupActiveAgents(g().ID) }, nil).Get
+		core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup, func(cx *core.Scope, g func() protocol.BotGroup, _ func() int) core.Node {
+			active := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return app.Bots.GroupActiveSessions(g().ID) }, nil).Get
 			members := func() []protocol.Bot {
 				var out []protocol.Bot
 				for _, id := range g().MemberBotIDs {
@@ -396,7 +396,7 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 			return workRow{
 				TestID: "bots-hub-group-" + g().ID,
 				Avatar: groupFaces(cx, app, phone.AvatarTeam, members, func() phone.Badge {
-					if slices.ContainsFunc(active(), func(a protocol.AgentSnapshot) bool { return len(a.PendingPermissions) > 0 }) {
+					if slices.ContainsFunc(active(), func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) > 0 }) {
 						return phone.Approve
 					} else if len(active()) > 0 {
 						return phone.Working

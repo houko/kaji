@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DownloadPage } from "../../components/download/DownloadPage";
-import { buildPageHead } from "../../data/seo";
+import { buildPageHeadFor } from "../../data/seo-head";
 
 export const Route = createFileRoute("/{-$locale}/download")({
-  head: ({ params }) => buildPageHead("/download", params.locale),
+  head: ({ params, match }) => buildPageHeadFor("/download", params.locale, match.context.t),
   component: DownloadPage,
 });

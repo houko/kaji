@@ -29,18 +29,18 @@ func Root(cx *core.Scope) core.Node {
 		opts.BackendKey, _ = backendrelease.Key(projectConfig)
 	}
 	if opts.DaemonURL == "" {
-		server, agent := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_AGENT")
+		server, session := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_SESSION")
 		_ = os.Unsetenv("KAJI_RESTART_SERVER")
-		_ = os.Unsetenv("KAJI_RESTART_AGENT")
-		if server != "" && agent != "" {
-			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+		_ = os.Unsetenv("KAJI_RESTART_SESSION")
+		if server != "" && session != "" {
+			opts.LaunchSession = &state.SessionDeepLink{ServerID: server, SessionID: session}
 			opts.SkipFirstRun = true
 		}
 	}
 	if developmentRevision != "" && opts.DaemonURL != "" {
-		server, agent := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_AGENT")
-		if server != "" && agent != "" {
-			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+		server, session := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_SESSION")
+		if server != "" && session != "" {
+			opts.LaunchSession = &state.SessionDeepLink{ServerID: server, SessionID: session}
 			opts.SkipFirstRun = true
 		}
 	}
