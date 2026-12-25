@@ -1,12 +1,29 @@
 package state
 
 import (
-	"sort"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type rankScratch struct {
+	wsSpan  map[string]idxSpan
+	liveIdx map[string]int
+	nextIdx []int
+	metas   []rankMeta
+}
+
+var rankScratchPool = sync.Pool{
+	New: func() any {
+		return &rankScratch{
+			wsSpan:  make(map[string]idxSpan, 64),
+			liveIdx: make(map[string]int, 128),
+		}
+	},
+}
 
 // AttentionKind is what a session or a workspace waits on, the one ranking the sidebar, the inbox, Bots, the Dock badge and OpenAttention share. Kinds order by urgency, most urgent first, so a smaller kind outranks a larger one.
 type AttentionKind int
@@ -86,7 +103,15 @@ func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.Session
 	if len(workspaces) == 0 {
 		return nil
 	}
-	metas := rankHostMetas(0, workspaces, sessions, now, nil)
+	sc := rankScratchPool.Get().(*rankScratch)
+	defer func() {
+		clear(sc.wsSpan)
+		clear(sc.liveIdx)
+		sc.metas = sc.metas[:0]
+		rankScratchPool.Put(sc)
+	}()
+	metas := rankHostMetasScratch(sc, 0, workspaces, sessions, now, sc.metas[:0])
+	sc.metas = metas
 	sortRankMetas(metas)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
@@ -117,13 +142,28 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []p
 	if total == 0 {
 		return nil
 	}
-	metas := make([]rankMeta, 0, total)
+	sc := rankScratchPool.Get().(*rankScratch)
+	defer func() {
+		clear(sc.wsSpan)
+		clear(sc.liveIdx)
+		sc.metas = sc.metas[:0]
+		rankScratchPool.Put(sc)
+	}()
+	if cap(sc.metas) < total {
+		sc.metas = make([]rankMeta, 0, total)
+	} else {
+		sc.metas = sc.metas[:0]
+	}
+	metas := sc.metas
 	if local {
-		metas = rankHostMetas(-1, workspaces, sessions, now, metas)
+		metas = rankHostMetasScratch(sc, -1, workspaces, sessions, now, metas)
 	}
 	for i := range remote {
-		metas = rankHostMetas(i, remote[i].Workspaces, remote[i].Sessions, now, metas)
+		clear(sc.wsSpan)
+		clear(sc.liveIdx)
+		metas = rankHostMetasScratch(sc, i, remote[i].Workspaces, remote[i].Sessions, now, metas)
 	}
+	sc.metas = metas
 	sortRankMetas(metas)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
@@ -168,13 +208,18 @@ type rankMeta struct {
 	since   time.Time
 }
 
-func rankHostMetas(hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, out []rankMeta) []rankMeta {
+func rankHostMetasScratch(sc *rankScratch, hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, out []rankMeta) []rankMeta {
 	if len(workspaces) == 0 {
 		return out
 	}
-	wsSpan := make(map[string]idxSpan, len(workspaces))
-	nextIdx := make([]int, len(sessions))
-	liveIdx := make(map[string]int, len(sessions))
+	wsSpan := sc.wsSpan
+	liveIdx := sc.liveIdx
+	if cap(sc.nextIdx) < len(sessions) {
+		sc.nextIdx = make([]int, len(sessions))
+	} else {
+		sc.nextIdx = sc.nextIdx[:len(sessions)]
+	}
+	nextIdx := sc.nextIdx
 	for i := range sessions {
 		nextIdx[i] = -1
 		a := &sessions[i]
@@ -206,15 +251,17 @@ func rankHostMetasIndexed(hostIdx int, workspaces []protocol.Workspace, sessions
 }
 
 func sortRankMetas(out []rankMeta) {
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := &out[i], &out[j]
+	slices.SortStableFunc(out, func(a, b rankMeta) int {
 		if a.kind != b.kind {
-			return a.kind < b.kind
+			if a.kind < b.kind {
+				return -1
+			}
+			return 1
 		}
 		if a.kind.NeedsUser() {
-			return a.since.Before(b.since)
+			return a.since.Compare(b.since)
 		}
-		return a.since.After(b.since)
+		return b.since.Compare(a.since)
 	})
 }
 

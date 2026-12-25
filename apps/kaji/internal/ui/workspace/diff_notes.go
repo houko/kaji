@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
@@ -44,11 +46,23 @@ func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchor
 		if len(anchored) == 0 {
 			return anchoredNotesIndex{}
 		}
+		counts := make(map[string]int, len(anchored))
+		for i := range anchored {
+			counts[anchored[i].File]++
+		}
+		slab := make([]protocol.ReviewNote, len(anchored))
 		idx := anchoredNotesIndex{
-			byFile: make(map[string][]protocol.ReviewNote, len(anchored)),
+			byFile: make(map[string][]protocol.ReviewNote, len(counts)),
 			byID:   make(map[string]protocol.ReviewNote, len(anchored)),
 		}
-		for _, n := range anchored {
+		off := 0
+		for i := range anchored {
+			n := anchored[i]
+			if _, ok := idx.byFile[n.File]; !ok {
+				cnt := counts[n.File]
+				idx.byFile[n.File] = slab[off : off : off+cnt]
+				off += cnt
+			}
 			idx.byFile[n.File] = append(idx.byFile[n.File], n)
 			idx.byID[n.ID] = n
 		}
@@ -128,10 +142,52 @@ func notesToAnnotations(notes []protocol.ReviewNote) []basediff.Annotation {
 	return out
 }
 
+type annotationCacheEntry struct {
+	notes  []protocol.ReviewNote // keeps backing array pinned so SliceData identity cannot be reused by GC
+	byFile map[string][]basediff.Annotation
+}
+
+var reviewAnnotationCache atomic.Pointer[annotationCacheEntry]
+
+func cachedAnnotationsByFile(anchored []protocol.ReviewNote) map[string][]basediff.Annotation {
+	if len(anchored) == 0 {
+		return nil
+	}
+	if entry := reviewAnnotationCache.Load(); entry != nil && len(entry.notes) == len(anchored) && unsafe.SliceData(entry.notes) == unsafe.SliceData(anchored) {
+		return entry.byFile
+	}
+	counts := make(map[string]int, len(anchored))
+	for i := range anchored {
+		counts[anchored[i].File]++
+	}
+	slab := make([]basediff.Annotation, len(anchored))
+	byFile := make(map[string][]basediff.Annotation, len(counts))
+	off := 0
+	for i := range anchored {
+		n := &anchored[i]
+		if _, ok := byFile[n.File]; !ok {
+			cnt := counts[n.File]
+			byFile[n.File] = slab[off : off : off+cnt]
+			off += cnt
+		}
+		side := basediff.New
+		if n.OnOldSide() {
+			side = basediff.Old
+		}
+		byFile[n.File] = append(byFile[n.File], basediff.Annotation{ID: n.ID, Side: side, Line: n.EndLine})
+	}
+	reviewAnnotationCache.Store(&annotationCacheEntry{notes: anchored, byFile: byFile})
+	return byFile
+}
+
 // reviewNoteAnnotations are a file's notes as the diff view's annotations, each under the last of its lines.
 func reviewNoteAnnotations(app *state.AppState, path func() string) func() []basediff.Annotation {
 	return func() []basediff.Annotation {
-		return notesToAnnotations(fileReviewNotes(app, path()))
+		anchored := app.ReviewNotes.Anchored()
+		if len(anchored) == 0 {
+			return nil
+		}
+		return cachedAnnotationsByFile(anchored)[path()]
 	}
 }
 

@@ -299,7 +299,7 @@ func (m nodeMetric) render(cx *core.Scope) core.Node {
 func drawNodeChart(d *core.Drawing, size core.Size, values []float64, top float64, line, base core.Color) {
 	const pad = 3
 	w, h := float32(size.Width)-2*pad, float32(size.Height)-pad-1
-	d.SetFillColor(base).FillRect(0, float32(size.Height)-1, float32(size.Width), 1)
+	d.SetFillColor(base).BeginPath().Rect(0, float32(size.Height)-1, float32(size.Width), 1).Fill()
 	if len(values) == 0 || w <= 0 {
 		return
 	}

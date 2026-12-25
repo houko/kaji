@@ -446,3 +446,24 @@ func TestExtractFileLinkTokensEquivalence(t *testing.T) {
 		t.Errorf("diffLanguageForPath(Makefile) = %q, want Makefile", got)
 	}
 }
+
+func TestCachedAnnotationsByFileParity(t *testing.T) {
+	notes := []protocol.ReviewNote{
+		{ID: "n1", File: "a.go", Side: protocol.ReviewNoteSideNew, EndLine: 10},
+		{ID: "n2", File: "b.go", Side: protocol.ReviewNoteSideOld, EndLine: 3},
+		{ID: "n3", File: "a.go", Side: protocol.ReviewNoteSideNew, EndLine: 25},
+	}
+	byFile := cachedAnnotationsByFile(notes)
+	if len(byFile) != 2 || len(byFile["a.go"]) != 2 || len(byFile["b.go"]) != 1 {
+		t.Fatalf("unexpected byFile: %+v", byFile)
+	}
+	if got := cachedAnnotationsByFile(notes); len(got["a.go"]) != 2 || got["a.go"][0].ID != "n1" || got["a.go"][1].Line != 25 || got["b.go"][0].ID != "n2" {
+		t.Fatalf("cache hit mismatch: %+v", got)
+	}
+	// Fresh slice with updated notes invalidates cache cleanly.
+	updated := []protocol.ReviewNote{{ID: "n4", File: "c.go", Side: protocol.ReviewNoteSideNew, EndLine: 7}}
+	byFile2 := cachedAnnotationsByFile(updated)
+	if len(byFile2) != 1 || len(byFile2["c.go"]) != 1 || byFile2["c.go"][0].ID != "n4" {
+		t.Fatalf("cache invalidation mismatch: %+v", byFile2)
+	}
+}

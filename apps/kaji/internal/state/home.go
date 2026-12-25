@@ -4,12 +4,44 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+type homeDecisionEntry struct {
+	hasCard     bool
+	primary     decisionCardRef
+	subStart    int
+	subEnd      int
+	hostID      string
+	serverID    string
+	remoteHost  bool
+}
+
+type homeViewScratch struct {
+	rankedIdx   map[string]int
+	expandedSet map[string]struct{}
+	localTree   sessionTreeIndex
+	hasLocal    bool
+	scopeBuf    []int
+	cardRefs    []decisionCardRef
+	subRefs     []decisionCardRef
+	decisions   []homeDecisionEntry
+	keySpans    []int
+}
+
+var homeViewScratchPool = sync.Pool{
+	New: func() any {
+		return &homeViewScratch{
+			rankedIdx:   make(map[string]int, 64),
+			expandedSet: make(map[string]struct{}, 8),
+		}
+	},
+}
 
 // --- Navigation ---
 
@@ -271,7 +303,26 @@ func WaitSummary(r RankedWorkspace, sessions []protocol.SessionSnapshot) string 
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
 func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
-	rankedIdx := make(map[string]int, len(ranking))
+	sc := homeViewScratchPool.Get().(*homeViewScratch)
+	defer func() {
+		clear(sc.rankedIdx)
+		if len(sc.expandedSet) > 0 {
+			clear(sc.expandedSet)
+		}
+		if sc.hasLocal {
+			sc.localTree.clearForPool()
+			sc.hasLocal = false
+		}
+		sc.scopeBuf = sc.scopeBuf[:0]
+		sc.cardRefs = sc.cardRefs[:0]
+		sc.subRefs = sc.subRefs[:0]
+		clear(sc.decisions)
+		sc.decisions = sc.decisions[:0]
+		sc.keySpans = sc.keySpans[:0]
+		homeViewScratchPool.Put(sc)
+	}()
+
+	rankedIdx := sc.rankedIdx
 	for i := range ranking {
 		key := ranking[i].Workspace.ID
 		if ranking[i].HostID != "" {
@@ -281,19 +332,19 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 	}
 	var expandedSet map[string]struct{}
 	if len(expanded) > 0 {
-		expandedSet = make(map[string]struct{}, len(expanded))
+		expandedSet = sc.expandedSet
 		for _, k := range expanded {
 			expandedSet[k] = struct{}{}
 		}
 	}
-	var localIdx *sessionTreeIndex
 	var remoteIdx map[string]*sessionTreeIndex
 	indexFor := func(hostID string) *sessionTreeIndex {
 		if hostID == "" {
-			if localIdx == nil {
-				localIdx = buildSessionTreeIndex(sessions)
+			if !sc.hasLocal {
+				sc.localTree.reset(sessions)
+				sc.hasLocal = true
 			}
-			return localIdx
+			return &sc.localTree
 		}
 		if remoteIdx == nil {
 			remoteIdx = make(map[string]*sessionTreeIndex, len(remote))
@@ -305,63 +356,265 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 		remoteIdx[hostID] = ix
 		return ix
 	}
-	var scratch []int
-	out := make([]HomeSectionView, 0, len(sections))
-	for _, sec := range sections {
+
+	// Pass 1: determine exact visible row counts and collect lightweight decision card refs for HomeNeedsYou.
+	out := make([]HomeSectionView, len(sections))
+	totalRows := 0
+	totalSubs := 0
+	totalKeyBytes := 0
+	subRefs := sc.subRefs[:0]
+	decisions := sc.decisions[:0]
+	scopeBuf := sc.scopeBuf[:0]
+	cardRefs := sc.cardRefs[:0]
+	cardKeyLen := func(ix *sessionTreeIndex, ref decisionCardRef, hostID string) int {
+		a := &ix.sessions[ref.sessionIdx]
+		n := 0
+		if hostID != "" {
+			n += len(hostID) + 1
+		}
+		if ref.kind == SlotPermission {
+			return n + len("permission:") + len(a.PendingPermissions[ref.itemIdx].ID)
+		}
+		return n + len("question:") + len(a.PendingQuestions[ref.itemIdx].ID)
+	}
+
+	for si := range sections {
+		sec := &sections[si]
 		_, toggledSec := expandedSet[sec.Key]
 		collapsed := (sec.Key == HomeWorking || sec.Key == HomeSnoozed) != toggledSec
-		v := HomeSectionView{Key: sec.Key, Count: len(sec.Workspaces), Collapsed: collapsed}
-		_, all := expandedSet[HomeMoreKey(sec.Key)]
-		if !collapsed {
-			capHint := len(sec.Workspaces)
-			if !all && capHint > HomeSectionRows {
-				capHint = HomeSectionRows
+		v := &out[si]
+		v.Key = sec.Key
+		v.Count = len(sec.Workspaces)
+		v.Collapsed = collapsed
+		if sec.Key == HomeSnoozed {
+			for wi := range sec.Workspaces {
+				w := &sec.Workspaces[wi]
+				if w.SnoozedUntil != nil && (v.NextWake == nil || w.SnoozedUntil.Before(*v.NextWake)) {
+					t := *w.SnoozedUntil
+					v.NextWake = &t
+				}
 			}
-			v.Rows = make([]HomeRow, 0, capHint)
 		}
-		shown := 0
-		for wi := range sec.Workspaces {
+		if collapsed {
+			continue
+		}
+		_, all := expandedSet[HomeMoreKey(sec.Key)]
+		limit := len(sec.Workspaces)
+		if !all && limit > HomeSectionRows {
+			v.More = limit - HomeSectionRows
+			limit = HomeSectionRows
+		}
+		totalRows += limit
+		if sec.Key != HomeNeedsYou || limit == 0 {
+			continue
+		}
+		for wi := 0; wi < limit; wi++ {
 			w := &sec.Workspaces[wi]
-			if sec.Key == HomeSnoozed && w.SnoozedUntil != nil && (v.NextWake == nil || w.SnoozedUntil.Before(*v.NextWake)) {
-				t := *w.SnoozedUntil
-				v.NextWake = &t
-			}
-			if v.Collapsed {
-				continue
-			}
-			if shown == HomeSectionRows && !all {
-				v.More++
-				continue
-			}
-			shown++
 			key := w.ID
-			var row HomeRow
+			wsID := w.ID
+			hostID := ""
+			serverID := ""
 			if rIdx, ok := rankedIdx[key]; ok {
 				r := &ranking[rIdx]
-				row = HomeRow{Key: key, Section: sec.Key, Workspace: *w, Kind: r.Kind, Session: r.Top, Since: r.Since}
+				if r.HostID != "" {
+					hostID = r.HostID
+					serverID = remote[hostID].ServerID
+					wsID = r.Workspace.ID
+				}
+			}
+			ix := indexFor(hostID)
+			var primary decisionCardRef
+			var hasCard bool
+			subStart := len(subRefs)
+			hasCard, primary, subRefs, scopeBuf, cardRefs = collectHomeRowDecisionRefs(wsID, ix, subRefs, scopeBuf, cardRefs)
+			subEnd := len(subRefs)
+			decisions = append(decisions, homeDecisionEntry{
+				hasCard:  hasCard,
+				primary:  primary,
+				subStart: subStart,
+				subEnd:   subEnd,
+				hostID:   hostID,
+				serverID: serverID,
+			})
+			if hasCard {
+				totalKeyBytes += cardKeyLen(ix, primary, hostID)
+				nSubs := subEnd - subStart
+				if nSubs > 0 {
+					totalSubs += nSubs
+					_, rowExpanded := expandedSet[key]
+					if rowExpanded {
+						totalRows += nSubs
+					}
+					for k := subStart; k < subEnd; k++ {
+						totalKeyBytes += cardKeyLen(ix, subRefs[k], hostID)
+						if rowExpanded {
+							totalKeyBytes += len(key) + 1 + len(ix.sessions[subRefs[k].sessionIdx].ID)
+						}
+					}
+				}
+			}
+		}
+	}
+	sc.scopeBuf = scopeBuf
+	sc.cardRefs = cardRefs
+	sc.subRefs = subRefs
+	sc.decisions = decisions
+
+	// Pass 2: build all card keys and expanded sub-row keys into one flat string slab.
+	var keyB strings.Builder
+	if totalKeyBytes > 0 {
+		keyB.Grow(totalKeyBytes)
+	}
+	keySpans := sc.keySpans[:0]
+	writeCardKey := func(ix *sessionTreeIndex, ref decisionCardRef, hostID string) {
+		start := keyB.Len()
+		if hostID != "" {
+			keyB.WriteString(hostID)
+			keyB.WriteByte(':')
+		}
+		a := &ix.sessions[ref.sessionIdx]
+		if ref.kind == SlotPermission {
+			keyB.WriteString("permission:")
+			keyB.WriteString(a.PendingPermissions[ref.itemIdx].ID)
+		} else {
+			keyB.WriteString("question:")
+			keyB.WriteString(a.PendingQuestions[ref.itemIdx].ID)
+		}
+		keySpans = append(keySpans, start, keyB.Len())
+	}
+	if len(decisions) > 0 {
+		decIdx := 0
+		for si := range sections {
+			sec := &sections[si]
+			if out[si].Collapsed || sec.Key != HomeNeedsYou {
+				continue
+			}
+			limit := len(sec.Workspaces) - out[si].More
+			for wi := 0; wi < limit; wi++ {
+				de := &decisions[decIdx]
+				decIdx++
+				if !de.hasCard {
+					continue
+				}
+				ix := indexFor(de.hostID)
+				writeCardKey(ix, de.primary, de.hostID)
+				key := sec.Workspaces[wi].ID
+				_, rowExpanded := expandedSet[key]
+				for k := de.subStart; k < de.subEnd; k++ {
+					writeCardKey(ix, subRefs[k], de.hostID)
+					if rowExpanded {
+						start := keyB.Len()
+						keyB.WriteString(key)
+						keyB.WriteByte('/')
+						keyB.WriteString(ix.sessions[subRefs[k].sessionIdx].ID)
+						keySpans = append(keySpans, start, keyB.Len())
+					}
+				}
+			}
+		}
+	}
+	sc.keySpans = keySpans
+	keySlab := keyB.String()
+	spanPos := 0
+	nextKey := func() string {
+		s := keySlab[keySpans[spanPos]:keySpans[spanPos+1]]
+		spanPos += 2
+		return s
+	}
+
+	// Pass 3: materialize all HomeRows and Subs in two flat slabs (zero per-section or per-row slice allocations).
+	var rowSlab []HomeRow
+	if totalRows > 0 {
+		rowSlab = make([]HomeRow, totalRows)
+	}
+	var subsSlab []SlotCard
+	if totalSubs > 0 {
+		subsSlab = make([]SlotCard, totalSubs)
+	}
+	rowPos := 0
+	subPos := 0
+	decIdx := 0
+	fillCard := func(dst *SlotCard, ix *sessionTreeIndex, ref decisionCardRef, hostID, serverID, cardKey string) {
+		a := &ix.sessions[ref.sessionIdx]
+		if ref.kind == SlotPermission {
+			p := &a.PendingPermissions[ref.itemIdx]
+			*dst = SlotCard{HostID: hostID, ServerID: serverID, Key: cardKey, Kind: SlotPermission, Session: *a, Permission: *p, Since: p.CreatedAt}
+		} else {
+			q := &a.PendingQuestions[ref.itemIdx]
+			*dst = SlotCard{HostID: hostID, ServerID: serverID, Key: cardKey, Kind: SlotQuestion, Session: *a, Question: *q, Since: q.CreatedAt}
+		}
+	}
+
+	for si := range sections {
+		sec := &sections[si]
+		v := &out[si]
+		if v.Collapsed {
+			continue
+		}
+		limit := len(sec.Workspaces) - v.More
+		if limit == 0 {
+			v.Rows = []HomeRow{}
+			continue
+		}
+		secStart := rowPos
+		for wi := 0; wi < limit; wi++ {
+			w := &sec.Workspaces[wi]
+			key := w.ID
+			row := &rowSlab[rowPos]
+			rowPos++
+			if rIdx, ok := rankedIdx[key]; ok {
+				r := &ranking[rIdx]
+				*row = HomeRow{Key: key, Section: sec.Key, Workspace: *w, Kind: r.Kind, Session: r.Top, Since: r.Since}
 				if r.HostID != "" {
 					h := remote[r.HostID]
 					row.HostID, row.Offline, row.Workspace = r.HostID, h.Status == RemoteOffline, r.Workspace
 				}
 			} else {
-				row = HomeRow{Key: key, Section: sec.Key, Workspace: *w}
+				*row = HomeRow{Key: key, Section: sec.Key, Workspace: *w}
 			}
 			if sec.Key == HomeNeedsYou {
-				scratch = fillHomeRowDecisionCards(&row, indexFor(row.HostID), remote, scratch)
-			}
-			v.Rows = append(v.Rows, row)
-			if _, exp := expandedSet[row.Key]; !exp {
-				continue
-			}
-			for _, c := range row.Subs {
-				kind := AttentionPermission
-				if c.Kind == SlotQuestion {
-					kind = AttentionQuestion
+				de := &decisions[decIdx]
+				decIdx++
+				if de.hasCard {
+					ix := indexFor(de.hostID)
+					fillCard(&row.Card, ix, de.primary, de.hostID, de.serverID, nextKey())
+					row.HasCard = true
+					row.Session = row.Card.Session
+					nSubs := de.subEnd - de.subStart
+					if nSubs > 0 {
+						sStart := subPos
+						_, rowExpanded := expandedSet[key]
+						for k := de.subStart; k < de.subEnd; k++ {
+							fillCard(&subsSlab[subPos], ix, subRefs[k], de.hostID, de.serverID, nextKey())
+							if rowExpanded {
+								c := &subsSlab[subPos]
+								kind := AttentionPermission
+								if c.Kind == SlotQuestion {
+									kind = AttentionQuestion
+								}
+								rowSlab[rowPos] = HomeRow{
+									Key:       nextKey(),
+									Section:   sec.Key,
+									HostID:    row.HostID,
+									Offline:   row.Offline,
+									Workspace: row.Workspace,
+									Kind:      kind,
+									Session:   c.Session,
+									Card:      *c,
+									HasCard:   true,
+									Sub:       true,
+									Since:     c.Since,
+								}
+								rowPos++
+							}
+							subPos++
+						}
+						row.Subs = subsSlab[sStart:subPos:subPos]
+					}
 				}
-				v.Rows = append(v.Rows, HomeRow{Key: homeSubKey(key, c.Session.ID), Section: sec.Key, HostID: row.HostID, Offline: row.Offline, Workspace: row.Workspace, Kind: kind, Session: c.Session, Card: c, HasCard: true, Sub: true, Since: c.Since})
 			}
 		}
-		out = append(out, v)
+		v.Rows = rowSlab[secStart:rowPos:rowPos]
 	}
 	return out
 }
@@ -1013,16 +1266,18 @@ func (h *HomeState) Project() *protocol.Project {
 			}
 		}
 	}
-	var latest *protocol.Workspace
-	for _, w := range h.app.Workspaces.Get() {
-		if !w.Archived && w.ProjectID != "" && (latest == nil || w.UpdatedAt.After(latest.UpdatedAt)) {
-			cp := w
-			latest = &cp
+	workspaces := h.app.Workspaces.Get()
+	latestIdx := -1
+	for i := range workspaces {
+		w := &workspaces[i]
+		if !w.Archived && w.ProjectID != "" && (latestIdx < 0 || w.UpdatedAt.After(workspaces[latestIdx].UpdatedAt)) {
+			latestIdx = i
 		}
 	}
-	if latest != nil {
+	if latestIdx >= 0 {
+		pid := workspaces[latestIdx].ProjectID
 		for i := range projects {
-			if projects[i].ID == latest.ProjectID {
+			if projects[i].ID == pid {
 				return &projects[i]
 			}
 		}
