@@ -76,9 +76,26 @@ func (e *screenEmulator) Close() { _ = e.term.Close() }
 
 // splitTerminalLines splits captured text into lines without the trailing empty ones a screen's unused rows leave.
 func splitTerminalLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " \r")
+	n := strings.Count(text, "\n") + 1
+	lines := make([]string, 0, n)
+	start := 0
+	for {
+		nl := strings.IndexByte(text[start:], '\n')
+		var end int
+		if nl < 0 {
+			end = len(text)
+		} else {
+			end = start + nl
+		}
+		trimEnd := end
+		for trimEnd > start && (text[trimEnd-1] == ' ' || text[trimEnd-1] == '\r') {
+			trimEnd--
+		}
+		lines = append(lines, text[start:trimEnd])
+		if nl < 0 {
+			break
+		}
+		start = end + 1
 	}
 	for len(lines) > 0 {
 		last := lines[len(lines)-1]

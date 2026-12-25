@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -51,12 +52,12 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
 			continue
 		}
 		var row map[string]any
-		if json.Unmarshal([]byte(line), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		rowType := firstString(row, "type")
@@ -202,12 +203,12 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
 			continue
 		}
 		var row map[string]any
-		if json.Unmarshal([]byte(line), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		rowType := firstString(row, "type")

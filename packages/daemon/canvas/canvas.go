@@ -167,17 +167,25 @@ var closedCh = func() chan struct{} {
 	return ch
 }()
 
+var hexDigitTable = func() [256]bool {
+	var t [256]bool
+	for c := '0'; c <= '9'; c++ {
+		t[c] = true
+	}
+	for c := 'a'; c <= 'f'; c++ {
+		t[c] = true
+	}
+	for c := 'A'; c <= 'F'; c++ {
+		t[c] = true
+	}
+	return t
+}()
+
 func isHexColor(s string) bool {
-	if len(s) != 7 || s[0] != '#' {
-		return false
-	}
-	for i := 1; i < 7; i++ {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
-			return false
-		}
-	}
-	return true
+	return len(s) == 7 && s[0] == '#' &&
+		hexDigitTable[s[1]] && hexDigitTable[s[2]] &&
+		hexDigitTable[s[3]] && hexDigitTable[s[4]] &&
+		hexDigitTable[s[5]] && hexDigitTable[s[6]]
 }
 
 func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
@@ -186,7 +194,8 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 		return nil, fmt.Errorf("draw 1 to %d strokes at a time, not %d", maxStrokes, len(strokes))
 	}
 	total := 0
-	for i, s := range strokes {
+	for i := range strokes {
+		s := &strokes[i]
 		total += len(s.Points)
 		switch {
 		case !isHexColor(s.Color):
@@ -201,7 +210,8 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 			return nil, fmt.Errorf("draw at most %d points at a time", maxPoints)
 		}
 		for j, p := range s.Points {
-			if math.IsNaN(p[0]+p[1]) || math.IsInf(p[0]+p[1], 0) {
+			sum := p[0] + p[1]
+			if sum-sum != 0 {
 				return nil, fmt.Errorf("stroke %d: point %d is not a number", i+1, j+1)
 			}
 		}
@@ -210,11 +220,19 @@ func (b *Board) check(strokes []Stroke) ([]Stroke, error) {
 	allPts := make([]Point, total)
 	fw, fh := float64(width), float64(height)
 	off := 0
-	for i, s := range strokes {
-		end := off + len(s.Points)
+	for i := range strokes {
+		s := strokes[i]
+		n := len(s.Points)
+		end := off + n
 		pts := allPts[off:end:end]
-		for j, p := range s.Points {
-			pts[j] = Point{min(max(p[0], 0), fw), min(max(p[1], 0), fh)}
+		src := s.Points
+		if n > 0 {
+			_ = pts[n-1]
+			_ = src[n-1]
+			for j := 0; j < n; j++ {
+				p := src[j]
+				pts[j] = Point{min(max(p[0], 0), fw), min(max(p[1], 0), fh)}
+			}
 		}
 		s.Points = pts
 		out[i] = s
@@ -484,10 +502,18 @@ func (b *Board) whole() Frame {
 		off := 0
 		for i, l := range b.lines {
 			f.Lines[i] = l.Line
-			end := off + 2*len(l.points)
+			n := len(l.points)
+			end := off + 2*n
 			pts := allPts[off:end:end]
-			for j, p := range l.points {
-				pts[2*j], pts[2*j+1] = p[0], p[1]
+			if n > 0 {
+				src := l.points
+				_ = pts[2*n-1]
+				_ = src[n-1]
+				for j := 0; j < n; j++ {
+					p := src[j]
+					pts[2*j] = p[0]
+					pts[2*j+1] = p[1]
+				}
 			}
 			f.Ink[i] = Ink{Line: l.ID, Points: pts}
 			off = end

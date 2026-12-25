@@ -1129,14 +1129,16 @@ func extractJSONObject(text string) map[string]any {
 	}
 	const fence = "```json"
 	fenceIdx := -1
-	if len(text) > 4096 {
-		tailStart := len(text) - 4096
-		if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
-			fenceIdx = tailStart + rel
+	if strings.IndexByte(text, '`') >= 0 {
+		if len(text) > 4096 {
+			tailStart := len(text) - 4096
+			if rel := strings.LastIndex(text[tailStart:], fence); rel >= 0 {
+				fenceIdx = tailStart + rel
+			}
 		}
-	}
-	if fenceIdx < 0 && strings.Index(text, fence) >= 0 {
-		fenceIdx = strings.LastIndex(text, fence)
+		if fenceIdx < 0 && strings.Index(text, fence) >= 0 {
+			fenceIdx = strings.LastIndex(text, fence)
+		}
 	}
 	if fenceIdx >= 0 {
 		rest := text[fenceIdx+len(fence):]
@@ -1157,12 +1159,22 @@ func extractJSONObject(text string) map[string]any {
 		}
 		i := pos + o
 		k := i + 1
-		for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
-			k++
-		}
-		if k < n && (text[k] == '"' || text[k] == '}') {
-			firstMaybe = i
-			break
+		if k < n {
+			c := text[k]
+			if c == '"' || c == '}' {
+				firstMaybe = i
+				break
+			}
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+				k++
+				for k < n && (text[k] == ' ' || text[k] == '\t' || text[k] == '\n' || text[k] == '\r') {
+					k++
+				}
+				if k < n && (text[k] == '"' || text[k] == '}') {
+					firstMaybe = i
+					break
+				}
+			}
 		}
 		pos = i + 1
 	}

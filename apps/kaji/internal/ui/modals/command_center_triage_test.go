@@ -1,9 +1,13 @@
 package modals
 
 import (
+	"bytes"
+	"fmt"
+	"log"
 	"net"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -300,5 +304,97 @@ func TestPrefixedSearches(t *testing.T) {
 	}
 	if got := search("#login"); !slices.Contains(got, "forge:issue:12") {
 		t.Errorf("#login finds %v, want the issue", got)
+	}
+}
+
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestCommandCenterRowRecycling verifies that switching between triage rows
+// (Needs you digit badges + leading attention icons + trailing host labels) and
+// filtered search rows updates cells in place without List view-churn warnings.
+func TestCommandCenterRowRecycling(t *testing.T) {
+	var logs syncLogBuffer
+	oldWriter := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(oldWriter)
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "ws://" + l.Addr().String() + "/ws"
+	_ = l.Close()
+
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return commandCenter(cx, app, func(string) bool { return true })
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, HardwareKeyboard: true}))
+
+	now := time.Now()
+	workspaces := []protocol.Workspace{
+		{ID: "ws-needs-1", Title: "Deploy", Branch: "release/v1"},
+		{ID: "ws-needs-2", Title: "Storage", Branch: "feat/storage"},
+	}
+	for i := range 24 {
+		workspaces = append(workspaces, protocol.Workspace{
+			ID:     fmt.Sprintf("ws-auth-%d", i),
+			Title:  fmt.Sprintf("Auth workspace %d", i),
+			Branch: fmt.Sprintf("feat/auth-%d", i),
+		})
+	}
+	sessions := []protocol.SessionSnapshot{
+		{
+			ID: "session-needs-1", WorkspaceID: "ws-needs-1", Title: "Deploy", UpdatedAt: now,
+			PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p-1", SessionID: "session-needs-1", ToolName: "Bash", Command: "make deploy"}},
+		},
+		{
+			ID: "session-needs-2", WorkspaceID: "ws-needs-2", Title: "Storage", UpdatedAt: now.Add(-time.Minute),
+			PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q-1", SessionID: "session-needs-2", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which bucket?"}}}},
+		},
+	}
+	ui.Post(func() {
+		app.Workspaces.Set(workspaces)
+		app.Sessions.Set(sessions)
+		app.SelectedWorkspaceID.Set("ws-auth-0")
+		app.ActiveNav.Set(state.NavWorkspace)
+		app.CommandOpen.Set(true)
+	})
+	ui.Settle()
+
+	ui.WaitFor("id:cc-needs-1 >> text:Deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-1 >> text:make deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Storage", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Which bucket?", 3*time.Second)
+
+	for _, q := range []string{"auth", "auth 1", "auth 2", "deploy"} {
+		ui.Clear("id:command-center-palette >> role:textbox")
+		ui.Type("id:command-center-palette >> role:textbox", q)
+		ui.Settle()
+	}
+	ui.WaitForGone("id:cc-needs-1", 3*time.Second)
+
+	ui.Clear("id:command-center-palette >> role:textbox")
+	ui.Settle()
+	ui.WaitFor("id:cc-needs-1 >> text:Deploy", 3*time.Second)
+	ui.WaitFor("id:cc-needs-2 >> text:Storage", 3*time.Second)
+
+	if got := logs.String(); strings.Contains(got, "views while reusing") {
+		t.Fatalf("unexpected List view-churn warning during command center filtering:\n%s", got)
 	}
 }

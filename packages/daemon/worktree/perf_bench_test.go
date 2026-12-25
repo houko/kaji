@@ -103,3 +103,93 @@ func TestAccumulatorMultiChunkUTF8MatchesBudget(t *testing.T) {
 		}
 	}
 }
+
+func referenceProcessCR(text string) string {
+	lines := strings.Split(text, "\n")
+	for idx, line := range lines {
+		if strings.HasSuffix(line, "\r") && idx < len(lines)-1 {
+			line = line[:len(line)-1]
+		}
+		var buf []rune
+		cursor := 0
+		for _, r := range line {
+			if r == '\r' {
+				cursor = 0
+				continue
+			}
+			if cursor < len(buf) {
+				buf[cursor] = r
+			} else {
+				buf = append(buf, r)
+			}
+			cursor++
+		}
+		lines[idx] = string(buf)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestProcessCarriageReturnsParity(t *testing.T) {
+	cases := []string{
+		"",
+		"plain line\nsecond line",
+		"10%\r55%\r100%\ndone\r\n",
+		"abcdef\r1234\rXY",
+		"abc\r12345\rXY\n",
+		"hello\r",
+		"\r\r\rabc\r\n",
+		"progress: 100% done\rshort\nnext: 日本語\r中\n",
+		"emoji 🚀🚀🚀\r✅\n",
+	}
+	for _, tc := range cases {
+		got := ProcessCarriageReturns(tc)
+		want := referenceProcessCR(tc)
+		if got != want {
+			t.Fatalf("input=%q: got=%q want=%q", tc, got, want)
+		}
+	}
+}
+
+func TestAccumulatorRingEdgeCases(t *testing.T) {
+	// Single giant chunk exceeding MaxCommandOutputBytes
+	var a Accumulator
+	giant := strings.Repeat("α", MaxCommandOutputBytes) // 2x bytes
+	a.Append(giant)
+	out := a.String()
+	if !a.Truncated() || len(out) > MaxCommandOutputBytes {
+		t.Fatalf("giant: truncated=%v len=%d", a.Truncated(), len(out))
+	}
+	for i, r := range out {
+		if r == '\uFFFD' {
+			t.Fatalf("corrupted UTF-8 at %d", i)
+		}
+	}
+
+	// Small chunks followed by a huge tail chunk > tailBudget
+	var b Accumulator
+	b.Append("HEAD-MARKER-")
+	b.Append(strings.Repeat("x", MaxCommandOutputBytes))
+	b.Append(strings.Repeat("y", MaxCommandOutputBytes) + "-END-MARKER")
+	outB := b.String()
+	if !strings.HasPrefix(outB, "HEAD-MARKER-") || !strings.HasSuffix(outB, "-END-MARKER") || len(outB) > MaxCommandOutputBytes {
+		t.Fatalf("unexpected outB len=%d", len(outB))
+	}
+}
+
+func TestNormalizeServiceEnvNameAndPortRange(t *testing.T) {
+	if got := NormalizeServiceEnvName("  --web-app_v2!!  "); got != "WEB_APP_V2" {
+		t.Fatalf("got %q", got)
+	}
+	if got := NormalizeServiceEnvName("api"); got != "API" {
+		t.Fatalf("got %q", got)
+	}
+	s, e, err := ParsePortRange(" 4000-4010 ")
+	if err != nil || s != 4000 || e != 4010 {
+		t.Fatalf("got (%d,%d,%v)", s, e, err)
+	}
+	for _, bad := range []string{"", "0-10", "10-5", "1-70000", "abc-def", "123456-200000", "100-"} {
+		if _, _, err := ParsePortRange(bad); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
+	}
+}

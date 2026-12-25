@@ -314,16 +314,21 @@ func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSn
 	return out
 }
 
-// fillHomeRowDecisionCards populates row.Card/HasCard/Session/Subs directly from ix without allocating an intermediate []SlotCard slice for the common 0- or 1-card workspace.
-func fillHomeRowDecisionCards(row *HomeRow, ix *sessionTreeIndex, remote map[string]RemoteHost, scratch []int) []int {
-	indices := ix.scopeIndices(row.Workspace.ID, scratch)
+type decisionCardRef struct {
+	sessionIdx int
+	itemIdx    int
+	kind       SlotCardKind
+	since      time.Time
+}
+
+// collectHomeRowDecisionRefs resolves a HomeNeedsYou workspace's primary decision card and deduped sub-row decision cards as lightweight descriptors (zero SlotCard or string allocations).
+func collectHomeRowDecisionRefs(wsID string, ix *sessionTreeIndex, subRefs []decisionCardRef, scopeBuf []int, refsBuf []decisionCardRef) (hasCard bool, primary decisionCardRef, nextSubRefs []decisionCardRef, nextScopeBuf []int, nextRefsBuf []decisionCardRef) {
+	indices := ix.scopeIndices(wsID, scopeBuf)
 	if len(indices) == 0 {
-		return indices
+		return false, decisionCardRef{}, subRefs, indices, refsBuf
 	}
-	// Count total decision cards across tree first to avoid slice growth and skip allocation on 0/1 cards.
 	total := 0
-	var singleSessionIdx, singleItemIdx int
-	var singleKind SlotCardKind
+	var single decisionCardRef
 	for _, idx := range indices {
 		a := &ix.sessions[idx]
 		if a.Archived {
@@ -331,83 +336,45 @@ func fillHomeRowDecisionCards(row *HomeRow, ix *sessionTreeIndex, remote map[str
 		}
 		if n := len(a.PendingPermissions); n > 0 {
 			if total == 0 {
-				singleSessionIdx, singleItemIdx, singleKind = idx, 0, SlotPermission
+				single = decisionCardRef{sessionIdx: idx, itemIdx: 0, kind: SlotPermission, since: a.PendingPermissions[0].CreatedAt}
 			}
 			total += n
 		}
 		if n := len(a.PendingQuestions); n > 0 {
 			if total == 0 {
-				singleSessionIdx, singleItemIdx, singleKind = idx, 0, SlotQuestion
+				single = decisionCardRef{sessionIdx: idx, itemIdx: 0, kind: SlotQuestion, since: a.PendingQuestions[0].CreatedAt}
 			}
 			total += n
 		}
 	}
 	if total == 0 {
-		return indices
-	}
-	hostID := row.HostID
-	serverID := ""
-	if hostID != "" {
-		serverID = remote[hostID].ServerID
-	}
-	makeCard := func(sessionIdx int, kind SlotCardKind, itemIdx int) SlotCard {
-		a := &ix.sessions[sessionIdx]
-		var c SlotCard
-		if kind == SlotPermission {
-			p := &a.PendingPermissions[itemIdx]
-			c = SlotCard{Key: "permission:" + p.ID, Kind: SlotPermission, Session: *a, Permission: *p, Since: p.CreatedAt}
-		} else {
-			q := &a.PendingQuestions[itemIdx]
-			c = SlotCard{Key: "question:" + q.ID, Kind: SlotQuestion, Session: *a, Question: *q, Since: q.CreatedAt}
-		}
-		c.HostID = hostID
-		if hostID != "" {
-			c.ServerID = serverID
-			c.Key = RemoteHostKey(hostID, c.Key)
-		}
-		return c
+		return false, decisionCardRef{}, subRefs, indices, refsBuf
 	}
 	if total == 1 {
-		c := makeCard(singleSessionIdx, singleKind, singleItemIdx)
-		row.Card, row.HasCard, row.Session = c, true, c.Session
-		return indices
+		return true, single, subRefs, indices, refsBuf
 	}
-	// Multi-card case: sort lightweight descriptors before materializing SlotCards, deduping Subs by session ID with a stack buffer.
-	type cardRef struct {
-		sessionIdx int
-		itemIdx    int
-		kind       SlotCardKind
-		since      time.Time
-	}
-	var stackRefs [8]cardRef
-	var refs []cardRef
-	if total <= len(stackRefs) {
-		refs = stackRefs[:0]
-	} else {
-		refs = make([]cardRef, 0, total)
-	}
+	refs := refsBuf[:0]
 	for _, idx := range indices {
 		a := &ix.sessions[idx]
 		if a.Archived {
 			continue
 		}
 		for pi := range a.PendingPermissions {
-			refs = append(refs, cardRef{sessionIdx: idx, itemIdx: pi, kind: SlotPermission, since: a.PendingPermissions[pi].CreatedAt})
+			refs = append(refs, decisionCardRef{sessionIdx: idx, itemIdx: pi, kind: SlotPermission, since: a.PendingPermissions[pi].CreatedAt})
 		}
 		for qi := range a.PendingQuestions {
-			refs = append(refs, cardRef{sessionIdx: idx, itemIdx: qi, kind: SlotQuestion, since: a.PendingQuestions[qi].CreatedAt})
+			refs = append(refs, decisionCardRef{sessionIdx: idx, itemIdx: qi, kind: SlotQuestion, since: a.PendingQuestions[qi].CreatedAt})
 		}
 	}
-	slices.SortStableFunc(refs, func(a, b cardRef) int {
+	slices.SortStableFunc(refs, func(a, b decisionCardRef) int {
 		if a.kind != b.kind {
 			return cmp.Compare(a.kind, b.kind)
 		}
 		return a.since.Compare(b.since)
 	})
-	first := makeCard(refs[0].sessionIdx, refs[0].kind, refs[0].itemIdx)
-	row.Card, row.HasCard, row.Session = first, true, first.Session
+	primary = refs[0]
 	var seenArr [4]string
-	seenArr[0] = first.Session.ID
+	seenArr[0] = ix.sessions[primary.sessionIdx].ID
 	nSeen := 1
 	var seenMap map[string]struct{}
 	for _, r := range refs[1:] {
@@ -439,10 +406,10 @@ func fillHomeRowDecisionCards(row *HomeRow, ix *sessionTreeIndex, remote map[str
 			}
 		}
 		if !dup {
-			row.Subs = append(row.Subs, makeCard(r.sessionIdx, r.kind, r.itemIdx))
+			subRefs = append(subRefs, r)
 		}
 	}
-	return indices
+	return true, primary, subRefs, indices, refs
 }
 
 // Current returns the card on show and its index, or false when the slot is empty (tracked).

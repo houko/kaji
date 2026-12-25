@@ -78,3 +78,24 @@ func TestApplyKeepsEnvOnFailure(t *testing.T) {
 		t.Fatal("PATH changed after a failed resolve")
 	}
 }
+
+func TestMatchPasswdLine(t *testing.T) {
+	cases := []struct {
+		line  string
+		user  string
+		shell string
+		ok    bool
+	}{
+		{"root:*:0:0:System Administrator:/var/root:/bin/sh", "root", "/bin/sh", true},
+		{"rooter:*:501:20:User:/Users/rooter:/bin/zsh", "root", "", false},
+		{"alice:*:501:20:Alice:/Users/alice:/opt/homebrew/bin/fish", "alice", "/opt/homebrew/bin/fish", true},
+		{"short:x:1:2", "short", "", true},
+		{"", "root", "", false},
+	}
+	for _, tc := range cases {
+		got, ok := matchPasswdLine([]byte(tc.line), tc.user)
+		if got != tc.shell || ok != tc.ok {
+			t.Errorf("matchPasswdLine(%q, %q) = (%q, %v), want (%q, %v)", tc.line, tc.user, got, ok, tc.shell, tc.ok)
+		}
+	}
+}

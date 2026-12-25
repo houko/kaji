@@ -533,7 +533,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				OnQueryChange: onQuery,
 				Filter:        filter,
 				Header:        core.Group{tabs, digitKeys, slotKeys, toggleKey},
-				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
+				Row:           commandRow,
 				Placeholder:   placeholder,
 				EmptyText:     locales.CommandNoResults(cx),
 				LoadingText:   locales.ShellSearchingFiles(cx),
@@ -589,29 +589,203 @@ func searchTabs(cx *core.Scope, app *state.AppState, current func() paletteScope
 	}}
 }
 
-// commandRow draws a palette row as ui.CommandRow does; a Needs you row leads with the digit that opens it.
-func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
-	if !strings.HasPrefix(e.ID, "needs:") {
-		return ui.CommandRow(cx, e)
-	}
+type commandLeadingSlot struct {
+	icon core.Icon
+	ok   bool
+}
+
+type commandTrailingSlot struct {
+	text core.Text
+	ok   bool
+}
+
+// commandRow draws a recycled palette row matching ui.CommandRow; a Needs you row leads with the digit that opens it.
+func commandRow(cx *core.Scope, row base.CommandRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	digit := e.ShortcutLabel
-	e.ShortcutLabel = ""
-	return core.View{
-		TestID: "cc-needs-" + e.Shortcut,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+	isNeeds := core.NewMemo(cx, func() bool { return strings.HasPrefix(row.Entry().ID, "needs:") })
+	testID := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if !strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return "cc-needs-" + e.Shortcut
+	})
+	digit := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if !strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return e.ShortcutLabel
+	})
+	label := core.NewMemo(cx, func() string { return row.Entry().Label })
+	desc := core.NewMemo(cx, func() string { return row.Entry().Description })
+	hasDesc := core.NewMemo(cx, func() bool { return desc.Get() != "" })
+	leadingSlot := core.NewMemoFunc(cx, func() commandLeadingSlot {
+		switch v := row.Entry().Leading.(type) {
+		case core.Icon:
+			return commandLeadingSlot{icon: v, ok: true}
+		case *core.Icon:
+			if v != nil {
+				return commandLeadingSlot{icon: *v, ok: true}
+			}
+		}
+		return commandLeadingSlot{}
+	}, func(a, b commandLeadingSlot) bool {
+		return !a.ok && !b.ok
+	})
+	hasLeading := core.NewMemo(cx, func() bool { return leadingSlot.Get().ok })
+	icon := core.NewMemo(cx, func() *core.SVG {
+		e := row.Entry()
+		if e.Leading != nil {
+			return nil
+		}
+		return e.Icon
+	})
+	hasIcon := core.NewMemo(cx, func() bool { return icon.Get() != nil })
+	trailingSlot := core.NewMemoFunc(cx, func() commandTrailingSlot {
+		switch v := row.Entry().Trailing.(type) {
+		case core.Text:
+			return commandTrailingSlot{text: v, ok: true}
+		case *core.Text:
+			if v != nil {
+				return commandTrailingSlot{text: *v, ok: true}
+			}
+		}
+		return commandTrailingSlot{}
+	}, func(a, b commandTrailingSlot) bool {
+		return !a.ok && !b.ok
+	})
+	shortcut := core.NewMemo(cx, func() string {
+		e := row.Entry()
+		if strings.HasPrefix(e.ID, "needs:") {
+			return ""
+		}
+		return e.ShortcutLabel
+	})
+	hasShortcut := core.NewMemo(cx, func() bool { return shortcut.Get() != "" })
+
+	digitBadge := core.View{
+		Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 4, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			if !isNeeds.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{BorderColor: colors.Line()}
+		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 4, BorderWidth: 1},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColor: colors.Line()}
+			core.Text{ContentFunc: digit.Get, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: theme.Colored(colors.Muted)},
+		},
+	}
+	leading := core.View{
+		Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		StyleFunc: func() core.Style {
+			if !hasLeading.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVGFunc: func() *core.SVG {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return nil
+					}
+					if s.icon.SVGFunc != nil {
+						return s.icon.SVGFunc()
+					}
+					return s.icon.SVG
 				},
-				Children: []core.Node{
-					core.Text{Content: digit, Style: ui.TypeCaption.Merge(core.Style{FontWeight: core.FontWeightMedium}), StyleFunc: theme.Colored(colors.Muted)},
+				LabelFunc: func() string {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return ""
+					}
+					if s.icon.LabelFunc != nil {
+						return s.icon.LabelFunc()
+					}
+					return s.icon.Label
+				},
+				StyleFunc: func() core.Style {
+					s := leadingSlot.Get()
+					if !s.ok {
+						return core.Style{Display: core.DisplayNone}
+					}
+					st := s.icon.Style
+					if s.icon.StyleFunc != nil {
+						st = st.Merge(s.icon.StyleFunc())
+					}
+					return st
 				},
 			},
-			ui.CommandRow(cx, e),
 		},
+	}
+	glyph := core.Icon{
+		SVGFunc: icon.Get,
+		Style:   core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, Color: core.ColorText},
+		StyleFunc: func() core.Style {
+			if !hasIcon.Get() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+	}
+	text := core.View{
+		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			core.Text{ContentFunc: label.Get, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorText})},
+			core.Text{
+				ContentFunc: desc.Get,
+				MaxLines:    1,
+				Style:       ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted}),
+				StyleFunc: func() core.Style {
+					if !hasDesc.Get() {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
+			},
+		},
+	}
+	trailing := core.Text{
+		ContentFunc: func() string {
+			s := trailingSlot.Get()
+			if !s.ok {
+				return ""
+			}
+			if s.text.ContentFunc != nil {
+				return s.text.ContentFunc()
+			}
+			return s.text.Content
+		},
+		MaxLines: 1,
+		StyleFunc: func() core.Style {
+			s := trailingSlot.Get()
+			if !s.ok {
+				return core.Style{Display: core.DisplayNone}
+			}
+			st := s.text.Style
+			if s.text.StyleFunc != nil {
+				st = st.Merge(s.text.StyleFunc())
+			}
+			return st
+		},
+	}
+	shortcutText := core.Text{
+		ContentFunc: shortcut.Get,
+		MaxLines:    1,
+		Style:       ui.TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink, Color: core.ColorTextMuted}),
+		StyleFunc: func() core.Style {
+			if !hasShortcut.Get() || !cx.Env().HardwareKeyboard() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
+	}
+	return core.View{
+		TestIDFunc: testID.Get,
+		Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Children:   []core.Node{digitBadge, leading, glyph, text, trailing, shortcutText},
 	}
 }
 
@@ -642,22 +816,103 @@ func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	return appendWorkspaceItems(cx, app, workspaces, nil, make([]base.CommandItem, 0, len(workspaces)))
 }
 
+var (
+	kwBotNew          = []string{"bot", "orca", "template"}
+	kwSearchContent   = []string{"grep", "find in files"}
+	kwConnectMCP      = []string{"mcp", "claude code", "codex", "outside agent"}
+	kwWhatsNew        = []string{"changelog", "release notes"}
+	kwOnboarding      = []string{"onboarding", "setup"}
+	kwSplitSideBySide = []string{"split", "side by side"}
+	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
+	kwNavBots         = []string{"bot", "orca"}
+	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
+	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
+	kwSessionFork     = []string{"fork session", "fork session"}
+	kwSessionRewind   = []string{"rewind", "undo turn"}
+	kwSessionArchive  = []string{"archive session", "archive session"}
+
+	paneItemIDs = func() map[state.PaneKind]string {
+		m := make(map[state.PaneKind]string, len(shellkit.WorkspacePanes)+2)
+		for _, k := range shellkit.WorkspacePanes {
+			m[k] = "pane:" + string(k)
+		}
+		m[state.PaneRepository] = "pane:" + string(state.PaneRepository)
+		m[state.PaneCanvas] = "pane:" + string(state.PaneCanvas)
+		return m
+	}()
+
+	shortcutItemIDs = func() []string {
+		out := make([]string, len(state.ShortcutActions))
+		for i, a := range state.ShortcutActions {
+			out[i] = "shortcut:" + a.ID
+		}
+		return out
+	}()
+
+	reviewItemIDs = func() []string {
+		out := make([]string, len(state.ShortcutActions))
+		for i, a := range state.ShortcutActions {
+			if a.Scope == state.ScopeReview {
+				out[i] = "review:" + a.ID
+			}
+		}
+		return out
+	}()
+)
+
 func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, out []base.CommandItem) []base.CommandItem {
+	if len(workspaces) == 0 {
+		return out
+	}
 	activeGroup := locales.NavWorkspaces(cx)
 	folderIcon := lucide.Folder()
+
+	// Pack all "ws:" and "archived:" IDs into a single backing string slab.
 	archivedCount := 0
-	for _, w := range workspaces {
+	idBytes := 0
+	for i := range workspaces {
+		w := &workspaces[i]
 		if w.Archived {
 			archivedCount++
+			idBytes += len("archived:") + len(w.ID)
+		} else {
+			idBytes += len("ws:") + len(w.ID)
+		}
+	}
+	var idBuf strings.Builder
+	idBuf.Grow(idBytes)
+	for i := range workspaces {
+		w := &workspaces[i]
+		if !w.Archived {
+			idBuf.WriteString("ws:")
+			idBuf.WriteString(w.ID)
+		}
+	}
+	if archivedCount > 0 {
+		for i := range workspaces {
+			w := &workspaces[i]
+			if w.Archived {
+				idBuf.WriteString("archived:")
+				idBuf.WriteString(w.ID)
+			}
+		}
+	}
+	allIDs := idBuf.String()
+	idOff := 0
+	for i := range workspaces {
+		w := &workspaces[i]
+		if w.Archived {
 			continue
 		}
+		end := idOff + len("ws:") + len(w.ID)
 		out = append(out, base.CommandItem{
-			ID:          "ws:" + w.ID,
+			ID:          allIDs[idOff:end],
 			Label:       w.Title,
 			Description: w.Branch,
 			Group:       activeGroup,
 			Icon:        folderIcon,
 		})
+		idOff = end
 	}
 	if archivedCount == 0 {
 		return out
@@ -670,17 +925,17 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 	archIdx := make(map[string]int, archivedCount)
 	counts := make([]int, archivedCount)
 	idx := 0
-	for _, w := range workspaces {
-		if w.Archived {
-			archIdx[w.ID] = idx
+	for i := range workspaces {
+		if workspaces[i].Archived {
+			archIdx[workspaces[i].ID] = idx
 			counts[idx] = 1
 			idx++
 		}
 	}
 	totalKW := archivedCount
-	for _, a := range sessions {
-		if i, ok := archIdx[a.WorkspaceID]; ok {
-			counts[i]++
+	for i := range sessions {
+		if j, ok := archIdx[sessions[i].WorkspaceID]; ok {
+			counts[j]++
 			totalKW++
 		}
 	}
@@ -688,7 +943,8 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 	kwSlices := make([][]string, archivedCount)
 	pos := 0
 	idx = 0
-	for _, w := range workspaces {
+	for i := range workspaces {
+		w := &workspaces[i]
 		if !w.Archived {
 			continue
 		}
@@ -699,24 +955,27 @@ func appendWorkspaceItems(cx *core.Scope, app *state.AppState, workspaces []prot
 		pos += c
 		idx++
 	}
-	for _, a := range sessions {
-		if i, ok := archIdx[a.WorkspaceID]; ok {
-			kwSlices[i] = append(kwSlices[i], a.Title)
+	for i := range sessions {
+		if j, ok := archIdx[sessions[i].WorkspaceID]; ok {
+			kwSlices[j] = append(kwSlices[j], sessions[i].Title)
 		}
 	}
 	idx = 0
-	for _, w := range workspaces {
+	for i := range workspaces {
+		w := &workspaces[i]
 		if !w.Archived {
 			continue
 		}
+		end := idOff + len("archived:") + len(w.ID)
 		out = append(out, base.CommandItem{
-			ID:          "archived:" + w.ID,
+			ID:          allIDs[idOff:end],
 			Label:       w.Title,
 			Description: w.Branch,
 			Keywords:    kwSlices[idx],
 			Group:       archivedGroup,
 			Icon:        restoreIcon,
 		})
+		idOff = end
 		idx++
 	}
 	return out
@@ -738,10 +997,10 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow()},
 		base.CommandItem{ID: "action:launch-arena", Label: locales.PaletteArena(cx), Keywords: []string{locales.ArenaTitle(cx), locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
 		base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
-		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: []string{"bot", "orca", "template"}, Group: actions, Icon: lucide.Bot()},
+		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: kwBotNew, Group: actions, Icon: lucide.Bot()},
 		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: []string{locales.WelcomeStartDemo(cx)}, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
-		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: []string{"grep", "find in files"}, Group: actions, Icon: lucide.TextSearch()},
+		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: kwSearchContent, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
 		base.CommandItem{ID: "action:resume-session", Label: locales.PaletteResumeSession(cx), Keywords: []string{locales.NavSessions(cx)}, Group: actions, Icon: lucide.RotateCcwClock()},
@@ -751,23 +1010,24 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:diagnostics", Label: locales.DiagnosticsTitle(cx), Group: actions, Icon: lucide.Activity()},
 		base.CommandItem{ID: "action:shortcuts", Label: locales.ShortcutsModalTitle(cx), Group: actions, Icon: lucide.Keyboard()},
 		base.CommandItem{ID: "action:pair-device", Label: locales.HostPair(cx), Group: actions, Icon: lucide.QrCode()},
-		base.CommandItem{ID: "action:connect-mcp-client", Label: locales.AccessMCPConnect(cx), Keywords: []string{"mcp", "claude code", "codex", "outside agent"}, Group: actions, Icon: lucide.Plug()},
+		base.CommandItem{ID: "action:connect-mcp-client", Label: locales.AccessMCPConnect(cx), Keywords: kwConnectMCP, Group: actions, Icon: lucide.Plug()},
 		base.CommandItem{ID: "action:add-host", Label: locales.HostAdd(cx), Group: actions, Icon: lucide.Server()},
 		base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight()},
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
-		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: []string{"changelog", "release notes"}, Group: actions, Icon: lucide.Gift()},
-		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: []string{"onboarding", "setup"}, Group: actions, Icon: lucide.Compass()},
+		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
+		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
-		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitReview(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneDiff})
-		out = append(out, base.CommandItem{ID: "action:session-split", Label: locales.SessionSplitToggle(cx), Keywords: []string{"split", "side by side"}, Group: actions, Icon: lucide.Columns2(), Checked: app.SplitPane.Get() == state.PaneSessionChat})
+		splitPane := app.SplitPane.Get()
+		out = append(out, base.CommandItem{ID: "action:split-pane", Label: locales.PaneSplitReview(cx), Keywords: kwSplitSideBySide, Group: actions, Icon: lucide.Columns2(), Checked: splitPane == state.PaneDiff})
+		out = append(out, base.CommandItem{ID: "action:session-split", Label: locales.SessionSplitToggle(cx), Keywords: kwSplitSideBySide, Group: actions, Icon: lucide.Columns2(), Checked: splitPane == state.PaneSessionChat})
 		dictate, dictateIcon := locales.ComposerVoice(cx), lucide.Mic()
 		if app.VoiceRecording.Get() {
 			dictate, dictateIcon = locales.ComposerVoiceStop(cx), lucide.MicOff()
 		}
-		out = append(out, base.CommandItem{ID: "action:voice-dictate", Label: dictate, Keywords: []string{"voice", "dictation", "microphone"}, Group: actions, Icon: dictateIcon})
-		out = append(out, taskItems(cx)...)
+		out = append(out, base.CommandItem{ID: "action:voice-dictate", Label: dictate, Keywords: kwVoiceDictate, Group: actions, Icon: dictateIcon})
+		out = appendTaskItems(cx, out)
 		for _, st := range app.ScriptRuns.Get() {
 			item := base.CommandItem{ID: "script:" + st.ScriptID, Label: locales.ScriptsRunNamed(cx, st.Name), Description: st.Command, Group: locales.PaneScripts(cx), Icon: lucide.Play()}
 			if st.Running {
@@ -776,8 +1036,8 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 			out = append(out, item)
 		}
 	}
-	if len(sh.SelectedWorkspaceIDs.Get()) > 0 {
-		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())), Group: actions, Icon: lucide.Archive()})
+	if selWS := sh.SelectedWorkspaceIDs.Get(); len(selWS) > 0 {
+		out = append(out, base.CommandItem{ID: "action:archive-selected", Label: locales.ShellArchiveSelected(cx, len(selWS)), Group: actions, Icon: lucide.Archive()})
 	}
 
 	// Sidebar grouping (Paseo root-contributions)
@@ -791,38 +1051,41 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	)
 
 	// Navigation
+	navGroup := locales.ShellGroupNavigate(cx)
+	navAutoKW := []string{locales.NavAutomations(cx)}
 	out = append(out,
-		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.FolderGit2()},
-		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: []string{"bot", "orca"}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Bot()},
-		base.CommandItem{ID: "nav:automations", Label: locales.NavAutomations(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Timer()},
-		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
-		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
-		base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Gauge()},
-		base.CommandItem{ID: "nav:remote-desktop", Label: locales.NavRemoteDesktop(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Monitor()},
-		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Puzzle()},
-		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Settings()},
+		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
+		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
+		base.CommandItem{ID: "nav:automations", Label: navAutoKW[0], Group: navGroup, Icon: lucide.Timer()},
+		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Clock()},
+		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Workflow()},
+		base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: navGroup, Icon: lucide.Gauge()},
+		base.CommandItem{ID: "nav:remote-desktop", Label: locales.NavRemoteDesktop(cx), Group: navGroup, Icon: lucide.Monitor()},
+		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: navGroup, Icon: lucide.Puzzle()},
+		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: navGroup, Icon: lucide.Settings()},
 	)
 
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
 	for _, k := range shellkit.WorkspacePanes {
 		icon, label := shellkit.PaneMeta(cx, k)
-		out = append(out, base.CommandItem{ID: "pane:" + string(k), Label: label(), Group: panes, Icon: icon()})
+		out = append(out, base.CommandItem{ID: paneItemIDs[k], Label: label(), Group: panes, Icon: icon()})
 	}
 	if app.RepositoryPaneAvailable() {
 		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
-		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneRepository), Label: label(), Keywords: []string{"git", "rebase", "bisect", "blame"}, Group: panes, Icon: icon()})
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label(), Keywords: kwRepoPane, Group: panes, Icon: icon()})
 	}
 	if app.CanvasSession() != "" {
 		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
-		out = append(out, base.CommandItem{ID: "pane:" + string(state.PaneCanvas), Label: label(), Group: panes, Icon: icon()})
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneCanvas], Label: label(), Group: panes, Icon: icon()})
 	}
 	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
 	if app.SelectedWorkspaceID.Get() != "" {
 		review := locales.PaneDiff(cx)
-		for _, a := range state.ShortcutActions {
+		diffIcon := lucide.GitCompare()
+		for i, a := range state.ShortcutActions {
 			if a.Scope == state.ScopeReview {
-				out = append(out, base.CommandItem{ID: "review:" + a.ID, Label: shortcuts.Label(cx, a.ID), Group: review, Icon: lucide.GitCompare(), Shortcut: app.Shell.ShortcutCombo(a.ID)})
+				out = append(out, base.CommandItem{ID: reviewItemIDs[i], Label: shortcuts.Label(cx, a.ID), Group: review, Icon: diffIcon, Shortcut: app.Shell.ShortcutCombo(a.ID)})
 			}
 		}
 		// The comment column's Send to menu posts the notes as a review of the open change request when their lines are its lines.
@@ -952,46 +1215,97 @@ func appendSessionItems(cx *core.Scope, app *state.AppState, sessions []protocol
 	if len(sessions) == 0 {
 		return out
 	}
+	// Pack all "session:" + a.ID strings into a single contiguous slab.
+	idBytes := 0
+	for i := range sessions {
+		if !sessions[i].Archived {
+			idBytes += len("session:") + len(sessions[i].ID)
+		}
+	}
+	if idBytes == 0 {
+		return out
+	}
+	var idBuf strings.Builder
+	idBuf.Grow(idBytes)
+	for i := range sessions {
+		if !sessions[i].Archived {
+			idBuf.WriteString("session:")
+			idBuf.WriteString(sessions[i].ID)
+		}
+	}
+	allIDs := idBuf.String()
+
 	dark := cx.Dark()
 	group := locales.PaneChat(cx)
 	providers := app.Providers.Get()
-	var extends map[string]string
-	for _, p := range providers {
-		if p.Extends != "" {
-			if extends == nil {
-				extends = make(map[string]string, len(providers))
-			}
-			extends[p.Provider] = p.Extends
-		}
+	type iconEntry struct {
+		provider string
+		icon     *core.SVG
 	}
-	icons := make(map[string]*core.SVG, len(providers)+2)
+	var stackIcons [16]iconEntry
+	nIcons := 0
+	var iconMap map[string]*core.SVG
+	lookupIcon := func(prov string) *core.SVG {
+		if iconMap != nil {
+			if ic, ok := iconMap[prov]; ok {
+				return ic
+			}
+		} else {
+			for i := range nIcons {
+				if stackIcons[i].provider == prov {
+					return stackIcons[i].icon
+				}
+			}
+		}
+		ext := ""
+		for i := range providers {
+			if providers[i].Provider == prov {
+				ext = providers[i].Extends
+				break
+			}
+		}
+		ic := theme.ProviderIconSVG(prov, ext, dark)
+		if iconMap != nil {
+			iconMap[prov] = ic
+		} else if nIcons < len(stackIcons) {
+			stackIcons[nIcons] = iconEntry{provider: prov, icon: ic}
+			nIcons++
+		} else {
+			iconMap = make(map[string]*core.SVG, nIcons+4)
+			for i := range nIcons {
+				iconMap[stackIcons[i].provider] = stackIcons[i].icon
+			}
+			iconMap[prov] = ic
+		}
+		return ic
+	}
+
 	descMap := sessionDescTable.Load()
-	for _, a := range sessions {
+	idOff := 0
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
-		icon, ok := icons[a.Provider]
-		if !ok {
-			icon = theme.ProviderIconSVG(a.Provider, extends[a.Provider], dark)
-			icons[a.Provider] = icon
-		}
+		icon := lookupIcon(a.Provider)
 		dk := sessionDescKey{provider: a.Provider, status: a.Status}
 		var desc string
+		var ok bool
 		if descMap != nil {
 			desc, ok = (*descMap)[dk]
-		} else {
-			ok = false
 		}
 		if !ok {
 			desc, descMap = internSessionDescription(dk)
 		}
+		end := idOff + len("session:") + len(a.ID)
 		out = append(out, base.CommandItem{
-			ID:          "session:" + a.ID,
+			ID:          allIDs[idOff:end],
 			Label:       a.Title,
 			Description: desc,
 			Group:       group,
 			Icon:        icon,
 		})
+		idOff = end
 	}
 	return out
 }
@@ -1063,39 +1377,112 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 	if len(recentIDs) == 0 {
 		return nil
 	}
-	sessions, workspaces := app.Sessions.Get(), app.Workspaces.Get()
 	onScreen := ""
 	if app.ActiveNav.Get() == state.NavWorkspace {
 		onScreen = app.SelectedSessionID.Get()
 	}
-	sessionByID := make(map[string]int, len(sessions))
-	for i := range sessions {
-		sessionByID[sessions[i].ID] = i
+	hasCandidate := false
+	for _, id := range recentIDs {
+		if id != onScreen {
+			hasCandidate = true
+			break
+		}
 	}
-	wsByID := make(map[string]int, len(workspaces))
-	for i := range workspaces {
-		wsByID[workspaces[i].ID] = i
+	if !hasCandidate {
+		return nil
 	}
-	order := sh.VisibleWorkspaceOrder()
-	now := time.Now()
+	sessions, workspaces := app.Sessions.Get(), app.Workspaces.Get()
+	if len(sessions) == 0 || len(workspaces) == 0 {
+		return nil
+	}
+
+	// Avoid building O(N) lookup maps when recentIDs is small.
+	var sessionByID map[string]int
+	var wsByID map[string]int
+	if len(recentIDs) > 8 {
+		sessionByID = make(map[string]int, len(sessions))
+		for i := range sessions {
+			sessionByID[sessions[i].ID] = i
+		}
+		wsByID = make(map[string]int, len(workspaces))
+		for i := range workspaces {
+			wsByID[workspaces[i].ID] = i
+		}
+	}
+	findSession := func(id string) int {
+		if sessionByID != nil {
+			if i, ok := sessionByID[id]; ok {
+				return i
+			}
+			return -1
+		}
+		for i := range sessions {
+			if sessions[i].ID == id {
+				return i
+			}
+		}
+		return -1
+	}
+	findWorkspace := func(id string) int {
+		if wsByID != nil {
+			if i, ok := wsByID[id]; ok {
+				return i
+			}
+			return -1
+		}
+		for i := range workspaces {
+			if workspaces[i].ID == id {
+				return i
+			}
+		}
+		return -1
+	}
+
+	var order []string
+	orderLoaded := false
+	var now time.Time
 	group := locales.PaletteRecent(cx)
-	seen := make(map[string]bool, paletteRecentMax)
-	out := make([]base.CommandItem, 0, paletteRecentMax)
+	var seenWS [paletteRecentMax]string
+	seenCount := 0
+	var out []base.CommandItem
 	for _, id := range recentIDs {
 		if len(out) == paletteRecentMax {
 			break
 		}
-		i, ok := sessionByID[id]
-		if !ok || sessions[i].Archived || id == onScreen {
+		if id == onScreen {
+			continue
+		}
+		i := findSession(id)
+		if i < 0 || sessions[i].Archived {
 			continue
 		}
 		a := sessions[i]
-		w, ok := wsByID[a.WorkspaceID]
-		if !ok || workspaces[w].Archived || waiting[a.WorkspaceID] || seen[a.WorkspaceID] {
+		if waiting[a.WorkspaceID] {
+			continue
+		}
+		dup := false
+		for k := range seenCount {
+			if seenWS[k] == a.WorkspaceID {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		w := findWorkspace(a.WorkspaceID)
+		if w < 0 || workspaces[w].Archived {
 			continue
 		}
 		ws := workspaces[w]
-		seen[ws.ID] = true
+		seenWS[seenCount] = ws.ID
+		seenCount++
+		if !orderLoaded {
+			order = sh.VisibleWorkspaceOrder()
+			now = time.Now()
+			out = make([]base.CommandItem, 0, paletteRecentMax)
+			orderLoaded = true
+		}
 		key := ""
 		if n := sh.JumpHint(order, ws.ID); n > 0 {
 			key = sh.ShortcutCombo(state.WorkspaceJumpAction(n))
@@ -1229,12 +1616,18 @@ func projectName(app *state.AppState, w protocol.Workspace) string {
 
 // taskItems open the open workspace's task drawer on each issue tracker, as the workspace header's ⋯ Tasks does.
 func taskItems(cx *core.Scope) []base.CommandItem {
+	return appendTaskItems(cx, make([]base.CommandItem, 0, 3))
+}
+
+func appendTaskItems(cx *core.Scope, out []base.CommandItem) []base.CommandItem {
 	group := locales.PaletteForgeGroup(cx)
-	return []base.CommandItem{
-		{ID: "tasks:" + state.TaskSourceForge, Label: locales.GitIssuesTitle(cx), Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.CircleDot()},
-		{ID: "tasks:" + state.TaskSourceLinear, Label: "Linear", Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.ListTodo()},
-		{ID: "tasks:" + state.TaskSourceJira, Label: "Jira", Keywords: []string{locales.WorkspaceTasks(cx)}, Group: group, Icon: lucide.ListTodo()},
-	}
+	kw := []string{locales.WorkspaceTasks(cx)}
+	todoIcon := lucide.ListTodo()
+	return append(out,
+		base.CommandItem{ID: "tasks:" + state.TaskSourceForge, Label: locales.GitIssuesTitle(cx), Keywords: kw, Group: group, Icon: lucide.CircleDot()},
+		base.CommandItem{ID: "tasks:" + state.TaskSourceLinear, Label: "Linear", Keywords: kw, Group: group, Icon: todoIcon},
+		base.CommandItem{ID: "tasks:" + state.TaskSourceJira, Label: "Jira", Keywords: kw, Group: group, Icon: todoIcon},
+	)
 }
 
 // forgeItemID is the palette row of a forge issue or change request.
@@ -1320,12 +1713,17 @@ func hostWorkspaceID(hw state.HostWorkspace) string {
 	return "hostws:" + hw.HostID + "/" + hw.Workspace.ID
 }
 
-// matchesAllLabelIDs reports whether every filter in values matches at least one label name resolved from labelIDs via labels.
-func matchesAllLabelIDs(values, labelIDs []string, labels map[string]string) bool {
+type filteredLabelInfo struct {
+	name string
+	mask uint64
+}
+
+// matchesAllLabelIDsInfo reports whether every filter in values matches at least one label name resolved from labelIDs via labels.
+func matchesAllLabelIDsInfo(values, labelIDs []string, labels map[string]filteredLabelInfo) bool {
 	for _, v := range values {
 		found := false
 		for _, id := range labelIDs {
-			if n, ok := labels[id]; ok && containsFoldLower(n, v) {
+			if info, ok := labels[id]; ok && containsFoldLower(info.name, v) {
 				found = true
 				break
 			}
@@ -1346,42 +1744,45 @@ func filteredWorkspaceItems(cx *core.Scope, app *state.AppState, q paletteQuery)
 	var out []base.CommandItem
 	if localHostMatches {
 		allLabels := app.Labels.Get()
-		labels := make(map[string]string, len(allLabels))
+		labels := make(map[string]filteredLabelInfo, len(allLabels))
 		useMask := len(q.Labels) > 0 && len(q.Labels) <= 64
-		var labelMask map[string]uint64
 		var wantMask, unionMask uint64
 		if useMask {
-			labelMask = make(map[string]uint64, len(allLabels))
 			if len(q.Labels) == 64 {
 				wantMask = ^uint64(0)
 			} else {
 				wantMask = (uint64(1) << len(q.Labels)) - 1
 			}
 		}
-		for _, l := range allLabels {
-			labels[l.ID] = l.Name
+		for i := range allLabels {
+			l := &allLabels[i]
+			var m uint64
 			if useMask {
-				var m uint64
 				for j, f := range q.Labels {
 					if containsFoldLower(l.Name, f) {
 						m |= uint64(1) << j
 					}
 				}
-				if m != 0 {
-					labelMask[l.ID] = m
-					unionMask |= m
-				}
+				unionMask |= m
 			}
+			labels[l.ID] = filteredLabelInfo{name: l.Name, mask: m}
 		}
 		workspaces := app.Workspaces.Get()
 		if !useMask || unionMask == wantMask {
 			wsGroup := locales.NavWorkspaces(cx)
 			wsIcon := lucide.Folder()
+			idPrefix := "ws:"
 			if q.Archived {
 				wsGroup = locales.ShellGroupArchived(cx)
 				wsIcon = lucide.ArchiveRestore()
+				idPrefix = "archived:"
 			}
-			for _, w := range workspaces {
+			var stackMatched [64]int
+			matched := stackMatched[:0]
+			idBytes := 0
+			kwTotal := 0
+			for i := range workspaces {
+				w := &workspaces[i]
 				if w.Archived != q.Archived {
 					continue
 				}
@@ -1392,29 +1793,58 @@ func filteredWorkspaceItems(cx *core.Scope, app *state.AppState, q paletteQuery)
 					if useMask {
 						var got uint64
 						for _, id := range w.LabelIDs {
-							got |= labelMask[id]
+							got |= labels[id].mask
 						}
 						if got != wantMask {
 							continue
 						}
-					} else if !matchesAllLabelIDs(q.Labels, w.LabelIDs, labels) {
+					} else if !matchesAllLabelIDsInfo(q.Labels, w.LabelIDs, labels) {
 						continue
 					}
 				}
-				var names []string
-				if len(w.LabelIDs) > 0 {
-					names = make([]string, 0, len(w.LabelIDs))
-					for _, id := range w.LabelIDs {
-						if n, ok := labels[id]; ok {
-							names = append(names, n)
+				matched = append(matched, i)
+				idBytes += len(idPrefix) + len(w.ID)
+				kwTotal += len(w.LabelIDs)
+			}
+			if len(matched) > 0 {
+				var idBuf strings.Builder
+				idBuf.Grow(idBytes)
+				for _, wi := range matched {
+					idBuf.WriteString(idPrefix)
+					idBuf.WriteString(workspaces[wi].ID)
+				}
+				allIDs := idBuf.String()
+				var kwSlab []string
+				if kwTotal > 0 {
+					kwSlab = make([]string, 0, kwTotal)
+				}
+				out = make([]base.CommandItem, len(matched))
+				idOff := 0
+				for idx, wi := range matched {
+					w := &workspaces[wi]
+					end := idOff + len(idPrefix) + len(w.ID)
+					var names []string
+					if len(w.LabelIDs) > 0 {
+						start := len(kwSlab)
+						for _, id := range w.LabelIDs {
+							if info, ok := labels[id]; ok {
+								kwSlab = append(kwSlab, info.name)
+							}
+						}
+						if len(kwSlab) > start {
+							names = kwSlab[start:len(kwSlab):len(kwSlab)]
 						}
 					}
+					out[idx] = base.CommandItem{
+						ID:          allIDs[idOff:end],
+						Label:       w.Title,
+						Description: w.Branch,
+						Keywords:    names,
+						Group:       wsGroup,
+						Icon:        wsIcon,
+					}
+					idOff = end
 				}
-				id := "ws:" + w.ID
-				if w.Archived {
-					id = "archived:" + w.ID
-				}
-				out = append(out, base.CommandItem{ID: id, Label: w.Title, Description: w.Branch, Keywords: names, Group: wsGroup, Icon: wsIcon})
 			}
 		}
 	}
@@ -1495,7 +1925,7 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 		}
 	}
 	kbIcon := lucide.Keyboard()
-	for _, a := range state.ShortcutActions {
+	for i, a := range state.ShortcutActions {
 		if coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
 			continue
 		}
@@ -1505,7 +1935,7 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 			key = app.Shell.ShortcutCombo(a.ID)
 		}
 		items = append(items, base.CommandItem{
-			ID:       "shortcut:" + a.ID,
+			ID:       shortcutItemIDs[i],
 			Disabled: a.Live != nil && !a.Live(app),
 			Label:    shortcuts.Label(cx, a.ID),
 			Group:    shortcuts.GroupLabel(cx, a.Group),
@@ -1535,17 +1965,17 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 	}
 	group := locales.ShellGroupSession(cx)
 	if !app.SelectedSessionMoved() {
-		out = append(out, base.CommandItem{ID: "session-move", Label: locales.SessionMoveAction(cx), Keywords: []string{"move", "copy", "host", "another machine"}, Group: group, Icon: lucide.ArrowRightLeft()})
+		out = append(out, base.CommandItem{ID: "session-move", Label: locales.SessionMoveAction(cx), Keywords: kwSessionMove, Group: group, Icon: lucide.ArrowRightLeft()})
 	}
 	// The chat header's ⋯ (session_menu.go)
 	out = append(out,
 		base.CommandItem{ID: "session-side-chat", Label: locales.SideChatAsk(cx), Group: group, Icon: lucide.MessageSquarePlus()},
-		base.CommandItem{ID: "session-fork", Label: locales.SessionFork(cx), Keywords: []string{"fork session", "fork session"}, Group: group, Icon: lucide.GitFork()},
-		base.CommandItem{ID: "session-rewind", Label: locales.SessionRewind(cx), Keywords: []string{"rewind", "undo turn"}, Group: group, Icon: lucide.RotateCcw()},
+		base.CommandItem{ID: "session-fork", Label: locales.SessionFork(cx), Keywords: kwSessionFork, Group: group, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "session-rewind", Label: locales.SessionRewind(cx), Keywords: kwSessionRewind, Group: group, Icon: lucide.RotateCcw()},
 		base.CommandItem{ID: "session-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "session-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
 		base.CommandItem{ID: "session-copy-link", Label: locales.ComposerCopySessionLink(cx), Group: group, Icon: lucide.Link()},
-		base.CommandItem{ID: "session-archive", Label: locales.SessionArchive(cx), Keywords: []string{"archive session", "archive session"}, Group: group, Icon: lucide.Archive()},
+		base.CommandItem{ID: "session-archive", Label: locales.SessionArchive(cx), Keywords: kwSessionArchive, Group: group, Icon: lucide.Archive()},
 	)
 	for _, p := range app.Profiles.Get() {
 		out = append(out, base.CommandItem{ID: "session-profile:" + p.ID, Label: locales.ShellUseProfile(cx, p.Name), Description: p.Description, Group: group, Icon: lucide.UserCheck(), Checked: app.UsesProfile(p)})

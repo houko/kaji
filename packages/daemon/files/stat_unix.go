@@ -58,7 +58,8 @@ func readRegularFileForSearch(path string, buf []byte, maxSize int) (data []byte
 		return nil, buf, false
 	}
 
-	need := int(st.Size) + 1
+	targetSize := int(st.Size)
+	need := targetSize + 1
 	if cap(buf) < need {
 		buf = make([]byte, min(need, maxSize+1))
 	} else {
@@ -87,6 +88,11 @@ func readRegularFileForSearch(path string, buf []byte, maxSize int) (data []byte
 			break
 		}
 		n += nr
+		// When we asked for more than st.Size bytes and received exactly st.Size on a regular file,
+		// the kernel already read to EOF in one syscall, avoiding a redundant second read() returning 0.
+		if n == targetSize && len(buf) > targetSize {
+			break
+		}
 	}
 	if n == 0 || n > maxSize {
 		return nil, buf, false

@@ -27,15 +27,21 @@ type entriesFingerprint struct {
 }
 
 func fingerprintEntries(entries map[string]cron.EntryID) entriesFingerprint {
-	fp := entriesFingerprint{count: len(entries)}
+	var idMax, idXOR cron.EntryID
+	var idMix uint64
 	for _, id := range entries {
-		if id > fp.idMax {
-			fp.idMax = id
+		if id > idMax {
+			idMax = id
 		}
-		fp.idXOR ^= id
-		fp.idMix += uint64(id) * 0x9e3779b97f4a7c15
+		idXOR ^= id
+		idMix += uint64(id) * 0x9e3779b97f4a7c15
 	}
-	return fp
+	return entriesFingerprint{
+		count: len(entries),
+		idMax: idMax,
+		idXOR: idXOR,
+		idMix: idMix,
+	}
 }
 
 type cronWakeState struct {
@@ -44,7 +50,7 @@ type cronWakeState struct {
 }
 
 var (
-	cronCacheMu sync.Mutex
+	cronCacheMu sync.RWMutex
 	cronCache   = make(map[*cron.Cron]cronWakeState, 4)
 )
 
@@ -79,9 +85,9 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 	var fp entriesFingerprint
 	if !slept {
 		fp = fingerprintEntries(entries)
-		cronCacheMu.Lock()
+		cronCacheMu.RLock()
 		st, ok := cronCache[c]
-		cronCacheMu.Unlock()
+		cronCacheMu.RUnlock()
 		if ok && st.fp == fp && !st.earliestNext.IsZero() && now.Sub(st.earliestNext) <= Tick {
 			return nil
 		}
@@ -122,25 +128,89 @@ func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, sle
 	delete(cronCache, c)
 	cronCacheMu.Unlock()
 
-	byID := make(map[cron.EntryID]cron.Entry, len(all))
-	for i := range all {
-		byID[all[i].ID] = all[i]
+	if len(all) == 0 {
+		return nil
 	}
+
+	// Build a compact ID -> index lookup without copying ~104-byte cron.Entry values into a map.
+	minID, maxID := all[0].ID, all[0].ID
+	for i := 1; i < len(all); i++ {
+		id := all[i].ID
+		if id < minID {
+			minID = id
+		}
+		if id > maxID {
+			maxID = id
+		}
+	}
+	span := int(maxID-minID) + 1
+	var stackIdx [512]int32
+	var denseIdx []int32
+	var sparseIdx map[cron.EntryID]int
+	if minID >= 0 && span > 0 && span <= max(len(all)*2, len(stackIdx)) {
+		if span <= len(stackIdx) {
+			denseIdx = stackIdx[:span]
+		} else {
+			denseIdx = make([]int32, span)
+		}
+		for i := range all {
+			denseIdx[all[i].ID-minID] = int32(i + 1)
+		}
+	} else {
+		sparseIdx = make(map[cron.EntryID]int, len(all))
+		for i := range all {
+			sparseIdx[all[i].ID] = i
+		}
+	}
+
+	type rearmItem struct {
+		key string
+		id  cron.EntryID
+		idx int
+	}
+	var stackRearm [32]rearmItem
+	toRearm := stackRearm[:0]
+	if slept && len(entries) > len(stackRearm) {
+		toRearm = make([]rearmItem, 0, len(entries))
+	}
+
 	var missed []cron.Job
 	for key, id := range entries {
-		e, ok := byID[id]
-		if !ok || !e.Valid() {
+		var idx int
+		var ok bool
+		if denseIdx != nil {
+			if id >= minID && id <= maxID {
+				if v := denseIdx[id-minID]; v > 0 {
+					idx = int(v - 1)
+					ok = true
+				}
+			}
+		} else {
+			idx, ok = sparseIdx[id]
+		}
+		if !ok || !all[idx].Valid() {
 			continue
 		}
+		e := &all[idx]
 		late := !e.Next.IsZero() && now.Sub(e.Next) > Tick
 		if !late && !slept {
 			continue
 		}
-		c.Remove(id)
-		entries[key] = c.Schedule(e.Schedule, e.Job)
+		toRearm = append(toRearm, rearmItem{key: key, id: id, idx: idx})
 		if late {
 			missed = append(missed, e.Job)
 		}
+	}
+
+	// Remove all entries before re-scheduling so robfig/cron shrinks c.entries instead of
+	// copying and re-sorting a full slice on every single remove/add pair.
+	for i := range toRearm {
+		c.Remove(toRearm[i].id)
+	}
+	for i := range toRearm {
+		r := &toRearm[i]
+		e := &all[r.idx]
+		entries[r.key] = c.Schedule(e.Schedule, e.Job)
 	}
 	return missed
 }

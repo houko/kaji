@@ -925,7 +925,8 @@ func extractFileLinkTokens(text string) []string {
 	if pos < 0 {
 		return nil
 	}
-	var out []string
+	var buf [8]string
+	n := 0
 	rawMatches := 0
 	for pos < len(text) && rawMatches < 8 {
 		next := strings.IndexByte(text[pos+1:], '`')
@@ -938,17 +939,15 @@ func extractFileLinkTokens(text string) []string {
 			rawMatches++
 			if !strings.HasPrefix(tok, "http") {
 				dup := false
-				for _, prev := range out {
-					if prev == tok {
+				for i := 0; i < n; i++ {
+					if buf[i] == tok {
 						dup = true
 						break
 					}
 				}
 				if !dup {
-					if out == nil {
-						out = make([]string, 0, 4)
-					}
-					out = append(out, tok)
+					buf[n] = tok
+					n++
 				}
 			}
 			// Resume search after the closing backtick (matching FindAllStringSubmatch non-overlapping consumption).
@@ -962,6 +961,11 @@ func extractFileLinkTokens(text string) []string {
 		// Closing backtick could be the opening backtick of the next span.
 		pos = closeIdx
 	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]string, n)
+	copy(out, buf[:n])
 	return out
 }
 
