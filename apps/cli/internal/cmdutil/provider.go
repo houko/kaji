@@ -72,15 +72,26 @@ func CheckProviderChoice(ctx context.Context, cl *client.Client, p protocol.Prov
 	if err == nil || !p.CatalogPending {
 		return options, err
 	}
-	rctx, cancel := context.WithTimeout(ctx, providerRefreshTimeout)
-	defer cancel()
-	if fresh, rerr := cl.RefreshProvider(rctx, p.Provider); rerr == nil && !fresh.CatalogPending {
-		return c.check(fresh)
+	if p = WithCatalog(ctx, cl, p); !p.CatalogPending {
+		return c.check(p)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	return c.parseOptions(p)
+}
+
+// WithCatalog returns p with the models its provider reports, asking for them when it has not yet; p stays pending while the provider cannot tell.
+func WithCatalog(ctx context.Context, cl *client.Client, p protocol.ProviderSnapshotEntry) protocol.ProviderSnapshotEntry {
+	if !p.CatalogPending {
+		return p
+	}
+	ctx, cancel := context.WithTimeout(ctx, providerRefreshTimeout)
+	defer cancel()
+	if fresh, err := cl.RefreshProvider(ctx, p.Provider); err == nil {
+		return fresh
+	}
+	return p
 }
 
 func (c ProviderChoice) check(p protocol.ProviderSnapshotEntry) (map[string]any, error) {

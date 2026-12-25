@@ -188,3 +188,41 @@ func (r *Redactor) SafeCut(s string) int {
 	}
 	return cut
 }
+
+// ValueStart is where the secret value begins that i lies inside of in s, and i when it lies in none.
+func (r *Redactor) ValueStart(s string, i int) int {
+	if r == nil {
+		return i
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, p := range r.patterns {
+			lo, hi := max(0, i-len(p)+1), min(len(s), i+len(p)-1)
+			if lo >= hi {
+				continue
+			}
+			// Any occurrence inside s[lo:hi] starts before i and ends after it.
+			if idx := strings.Index(s[lo:hi], p); idx >= 0 {
+				i = lo + idx
+				moved = true
+			}
+		}
+	}
+	return i
+}
+
+// CutTail is the length of the longest beginning of s that could be the end of a value whose first part was dropped.
+func (r *Redactor) CutTail(s string) int {
+	if r == nil {
+		return 0
+	}
+	longest := 0
+	for _, p := range r.patterns {
+		for n := min(len(p)-1, len(s)); n > longest; n-- {
+			if strings.HasSuffix(p, s[:n]) {
+				longest = n
+			}
+		}
+	}
+	return longest
+}

@@ -170,9 +170,12 @@ func newBoardAddCmd() *cobra.Command {
 			if strings.TrimSpace(args[0]) == "" {
 				return errors.New("a card needs a title")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
+					return err
+				}
+				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
 					return err
 				}
 				card.BoardID, card.Title = b.ID, args[0]

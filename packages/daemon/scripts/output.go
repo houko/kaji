@@ -23,26 +23,36 @@ func (m *Manager) Output(req protocol.ScriptOutputRequest) (protocol.ScriptOutpu
 	defer rs.mu.Unlock()
 	kept := rs.output.String()
 	first := rs.written - int64(len(kept))
-	from := min(max(req.Offset, 0), rs.written)
-	if from < first {
-		// What is left of a line cut at the front could be the end of a secret.
-		_, rest, whole := strings.Cut(kept, "\n")
-		if !whole {
-			rest = kept
-		}
-		from = rs.written - int64(len(rest))
-	}
-	text := kept[from-first:]
+	asked := min(max(req.Offset, 0), rs.written)
 	red := m.secretsOf(rs)
-	if rs.status.Running {
-		text = wholeRunes(text[:red.SafeCut(text)])
+	start := int(max(asked-first, 0))
+	if first > 0 {
+		// What is kept may begin with the end of a secret.
+		start = max(start, red.CutTail(kept))
 	}
+	if asked < first {
+		// Begin with a whole line.
+		if _, rest, whole := strings.Cut(kept[start:], "\n"); whole {
+			start = len(kept) - len(rest)
+		}
+	}
+	end := len(kept)
+	if rs.status.Running {
+		end = red.SafeCut(kept)
+	}
+	// Redact finds only whole values, and any client may ask from the middle of one.
+	start = red.ValueStart(kept, min(start, end))
+	text := kept[start:end]
+	if rs.status.Running {
+		text = wholeRunes(text)
+	}
+	from := first + int64(start)
 	st := rs.status
 	st.OutputTail = ""
 	return protocol.ScriptOutputResponse{
 		Status:  st,
 		Output:  red.Redact(text),
-		Skipped: from - min(max(req.Offset, 0), rs.written),
+		Skipped: max(from-asked, 0),
 		Next:    from + int64(len(text)),
 	}, nil
 }

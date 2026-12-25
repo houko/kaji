@@ -56,9 +56,12 @@ func newBoardCreateCmd() *cobra.Command {
 			if strings.TrimSpace(args[0]) == "" {
 				return errors.New("a board needs a name")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				projectID, err := target.project(ctx, cl)
 				if err != nil {
+					return err
+				}
+				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: b.Model, Mode: b.ModeID, Thinking: b.ThinkingOptionID}, b.Provider); err != nil {
 					return err
 				}
 				b.ProjectID, b.Name = projectID, args[0]
@@ -74,6 +77,29 @@ func newBoardCreateCmd() *cobra.Command {
 	target.bindProject(cmd)
 	bindBoardSettings(cmd.Flags(), &b)
 	return cmd
+}
+
+// checkBoardChoice refuses a model, mode or thinking level that the first provider named does not have; without a name it is the daemon's default provider. The board keeps what it is given, and only the agent of a card would show the mistake.
+func checkBoardChoice(ctx context.Context, cl *client.Client, choice cmdutil.ProviderChoice, providers ...string) error {
+	if choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
+		return nil
+	}
+	id := cmdutil.FirstNonEmpty(providers...)
+	if id == "" {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			return err
+		}
+		if id = cfg.DefaultProvider; id == "" {
+			return nil
+		}
+	}
+	p, err := cmdutil.FindProvider(ctx, cl, id)
+	if err != nil {
+		return err
+	}
+	_, err = cmdutil.CheckProviderChoice(ctx, cl, p, choice)
+	return err
 }
 
 // providerChange resolves a provider setting before and after a change, where an empty one stands for the next of fallbacks and at last for the daemon's default provider. It returns the new provider, and "" when the change leaves the same one.
@@ -127,7 +153,7 @@ func newBoardSetCmd() *cobra.Command {
 			if changed("name") && strings.TrimSpace(want.Name) == "" {
 				return errors.New("--name must not be empty")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout, func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
 					return err
@@ -163,6 +189,10 @@ func newBoardSetCmd() *cobra.Command {
 							return err
 						}
 					}
+				}
+				// The flags left out are empty in want.
+				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, Thinking: want.ThinkingOptionID, CurrentModel: b.Model}, b.Provider); err != nil {
+					return err
 				}
 				saved, err := cl.UpsertBoard(ctx, b)
 				if err != nil {
@@ -304,7 +334,7 @@ func newBoardEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -315,12 +345,12 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("prompt") {
 					c.Prompt = want.Prompt
 				}
+				res, err := cl.ListBoardCards(ctx, c.BoardID)
+				if err != nil {
+					return err
+				}
 				provider := ""
 				if changed("provider") {
-					res, err := cl.ListBoardCards(ctx, c.BoardID)
-					if err != nil {
-						return err
-					}
 					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, res.Board.Provider); err != nil {
 						return err
 					}
@@ -343,14 +373,13 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
+				if err := checkBoardChoice(ctx, cl, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, c.Provider, res.Board.Provider); err != nil {
+					return err
+				}
 				if clearAttachments {
 					c.Attachments = nil
 				}
 				if len(files) > 0 {
-					res, err := cl.ListBoardCards(ctx, c.BoardID)
-					if err != nil {
-						return err
-					}
 					added, err := attachToBoard(ctx, cl, res.Board, files)
 					if err != nil {
 						return err

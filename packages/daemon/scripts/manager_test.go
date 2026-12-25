@@ -534,6 +534,31 @@ func TestOutputFromAnOffset(t *testing.T) {
 	read("hunter2-", 0)
 	next = 1 << 40
 	read("", 0)
+
+	// Asking from the middle of a secret shows none of it.
+	at := rs.written
+	write("a hunter2-hunter2 b\n")
+	for i := range int64(len("hunter2-hunter2") - 1) {
+		next = at + 3 + i
+		read(protocol.RedactedMarker("TOKEN")+" b\n", 0)
+	}
+	rs.status.Running = true
+	at = rs.written
+	write("a hunter2-")
+	next = at + 5
+	read("", 0)
+
+	// Nor does what is left of a secret of several lines whose first part is no longer kept.
+	key := "-----BEGIN KEY-----\n" + strings.Repeat("c2VjcmV0\n", 20) + "-----END KEY-----"
+	red = secrets.NewRedactor(map[string]string{"KEY": key})
+	fill := strings.Repeat("y", 99) + "\n"
+	write("\n" + key + "\n" + strings.Repeat(fill, 326))
+	for _, next = range []int64{0, rs.written - 32*1024, rs.written - 32*1024 + 9} {
+		out, err := m.Output(protocol.ScriptOutputRequest{WorkspaceID: "ws", ScriptID: "dev", Offset: next})
+		if err != nil || strings.Contains(out.Output, "c2VjcmV0") || strings.Contains(out.Output, "END KEY") || !strings.Contains(out.Output, fill) {
+			t.Fatalf("output from %d begins with %.200q, %v", next, out.Output, err)
+		}
+	}
 	if _, err := m.Output(protocol.ScriptOutputRequest{WorkspaceID: "ws", ScriptID: "nosuch"}); err == nil {
 		t.Fatal("read a script that never ran")
 	}

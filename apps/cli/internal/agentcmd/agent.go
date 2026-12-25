@@ -1454,6 +1454,10 @@ func checkAgentChange(ctx context.Context, cl *client.Client, a protocol.AgentSn
 			return err
 		}
 	}
+	if switched || req.Model != "" {
+		// The defaults below come from the catalog, and the models known before it is there are only guesses.
+		p = cmdutil.WithCatalog(ctx, cl, p)
+	}
 	choice := cmdutil.ProviderChoice{Model: req.Model, Thinking: req.ThinkingOption, Options: options, RemoveOptions: true}
 	if !switched {
 		choice.CurrentModel = a.Model
@@ -1466,7 +1470,7 @@ func checkAgentChange(ctx context.Context, cl *client.Client, a protocol.AgentSn
 	}
 	i := slices.IndexFunc(p.Models, func(m protocol.AgentModelDefinition) bool {
 		if req.Model == "" {
-			return m.IsDefault
+			return m.IsDefault && !p.CatalogPending
 		}
 		return m.ID == req.Model || slices.Contains(m.Aliases, req.Model)
 	})

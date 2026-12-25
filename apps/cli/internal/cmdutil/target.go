@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/skip2/go-qrcode"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -104,6 +105,9 @@ func localWSURL() string {
 	return "ws://127.0.0.1:6767/ws"
 }
 
+// slowDaemonTimeout is how long a daemon that is there may take to say that it is the one of the chosen home.
+const slowDaemonTimeout = 10 * time.Second
+
 func resolveDaemonTarget() (client.Options, error) {
 	host, err := RemoteHost()
 	if err != nil {
@@ -118,7 +122,7 @@ func resolveDaemonTarget() (client.Options, error) {
 		if err != nil {
 			return client.Options{}, err
 		}
-		if !ok || !inst.Healthy {
+		if !ok || !inst.Healthy && !inst.Answers(slowDaemonTimeout) {
 			return client.Options{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
 		}
 		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
@@ -132,7 +136,7 @@ func resolveDaemonTarget() (client.Options, error) {
 		if !ok {
 			return client.Options{}, fmt.Errorf("no daemon is running for the Kaji home %s; start one with kaji daemon start, or choose a daemon with --host", home)
 		}
-		if !inst.Healthy {
+		if !inst.Healthy && !inst.Answers(slowDaemonTimeout) {
 			// The record outlives a crash, after which the process may be any other one and the port another daemon's.
 			return client.Options{}, fmt.Errorf("the daemon recorded for the Kaji home %s (PID %d, %s) does not answer; start it with kaji daemon start, or choose a daemon with --host", home, inst.PID, inst.ListenAddr)
 		}

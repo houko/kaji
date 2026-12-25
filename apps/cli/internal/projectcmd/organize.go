@@ -51,7 +51,7 @@ func printWorkspaceMarks(w protocol.Workspace, labels []protocol.WorkspaceLabel)
 		fmt.Printf("snoozed:    %s\n", until)
 	}
 	if w.SetupBlocked {
-		fmt.Printf("setup:      waits for approval (kaji workspace setup %s)\n", w.ID)
+		fmt.Printf("setup:      waits for approval (kaji workspace setup %s)\n", w.ID+cmdutil.OnArg())
 	}
 	if w.UntrustedSource != nil {
 		fmt.Println("trust:      checked out from a fork; setup and scripts are blocked")

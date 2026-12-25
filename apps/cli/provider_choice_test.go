@@ -458,6 +458,21 @@ func TestCLIBoardProviderChangeDropsTheOldModel(t *testing.T) {
 		return res.Cards[0]
 	}
 
+	for _, args := range [][]string{
+		{"board", "create", "Other", "--project", projects[0].ID, "--provider", "demo", "--model", "none"},
+		{"board", "set", "--board", b.ID, "--model", "none"},
+		{"board", "add", "two", "--board", b.ID, "--model", "none"},
+		{"board", "edit", cards[0].ID, "--board", b.ID, "--model", "none"},
+	} {
+		c.refused("has no model", args...)
+	}
+	c.refused("has no mode", "board", "add", "two", "--board", b.ID, "--mode", "bogus")
+	c.refused("has no thinking option", "board", "set", "--board", b.ID, "--thinking", "bogus")
+	c.refused("unknown provider", "board", "add", "two", "--board", b.ID, "--provider", "nope", "--model", "none")
+	if n := len(cards); n != 1 || card().Title != "one" {
+		t.Fatalf("refused changes left %d cards", n)
+	}
+
 	c.run(&b, "board", "set", "--board", b.ID, "--provider", "demo")
 	if b.Model != "kaji-fast" || b.ThinkingOptionID != "low" || b.ModeID != "plan" {
 		t.Fatalf("naming the same provider changed the board: %+v", b)

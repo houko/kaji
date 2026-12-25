@@ -229,7 +229,7 @@ func TestCLIFollowsAgentOnConnectedHost(t *testing.T) {
 		out, err := runCLI(t, onBuildServer("--host", d.Addr(), "-o", "json", "logs", agent, "--follow", "--tail", "0")...)
 		done <- result{out, err}
 	}()
-	waitUntil(t, "logs to reach the host", func() bool { 
+	waitUntil(t, "logs to reach the host", func() bool {
 		// The session of the run above may still be there, or end meanwhile.
 		for id := range clients() {
 			if !before[id] {
