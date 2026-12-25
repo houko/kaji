@@ -4363,7 +4363,7 @@ composerSendAndNew:
 composerSendSteer:
   message: Steer running turn
 agentSteered:
-  message: "Steered the running turn"
+  message: "Message sent"
 composerSteerQueued:
   message: Attachments cannot join a running turn, so the message was queued
 composerBackgroundStarted:

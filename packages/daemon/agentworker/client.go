@@ -263,8 +263,18 @@ func (c *client) unregister(t *clientTurn) {
 
 // wait blocks until the turn's outcome was delivered. Canceling ctx asks the worker to stop the turn, which then reports its cancellation.
 func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult, error) {
-	if t.req.SteerCh != nil {
-		go c.steer(t)
+	var unsent []string
+	steered := make(chan struct{})
+	go func() {
+		defer close(steered)
+		if t.req.SteerCh != nil {
+			unsent = c.steer(t)
+		}
+	}()
+	// undelivered are the messages that never got to the worker; the steering ends with the turn or the worker.
+	undelivered := func() []string {
+		<-steered
+		return unsent
 	}
 	stop := ctx.Done()
 	for {
@@ -281,33 +291,35 @@ func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult,
 				c.unregister(t)
 				switch {
 				case c.isDetached():
-					return providers.TurnResult{}, providers.ErrTurnDetached
+					return providers.TurnResult{Undelivered: undelivered()}, providers.ErrTurnDetached
 				case ctx.Err() != nil:
-					return providers.TurnResult{}, ctx.Err()
+					return providers.TurnResult{Undelivered: undelivered()}, ctx.Err()
 				}
-				return providers.TurnResult{}, errWorkerGone
+				return providers.TurnResult{Undelivered: undelivered()}, errWorkerGone
 			}
 		}
 		c.unregister(t)
+		t.result.Undelivered = append(t.result.Undelivered, undelivered()...)
 		return t.result, t.err
 	}
 }
 
-// steer passes the messages the user sends into the running turn to the worker.
-func (c *client) steer(t *clientTurn) {
+// steer passes the messages the user sends into the running turn to the worker until either ends, and returns those the worker did not take.
+func (c *client) steer(t *clientTurn) (unsent []string) {
 	for {
 		select {
 		case text, ok := <-t.req.SteerCh:
 			if !ok {
-				return
+				return unsent
 			}
 			if err := c.call(context.Background(), methodSteer, steerParams{TurnID: t.id, Text: text}); err != nil {
 				log.Printf("agent %s: steer turn %s: %v", c.agentID, t.id, err)
+				unsent = append(unsent, text)
 			}
 		case <-t.done:
-			return
+			return unsent
 		case <-c.gone:
-			return
+			return unsent
 		}
 	}
 }
