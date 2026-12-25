@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math/bits"
 	"os"
 	"os/exec"
 	"runtime"
@@ -22,6 +23,12 @@ import (
 const MaxCommandOutputBytes = 64 * 1024
 
 const truncationMarker = "\n...<output truncated in the middle>...\n"
+
+const (
+	accAvailBytes = MaxCommandOutputBytes - len(truncationMarker)
+	accHeadBudget = accAvailBytes / 2
+	accTailBudget = accAvailBytes - accHeadBudget
+)
 
 // EventType distinguishes progress events emitted while lifecycle commands run.
 type EventType string
@@ -187,68 +194,81 @@ func (a *Accumulator) Append(chunk string) {
 	if chunk == "" {
 		return
 	}
-	headBudget, tailBudget := headTailBudgets(MaxCommandOutputBytes)
 	if !a.truncated {
 		need := len(a.head) + len(chunk)
 		if need <= MaxCommandOutputBytes {
-			if cap(a.head) < need && need > MaxCommandOutputBytes/2 {
-				buf := make([]byte, len(a.head), MaxCommandOutputBytes)
+			if cap(a.head) < need {
+				nextCap := 1024
+				switch {
+				case need > 16384:
+					nextCap = MaxCommandOutputBytes
+				case need > 4096:
+					nextCap = 16384
+				case need > 1024:
+					nextCap = 4096
+				}
+				buf := make([]byte, len(a.head), nextCap)
 				copy(buf, a.head)
 				a.head = buf
 			}
 			a.head = append(a.head, chunk...)
 			return
 		}
-		// Transition once from un-truncated to head + fixed-size circular tail without doubling a.head.
+		// Transition once from un-truncated to head + fixed-size circular tail.
+		// When oldHead already has backing capacity >= headEnd+accTailBudget (e.g. 64 KiB),
+		// split it in-place into head and tail with zero extra allocation.
 		oldHead := a.head
-		var head []byte
-		if len(oldHead) >= headBudget {
-			headEnd := headBytesLen(oldHead, headBudget)
-			if cap(oldHead) <= MaxCommandOutputBytes {
-				head = oldHead[:headEnd]
+		if len(oldHead) >= accHeadBudget {
+			headEnd := headBytesLen(oldHead, accHeadBudget)
+			if cap(oldHead) >= headEnd+accTailBudget && cap(oldHead) <= MaxCommandOutputBytes {
+				backing := oldHead[:cap(oldHead)]
+				a.head = backing[:headEnd:headEnd]
+				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
 			} else {
-				head = make([]byte, headEnd)
-				copy(head, oldHead[:headEnd])
+				backing := make([]byte, headEnd+accTailBudget)
+				copy(backing, oldHead[:headEnd])
+				a.head = backing[:headEnd:headEnd]
+				a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
 			}
 		} else {
-			head = make([]byte, headBudget)
-			n := copy(head, oldHead)
-			copy(head[n:], chunk[:headBudget-n])
-			head = head[:headBytesLen(head, headBudget)]
+			backing := make([]byte, accHeadBudget+accTailBudget)
+			n := copy(backing[:accHeadBudget], oldHead)
+			copy(backing[n:accHeadBudget], chunk[:accHeadBudget-n])
+			headEnd := headBytesLen(backing[:accHeadBudget], accHeadBudget)
+			a.head = backing[:headEnd:headEnd]
+			a.tail = backing[headEnd : headEnd+accTailBudget : headEnd+accTailBudget]
 		}
-		if tailBudget > 0 {
-			a.tail = make([]byte, tailBudget)
-			if len(chunk) >= tailBudget {
-				copy(a.tail, chunk[len(chunk)-tailBudget:])
+		if accTailBudget > 0 {
+			if len(chunk) >= accTailBudget {
+				copy(a.tail, chunk[len(chunk)-accTailBudget:])
 			} else {
-				fromHead := tailBudget - len(chunk)
+				fromHead := accTailBudget - len(chunk)
 				copy(a.tail, oldHead[len(oldHead)-fromHead:])
 				copy(a.tail[fromHead:], chunk)
 			}
 			a.tailHead = 0
-			a.tailLen = tailBudget
+			a.tailLen = accTailBudget
 		}
-		a.head = head
 		a.truncated = true
 		return
 	}
-	if tailBudget == 0 {
+	if accTailBudget == 0 {
 		return
 	}
-	if len(chunk) >= tailBudget {
-		copy(a.tail, chunk[len(chunk)-tailBudget:])
+	if len(chunk) >= accTailBudget {
+		copy(a.tail, chunk[len(chunk)-accTailBudget:])
 		a.tailHead = 0
-		a.tailLen = tailBudget
+		a.tailLen = accTailBudget
 		return
 	}
-	first := min(len(chunk), tailBudget-a.tailHead)
+	first := min(len(chunk), accTailBudget-a.tailHead)
 	copy(a.tail[a.tailHead:], chunk[:first])
 	if rem := len(chunk) - first; rem > 0 {
 		copy(a.tail, chunk[first:])
 	}
 	a.tailHead += len(chunk)
-	if a.tailHead >= tailBudget {
-		a.tailHead -= tailBudget
+	if a.tailHead >= accTailBudget {
+		a.tailHead -= accTailBudget
 	}
 }
 
@@ -281,13 +301,13 @@ func (a *Accumulator) String() string {
 	} else {
 		p1 = p1[skip:]
 	}
-	var b strings.Builder
-	b.Grow(len(a.head) + len(truncationMarker) + len(p1) + len(p2))
-	b.Write(a.head)
-	b.WriteString(truncationMarker)
-	b.Write(p1)
-	b.Write(p2)
-	return b.String()
+	total := len(a.head) + len(truncationMarker) + len(p1) + len(p2)
+	buf := make([]byte, total)
+	off := copy(buf, a.head)
+	off += copy(buf[off:], truncationMarker)
+	off += copy(buf[off:], p1)
+	copy(buf[off:], p2)
+	return unsafe.String(unsafe.SliceData(buf), total)
 }
 
 // headBytesLen returns the largest byte length <= n that does not split a UTF-8 sequence.
@@ -339,9 +359,6 @@ func ProcessCarriageReturns(text string) string {
 		}
 	}()
 
-	allASCII := isASCIIString(text)
-	var asciiStack [256]byte
-	asciiBuf := asciiStack[:0]
 	var runeBuf []rune
 	for len(text) > 0 {
 		var line string
@@ -357,34 +374,29 @@ func ProcessCarriageReturns(text string) string {
 		if len(line) > 0 && line[len(line)-1] == '\r' && hasNL {
 			line = line[:len(line)-1]
 		}
-		lastCR := strings.LastIndexByte(line, '\r')
+		lastCR, asciiOK := prevCRCheckASCII(line)
 		if lastCR < 0 {
 			out = append(out, line...)
-		} else if allASCII || isASCIIString(line) {
-			// Scan \r-delimited segments right-to-left: each output column is written at most once,
-			// skipping earlier progress frames completely when covered by a later frame.
+		} else if asciiOK {
+			// Scan \r-delimited segments right-to-left directly into out while checking ASCII in the
+			// same 8-byte SWAR pass: each output column is written at most once and earlier progress
+			// frames covered by later frames are skipped without double-copying.
+			outLineStart := len(out)
 			seg := line[lastCR+1:]
+			out = append(out, seg...)
 			written := len(seg)
-			if cap(asciiBuf) < written {
-				asciiBuf = make([]byte, written)
-			} else {
-				asciiBuf = asciiBuf[:written]
-			}
-			copy(asciiBuf, seg)
 			end := lastCR
 			for end > 0 {
-				prevCR := strings.LastIndexByte(line[:end], '\r')
+				var prevCR int
+				prevCR, asciiOK = prevCRCheckASCII(line[:end])
+				if !asciiOK {
+					out = out[:outLineStart]
+					break
+				}
 				segStart := prevCR + 1
 				segLen := end - segStart
 				if segLen > written {
-					if cap(asciiBuf) < segLen {
-						nb := make([]byte, segLen)
-						copy(nb, asciiBuf[:written])
-						asciiBuf = nb
-					} else {
-						asciiBuf = asciiBuf[:segLen]
-					}
-					copy(asciiBuf[written:segLen], line[segStart+written:end])
+					out = append(out, line[segStart+written:end]...)
 					written = segLen
 				}
 				if prevCR < 0 {
@@ -392,25 +404,11 @@ func ProcessCarriageReturns(text string) string {
 				}
 				end = prevCR
 			}
-			out = append(out, asciiBuf...)
+			if !asciiOK {
+				out = appendCRLineRunes(out, line, &runeBuf)
+			}
 		} else {
-			runeBuf = runeBuf[:0]
-			cursor := 0
-			for _, r := range line {
-				if r == '\r' {
-					cursor = 0
-					continue
-				}
-				if cursor < len(runeBuf) {
-					runeBuf[cursor] = r
-				} else {
-					runeBuf = append(runeBuf, r)
-				}
-				cursor++
-			}
-			for _, r := range runeBuf {
-				out = utf8.AppendRune(out, r)
-			}
+			out = appendCRLineRunes(out, line, &runeBuf)
 		}
 		if hasNL {
 			out = append(out, '\n')
@@ -419,21 +417,60 @@ func ProcessCarriageReturns(text string) string {
 	return string(out)
 }
 
-func isASCIIString(s string) bool {
+func appendCRLineRunes(out []byte, line string, runeBuf *[]rune) []byte {
+	buf := (*runeBuf)[:0]
+	cursor := 0
+	for _, r := range line {
+		if r == '\r' {
+			cursor = 0
+			continue
+		}
+		if cursor < len(buf) {
+			buf[cursor] = r
+		} else {
+			buf = append(buf, r)
+		}
+		cursor++
+	}
+	*runeBuf = buf
+	for _, r := range buf {
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}
+
+// prevCRCheckASCII scans s right-to-left using 8-byte SWAR, returning the index of the rightmost '\r'
+// (or -1 if none) and whether all bytes scanned in [prevCR..len(s)) (or all of s when prevCR < 0) are ASCII.
+// If any non-ASCII byte (>= 0x80) is encountered in the word containing or to the right of the rightmost '\r',
+// it returns (-1, false) so the caller falls back to the rune-accurate loop.
+func prevCRCheckASCII(s string) (int, bool) {
 	b := unsafe.Slice(unsafe.StringData(s), len(s))
-	i := 0
-	for i+8 <= len(b) {
-		if binary.LittleEndian.Uint64(b[i:i+8])&0x8080808080808080 != 0 {
-			return false
+	i := len(b)
+	for i >= 8 {
+		i -= 8
+		w := binary.LittleEndian.Uint64(b[i : i+8])
+		if w&0x8080808080808080 != 0 {
+			// Check if a '\r' exists to the right of any non-ASCII byte or anywhere in this word:
+			// either way, the line has non-ASCII bytes and needs the rune fallback if it has '\r'.
+			return strings.LastIndexByte(s[:i+8], '\r'), false
 		}
-		i += 8
-	}
-	for ; i < len(b); i++ {
-		if b[i] >= 0x80 {
-			return false
+		x := w ^ 0x0d0d0d0d0d0d0d0d
+		m := (x - 0x0101010101010101) &^ x & 0x8080808080808080
+		if m != 0 {
+			return i + 7 - (bits.LeadingZeros64(m) >> 3), true
 		}
 	}
-	return true
+	for i > 0 {
+		i--
+		c := b[i]
+		if c >= 0x80 {
+			return strings.LastIndexByte(s[:i+1], '\r'), false
+		}
+		if c == '\r' {
+			return i, true
+		}
+	}
+	return -1, true
 }
 
 // Progress accumulates setup events into the protocol snapshot detail.

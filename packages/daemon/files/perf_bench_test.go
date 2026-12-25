@@ -389,3 +389,69 @@ func TestRankCachedEntryParity(t *testing.T) {
 		}
 	}
 }
+
+func TestListDirEntriesParity(t *testing.T) {
+	root := t.TempDir()
+	cmd := exec.Command("git", "init", "-b", "main")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	writeFile(t, filepath.Join(root, "b.go"), "package p\n")
+	writeFile(t, filepath.Join(root, "A.go"), "package p\n")
+	writeFile(t, filepath.Join(root, "only/nested/leaf.go"), "package p\n")
+	writeFile(t, filepath.Join(root, "node_modules/pkg/index.js"), "export {}\n")
+	writeFile(t, filepath.Join(root, "multi/one.go"), "package p\n")
+	writeFile(t, filepath.Join(root, "multi/two.go"), "package p\n")
+
+	svc := NewService()
+	entries, err := svc.List(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Expect dirs first (multi, only/nested), then files case-insensitively (A.go, b.go), hiding .git and node_modules.
+	want := []struct {
+		name  string
+		path  string
+		isDir bool
+		state string
+	}{
+		{"multi", "multi", true, "?"},
+		{"only/nested", "only/nested", true, "?"},
+		{"A.go", "A.go", false, "?"},
+		{"b.go", "b.go", false, "?"},
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("got %d entries: %+v", len(entries), entries)
+	}
+	for i, w := range want {
+		e := entries[i]
+		if e.Name != w.name || e.Path != w.path || e.IsDir != w.isDir || e.GitState != w.state {
+			t.Fatalf("entry[%d] = %+v, want %+v", i, e, w)
+		}
+	}
+}
+
+func TestSearchCacheNestedRepoAncestorIgnore(t *testing.T) {
+	repo := t.TempDir()
+	cmd := exec.Command("git", "init", "-b", "main")
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	sub := filepath.Join(repo, "sub")
+	writeFile(t, filepath.Join(repo, ".gitignore"), "")
+	writeFile(t, filepath.Join(sub, "visible.go"), "package sub\n")
+
+	svc := NewService()
+	res, err := svc.Search(sub, "visible", 20)
+	if err != nil || len(res) != 1 || res[0].Path != "visible.go" {
+		t.Fatalf("initial search = %+v err=%v", res, err)
+	}
+	// Updating repo root's .gitignore must immediately invalidate the subdir's cached walk.
+	writeFile(t, filepath.Join(repo, ".gitignore"), "*.go\n")
+	res, err = svc.Search(sub, "visible", 20)
+	if err != nil || len(res) != 0 {
+		t.Fatalf("after parent .gitignore edit = %+v err=%v", res, err)
+	}
+}
