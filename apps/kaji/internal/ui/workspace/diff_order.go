@@ -29,6 +29,10 @@ type diffStackHooks struct {
 	loading func(f protocol.CheckoutDiffFile) bool
 	// nav moves through the stack for the Review keys.
 	nav *diffNav
+	// commit is set for the files of a commit, which can only be read.
+	commit *commitStack
+	// version shows the whole text of a file as the diff has it.
+	version func(f protocol.CheckoutDiffFile)
 }
 
 // scrollTop scrolls the stack back to its first file.
