@@ -288,6 +288,7 @@ func TestKajiSettingsRegroupSavedPlugins(t *testing.T) { settings.SettingsRegrou
 func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 	settings.SettingsRegroupOpenTunnelsAndIntegrations(t)
 }
+func TestKajiSettingsSideList(t *testing.T)          { settings.SettingsSideList(t) }
 func TestKajiSettingsPhoneGroups(t *testing.T)       { settings.SettingsPhoneGroups(t) }
 func TestKajiSettingsDisclosure(t *testing.T)        { settings.SettingsDisclosure(t) }
 func TestKajiSettingsCrashReports(t *testing.T)      { settings.SettingsCrashReports(t) }

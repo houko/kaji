@@ -76,7 +76,7 @@ func PluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Press("id:settings-plugin-theme-select")
 	app.Press("text:Dusk · Deploy Helper")
 	app.WaitFor("text:Dusk · Deploy Helper", 3*time.Second)
-	app.Press("id:settings-nav-plugins")
+	fixture.SelectSettingsSection(app, "plugins")
 	app.WaitFor("id:plugin-global-switch", 5*time.Second)
 	app.Screenshot("plugin-runtime-06-theme-applied")
 }

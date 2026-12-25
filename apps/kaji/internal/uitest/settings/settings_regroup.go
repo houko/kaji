@@ -46,21 +46,23 @@ func settingItemIDs(v *nsgotest.View) []string {
 	return out
 }
 
-// SettingsRegroup: Settings groups secondary destinations and keeps common sections visible; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
+// SettingsRegroup: a wide window lists every section beside the open one; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
 func SettingsRegroup(t *testing.T) {
 	app, st := startSettingsApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 
-	// Common destinations stay visible while the other three groups start folded.
+	// The list folds no group away.
 	app.Key("mod+,")
 	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-side-list", 3*time.Second)
 	for _, g := range []string{"sessions", "code", "connections"} {
-		app.WaitFor("id:settings-group-"+g, 3*time.Second)
+		if app.Exists("id:settings-group-" + g) {
+			t.Errorf("the list folds %s away", g)
+		}
 	}
 	for _, sec := range state.SettingsSections {
-		visible := sec.Group == "" || sec.Group == state.SettingsGroupGeneral
-		if app.Exists("id:settings-nav-"+sec.ID) != visible {
-			t.Errorf("unexpected initial visibility for %s", sec.ID)
+		if !app.Exists("id:settings-nav-" + sec.ID) {
+			t.Errorf("the list lacks %s", sec.ID)
 		}
 	}
 	if app.Exists("id:nav-plugins") {
@@ -105,7 +107,7 @@ func SettingsRegroup(t *testing.T) {
 	}
 
 	// 3. An old section id still opens its section.
-	app.Press("id:settings-nav-general")
+	fixture.SelectSettingsSection(app, "general")
 	app.Post(func() { st.OpenSetting("providers") })
 	app.WaitFor("id:settings-page-providers", 3*time.Second)
 	app.Post(func() { st.OpenSetting("hosts") })
@@ -128,7 +130,7 @@ func SettingsRegroup(t *testing.T) {
 	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
 
 	// Plugins is a section of Settings, with the install row, the global switch and the plugin lists.
-	app.Press("id:settings-nav-plugins")
+	fixture.SelectSettingsSection(app, "plugins")
 	app.WaitFor("id:settings-page-plugins >> id:settings-plugins", 3*time.Second)
 	app.WaitFor("id:plugin-global-switch", 3*time.Second)
 	app.WaitFor("id:plugins-builtin", 5*time.Second)
@@ -162,7 +164,7 @@ func SettingsRegroupOpenSettingScrolls(t *testing.T) {
 	}
 
 	// From another section, as a link from the palette opens it: the section's page mounts and then scrolls to the row.
-	app.Press("id:settings-nav-about")
+	fixture.SelectSettingsSection(app, "about")
 	// About fits the window, so its page is at the top; under -target macos the page Models & permissions left scrolled comes back to within a fraction of a point of it (0.003), not exactly 0 as headless.
 	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "about.version") < 0.5 })
 	app.Post(func() { st.OpenSetting("daemon.diagnostics") })
@@ -223,8 +225,9 @@ func SettingsPhoneGroups(t *testing.T) {
 	app.Screenshot("settings/phone-general")
 }
 
+// SettingsDisclosure: a window without room for the list keeps the strip, whose groups unfold.
 func SettingsDisclosure(t *testing.T) {
-	app, st := startSettingsApp(t, 1280, 820, nil)
+	app, st := startSettingsApp(t, 740, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Key("mod+,")
 	app.WaitFor("id:settings-page-general", 3*time.Second)
@@ -254,6 +257,7 @@ func SettingsDisclosure(t *testing.T) {
 			t.Fatalf("%s still highlighted", id)
 		}
 	}
+	app.ScrollIntoView("id:settings-automation")
 	app.Press("id:settings-automation")
 	app.WaitForGone("id:settings-terminal-hooks-switch", 3*time.Second)
 

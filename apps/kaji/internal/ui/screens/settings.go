@@ -234,6 +234,17 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			}
 		}
 	})
+	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
+	open := func(sec state.SettingsSectionDef) {
+		if app.SettingsSection.GetUntracked() != sec.ID {
+			scroll.scroll.ScrollTo(core.Point{}, false)
+		}
+		app.SettingsSection.Set(sec.ID)
+		expanded.Set(sec.Group)
+		if fromMap {
+			pageOpen.Set(true)
+		}
+	}
 	// Primary stars stay put when a group reveals its destinations below.
 	var stars, branches []core.Node
 	var previous state.SettingsGroup
@@ -241,16 +252,10 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		g := sec.Group
 		v := settingsSectionViews[sec.ID]
 		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
-		open := func() {
-			app.SettingsSection.Set(sec.ID)
-			expanded.Set(g)
-			if fromMap {
-				pageOpen.Set(true)
-			}
-		}
+		press := func() { open(sec) }
 		label := func() string { return v.label(cx) }
 		if g == "" || g == state.SettingsGroupGeneral {
-			btn := settingsStar("settings-nav-"+sec.ID, v.icon, label, selected, open)
+			btn := settingsStar("settings-nav-"+sec.ID, v.icon, label, selected, press)
 			btn.Selected = selected
 			stars = append(stars, btn)
 			continue
@@ -260,7 +265,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			previous = g
 		}
 		branches = append(branches, core.Show{When: func() bool { return expanded.Get() == g }, Then: func(cx *core.Scope) core.Node {
-			return motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { open() },
+			return motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { press() },
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 8), CornerRadius: 20, Hover: &core.Style{Background: core.RGBA(0x52decc, .15)}},
 				Children: []core.Node{motion.Crest(v.icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
 		}})
@@ -271,9 +276,11 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
 
+	// A window with room for it lists every page beside the open one, which stays mounted as the strip takes the list's place and back.
+	beside := core.NewMemo(cx, func() bool { return !phone.Get() && !chart() && cx.Env().Window().Width >= settingsListBreakpoint })
+
 	listShown := func() bool { return phone.Get() && !pushed && !pageOpen.Get() }
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
-	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
 	motion.RevealChapter.Provide(cx, app.SettingsHighlight.Get)
 	relayInventory.Provide(cx, fromMap)
@@ -292,12 +299,10 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
 					core.Show{When: func() bool { return !phone.Get() }, Then: func(cx *core.Scope) core.Node {
-						label, group, _ := SettingsSectionInfo(cx, sec)
-						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-							motion.Miniature(stationInstrument(id), 84, 74),
-							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return theme.Text(group, 11, ui.Medium, colors.Muted) }}, theme.Text(label, 18, ui.Semibold, colors.Accent),
-							}},
+						label, _, _ := SettingsSectionInfo(cx, sec)
+						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, MinHeight: core.Pt(34)}, Children: []core.Node{
+							motion.Miniature(stationInstrument(id), 32, 32),
+							core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{theme.Text(label, 18, ui.Semibold, colors.Accent)}},
 							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
 							}},
@@ -329,7 +334,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Then: func(cx *core.Scope) core.Node { return settingsList(cx, app) },
 			},
 			core.Show{
-				When: func() bool { return !phone.Get() },
+				When: func() bool { return !phone.Get() && !beside.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "settings-constellation", Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 						if chart() {
@@ -357,6 +362,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				return core.View{
 					Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 					Children: []core.Node{
+						core.Show{When: beside.Get, Then: func(cx *core.Scope) core.Node { return settingsSideList(cx, app, open) }},
 						// Settings detail column (max 720pt)
 						core.Scroll{
 							Ref:   scroll.scroll,
@@ -385,6 +391,63 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				}
 			}},
 		},
+	}
+}
+
+// settingsListBreakpoint is the window width from which Settings lists its pages beside the open one.
+const settingsListBreakpoint core.Points = 760
+
+// settingsSideList lists every page of Settings under its group. The arrows move among the rows without opening them, and the open page's row is where Tab enters and scrolls into view.
+func settingsSideList(cx *core.Scope, app *state.AppState, open func(state.SettingsSectionDef)) core.Node {
+	colors := ui.ColorsOf(cx)
+	group := state.SettingsGroupGeneral
+	var rows []core.Node
+	for _, sec := range state.SettingsSections {
+		if g := sec.Group; g != group {
+			group = g
+			if g == "" {
+				rows = append(rows, core.View{Style: core.Style{Height: core.Pt(12)}})
+			} else {
+				title := theme.Textf(func() string { return settingsGroupLabel(cx, g) }, 11, ui.Medium, colors.Muted)
+				title.Role, title.MaxLines, title.Style.Padding = core.RoleHeader, 1, core.Edges{Top: 12, Right: 10, Bottom: 3, Left: 10}
+				rows = append(rows, title)
+			}
+		}
+		v, ref := settingsSectionViews[sec.ID], &core.Ref{}
+		label := func() string { return v.label(cx) }
+		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
+		cx.Effect(func() {
+			if selected() {
+				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignNearest})
+			}
+		})
+		text := theme.Textf(label, 13, ui.Regular, colors.Text)
+		text.MaxLines, text.Style.FlexGrow, text.Style.FlexShrink, text.Style.MinWidth = 1, 1, core.Shrink(1), core.Pt(0)
+		rows = append(rows, core.View{Ref: ref, Children: []core.Node{base.Toggle{
+			TestID: "settings-nav-" + sec.ID, LabelFunc: label, Pressed: selected, OnChange: func(bool) { open(sec) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(0, 10), MinHeight: core.Pt(28), CornerRadius: 7, Transition: motion.Feedback, FocusVisible: ui.FocusRing(-2)},
+			StyleFunc: func() core.Style {
+				if selected() {
+					return core.Style{Background: colors.Now().Selection}
+				}
+				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
+			},
+			Children: []core.Node{
+				theme.Icon(v.icon, 15, func() core.Color {
+					if selected() {
+						return colors.Accent()
+					}
+					return colors.Muted()
+				}),
+				text,
+			},
+		}}})
+	}
+	return core.Group{
+		core.Scroll{TestID: "settings-side-list", Style: core.Style{Width: core.Pt(204), FlexShrink: core.NoShrink}, Children: []core.Node{
+			base.ToggleGroup{Label: locales.NavSettings(cx), Style: core.Style{Padding: core.Symmetric(10, 8), Gap: 1}, Children: rows},
+		}},
+		core.View{Style: core.Style{Width: core.Pt(1), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Border()} }},
 	}
 }
 

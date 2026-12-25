@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-// SelectSettingsSection follows the same disclosure and selection steps on desktop and phone.
+// SelectSettingsSection opens a section the way the window offers it: a row of the list beside the pages in one press, else through its group on the chart, the strip or a phone.
 func SelectSettingsSection(app *nsgotest.App, id string) {
 	row := "id:settings-nav-" + id
 	press := func(target string) {
@@ -24,7 +24,7 @@ func SelectSettingsSection(app *nsgotest.App, id string) {
 			continue
 		}
 		group := "id:settings-group-" + string(sec.Group)
-		app.WaitFor(group, 5*time.Second)
+		app.WaitUntil(5*time.Second, func() bool { return app.Exists(group) || app.Exists("id:settings-side-list") })
 		if len(app.QueryMounted(row)) == 0 {
 			press(group)
 		}
