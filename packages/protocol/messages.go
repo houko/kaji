@@ -367,6 +367,8 @@ type FetchTimelineResponse struct {
 	EndCursor   *TimelineCursor `json:"endCursor,omitempty"`
 	HasOlder    bool            `json:"hasOlder,omitempty"`
 	HasNewer    bool            `json:"hasNewer,omitempty"`
+	// RetiredSequences names the rows an after page takes back from a client that missed the event saying so: every one of this epoch, wherever the cursor is.
+	RetiredSequences []int64 `json:"retiredSequences,omitempty"`
 }
 
 type RewindSessionRequest struct {

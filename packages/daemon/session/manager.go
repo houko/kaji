@@ -906,8 +906,18 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 	}
 	var steered []steeredMessage
 	for _, r := range rows {
-		if text, ok := strings.CutPrefix(r.Item.Text, steerRowPrefix); ok && isSteerRow(r.Item) {
+		if !isSteerRow(r.Item) {
+			continue
+		}
+		if text, ok := strings.CutPrefix(r.Item.Text, steerRowPrefix); ok {
 			steered = append(steered, steeredMessage{sent: text, msg: protocol.QueuedMessage{Text: text, CreatedAt: r.Timestamp}, row: r})
+		} else if d := r.Item.Detail; d != nil {
+			// The row may hold a shortened body, so the texts stay empty and requeueSteersLocked reads them from the message itself.
+			src := &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: d.SubAgentID, Title: d.Description}
+			if src.Title == src.SessionID {
+				src.Title = ""
+			}
+			steered = append(steered, steeredMessage{msg: protocol.QueuedMessage{CreatedAt: r.Timestamp, Source: src}, row: r})
 		}
 	}
 	steerCh := make(chan string, 8)
@@ -927,7 +937,7 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 // steerRowPrefix starts the timeline text of a message the user sent into a running turn.
 const steerRowPrefix = "[Steer] "
 
-// steeredMessage is a message handed to the running turn: the text the provider got, the message to queue again when it did not take it, and the row that shows it.
+// steeredMessage is a message handed to the running turn: the text the provider got, the message to queue again when it did not take it, and the row that shows it. The texts are empty for another session's message to a turn that outlived a daemon restart; its row ID identifies it.
 type steeredMessage struct {
 	sent string
 	msg  protocol.QueuedMessage
@@ -966,9 +976,15 @@ func (m *Manager) requeueSteersLocked(la *liveSession, undelivered []string) (re
 	var msgs []protocol.QueuedMessage
 	for _, text := range undelivered {
 		msg := protocol.QueuedMessage{Text: text, CreatedAt: time.Now().UTC()}
-		if i := slices.IndexFunc(la.steered, func(s steeredMessage) bool { return s.sent == text }); i >= 0 {
+		body, rowID := splitSessionMessage(text)
+		if i := slices.IndexFunc(la.steered, func(s steeredMessage) bool {
+			return s.sent == text || s.sent == "" && s.row.Item.ID == rowID
+		}); i >= 0 {
 			row := la.steered[i].row
 			msg = la.steered[i].msg
+			if msg.Text == "" {
+				msg.Text = body
+			}
 			la.steered = slices.Delete(la.steered, i, i+1)
 			if row.Sequence > 0 && m.store.RetireTimelineRow(la.snap.ID, row.Sequence) == nil {
 				m.invalidateTimelineView(la.snap.ID)
