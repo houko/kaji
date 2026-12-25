@@ -370,6 +370,7 @@ var Parameters = map[string][]string{
 	"ComposerStashAttachments":          {"count"},
 	"ComposerBackgroundStarted":         {"title"},
 	"ComposerPasteAttached":             {"name"},
+	"ComposerQuoteAdded":                {"location"},
 	"ComposerQuoteClipped":              {"limit"},
 	"SavedPromptRepoSource":             {"source"},
 	"SavedPromptRepoError":              {"error_"},
@@ -913,6 +914,7 @@ type Translation struct {
 	ComposerStashAttachments          func(count int) string
 	ComposerBackgroundStarted         func(title string) string
 	ComposerPasteAttached             func(name string) string
+	ComposerQuoteAdded                func(location string) string
 	ComposerQuoteClipped              func(limit string) string
 	SavedPromptRepoSource             func(source string) string
 	SavedPromptRepoError              func(error_ string) string
@@ -9515,6 +9517,7 @@ func init() {
 		i18n.MessageSpec{Key: "composerStashAttachments", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerBackgroundStarted", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerPasteAttached", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerQuoteAdded", Params: []i18n.Param{{Name: "location", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQuoteClipped", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptRepoSource", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedPromptRepoError", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -10702,6 +10705,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerPasteAttached != nil {
 		s.ComposerPasteAttached = t.ComposerPasteAttached
+	}
+	if t.ComposerQuoteAdded != nil {
+		s.ComposerQuoteAdded = t.ComposerQuoteAdded
 	}
 	if t.ComposerQuoteClipped != nil {
 		s.ComposerQuoteClipped = t.ComposerQuoteClipped
@@ -41604,6 +41610,53 @@ func ComposerQuote(cx *core.Scope) string { return textFor(cx, textComposerQuote
 
 // ComposerQuote is the package's ComposerQuote in the language of msgs.
 func (msgs Messages) ComposerQuote() string { return msgs.text(textComposerQuote) }
+
+// ComposerQuoteAdded says "{location} added to your message"
+// in the language the app shows under cx.
+func ComposerQuoteAdded(cx *core.Scope, location string) string {
+	return For(cx).ComposerQuoteAdded(location)
+}
+
+// ComposerQuoteAdded is the package's ComposerQuoteAdded in the language of msgs.
+func (msgs Messages) ComposerQuoteAdded(location string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerQuoteAdded(location))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerQuoteAdded", location); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerQuoteAdded; f != nil {
+					return f(location)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerQuoteAdded", location); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerQuoteAdded; f != nil {
+					return f(location)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(location) + " added to your message"
+		case "ja":
+			return location + " をメッセージに追加しました"
+		case "zh-Hans":
+			return "已将 " + location + " 添加到消息"
+		}
+	}
+}
 
 // ComposerQuoteClipped says "Quote shortened to {limit} characters"
 // in the language the app shows under cx.

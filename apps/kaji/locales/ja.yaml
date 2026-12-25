@@ -4549,6 +4549,8 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "{location} をメッセージに追加しました"
 composerQuoteClipped:
   message: "引用を {limit} 文字に短縮しました"
 composerReferenceSession:

@@ -17,6 +17,7 @@ Agents you manage are now called sessions.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
 
 ### Connected computers
 
