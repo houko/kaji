@@ -263,6 +263,16 @@ func (m *Manager) Invoke(pluginID, method string, params map[string]any) (map[st
 	case "status":
 		return map[string]any{"pluginId": pluginID, "enabled": m.IsEnabled(pluginID)}, nil
 	default:
+		p, ok := m.Get(pluginID)
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("plugin %q not found", pluginID)
+		case p.Status == protocol.PluginStatusDisabled:
+			return nil, fmt.Errorf("plugin %q is disabled", pluginID)
+		case p.Status != "":
+			// Its process, which would answer the method, is not running.
+			return nil, fmt.Errorf("plugin %q is not running: %s", pluginID, strings.TrimSpace(p.Status+" "+p.StatusError))
+		}
 		return nil, fmt.Errorf("plugin %q: unknown method %q", pluginID, method)
 	}
 }

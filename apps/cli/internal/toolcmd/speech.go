@@ -40,7 +40,8 @@ func NewSpeechCmd() *cobra.Command {
 			return nil
 		},
 	})
-	cmd.AddCommand(&cobra.Command{
+	var save string
+	say := &cobra.Command{
 		Use:   "say <text>",
 		Short: "Synthesize speech via configured TTS provider",
 		Args:  cobra.MinimumNArgs(1),
@@ -56,11 +57,16 @@ func NewSpeechCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if save != "" {
+				return saveSpeech(res, save)
+			}
 			cmdutil.PrintOutput(res, func() { fmt.Printf("Synthesized via %s (local=%v)\n", res.Provider, res.SpokenLocal) })
 			return nil
 		},
-	})
-	cmd.AddCommand(newSpeechModelsCmd(), newSpeechDictateCmd())
+	}
+	say.Flags().StringVar(&save, "save", "", "Write the audio to this file (not for a provider that speaks on the daemon's host)")
+	cmd.AddCommand(say)
+	cmd.AddCommand(newSpeechModelsCmd(), newSpeechDictateCmd(), newSpeechTranscribeCmd())
 	return cmd
 }
 

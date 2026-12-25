@@ -41,12 +41,23 @@ func (s *Service) Close() {
 	}
 }
 
+// resolveSafe finds the entry rel names in root. An absolute path names itself, so it must lie in root.
 func resolveSafe(root, rel string) (string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return "", err
 	}
 	cleanRel := filepath.Clean(rel)
+	if filepath.IsAbs(cleanRel) {
+		inside, ok := relativeInside(absRoot, cleanRel)
+		if real, err := filepath.EvalSymlinks(absRoot); !ok && err == nil {
+			inside, ok = relativeInside(real, cleanRel)
+		}
+		if !ok {
+			return "", fmt.Errorf("%s is outside the workspace; give a path inside it, relative to its root", rel)
+		}
+		cleanRel = inside
+	}
 	if cleanRel == "." || cleanRel == "" {
 		return absRoot, nil
 	}
@@ -55,6 +66,11 @@ func resolveSafe(root, rel string) (string, error) {
 		return "", errors.New("path escapes workspace root")
 	}
 	return full, nil
+}
+
+func relativeInside(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, path)
+	return rel, err == nil && filepath.IsLocal(rel)
 }
 
 // hiddenEntries are the VCS, dependency and build folders the file tree leaves out.
@@ -221,10 +237,17 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	return os.ReadFile(full)
 }
 
+// Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
 func (s *Service) Delete(root, rel string) error {
 	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
+		return err
+	}
+	if absRoot, _ := filepath.Abs(root); full == absRoot {
+		return errors.New("cannot delete the workspace root")
+	}
+	if _, err := os.Lstat(full); err != nil {
 		return err
 	}
 	return os.RemoveAll(full)
@@ -240,6 +263,9 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 	newFull, err := resolveSafe(root, newRel)
 	if err != nil {
 		return err
+	}
+	if absRoot, _ := filepath.Abs(root); oldFull == absRoot || newFull == absRoot {
+		return errors.New("cannot rename the workspace root")
 	}
 	if oldFull != newFull {
 		// Lstat, so that a link counts as taken even when it leads nowhere.
@@ -261,9 +287,10 @@ func (s *Service) Rename(root, oldRel, newRel string) error {
 
 // SuggestDirectories searches either cwd (relative workspace entries) or user home (absolute project paths).
 func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.DirectorySuggestion {
-	if limit <= 0 || limit > 50 {
+	if limit <= 0 {
 		limit = 20
 	}
+	limit = min(limit, 50)
 	q := strings.ToLower(strings.TrimSpace(query))
 	var out []protocol.DirectorySuggestion
 

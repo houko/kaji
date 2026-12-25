@@ -36,6 +36,9 @@ func NewProviderCmd() *cobra.Command {
 			cmdutil.PrintOutput(list, func() {
 				for _, p := range list {
 					fmt.Printf("%-12s %-12s %s\n", p.Provider, p.Status, p.Label)
+					if msg := cmdutil.FirstNonEmpty(p.Error, p.CatalogError); msg != "" {
+						fmt.Printf("%-12s %-12s %s\n", "", "", cmdutil.OneLine(msg, 160))
+					}
 				}
 			})
 			return nil
@@ -246,8 +249,9 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		Short: "List a provider's native slash commands and skills",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cwd == "" {
-				cwd, _ = os.Getwd()
+			cwd, err := cmdutil.WorkingDir(cwd)
+			if err != nil {
+				return err
 			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				cmds, err := cl.ListProviderCommands(ctx, strings.ToLower(args[0]), cwd)
@@ -311,4 +315,5 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	})
 
 	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, acpCmd)
+	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd())
 }

@@ -243,6 +243,33 @@ func TestConnectedHostLinksRoutesAndIdentityPinning(t *testing.T) {
 	}
 }
 
+// The client that opens a route does not know the credential of the host, only this daemon does.
+func TestRouteToPasswordProtectedHost(t *testing.T) {
+	home := t.TempDir()
+	setPassword(t, home, "s3cret")
+	a, b := startTestDaemon(t, t.TempDir()), startTestDaemon(t, home)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	host, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "B", URL: b.WSURL(), AuthToken: "s3cret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "link online", func() bool {
+		list, err := cl.ListHubHosts(ctx)
+		return err == nil && len(list) == 1 && list[0].Status == "online"
+	})
+	routed := dialTestClient(t, ctx, client.Options{Dialer: client.RouteDialer(cl, host.ID), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if _, err := routed.ListProjects(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wrong := client.New(client.Options{Dialer: client.RouteDialer(cl, host.ID), AuthToken: "wrong"}, client.EventHandlers{})
+	if err := wrong.Connect(ctx); err == nil {
+		_ = wrong.Close()
+		t.Fatal("the host's credential replaced the one the client sent")
+	}
+}
+
 func TestNetworkTunnelForwardsTCPWithFlowControl(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

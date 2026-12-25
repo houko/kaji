@@ -95,7 +95,7 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 func TestProjectWorktreePreference(t *testing.T) {
 	backend := mapBackend{}
 	s := newComposerTestState(backend)
-	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "p-shop", Path: "/src/shop"}, {ID: "p-blog", Path: "/src/blog"}}, nil)
+	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "p-shop", Path: "/src/shop", IsGitRepo: true}, {ID: "p-blog", Path: "/src/blog", IsGitRepo: true}, {ID: "p-notes", Path: "/src/notes"}}, nil)
 
 	if s.ProjectWorktreePreference("/src/shop") {
 		t.Fatal("a project with no workspace created yet starts with a worktree")
@@ -110,6 +110,10 @@ func TestProjectWorktreePreference(t *testing.T) {
 	}
 	if s.ProjectWorktreePreference("/src/blog") || s.ProjectWorktreePreference("/src/shopping") {
 		t.Fatal("another project took the shop project's choice")
+	}
+	s.RememberProjectWorktree("/src/notes", true)
+	if s.ProjectWorktreePreference("/src/notes") {
+		t.Fatal("a project outside Git starts with a worktree")
 	}
 	s.RememberProjectWorktree("/src/shop/api", false)
 	if s.ProjectWorktreePreference("/src/shop") {

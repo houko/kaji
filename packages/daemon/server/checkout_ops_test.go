@@ -335,3 +335,46 @@ func TestMergeToBaseDefaultsToWorkspaceBaseBranch(t *testing.T) {
 		t.Fatalf("main moved to %q; the merge ignored the workspace base", got)
 	}
 }
+
+// TestCheckoutUsesTheWorkspaceBase checks that status, diff and merge without a base all mean the workspace's one, below the checkout's root too.
+func TestCheckoutUsesTheWorkspaceBase(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	gitCmd(t, repo, "checkout", "-b", "develop")
+	writeFile(t, repo, "develop.txt", "develop\n")
+	gitCmd(t, repo, "add", "-A")
+	gitCmd(t, repo, "commit", "-m", "develop")
+	gitCmd(t, repo, "checkout", "-b", "feat/x")
+	sub := filepath.Join(repo, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, sub, "x.txt", "x\n")
+	gitCmd(t, repo, "add", "-A")
+	gitCmd(t, repo, "commit", "-m", "x")
+	_, cl, ctx := startCheckoutDaemon(t)
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "repo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SetWorkspaceBaseBranch(ctx, ws.Workspace.ID, "develop"); err != nil {
+		t.Fatal(err)
+	}
+	for _, cwd := range []string{repo, sub} {
+		if st, err := cl.CheckoutStatus(ctx, cwd, ""); err != nil || st.BaseBranch != "develop" {
+			t.Fatalf("status in %s = %+v, %v; want base develop", cwd, st, err)
+		}
+		if st, err := cl.CheckoutStatus(ctx, cwd, "main"); err != nil || st.BaseBranch != "main" {
+			t.Fatalf("status with a base in %s = %+v, %v", cwd, st, err)
+		}
+		if d, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.DiffModeBranchBase}); err != nil || len(d.Files) != 1 {
+			t.Fatalf("diff in %s = %+v, %v; want sub/x.txt only", cwd, d.Files, err)
+		}
+	}
+	res, err := cl.MergeToBase(ctx, protocol.MergeToBaseRequest{Cwd: sub})
+	if err != nil || res.BaseBranch != "develop" {
+		t.Fatalf("merge = %+v, %v; want it into develop", res, err)
+	}
+	if gitCmd(t, repo, "rev-parse", "develop") != gitCmd(t, repo, "rev-parse", "feat/x") {
+		t.Fatal("develop did not get the work")
+	}
+}

@@ -58,12 +58,12 @@ func matchAgent(list []protocol.AgentSnapshot, ref string) (protocol.AgentSnapsh
 			return protocol.AgentSnapshot{}, fmt.Errorf("agent %q is ambiguous: %s", ref, strings.Join(ids, ", "))
 		}
 	}
-	return protocol.AgentSnapshot{}, fmt.Errorf("agent not found: %s (use \"kaji ls -a\" to list agents)", ref)
+	return protocol.AgentSnapshot{}, fmt.Errorf("agent not found: %s (use \"kaji ls -a%s\" to list agents)", ref, OnArg())
 }
 
-// AmbientTargetsDaemon reports whether KAJI_AGENT_ID / KAJI_WORKSPACE_ID describe the daemon this command talks to. They belong to the daemon that launched the process, so a command aimed elsewhere with --host or --home has no caller there.
+// AmbientTargetsDaemon reports whether KAJI_AGENT_ID / KAJI_WORKSPACE_ID describe the daemon this command talks to. They belong to the daemon that launched the process, so a command aimed elsewhere with --host, --home or --on has no caller there.
 func AmbientTargetsDaemon() bool {
-	return FlagHost == "" && FlagHome == ""
+	return FlagHost == "" && FlagHome == "" && FlagOn == ""
 }
 
 // ResolveCallerAgentID returns the agent running this command ($KAJI_AGENT_ID) after confirming the daemon knows it, or "".
