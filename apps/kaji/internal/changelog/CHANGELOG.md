@@ -10,6 +10,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 
 ## 0.1.1 - 2026-12-25
 
@@ -43,7 +44,6 @@ What changed since the first release.
 - A swarm can paint a picture together: open Canvas in its workspace to watch every worker's pointer draw, live.
 - Agents that work on the same thing can take turns with locks, and several finished agents are reported in one message.
 - A picture or a file can be sent without a message.
-- A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - Files you send to a session stay out of Git, so they are not committed with its changes and do not keep a worktree from being archived.
 - Files with very long names can be sent to a session.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
