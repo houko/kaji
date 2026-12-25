@@ -469,6 +469,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	sh.writeTimePtr(a.MutedUntil)
 	sh.writeString(a.ProfileID)
 	sh.writeString(a.ProfileName)
+	sh.writeString(a.WorkFolder)
 	return sh.sum()
 }
 
