@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -40,7 +41,9 @@ func panelShows(s *nsgotest.Surface) bool {
 
 // QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it starts the task, hides the panel and leaves the window on the page it was.
 func QuickTask(t *testing.T) {
-	app, cl, _ := startHomeTestApp(t, 1440, 900, nil)
+	view, opts, cl, _ := homeTestApp(t, 1440, 900, nil)
+	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
+	app := nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	app.WaitFor("id:home-dispatch-input", 5*time.Second)
