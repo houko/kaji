@@ -103,7 +103,7 @@ func ToolRowStatus(t *testing.T) {
 			fixture.RevealRow(app, res.Workspace.ID)
 			app.Press("id:ws-row-" + res.Workspace.ID)
 
-			const chat = "id:agent-conversation"
+			const chat = "id:session-conversation"
 			app.WaitFor(chat+" >> id:tool-status-running", 10*time.Second)
 			app.WaitUntil(3*time.Second, func() bool {
 				words := app.Query(chat + " >> id:tool-status-text")
