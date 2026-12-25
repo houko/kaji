@@ -73,18 +73,24 @@ type atRiskScan struct {
 	bytes      int64
 	realWT     string
 	mainExists bool
+	// own reports a file of the daemon's own home, which must not be opened.
+	own func(path string) bool
 }
 
-// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files and links (shared directories included) never count; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
+// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files, attachments and links (shared directories included) never count; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
 func (s *Service) AtRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckout string) protocol.AtRiskLocalFiles {
-	return atRiskLocalFiles(ctx, worktreeDir, mainCheckout, defaultAtRiskBudget)
+	return s.atRiskLocalFiles(ctx, worktreeDir, mainCheckout, defaultAtRiskBudget)
 }
 
-func atRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckout string, budget atRiskBudget) protocol.AtRiskLocalFiles {
+func (s *Service) atRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckout string, budget atRiskBudget) protocol.AtRiskLocalFiles {
 	ctx, cancel := context.WithTimeout(ctx, budget.Deadline)
 	defer cancel()
 	paths, complete := listIgnoredPaths(ctx, worktreeDir, budget.MaxPaths)
 	scan := &atRiskScan{ctx: ctx, budget: budget, realWT: realPath(worktreeDir)}
+	realMain := realPath(mainCheckout)
+	scan.own = func(path string) bool {
+		return s.ownFile(worktreeDir, path) || (mainCheckout != "" && s.ownFile(realMain, path))
+	}
 	if mainCheckout != "" {
 		_, err := os.Stat(mainCheckout)
 		scan.mainExists = err == nil
@@ -125,7 +131,7 @@ func listIgnoredPaths(ctx context.Context, worktreeDir string, maxPaths int) ([]
 	sc.Split(splitNUL)
 	for sc.Scan() {
 		rel := sc.Text()
-		if rel == "" || isRegenerablePath(rel) {
+		if rel == "" || isRegenerablePath(rel) || inUploads(rel) {
 			continue
 		}
 		paths = append(paths, rel)
@@ -150,6 +156,11 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 		return len(data), data, nil
 	}
 	return 0, nil, nil
+}
+
+// inUploads reports whether a path is an attachment directory or inside one. Attachments are copies the user sent to an agent, so losing them with a worktree loses no work.
+func inUploads(p string) bool {
+	return strings.Contains("/"+strings.Trim(filepath.ToSlash(p), "/")+"/", "/"+protocol.AttachmentUploadDir+"/")
 }
 
 func isRegenerablePath(rel string) bool {
@@ -202,6 +213,9 @@ func (s *atRiskScan) entry(wtPath, mainPath string) verdict {
 		// Removal unlinks a link without touching its target, and shared directory links are removed before the worktree is.
 		return verdictSaved
 	case info.IsDir():
+		if inUploads(wtPath) {
+			return verdictSaved
+		}
 		return s.directory(wtPath, mainPath)
 	case info.Mode().IsRegular():
 		return s.file(wtPath, info.Size(), mainPath)
@@ -259,6 +273,9 @@ func (s *atRiskScan) file(wtFile string, size int64, mainFile string) verdict {
 	}
 	if !mainInfo.Mode().IsRegular() || mainInfo.Size() != size {
 		return verdictUnsaved
+	}
+	if s.own(wtFile) || s.own(resolved) {
+		return verdictUnknown
 	}
 	if size > s.budget.MaxFileBytes || s.bytes+2*size > s.budget.MaxBytes {
 		return verdictUnknown

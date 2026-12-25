@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -156,6 +157,38 @@ func TestWorkspaceWatcherObservesNestedEdits(t *testing.T) {
 		}
 	}
 	w.mu.Unlock()
+}
+
+// On macOS a watch opens the files of its folder, and closing kaji.db drops the daemon's locks on it.
+func TestWorkspaceWatcherLeavesTheOwnDatabaseAlone(t *testing.T) {
+	if !watchCountsFiles {
+		t.Skip("a watch opens no files on this system")
+	}
+	repo := initRepo(t)
+	home := filepath.Join(repo, ".kaji")
+	below := filepath.Join(home, "skills")
+	if err := os.MkdirAll(below, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, watched := w.roots[repo].dirs[home]
+	_, rest := w.roots[repo].dirs[below]
+	if watched || !rest || w.roots[repo].degraded {
+		t.Fatalf("home watched = %v, the folder below it = %v, polled = %v", watched, rest, w.roots[repo].degraded)
+	}
 }
 
 // A change is reported ahead of the status that announces it, so a listing asked for on that news is read fresh.

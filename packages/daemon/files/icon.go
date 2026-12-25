@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -117,7 +118,7 @@ func ProjectIcon(ctx context.Context, root string) (protocol.ProjectIconResponse
 	if err != nil || !ok {
 		return protocol.ProjectIconResponse{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	data, err := store.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 	if err != nil {
 		return protocol.ProjectIconResponse{}, err
 	}

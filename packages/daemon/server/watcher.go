@@ -313,6 +313,10 @@ func (w *workspaceWatcher) addDir(wr *watchedRoot, dir string) bool {
 		return false
 	}
 	w.mu.Unlock()
+	if files.WatchOpensDatabase(dir) {
+		// The rest of the tree is still watched. A workspace in Kaji's home itself is polled.
+		return dir != wr.root
+	}
 	if err := w.watcher.Add(dir); err != nil {
 		return false
 	}

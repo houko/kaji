@@ -146,6 +146,7 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	defer m.mu.Unlock()
 	next := m.config
 	next.Providers = maps.Clone(m.config.Providers)
+	next.PasswordHash = m.savedPasswordHashLocked()
 	fn(&next)
 	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
 	next.KajiToolGroupsVersion = m.config.KajiToolGroupsVersion
@@ -160,6 +161,18 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	}
 	m.config = next
 	return next, nil
+}
+
+// savedPasswordHashLocked is the password hash in config.yaml, which `kaji daemon set-password` writes from another process. A daemon that has not reloaded the file must not write its older one back.
+func (m *Manager) savedPasswordHashLocked() string {
+	var saved struct {
+		PasswordHash string `yaml:"password_hash"`
+	}
+	raw, err := os.ReadFile(m.configPath())
+	if err != nil || yaml.Unmarshal(raw, &saved) != nil {
+		return m.config.PasswordHash
+	}
+	return saved.PasswordHash
 }
 
 // Reload rereads config.yaml from disk.

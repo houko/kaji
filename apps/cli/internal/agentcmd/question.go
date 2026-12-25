@@ -96,7 +96,7 @@ func NewQuestionCmd() *cobra.Command {
 	add("approve <agent-id>", "Approve the plan of an agent", "", cobra.ExactArgs(1),
 		func(q protocol.AgentQuestionRequest, _ []string) (protocol.QuestionAnswerRequest, error) {
 			if q.Kind != planQuestion {
-				return protocol.QuestionAnswerRequest{}, errors.New("this is a question, not a plan; use kaji question answer")
+				return protocol.QuestionAnswerRequest{}, errors.New("this is a question, not a plan; use kaji question answer" + cmdutil.OnArg())
 			}
 			return protocol.QuestionAnswerRequest{Approved: true, Feedback: note}, nil
 		}, "approved")
@@ -127,7 +127,7 @@ func selectQuestion(a protocol.AgentSnapshot, id string) (protocol.AgentQuestion
 // questionAnswers maps one argument per question to the answers the daemon expects, keyed by the header of the question, else its text.
 func questionAnswers(q protocol.AgentQuestionRequest, args []string) (map[string]string, error) {
 	if q.Kind == planQuestion {
-		return nil, errors.New("this is a plan; use kaji question approve or decline")
+		return nil, fmt.Errorf("this is a plan; use kaji question approve%[1]s or kaji question decline%[1]s", cmdutil.OnArg())
 	}
 	if len(q.Questions) == 1 {
 		args = []string{strings.Join(args, " ")}

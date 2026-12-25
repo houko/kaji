@@ -29,6 +29,8 @@ type compactionState struct {
 	retryTurnID string
 	// resendPending marks that an overflow compaction was queued, so the next turn that starts becomes retryTurnID.
 	resendPending bool
+	// finishedLast marks that a manual compaction succeeded after the last turn, so the agent's latest work is the compaction.
+	finishedLast bool
 }
 
 // SetAutoCompactDefault registers where the manager reads the daemon's auto-compact setting.
@@ -383,6 +385,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 		la.snap.Status = protocol.AgentStatusIdle
 		la.snap.LastError = ""
 		la.snap.CompactionCount++
+		la.compact.finishedLast = detail.Trigger == protocol.CompactionManual
 		if usage != nil && usage.ContextWindowUsed > 0 && detail.AfterTokens == 0 {
 			detail.AfterTokens = usage.ContextWindowUsed
 		}

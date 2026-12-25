@@ -76,7 +76,7 @@ func NewScriptCmd() *cobra.Command {
 			if startedAt != "" {
 				at, perr := time.Parse(time.RFC3339Nano, startedAt)
 				if perr != nil {
-					return fmt.Errorf("--started-at must be a start time as printed by kaji script running: %w", perr)
+					return fmt.Errorf("--started-at must be a start time as printed by kaji script running%s: %w", cmdutil.OnArg(), perr)
 				}
 				err = cl.StopScriptRun(ctx, protocol.ScriptStatus{WorkspaceID: id, Cwd: dir, ScriptID: scriptID, StartedAt: &at})
 			} else {

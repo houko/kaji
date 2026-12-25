@@ -43,3 +43,16 @@ func TestAutoModeRunsOnTheAgentDefaultMode(t *testing.T) {
 	}
 	t.Fatal("defaultModes lacks auto")
 }
+
+// What a client resolves a generic mode to must be what the provider runs it as.
+func TestGenericModesResolveAsProvidersRunThem(t *testing.T) {
+	for _, mode := range []string{protocol.AgentModeDefault, protocol.AgentModePlan, protocol.AgentModeFullAccess} {
+		if got, want := protocol.ResolveAgentMode(museModes, mode), museApprovalMode(mode); got != want {
+			t.Errorf("Muse: %s resolves to %q, but runs as %q", mode, got, want)
+		}
+		native := []protocol.AgentMode{{ID: "agent"}, {ID: "plan"}, {ID: "yolo"}}
+		if got, want := protocol.ResolveAgentMode(withAutoMode(native), mode), acpModeAlias(&acpSessionState{Modes: native}, mode); got != want || got == "" {
+			t.Errorf("ACP: %s resolves to %q, but runs as %q", mode, got, want)
+		}
+	}
+}
