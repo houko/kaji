@@ -97,7 +97,7 @@ func seedLinks(t *testing.T, page string) string {
 	must(st.SaveSession(protocol.SessionSnapshot{ID: "se-orders", WorkspaceID: "ws-orders", ProjectID: "proj-shop", Cwd: dir, Title: "Build the orders page", Provider: "claude", Model: "claude-opus-5-5", Status: protocol.SessionStatusIdle}))
 	for _, it := range []protocol.TimelineItem{
 		{Type: protocol.TimelineUserMessage, Text: "Build the orders page and start it."},
-		{Type: protocol.TimelineAssistantMessage, Text: fmt.Sprintf("The orders page is running:\n\n[Orders page](%s)\n\nIt follows this guide:\n\n[Table guide](https://example.com/tables)", page)},
+		{Type: protocol.TimelineAssistantMessage, Text: fmt.Sprintf("The orders page is running:\n\n[Open the preview](%s)\n\nIt follows this guide:\n\n[Table guide](https://example.com/tables)", page)},
 	} {
 		must(st.AppendTimelineRow("se-orders", 0, it))
 	}
@@ -127,19 +127,20 @@ func BrowserLinks(t *testing.T) {
 	app.Post(func() { st.ConnectHost(state.HostEntry{ID: "studio", Name: "Build machine", URL: remote.WSURL()}) })
 	app.WaitFor("id:ws-row-ws-orders", 15*time.Second)
 	app.Press("id:ws-row-ws-orders")
-	app.WaitFor("text:Orders page", 10*time.Second)
-	app.WaitFor("text:Table guide", 10*time.Second)
+	app.WaitFor("text:/^Table guide$/", 10*time.Second)
 	app.Settle()
+	// Inside the first letters of a line that starts with a link.
+	linkStart := core.Point{X: 6, Y: 9}
 	chat := func() {
 		t.Helper()
 		app.Post(func() { st.ActivePane.Set(state.PaneChat) })
-		app.WaitFor("text:Table guide", 5*time.Second)
+		app.WaitFor("text:/^Table guide$/", 5*time.Second)
 	}
 	tabs := func() []state.BrowserTab {
 		return fixture.ReadState(app, func() []state.BrowserTab { return slices.Clone(st.Browser.Tabs.GetUntracked()) })
 	}
 
-	app.Press("text:/^Orders page$/ >> role:link")
+	app.PressAt("text:/^Open the preview$/", linkStart)
 	app.WaitFor("id:pane-browser", 5*time.Second)
 	if got := tabs(); len(got) != 1 || strings.TrimSuffix(got[0].URL, "/") != page || got[0].HostID != "studio" {
 		t.Fatalf("the page of the build machine opened as %+v", got)
@@ -154,12 +155,12 @@ func BrowserLinks(t *testing.T) {
 	}
 
 	chat()
-	app.Press("text:/^Table guide$/ >> role:link")
+	app.PressAt("text:/^Table guide$/", linkStart)
 	app.WaitUntil(3*time.Second, func() bool { return slices.Equal(app.OpenedURLs, []string{"https://example.com/tables"}) })
-	app.RightClick("text:/^Orders page$/ >> role:link")
+	app.RightClickAt("text:/^Open the preview$/", linkStart)
 	app.ChoosePopup("Open in the system browser")
 	app.WaitUntil(3*time.Second, func() bool { return len(app.OpenedURLs) == 2 && app.OpenedURLs[1] == page })
-	app.RightClick("text:/^Table guide$/ >> role:link")
+	app.RightClickAt("text:/^Table guide$/", linkStart)
 	app.ChoosePopup("Open in Kaji's browser")
 	app.WaitFor("id:pane-browser", 5*time.Second)
 	if got := tabs(); len(got) != 2 || got[1].URL != "https://example.com/tables" {
@@ -251,7 +252,7 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 	app.Settle()
 	app.Screenshot("browser-links/after-downloads")
 	app.Post(func() { st.ActivePane.Set(state.PaneChat) })
-	app.WaitFor("text:Table guide", 5*time.Second)
+	app.WaitFor("text:/^Table guide$/", 5*time.Second)
 	if app.Exists("id:browser-downloads") {
 		t.Fatal("the browser still shows beside the conversation")
 	}
