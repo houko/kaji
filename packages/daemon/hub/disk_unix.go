@@ -3,9 +3,7 @@
 package hub
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
-	"hash"
 	"os"
 	"syscall"
 )
@@ -30,8 +28,8 @@ func diskDeviceID(path string) (uint64, bool) {
 	return uint64(st.Dev), true
 }
 
-// hashRegularFileFast opens path via raw syscall.Open, stats via syscall.Fstat, and hashes using buf to avoid *os.File / finalizer / poll.FD allocations per file.
-func hashRegularFileFast(path string, h hash.Hash, buf []byte, arena *stringArena) (size int64, mode uint32, modTime int64, sum string, isReg bool, usedFast bool, err error) {
+// hashRegularFileFast opens path via raw syscall.Open, stats via syscall.Fstat, and hashes using w to avoid *os.File / finalizer / poll.FD and digest heap allocations per file.
+func hashRegularFileFast(path string, w *hashWorker, arena *stringArena) (size int64, mode uint32, modTime int64, sum string, isReg bool, usedFast bool, err error) {
 	var fd int
 	for {
 		fd, err = syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
@@ -51,11 +49,11 @@ func hashRegularFileFast(path string, h hash.Hash, buf []byte, arena *stringAren
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
 		return 0, 0, 0, "", false, true, nil
 	}
-	h.Reset()
+	w.h.Reset()
 	for {
-		n, rerr := syscall.Read(fd, buf)
+		n, rerr := syscall.Read(fd, w.buf)
 		if n > 0 {
-			_, _ = h.Write(buf[:n])
+			_, _ = w.h.Write(w.buf[:n])
 			continue
 		}
 		if rerr == syscall.EINTR {
@@ -66,9 +64,7 @@ func hashRegularFileFast(path string, h hash.Hash, buf []byte, arena *stringAren
 		}
 		break
 	}
-	var digest [sha256.Size]byte
-	h.Sum(digest[:0])
-	var hexBuf [sha256.Size * 2]byte
-	hex.Encode(hexBuf[:], digest[:])
-	return st.Size, uint32(st.Mode) & 0o777, statMtimeSec(&st), arena.intern(hexBuf[:]), true, true, nil
+	w.h.Sum(w.digest[:0])
+	hex.Encode(w.hexBuf[:], w.digest[:])
+	return st.Size, uint32(st.Mode) & 0o777, statMtimeSec(&st), arena.intern(w.hexBuf[:]), true, true, nil
 }

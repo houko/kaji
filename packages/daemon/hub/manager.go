@@ -40,6 +40,10 @@ import (
 type Manager struct {
 	store   *store.Store
 	httpCli *http.Client
+
+	pushMu      sync.RWMutex
+	pushLoaded  bool
+	pushDevices []protocol.PushDevice
 }
 
 func NewManager(st *store.Store) *Manager {
@@ -527,28 +531,74 @@ func forEachFolderAbove(p string, fn func(dir string) bool) {
 	}
 }
 
+type planSyncScratch struct {
+	fold cases.Caser
+	buf1 []byte
+	buf2 []byte
+	buf3 []byte
+}
+
+var planSyncScratchPool = sync.Pool{
+	New: func() any {
+		return &planSyncScratch{
+			fold: cases.Fold(),
+			buf1: make([]byte, 0, 256),
+			buf2: make([]byte, 0, 512),
+			buf3: make([]byte, 0, 256),
+		}
+	},
+}
+
+func slashDepthBit(p string) uint64 {
+	d := strings.Count(p, "/")
+	if d >= 63 {
+		return 1 << 63
+	}
+	return uint64(1) << uint(d)
+}
+
+func depthLowerMask(p string) uint64 {
+	d := strings.Count(p, "/")
+	if d >= 63 {
+		return ^uint64(0)
+	}
+	return (uint64(1) << uint(d)) - 1
+}
+
 // planSync compares two manifests by content and records in res what makes the target equal the source. It returns the files to copy and, with deleteExtra, the target's files to delete. Those have to go first: one that became a folder, or that the target's disk takes for the same file under another spelling, is in the place of a copy.
 func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *protocol.DirectorySyncResult) (toCopy []protocol.DirSyncFileMeta, toDelete []string, err error) {
 	res.TargetReadError = to.ReadError
 	// place is what tells one path from another on the target's disk.
 	var (
-		place func(string) string
-		arena stringArena
-		buf1  []byte
-		buf2  []byte
-		buf3  []byte
+		place   func(string) string
+		arena   stringArena
+		scratch *planSyncScratch
 	)
+	if to.FoldsForm || to.FoldsCase {
+		scratch = planSyncScratchPool.Get().(*planSyncScratch)
+		defer func() {
+			if cap(scratch.buf1) > 16*1024 {
+				scratch.buf1 = nil
+			}
+			if cap(scratch.buf2) > 16*1024 {
+				scratch.buf2 = nil
+			}
+			if cap(scratch.buf3) > 16*1024 {
+				scratch.buf3 = nil
+			}
+			planSyncScratchPool.Put(scratch)
+		}()
+	}
 	switch {
 	case to.FoldsForm && to.FoldsCase:
 		// The Mac's disks also take ß for ss. Pure ASCII spans skip NFD and full Unicode case folding.
-		fold := cases.Fold()
 		cache := make(map[string]string, max(len(from.Files), len(to.Files)))
 		midCache := make(map[string]string, 16)
 		place = func(p string) string {
 			if cached, ok := cache[p]; ok {
 				return cached
 			}
-			out := foldPathCaseNFD(p, fold, &arena, midCache, &buf1, &buf2, &buf3)
+			out := foldPathCaseNFD(p, scratch.fold, &arena, midCache, &scratch.buf1, &scratch.buf2, &scratch.buf3)
 			cache[p] = out
 			return out
 		}
@@ -558,13 +608,13 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			if cached, ok := cache[p]; ok {
 				return cached
 			}
-			out := foldPathNFD(p, &arena, &buf1)
+			out := foldPathNFD(p, &arena, &scratch.buf1)
 			cache[p] = out
 			return out
 		}
 	case to.FoldsCase:
 		place = func(p string) string {
-			return foldPathCase(p, &arena, &buf1)
+			return foldPathCase(p, &arena, &scratch.buf1)
 		}
 	default:
 		place = func(p string) string { return p }
@@ -614,16 +664,19 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	target := make(map[string]int, len(to.Files))
 	// folders tells which of the target's folders hold something that sync leaves out, and so cannot make way for a file.
 	folders := make(map[string]bool, len(to.Files)/4+len(to.LeftOut)+8)
+	var targetDepthMask, folderDepthMask uint64
 	for i := range to.Files {
 		at := place(to.Files[i].RelPath)
 		toPlaced[i] = at
 		target[at] = i
+		targetDepthMask |= slashDepthBit(at)
 		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
 			dir := at[:idx]
 			if _, exists := folders[dir]; exists {
 				break
 			}
 			folders[dir] = false
+			folderDepthMask |= slashDepthBit(dir)
 		}
 	}
 	for _, p := range to.LeftOut {
@@ -634,6 +687,7 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 				break
 			}
 			folders[dir] = true
+			folderDepthMask |= slashDepthBit(dir)
 		}
 	}
 
@@ -686,6 +740,8 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		source = make(map[string]struct{}, len(from.Files))
 	}
 	owner := make(map[string]int, len(from.Files))
+	var ownerDepthMask uint64
+	hadDuplicateOwner := false
 	for i := range from.Files {
 		rel := from.Files[i].RelPath
 		it := rel
@@ -695,36 +751,52 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 		at := place(rel)
 		fromPlaced[i] = at
+		ownerDepthMask |= slashDepthBit(at)
 		if deleteExtra {
 			source[it] = struct{}{}
 		}
 		if _, hasOwner := owner[at]; !hasOwner {
 			owner[at] = i
-		} else if tidx, ok := target[at]; ok && to.Files[tidx].RelPath == it {
-			owner[at] = i
+		} else {
+			hadDuplicateOwner = true
+			if tidx, ok := target[at]; ok && to.Files[tidx].RelPath == it {
+				owner[at] = i
+			}
 		}
 	}
 
 	for i := range from.Files {
 		f := &from.Files[i]
 		at := fromPlaced[i]
+		dBit := slashDepthBit(at)
+		lowerMask := depthLowerMask(at)
 		parentIsOwner := false
-		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
-			if _, ok := owner[at[:idx]]; ok {
-				parentIsOwner = true
-				break
+		if ownerDepthMask&lowerMask != 0 {
+			for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
+				if _, ok := owner[at[:idx]]; ok {
+					parentIsOwner = true
+					break
+				}
 			}
 		}
-		if ownerIdx, ok := owner[at]; !ok || from.Files[ownerIdx].RelPath != f.RelPath || withinPlaced(targetLeftOut, at) || parentIsOwner {
+		notOwner := false
+		if hadDuplicateOwner {
+			if ownerIdx, ok := owner[at]; !ok || from.Files[ownerIdx].RelPath != f.RelPath {
+				notOwner = true
+			}
+		}
+		if notOwner || parentIsOwner || withinPlaced(targetLeftOut, at) {
 			res.LeftOut = append(res.LeftOut, f.RelPath)
 			continue
 		}
-		if keeps, isFolder := folders[at]; keeps {
-			return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source, but in the target a folder with links or other entries that sync leaves alone", f.RelPath)
-		} else if isFolder && !deleteExtra {
-			return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source and a folder in the target, which only a sync that deletes extra files can replace", f.RelPath)
+		if folderDepthMask&dBit != 0 {
+			if keeps, isFolder := folders[at]; keeps {
+				return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source, but in the target a folder with links or other entries that sync leaves alone", f.RelPath)
+			} else if isFolder && !deleteExtra {
+				return nil, nil, fmt.Errorf("nothing was changed: %s is a file in the source and a folder in the target, which only a sync that deletes extra files can replace", f.RelPath)
+			}
 		}
-		if !deleteExtra {
+		if !deleteExtra && targetDepthMask&lowerMask != 0 {
 			for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
 				if tidx, isFile := target[at[:idx]]; isFile {
 					return nil, nil, fmt.Errorf("nothing was changed: %s is a folder in the source and a file in the target, which only a sync that deletes extra files can replace", to.Files[tidx].RelPath)
@@ -862,7 +934,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	if rootPrefixLen > 0 && root[rootPrefixLen-1] != filepath.Separator {
 		rootPrefixLen++
 	}
-	pending := make([]pendingFile, 0, 64)
+	pending := make([]pendingFile, 0, 256)
 	err = filepath.WalkDir(root, func(p string, d os.DirEntry, werr error) error {
 		if p == root {
 			return werr
@@ -945,13 +1017,13 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	if err != nil {
 		return out, err
 	}
-	processOne := func(pf *pendingFile, h hash.Hash, buf []byte, arena *stringArena) {
+	processOne := func(pf *pendingFile, w *hashWorker, arena *stringArena) {
 		if pf.needStat {
 			if store.OwnFile(pf.abs) {
 				pf.leftOut = true
 				return
 			}
-			size, mode, modTime, sum, isReg, usedFast, herr := hashRegularFileFast(pf.abs, h, buf, arena)
+			size, mode, modTime, sum, isReg, usedFast, herr := hashRegularFileFast(pf.abs, w, arena)
 			if usedFast {
 				if herr != nil {
 					pf.err = herr
@@ -966,7 +1038,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 				return
 			}
 		}
-		sum, herr := fileSHA256With(pf.abs, h, buf)
+		sum, herr := fileSHA256With(pf.abs, w, arena)
 		if herr != nil {
 			pf.err = herr
 		} else {
@@ -982,30 +1054,26 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 		for w := 0; w < workers; w++ {
 			go func() {
 				defer wg.Done()
-				h := sha256Pool.Get().(hash.Hash)
-				buf := copyBufPool.Get().(*[]byte)
+				hw := hashWorkerPool.Get().(*hashWorker)
 				arena := stringArena{slabCap: min(perWorkerHashes, 16*1024)}
-				defer sha256Pool.Put(h)
-				defer copyBufPool.Put(buf)
+				defer hashWorkerPool.Put(hw)
 				for {
 					idx := int(next.Add(1) - 1)
 					if idx >= len(pending) {
 						return
 					}
-					processOne(&pending[idx], h, *buf, &arena)
+					processOne(&pending[idx], hw, &arena)
 				}
 			}()
 		}
 		wg.Wait()
 	} else if len(pending) > 0 {
-		h := sha256Pool.Get().(hash.Hash)
-		buf := copyBufPool.Get().(*[]byte)
+		hw := hashWorkerPool.Get().(*hashWorker)
 		arena := stringArena{slabCap: len(pending) * (sha256.Size * 2)}
 		for i := range pending {
-			processOne(&pending[i], h, *buf, &arena)
+			processOne(&pending[i], hw, &arena)
 		}
-		sha256Pool.Put(h)
-		copyBufPool.Put(buf)
+		hashWorkerPool.Put(hw)
 	}
 	out.Files = make([]protocol.DirSyncFileMeta, 0, len(pending))
 	for i := range pending {
@@ -1511,39 +1579,41 @@ func removeEmptyFolders(dir string) error {
 	return os.Remove(dir)
 }
 
-var (
-	sha256Pool = sync.Pool{
-		New: func() any { return sha256.New() },
-	}
-	copyBufPool = sync.Pool{
-		New: func() any {
-			b := make([]byte, 32*1024)
-			return &b
-		},
-	}
-)
-
-func fileSHA256(path string) (string, error) {
-	h := sha256Pool.Get().(hash.Hash)
-	buf := copyBufPool.Get().(*[]byte)
-	defer sha256Pool.Put(h)
-	defer copyBufPool.Put(buf)
-	return fileSHA256With(path, h, *buf)
+type hashWorker struct {
+	h      hash.Hash
+	buf    []byte
+	digest [sha256.Size]byte
+	hexBuf [sha256.Size * 2]byte
 }
 
-func fileSHA256With(path string, h hash.Hash, buf []byte) (string, error) {
+var hashWorkerPool = sync.Pool{
+	New: func() any {
+		return &hashWorker{
+			h:   sha256.New(),
+			buf: make([]byte, 32*1024),
+		}
+	},
+}
+
+func fileSHA256(path string) (string, error) {
+	w := hashWorkerPool.Get().(*hashWorker)
+	defer hashWorkerPool.Put(w)
+	return fileSHA256With(path, w, nil)
+}
+
+func fileSHA256With(path string, w *hashWorker, arena *stringArena) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h.Reset()
+	w.h.Reset()
 	// Read directly into the pooled buffer: io.CopyBuffer invokes os.File.WriteTo,
 	// which ignores buf and allocates a fresh 32 KiB buffer per file.
 	for {
-		n, rerr := f.Read(buf)
+		n, rerr := f.Read(w.buf)
 		if n > 0 {
-			_, _ = h.Write(buf[:n])
+			_, _ = w.h.Write(w.buf[:n])
 		}
 		if rerr == io.EOF {
 			break
@@ -1552,11 +1622,12 @@ func fileSHA256With(path string, h hash.Hash, buf []byte) (string, error) {
 			return "", rerr
 		}
 	}
-	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
-	var hexBuf [sha256.Size * 2]byte
-	hex.Encode(hexBuf[:], sum[:])
-	return string(hexBuf[:]), nil
+	w.h.Sum(w.digest[:0])
+	hex.Encode(w.hexBuf[:], w.digest[:])
+	if arena != nil {
+		return arena.intern(w.hexBuf[:]), nil
+	}
+	return string(w.hexBuf[:]), nil
 }
 
 func copySyncFile(src, root, rel string, mode os.FileMode) error {
@@ -1570,6 +1641,32 @@ func copySyncFile(src, root, rel string, mode os.FileMode) error {
 
 // --- Push Notification Devices & Dispatch ---
 
+func (m *Manager) invalidatePushDevices() {
+	m.pushMu.Lock()
+	m.pushLoaded = false
+	m.pushDevices = nil
+	m.pushMu.Unlock()
+}
+
+func (m *Manager) listPushDevicesCached() ([]protocol.PushDevice, error) {
+	m.pushMu.RLock()
+	if m.pushLoaded {
+		devs := m.pushDevices
+		m.pushMu.RUnlock()
+		return devs, nil
+	}
+	m.pushMu.RUnlock()
+	devs, err := m.store.ListPushDevices()
+	if err != nil {
+		return nil, err
+	}
+	m.pushMu.Lock()
+	m.pushDevices = devs
+	m.pushLoaded = true
+	m.pushMu.Unlock()
+	return devs, nil
+}
+
 func (m *Manager) RegisterPushDevice(d protocol.PushDevice) (protocol.PushDevice, error) {
 	if strings.TrimSpace(d.Token) == "" {
 		return protocol.PushDevice{}, errors.New("push token is required")
@@ -1577,15 +1674,27 @@ func (m *Manager) RegisterPushDevice(d protocol.PushDevice) (protocol.PushDevice
 	if d.Platform == "" {
 		d.Platform = "webhook"
 	}
-	return m.store.SavePushDevice(d)
+	saved, err := m.store.SavePushDevice(d)
+	if err == nil {
+		m.invalidatePushDevices()
+	}
+	return saved, err
 }
 
 func (m *Manager) UnregisterPushDevice(token string) error {
-	return m.store.DeletePushDevice(token)
+	err := m.store.DeletePushDevice(token)
+	if err == nil {
+		m.invalidatePushDevices()
+	}
+	return err
 }
 
 func (m *Manager) ListPushDevices() ([]protocol.PushDevice, error) {
-	return m.store.ListPushDevices()
+	devs, err := m.listPushDevicesCached()
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(devs), nil
 }
 
 // SendPushNotification delivers a push alert to all registered Expo or webhook devices.
@@ -1621,7 +1730,7 @@ func (m *Manager) SendDismissPush(ctx context.Context, notificationID string, da
 
 // HasAttentionPushTarget reports whether any registered device can receive this kind of attention push.
 func (m *Manager) HasAttentionPushTarget(kind protocol.NotificationKind) bool {
-	devices, err := m.store.ListPushDevices()
+	devices, err := m.listPushDevicesCached()
 	if err != nil {
 		return false
 	}
@@ -1762,75 +1871,214 @@ func webhookWirePayload(token string, msg pushMessage) any {
 	}
 }
 
+var (
+	expoPushURL = func() *url.URL {
+		u, err := url.Parse("https://exp.host/--/api/v2/push/send")
+		if err != nil {
+			panic(err)
+		}
+		return u
+	}()
+	jsonContentTypeVal = []string{"application/json"}
+)
+
+func buildPushBodyTemplate(isExpo bool, msg pushMessage) (prefix, suffix []byte, ok bool) {
+	var sample []byte
+	var err error
+	const sentinel = "__KAJI_PUSH_TOKEN_SENTINEL__"
+	if isExpo {
+		sample, err = json.Marshal(expoWirePayload(sentinel, msg))
+	} else {
+		sample, err = json.Marshal(webhookWirePayload(sentinel, msg))
+	}
+	if err != nil {
+		return nil, nil, false
+	}
+	idx := bytes.Index(sample, []byte(`"`+sentinel+`"`))
+	if idx < 0 {
+		return nil, nil, false
+	}
+	return sample[:idx], sample[idx+len(sentinel)+2:], true
+}
+
+func marshalPushToken(dst []byte, token string) ([]byte, error) {
+	simple := true
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			simple = false
+			break
+		}
+	}
+	if simple {
+		dst = append(dst, '"')
+		dst = append(dst, token...)
+		dst = append(dst, '"')
+		return dst, nil
+	}
+	b, err := json.Marshal(token)
+	if err != nil {
+		return nil, err
+	}
+	return append(dst, b...), nil
+}
+
 func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind) (int, error) {
-	devices, err := m.store.ListPushDevices()
+	devices, err := m.listPushDevicesCached()
 	if err != nil {
 		return 0, err
 	}
 	type delivery struct {
-		url     string
-		payload any
+		rawURL string
+		parsed *url.URL
+		token  string
+		isExpo bool
 	}
 	deliveries := make([]delivery, 0, len(devices))
+	var parsedURLs map[string]*url.URL
+	hasExpo := false
+	hasWebhook := false
 	for _, dev := range devices {
 		if kind != nil && !acceptsPush(dev, *kind) {
 			continue
 		}
 		switch {
 		case isExpoToken(dev.Token):
+			hasExpo = true
 			deliveries = append(deliveries, delivery{
-				url:     "https://exp.host/--/api/v2/push/send",
-				payload: expoWirePayload(dev.Token, msg),
+				parsed: expoPushURL,
+				token:  dev.Token,
+				isExpo: true,
 			})
 		case dev.EndpointURL != "":
+			hasWebhook = true
+			var u *url.URL
+			if parsedURLs != nil {
+				u = parsedURLs[dev.EndpointURL]
+			}
+			if u == nil {
+				var perr error
+				u, perr = url.Parse(dev.EndpointURL)
+				if perr != nil {
+					continue
+				}
+				if len(devices) > 1 {
+					if parsedURLs == nil {
+						parsedURLs = make(map[string]*url.URL, 4)
+					}
+					parsedURLs[dev.EndpointURL] = u
+				}
+			}
 			deliveries = append(deliveries, delivery{
-				url:     dev.EndpointURL,
-				payload: webhookWirePayload(dev.Token, msg),
+				rawURL: dev.EndpointURL,
+				parsed: u,
+				token:  dev.Token,
 			})
 		}
 	}
 	if len(deliveries) == 0 {
 		return 0, nil
 	}
-	sendOne := func(d delivery) bool {
-		b, err := json.Marshal(d.payload)
-		if err != nil {
-			return false
+	var expoPref, expoSuff []byte
+	var expoTmplOK bool
+	if hasExpo {
+		expoPref, expoSuff, expoTmplOK = buildPushBodyTemplate(true, msg)
+	}
+	var hookPref, hookSuff []byte
+	var hookTmplOK bool
+	if hasWebhook {
+		hookPref, hookSuff, hookTmplOK = buildPushBodyTemplate(false, msg)
+	}
+	sendOne := func(d delivery, bodyBuf []byte, rdr *bytes.Reader, hdr http.Header) ([]byte, bool) {
+		var body []byte
+		if d.isExpo && expoTmplOK {
+			body = append(bodyBuf[:0], expoPref...)
+			var err error
+			body, err = marshalPushToken(body, d.token)
+			if err != nil {
+				return bodyBuf, false
+			}
+			body = append(body, expoSuff...)
+		} else if !d.isExpo && hookTmplOK {
+			body = append(bodyBuf[:0], hookPref...)
+			var err error
+			body, err = marshalPushToken(body, d.token)
+			if err != nil {
+				return bodyBuf, false
+			}
+			body = append(body, hookSuff...)
+		} else {
+			var payload any
+			if d.isExpo {
+				payload = expoWirePayload(d.token, msg)
+			} else {
+				payload = webhookWirePayload(d.token, msg)
+			}
+			var err error
+			body, err = json.Marshal(payload)
+			if err != nil {
+				return bodyBuf, false
+			}
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(b))
-		if err != nil {
-			return false
-		}
-		req.Header.Set("Content-Type", "application/json")
+		rdr.Reset(body)
+		req := (&http.Request{
+			Method:        http.MethodPost,
+			URL:           d.parsed,
+			Proto:         "HTTP/1.1",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        hdr,
+			Body:          io.NopCloser(rdr),
+			ContentLength: int64(len(body)),
+			Host:          d.parsed.Host,
+		}).WithContext(ctx)
 		resp, err := m.httpCli.Do(req)
 		if err != nil {
-			return false
+			return body, false
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		return resp.StatusCode >= 200 && resp.StatusCode < 300
+		return body, resp.StatusCode >= 200 && resp.StatusCode < 300
 	}
 	if len(deliveries) == 1 {
-		if sendOne(deliveries[0]) {
+		var rdr bytes.Reader
+		hdr := http.Header{"Content-Type": jsonContentTypeVal}
+		if _, ok := sendOne(deliveries[0], nil, &rdr, hdr); ok {
 			return 1, nil
 		}
 		return 0, nil
 	}
 	const maxConcurrentPush = 16
-	sem := make(chan struct{}, min(len(deliveries), maxConcurrentPush))
-	var sent atomic.Int64
-	var wg sync.WaitGroup
-	for _, d := range deliveries {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(del delivery) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			if sendOne(del) {
+	workers := min(len(deliveries), maxConcurrentPush)
+	var (
+		nextIdx atomic.Int32
+		sent    atomic.Int64
+		wg      sync.WaitGroup
+	)
+	runWorker := func() {
+		var rdr bytes.Reader
+		hdr := http.Header{"Content-Type": jsonContentTypeVal}
+		bodyBuf := make([]byte, 0, 256)
+		for {
+			idx := int(nextIdx.Add(1) - 1)
+			if idx >= len(deliveries) {
+				return
+			}
+			var ok bool
+			bodyBuf, ok = sendOne(deliveries[idx], bodyBuf, &rdr, hdr)
+			if ok {
 				sent.Add(1)
 			}
-		}(d)
+		}
 	}
+	wg.Add(workers - 1)
+	for w := 1; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			runWorker()
+		}()
+	}
+	runWorker()
 	wg.Wait()
 	return int(sent.Load()), nil
 }

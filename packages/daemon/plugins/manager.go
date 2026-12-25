@@ -518,6 +518,7 @@ func (m *Manager) RunHook(ctx context.Context, hookName, cwd string, payload map
 type cachedHookDir struct {
 	modTimeNano int64
 	scripts     map[string]string
+	activeHooks []protocol.PluginHook
 }
 
 var (
@@ -532,12 +533,18 @@ func hookDirScripts(pluginPath string) map[string]string {
 	if strings.TrimSpace(pluginPath) == "" {
 		return nil
 	}
-	return hookDirScriptsAt(filepath.Join(pluginPath, "hooks"))
+	scripts, _ := hookDirCachedAt(filepath.Join(pluginPath, "hooks"))
+	return scripts
 }
 
 func hookDirScriptsAt(hooksDir string) map[string]string {
+	scripts, _ := hookDirCachedAt(hooksDir)
+	return scripts
+}
+
+func hookDirCachedAt(hooksDir string) (map[string]string, []protocol.PluginHook) {
 	if hooksDir == "" {
-		return nil
+		return nil, nil
 	}
 	mt, isDir := statDirModTime(hooksDir)
 	if !isDir {
@@ -549,18 +556,18 @@ func hookDirScriptsAt(hooksDir string) map[string]string {
 			delete(hookDirCache, hooksDir)
 			hookDirCacheMu.Unlock()
 		}
-		return nil
+		return nil, nil
 	}
 	hookDirCacheMu.RLock()
 	cached, ok := hookDirCache[hooksDir]
 	hookDirCacheMu.RUnlock()
 	if ok && cached.modTimeNano == mt {
-		return cached.scripts
+		return cached.scripts, cached.activeHooks
 	}
 
 	entries, err := os.ReadDir(hooksDir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	present := make(map[string]bool, len(entries))
 	for _, e := range entries {
@@ -585,10 +592,18 @@ func hookDirScriptsAt(hooksDir string) map[string]string {
 			}
 		}
 	}
+	var active []protocol.PluginHook
+	if len(scripts) > 0 {
+		for _, name := range lifecycleHookNames {
+			if scripts[name] != "" {
+				active = append(active, protocol.PluginHook{Name: name, Priority: protocol.DefaultPluginHookPriority})
+			}
+		}
+	}
 	hookDirCacheMu.Lock()
-	hookDirCache[hooksDir] = cachedHookDir{modTimeNano: mt, scripts: scripts}
+	hookDirCache[hooksDir] = cachedHookDir{modTimeNano: mt, scripts: scripts, activeHooks: active}
 	hookDirCacheMu.Unlock()
-	return scripts
+	return scripts, active
 }
 
 // scriptHookPath finds a plugin's script for hookName via manifest.Hooks or the <pluginDir>/hooks/<hookName>.{sh,js,mjs,py} convention.
