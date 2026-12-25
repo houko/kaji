@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -41,10 +42,15 @@ func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
 
 func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
 	h, ok := s.decisionTarget(c)
-	if !ok || c.Kind != SlotPermission || (c.HostID == "" && s.Client() == nil) {
+	if !ok || c.Kind != SlotPermission {
 		return false
 	}
 	if c.HostID == "" {
+		// A connection that was just lost keeps its client until the next dial.
+		if s.Client() == nil || s.ConnStatus.GetUntracked() != "connected" {
+			s.NotifyError(locales.DaemonNotConnected(s.Scope))
+			return false
+		}
 		s.resolveLocalPermission(c.Session.ID, c.Permission.ID, dec, message)
 		return true
 	}
@@ -85,7 +91,7 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 	} else {
 		req.Answers = maps.Clone(a.Picked)
 		if notes := strings.TrimSpace(a.Notes); notes != "" {
-			req.Answers["Notes"] = notes
+			req.Answers[protocol.QuestionNotes] = notes
 		}
 	}
 	s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {
