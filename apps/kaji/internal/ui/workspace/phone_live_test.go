@@ -142,7 +142,9 @@ func goFile(path string) protocol.CheckoutDiffFile {
 func (s phoneScene) showFiles(at string, files ...protocol.CheckoutDiffFile) {
 	s.state.DiffMode.Set(protocol.DiffModeWorkingTree)
 	s.state.SelectedDiffPath.Set(at)
-	s.state.DiffFiles.Set(files)
+	ws := core.Untracked(s.state.Scope, s.state.SelectedWorkspace)
+	req, _ := s.state.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: ws.Cwd, BaseRef: ws.BaseBranch})
+	s.state.DiffReview.Show(req, protocol.CheckoutDiffResponse{Files: files})
 	s.Settle()
 }
 
@@ -224,7 +226,7 @@ func TestPhoneCommentOutlivesAFailedSaveAndThePage(t *testing.T) {
 	}
 	s.state.SelectedWorkspaceID.Set("w")
 	shown.Set(true)
-	s.Settle()
+	s.showFiles("a.go", goFile("a.go"))
 	text("back on the page")
 
 	var first, second protocol.ReviewNoteUpsertRequest
@@ -240,10 +242,11 @@ func TestPhoneCommentOutlivesAFailedSaveAndThePage(t *testing.T) {
 
 // TestPhoneCommentNeverHidesTheDock checks that the page's one step on gives way only to a comment that shows.
 func TestPhoneCommentNeverHidesTheDock(t *testing.T) {
-	s, _ := startLive(t, nil, changesPage)
+	s, host := startLive(t, nil, changesPage)
 	s.state.CheckoutStatus.Set(&protocol.CheckoutStatus{Cwd: "/work", IsGitRepo: true, Branch: "fix", Dirty: true})
 	a, big := goFile("a.go"), goFile("big.go")
 	big.TooLarge = true
+	host.answer(protocol.MsgCheckoutDiffSubscribeReq, protocol.CheckoutDiffSubscribeResponse{SubscriptionID: "live", Diff: protocol.CheckoutDiffResponse{Files: []protocol.CheckoutDiffFile{a, big}}})
 	off := func() bool {
 		s.openMenu()
 		defer func() {

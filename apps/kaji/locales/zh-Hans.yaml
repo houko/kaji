@@ -5330,6 +5330,20 @@ gitPRBodyLabel:
   message: PR 描述
 gitPRDraftLabel:
   message: 草稿 PR
+diffReadFailed:
+  message: "无法读取更改：{reason}"
+diffLoading:
+  message: "正在读取更改"
+gitCommitsReadFailed:
+  message: "无法读取提交：{reason}"
+gitCommitsLoading:
+  message: "正在读取提交"
+gitReadRetry:
+  message: "重试"
+agentStopFailed:
+  message: "无法停止智能体：{reason}"
+hostAnswerTimeout:
+  message: "没有及时响应"
 gitNoCommits:
   message: 此工作区暂无 Git 提交
 headerOpenInEditor:
