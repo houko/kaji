@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -62,7 +64,8 @@ func SSHHostBootstrapVisualAcceptance(t *testing.T) {
 		t.Skip("bash not installed")
 	}
 	version := server.Version
-	server.Version = "0.1.0.4"
+	// A window has the app's own version, and an older CLI would give way to the one in its bundle.
+	server.Version = cmp.Or(core.App().Version, "0.1.0.4")
 	t.Cleanup(func() { server.Version = version })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -136,8 +139,8 @@ Host *
 	}
 	writeTestFile(t, link, `#!/bin/sh
 case "$1 $2" in
-  "version --json") echo '{"version":"0.1.0.5"}' ;;
-  "daemon status") echo '{"process":{"running":true,"healthy":true},"rpc":{"version":"0.1.0.5"}}' ;;
+  "version --json") echo '{"version":"99.0.0.0"}' ;;
+  "daemon status") echo '{"process":{"running":true,"healthy":true},"rpc":{"version":"99.0.0.0"}}' ;;
 esac
 `)
 	// Its daemon is gone too, which the next try in the background finds out.
@@ -150,7 +153,7 @@ esac
 	if got, want := app.Find("id:ssh-setup-error-summary").Text, "The host has a newer Kaji. Update Kaji on this computer first"; got != want {
 		t.Fatalf("setup error = %q, want %q", got, want)
 	}
-	app.WaitFor("text:0.1.0.5 > 0.1.0.4", 3*time.Second)
+	app.WaitFor("text:99.0.0.0 > "+server.Version, 3*time.Second)
 	if info, err := os.Lstat(link); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("the newer kaji was replaced: %v, %v", info, err)
 	}

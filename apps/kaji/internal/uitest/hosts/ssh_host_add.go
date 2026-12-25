@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"os"
@@ -28,7 +29,8 @@ func AddSSHHostInPlace(t *testing.T) {
 		}
 	}
 	version := server.Version
-	server.Version = "0.1.0.4"
+	// A window has the app's own version, and an older CLI would give way to the one in its bundle.
+	server.Version = cmp.Or(core.App().Version, "0.1.0.4")
 	t.Cleanup(func() { server.Version = version })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
