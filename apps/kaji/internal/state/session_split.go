@@ -312,6 +312,9 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
+	if s.sendEdit(s.Chat.SessionDraftKey(sessionID), sessionID, text, s.SplitAttachments.GetUntracked()) {
+		return
+	}
 	if strings.HasPrefix(text, "/") && s.handleSplitSlashCommand(sessionID, text) {
 		s.SplitDraft.Set("")
 		return

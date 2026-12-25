@@ -5858,6 +5858,24 @@ chatTurnCost:
   message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
+messageCopied:
+  message: "Message copied"
+messageEdit:
+  message: "Edit and send again"
+messageResend:
+  message: "Send again"
+messageEditing:
+  message: "You are changing a message you sent. Sending it takes everything after it out of the conversation, and files stay as they are."
+messageResendTitle:
+  message: "Send this message again?"
+messageResendDescription:
+  message: "Everything after it leaves the conversation. Files stay as they are."
+messageResendRunning:
+  message: "The session is working and stops. Everything after the message leaves the conversation. Files stay as they are."
+messageGone:
+  message: "That message is no longer in the conversation. Send yours again to send it as a new one."
+messageBehindQueue:
+  message: "Other messages are waiting for this session. Send or remove them first."
 composerViewDiff:
   message: View diff
 workspaceResizePanes:

@@ -148,6 +148,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							queueRecovery(cx, app, sessionID),
+							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
 							core.Show{
 								When: composerFocused.Get,
