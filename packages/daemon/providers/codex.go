@@ -166,6 +166,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var resMu sync.Mutex
 	var threadID string
 	var turnID string
+	var tokens codexTurnTokens
 	seenTools := make(map[string]bool)
 	turnDone := make(chan error, 1)
 
@@ -499,33 +500,13 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				signalDone(nil)
 			}
 		case "thread/tokenUsage/updated":
-			u := protocol.SessionUsage{}
-			if tu, ok := params["tokenUsage"].(map[string]any); ok {
-				// The last request's total is what the thread holds in the model's context window.
-				if window, ok := tu["modelContextWindow"].(float64); ok && window > 0 {
-					u.ContextWindowMaxTokens = int(window)
-					if last, ok := tu["last"].(map[string]any); ok {
-						if v, ok := last["totalTokens"].(float64); ok {
-							u.ContextWindowUsed = int(v)
-						}
-					}
-				}
-				if last, ok := tu["last"].(map[string]any); ok {
-					if v, ok := last["inputTokens"].(float64); ok {
-						u.InputTokens = int(v)
-					}
-					if v, ok := last["outputTokens"].(float64); ok {
-						u.OutputTokens = int(v)
-					}
-					if v, ok := last["cachedInputTokens"].(float64); ok {
-						u.CachedInputTokens = int(v)
-					}
-				}
-			}
-			if u.InputTokens > 0 || u.OutputTokens > 0 || u.ContextWindowMaxTokens > 0 {
-				resMu.Lock()
+			resMu.Lock()
+			u, ok := tokens.observe(msg.Params, threadID, turnID)
+			if ok {
 				result.Usage = &u
-				resMu.Unlock()
+			}
+			resMu.Unlock()
+			if ok {
 				sink.OnUsage(u)
 			}
 		case "turn/completed":
@@ -1099,8 +1080,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		case "turn.completed":
 			if u, ok := ev["usage"].(map[string]any); ok {
 				usage := protocol.SessionUsage{}
+				cached, _ := u["cached_input_tokens"].(float64)
+				usage.CachedInputTokens = int(cached)
 				if v, ok := u["input_tokens"].(float64); ok {
-					usage.InputTokens = int(v)
+					usage.InputTokens = max(0, int(v-cached))
 				}
 				if v, ok := u["output_tokens"].(float64); ok {
 					usage.OutputTokens = int(v)
