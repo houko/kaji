@@ -117,6 +117,8 @@ func sshSetupErrorText(cx *core.Scope, run state.SSHSetupRun) string {
 		return locales.HostSetupErrForwarding(cx)
 	case sshtunnel.ErrHostKeyChanged:
 		return locales.HostSetupErrHostKey(cx)
+	case sshtunnel.ErrHostKeyUnverified:
+		return locales.HostSetupErrHostKeyUnverified(cx)
 	case sshtunnel.ErrAuthFailed:
 		return locales.HostSetupErrAuth(cx)
 	case sshtunnel.ErrUnreachable:

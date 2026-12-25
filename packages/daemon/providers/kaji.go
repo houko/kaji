@@ -532,6 +532,9 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	if resp.Decision == protocol.PermissionDeny {
 		if resp.Interrupt {
 			t.stop()
+			// The run ends a moment later. Until then a refusal would go to the model, which would answer it.
+			<-ctx.Done()
+			return ctx.Err()
 		}
 		if reason := strings.TrimSpace(resp.Message); reason != "" {
 			return errors.New(reason)

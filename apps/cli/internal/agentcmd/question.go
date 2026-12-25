@@ -22,6 +22,7 @@ const planQuestion = "plan"
 // NewQuestionCmd answers what a paused agent asked: a form of questions or the approval of a plan.
 func NewQuestionCmd() *cobra.Command {
 	root := &cobra.Command{Use: "question", Short: "Answer questions and plan approvals that paused agents wait for"}
+	cmdutil.AddOnFlag(root)
 	ls := &cobra.Command{
 		Use:   "ls",
 		Short: "List pending questions with their options",
@@ -120,7 +121,7 @@ func selectQuestion(a protocol.AgentSnapshot, id string) (protocol.AgentQuestion
 	case 1:
 		return pending[0], nil
 	}
-	return protocol.AgentQuestionRequest{}, fmt.Errorf("agent %s has %d pending questions, choose one with --question (see kaji question ls)", a.ID, len(pending))
+	return protocol.AgentQuestionRequest{}, fmt.Errorf("agent %s has %d pending questions, choose one with --question (see kaji question ls%s)", a.ID, len(pending), cmdutil.OnArg())
 }
 
 // questionAnswers maps one argument per question to the answers the daemon expects, keyed by the header of the question, else its text.

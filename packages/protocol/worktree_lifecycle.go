@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Worktree lifecycle messages: setup progress and re-run, and recovery of archived or missing worktrees (Paseo workspace.setup.* and workspace.recovery.*).
@@ -70,6 +71,13 @@ type WorktreeSharedDirectory struct {
 	Linked bool   `json:"linked"`
 	// Reason says why an entry was skipped: one of the SharedDirSkip* values.
 	Reason string `json:"reason,omitempty"`
+}
+
+// ProjectUpdateResponse is the saved project.
+type ProjectUpdateResponse struct {
+	Project
+	// UnlinkedPaths are the shared paths that a worktree made now would get no link to.
+	UnlinkedPaths []WorktreeSharedDirectory `json:"unlinkedPaths,omitempty"`
 }
 
 // Reasons a shared directory entry is not linked into a worktree.
@@ -158,10 +166,23 @@ type WorkspaceArchiveInspectRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 }
 
-// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete beyond git's own changes.
+// WorkspaceArchiveInspection answers workspace.archive.inspect: what archiving a worktree workspace with removal would delete.
 type WorkspaceArchiveInspection struct {
 	WorkspaceID string           `json:"workspaceId"`
 	LocalFiles  AtRiskLocalFiles `json:"localFiles"`
+	// UncommittedChanges is set when the worktree holds work git has not committed; removing it is refused without force.
+	UncommittedChanges bool `json:"uncommittedChanges,omitempty"`
+}
+
+// WorktreeRemovalError is a deletion of an archived workspace's worktree that failed. Archiving the workspace again with removeWorktree tries it again.
+type WorktreeRemovalError struct {
+	// Message is what teardown or git said.
+	Message string `json:"message"`
+	// Partial is set when the deletion had begun, so files of the worktree may be gone; otherwise nothing was deleted.
+	Partial bool `json:"partial,omitempty"`
+	// Force is whether the deletion was to take uncommitted work along, for the next attempt to ask for the same.
+	Force bool      `json:"force,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // WorkspaceRecoveryAction is what restoring a workspace will do.

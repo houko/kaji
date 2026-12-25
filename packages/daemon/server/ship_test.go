@@ -241,6 +241,20 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 		return r
 	}
 
+	// A turn that fails or leaves the branch alone is no restack: nothing to report, and no backup ref stays behind.
+	for _, turnErr := range []error{errors.New("no usable model"), nil} {
+		prov.setScript(func(string) error { return turnErr })
+		resp, err := cl.RestackWorkspace(ctx, protocol.WorkspaceRestackRequest{WorkspaceID: wsID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitShip(t, "the restack to be dropped", func() bool {
+			_, ok, err := d.store.GetRestack(resp.Restack.ID)
+			return err == nil && !ok
+		})
+		waitShip(t, "the backup ref to go", func() bool { return shipGit(t, repo, "for-each-ref", "refs/kaji/restack") == "" })
+	}
+
 	// 5. A rewrite into one commit keeps the tree: the card records 3 → 1 commits.
 	squash := func(cwd string) error {
 		base := shipGit(t, cwd, "merge-base", "main", "HEAD")

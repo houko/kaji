@@ -870,7 +870,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					syncStatus.Set(locales.DirSyncFailed(cx, err.Error()))
 					return
 				}
-				syncStatus.Set(locales.DirSyncSummary(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated)), strconv.Itoa(len(res.Deleted)), strconv.Itoa(res.Skipped)))
+				syncStatus.Set(locales.DirSyncSummary(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated)), strconv.Itoa(len(res.Deleted)), strconv.Itoa(res.Skipped+len(res.LeftOut))))
 			})
 		}()
 	}
