@@ -223,6 +223,10 @@ func (s *managerSink) resume(rows []protocol.TimelineRow) {
 
 // addRowLocked stores a row of the turn, or takes the row over that the same event produced before a daemon restart.
 func (s *managerSink) addRowLocked(item protocol.TimelineItem) (protocol.TimelineRow, error) {
+	if s.turnCut() {
+		// Nothing settles the rows a turn that was cut short still gets.
+		settleOpenRow(&item)
+	}
 	for i, row := range s.earlier {
 		if !sameEvent(row.Item, item) {
 			continue

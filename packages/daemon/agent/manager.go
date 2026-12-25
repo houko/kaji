@@ -1786,7 +1786,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		TurnID:     s.turnID,
 		CallID:     callID,
 		ToolName:   name,
-		ToolStatus: s.startedStatus(),
+		ToolStatus: protocol.ToolCallRunning,
 		Detail:     detail,
 	})
 	if err != nil {
@@ -1836,13 +1836,6 @@ func (s *managerSink) turnCut() bool {
 	s.la.mu.Lock()
 	defer s.la.mu.Unlock()
 	return s.turnID != "" && s.la.cutTurnID == s.turnID
-}
-
-func (s *managerSink) startedStatus() protocol.ToolCallStatus {
-	if s.turnCut() {
-		return protocol.ToolCallCanceled
-	}
-	return protocol.ToolCallRunning
 }
 
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {

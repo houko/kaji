@@ -76,12 +76,19 @@ func TestTurnCutShortSettlesItsRows(t *testing.T) {
 			waitTurnFinished(t, mgr, ag.ID)
 			requireToolsSettled(t, mgr, ag.ID)
 
-			// The harness can still report on the command and start another.
+			// The harness can still report on the command, start another and say something.
 			sink.OnToolCallUpdate("call-1", protocol.ToolCallRunning, nil)
 			sink.OnToolCallStart("call-2", "Bash", nil)
+			sink.OnAssistantDelta("One more thing.")
 			requireToolsSettled(t, mgr, ag.ID)
+			rows := activeRows(t, mgr, ag.ID)
+			for _, r := range rows {
+				if r.Item.Streaming {
+					t.Fatalf("%q still streams", r.Item.Text)
+				}
+			}
 
-			got := interruptedRows(activeRows(t, mgr, ag.ID))
+			got := interruptedRows(rows)
 			if !tc.row {
 				if len(got) != 0 {
 					t.Fatalf("got %+v, want no row", got)
@@ -193,6 +200,13 @@ func TestCrashStaysQuietWhereSomethingElseTells(t *testing.T) {
 			}
 			if unfinishedTool(rows[1].Item.ToolStatus) {
 				t.Fatal("the command still runs")
+			}
+			act, err := mgr.ReadActivity(context.Background(), protocol.AgentActivityRequest{AgentID: ag.ID}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if told := strings.Contains(act.Content, "[Interrupted] Kaji quit unexpectedly"); told != (tc.rows > 0) {
+				t.Fatalf("an agent that reads this one is told: %v\n%s", told, act.Content)
 			}
 		})
 	}

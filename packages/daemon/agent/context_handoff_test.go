@@ -103,14 +103,16 @@ func TestBuildContextHandoffIncludesInterruptedTurn(t *testing.T) {
 		toolItem("Bash", protocol.ToolCallRunning, &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./..."}),
 		partial,
 		protocol.TimelineItem{Type: protocol.TimelineError, Text: "provider crashed:\n  exit status 2"},
+		protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, Interrupted: protocol.TurnInterruptedStopped, Text: "Stopped after 5s"},
 		userItem("photo"),
 	)
-	rows[4].Item.Attachments = []protocol.AgentAttachment{{Type: "image", Name: "screen.png", Data: strings.Repeat("A", 50_000)}}
+	rows[5].Item.Attachments = []protocol.AgentAttachment{{Type: "image", Name: "screen.png", Data: strings.Repeat("A", 50_000)}}
 	out := BuildContextHandoff(rows, ContextHandoffOptions{BudgetTokens: 1000})
 	for _, want := range []string{
 		"[Bash] go test ./... (interrupted)",
 		"[Assistant, interrupted] half of the refactor is",
 		"[Error] provider crashed: exit status 2",
+		"[Interrupted] Stopped after 5s",
 		"[User] photo [image: screen.png]",
 	} {
 		if !strings.Contains(out, want) {
