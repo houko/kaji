@@ -94,7 +94,17 @@ func NewPRCmd() *cobra.Command {
 				req.InitialPrompt = prompt
 				req.InitialAgent = &protocol.AgentConfig{Provider: provider}
 			}
-			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				if req.InitialAgent != nil {
+					p, err := cmdutil.FindProvider(ctx, cl, provider)
+					if err != nil {
+						return err
+					}
+					if err := cmdutil.CheckProviderReady(p); err != nil {
+						return err
+					}
+					req.InitialAgent.Provider = p.Provider
+				}
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err

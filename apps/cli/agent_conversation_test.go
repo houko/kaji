@@ -704,6 +704,8 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	} {
 		f.fails(want, append([]string{"run", "--cwd", repo, "hello"}, args...)...)
 	}
+	f.fails("unknown provider", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello", "--provider", "nope")
+	f.fails("disabled in settings", "pr", "checkout", "7", "--cwd", repo, "--prompt", "hello")
 	plain := t.TempDir()
 	missing := filepath.Join(plain, "nosuch")
 	f.fails("not a Git repository", "run", "--provider", "demo", "--cwd", plain, "--worktree", "feat/zz", "hello")

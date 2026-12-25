@@ -28,7 +28,7 @@ func NewCreationCmd() *cobra.Command {
 			}
 			timeout := 10 * time.Second
 			if follow {
-				timeout = 10 * time.Minute
+				timeout = cmdutil.WorktreeTimeout
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()

@@ -164,7 +164,7 @@ func NewRunCmd() *cobra.Command {
 			}
 			defer cl.Close()
 
-			rctx, rcancel := context.WithTimeout(ctx, 2*time.Minute)
+			rctx, rcancel := context.WithTimeout(ctx, cmdutil.WorktreeTimeout)
 			defer rcancel()
 			var ws protocol.Workspace
 			// From inside an agent (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -194,7 +193,7 @@ func newBoardStartCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req := protocol.BoardCardStartRequest{CardID: args[0]}
 				if agentRef != "" {
 					ag, err := cmdutil.ResolveAgent(ctx, cl, agentRef)

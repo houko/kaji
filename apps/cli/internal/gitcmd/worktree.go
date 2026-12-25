@@ -55,7 +55,7 @@ func NewWorktreeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.WorktreeTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {

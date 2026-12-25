@@ -95,7 +95,7 @@ func newArenaLaunchCmd() *cobra.Command {
 			if req.IdempotencyKey == "" {
 				req.IdempotencyKey = uuid.NewString()
 			}
-			return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				if req.BaseWorkspaceID != "" {
 					ws, err := cmdutil.FindWorkspace(ctx, cl, req.BaseWorkspaceID)
 					if err != nil {

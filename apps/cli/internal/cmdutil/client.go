@@ -30,6 +30,9 @@ func LocalAuthToken(wsURL string) string {
 // RequestTimeout bounds short request/response commands.
 const RequestTimeout = 15 * time.Second
 
+// WorktreeTimeout bounds commands that create a worktree. The daemon gives git half an hour to check out a large repository.
+const WorktreeTimeout = 35 * time.Minute
+
 // SignalContext returns a context canceled on Ctrl+C / SIGTERM.
 func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
