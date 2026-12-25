@@ -92,6 +92,7 @@ type claudeSubagentState struct {
 	status       protocol.ProviderSubagentStatus
 	calls        map[string]claudeChildCall
 	textSeq      int
+	model        string // the model that wrote its last message
 }
 
 type claudeSession struct {
@@ -1181,6 +1182,11 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			ToolCallID:  parentID,
 			Cwd:         s.lastReq.Cwd,
 		})
+	}
+	// The answer names the model that wrote it, which can be another one than the prompt asked for. Claude Code puts its own error messages under "<synthetic>".
+	if model := firstString(msg, "model"); typ == "assistant" && model != "" && model != st.model && !strings.HasPrefix(model, "<") {
+		st.model = model
+		events = append(events, SubagentEvent{Type: SubagentUpsert, ID: parentID, Subtitle: claudeModelName(model)})
 	}
 	timeline := func(item protocol.TimelineItem) {
 		it := item
