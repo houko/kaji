@@ -36,8 +36,8 @@ func ruleProposalCard(cx *core.Scope, app *state.AppState, sessionID, proposalID
 					core.View{Style: core.Style{Padding: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(lucide.BookOpen, 16, colors.Accent)}},
 					core.View{Style: core.Style{Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 						theme.Textf(func() string { return locales.RuleProposalTitle(cx) }, 13, ui.Medium, colors.Text),
-						core.Text{TestID: "rule-proposal-text", ContentFunc: func() string { return proposal().Text }, MaxLines: 4, Style: core.Style{FontSize: 13, LineHeight: 1.4}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-						core.Text{TestID: "rule-proposal-reason", ContentFunc: func() string { return proposal().Reason }, MaxLines: 2, Style: core.Style{FontSize: 12, LineHeight: 1.4}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+						core.Text{TestID: "rule-proposal-text", ContentFunc: func() string { return proposal().Text }, MaxLines: 4, Style: core.Style{FontSize: 13, LineHeight: 18}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+						core.Text{TestID: "rule-proposal-reason", ContentFunc: func() string { return proposal().Reason }, MaxLines: 2, Style: core.Style{FontSize: 12, LineHeight: 17}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 					}},
 				},
 			},

@@ -88,8 +88,8 @@ func RuleProposal(t *testing.T) {
 	app.WaitFor("id:ws-row-ws-orders", 5*time.Second)
 	app.Press("id:ws-row-ws-orders")
 	app.WaitFor("id:rule-proposal-text", 5*time.Second)
-	if got := app.Find("id:rule-proposal-text").Text; got != proposedRule {
-		t.Fatalf("card shows %q", got)
+	if got := app.Find("id:rule-proposal-text"); got.Text != proposedRule || got.Frame.Size.Height < 13 {
+		t.Fatalf("card shows %q, %g high", got.Text, got.Frame.Size.Height)
 	}
 	app.Settle()
 	app.Screenshot("rule-proposal/card")
