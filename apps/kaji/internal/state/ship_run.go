@@ -181,7 +181,7 @@ func (sh *ShipState) Action() (ShipStep, []ShipStep) {
 	ws := sh.app.SelectedWorkspace()
 	st := sh.app.CheckoutStatus.Get()
 	if ws == nil || st == nil || st.Cwd != ws.Cwd {
-		return ShipAction(GitState{}, PRState{}, PendingNone, false)
+		return ShipAction(GitState{Unread: true}, PRState{}, PendingNone, false)
 	}
 	ag := sh.app.SelectedAgent()
 	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.AgentStatusRunning
