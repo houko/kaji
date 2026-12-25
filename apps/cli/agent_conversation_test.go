@@ -1,0 +1,540 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// conversationFixture is a daemon with a client that checks what the CLI did to it.
+type conversationFixture struct {
+	t   *testing.T
+	ctx context.Context
+	d   *server.Daemon
+	cl  *client.Client
+}
+
+func newConversationFixture(t *testing.T) *conversationFixture {
+	t.Helper()
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("KAJI_AGENT_ID", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	return &conversationFixture{t: t, ctx: ctx, d: d, cl: cl}
+}
+
+// ok runs a command that must succeed and decodes its JSON output into out, when given.
+func (f *conversationFixture) ok(out any, args ...string) {
+	f.t.Helper()
+	text := runCLICapture(f.t, f.d.Addr(), args...)
+	if out != nil {
+		if err := json.Unmarshal([]byte(text), out); err != nil {
+			f.t.Fatalf("kaji %v printed %q: %v", args, text, err)
+		}
+	}
+}
+
+// fails runs a command that must fail with an error containing want.
+func (f *conversationFixture) fails(want string, args ...string) {
+	f.t.Helper()
+	if err := runCLIError(f.d.Addr(), args...); err == nil || !strings.Contains(err.Error(), want) {
+		f.t.Fatalf("kaji %v: error = %v, want %q", args, err, want)
+	}
+}
+
+func (f *conversationFixture) agent(id string) protocol.AgentSnapshot {
+	f.t.Helper()
+	a, err := f.cl.GetAgent(f.ctx, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return a
+}
+
+// run starts a demo agent through the CLI and returns its ID.
+func (f *conversationFixture) run(args ...string) string {
+	f.t.Helper()
+	var res struct {
+		AgentID string `json:"agentId"`
+	}
+	f.ok(&res, append([]string{"run", "--provider", "demo"}, args...)...)
+	if res.AgentID == "" {
+		f.t.Fatalf("run %v returned no agent", args)
+	}
+	return res.AgentID
+}
+
+// runFrom starts an agent as agent parent would, from its own shell.
+func (f *conversationFixture) runFrom(parent string, args ...string) string {
+	f.t.Helper()
+	f.t.Setenv("KAJI_AGENT_ID", parent)
+	f.t.Setenv("KAJI_HOST", f.d.WSURL())
+	defer func() {
+		f.t.Setenv("KAJI_AGENT_ID", "")
+		f.t.Setenv("KAJI_HOST", "")
+	}()
+	cmdutil.FlagHost, cmdutil.FlagHome, cmdutil.FlagQuiet = "", "", false
+	out, err := runCLI(f.t, append([]string{"-o", "json", "run"}, args...)...)
+	var res struct {
+		AgentID string `json:"agentId"`
+	}
+	if err != nil || json.Unmarshal([]byte(out), &res) != nil || res.AgentID == "" {
+		f.t.Fatalf("run %v from %s: %v %s", args, parent, err, out)
+	}
+	return res.AgentID
+}
+
+func (f *conversationFixture) prompts(id string) []protocol.TimelinePrompt {
+	f.t.Helper()
+	res, err := f.cl.ListTimelinePrompts(f.ctx, id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res.Prompts
+}
+
+func (f *conversationFixture) until(what string, cond func() bool) {
+	f.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !cond(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func TestCLIAgentRewindForkAndSideChat(t *testing.T) {
+	f := newConversationFixture(t)
+	repo := filepath.Join(t.TempDir(), "app")
+	testGit(t, t.TempDir(), "init", "-q", "-b", "main", repo)
+	file := filepath.Join(repo, "a.txt")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	write("one\n")
+	id := f.run("--cwd", repo, "first prompt")
+	write("two\n")
+	f.ok(nil, "send", id, "second prompt")
+	write("three\n")
+	f.ok(nil, "send", id, "third prompt")
+
+	var listed []protocol.TimelinePrompt
+	f.ok(&listed, "agent", "prompts", id)
+	if want := f.prompts(id); len(listed) != 3 || len(want) != 3 || listed[1].Seq != want[1].Seq || listed[1].Preview != "second prompt" {
+		t.Fatalf("prompts = %+v, daemon has %+v", listed, want)
+	}
+	at := func(i int) string { return strconv.FormatInt(listed[i].Seq, 10) }
+
+	var fork struct {
+		AgentID string `json:"agentId"`
+	}
+	f.ok(&fork, "agent", "fork", id, "--at", at(0), "--title", "Other way")
+	if got := f.prompts(fork.AgentID); len(got) != 1 || got[0].Preview != "first prompt" || f.agent(fork.AgentID).Title != "Other way" {
+		t.Fatalf("fork %s has prompts %+v", fork.AgentID, got)
+	}
+	f.fails("--at must be", "agent", "fork", id, "--at", "0")
+
+	f.fails("unknown --mode", "agent", "rewind", id, "--to", at(1), "--mode", "sideways", "-y")
+	f.fails("--to must be", "agent", "rewind", id, "--to", "0", "-y")
+	f.fails("no longer in the active timeline", "agent", "rewind", id, "--to", "99999", "-y")
+
+	write("four\n")
+	f.ok(nil, "agent", "rewind", id, "--to", at(2), "--mode", "files", "-y")
+	if got := read(); got != "three" || len(f.prompts(id)) != 3 {
+		t.Fatalf("files rewind left %q and %d prompts", got, len(f.prompts(id)))
+	}
+	f.ok(nil, "agent", "rewind", id, "--to", at(2), "-y")
+	if got := read(); got != "three" || len(f.prompts(id)) != 2 {
+		t.Fatalf("conversation rewind left %q and %d prompts", got, len(f.prompts(id)))
+	}
+	f.ok(nil, "agent", "rewind", id, "--to", at(1), "--mode", "both", "-y")
+	if got := read(); got != "two" || len(f.prompts(id)) != 1 {
+		t.Fatalf("rewinding both left %q and %d prompts", got, len(f.prompts(id)))
+	}
+
+	var side struct {
+		AgentID string `json:"agentId"`
+		Status  string `json:"status"`
+	}
+	f.ok(&side, "agent", "side-chat", id, "What did it do?")
+	if a := f.agent(side.AgentID); side.Status != "idle" || a.SideChatOf != id {
+		t.Fatalf("side chat = %+v, agent = %+v", side, a)
+	}
+	if len(f.prompts(id)) != 1 {
+		t.Fatal("the side chat's question went into its parent's conversation")
+	}
+	var inspected struct {
+		SideChatOf string `json:"sideChatOf"`
+	}
+	f.ok(&inspected, "agent", "inspect", side.AgentID)
+	if inspected.SideChatOf != id {
+		t.Fatalf("inspect says the side chat belongs to %q", inspected.SideChatOf)
+	}
+	f.fails("arg(s)", "agent", "side-chat", id)
+}
+
+func TestCLIAgentQueue(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "--no-wait", "please hang forever")
+	f.until("the turn to start", func() bool { return f.agent(id).TurnStartedAt != nil })
+	for _, text := range []string{"msg one", "msg two", "msg three"} {
+		f.ok(nil, "send", id, "--no-wait", text)
+	}
+	texts := func() []string {
+		var out []string
+		for _, m := range f.agent(id).QueuedMessages {
+			out = append(out, m.Text)
+		}
+		return out
+	}
+	var queue []protocol.QueuedMessage
+	f.ok(&queue, "agent", "queue", "ls", id)
+	if len(queue) != 3 || !slices.Equal(texts(), []string{"msg one", "msg two", "msg three"}) {
+		t.Fatalf("queue = %+v, daemon has %v", queue, texts())
+	}
+	f.ok(nil, "agent", "queue", "reorder", id, queue[2].ID)
+	if got := texts(); !slices.Equal(got, []string{"msg three", "msg one", "msg two"}) {
+		t.Fatalf("after reorder: %v", got)
+	}
+	f.ok(nil, "agent", "queue", "rm", id, queue[1].ID)
+	if got := texts(); !slices.Equal(got, []string{"msg three", "msg one"}) {
+		t.Fatalf("after rm: %v", got)
+	}
+	f.fails("not found", "agent", "queue", "reorder", id, "nosuch")
+	if err := runCLIError(f.d.Addr(), "agent", "queue", "send-now", id, "nosuch"); err == nil {
+		t.Fatal("sending an unknown message must fail")
+	}
+	// Sending one now interrupts the hanging turn, after which the rest of the queue follows.
+	f.ok(nil, "agent", "queue", "send-now", id, queue[0].ID)
+	f.until("the queue to drain", func() bool { return len(f.prompts(id)) == 3 && len(f.agent(id).QueuedMessages) == 0 })
+	if p := f.prompts(id); p[1].Preview != "msg one" || p[2].Preview != "msg three" {
+		t.Fatalf("prompts were sent as %+v", p)
+	}
+}
+
+func TestCLIAgentAutoCompact(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "hello")
+	var out struct {
+		Enabled          bool   `json:"enabled"`
+		ThresholdPercent int    `json:"thresholdPercent"`
+		Source           string `json:"source"`
+	}
+	f.ok(&out, "agent", "auto-compact", id, "on", "--threshold", "70")
+	if s := f.agent(id).AutoCompact; s == nil || !s.Enabled || s.ThresholdPercent != 70 || !out.Enabled || out.ThresholdPercent != 70 || out.Source != "agent" {
+		t.Fatalf("on: %+v, daemon has %+v", out, s)
+	}
+	f.ok(nil, "agent", "auto-compact", id, "off")
+	if s := f.agent(id).AutoCompact; s == nil || s.Enabled {
+		t.Fatalf("off: daemon has %+v", s)
+	}
+	f.ok(&out, "agent", "auto-compact", id, "default")
+	if s := f.agent(id).AutoCompact; s != nil || out.Source != "daemon" {
+		t.Fatalf("default: %+v, daemon has %+v", out, s)
+	}
+	f.fails("must be between 50 and 95", "agent", "auto-compact", id, "on", "--threshold", "10")
+	f.fails("unknown setting", "agent", "auto-compact", id, "sometimes")
+	f.fails("unknown setting", "agent", "auto-compact", id, "sometimes", "--threshold", "70")
+	if s := f.agent(id).AutoCompact; s != nil {
+		t.Fatalf("a refused setting was stored: %+v", s)
+	}
+}
+
+func TestCLIAgentMarkReadAndUnread(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "hello")
+	ws := f.agent(id).WorkspaceID
+	if !f.agent(id).AttentionRequired {
+		t.Fatal("a finished agent should be unread")
+	}
+	f.ok(nil, "agent", "mark-read", id)
+	if f.agent(id).AttentionRequired {
+		t.Fatal("mark-read left the agent unread")
+	}
+	f.ok(nil, "agent", "mark-unread", "--workspace", ws)
+	if !f.agent(id).AttentionRequired {
+		t.Fatal("mark-unread left the workspace read")
+	}
+	f.ok(nil, "agent", "mark-read", "--workspace", ws)
+	if f.agent(id).AttentionRequired {
+		t.Fatal("mark-read --workspace left the agent unread")
+	}
+	f.fails("either agent IDs or --workspace", "agent", "mark-read")
+	f.fails("either agent IDs or --workspace", "agent", "mark-read", id, "--workspace", ws)
+}
+
+func TestCLIAgentSubagents(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "background survey")
+	finished := func() string {
+		res, err := f.cl.ListProviderSubagents(f.ctx, id, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range res.Subagents {
+			if s.Status == protocol.ProviderSubagentCompleted {
+				return s.ID
+			}
+		}
+		return ""
+	}
+	f.until("the provider subagent to finish", func() bool { return finished() != "" })
+	sub := finished()
+	f.ok(nil, "agent", "subagents", "dismiss", id, sub)
+	res, err := f.cl.ListProviderSubagents(f.ctx, id, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(res.Subagents, func(s protocol.ProviderSubagent) bool { return s.ID == sub }); i < 0 || !res.Subagents[i].Dismissed {
+		t.Fatalf("%s is not dismissed: %+v", sub, res.Subagents)
+	}
+
+	model := func() protocol.ChildAgentModel {
+		cfg, err := f.cl.GetDaemonConfig(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.ChildAgentModel
+	}
+	f.ok(nil, "agent", "subagents", "model", "demo/kaji-fast", "--thinking", "high")
+	if m := model(); m.Provider != "demo" || m.Model != "kaji-fast" {
+		t.Fatalf("subagent model = %+v", m)
+	}
+	child := f.runFrom(id, "--cwd", f.agent(id).Cwd, "child task")
+	if a := f.agent(child); a.ParentAgentID != id || a.Model != "kaji-fast" || a.ThinkingOption != "high" {
+		t.Fatalf("the child runs %s with thinking %q", a.Model, a.ThinkingOption)
+	}
+	f.fails("nosuch", "agent", "subagents", "model", "demo/nosuch")
+	f.fails("--thinking needs", "agent", "subagents", "model", "--thinking", "high")
+	f.fails("--inherit cannot", "agent", "subagents", "model", "demo", "--inherit")
+	if m := model(); m.Model != "kaji-fast" {
+		t.Fatalf("a refused model was stored: %+v", m)
+	}
+	f.ok(nil, "agent", "subagents", "model", "--inherit")
+	if m := model(); m.Provider != "" || m.Model != "" {
+		t.Fatalf("--inherit left %+v", m)
+	}
+}
+
+func TestCLIAgentPreferences(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := t.TempDir()
+	f.ok(nil, "project", "create", dir)
+	f.ok(nil, "agent", "preferences", "--provider", "demo", "--model", "kaji-fast", "--mode", "plan", "--thinking", "high", "--project", dir, "--worktree", "on")
+	prefs, err := f.cl.AgentPreferences(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := prefs.ProviderPreferences["demo"]; prefs.Provider != "demo" || p.Model != "kaji-fast" || p.Mode != "plan" || p.ThinkingByModel["kaji-fast"] != "high" || len(prefs.WorktreeByProject) != 1 {
+		t.Fatalf("preferences = %+v", prefs)
+	}
+	for _, on := range prefs.WorktreeByProject {
+		if !on {
+			t.Fatal("--worktree on was not stored")
+		}
+	}
+	f.fails("has no mode", "agent", "preferences", "--provider", "demo", "--mode", "nosuch")
+	f.fails("need --provider", "agent", "preferences", "--model", "kaji-fast")
+	f.fails("go together", "agent", "preferences", "--worktree", "on")
+	var shown protocol.AgentPreferences
+	f.ok(&shown, "agent", "prefs")
+	if shown.Revision != prefs.Revision || shown.ProviderPreferences["demo"].Mode != "plan" {
+		t.Fatalf("shown = %+v, want %+v", shown, prefs)
+	}
+}
+
+// An agent that ended its turn while an agent it started still works is waiting, not done.
+func TestCLIAgentWaitingForChild(t *testing.T) {
+	f := newConversationFixture(t)
+	dir := t.TempDir()
+	parent := f.run("--cwd", dir, "hello")
+	child := f.runFrom(parent, "--provider", "demo", "--cwd", dir, "--title", "Child", "--no-wait", "please hang forever")
+	f.ok(nil, "send", parent, "--no-wait", "coordinate")
+	f.until("the parent to wait", func() bool { return f.agent(parent).WaitingOn != nil })
+
+	out, err := runCLI(t, "--host", f.d.WSURL(), "-q", "ls", "--status", "waiting")
+	if err != nil || strings.TrimSpace(out) != parent {
+		t.Fatalf("ls --status waiting = %q, %v", out, err)
+	}
+	var inspected struct {
+		Status    string                   `json:"status"`
+		WaitingOn *protocol.AgentWaitingOn `json:"waitingOn"`
+	}
+	f.ok(&inspected, "agent", "inspect", parent)
+	if inspected.WaitingOn == nil || !slices.Contains(inspected.WaitingOn.AgentIDs, child) {
+		t.Fatalf("inspect = %+v, want it to wait for %s", inspected, child)
+	}
+	var early struct {
+		Status  string `json:"status"`
+		Message string `json:"message"`
+	}
+	f.ok(&early, "wait", parent, "--timeout", "1s")
+	if early.Status != "timeout" || !strings.Contains(early.Message, "still waits for 1 agent") {
+		t.Fatalf("wait --timeout 1s = %+v", early)
+	}
+
+	waited := make(chan struct{})
+	go func() {
+		defer close(waited)
+		time.Sleep(time.Second)
+		_ = f.cl.AbortAgent(f.ctx, child)
+	}()
+	f.ok(nil, "wait", parent, "--timeout", "60s")
+	<-waited
+	if a := f.agent(parent); a.WaitingOn != nil || a.Status == protocol.AgentStatusRunning {
+		t.Fatalf("wait returned while the agent is %s, waiting on %+v", a.Status, a.WaitingOn)
+	}
+}
+
+// slowProxy forwards to addr and holds back large writes until release is closed, so a move stays in its sending phase.
+func slowProxy(t *testing.T, addr string) (proxyAddr string, release chan struct{}) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	release = make(chan struct{})
+	go func() {
+		for {
+			in, err := l.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", addr)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			go func() {
+				defer in.Close()
+				_, _ = io.Copy(in, out)
+			}()
+			go func() {
+				defer out.Close()
+				buf := make([]byte, 32<<10)
+				total := 0
+				for {
+					n, err := in.Read(buf)
+					if total += n; total > 512<<10 {
+						<-release
+					}
+					if _, werr := out.Write(buf[:n]); err != nil || werr != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return l.Addr().String(), release
+}
+
+func TestCLIAgentMoves(t *testing.T) {
+	f := newConversationFixture(t)
+	origin := filepath.Join(t.TempDir(), "app.git")
+	testGit(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", origin)
+	src, dst := filepath.Join(t.TempDir(), "app"), filepath.Join(t.TempDir(), "app")
+	testGit(t, t.TempDir(), "clone", "-q", origin, src)
+	testGit(t, src, "commit", "-q", "--allow-empty", "-m", "Start")
+	testGit(t, src, "push", "-q", "origin", "HEAD:main")
+	testGit(t, t.TempDir(), "clone", "-q", origin, dst)
+	big := make([]byte, 4<<20)
+	for i, x := 0, uint32(1); i < len(big); i++ {
+		// Noise, so that compression does not make the file small.
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		big[i] = byte(x)
+	}
+	if err := os.WriteFile(filepath.Join(src, "big.bin"), big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	_ = runCLICapture(t, other.Addr(), "project", "create", dst)
+	proxy, release := slowProxy(t, other.Addr())
+	var once bool
+	open := func() {
+		if !once {
+			once = true
+			close(release)
+		}
+	}
+	t.Cleanup(open)
+	host, err := f.cl.AddHubHost(f.ctx, protocol.ConnectedHost{Name: "Build Server", URL: strings.Replace(other.WSURL(), other.Addr(), proxy, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := f.run("--cwd", src, "hello")
+	f.until("the agent to ask to move", func() bool {
+		f.ok(nil, "send", id, "wrap up and continue on Build Server")
+		return f.agent(id).MoveProposal != nil
+	})
+	f.ok(nil, "agent", "moves", "dismiss", id)
+	if p := f.agent(id).MoveProposal; p != nil {
+		t.Fatalf("dismiss left %+v", p)
+	}
+	f.fails("has not asked to move", "agent", "moves", "dismiss", id)
+
+	mv, err := f.cl.StartAgentMove(f.ctx, protocol.AgentMoveRequest{AgentID: id, HostID: host.ID, Mode: protocol.AgentMoveModeCopy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	phase := func() string {
+		var list []protocol.AgentMoveSnapshot
+		f.ok(&list, "agent", "moves", "ls")
+		if len(list) != 1 || list[0].ID != mv.ID {
+			t.Fatalf("moves ls = %+v, want %s", list, mv.ID)
+		}
+		return list[0].Phase
+	}
+	f.until("the move to send", func() bool { return phase() == protocol.AgentMoveSending })
+	f.ok(nil, "agent", "moves", "cancel", mv.ID)
+	open()
+	f.until("the move to end", func() bool { return phase() == protocol.AgentMoveCanceled })
+	f.fails("not running", "agent", "moves", "cancel", mv.ID)
+	var there []map[string]any
+	if err := json.Unmarshal([]byte(runCLICapture(t, other.Addr(), "ls", "-a")), &there); err != nil || len(there) != 0 {
+		t.Fatalf("a canceled copy arrived: %+v, %v", there, err)
+	}
+}

@@ -36,6 +36,9 @@ func NewProviderCmd() *cobra.Command {
 			cmdutil.PrintOutput(list, func() {
 				for _, p := range list {
 					fmt.Printf("%-12s %-12s %s\n", p.Provider, p.Status, p.Label)
+					if msg := cmdutil.FirstNonEmpty(p.Error, p.CatalogError); msg != "" {
+						fmt.Printf("%-12s %-12s %s\n", "", "", cmdutil.OneLine(msg, 160))
+					}
 				}
 			})
 			return nil
@@ -311,4 +314,5 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	})
 
 	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, acpCmd)
+	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd())
 }

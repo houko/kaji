@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -225,7 +226,14 @@ func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
 func TestRewindInsideTurnSkipsNativeRewind(t *testing.T) {
 	prov := &rewindingProvider{recordingProvider{id: "native"}}
 	mgr, st := newRewindTestManager(t, prov)
-	ag := runTurns(t, mgr, "native", "one")
+	ag := runTurns(t, mgr, "native")
+	if out, err := exec.Command("git", "init", ag.Cwd).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s (%v)", out, err)
+	}
+	if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: ag.ID, Text: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
 
 	// The turn replied, then ran a tool. Keeping the reply but cutting the tool call cannot be expressed as whole provider turns.
 	var reply protocol.TimelineRow
@@ -437,5 +445,23 @@ func TestHandoffLabelChangeDoesNotMutateEarlierSnapshots(t *testing.T) {
 	}
 	if before.Labels[handoffPendingLabel] != "true" {
 		t.Fatal("clearing the handoff changed a snapshot handed out earlier")
+	}
+}
+
+// Outside a Git repository there is no checkpoint, and saying the files were restored would be wrong.
+func TestRewindFilesWithoutCheckpointChangesNothing(t *testing.T) {
+	prov := &rewindingProvider{recordingProvider{id: "native"}}
+	mgr, _ := newRewindTestManager(t, prov)
+	ag := runTurns(t, mgr, "native", "first", "second")
+	before := activeRows(t, mgr, ag.ID)
+	target := userRow(t, before, "second")
+	for _, mode := range []string{"files", "both"} {
+		_, err := mgr.Rewind(protocol.RewindAgentRequest{AgentID: ag.ID, ToSequence: target.Sequence, Mode: mode})
+		if err == nil || !strings.Contains(err.Error(), "no file checkpoint") {
+			t.Fatalf("mode %s: error = %v", mode, err)
+		}
+	}
+	if after := activeRows(t, mgr, ag.ID); len(after) != len(before) || len(prov.rewinds) != 0 {
+		t.Fatalf("a refused rewind changed the conversation: %d rows, had %d; %d provider rewinds", len(after), len(before), len(prov.rewinds))
 	}
 }
