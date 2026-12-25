@@ -8141,3 +8141,37 @@ nodeTerminals:
   message: "{count, plural, one {# terminal} other {# terminals}}"
 nodeLoadMinute:
   message: "1 min avg"
+officeLoading:
+  message: "Opening document…"
+officeProtected:
+  message: "This document is password-protected or in an older Office format, so it can’t be shown."
+officeTooLarge:
+  message: "This document is too large to show. The limit is {limit}."
+officeOpenFailed:
+  message: "Can’t open this document: {error}"
+officeOffline:
+  message: "This document has no offline copy."
+officeHostTooOld:
+  message: "Update Kaji on this host to save Office documents."
+officeSlide:
+  message: "Slide {number}"
+officeNotes:
+  message: "Speaker notes"
+officeChart:
+  message: "Chart (not shown)"
+officePicture:
+  message: "Picture (not shown)"
+officeObject:
+  message: "Object (not shown)"
+officeSlideFailed:
+  message: "This slide can’t be shown."
+officeSheetFailed:
+  message: "This sheet can’t be shown."
+officeSheets:
+  message: "Sheets"
+officeCell:
+  message: "Cell {cell}"
+officeCellPlaceholder:
+  message: "Value or =formula"
+officeEditText:
+  message: "Edit text"

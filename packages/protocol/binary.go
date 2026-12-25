@@ -122,6 +122,9 @@ type FileBeginMeta struct {
 	Blob string `json:"blob,omitempty"`
 	// MirrorPackage downloads Path as a part of the workspace mirror package with this ID (WorkspaceMirrorPackage.PackageID) instead of a file under Cwd.
 	MirrorPackage string `json:"mirrorPackage,omitempty"`
+	// Save makes an upload a versioned write, as file.save.request is for text: the file is replaced only while it still matches ExpectedRevision (empty requires it to be absent), and the daemon's end frame carries a FileSaveResult. Hosts that know it advertise ServerFeatures.SaveFileData; others overwrite the file.
+	Save             bool   `json:"save,omitempty"`
+	ExpectedRevision string `json:"expectedRevision,omitempty"`
 }
 
 // IsImagePath reports whether path names an image whose content is not text. An SVG is text, and its diff shows as such.

@@ -169,10 +169,19 @@ func readSample(full string) []byte {
 
 // Save writes text content to root/rel only if the file still has expectedRevision (an empty expectedRevision requires the file to be absent). It writes through a temporary file and an atomic rename, preserving the file mode, and re-checks the revision right before the rename. A mismatch returns a conflict carrying the version found on disk instead of overwriting.
 func (s *Service) Save(root, rel, content, expectedRevision string) protocol.FileSaveResult {
-	defer s.InvalidateGitStatus(root)
 	if len(content) > MaxEditableFileBytes {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: "file is too large to edit"}
 	}
+	return s.save(root, rel, []byte(content), expectedRevision, false)
+}
+
+// SaveBytes is Save for content that need not be text, such as an Office document.
+func (s *Service) SaveBytes(root, rel string, data []byte, expectedRevision string) protocol.FileSaveResult {
+	return s.save(root, rel, data, expectedRevision, true)
+}
+
+func (s *Service) save(root, rel string, data []byte, expectedRevision string, binary bool) protocol.FileSaveResult {
+	defer s.InvalidateGitStatus(root)
 	full, err := resolveSafe(root, rel)
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
@@ -190,7 +199,7 @@ func (s *Service) Save(root, rel, content, expectedRevision string) protocol.Fil
 		if current.Revision != expectedRevision {
 			return protocol.FileSaveResult{Status: protocol.FileSaveConflict, Version: current}
 		}
-		if current.Kind == protocol.FileKindBinary {
+		if current.Kind == protocol.FileKindBinary && !binary {
 			return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: "binary files cannot be edited"}
 		}
 		if info, err := os.Stat(full); err == nil {
@@ -208,7 +217,7 @@ func (s *Service) Save(root, rel, content, expectedRevision string) protocol.Fil
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
-	if _, err := f.WriteString(content); err != nil {
+	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
