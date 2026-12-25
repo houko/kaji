@@ -61,19 +61,24 @@ func (t Target) Normalize() (Target, error) {
 	return t, nil
 }
 
+// connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new.
+func connectOptions(timeoutSeconds string) []string {
+	return []string{
+		"-T",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=" + timeoutSeconds,
+		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "ClearAllForwardings=yes",
+	}
+}
+
 // Args builds the ssh arguments for one stdio-forwarded connection to the daemon.
 func (t Target) Args() ([]string, error) {
 	t, err := t.Normalize()
 	if err != nil {
 		return nil, err
 	}
-	args := []string{
-		"-T",
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=10",
-		"-o", "ClearAllForwardings=yes",
-		"-o", "ExitOnForwardFailure=yes",
-	}
+	args := append(connectOptions("10"), "-o", "ExitOnForwardFailure=yes")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", strconv.Itoa(t.SSHPort))
 	}

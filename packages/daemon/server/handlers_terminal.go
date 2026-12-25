@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -140,4 +141,20 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 		return true
 	}
 	return false
+}
+
+// setTerminalCwd starts a terminal without a directory of its own in its workspace's.
+func (d *Daemon) setTerminalCwd(req *protocol.CreateTerminalRequest) error {
+	if req.Cwd != "" || req.WorkspaceID == "" {
+		return nil
+	}
+	ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("workspace not found: %s", req.WorkspaceID)
+	}
+	req.Cwd = ws.Cwd
+	return nil
 }

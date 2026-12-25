@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -67,12 +66,6 @@ func NewPRCmd() *cobra.Command {
 		defer cl.Close()
 		return fn(ctx, cl)
 	}
-	resolveCwd := func() string {
-		if cwd == "" {
-			cwd, _ = os.Getwd()
-		}
-		return cwd
-	}
 
 	checkoutCmd := &cobra.Command{
 		Use:   "checkout <number>",
@@ -83,12 +76,16 @@ func NewPRCmd() *cobra.Command {
 			if err != nil || n <= 0 {
 				return fmt.Errorf("invalid pull request number %q", args[0])
 			}
+			dir, err := checkoutDir(cwd)
+			if err != nil {
+				return err
+			}
 			action := protocol.WorktreeActionCheckout
 			if branchOff {
 				action = protocol.WorktreeActionBranchOff
 			}
 			req := protocol.CreateWorkspaceRequest{
-				Cwd:            resolveCwd(),
+				Cwd:            dir,
 				Title:          fmt.Sprintf("PR #%d", n),
 				CreateWorktree: true,
 				WorktreeAction: action,
@@ -98,7 +95,17 @@ func NewPRCmd() *cobra.Command {
 				req.InitialPrompt = prompt
 				req.InitialAgent = &protocol.AgentConfig{Provider: provider}
 			}
-			return withClient(3*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return withClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				if req.InitialAgent != nil {
+					p, err := cmdutil.FindProvider(ctx, cl, provider)
+					if err != nil {
+						return err
+					}
+					if err := cmdutil.CheckProviderReady(p); err != nil {
+						return err
+					}
+					req.InitialAgent.Provider = p.Provider
+				}
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err
@@ -107,7 +114,7 @@ func NewPRCmd() *cobra.Command {
 					ws := resp.Workspace
 					fmt.Printf("Workspace %s on %s at %s\n", ws.ID, ws.Branch, ws.Cwd)
 					if ws.UntrustedSource != nil {
-						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID)
+						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID+cmdutil.OnArg())
 					}
 				})
 				return nil
@@ -148,8 +155,12 @@ func NewPRCmd() *cobra.Command {
 				}
 				n = v
 			}
+			dir, err := checkoutDir(cwd)
+			if err != nil {
+				return err
+			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				tl, err := cl.PRTimeline(ctx, resolveCwd(), n)
+				tl, err := cl.PRTimeline(ctx, dir, n)
 				if err != nil {
 					return err
 				}
@@ -233,6 +244,8 @@ func NewPRCmd() *cobra.Command {
 	watchesCmd.Flags().StringVar(&agentID, "agent", "", "Only this agent's watches")
 
 	cmd.AddCommand(checkoutCmd, trustCmd, timelineCmd, watchCmd, unwatchCmd, watchesCmd)
+	cmd.AddCommand(newPRCreateCmd(), newPRReplyCmd(), newPRResolveCmd(), newPRReviewCmd(), newPRRefsCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -263,7 +276,10 @@ func printPRTimeline(tl protocol.PRTimeline) {
 		if th.IsResolved {
 			state = "resolved"
 		}
-		fmt.Printf("%s%s [%s]\n", indent, loc, state)
+		if th.IsOutdated {
+			state += ", outdated"
+		}
+		fmt.Printf("%s%s [%s] thread %s\n", indent, loc, state, th.ID)
 		for _, c := range th.Comments {
 			printItem(indent+"  ", c)
 		}

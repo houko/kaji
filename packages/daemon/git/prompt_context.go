@@ -36,11 +36,9 @@ func (s *Service) PromptContext(ctx context.Context, cwd, baseBranch string) Pro
 		since = "HEAD"
 	}
 	pc.Files, _ = diffStats(ctx, cwd, since)
-	if untracked, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard"); err == nil {
-		for _, rel := range strings.Split(strings.TrimSpace(untracked), "\n") {
-			if rel = strings.TrimSpace(rel); rel != "" {
-				pc.Files = append(pc.Files, DiffStat{Path: rel, Change: "A"})
-			}
+	if untracked, err := runGit(ctx, cwd, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
+		for _, rel := range nulList(untracked) {
+			pc.Files = append(pc.Files, DiffStat{Path: rel, Change: "A"})
 		}
 	}
 	return pc

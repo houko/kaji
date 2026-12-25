@@ -192,6 +192,10 @@ func (m *Manager) startFreshWithHandoff(la *liveAgent, agentID string) (protocol
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, errors.New("agent is closed")
 	}
+	if err := movePromptErrLocked(la); err != nil {
+		la.mu.Unlock()
+		return protocol.AgentSnapshot{}, err
+	}
 	la.snap.Persistence = nil
 	m.setPendingHandoffLocked(la, handoff)
 	before := 0
@@ -353,6 +357,10 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	case canceled:
 		la.snap.Status = protocol.AgentStatusIdle
 		detail.Canceled = true
+		if la.compact.resendPending {
+			// The overflowed turn was handed over to this compaction, so stopping it stops that turn's prompt.
+			la.lastTurnCanceled = true
+		}
 		dropCompactRetryLocked(la)
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			q := la.snap.QueuedMessages[0]
@@ -429,6 +437,11 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	case goalNext:
 		m.continueGoal(saved.ID)
 	}
+}
+
+// resending reports whether the prompt of a turn that overflowed the context window is still to be answered: it waits behind its compaction or runs again now.
+func (c compactionState) resending(activeTurnID string) bool {
+	return c.resendPending || c.retryTurnID != "" && c.retryTurnID == activeTurnID
 }
 
 // compactedUsage is the agent's usage after a compaction: the provider's report when it has the context window, otherwise the previous usage with the tokens the context holds now.
