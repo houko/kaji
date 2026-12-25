@@ -498,6 +498,10 @@ func Start(opts Options) (*Daemon, error) {
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
 			d.broadcastSessionEvent(protocol.MsgSessionUpdateEvent, snap)
 			d.retireSessionPush(snap)
+			// A painter's pointer is on the canvas while it is at work, whether or not its swarm still waits for it.
+			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" && lead != snap.ID && !protocol.SessionWorking(snap) {
+				d.canvases.Leave(lead, snap.ID)
+			}
 		},
 		OnAttention: func(sig session.AttentionSignal) {
 			d.goAttention(func() { d.dispatchSessionAttention(sig) })
@@ -512,6 +516,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnDeleted: func(sessionID string) {
 			d.attn.forgetSession(sessionID)
 			d.canvases.Forget(sessionID)
+			d.canvases.Drop(sessionID)
 			_ = d.store.DeleteCanvas(sessionID)
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})

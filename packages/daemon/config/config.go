@@ -104,6 +104,8 @@ func DefaultConfig() protocol.DaemonConfig {
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
+		SwarmMaxTasks:        protocol.DefaultSwarmMaxTasks,
+		SwarmMaxWorkers:      protocol.DefaultSwarmMaxWorkers,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
@@ -415,8 +417,8 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
 	}
-	if cfg.SwarmMaxLoad < 0 {
-		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", protocol.DefaultSwarmMaxLoad)
+	if err := protocol.ValidateSwarmSettings(cfg); err != nil {
+		return err
 	}
 	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err

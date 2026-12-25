@@ -3633,6 +3633,18 @@ settingsLimitsChildTokens:
   message: 子代理 token 预算
 settingsLimitsChildCost:
   message: 子代理费用预算
+settingsLimitsSwarmTasks:
+  message: "蜂群任务数"
+settingsLimitsSwarmTasksDetail:
+  message: "代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。"
+settingsLimitsSwarmWorkers:
+  message: "蜂群同时运行数"
+settingsLimitsSwarmWorkersDetail:
+  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。"
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, other {# 个任务}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, other {# 个工作者}}"
 settingsLimitsOff:
   message: 关闭
 settingsLimitsMinutes:
