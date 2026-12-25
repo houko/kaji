@@ -1336,11 +1336,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
+		if err := d.checkNewSharedPaths(p); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
+			return
+		}
 		saved, err := d.store.SaveProject(p)
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
-		d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, saved, err)
+		d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, protocol.ProjectUpdateResponse{Project: saved, UnlinkedPaths: d.unlinkedSharedPaths(ctx, saved)}, err)
 
 	case protocol.MsgProjectRemoveReq:
 		var req struct {
@@ -1423,6 +1427,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			WorkspaceID    string `json:"workspaceId"`
 			RemoveWorktree bool   `json:"removeWorktree"`
 			Force          bool   `json:"force"`
+			Wait           bool   `json:"wait"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
@@ -1433,6 +1438,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		saved, err := d.archiveWorkspace(ws, req.RemoveWorktree, req.Force)
 		if err == nil {
 			d.plugins.Notify(plugins.HookWorkspaceArchiveAfter, saved.Cwd, map[string]any{"workspace": hookWorkspace(saved)})
+			if req.RemoveWorktree && req.Wait {
+				if rmErr := d.waitWorktreeRemoval(saved.ID); rmErr != nil {
+					err = fmt.Errorf("the workspace is archived, but its worktree is still at %s: %w", saved.Cwd, rmErr)
+				}
+			}
 		}
 		d.sendSessionReply(client, protocol.MsgArchiveWorkspaceResp, sm.RequestID, saved, err)
 
@@ -1657,13 +1667,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.watcher != nil {
 			d.watcher.Watch(req.Cwd)
 		}
-		st := d.git.Status(ctx, req.Cwd, req.BaseBranch)
+		st := d.git.Status(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
 		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
 
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: req.BaseRef, IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef, Paths: req.Paths, LoadGenerated: req.LoadGenerated})
+		resp, err := d.git.DiffWithOptions(ctx, req.Cwd, git.DiffOptions{Mode: req.Mode, BaseRef: d.baseRefFor(req.Cwd, req.BaseRef), IgnoreWhitespace: req.IgnoreWhitespace, FromRef: req.FromRef, ToRef: req.ToRef, Paths: req.Paths, LoadGenerated: req.LoadGenerated})
 		resp.Mode = req.Mode
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffResp, sm.RequestID, resp, err)
 
@@ -1883,10 +1893,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgTerminalCreateReq:
 		var req protocol.CreateTerminalRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		if req.Cwd == "" && req.WorkspaceID != "" {
-			if ws, ok, _ := d.store.GetWorkspace(req.WorkspaceID); ok {
-				req.Cwd = ws.Cwd
-			}
+		if err := d.setTerminalCwd(&req); err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalCreateResp, sm.RequestID, nil, err)
+			return
 		}
 		var profile *protocol.TerminalProfile
 		if req.ProfileID != "" {
@@ -1998,14 +2007,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req struct {
 			StartedAt   *time.Time `json:"startedAt,omitempty"`
 			WorkspaceID string     `json:"workspaceId"`
+			Cwd         string     `json:"cwd"`
 			ScriptID    string     `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		var err error
 		if req.StartedAt != nil {
-			err = d.scripts.StopRun(req.WorkspaceID, req.ScriptID, *req.StartedAt)
+			err = d.scripts.StopRun(req.WorkspaceID, req.Cwd, req.ScriptID, *req.StartedAt)
 		} else {
-			err = d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+			err = d.scripts.Stop(req.WorkspaceID, req.Cwd, req.ScriptID)
 		}
 		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
 
@@ -2181,14 +2191,20 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	}
 }
 
+func requireDirectory(path string) error {
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return fmt.Errorf("directory %q does not exist", path)
+	}
+	return nil
+}
+
 func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRequest) (protocol.Project, error) {
 	abs, err := filepath.Abs(req.Path)
 	if err != nil {
 		return protocol.Project{}, err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
-		return protocol.Project{}, fmt.Errorf("directory %q does not exist", abs)
+	if err := requireDirectory(abs); err != nil {
+		return protocol.Project{}, err
 	}
 	if existing, ok, err := d.store.FindProjectByPath(abs); err != nil {
 		return protocol.Project{}, fmt.Errorf("the record of the project at %s cannot be read: %w", abs, err)
@@ -2272,6 +2288,18 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if err != nil {
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
+	// A worktree is made from the project's checkout, so the request's own directory may be gone then.
+	source := absCwd
+	if req.CreateWorktree && proj != nil {
+		source = proj.Path
+	}
+	if err := requireDirectory(source); err != nil {
+		return protocol.Workspace{}, creationRejectedError{err}
+	}
+	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get an agent that edits the directory itself.
+	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
+		return protocol.Workspace{}, creationRejectedError{fmt.Errorf("%s is not a Git repository, which a worktree needs", source)}
+	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
 		if err == nil {
@@ -2301,7 +2329,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree && proj != nil && proj.IsGitRepo {
+	if req.CreateWorktree {
 		wctx, release := d.creationService().untilStopped(ctx)
 		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
 		release()
@@ -2360,11 +2388,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	if proj != nil {
 		ws.ProjectID = proj.ID
-		if kind == protocol.WorkspaceKindWorktree {
-			ws.OriginalWorkDir = proj.Path
-		}
 	}
 	if kind == protocol.WorkspaceKindWorktree {
+		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)

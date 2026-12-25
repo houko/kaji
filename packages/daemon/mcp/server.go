@@ -79,7 +79,7 @@ type DaemonOps interface {
 
 	ListScripts(workspaceID, cwd string) ([]protocol.ScriptStatus, error)
 	StartScript(workspaceID, cwd, scriptID string) (protocol.ScriptStatus, error)
-	StopScript(workspaceID, scriptID string) error
+	StopScript(workspaceID, cwd, scriptID string) error
 
 	ListSchedules() ([]protocol.Schedule, error)
 	CreateSchedule(sc protocol.Schedule) (protocol.Schedule, error)

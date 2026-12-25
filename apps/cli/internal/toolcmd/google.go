@@ -240,7 +240,7 @@ func newGoogleMailCmd() *cobra.Command {
 			})
 		},
 	}
-	root.AddCommand(draft, send)
+	root.AddCommand(draft, newGoogleMailReviewCmd(), send)
 	return root
 }
 

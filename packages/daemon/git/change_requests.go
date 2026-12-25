@@ -684,6 +684,11 @@ func (s *Service) ArchiveWorktree(ctx context.Context, repoRoot, name string, fo
 	return protocol.WorktreeArchiveResult{Path: match.Path, Branch: match.Branch, RemovedDirectory: true}, nil
 }
 
+// WorktreeDirty reports whether a worktree has work that is not committed, not counting its shared directory links.
+func (s *Service) WorktreeDirty(ctx context.Context, worktreeDir, mainCheckout string) (bool, error) {
+	return s.dirtyIgnoringSharedLinks(ctx, worktreeDir, mainCheckout)
+}
+
 // dirtyIgnoringSharedLinks reports uncommitted or untracked changes in a worktree, not counting shared directory links, which removal unlinks without touching their targets.
 func (s *Service) dirtyIgnoringSharedLinks(ctx context.Context, worktreeDir, mainCheckout string) (bool, error) {
 	out, err := runGit(ctx, worktreeDir, "--no-optional-locks", "status", "--porcelain", "-z")

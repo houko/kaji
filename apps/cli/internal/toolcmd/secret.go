@@ -97,7 +97,7 @@ func NewSecretCmd() *cobra.Command {
 				if !ok {
 					return fmt.Errorf("no %s secret named %s", sc, args[0])
 				}
-				cmdutil.PrintOutput(map[string]any{"deleted": true, "name": args[0]}, func() { fmt.Printf("Deleted %s secret %s\n", sc, args[0]) })
+				cmdutil.PrintOutputIDs(map[string]any{"deleted": true, "name": args[0]}, args[:1], func() { fmt.Printf("Deleted %s secret %s\n", sc, args[0]) })
 				return nil
 			})
 		},

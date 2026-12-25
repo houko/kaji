@@ -148,7 +148,7 @@ func (p *Proxy) serve(conn net.Conn) {
 	closed := p.closed
 	p.mu.Unlock()
 	if werr != nil && !closed {
-		detail := stderr.String()
+		detail := withoutKnownHostsNotices(stderr.String())
 		if detail == "" {
 			detail = "ssh exited: " + werr.Error()
 		}

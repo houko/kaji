@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -66,11 +65,11 @@ func NewProjectCmd() *cobra.Command {
 		Short: "Register a project directory (default: current directory)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path := "."
+			path := ""
 			if len(args) == 1 {
 				path = args[0]
 			}
-			abs, err := filepath.Abs(path)
+			abs, err := cmdutil.WorkingDir(path)
 			if err != nil {
 				return err
 			}
@@ -153,6 +152,8 @@ func NewProjectCmd() *cobra.Command {
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
 	addProjectShellCommands(cmd)
+	addProjectSettingsCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -190,23 +191,24 @@ func NewWorkspaceCmd() *cobra.Command {
 
 	var path, project, title, isolation, mode, slug, newBranch, base, branch, parent string
 	var prNumber int
+	var issue issueStart
 	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a workspace for a directory, optionally in a new git worktree",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cwd := path
-			if cwd == "" && project == "" {
-				cwd, _ = os.Getwd()
+			if err := issue.check(); err != nil {
+				return err
 			}
-			if cwd != "" {
-				abs, err := filepath.Abs(cwd)
+			cwd := path
+			if cwd != "" || project == "" {
+				abs, err := cmdutil.WorkingDir(cwd)
 				if err != nil {
 					return err
 				}
 				cwd = abs
 			}
-			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0) {
+			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
 				isolation = "worktree"
 			}
 			req, err := cmdutil.WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
@@ -215,14 +217,19 @@ func NewWorkspaceCmd() *cobra.Command {
 			}
 			req.ProjectID = project
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req.CallerAgentID = cmdutil.ResolveCallerAgentID(ctx, cl)
+				if issue.ref != "" {
+					if err := issue.apply(ctx, cl, &req); err != nil {
+						return err
+					}
+				}
 				resp, err := cl.CreateWorkspace(ctx, req)
 				if err != nil {
 					return err
 				}
 				printWorkspaces([]protocol.Workspace{resp.Workspace})
-				return nil
+				return issue.report(resp)
 			})
 		},
 	}
@@ -238,6 +245,8 @@ func NewWorkspaceCmd() *cobra.Command {
 	cf.StringVar(&branch, "branch", "", "Existing branch (checkout-branch)")
 	cf.IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
 	cf.StringVar(&parent, "parent", "", "Nest the workspace under this workspace ID (same project)")
+	issue.bind(cf)
+	createCmd.MarkFlagsMutuallyExclusive("issue", "pr-number")
 
 	var resetTitle bool
 	renameCmd := &cobra.Command{
@@ -270,7 +279,10 @@ func NewWorkspaceCmd() *cobra.Command {
 	addWorkspaceLifecycleCommands(cmd)
 	cmd.AddCommand(newWorkspaceSnoozeCmd(), newWorkspaceMuteCmd(), newWorkspaceLabelCmd())
 	cmd.AddCommand(newWorkspaceSetCmd(), newWorkspaceCurrentCmd(), newWorkspaceTitleCmd())
-	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd())
+	cmd.AddCommand(newWorkspaceShipCmd(), newWorkspaceRestackCmd(), newWorkspaceRestacksCmd(), newWorkspaceRestackResolveCmd())
+	cmd.AddCommand(newWorkspaceBaseCmd())
+	addWorkspaceOrganizeCommands(cmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 
@@ -342,7 +354,7 @@ func respondPermissions(agentRef, reqID string, all bool, build func(last bool) 
 			req.AgentID = a.ID
 			req.PermissionID = p.ID
 			if err := cl.ResolvePermission(ctx, req); err != nil {
-				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls\" to check whether it is still pending)", p.ID, err)
+				return fmt.Errorf("respond to %s: %w (use \"kaji permit ls%s\" to check whether it is still pending)", p.ID, err, cmdutil.OnArg())
 			}
 			results = append(results, permitResult{RequestID: p.ID, AgentID: a.ID, Tool: p.ToolName, Result: result})
 		}
@@ -440,5 +452,6 @@ func NewPermitCmd() *cobra.Command {
 	denyCmd.Flags().BoolVar(&interrupt, "interrupt", false, "Stop the agent after denial")
 
 	cmd.AddCommand(lsCmd, allowCmd, denyCmd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

@@ -45,6 +45,8 @@ type hostRoute struct {
 	transport relay.Transport
 	ctx       context.Context
 	cancel    context.CancelFunc
+	// credential is what this daemon presents to the host, for the hello of a session that brings none.
+	credential string
 	// out carries owner frames to the destination in arrival order; one writer goroutine drains it.
 	out chan protocol.HostRouteFrame
 }
@@ -327,7 +329,7 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 		return protocol.HostRouteOpenResponse{}, err
 	}
 	rctx, cancel := context.WithCancel(context.Background())
-	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
+	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, credential: h.AuthToken, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
 	d.conn.routesMu.Lock()
 	d.conn.routes[rt.id] = rt
 	d.conn.routesMu.Unlock()
@@ -396,11 +398,16 @@ func (d *Daemon) enqueueRouteFrame(owner *wsClient, sm protocol.SessionMessage) 
 
 // writeRoute drains a route's outbound queue in order; a failed write closes the transport, which ends pumpRoute and reports hub.route.closed.
 func (d *Daemon) writeRoute(rt *hostRoute) {
+	hello := true
 	for {
 		select {
 		case <-rt.ctx.Done():
 			return
 		case f := <-rt.out:
+			if hello && !f.IsBin {
+				f.Text = withLinkCredential(f.Text, rt.credential)
+			}
+			hello = false
 			wctx, cancel := context.WithTimeout(rt.ctx, 15*time.Second)
 			var err error
 			if f.IsBin {
@@ -415,6 +422,23 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 			}
 		}
 	}
+}
+
+// withLinkCredential adds the credential this daemon holds for a connected host to the hello that opens a routed session, because the client does not have it. A hello with a token of its own keeps it.
+func withLinkCredential(hello, credential string) string {
+	var env map[string]json.RawMessage
+	if credential == "" || json.Unmarshal([]byte(hello), &env) != nil {
+		return hello
+	}
+	if string(env["type"]) != `"`+string(protocol.EnvelopeHello)+`"` || env["authToken"] != nil {
+		return hello
+	}
+	env["authToken"], _ = json.Marshal(credential)
+	out, err := json.Marshal(env)
+	if err != nil {
+		return hello
+	}
+	return string(out)
 }
 
 func (d *Daemon) closeRoute(owner *wsClient, routeID string) error {

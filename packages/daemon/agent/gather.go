@@ -104,7 +104,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.A
 	if n.work == "" && sub.Branch != "" {
 		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
 	}
-	report := formatFinishNotificationBody(child, n, m.lastAssistantText(child.ID))
+	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
 	if !ok || cur.Done {
