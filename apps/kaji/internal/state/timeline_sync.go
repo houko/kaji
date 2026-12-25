@@ -594,7 +594,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 	s.tsync.mu.Unlock()
 	cl := s.Client()
 	if cl == nil || w == nil || len(rows) == 0 || !view.HasOlder.GetUntracked() {
-		then(conversationMarkdown(snap, rows))
+		then(protocol.ConversationMarkdown(snap, rows))
 		return
 	}
 	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: rows[0].Sequence}
@@ -623,7 +623,7 @@ func (s *AppState) ExportActiveConversation(then func(md string)) {
 				s.NotifyError(err.Error())
 				return
 			}
-			then(conversationMarkdown(snap, append(older, rows...)))
+			then(protocol.ConversationMarkdown(snap, append(older, rows...)))
 		})
 	}()
 }
