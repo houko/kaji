@@ -1772,7 +1772,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 				}
 			}
 		}
-		s.SelectedSessionID.Set(foundSession)
+		s.showSession(foundSession)
 	})
 	if !hasWS {
 		return
@@ -1854,30 +1854,42 @@ func (s *AppState) leaveWorkspace() {
 
 // SelectSession switches to a specific session and fetches its authoritative timeline.
 func (s *AppState) SelectSession(sessionID string) {
-	s.Scope.Batch(func() {
-		s.SelectedSessionID.Set(sessionID)
-		if sessionID != "" {
-			s.SelectedProfileID.Set("")
-			list := s.Sessions.GetUntracked()
-			if idx := s.sessionIdx.findSession(list, sessionID); idx >= 0 {
-				a := list[idx]
-				s.ComposerProvider.Set(a.Provider)
-				if a.Model != "" {
-					s.ComposerModel.Set(a.Model)
-				}
-				if a.Mode != "" {
-					s.ComposerMode.Set(a.Mode)
-				}
-				if a.ThinkingOption != "" {
-					s.ComposerThinking.Set(a.ThinkingOption)
-				}
-				s.ComposerOptions.Set(a.ProviderOptions)
-			}
-		}
-	})
+	s.Scope.Batch(func() { s.showSession(sessionID) })
 	if sessionID != "" {
 		s.LoadTimeline(sessionID)
 	}
+}
+
+// showSession selects a session and gives the composer its settings.
+func (s *AppState) showSession(sessionID string) {
+	s.SelectedSessionID.Set(sessionID)
+	if sessionID == "" {
+		return
+	}
+	s.SelectedProfileID.Set("")
+	list := s.Sessions.GetUntracked()
+	idx := s.sessionIdx.findSession(list, sessionID)
+	if idx < 0 {
+		return
+	}
+	a := list[idx]
+	if a.Provider != s.ComposerProvider.GetUntracked() {
+		// What was chosen for another provider says nothing about this one.
+		s.ComposerModel.Set("")
+		s.ComposerMode.Set("default")
+		s.ComposerThinking.Set("medium")
+	}
+	s.ComposerProvider.Set(a.Provider)
+	if a.Model != "" {
+		s.ComposerModel.Set(a.Model)
+	}
+	if a.Mode != "" {
+		s.ComposerMode.Set(a.Mode)
+	}
+	if a.ThinkingOption != "" {
+		s.ComposerThinking.Set(a.ThinkingOption)
+	}
+	s.ComposerOptions.Set(a.ProviderOptions)
 }
 
 // LoadTimeline makes the session's chat current: its latest whole turns on first open, a catch-up afterwards (see timeline_sync.go).

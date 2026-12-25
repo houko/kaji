@@ -46,6 +46,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
+	placeholder := func() string {
+		if conversation.Running() {
+			return runningPlaceholder(cx, app, conversation.Session().Provider)
+		}
+		return locales.SessionSplitPlaceholder(cx)
+	}
 
 	return core.View{
 		TestID: "pane-session-split",
@@ -159,7 +165,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnDraftChange:      app.SplitDraft.Set,
 								SubmitBehaviorFunc: ReturnKey(cx, app),
 								Label:              locales.SessionSplitPlaceholder(cx),
-								PlaceholderFunc:    func() string { return locales.SessionSplitPlaceholder(cx) },
+								PlaceholderFunc:    placeholder,
 								SendLabel:          locales.SessionSend(cx),
 								StopLabel:          locales.SessionStop(cx),
 								Running:            conversation.Running,

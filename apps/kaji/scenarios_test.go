@@ -347,6 +347,8 @@ func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
+func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
+
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }

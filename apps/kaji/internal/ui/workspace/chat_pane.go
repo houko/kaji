@@ -151,6 +151,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		if app.Slot.DeniesOnSend() {
 			return locales.AttentionDenyPlaceholder(cx)
 		}
+		if isRunning() {
+			return runningPlaceholder(cx, app, app.SelectedSession().Provider)
+		}
 		return locales.ComposerPlaceholder(cx)
 	}
 	return core.View{

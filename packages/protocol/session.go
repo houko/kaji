@@ -105,6 +105,8 @@ type ProviderSnapshotEntry struct {
 	CatalogPending bool `json:"catalogPending,omitempty"`
 	// ProjectCatalog says that the listed models and modes are those of a session outside any project, and that the configuration of a project can add its own (see ProviderTargetRequest.Cwd).
 	ProjectCatalog bool `json:"projectCatalog,omitempty"`
+	// Steers says that a message can join a running turn of this provider. A daemon older than the field leaves it false.
+	Steers bool `json:"steers,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.

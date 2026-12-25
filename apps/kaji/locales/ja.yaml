@@ -424,6 +424,12 @@ sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
   message: このワークスペースでセッションに依頼する...
+composerQueues:
+  message: "{enter}でこのターンの後に送信"
+composerQueuesOrSteers:
+  message: "{enter}でキューに追加、{steer}で実行中のターンに指示"
+composerSteers:
+  message: "{steer}で実行中のターンに指示"
 composerProvider:
   message: プロバイダー
 composerModel:
