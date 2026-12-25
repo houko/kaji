@@ -393,3 +393,28 @@ func TestLastSequence(t *testing.T) {
 		t.Fatalf("last sequence of nothing = %d", got)
 	}
 }
+
+func TestUnreadEntry(t *testing.T) {
+	rows := slices.Concat(demoTurn(1, protocol.ToolCallCompleted), demoTurn(11, protocol.ToolCallCompleted), demoTurn(21, protocol.ToolCallCompleted))
+	folded := Project(rows, DisplayCollapseTurns, false, nil)
+	full := Project(rows, DisplayFull, false, nil)
+	for name, c := range map[string]struct {
+		entries      []Entry
+		read, opened int64
+		want         string
+	}{
+		"nothing new":                         {folded, 28, 28, ""},
+		"a turn after the user's own message": {folded, 8, 18, "t:11"},
+		"the turn whose prompt was read":      {folded, 11, 18, "t:11"},
+		"half of the work was read":           {folded, 14, 18, "r:18"},
+		"half of the work, row by row":        {full, 14, 18, "r:15"},
+		"several turns":                       {folded, 8, 28, "t:11"},
+		"only a message of the user's own":    {folded, 8, 11, ""},
+		"what arrives while reading":          {folded, 18, 18, ""},
+		"the rest of a summary while reading": {folded, 13, 14, ""},
+	} {
+		if got := UnreadEntry(c.entries, c.read, c.opened); got != c.want {
+			t.Errorf("%s: the unread part opens at %q, want %q", name, got, c.want)
+		}
+	}
+}

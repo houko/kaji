@@ -5763,6 +5763,9 @@ chatTurnCost:
   message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
+chatUnreadLine:
+  message: New
+  description: The label of the line in a conversation above what arrived while the user was away.
 composerViewDiff:
   message: View diff
 workspaceResizePanes:

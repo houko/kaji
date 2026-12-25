@@ -5674,6 +5674,8 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+chatUnreadLine:
+  message: ここから未読
 composerViewDiff:
   message: 差分を表示
 workspaceResizePanes:

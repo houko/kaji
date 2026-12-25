@@ -5674,6 +5674,8 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+chatUnreadLine:
+  message: 以下为新内容
 composerViewDiff:
   message: 查看差异
 workspaceResizePanes:
