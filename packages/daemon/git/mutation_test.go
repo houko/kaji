@@ -155,6 +155,41 @@ func TestChangeGoesOnWithoutItsClient(t *testing.T) {
 				return r.git("status", "--porcelain") == "" && strings.Contains(r.git("stash", "list"), "feat")
 			},
 		},
+		"restore": {
+			func(r *testRepo, wait string) {
+				r.write("a.slow", "kept\n")
+				r.commitAll("slow")
+				if _, err := PinSnapshot(r.ctx, r.dir, "refs/kaji/checkpoints/a1/t1/start"); err != nil {
+					r.t.Fatal(err)
+				}
+				r.write("a.slow", "edited since\n")
+				r.filter("smudge", wait+"cat\n")
+			},
+			func(ctx context.Context, r *testRepo) error {
+				return RestoreSnapshot(ctx, r.dir, "refs/kaji/checkpoints/a1/t1/start")
+			},
+			func(r *testRepo) bool { return r.read("a.slow") == "kept\n" },
+		},
+		"remove worktree": {
+			func(r *testRepo, wait string) {
+				r.write("a.slow", "text\n")
+				r.commitAll("slow")
+				wt := filepath.Join(r.root, "wt")
+				r.git("worktree", "add", "-q", "-b", "side", wt)
+				r.filter("clean", wait+"cat\n")
+				// Another time makes git read the file to see whether it changed.
+				if err := os.Chtimes(filepath.Join(wt, "a.slow"), time.Unix(1e9, 0), time.Unix(1e9, 0)); err != nil {
+					r.t.Fatal(err)
+				}
+			},
+			func(ctx context.Context, r *testRepo) error {
+				return r.svc.RemoveWorktree(ctx, r.dir, filepath.Join(r.root, "wt"), false)
+			},
+			func(r *testRepo) bool {
+				_, err := os.Stat(filepath.Join(r.root, "wt"))
+				return errors.Is(err, os.ErrNotExist) && strings.Count(r.git("worktree", "list", "--porcelain"), "worktree ") == 1
+			},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, wait := setup(t)
@@ -309,5 +344,31 @@ func TestMergeStoppedHalfway(t *testing.T) {
 				t.Fatalf("%s left\n%s\nwant\n%s\n%v", stage, after, before, err)
 			}
 		})
+	}
+}
+
+// TestFailedMergeIntoABranchOnlyOnOrigin fails merges into a base branch that the merge itself made from origin's.
+func TestFailedMergeIntoABranchOnlyOnOrigin(t *testing.T) {
+	r := divergedRepo(t, "feat", false)
+	r.git("remote", "add", "origin", filepath.Join(r.root, "origin.git"))
+	r.git("update-ref", "refs/remotes/origin/main", "main")
+	r.git("branch", "-D", "main")
+	merge := func(hook string) error {
+		installHook(t, r.dir, "pre-merge-commit", hook)
+		_, err := r.svc.MergeToBase(r.ctx, protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main"})
+		if got := r.svc.CurrentBranch(r.ctx, r.dir); err == nil || got != "feat" {
+			t.Fatalf("merge = %v, on %q", err, got)
+		}
+		return err
+	}
+	merge("exit 1\n")
+	if r.svc.LocalBranchExists(r.ctx, r.dir, "main") {
+		t.Fatal("the failed merge left the branch it made")
+	}
+	if err := merge("git commit -q --no-verify -m mine\nexit 1\n"); !strings.Contains(err.Error(), "meanwhile, stays") {
+		t.Fatalf("merge = %v", err)
+	}
+	if got := r.git("log", "-1", "--format=%s", "refs/heads/main"); got != "mine" {
+		t.Fatalf("main is at %q", got)
 	}
 }

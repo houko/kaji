@@ -47,6 +47,8 @@ func NewService() *Service { return &Service{Log: slog.Default()} }
 var (
 	// gitTimeout bounds a git command whose caller set no deadline.
 	gitTimeout = 20 * time.Second
+	// worktreeRemoveTimeout bounds the removal of a worktree whose caller set no deadline. One with build output holds hundreds of thousands of files.
+	worktreeRemoveTimeout = 10 * time.Minute
 	// gitGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
 	gitGrace = 5 * time.Second
 )
@@ -145,6 +147,11 @@ func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// DirInRepo returns the path of cwd below the root of its repository, with slashes, and "" at the root or outside a repository.
+func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(runGitOut(ctx, cwd, "rev-parse", "--show-prefix"), "\n"), "/")
 }
 
 // RemoteURL returns the origin remote URL if configured.
@@ -902,6 +909,12 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 // RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal. Commits that only a detached HEAD holds need force like uncommitted files do.
 // Once git had begun to delete files it fails with a *PartialRemovalError.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
+	if _, ok := ctx.Deadline(); !ok {
+		// A client that goes away would leave the worktree half deleted.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), worktreeRemoveTimeout)
+		defer cancel()
+	}
 	if !force {
 		if err := s.refuseLosingCommits(ctx, repoRoot, worktreeDir); err != nil {
 			return err

@@ -67,7 +67,8 @@ func newAgentRewindCmd() *cobra.Command {
 			if to <= 0 {
 				return errNotAPrompt
 			}
-			return cmdutil.WithClient(2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			// The daemon gives the provider a minute and a half and git two minutes, and its answer has to arrive.
+			return cmdutil.WithClient(5*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				a, err := cmdutil.ResolveAgent(ctx, cl, args[0])
 				if err != nil {
 					return err

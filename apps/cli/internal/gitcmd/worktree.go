@@ -13,6 +13,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// worktreeRemoveTimeout bounds a command that removes a worktree. The daemon gives git ten minutes, and its answer has to arrive.
+const worktreeRemoveTimeout = 11 * time.Minute
+
 func NewWorktreeCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "worktree", Short: "Manage git worktrees"}
 	var cwd, branch, base, mode, newBranch string
@@ -98,7 +101,7 @@ func NewWorktreeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), worktreeRemoveTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
@@ -131,7 +134,7 @@ func NewWorktreeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), worktreeRemoveTimeout)
 			defer cancel()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
 			if err != nil {
