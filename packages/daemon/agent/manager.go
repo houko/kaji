@@ -89,6 +89,8 @@ type liveAgent struct {
 	reattachHeld bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
+	// sink is the one of the latest turn; it can hold text that is not saved yet (see stream_text.go).
+	sink *managerSink
 	// steered are the messages put into steerCh, which is nil while the running turn takes none.
 	steered []steeredMessage
 	// steerRowMu is held while a steered message is sent to the clients, so its row cannot be taken back before they have it. It is locked before mu.
@@ -941,7 +943,7 @@ func (m *Manager) requeueLateSteers(la *liveAgent, undelivered []string) {
 
 // newSink returns the sink that stores and streams the output of turn turnID.
 func (m *Manager) newSink(la *liveAgent, snap protocol.AgentSnapshot, turnID string) *managerSink {
-	return &managerSink{
+	s := &managerSink{
 		mgr:     m,
 		la:      la,
 		agentID: snap.ID,
@@ -950,12 +952,19 @@ func (m *Manager) newSink(la *liveAgent, snap protocol.AgentSnapshot, turnID str
 		tools:   make(map[string]*protocol.TimelineRow),
 		red:     m.redactorFor(snap.WorkspaceID),
 	}
+	if turnID != "" {
+		la.mu.Lock()
+		la.sink = s
+		la.mu.Unlock()
+	}
+	return s
 }
 
 // endTurn settles a turn its provider returned from.
 func (m *Manager) endTurn(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
 	if errors.Is(err, providers.ErrTurnDetached) {
+		sink.leave()
 		la.mu.Lock()
 		unread := la.closeSteeringLocked()
 		la.mu.Unlock()
@@ -1010,6 +1019,7 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		return m.requestPermission(pctx, la, sink, permReq)
 	}
 	req.AskQuestion = func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		sink.passOnText(true)
 		return m.requestQuestion(qctx, la, qReq)
 	}
 	return req
@@ -1128,6 +1138,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveAgent, sink *ma
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
 	}
+	sink.passOnText(true)
 	// The provider keeps its own copy of the call; the card, the push, the stored snapshot and the auto reviewer get it with secrets masked.
 	req = sink.redactPermission(req)
 	la.mu.Lock()
@@ -1777,6 +1788,7 @@ func (m *Manager) LastReply(agentID string) string {
 }
 
 func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.FetchTimelineResponse, error) {
+	m.saveText(req.AgentID)
 	if req.Direction != "" {
 		return m.fetchTimelinePage(req)
 	}
@@ -1800,15 +1812,18 @@ func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.Fet
 
 // managerSink persists and streams incremental provider output.
 type managerSink struct {
-	mu           sync.Mutex
-	mgr          *Manager
-	la           *liveAgent
-	agentID      string
-	epoch        int
-	turnID       string
-	reasoningRow *protocol.TimelineRow
-	assistantRow *protocol.TimelineRow
-	tools        map[string]*protocol.TimelineRow
+	mu            sync.Mutex
+	mgr           *Manager
+	la            *liveAgent
+	agentID       string
+	epoch         int
+	turnID        string
+	reasoningText streamedText
+	assistantText streamedText
+	// textTimer passes on the text that is held back (see stream_text.go), and over is set once the turn ended or was left to another daemon.
+	textTimer *time.Timer
+	over      bool
+	tools     map[string]*protocol.TimelineRow
 	// earlier holds the rows a turn taken up again after a daemon restart already has, in order (see reattach.go).
 	earlier []protocol.TimelineRow
 	// shown is the text those rows had, by sequence.
@@ -1835,35 +1850,7 @@ func (s *managerSink) OnReasoningDelta(text string) {
 
 // appendReasoningLocked adds redacted reasoning text to the turn's reasoning row.
 func (s *managerSink) appendReasoningLocked(text string) {
-	if text == "" {
-		return
-	}
-	if s.reasoningRow == nil {
-		row, err := s.addRowLocked(protocol.TimelineItem{
-			Type:      protocol.TimelineReasoning,
-			ID:        "rsn-" + uuid.NewString()[:8],
-			TurnID:    s.turnID,
-			Text:      text,
-			Streaming: true,
-		})
-		if err != nil {
-			return
-		}
-		s.reasoningRow = &row
-		s.updateLastSeq(row.Sequence)
-	} else {
-		s.reasoningRow.Item.Text += text
-		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
-	}
-	rowCopy := *s.reasoningRow
-	s.mgr.broadcastStream(protocol.AgentStreamEvent{
-		Type:      protocol.StreamTimeline,
-		AgentID:   s.agentID,
-		TurnID:    s.turnID,
-		Row:       &rowCopy,
-		Delta:     s.newTextLocked(&rowCopy, text),
-		Timestamp: time.Now().UTC(),
-	})
+	s.appendTextLocked(&s.reasoningText, protocol.TimelineReasoning, "rsn-", text)
 }
 
 func (s *managerSink) OnAssistantDelta(text string) {
@@ -1875,35 +1862,7 @@ func (s *managerSink) OnAssistantDelta(text string) {
 
 // appendAssistantLocked adds redacted reply text to the current assistant row, opening one when there is none.
 func (s *managerSink) appendAssistantLocked(text string) {
-	if text == "" {
-		return
-	}
-	if s.assistantRow == nil {
-		row, err := s.addRowLocked(protocol.TimelineItem{
-			Type:      protocol.TimelineAssistantMessage,
-			ID:        "asst-" + uuid.NewString()[:8],
-			TurnID:    s.turnID,
-			Text:      text,
-			Streaming: true,
-		})
-		if err != nil {
-			return
-		}
-		s.assistantRow = &row
-		s.updateLastSeq(row.Sequence)
-	} else {
-		s.assistantRow.Item.Text += text
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-	}
-	rowCopy := *s.assistantRow
-	s.mgr.broadcastStream(protocol.AgentStreamEvent{
-		Type:      protocol.StreamTimeline,
-		AgentID:   s.agentID,
-		TurnID:    s.turnID,
-		Row:       &rowCopy,
-		Delta:     s.newTextLocked(&rowCopy, text),
-		Timestamp: time.Now().UTC(),
-	})
+	s.appendTextLocked(&s.assistantText, protocol.TimelineAssistantMessage, "asst-", text)
 }
 
 func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
@@ -1914,10 +1873,10 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.flushStreamsLocked()
 	detail = s.red.RedactDetail(detail)
 	// Reset assistant row so prose after a tool call begins a fresh message block.
-	if s.assistantRow != nil {
-		s.assistantRow.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-		s.assistantRow = nil
+	if row := s.assistantText.row; row != nil {
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.assistantText = streamedText{}
 	}
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:       protocol.TimelineToolCall,
@@ -1973,6 +1932,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
@@ -1994,6 +1954,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 func (s *managerSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:     protocol.TimelineNotification,
 		TurnID:   s.turnID,
@@ -2018,20 +1979,34 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.A
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flushStreamsLocked()
-	if s.reasoningRow != nil && s.reasoningRow.Item.Streaming {
-		s.reasoningRow.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*s.reasoningRow)
+	s.over = true
+	if row := s.reasoningText.row; row != nil && row.Item.Streaming {
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		rowCopy := *row
+		s.mgr.broadcastStream(protocol.AgentStreamEvent{
+			Type:      protocol.StreamTimeline,
+			AgentID:   s.agentID,
+			TurnID:    s.turnID,
+			Row:       &rowCopy,
+			Timestamp: time.Now().UTC(),
+		})
 	}
-	if s.assistantRow != nil {
-		s.assistantRow.Item.Streaming = false
-		s.assistantRow.Item.TurnDurationMs = durationMs
-		s.assistantRow.Item.TurnModel = model
+	s.la.mu.Lock()
+	if s.la.sink == s {
+		s.la.sink = nil
+	}
+	s.la.mu.Unlock()
+	if row := s.assistantText.row; row != nil {
+		row.Item.Streaming = false
+		row.Item.TurnDurationMs = durationMs
+		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage
-			s.assistantRow.Item.TurnUsage = &uCopy
+			row.Item.TurnUsage = &uCopy
 		}
-		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
-		rowCopy := *s.assistantRow
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		rowCopy := *row
 		s.mgr.broadcastStream(protocol.AgentStreamEvent{
 			Type:      protocol.StreamTimeline,
 			AgentID:   s.agentID,
