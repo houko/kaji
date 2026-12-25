@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -47,13 +49,18 @@ func (s *AppState) ComposerProviderEntry() *protocol.ProviderSnapshotEntry {
 	return s.ProviderByID(s.ComposerProvider.Get())
 }
 
-// ComposerModelEntry returns the composer's selected model, falling back to the provider's default model.
+// ComposerModelEntry returns the composer's selected model, or the provider's default model when none is selected. A model the catalog does not list, such as a full model name, keeps its own id and takes the default model's thinking levels.
 func (s *AppState) ComposerModelEntry() *protocol.AgentModelDefinition {
 	p := s.ComposerProviderEntry()
 	if p == nil {
 		return nil
 	}
-	return findModelDef(*p, s.ComposerModel.Get())
+	id := s.ComposerModel.Get()
+	def := findModelDef(*p, id)
+	if def == nil || id == "" || def.ID == id {
+		return def
+	}
+	return &protocol.AgentModelDefinition{Provider: p.Provider, ID: id, Label: id, ThinkingOptions: def.ThinkingOptions, DefaultThinkingOptionID: def.DefaultThinkingOptionID}
 }
 
 // SubagentModel is what the agents that agents create run on the active host, without a provider when they run what their creator runs (tracked).
@@ -97,7 +104,7 @@ func findModelDef(p protocol.ProviderSnapshotEntry, id string) *protocol.AgentMo
 	return def
 }
 
-// VisibleModels returns a provider's models in pickers: its shown-model curation when set (always keeping current), otherwise every model.
+// VisibleModels returns a provider's models in pickers: its shown-model curation when set (always keeping current), otherwise every model. A curation whose models are all gone from the catalog counts as unset.
 func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.AgentModelDefinition {
 	if len(p.ShownModels) == 0 {
 		return p.Models
@@ -105,6 +112,9 @@ func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.
 	shown := make(map[string]bool, len(p.ShownModels))
 	for _, id := range p.ShownModels {
 		shown[id] = true
+	}
+	if !slices.ContainsFunc(p.Models, func(m protocol.AgentModelDefinition) bool { return shown[m.ID] }) {
+		return p.Models
 	}
 	out := make([]protocol.AgentModelDefinition, 0, len(p.ShownModels))
 	for _, m := range p.Models {
@@ -119,15 +129,9 @@ func VisibleModels(p protocol.ProviderSnapshotEntry, current string) []protocol.
 func ControlsForModel(p protocol.ProviderSnapshotEntry, model string) []protocol.AgentOptionControl {
 	var out []protocol.AgentOptionControl
 	for _, c := range p.Controls {
-		if len(c.Models) == 0 {
+		everyModel := len(c.Models) == 0 && len(c.ModelPrefixes) == 0
+		if everyModel || slices.Contains(c.Models, model) || slices.ContainsFunc(c.ModelPrefixes, func(prefix string) bool { return strings.HasPrefix(model, prefix) }) {
 			out = append(out, c)
-			continue
-		}
-		for _, id := range c.Models {
-			if id == model {
-				out = append(out, c)
-				break
-			}
 		}
 	}
 	return out

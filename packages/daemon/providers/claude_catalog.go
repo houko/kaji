@@ -14,37 +14,53 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type claudeManifestModel struct {
-	id            string
-	label         string
-	description   string
-	contextWindow int
-	efforts       []string
-	defaultEffort string
-	fastMode      bool
-	legacy        bool
-	isDefault     bool
+// claudeModelFamily is one line of Claude models, offered as the alias Claude Code resolves to a current model itself (`claude --model opus`).
+type claudeModelFamily struct {
+	alias       string
+	label       string
+	description string
+	fastMode    bool
 }
+
+// claudeDefaultAlias is the model new agents start with.
+const claudeDefaultAlias = "opus"
+
+// claudeDefaultEffort is preselected for every Claude model family.
+const claudeDefaultEffort = "medium"
 
 var (
 	claudeEffortsStandard = []string{"low", "medium", "high", "max"}
-	claudeEffortsXHigh    = []string{"low", "medium", "high", "xhigh", "max"}
+	// claudeEffortsFamily are the levels `claude --effort` takes. Claude Code lowers a level the resolved model lacks, so they need no list of versions.
+	claudeEffortsFamily = []string{"low", "medium", "high", "xhigh", "max"}
 )
 
-// claudeModelManifest mirrors Paseo's first-party Claude model manifest (providers/claude/model-manifest.ts). Legacy entries are previous releases that pickers fold behind current models.
-var claudeModelManifest = []claudeManifestModel{
-	{id: "claude-opus-5-5", label: "Opus 5.5", description: "Opus 5.5 · Latest release", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, defaultEffort: "medium", fastMode: true, isDefault: true},
-	{id: "claude-fable-5-2", label: "Fable 5.2", description: "Fable 5.2 · Most powerful model", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, defaultEffort: "medium", fastMode: true},
-	{id: "claude-sonnet-5-5", label: "Sonnet 5.5", description: "Sonnet 5.5 · Best for everyday tasks", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, defaultEffort: "medium"},
-	{id: "claude-haiku-5-5", label: "Haiku 5.5", description: "Haiku 5.5 · Fastest for quick answers", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, defaultEffort: "medium"},
-	{id: "claude-opus-5", label: "Opus 5", description: "Opus 5 · Previous release", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, fastMode: true, legacy: true},
-	{id: "claude-fable-5-1", label: "Fable 5.1", description: "Fable 5.1 · Previous release", contextWindow: 1_000_000, efforts: claudeEffortsXHigh, legacy: true},
-	{id: "claude-sonnet-5", label: "Sonnet 5", description: "Sonnet 5 · Previous release", contextWindow: 200_000, efforts: claudeEffortsXHigh, legacy: true},
-	{id: "claude-opus-4-8", label: "Opus 4.8", description: "Opus 4.8 · Previous release", contextWindow: 200_000, efforts: claudeEffortsXHigh, fastMode: true, legacy: true},
-	{id: "claude-opus-4-7", label: "Opus 4.7", description: "Opus 4.7 · Previous release", contextWindow: 200_000, efforts: claudeEffortsXHigh, fastMode: true, legacy: true},
-	{id: "claude-opus-4-6", label: "Opus 4.6", description: "Opus 4.6 · Previous release", contextWindow: 200_000, efforts: claudeEffortsStandard, fastMode: true, legacy: true},
-	{id: "claude-sonnet-4-6", label: "Sonnet 4.6", description: "Sonnet 4.6 · Previous release", contextWindow: 200_000, efforts: claudeEffortsStandard, legacy: true},
-	{id: "claude-haiku-4-5", label: "Haiku 4.5", description: "Haiku 4.5 · Previous release", contextWindow: 200_000, legacy: true},
+// claudeModelFamilies are the aliases documented at https://code.claude.com/docs/en/model-config. They hold no version and no context window: Claude Code picks the version, and a session reports the window of the model it ran (claudeContextWindow).
+var claudeModelFamilies = []claudeModelFamily{
+	{alias: "opus", label: "Opus", description: "Recommended for most coding and complex work", fastMode: true},
+	{alias: "fable", label: "Fable", description: "Most powerful, for the hardest and longest tasks", fastMode: true},
+	{alias: "sonnet", label: "Sonnet", description: "Best for everyday tasks"},
+	{alias: "haiku", label: "Haiku", description: "Fastest for quick answers"},
+}
+
+// modelPrefixes start the ids of the family's other models: its alias with a suffix (opus[1m]) and full names (claude-opus-...).
+func (f claudeModelFamily) modelPrefixes() []string {
+	return []string{f.alias + "[", "claude-" + f.alias + "-"}
+}
+
+// claudeFamilyOf returns the family of an alias or a full Claude model name; false for other models, such as a gateway's own.
+func claudeFamilyOf(model string) (claudeModelFamily, bool) {
+	model = strings.TrimSpace(model)
+	for _, f := range claudeModelFamilies {
+		if model == f.alias {
+			return f, true
+		}
+		for _, prefix := range f.modelPrefixes() {
+			if strings.HasPrefix(model, prefix) {
+				return f, true
+			}
+		}
+	}
+	return claudeModelFamily{}, false
 }
 
 var claudeEffortLabels = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max"}
@@ -60,50 +76,51 @@ func claudeThinkingOptions(efforts []string, def string) []protocol.AgentSelectO
 	return out
 }
 
-func claudeManifestModels() []protocol.AgentModelDefinition {
-	out := make([]protocol.AgentModelDefinition, 0, len(claudeModelManifest))
-	for _, m := range claudeModelManifest {
-		def := m.defaultEffort
-		if def == "" && len(m.efforts) > 0 {
-			def = "high"
-		}
-		md := protocol.AgentModelDefinition{
-			Provider:               "claude",
-			ID:                     m.id,
-			Label:                  m.label,
-			Description:            m.description,
-			IsSelectable:           true,
-			IsDefault:              m.isDefault,
-			Legacy:                 m.legacy,
-			ContextWindowMaxTokens: m.contextWindow,
-			ThinkingOptions:        claudeThinkingOptions(m.efforts, def),
-		}
-		if len(md.ThinkingOptions) > 0 {
-			md.DefaultThinkingOptionID = def
-		}
-		out = append(out, md)
+func claudeAliasModels() []protocol.AgentModelDefinition {
+	out := make([]protocol.AgentModelDefinition, 0, len(claudeModelFamilies))
+	for _, f := range claudeModelFamilies {
+		out = append(out, protocol.AgentModelDefinition{
+			Provider:                "claude",
+			ID:                      f.alias,
+			Label:                   f.label,
+			Description:             f.description,
+			IsSelectable:            true,
+			IsDefault:               f.alias == claudeDefaultAlias,
+			ThinkingOptions:         claudeThinkingOptions(claudeEffortsFamily, claudeDefaultEffort),
+			DefaultThinkingOptionID: claudeDefaultEffort,
+		})
 	}
 	return out
 }
 
-// claudeControls are the Fast and Ultracode toggles from Paseo's providers/claude/feature-definitions.ts, scoped to the models that support them.
+// DescribeModel returns what is known of a Claude model the catalog does not list, such as a full model name, from its family.
+func (c *ClaudeProvider) DescribeModel(id string) (protocol.AgentModelDefinition, bool) {
+	if _, ok := claudeFamilyOf(id); !ok {
+		return protocol.AgentModelDefinition{}, false
+	}
+	return protocol.AgentModelDefinition{
+		Provider:                "claude",
+		ID:                      id,
+		Label:                   id,
+		IsSelectable:            true,
+		ThinkingOptions:         claudeThinkingOptions(claudeEffortsFamily, claudeDefaultEffort),
+		DefaultThinkingOptionID: claudeDefaultEffort,
+	}, true
+}
+
+// claudeControls are the Fast and Ultracode toggles from Paseo's providers/claude/feature-definitions.ts, scoped to the model families that support them.
 func claudeControls() []protocol.AgentOptionControl {
-	var fast, ultra []string
-	for _, m := range claudeModelManifest {
-		if m.fastMode {
-			fast = append(fast, m.id)
+	fast := protocol.AgentOptionControl{Type: "toggle", Key: "fast_mode", Label: "Fast", Description: "Lower latency responses at higher token cost", Icon: "zap"}
+	ultra := protocol.AgentOptionControl{Type: "toggle", Key: "ultracode", Label: "Ultracode", Description: "Let Claude plan workflows for substantive tasks", Icon: "workflow"}
+	for _, f := range claudeModelFamilies {
+		if f.fastMode {
+			fast.Models = append(fast.Models, f.alias)
+			fast.ModelPrefixes = append(fast.ModelPrefixes, f.modelPrefixes()...)
 		}
-		for _, e := range m.efforts {
-			if e == "xhigh" {
-				ultra = append(ultra, m.id)
-				break
-			}
-		}
+		ultra.Models = append(ultra.Models, f.alias)
+		ultra.ModelPrefixes = append(ultra.ModelPrefixes, f.modelPrefixes()...)
 	}
-	return []protocol.AgentOptionControl{
-		{Type: "toggle", Key: "fast_mode", Label: "Fast", Description: "Lower latency responses at higher token cost", Icon: "zap", Models: fast},
-		{Type: "toggle", Key: "ultracode", Label: "Ultracode", Description: "Let Claude plan workflows for substantive tasks", Icon: "workflow", Models: ultra},
-	}
+	return []protocol.AgentOptionControl{fast, ultra}
 }
 
 // claudeOptionArgs maps provider options and profile restrictions onto Claude Code CLI flags.
@@ -131,13 +148,8 @@ func claudeModelSupportsFastMode(model string) bool {
 	if model == "" {
 		return true
 	}
-	id := strings.TrimSuffix(strings.TrimSpace(model), "[1m]")
-	for _, m := range claudeModelManifest {
-		if m.id == id {
-			return m.fastMode
-		}
-	}
-	return false
+	f, ok := claudeFamilyOf(model)
+	return ok && f.fastMode
 }
 
 func claudeConfigDir(launch LaunchOverride) string {
@@ -193,9 +205,9 @@ func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition 
 	return out
 }
 
-// FetchCatalog returns the built-in Claude manifest plus models configured in settings.json.
+// FetchCatalog returns the aliases of the Claude model families plus models configured in settings.json.
 func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) (ProviderCatalog, error) {
-	models := claudeManifestModels()
+	models := claudeAliasModels()
 	for _, sm := range readClaudeSettingsModels(claudeConfigDir(launch)) {
 		found := false
 		for _, m := range models {
@@ -205,8 +217,12 @@ func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) 
 			}
 		}
 		if !found {
-			sm.ThinkingOptions = claudeThinkingOptions(claudeEffortsStandard, "high")
-			sm.DefaultThinkingOptionID = "high"
+			if known, ok := c.DescribeModel(sm.ID); ok {
+				sm.ThinkingOptions, sm.DefaultThinkingOptionID = known.ThinkingOptions, known.DefaultThinkingOptionID
+			} else {
+				sm.ThinkingOptions = claudeThinkingOptions(claudeEffortsStandard, "high")
+				sm.DefaultThinkingOptionID = "high"
+			}
 			models = append(models, sm)
 		}
 	}
