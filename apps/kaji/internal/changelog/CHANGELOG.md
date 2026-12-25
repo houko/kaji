@@ -14,6 +14,7 @@ Agents you manage are now called sessions.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
+- "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 
 ## 0.1.1 - 2026-12-25
 
