@@ -8,7 +8,7 @@ import (
 )
 
 func TestBuildWorkspaceScrubGridCountsProjectsAndKeepsNewest(t *testing.T) {
-	zone := time.FixedZone("JST", 9*60*60)
+	zone := time.Local
 	now := time.Date(2026, time.December, 26, 10, 0, 0, 0, zone)
 	items := []protocol.Workspace{
 		{ID: "old", ProjectID: "docs", UpdatedAt: now.AddDate(0, 0, -8)},

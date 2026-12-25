@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -124,6 +125,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
 		equalPtr(a.Limit, b.Limit) &&
+		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&
@@ -147,26 +149,34 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 }
 
 func equalTimelineRow(a, b protocol.TimelineRow) bool {
-	return a.SessionID == b.SessionID &&
+	return a.Sequence == b.Sequence &&
 		a.Epoch == b.Epoch &&
-		a.Sequence == b.Sequence &&
 		a.Retired == b.Retired &&
+		a.SessionID == b.SessionID &&
 		equalTime(a.Timestamp, b.Timestamp) &&
 		equalTimelineItem(a.Item, b.Item)
 }
 
 func equalChatEntry(a, b chatview.Entry) bool {
-	return a.Kind == b.Kind &&
-		a.Key == b.Key &&
-		a.HostSeq == b.HostSeq &&
-		a.Expanded == b.Expanded &&
-		a.Nested == b.Nested &&
-		a.Summary == b.Summary &&
-		a.Live == b.Live &&
-		a.FirstReply == b.FirstReply &&
-		a.LastReply == b.LastReply &&
-		equalTimelineRow(a.Row, b.Row) &&
-		slices.EqualFunc(a.Calls, b.Calls, equalTimelineRow)
+	if a.Kind != b.Kind ||
+		a.Key != b.Key ||
+		a.HostSeq != b.HostSeq ||
+		a.Expanded != b.Expanded ||
+		a.Nested != b.Nested ||
+		a.Summary != b.Summary ||
+		a.Live != b.Live ||
+		a.FirstReply != b.FirstReply ||
+		a.LastReply != b.LastReply ||
+		!equalTimelineRow(a.Row, b.Row) {
+		return false
+	}
+	if len(a.Calls) != len(b.Calls) {
+		return false
+	}
+	if len(a.Calls) == 0 || unsafe.SliceData(a.Calls) == unsafe.SliceData(b.Calls) {
+		return true
+	}
+	return slices.EqualFunc(a.Calls, b.Calls, equalTimelineRow)
 }
 
 func equalPhoneEntry(a, b chatview.PhoneEntry) bool {
@@ -206,6 +216,7 @@ func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
+		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
 		equalPtr(a.AutoReview, b.AutoReview)
 }
 
@@ -387,6 +398,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		equalPtr(a.AutoCompact, b.AutoCompact) &&
+		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&
 		a.Muted == b.Muted &&
 		equalTimePtr(a.MutedUntil, b.MutedUntil) &&

@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+turnRetrySeconds:
+  message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
+turnRetryMinutes:
+  message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -424,6 +428,12 @@ sessionNoMessagesHint:
   message: 描述任务、使用 @ 引用文件或输入斜杠命令。
 composerPlaceholder:
   message: 让会话在这个工作区中执行任务...
+composerQueues:
+  message: "{enter} 排队，本回合结束后发送"
+composerQueuesOrSteers:
+  message: "{enter} 排队，{steer} 引导进行中的回合"
+composerSteers:
+  message: "{steer} 引导进行中的回合"
 composerProvider:
   message: 提供商
 composerModel:
@@ -452,6 +462,18 @@ permissionAllowOnce:
   message: 仅允许一次
 permissionAllowAlways:
   message: 始终允许
+permissionAllowAlwaysCommand:
+  message: "始终允许 {command}"
+permissionAllowAlwaysExact:
+  message: "始终允许这条命令"
+permissionAllowAlwaysAny:
+  message: "始终允许所有 {tool}"
+permissionRuleAny:
+  message: "所有 {tool}"
+composerAllowed:
+  message: "始终允许：{what}"
+composerAllowedRevoke:
+  message: "恢复询问"
 permissionDeny:
   message: 拒绝
 attentionFocus:
@@ -854,6 +876,8 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsEnterToSendOffDetail:
+  message: "回车换行，{key} 发送"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:

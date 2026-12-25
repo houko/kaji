@@ -150,7 +150,8 @@ type InboxInput struct {
 
 // BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without sessions that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Drafts and Working list the most recently active first, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
 func BuildInbox(in InboxInput) []SidebarSection {
-	query := in.Query
+	matcher := NewSearchMatcher(in.Query)
+	hasQuery := !matcher.Empty()
 
 	sc := inboxScratchPool.Get().(*inboxScratch)
 	defer func() {
@@ -182,7 +183,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		} else {
 			wsSpan[wsID] = idxSpan{head: i, tail: i}
 		}
-		if query != "" && a.ParentSessionID == "" && a.LastAssistantText != "" {
+		if hasQuery && a.ParentSessionID == "" && a.LastAssistantText != "" {
 			cur, ok := previewBest[wsID]
 			if !ok || a.UpdatedAt.After(cur.at) {
 				previewBest[wsID] = inboxPrevEntry{text: a.LastAssistantText, at: a.UpdatedAt}
@@ -202,9 +203,9 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
 			continue
 		}
-		if query != "" {
+		if hasQuery {
 			preview := previewBest[w.ID].text
-			if !SearchMatches(query, w.Title, w.Branch, w.Cwd, preview) {
+			if !matcher.Matches4(w.Title, w.Branch, w.Cwd, preview) {
 				continue
 			}
 		}

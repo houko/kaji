@@ -197,31 +197,36 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	var prevStats map[string]fleetWSStats
-	wsSessionStats := core.NewMemoFunc(cx, func() map[string]fleetWSStats {
+	type fleetStatsSnapshot struct {
+		rev  uint64
+		byWS map[string]fleetWSStats
+	}
+	var prevSnap fleetStatsSnapshot
+	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
 		sessions := app.Sessions.Get()
-		if prevStats == nil {
-			prevStats = buildFleetSessionStats(sessions)
-			return prevStats
+		if prevSnap.byWS == nil {
+			prevSnap = fleetStatsSnapshot{rev: 1, byWS: buildFleetSessionStats(sessions)}
+			return prevSnap
 		}
 		scratch := fleetStatsScratchPool.Get().(map[string]fleetWSStats)
 		fillFleetSessionStats(scratch, sessions)
-		if maps.Equal(scratch, prevStats) {
+		if maps.Equal(scratch, prevSnap.byWS) {
 			clear(scratch)
 			fleetStatsScratchPool.Put(scratch)
-			return prevStats
+			return prevSnap
 		}
 		next := make(map[string]fleetWSStats, len(scratch))
 		maps.Copy(next, scratch)
 		clear(scratch)
 		fleetStatsScratchPool.Put(scratch)
-		prevStats = next
-		return next
-	}, maps.Equal)
+		prevSnap = fleetStatsSnapshot{rev: prevSnap.rev + 1, byWS: next}
+		return prevSnap
+	}, func(a, b fleetStatsSnapshot) bool { return a.rev == b.rev })
+	wsSessionStats := func() map[string]fleetWSStats { return wsSessionStatsSnap.Get().byWS }
 
 	activeWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
 		all := app.Workspaces.Get()
-		stats := wsSessionStats.Get()
+		stats := wsSessionStats()
 		type wsRankKey struct {
 			idx  int
 			rank int
@@ -292,7 +297,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	kpiCounts := core.NewMemo(cx, func() fleetKPI {
 		var k fleetKPI
-		stats := wsSessionStats.Get()
+		stats := wsSessionStats()
 		for _, st := range stats {
 			k.attention += st.attention
 			k.running += st.running
@@ -557,10 +562,10 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return app.FleetViewMode.Get() == "kanban" },
 								Then: func(cx *core.Scope) core.Node {
-									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, wsSessionStats.Get, isCompact.Get)
+									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, wsSessionStats, isCompact.Get)
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return fleetActiveLanes(cx, app, activeWorkspaces.Get, wsSessionStats.Get)
+									return fleetActiveLanes(cx, app, activeWorkspaces.Get, wsSessionStats)
 								},
 							},
 						},

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 const (
@@ -60,66 +61,104 @@ var htmlExtraBytes = [256]uint8{
 	'>':  3, // &gt;
 }
 
-// escapedHTMLLen computes the exact byte length of html.EscapeString(s) so callers can size a strings.Builder in one allocation.
+// escapedHTMLLen computes the exact byte length of html.EscapeString(s) so callers can size the output buffer in one allocation.
+// All 5 escaped bytes (&, ', ", <, >) are strictly below 0x40, so 8-byte chunks with all bytes >= 0x40 skip table lookups entirely.
 func escapedHTMLLen(s string) int {
 	extra := 0
-	for i := 0; i < len(s); i++ {
+	i := 0
+	n := len(s)
+	for ; i+8 <= n; i += 8 {
+		w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+		if ((w - 0x4040404040404040) & ^w & 0x8080808080808080) == 0 {
+			continue
+		}
+		extra += int(htmlExtraBytes[s[i]]) +
+			int(htmlExtraBytes[s[i+1]]) +
+			int(htmlExtraBytes[s[i+2]]) +
+			int(htmlExtraBytes[s[i+3]]) +
+			int(htmlExtraBytes[s[i+4]]) +
+			int(htmlExtraBytes[s[i+5]]) +
+			int(htmlExtraBytes[s[i+6]]) +
+			int(htmlExtraBytes[s[i+7]])
+	}
+	for ; i < n; i++ {
 		extra += int(htmlExtraBytes[s[i]])
 	}
-	return len(s) + extra
+	return n + extra
 }
 
 // Preview isolates a standalone export in an opaque frame. By default only our picker can execute. The user explicitly enables prototype scripts for the current file.
 func Preview(source string, interactive bool) string {
 	srcLen := escapedHTMLLen(source)
-	var b strings.Builder
+	var total int
+	var nonce string
 	if interactive {
-		b.Grow(len(previewOuterPrefix) + len(previewInteractiveEscapedPrefix) + srcLen + len(previewOuterSuffix))
-		b.WriteString(previewOuterPrefix)
-		b.WriteString(previewInteractiveEscapedPrefix)
+		total = len(previewOuterPrefix) + len(previewInteractiveEscapedPrefix) + srcLen + len(previewOuterSuffix)
 	} else {
-		nonce := rand.Text() // Base32 A-Z2-7 needs no HTML escaping.
-		b.Grow(len(previewOuterPrefix) + len(previewPickerEscapedPart1) + len(previewPickerEscapedPart2) + len(previewPickerEscapedPart3) + 2*len(nonce) + srcLen + len(previewOuterSuffix))
-		b.WriteString(previewOuterPrefix)
-		b.WriteString(previewPickerEscapedPart1)
-		b.WriteString(nonce)
-		b.WriteString(previewPickerEscapedPart2)
-		b.WriteString(nonce)
-		b.WriteString(previewPickerEscapedPart3)
+		nonce = rand.Text() // Base32 A-Z2-7 needs no HTML escaping.
+		total = len(previewOuterPrefix) + len(previewPickerEscapedPart1) + len(previewPickerEscapedPart2) + len(previewPickerEscapedPart3) + 2*len(nonce) + srcLen + len(previewOuterSuffix)
 	}
-	writeEscapedHTML(&b, source)
-	b.WriteString(previewOuterSuffix)
-	return b.String()
+	buf := make([]byte, total)
+	pos := copy(buf, previewOuterPrefix)
+	if interactive {
+		pos += copy(buf[pos:], previewInteractiveEscapedPrefix)
+	} else {
+		pos += copy(buf[pos:], previewPickerEscapedPart1)
+		pos += copy(buf[pos:], nonce)
+		pos += copy(buf[pos:], previewPickerEscapedPart2)
+		pos += copy(buf[pos:], nonce)
+		pos += copy(buf[pos:], previewPickerEscapedPart3)
+	}
+	pos = copyEscapedHTML(buf, pos, source)
+	pos += copy(buf[pos:], previewOuterSuffix)
+	return unsafe.String(unsafe.SliceData(buf), pos)
 }
 
-// writeEscapedHTML appends html.EscapeString(s) to b without intermediate allocations.
-func writeEscapedHTML(b *strings.Builder, s string) {
+// copyEscapedHTML writes html.EscapeString(s) directly into dst starting at pos and returns the new offset.
+func copyEscapedHTML(dst []byte, pos int, s string) int {
+	n := len(s)
 	last := 0
-	for i := 0; i < len(s); i++ {
+	i := 0
+	for i < n {
+		for i+8 <= n {
+			w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
+				uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
+			if ((w - 0x4040404040404040) & ^w & 0x8080808080808080) != 0 {
+				break
+			}
+			i += 8
+		}
+		if i >= n {
+			break
+		}
 		c := s[i]
 		if htmlExtraBytes[c] == 0 {
+			i++
 			continue
 		}
 		if i > last {
-			b.WriteString(s[last:i])
+			pos += copy(dst[pos:], s[last:i])
 		}
 		switch c {
 		case '&':
-			b.WriteString("&amp;")
+			pos += copy(dst[pos:], "&amp;")
 		case '\'':
-			b.WriteString("&#39;")
+			pos += copy(dst[pos:], "&#39;")
 		case '<':
-			b.WriteString("&lt;")
+			pos += copy(dst[pos:], "&lt;")
 		case '>':
-			b.WriteString("&gt;")
+			pos += copy(dst[pos:], "&gt;")
 		case '"':
-			b.WriteString("&#34;")
+			pos += copy(dst[pos:], "&#34;")
 		}
-		last = i + 1
+		i++
+		last = i
 	}
-	if last < len(s) {
-		b.WriteString(s[last:])
+	if last < n {
+		pos += copy(dst[pos:], s[last:])
 	}
+	return pos
 }
 
 // ElementHint is display-only until the user explicitly asks for a revision.
