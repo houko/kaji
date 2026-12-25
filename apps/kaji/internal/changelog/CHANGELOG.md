@@ -10,6 +10,8 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
+- Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 
 ## 0.1.1 - 2026-12-25
 
@@ -28,8 +30,6 @@ What changed since the first release.
 - Kaji's own agent works with any service that speaks the OpenAI or Anthropic API, such as a gateway or a local server.
 - Claude Code's replies appear while they are written.
 - An agent profile takes effect in full: its instructions, model, mode and tools reach every new agent started with it, from the app, the command line or another agent.
-- While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
-- Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 - A subagent runs on its caller's provider, model and thinking level unless told otherwise, and gets the same task rules.
 - A message sent into a running turn that the agent did not read goes out with its next turn.
 - A session that cannot decide can ask an advisor, a stronger model that reads its conversation and the code, or several at once to compare what Claude, GPT and Gemini say; the "Advisor", "GPT Advisor" and "Gemini Advisor" profiles set their models.
