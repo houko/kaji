@@ -40,7 +40,7 @@ What changed since the first release.
 - Kaji says that `gh` is missing or signed out before a pull request fails.
 - A file on another computer can be saved to this one.
 - A workspace whose worktree could not be removed says why, and the worktree's uncommitted changes are never deleted unasked.
-- Variables written to `.env` live there alone, so later edits of the file count, and a `.env` that cannot be read is left as it is.
+- Variables written to `.env` live there alone, so later edits of the file count. Changing one leaves the other lines as they are, and a `.env` that cannot be read is not touched.
 
 ### Hosts
 
@@ -60,7 +60,7 @@ What changed since the first release.
 - `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
-- `kaji hub sync` compares files by content, never deletes what it leaves out, and changes nothing when its source is missing or cannot be read.
+- `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.
 - Five options that hid a global one have new names: `agent move --to` and `agent copy --to`, `mirror --from`, `hub sync --peer`, `tunnel expose --local-host` and `push add --device-token`.
