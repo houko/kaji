@@ -1975,6 +1975,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 		return
 	}
 	s.EndDictation()
+	if s.sendEdit(s.Chat.ActiveDraftKey(), s.SelectedSessionID.GetUntracked(), text, s.PendingAttachments.GetUntracked()) {
+		return
+	}
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {

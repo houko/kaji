@@ -5674,6 +5674,24 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+messageCopied:
+  message: "メッセージをコピーしました"
+messageEdit:
+  message: "編集して再送信"
+messageResend:
+  message: "もう一度送信"
+messageEditing:
+  message: "送信済みのメッセージを編集中です。送信すると、それより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageResendTitle:
+  message: "このメッセージをもう一度送信しますか？"
+messageResendDescription:
+  message: "それより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageResendRunning:
+  message: "実行中の作業は停止します。メッセージより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageGone:
+  message: "そのメッセージはもう会話にありません。もう一度送信すると、新しいメッセージとして送られます。"
+messageBehindQueue:
+  message: "このセッションには待機中のメッセージがあります。先に送信するか削除してください。"
 composerViewDiff:
   message: 差分を表示
 workspaceResizePanes:

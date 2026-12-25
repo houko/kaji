@@ -175,6 +175,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
+					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
@@ -361,10 +362,11 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		})
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
+		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				motion.Portrait("ceo", 32),
+				sentHead(cx, itemFn, actions, hovered.Get),
 				core.View{
 					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
 					StyleFunc: func() core.Style {
@@ -446,21 +448,11 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 				},
 			},
 		}
-		// The message's menu copies a link that opens its prompt as a new draft (T3 Code "Copy prompt link" on sent messages).
-		return core.View{Ref: ref, TestID: "user-message", Children: []core.Node{ui.ContextMenu{
-			Trigger: message,
-			Children: []core.Node{
-				motion.MenuItem{
-					TestID:   "message-copy-prompt-link",
-					Icon:     lucide.Link,
-					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
-					OnSelect: func() {
-						cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, sessionID), itemFn().Item.Text))
-						app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
-					},
-				},
-			},
-		}}}
+		menu := make([]core.Node, 0, len(actions))
+		for _, a := range actions {
+			menu = append(menu, a.menuItem(cx, "message-"))
+		}
+		return core.View{Ref: ref, TestID: "user-message", OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) }, OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) }, Children: []core.Node{ui.ContextMenu{Trigger: message, Children: menu}}}
 
 	case protocol.TimelineReasoning:
 		return chat.Reasoning{

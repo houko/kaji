@@ -5674,6 +5674,24 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+messageCopied:
+  message: "已复制消息"
+messageEdit:
+  message: "编辑后重新发送"
+messageResend:
+  message: "重新发送"
+messageEditing:
+  message: "正在修改已发送的消息。发送后，对话中它之后的内容会被移除，文件保持不变。"
+messageResendTitle:
+  message: "重新发送这条消息？"
+messageResendDescription:
+  message: "对话中它之后的内容会被移除，文件保持不变。"
+messageResendRunning:
+  message: "正在进行的工作会停止。对话中这条消息之后的内容会被移除，文件保持不变。"
+messageGone:
+  message: "那条消息已不在对话中。再次发送会作为新消息发出。"
+messageBehindQueue:
+  message: "这个会话还有排队的消息，请先发送或移除它们。"
 composerViewDiff:
   message: 查看差异
 workspaceResizePanes:

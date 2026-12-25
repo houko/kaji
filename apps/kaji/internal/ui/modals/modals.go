@@ -44,6 +44,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		titleRegenerateDialog(cx, r.App),
 		workspaceMirrorDialog(cx, r.App),
 		replaceDraftDialog(cx, r.App),
+		resendDialog(cx, r.App),
 		promptFormDialog(cx, r.App),
 		promptEditorDialog(cx, r.App),
 		promptDeleteDialog(cx, r.App),

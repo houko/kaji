@@ -79,6 +79,7 @@ func (s *AppState) AskInSideChat() {
 		attachments = append(attachments, s.PendingAttachments.GetUntracked()...)
 		s.ComposerDraft.Set("")
 		s.PendingAttachments.Set(nil)
+		s.Chat.endEdit(s.Chat.ActiveDraftKey())
 	}
 	s.StartSideChat(parent, text, attachments)
 }

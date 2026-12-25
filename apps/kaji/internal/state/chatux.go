@@ -57,6 +57,12 @@ type ChatUXState struct {
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
+	// edits are the sent messages being changed, by the composer they are changed in.
+	edits *core.Persisted[map[string]MessageEdit]
+	// PendingResend is a message waiting for the user to confirm that it replaces an earlier one.
+	PendingResend *core.Signal[*MessageResend]
+	// resending names the composers whose session goes back to an earlier message now.
+	resending map[string]bool
 	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
 
@@ -90,6 +96,9 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
+		edits:              core.NewPersisted(cx, "kaji.messageEdits", map[string]MessageEdit{}, core.PersistOptions{}),
+		PendingResend:      core.NewSignal[*MessageResend](cx, nil),
+		resending:          make(map[string]bool),
 		ConfigOpen:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 	}
@@ -294,6 +303,7 @@ func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachmen
 
 // dropDraft forgets a composer that is gone, as an archived session's.
 func (u *ChatUXState) dropDraft(key string) {
+	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
 }
 
