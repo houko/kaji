@@ -123,6 +123,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			composerStashItems(cx, app, func() { open.Set(false) }),
+			composerQuickReplyItems(cx, app, func() { open.Set(false) }),
 			composerPromptItems(cx, app, func() { open.Set(false) }),
 			ui.MenuSeparator{},
 			motion.MenuItem{
@@ -135,6 +136,27 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+	}
+}
+
+// composerQuickReplyItems brings Alma's frequent one-line follow-ups to the desktop composer. Inserting a phrase keeps it editable so the user can add context before sending, instead of silently dispatching a message.
+func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
+	return core.Group{
+		ui.MenuSeparator{},
+		ui.MenuLabel{Text: "Quick replies"},
+		core.Each(state.QuickReplies, func(reply string) string { return reply },
+			func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return motion.MenuItem{
+					TestID:   "composer-quick-reply-" + item(),
+					Icon:     lucide.MessageCircle,
+					TextFunc: item,
+					OnSelect: func() {
+						closeMenu()
+						app.ComposerDraft.Set(item())
+						app.Shell.FocusComposer.Set(true)
+					},
+				}
+			}),
 	}
 }
 
