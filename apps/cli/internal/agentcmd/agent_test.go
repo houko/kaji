@@ -143,3 +143,21 @@ func ids(list []protocol.AgentSnapshot) []string {
 	}
 	return out
 }
+
+func TestIsSameOrDescendant(t *testing.T) {
+	for _, c := range []struct {
+		root, path string
+		want       bool
+	}{
+		{"/src/app", "/src/app/", true},
+		{"/src/app", "/src/app/sub", true},
+		{"/src/app", "/src/application", false},
+		// A connected host may run Windows whatever this computer runs.
+		{`C:\src\app`, `C:\src\app\sub`, true},
+		{`C:\src\app`, `C:\src\application`, false},
+	} {
+		if got := isSameOrDescendant(c.root, c.path); got != c.want {
+			t.Errorf("isSameOrDescendant(%q, %q) = %v", c.root, c.path, got)
+		}
+	}
+}

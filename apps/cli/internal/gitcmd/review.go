@@ -85,6 +85,7 @@ func NewReviewCmd() *cobra.Command {
 	f.BoolVar(&wait, "wait", false, "Wait for the reviewer's verdict and print its findings")
 	f.StringVar(&waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 10m). Default: no limit")
 	cmd.AddCommand(newReviewChecksCmd(), newReviewListCmd(), newReviewSendCmd(), newReviewAckCmd(), newReviewNoteCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

@@ -66,9 +66,6 @@ func NewPRCmd() *cobra.Command {
 		defer cl.Close()
 		return fn(ctx, cl)
 	}
-	resolveCwd := func() string {
-		return checkoutDir(cwd)
-	}
 
 	checkoutCmd := &cobra.Command{
 		Use:   "checkout <number>",
@@ -79,12 +76,16 @@ func NewPRCmd() *cobra.Command {
 			if err != nil || n <= 0 {
 				return fmt.Errorf("invalid pull request number %q", args[0])
 			}
+			dir, err := checkoutDir(cwd)
+			if err != nil {
+				return err
+			}
 			action := protocol.WorktreeActionCheckout
 			if branchOff {
 				action = protocol.WorktreeActionBranchOff
 			}
 			req := protocol.CreateWorkspaceRequest{
-				Cwd:            resolveCwd(),
+				Cwd:            dir,
 				Title:          fmt.Sprintf("PR #%d", n),
 				CreateWorktree: true,
 				WorktreeAction: action,
@@ -113,7 +114,7 @@ func NewPRCmd() *cobra.Command {
 					ws := resp.Workspace
 					fmt.Printf("Workspace %s on %s at %s\n", ws.ID, ws.Branch, ws.Cwd)
 					if ws.UntrustedSource != nil {
-						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID)
+						fmt.Printf("Scripts are blocked for PR #%d from %s; run `kaji pr trust %s` to allow them\n", ws.UntrustedSource.Number, ws.UntrustedSource.HeadRepository, ws.ID+cmdutil.OnArg())
 					}
 				})
 				return nil
@@ -154,8 +155,12 @@ func NewPRCmd() *cobra.Command {
 				}
 				n = v
 			}
+			dir, err := checkoutDir(cwd)
+			if err != nil {
+				return err
+			}
 			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				tl, err := cl.PRTimeline(ctx, resolveCwd(), n)
+				tl, err := cl.PRTimeline(ctx, dir, n)
 				if err != nil {
 					return err
 				}
@@ -240,6 +245,7 @@ func NewPRCmd() *cobra.Command {
 
 	cmd.AddCommand(checkoutCmd, trustCmd, timelineCmd, watchCmd, unwatchCmd, watchesCmd)
 	cmd.AddCommand(newPRCreateCmd(), newPRReplyCmd(), newPRResolveCmd(), newPRReviewCmd(), newPRRefsCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

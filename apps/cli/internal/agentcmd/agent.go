@@ -253,7 +253,7 @@ func NewRunCmd() *cobra.Command {
 					case "permission":
 						return "", errors.New("agent is waiting for permission before producing structured output")
 					case "question":
-						return "", errors.New("agent asked a question before producing structured output, see kaji question ls")
+						return "", errors.New("agent asked a question before producing structured output, see kaji question ls" + cmdutil.OnArg())
 					case "error":
 						return "", fmt.Errorf("agent failed before producing structured output: %s", cmdutil.OrDash(out.Agent.LastError))
 					case "canceled":
@@ -416,6 +416,9 @@ func filterAgents(list []protocol.AgentSnapshot, activeWorkspaces map[string]boo
 }
 
 func isSameOrDescendant(root, path string) bool {
+	if filepath.Separator == '/' && cmdutil.IsWindowsPath(root) {
+		root, path = strings.ReplaceAll(root, `\`, "/"), strings.ReplaceAll(path, `\`, "/")
+	}
 	root = filepath.Clean(root)
 	path = filepath.Clean(path)
 	if root == path {
@@ -439,8 +442,8 @@ func NewListAgentsCmd(name string) *cobra.Command {
 				return err
 			}
 			if o.cwd != "" {
-				if abs, err := filepath.Abs(o.cwd); err == nil {
-					o.cwd = abs
+				if o.cwd, err = cmdutil.WorkingDir(o.cwd); err != nil {
+					return err
 				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
@@ -520,6 +523,8 @@ func (r WaitResult) failure() error {
 
 func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitResult {
 	r := WaitResult{AgentID: agentID, Status: out.Status}
+	// The commands below have to reach the agent where this one did.
+	agentID += cmdutil.OnArg()
 	switch out.Status {
 	case "completed":
 		r.Status = "idle"
@@ -539,9 +544,9 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 			r.Message = fmt.Sprintf("Agent is waiting for permission: %s (%s). Use `kaji permit allow %s %s`.", p.ToolName, p.ID, agentID, p.ID)
 		}
 	case "question":
-		r.Message = fmt.Sprintf("Agent asked a question. See `kaji question ls`, then use `kaji question answer %s <answer>`.", agentID)
+		r.Message = fmt.Sprintf("Agent asked a question. See `kaji question ls%s`, then use `kaji question answer %s <answer>`.", cmdutil.OnArg(), agentID)
 		if q := out.Agent.PendingQuestions; len(q) > 0 && q[0].Kind == planQuestion {
-			r.Message = fmt.Sprintf("Agent is waiting for approval of its plan. See `kaji question ls`, then use `kaji question approve %s`.", agentID)
+			r.Message = fmt.Sprintf("Agent is waiting for approval of its plan. See `kaji question ls%s`, then use `kaji question approve %s`.", cmdutil.OnArg(), agentID)
 		}
 	case "error":
 		r.Message = cmdutil.OrDash(out.Agent.LastError)
@@ -618,6 +623,9 @@ func NewSendCmd() *cobra.Command {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
 			if err != nil {
 				return err
+			}
+			if notify && cmdutil.FlagOn != "" {
+				return errors.New("--notify cannot be used with --on: the connected host does not know the agent running this command")
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
@@ -1137,7 +1145,7 @@ func NewDeleteAgentCmd() *cobra.Command {
 				}
 				root := ""
 				if cwd != "" {
-					if root, err = filepath.Abs(cwd); err != nil {
+					if root, err = cmdutil.WorkingDir(cwd); err != nil {
 						return err
 					}
 				}
@@ -1351,11 +1359,8 @@ func NewImportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if cwd == "" {
-				cwd, _ = os.Getwd()
-			}
-			if abs, err := filepath.Abs(cwd); err == nil {
-				cwd = abs
+			if cwd, err = cmdutil.WorkingDir(cwd); err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
@@ -1492,5 +1497,6 @@ func NewAgentCmd() *cobra.Command {
 	cmd.AddCommand(newAgentBackgroundCmd(), newAgentSubagentsCmd(), newAgentGoalCmd(), newAgentCompactCmd(), newAgentTitleCmd(), newAgentReadCmd(), newAgentMuteCmd())
 	cmd.AddCommand(newAgentMoveCmd(protocol.AgentMoveModeMove), newAgentMoveCmd(protocol.AgentMoveModeCopy))
 	cmd.AddCommand(newAgentPromptsCmd(), newAgentRewindCmd(), newAgentForkCmd(), newAgentSideChatCmd(), newAgentQueueCmd(), newAgentAutoCompactCmd(), newAgentMarkReadCmd(), newAgentMarkUnreadCmd(), newAgentMovesCmd(), newAgentBriefCmd(), newAgentPreferencesCmd())
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

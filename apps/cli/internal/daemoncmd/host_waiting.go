@@ -27,6 +27,7 @@ type hostWait struct {
 	Agent       string    `json:"agent"`
 	Reason      string    `json:"reason"` // permission | question | failed | usage_limit
 	Since       time.Time `json:"since"`
+	Command     string    `json:"command"` // answers the wait, or shows what went wrong
 }
 
 type hostWaits struct {
@@ -42,7 +43,7 @@ func newHostWaitingCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "waiting",
 		Short: "Show what waits for you on this daemon and on every connected host",
-		Long:  "List the agents that wait for you to act on this daemon and every connected host: a permission prompt, a question, an unread error or a usage limit. Snoozed and archived workspaces are left out.",
+		Long:  "List the agents that wait for you to act on this daemon and every connected host: a permission prompt, a question, an unread error or a usage limit. Snoozed and archived workspaces are left out. The command beside each one answers it from here; kaji permit ls and kaji question ls, with the same --on, show what is asked.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -81,7 +82,9 @@ func newHostWaitingCmd() *cobra.Command {
 				wg.Wait()
 				var ids []string
 				for _, h := range out {
-					for _, w := range h.Waiting {
+					for i := range h.Waiting {
+						w := &h.Waiting[i]
+						w.Command += cmdutil.OnHostArg(h.HostID)
 						ids = append(ids, w.AgentID)
 					}
 				}
@@ -96,13 +99,13 @@ func printHostWaits(hosts []hostWaits) {
 	var rows [][]string
 	for _, h := range hosts {
 		for _, w := range h.Waiting {
-			rows = append(rows, []string{h.Name, w.Reason, time.Since(w.Since).Round(time.Second).String(), w.Workspace, w.AgentID, cmdutil.OneLine(w.Agent, 40)})
+			rows = append(rows, []string{h.Name, w.Reason, time.Since(w.Since).Round(time.Second).String(), w.Workspace, w.AgentID, cmdutil.OneLine(w.Agent, 40), w.Command})
 		}
 	}
 	if len(rows) == 0 {
 		fmt.Println("Nothing waits for you.")
 	} else {
-		cmdutil.PrintTable([]string{"HOST", "WAITS ON", "FOR", "WORKSPACE", "AGENT ID", "AGENT"}, rows)
+		cmdutil.PrintTable([]string{"HOST", "WAITS ON", "FOR", "WORKSPACE", "AGENT ID", "AGENT", "ANSWER WITH"}, rows)
 	}
 	for _, h := range hosts {
 		if h.Status != "online" {
@@ -139,17 +142,22 @@ func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 		if a.Archived || !ok || w.Archived || w.IsSnoozed(now) {
 			continue
 		}
-		reason := ""
+		reason, command := "", ""
 		switch protocol.AgentStateBucket(a) {
 		case protocol.BucketNeedsInput:
-			reason = "permission"
-			if len(a.PendingPermissions) == 0 && (len(a.PendingQuestions) > 0 || strings.HasPrefix(a.AttentionReason, "question:")) {
-				reason = "question"
+			reason, command = "permission", "kaji permit allow "+a.ID
+			switch q := a.PendingQuestions; {
+			case len(a.PendingPermissions) > 0:
+				command += " " + a.PendingPermissions[0].ID
+			case len(q) > 0 && q[0].Kind == "plan":
+				reason, command = "question", "kaji question approve "+a.ID
+			case len(q) > 0 || strings.HasPrefix(a.AttentionReason, "question:"):
+				reason, command = "question", "kaji question answer "+a.ID+" <answer>"
 			}
 		case protocol.BucketFailed:
-			reason = "failed"
+			reason, command = "failed", "kaji logs "+a.ID+" --tail 5"
 		case protocol.BucketWaitingReset:
-			reason = "usage_limit"
+			reason, command = "usage_limit", "kaji agent resume "+a.ID
 		default:
 			continue
 		}
@@ -157,7 +165,7 @@ func agentWaits(workspaces []protocol.Workspace, agents []protocol.AgentSnapshot
 		if a.AttentionRequired && a.AttentionTimestamp != nil {
 			since = *a.AttentionTimestamp
 		}
-		out = append(out, hostWait{WorkspaceID: w.ID, Workspace: w.Title, AgentID: a.ID, Agent: cmdutil.FirstNonEmpty(a.Title, a.Provider), Reason: reason, Since: since})
+		out = append(out, hostWait{WorkspaceID: w.ID, Workspace: w.Title, AgentID: a.ID, Agent: cmdutil.FirstNonEmpty(a.Title, a.Provider), Reason: reason, Since: since, Command: command})
 	}
 	slices.SortStableFunc(out, func(a, b hostWait) int {
 		return cmp.Or(cmp.Compare(slices.Index(waitReasons, a.Reason), slices.Index(waitReasons, b.Reason)), a.Since.Compare(b.Since))

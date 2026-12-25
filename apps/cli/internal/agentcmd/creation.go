@@ -83,6 +83,7 @@ func NewCreationCmd() *cobra.Command {
 	}
 	status.Flags().BoolVarP(&follow, "follow", "f", false, "Wait until the creation completes or fails")
 	cmd.AddCommand(status)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

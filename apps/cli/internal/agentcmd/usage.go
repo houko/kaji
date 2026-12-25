@@ -39,5 +39,6 @@ func NewUsageCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "Bypass cache and fetch fresh usage")
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

@@ -18,7 +18,11 @@ import (
 
 // withCheckoutClient dials the daemon for one checkout command, resolving --cwd to the working directory when empty.
 func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
-	*cwd = checkoutDir(*cwd)
+	dir, err := checkoutDir(*cwd)
+	if err != nil {
+		return err
+	}
+	*cwd = dir
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
@@ -30,17 +34,16 @@ func withCheckoutClient(cwd *string, timeout time.Duration, fn func(ctx context.
 }
 
 // checkoutDir is the --cwd of a command as the daemon needs it: the working directory when empty, and a relative path made absolute, since the daemon runs elsewhere. A path that does not exist here names a directory on the daemon's computer and stays as given.
-func checkoutDir(dir string) string {
-	if dir == "" {
-		wd, _ := os.Getwd()
-		return wd
+func checkoutDir(dir string) (string, error) {
+	if dir == "" || cmdutil.FlagOn != "" {
+		return cmdutil.WorkingDir(dir)
 	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		if _, err := os.Stat(abs); err == nil {
-			return abs
+			return abs, nil
 		}
 	}
-	return dir
+	return dir, nil
 }
 
 // describeCheckoutError adds the conflicting files of a MERGE_CONFLICT, or what a hook or the remote printed, to its message.
@@ -288,6 +291,7 @@ func NewCheckoutCmd() *cobra.Command {
 
 	cmd.AddCommand(mergeCmd, mergeFromBaseCmd, renameCmd, diffCmd, showCmd, prMergeCmd, autoMergeCmd, checkCmd, timelineCmd)
 	addCheckoutGitCommands(cmd, &cwd)
+	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
 

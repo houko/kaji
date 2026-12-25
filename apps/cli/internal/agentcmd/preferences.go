@@ -100,7 +100,7 @@ func preferenceProjectPath(ctx context.Context, cl *client.Client, ref string) (
 		return "", err
 	}
 	dir := ref
-	if abs, err := filepath.Abs(ref); err == nil {
+	if abs, err := filepath.Abs(ref); err == nil && cmdutil.FlagOn == "" {
 		dir = abs
 	}
 	var named []string
