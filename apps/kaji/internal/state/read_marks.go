@@ -13,16 +13,25 @@ type ReadMark struct {
 	Seq   int64 `json:"seq"`
 }
 
+// ReadVisit is one opening of a session's conversation: how far it was read before, and the last row it had then. Rows after Opened arrive in front of the reader.
+type ReadVisit struct {
+	Host, Session string
+	Read          ReadMark
+	Opened        int64
+}
+
 // ReadMarks remembers on this device how far the user has read each session's conversation, per host, so the chat can show where the unread part begins. Reading a session on another device does not move them.
 type ReadMarks struct {
-	app            *AppState
-	store          *core.Persisted[map[string]ReadMark]
-	marks          map[string]ReadMark
+	app   *AppState
+	store *core.Persisted[map[string]ReadMark]
+	marks map[string]ReadMark
+	// visits are the last conversations opened, by the place of the window that shows them.
+	visits         map[string]ReadVisit
 	persistPending bool
 }
 
 func newReadMarks(cx *core.Scope, s *AppState) *ReadMarks {
-	m := &ReadMarks{app: s, store: core.NewPersisted(cx, "kaji.readMarks", map[string]ReadMark{}, core.PersistOptions{})}
+	m := &ReadMarks{app: s, store: core.NewPersisted(cx, "kaji.readMarks", map[string]ReadMark{}, core.PersistOptions{}), visits: make(map[string]ReadVisit)}
 	m.marks = maps.Clone(core.Untracked(cx, m.store.Get))
 	if m.marks == nil {
 		m.marks = make(map[string]ReadMark)
@@ -45,6 +54,16 @@ func (m *ReadMarks) Set(sessionID string, mark ReadMark) {
 	}
 	m.marks[key] = mark
 	m.schedulePersist()
+}
+
+// Open is the visit of the session's conversation as place shows it with last as its last row. It is the visit before when that was the same session's and nothing has arrived since, as after a look at another page.
+func (m *ReadMarks) Open(place, sessionID string, last ReadMark) ReadVisit {
+	v := ReadVisit{Host: m.app.ActiveHostID.GetUntracked(), Session: sessionID, Read: m.At(sessionID), Opened: last.Seq}
+	if before := m.visits[place]; before.Host == v.Host && before.Session == v.Session && v.Read == last {
+		return before
+	}
+	m.visits[place] = v
+	return v
 }
 
 // forget drops the mark of a session that is gone.

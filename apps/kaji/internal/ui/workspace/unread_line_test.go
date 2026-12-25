@@ -39,7 +39,7 @@ func startReading(t *testing.T) *readingScene {
 		// Every row shows, as no turn folds.
 		_ = app.Chat.Display.Set(string(chatview.DisplayFull))
 		conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, chat.NewConversationState(cx))
-		conversation.reading.follow(cx, s.shown.Get)
+		conversation.reading.follow(cx, "main", s.shown.Get)
 		return core.View{Style: core.Style{Height: core.Pt(500)}, Children: []core.Node{
 			conversation.Viewport(cx, strings.TrimPrefix(transcript, "id:"), 600, func(*core.Scope) core.Node { return nil }, func() bool { return false }),
 		}}

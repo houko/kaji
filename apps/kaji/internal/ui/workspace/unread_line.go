@@ -9,50 +9,42 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// visit is one opening of a session's conversation: how far it was read before, and the last row it had then. Rows after opened arrive in front of the reader.
-type visit struct {
-	host, session string
-	read          state.ReadMark
-	opened        int64
-}
-
 // readingPlace follows how far the user reads the conversation on screen, and names the entry the line above its unread part goes before.
 type readingPlace struct {
 	conv  *sessionConversation
-	visit *core.Signal[visit]
+	visit *core.Signal[state.ReadVisit]
 	entry *core.Memo[string]
 }
 
 func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
-	r := &readingPlace{conv: c, visit: core.NewSignal(cx, visit{})}
+	r := &readingPlace{conv: c, visit: core.NewSignal(cx, state.ReadVisit{})}
 	r.entry = core.NewMemo(cx, func() string {
 		v := r.visit.Get()
-		if v.read.Seq == 0 || v.session != c.sessionID() || v.host != c.app.ActiveHostID.Get() {
+		if v.Read.Seq == 0 || v.Session != c.sessionID() || v.Host != c.app.ActiveHostID.Get() {
 			return ""
 		}
 		rows := c.Timeline.Get()
 		// The line needs a read row above it, which older history may still have to bring. After a rewind the sequences mean other rows.
-		if len(rows) == 0 || rows[0].Sequence > v.read.Seq || rows[len(rows)-1].Epoch != v.read.Epoch {
+		if len(rows) == 0 || rows[0].Sequence > v.Read.Seq || rows[len(rows)-1].Epoch != v.Read.Epoch {
 			return ""
 		}
-		return chatview.UnreadEntry(c.projected.Get(), v.read.Seq, v.opened)
+		return chatview.UnreadEntry(c.projected.Get(), v.Read.Seq, v.Opened)
 	})
 	return r
 }
 
-// follow notes what the user reads while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
-func (r *readingPlace) follow(cx *core.Scope, shown func() bool) {
+// follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
+func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
 	c, app := r.conv, r.conv.app
 	open := false
-	var was visit
+	host, session := "", ""
 	cx.Effect(func() {
-		now := visit{host: app.ActiveHostID.Get(), session: c.sessionID()}
-		if !shown() || now.session == "" {
+		if h, id := app.ActiveHostID.Get(), c.sessionID(); h != host || id != session {
+			open, host, session = false, h, id
+		}
+		if !shown() || session == "" {
 			open = false
 			return
-		}
-		if now != was {
-			open, was = false, now
 		}
 		view, conn, rows, latest := c.View.Get(), app.ConnStatus.Get(), c.Timeline.Get(), c.conv.AtLatest()
 		// Until the chat holds the newest rows, the ones still to come are unread as well.
@@ -63,14 +55,10 @@ func (r *readingPlace) follow(cx *core.Scope, shown func() bool) {
 		cx.Untrack(func() {
 			if !open {
 				open = true
-				now.read, now.opened = app.Chat.Read.At(now.session), last.Seq
-				before := r.visit.GetUntracked()
-				if before.host != now.host || before.session != now.session || now.read != last {
-					r.visit.Set(now)
-				}
+				r.visit.Set(app.Chat.Read.Open(place, session, last))
 			}
 			if latest {
-				app.Chat.Read.Set(now.session, last)
+				app.Chat.Read.Set(session, last)
 			}
 		})
 	})
