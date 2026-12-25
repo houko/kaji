@@ -94,7 +94,8 @@ func QuickTask(t *testing.T) {
 	}
 	panel.Screenshot("quick-task/after-panel")
 	panel.Type("id:home-dispatch", " anywhere")
-	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
+	// The composer reads the button's text once, in the system's language (nsgo-dev/nsgo#6240), which on a target need not be English.
+	panel.Press("id:home-dispatch >> role:button >> text:/^(Dispatch|派发|ディスパッチ)$/")
 	if panelShows(panel) {
 		t.Fatal("the panel still shows after sending")
 	}
