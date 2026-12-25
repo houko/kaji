@@ -35,6 +35,9 @@ func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []Unreadab
 		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
 			return nil, nil, err
 		}
+		if out == nil {
+			out = make([]T, 0, 16)
+		}
 		var zero T
 		out = append(out, zero)
 		if err := json.Unmarshal(stringBytes(raw), &out[len(out)-1]); err != nil {
