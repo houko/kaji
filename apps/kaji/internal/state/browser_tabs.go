@@ -110,7 +110,7 @@ func newBrowserState(s *AppState) *BrowserState {
 	}
 	if !b.KeepsDownloads() {
 		// Nothing leads to the files of the last run any more.
-		go func() { _ = os.RemoveAll(b.ownDownloads()) }()
+		_ = os.RemoveAll(b.ownDownloads())
 	}
 	return b
 }

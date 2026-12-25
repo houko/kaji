@@ -95,6 +95,7 @@ func TestPageOpensAnotherWindow(t *testing.T) {
 		behind = s.Browser.OpenTab("ws", "https://example.com/behind", true, true)
 		shown = s.Browser.OpenTab("ws", "https://example.com/", true, false)
 	})
+	app.Settle()
 	ask := func(from BrowserTab, url string, pressed bool) {
 		app.Post(func() { s.Browser.OpenWindow(from.ID, core.WebWindowRequest{URL: url, UserInitiated: pressed}) })
 		app.Settle()
