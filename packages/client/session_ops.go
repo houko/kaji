@@ -41,6 +41,20 @@ func (c *Client) SetSessionAutoCompact(ctx context.Context, req protocol.Session
 	return out.Session, err
 }
 
+// SendLater keeps a message on the host until its time and sends it then.
+func (c *Client) SendLater(ctx context.Context, req protocol.LaterAddRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.LaterResponse
+	err := c.Call(ctx, protocol.MsgSessionLaterAddReq, req, &out)
+	return out.Session, err
+}
+
+// ChangeLater sends a message that waits for its time now, or withdraws it.
+func (c *Client) ChangeLater(ctx context.Context, req protocol.LaterChangeRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.LaterResponse
+	err := c.Call(ctx, protocol.MsgSessionLaterChangeReq, req, &out)
+	return out.Session, err
+}
+
 // CreateSideChat starts a side chat beside a session, sending its first question when one is given.
 func (c *Client) CreateSideChat(ctx context.Context, req protocol.SideChatCreateRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SideChatCreateResponse

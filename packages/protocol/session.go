@@ -350,6 +350,8 @@ type SessionSnapshot struct {
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
+	// LaterMessages wait for the time the user chose to send them, the earliest first.
+	LaterMessages []LaterMessage `json:"laterMessages,omitempty"`
 	// CompactionCount is how many times the session's provider context was compacted.
 	CompactionCount int `json:"compactionCount,omitempty"`
 	// Muted silences this session's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).

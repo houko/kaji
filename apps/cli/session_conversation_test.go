@@ -909,3 +909,28 @@ func TestCLIListShowsTheActivity(t *testing.T) {
 		t.Fatalf("inspect says %q", inspected.Activity)
 	}
 }
+
+func TestCLISessionLater(t *testing.T) {
+	f := newConversationFixture(t)
+	id := f.run("--cwd", t.TempDir(), "say hello")
+	var msgs []protocol.LaterMessage
+	f.ok(&msgs, "session", "later", "add", id, "check the build", "--at", "2h")
+	f.ok(&msgs, "session", "later", "add", id, "check the logs", "--at", "1h")
+	if len(msgs) != 2 || msgs[0].Text != "check the logs" || time.Until(msgs[1].SendAt) < 119*time.Minute {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	f.fails("--at is required", "session", "later", "add", id, "never")
+	f.ok(&msgs, "session", "later", "rm", id, msgs[1].ID)
+	if len(msgs) != 1 {
+		t.Fatalf("after rm: %+v", msgs)
+	}
+	f.ok(&msgs, "session", "later", "send-now", id, msgs[0].ID)
+	f.until("the message to be sent", func() bool { return len(f.prompts(id)) == 2 })
+	if p := f.prompts(id); p[1].Preview != "check the logs" {
+		t.Fatalf("prompts were sent as %+v", p)
+	}
+	f.ok(&msgs, "session", "later", "ls", id)
+	if len(msgs) != 0 {
+		t.Fatalf("still waiting: %+v", msgs)
+	}
+}
