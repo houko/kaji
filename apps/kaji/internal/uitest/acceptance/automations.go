@@ -46,12 +46,8 @@ func acceptWorkflows(t *testing.T, cl *client.Client) []protocol.WorkflowSpec {
 // acceptWaitDaemon polls cond against the daemon until it holds.
 func acceptWaitDaemon(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("daemon never reached: %s", what)
-		}
-		time.Sleep(100 * time.Millisecond)
+	if !fixture.Poll(15*time.Second, cond) {
+		t.Fatalf("daemon never reached: %s", what)
 	}
 }
 

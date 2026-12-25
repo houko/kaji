@@ -248,8 +248,9 @@ func remoteEnv(ctx context.Context, goos, dir string) []string {
 
 // environ is the environment of the daemon's git commands for a client, without the variables that would point them at another repository. It asks nothing on a terminal that nobody sees.
 func environ() []string {
-	var env []string
-	for _, entry := range os.Environ() {
+	raw := os.Environ()
+	env := make([]string, 0, len(raw)+5)
+	for _, entry := range raw {
 		switch name, _, _ := strings.Cut(entry, "="); strings.ToUpper(name) {
 		case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX":
 		default:

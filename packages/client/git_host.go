@@ -147,11 +147,17 @@ func (c *Client) GitHostFile(ctx context.Context, req protocol.GitHostFileReques
 
 // GitHostReadFile reads a whole file of a workspace's repository. known is what the caller read of it before, or nil: a file that still holds that is not sent again.
 func (c *Client) GitHostReadFile(ctx context.Context, workspaceID, path string, known []byte) ([]byte, error) {
-	req := protocol.GitHostFileRequest{WorkspaceID: workspaceID, Op: protocol.GitHostRead, Path: path}
+	var knownSum []byte
 	if len(known) > 0 {
 		sum := sha256.Sum256(known)
-		req.Known = sum[:]
+		knownSum = sum[:]
 	}
+	return c.GitHostReadFileHashed(ctx, workspaceID, path, known, knownSum)
+}
+
+// GitHostReadFileHashed is GitHostReadFile with a precomputed SHA-256 digest of known so callers caching file contents do not re-hash them on every reload.
+func (c *Client) GitHostReadFileHashed(ctx context.Context, workspaceID, path string, known, knownSum []byte) ([]byte, error) {
+	req := protocol.GitHostFileRequest{WorkspaceID: workspaceID, Op: protocol.GitHostRead, Path: path, Known: knownSum}
 	var data []byte
 	for {
 		resp, err := c.GitHostFile(ctx, req)
@@ -164,6 +170,16 @@ func (c *Client) GitHostReadFile(ctx context.Context, workspaceID, path string, 
 		part, err := protocol.UnpackGitHostOutput(resp.Data, resp.Packed)
 		if err != nil {
 			return nil, err
+		}
+		if data == nil {
+			if !resp.More || len(part) == 0 {
+				return part, nil
+			}
+			capHint := len(part) * 2
+			if resp.Size > int64(capHint) && resp.Size <= protocol.MaxGitHostFileBytes {
+				capHint = int(resp.Size)
+			}
+			data = make([]byte, 0, capHint)
 		}
 		data = append(data, part...)
 		if !resp.More || len(part) == 0 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"io"
+	"sync"
 )
 
 // The git host RPCs run git, git-lfs, gh and glab for one workspace's repository and access its files, for a client that shows a full Git view of a checkout on the daemon's machine. They need the same permission as opening a terminal (workspace.write). The daemon runs only the commands such a view uses, and confines paths to the workspace's repository, its worktrees and temporary directories it made for the client. Daemons that answer them advertise ServerFeatures.GitHost.
@@ -111,17 +112,30 @@ type GitHostFileResponse struct {
 	Size int64  `json:"size,omitempty"`
 }
 
+var (
+	gitHostFlateWriters = sync.Pool{
+		New: func() any {
+			w, _ := flate.NewWriter(io.Discard, flate.BestSpeed)
+			return w
+		},
+	}
+	gitHostFlateReaders sync.Pool
+)
+
 // PackGitHostOutput compresses output when that makes it smaller: a history or a diff shrinks to a fraction, which decides how fast it opens over a relay.
 func PackGitHostOutput(output []byte) (data []byte, packed bool) {
 	if len(output) < 1024 {
 		return output, false
 	}
 	var buf bytes.Buffer
-	w, err := flate.NewWriter(&buf, flate.BestSpeed)
-	if err != nil {
-		return output, false
-	}
-	if _, err := w.Write(output); err != nil || w.Close() != nil || buf.Len() >= len(output) {
+	buf.Grow(len(output) / 2)
+	w := gitHostFlateWriters.Get().(*flate.Writer)
+	w.Reset(&buf)
+	_, writeErr := w.Write(output)
+	closeErr := w.Close()
+	w.Reset(io.Discard)
+	gitHostFlateWriters.Put(w)
+	if writeErr != nil || closeErr != nil || buf.Len() >= len(output) {
 		return output, false
 	}
 	return buf.Bytes(), true
@@ -132,5 +146,23 @@ func UnpackGitHostOutput(data []byte, packed bool) ([]byte, error) {
 	if !packed {
 		return data, nil
 	}
-	return io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(data)), GitHostPartBytes))
+	br := bytes.NewReader(data)
+	var r io.ReadCloser
+	if pooled := gitHostFlateReaders.Get(); pooled != nil {
+		r = pooled.(io.ReadCloser)
+		if err := r.(flate.Resetter).Reset(br, nil); err != nil {
+			r = flate.NewReader(br)
+		}
+	} else {
+		r = flate.NewReader(br)
+	}
+	var buf bytes.Buffer
+	buf.Grow(min(len(data)*3, GitHostPartBytes) + 512)
+	_, err := buf.ReadFrom(io.LimitReader(r, GitHostPartBytes))
+	_ = r.Close()
+	gitHostFlateReaders.Put(r)
+	if err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

@@ -5870,6 +5870,46 @@ workspaceTools:
   message: "ツール"
 designNoFiles:
   message: "HTML デザインはありません"
+designLogo:
+  message: "ロゴ"
+designLogoBrief:
+  message: "製品名、用途、スタイル。参考画像はワークスペース内のパスで指定します。"
+designLogoPage:
+  message: "ページを表示"
+designLogoIcons:
+  message: "アイコンを表示"
+designLogoExport:
+  message: "アイコンを書き出す"
+designLogoNone:
+  message: "このページにはアイコンにできるロゴがありません。"
+logoDock:
+  message: "Dock"
+logoTaskbar:
+  message: "タスクバー"
+logoSkipped:
+  message: "書き出されません：{formats}"
+logoBadCanvas:
+  message: "描画領域は 0 0 1024 1024 である必要があります。"
+logoNoBackground:
+  message: "背景レイヤーがないか、空です。"
+logoNoForeground:
+  message: "マークのレイヤーがないか、空です。"
+logoLoose:
+  message: "{part} が背景とマークのレイヤーの外にあります。"
+logoUnsupported:
+  message: "{part} はアイコンファイルでは使えません。"
+logoExternal:
+  message: "{part} が図の外部を参照しています。"
+logoBroken:
+  message: "図を読み込めません：{reason}"
+logoSeeThrough:
+  message: "背景が正方形全体を覆っていません。"
+logoCut:
+  message: "マークが端か角丸にかかっています。"
+logoOutsideSafe:
+  message: "マークが、すべての Android 端末で表示される範囲からはみ出しています。"
+logoFaint:
+  message: "16 px ではマークが背景とほとんど見分けられません。"
 navigationBack:
   message: "戻る"
 navigationForward:

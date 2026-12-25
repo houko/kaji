@@ -127,28 +127,34 @@ func (m *Manager) CaptureLines(req protocol.TerminalCaptureRequest) (protocol.Te
 		return protocol.TerminalCaptureResult{}, fmt.Errorf("terminal %q not found", req.TerminalID)
 	}
 	s.mu.Lock()
-	var (
-		lines   []string
-		rawText string
-		fromEmu bool
-	)
 	if s.emu != nil {
-		lines = s.emu.Lines(req.Ansi)
-		fromEmu = true
-	} else {
-		rawText = s.scrollback.String()
+		lines := s.emu.Lines(req.Ansi)
+		s.mu.Unlock()
+		selected := selectCaptureLines(lines, req.Start, req.End)
+		return protocol.TerminalCaptureResult{
+			Output:     strings.Join(selected, "\n"),
+			Lines:      selected,
+			TotalLines: len(lines),
+		}, nil
 	}
+	n := s.scrollback.Len()
+	if n == 0 {
+		s.mu.Unlock()
+		return protocol.TerminalCaptureResult{
+			Output:     "",
+			Lines:      []string{},
+			TotalLines: 0,
+		}, nil
+	}
+	rawBP, rawBuf := getCaptureScratch(n)
+	s.scrollback.copyTo(rawBuf)
 	s.mu.Unlock()
-	if !fromEmu {
-		if !req.Ansi {
-			rawText = stripANSI(rawText)
-		}
-		lines = splitTerminalLines(rawText)
-	}
-	selected := selectCaptureLines(lines, req.Start, req.End)
+	defer putCaptureScratch(rawBP, rawBuf)
+
+	output, selected, totalLines := captureRawLines(rawBuf, req.Ansi, req.Start, req.End)
 	return protocol.TerminalCaptureResult{
-		Output:     strings.Join(selected, "\n"),
+		Output:     output,
 		Lines:      selected,
-		TotalLines: len(lines),
+		TotalLines: totalLines,
 	}, nil
 }

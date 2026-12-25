@@ -367,7 +367,19 @@ func TestCrashWithinTheTrialGoesBack(t *testing.T) {
 	if f.rolledBack.Load() != 1 {
 		t.Fatalf("rolled back %d times", f.rolledBack.Load())
 	}
-	// The previous daemon has nothing to go back to, so its crash ends the balancer and the service manager takes over.
+}
+
+func TestCrashedDaemonIsStartedAgain(t *testing.T) {
+	f := startBalancer(t)
+	for range maxCrashes {
+		pid := f.Status().Members[0].PID
+		_, _ = f.get("/exit/9")
+		f.expect("1")
+		if st := f.Status().Members; len(st) != 1 || st[0].PID == pid {
+			t.Fatalf("members after a crash: %+v", st)
+		}
+	}
+	// One that keeps crashing ends the balancer, and the service manager takes over.
 	_, _ = f.get("/exit/9")
 	if err := <-f.done; err == nil || !strings.Contains(err.Error(), "code 9") {
 		t.Fatalf("run: %v", err)
