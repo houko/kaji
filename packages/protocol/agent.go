@@ -96,6 +96,8 @@ type ProviderSnapshotEntry struct {
 	Extends         string                 `json:"extends,omitempty"`
 	Controls        []AgentOptionControl   `json:"controls,omitempty"`
 	CatalogError    string                 `json:"catalogError,omitempty"`
+	// Steers says that a message can join a running turn of this provider. A daemon older than the field leaves it false.
+	Steers bool `json:"steers,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.

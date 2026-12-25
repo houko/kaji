@@ -279,6 +279,10 @@ func (r *Registry) CheckUpdates(ctx context.Context, force bool) []protocol.Prov
 
 // decorate fills a snapshot's update fields from the cached update checks.
 func (r *Registry) decorate(snap *protocol.ProviderSnapshotEntry) {
+	if p, ok := r.Get(snap.Provider); ok {
+		sp, ok := p.(SteeringProvider)
+		snap.Steers = ok && sp.SupportsSteering()
+	}
 	pp, ok := r.profile(snap.Provider)
 	if !ok || snap.BinaryPath == "" {
 		return

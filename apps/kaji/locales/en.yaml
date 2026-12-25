@@ -415,6 +415,10 @@ agentNoMessagesHint:
   message: Describe a task, reference files with @, or run a slash command.
 composerPlaceholder:
   message: Ask an agent to work on this workspace...
+composerQueues:
+  message: "{enter} queues a message for after this turn"
+composerQueuesOrSteers:
+  message: "{enter} queues a message, {steer} steers the running turn"
 composerProvider:
   message: Provider
 composerModel:

@@ -45,6 +45,12 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
+	placeholder := func() string {
+		if conversation.Running() {
+			return runningPlaceholder(cx, app, conversation.Agent().Provider)
+		}
+		return locales.AgentSplitPlaceholder(cx)
+	}
 
 	return core.View{
 		TestID: "pane-agent-split",
@@ -157,7 +163,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Draft:           app.SplitDraft.Get,
 								OnDraftChange:   app.SplitDraft.Set,
 								Label:           locales.AgentSplitPlaceholder(cx),
-								PlaceholderFunc: func() string { return locales.AgentSplitPlaceholder(cx) },
+								PlaceholderFunc: placeholder,
 								SendLabel:       locales.AgentSend(cx),
 								StopLabel:       locales.AgentStop(cx),
 								Running:         conversation.Running,
