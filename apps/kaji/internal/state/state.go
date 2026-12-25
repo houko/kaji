@@ -830,6 +830,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
+	s.watchDictation(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1740,6 +1741,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if text == "" {
 		return
 	}
+	s.EndDictation()
 
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {

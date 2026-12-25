@@ -53,6 +53,7 @@ What changed since the first release.
 ### Everything else
 
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
+- Dictation keeps what you type meanwhile, and stops when you send or open another conversation.
 - The terminal splits into nested panes.
 - The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
