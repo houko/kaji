@@ -127,6 +127,26 @@ paneBrowser:
   message: Browser
 paneScripts:
   message: Scripts
+paneRepository:
+  message: "Repository"
+repositoryUnavailable:
+  message: "No repository view for this workspace"
+repositoryAgentTitle:
+  message: "An agent is working here"
+repositoryAgentDesc:
+  message: "{agents} is running in this checkout. This changes its files or history."
+repositoryAgentContinue:
+  message: "Continue anyway"
+repositoryAgentHeld:
+  message: "Held back while an agent is working"
+repositoryFileChanged:
+  message: "The file changed meanwhile, so it was left alone"
+repositoryStashLeft:
+  message: "The connection was lost. If your changes are missing, look in the newest stash."
+repositoryOutsideWorkspace:
+  message: "{path} is outside this workspace's folder"
+repositoryNoWorkspace:
+  message: "No workspace is open for {path}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -3990,6 +4010,8 @@ daemonBusyKilnJobs:
   message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
 daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
+daemonBusyGitCommands:
+  message: "{count, plural, one {# Git command} other {# Git commands}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -8297,3 +8319,37 @@ settingsPlacementDisk:
   message: "Free disk space to keep"
 settingsPlacementDefault:
   message: "Default"
+officeLoading:
+  message: "Opening document…"
+officeProtected:
+  message: "This document is password-protected or in an older Office format, so it can’t be shown."
+officeTooLarge:
+  message: "This document is too large to show. The limit is {limit}."
+officeOpenFailed:
+  message: "Can’t open this document: {error}"
+officeOffline:
+  message: "This document has no offline copy."
+officeHostTooOld:
+  message: "Update Kaji on this host to save Office documents."
+officeSlide:
+  message: "Slide {number}"
+officeNotes:
+  message: "Speaker notes"
+officeChart:
+  message: "Chart (not shown)"
+officePicture:
+  message: "Picture (not shown)"
+officeObject:
+  message: "Object (not shown)"
+officeSlideFailed:
+  message: "This slide can’t be shown."
+officeSheetFailed:
+  message: "This sheet can’t be shown."
+officeSheets:
+  message: "Sheets"
+officeCell:
+  message: "Cell {cell}"
+officeCellPlaceholder:
+  message: "Value or =formula"
+officeEditText:
+  message: "Edit text"

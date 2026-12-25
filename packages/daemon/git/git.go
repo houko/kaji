@@ -40,6 +40,14 @@ type Service struct {
 	fetchedMu sync.Mutex
 	fetchedAt map[string]time.Time
 	signIns   signInCache
+	layouts   repoLayoutCache
+
+	commitDiffs      commitDiffCache
+	commitDiffFlight singleflight.Group
+	statusFlight     singleflight.Group
+	diffFlight       singleflight.Group
+	worktreeFlight   singleflight.Group
+	cleanupFlight    singleflight.Group
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -136,12 +144,15 @@ func (e *gitCmdError) output() string {
 
 // IsGitRepo reports whether cwd sits inside a git work tree.
 func (s *Service) IsGitRepo(ctx context.Context, cwd string) bool {
-	out, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree")
-	return err == nil && strings.TrimSpace(out) == "true"
+	_, ok := s.repoLayout(ctx, cwd)
+	return ok
 }
 
 // RepoRoot returns the top-level directory of the git repository containing cwd.
 func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.topLevel, nil
+	}
 	out, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
@@ -151,7 +162,10 @@ func (s *Service) RepoRoot(ctx context.Context, cwd string) (string, error) {
 
 // DirInRepo returns the path of cwd below the root of its repository, with slashes, and "" at the root or outside a repository.
 func (s *Service) DirInRepo(ctx context.Context, cwd string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(runGitOut(ctx, cwd, "rev-parse", "--show-prefix"), "\n"), "/")
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		return layout.dirInRepo
+	}
+	return ""
 }
 
 // RemoteURL returns the origin remote URL if configured.
@@ -175,15 +189,35 @@ func (s *Service) BranchRemote(ctx context.Context, cwd, branch string) string {
 
 // DefaultBranch guesses the repository's default branch (origin/HEAD -> main -> master -> current).
 func (s *Service) DefaultBranch(ctx context.Context, cwd string) string {
-	if out, err := runGit(ctx, cwd, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
-		branch := strings.TrimPrefix(strings.TrimSpace(out), "refs/remotes/origin/")
-		if branch != "" {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if branch, ok := readDirectDefaultBranch(layout); ok {
 			return branch
 		}
 	}
-	for _, candidate := range []string{"main", "master"} {
-		if _, err := runGit(ctx, cwd, "show-ref", "--verify", "--quiet", "refs/heads/"+candidate); err == nil {
-			return candidate
+	return s.defaultBranchViaGit(ctx, cwd)
+}
+
+func (s *Service) defaultBranchViaGit(ctx context.Context, cwd string) string {
+	if out, err := runGit(ctx, cwd, "for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"); err == nil {
+		var hasMain, hasMaster bool
+		for line := range strings.SplitSeq(out, "\n") {
+			ref, sym, _ := strings.Cut(line, "\t")
+			switch ref {
+			case "refs/remotes/origin/HEAD":
+				if branch, ok := strings.CutPrefix(strings.TrimSpace(sym), "refs/remotes/origin/"); ok && branch != "" {
+					return branch
+				}
+			case "refs/heads/main":
+				hasMain = true
+			case "refs/heads/master":
+				hasMaster = true
+			}
+		}
+		if hasMain {
+			return "main"
+		}
+		if hasMaster {
+			return "master"
 		}
 	}
 	if branch := s.CurrentBranch(ctx, cwd); branch != "" {
@@ -219,17 +253,49 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
-	where, err := runGit(ctx, cwd, "rev-parse", "--is-inside-work-tree", "--show-prefix")
-	inside, dir, _ := strings.Cut(where, "\n")
-	if err != nil || inside != "true" {
+	layout, ok := s.repoLayout(ctx, cwd)
+	if !ok {
 		return st
 	}
-	st.IsGitRepo, st.Dir = true, strings.TrimSuffix(strings.TrimSuffix(dir, "\n"), "/")
+	if ctx.Err() != nil {
+		return s.localStatusUncached(ctx, cwd, layout, baseBranch)
+	}
+	key := filepath.Clean(cwd) + "\x00" + baseBranch
+	runCtx := context.WithoutCancel(ctx)
+	ch := s.statusFlight.DoChan(key, func() (any, error) {
+		return s.localStatusUncached(runCtx, cwd, layout, baseBranch), nil
+	})
+	select {
+	case res := <-ch:
+		out := res.Val.(protocol.CheckoutStatus)
+		out.Cwd = cwd
+		if len(out.ConflictFiles) > 0 {
+			out.ConflictFiles = slices.Clone(out.ConflictFiles)
+		}
+		return out
+	case <-ctx.Done():
+		return st
+	}
+}
+
+func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout repoLayout, baseBranch string) protocol.CheckoutStatus {
+	st := protocol.CheckoutStatus{
+		Cwd:       cwd,
+		UpdatedAt: time.Now().UTC(),
+		IsGitRepo: true,
+		Dir:       layout.dirInRepo,
+	}
 	if baseBranch == "" {
-		baseBranch = s.DefaultBranch(ctx, cwd)
+		if branch, ok := readDirectDefaultBranch(layout); ok {
+			baseBranch = branch
+		} else {
+			baseBranch = s.defaultBranchViaGit(ctx, cwd)
+		}
 	}
 	st.BaseBranch = baseBranch
 
+	var untrackedPaths []string
+	hasUntrackedDir := false
 	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
 	if err == nil {
 		lines := strings.Split(out, "\x00")
@@ -267,6 +333,12 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 				}
 			case strings.HasPrefix(line, "? "):
 				st.Untracked++
+				p := line[2:]
+				if strings.HasSuffix(p, "/") {
+					hasUntrackedDir = true
+				} else if !hasUntrackedDir && layout.dirInRepo == "" {
+					untrackedPaths = append(untrackedPaths, p)
+				}
 			case strings.HasPrefix(line, "u "):
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
@@ -281,19 +353,38 @@ func (s *Service) LocalStatus(ctx context.Context, cwd string, baseBranch string
 		st.Operation = s.pausedOperation(ctx, cwd)
 	}
 
-	// Shortstat against HEAD for quick +add/-del indicator in sidebar.
-	head := "HEAD"
-	if st.HeadSHA == "" {
-		head = emptyTreeObjectID
+	needTrackedNumstat := st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0
+	needUntracked := st.Untracked > 0
+
+	var trackedAdd, trackedDel, untrackedAdd int
+	var wg sync.WaitGroup
+	if needTrackedNumstat {
+		head := "HEAD"
+		if st.HeadSHA == "" {
+			head = emptyTreeObjectID
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
+				trackedAdd, trackedDel = parseNumstatTotals(statOut)
+			}
+		}()
 	}
-	if statOut, err := runGit(ctx, cwd, "--no-optional-locks", "diff", head, "--numstat"); err == nil {
-		add, del := parseNumstatTotals(statOut)
-		st.Additions += add
-		st.Deletions += del
+	if needUntracked {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !hasUntrackedDir && layout.dirInRepo == "" && len(untrackedPaths) > 0 {
+				untrackedAdd = s.countUntrackedPathLines(ctx, cwd, untrackedPaths)
+			} else {
+				untrackedAdd = s.untrackedLines(ctx, cwd)
+			}
+		}()
 	}
-	if st.Untracked > 0 {
-		st.Additions += s.untrackedLines(ctx, cwd)
-	}
+	wg.Wait()
+	st.Additions += trackedAdd + untrackedAdd
+	st.Deletions += trackedDel
 	return st
 }
 
@@ -309,8 +400,12 @@ func (s *Service) untrackedLines(ctx context.Context, cwd string) int {
 	if err != nil {
 		return 0
 	}
+	return s.countUntrackedPathLines(ctx, cwd, nulList(out))
+}
+
+func (s *Service) countUntrackedPathLines(ctx context.Context, cwd string, paths []string) int {
 	lines, files, left := 0, 0, int64(untrackedMaxBytes)
-	for rel := range strings.SplitSeq(out, "\x00") {
+	for _, rel := range paths {
 		if rel == "" {
 			continue
 		}
@@ -377,6 +472,9 @@ func readWorkingFile(absPath string) ([]byte, error) {
 
 // ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
 func (s *Service) ownFile(root, path string) bool {
+	if s.Home == "" {
+		return false
+	}
 	home, err := os.Stat(s.Home)
 	if err != nil {
 		return false

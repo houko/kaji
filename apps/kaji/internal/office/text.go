@@ -1,0 +1,366 @@
+package office
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/beevik/etree"
+)
+
+// Block is a piece of a Word document or a presentation: one of its fields is set.
+type Block struct {
+	Paragraph *Paragraph
+	Table     *Table
+	Picture   *Picture
+	// Slide starts a slide with its number from 1, and Notes its speaker notes.
+	Slide int
+	Notes bool
+	// Other names content that is not shown, such as "chart".
+	Other string
+}
+
+// Paragraph is a paragraph of text. Key names it in Edits.
+type Paragraph struct {
+	Key  string
+	Runs []Run
+	// Heading is the level of a heading from 1, 0 for body text.
+	Heading int
+	// Marker is what stands before a list item, and Level how deep it is indented.
+	Marker string
+	Level  int
+	Align  string // "" | center | right
+}
+
+// Text is the paragraph without its formatting.
+func (p *Paragraph) Text() string {
+	var b strings.Builder
+	for _, r := range p.Runs {
+		b.WriteString(r.Text)
+	}
+	return b.String()
+}
+
+// Run is text of one look. A line break in it is "\n" and a tab "\t".
+type Run struct {
+	Text                            string
+	Bold, Italic, Underline, Strike bool
+	Color                           string // RRGGBB, or "" for the default
+}
+
+// Table is a table as rows of cells.
+type Table struct{ Rows [][]TableCell }
+
+// TableCell is a cell over Span columns.
+type TableCell struct {
+	Span   int
+	Blocks []Block
+}
+
+// Picture is a picture in the document's archive (Document.Media) and its size in points, 0 when the document gives none.
+type Picture struct {
+	Part          string
+	Width, Height float64
+}
+
+const emuPerPoint = 12700
+
+// piece is a stretch of a paragraph's text in one element: a text element, or a tab or line break that counts as one character.
+type piece struct {
+	el, run *etree.Element
+	text    string
+}
+
+func (p piece) plain() bool { return p.el.Tag == "t" }
+
+// prose reads and changes the paragraphs of one part. Word (w:) and PowerPoint (a:) write runs alike: r elements with an rPr and a t.
+type prose struct {
+	doc   *Document
+	part  string
+	edits Edits
+	count int
+	word  bool
+}
+
+// runHolders are the elements in a Word paragraph whose runs are part of its text. Deleted and moved-away text (del, moveFrom) is not.
+var runHolders = map[string]bool{"hyperlink": true, "ins": true, "moveTo": true, "smartTag": true, "sdt": true, "sdtContent": true, "fldSimple": true, "customXml": true, "dir": true, "bdo": true}
+
+func (w *prose) pieces(p *etree.Element) []piece {
+	var out []piece
+	for _, c := range p.ChildElements() {
+		switch {
+		case c.Tag == "r":
+			for _, t := range c.ChildElements() {
+				switch {
+				case t.Tag == "t":
+					out = append(out, piece{t, c, t.Text()})
+				case w.word && t.Tag == "tab":
+					out = append(out, piece{t, c, "\t"})
+				case w.word && (t.Tag == "cr" || t.Tag == "br" && (attr(t, "type") == "" || attr(t, "type") == "textWrapping")):
+					out = append(out, piece{t, c, "\n"})
+				}
+			}
+		case !w.word && c.Tag == "br":
+			out = append(out, piece{c, c, "\n"})
+		case w.word && runHolders[c.Tag]:
+			out = append(out, w.pieces(c)...)
+		}
+	}
+	return out
+}
+
+// paragraph reads p after applying its edit. Paragraphs are numbered in the order they are read, which edits do not change.
+func (w *prose) paragraph(p *etree.Element) *Paragraph {
+	key := fmt.Sprintf("%s#%d", w.part, w.count)
+	w.count++
+	if text, ok := w.edits[key]; ok {
+		w.setText(p, text)
+		w.doc.pkg.changed[w.part] = true
+	}
+	out := &Paragraph{Key: key}
+	for _, pc := range w.pieces(p) {
+		if pc.text == "" {
+			continue
+		}
+		look := w.look(child(pc.run, "rPr"))
+		if n := len(out.Runs); n > 0 {
+			last := out.Runs[n-1]
+			last.Text = ""
+			if last == look {
+				out.Runs[n-1].Text += pc.text
+				continue
+			}
+		}
+		look.Text = pc.text
+		out.Runs = append(out.Runs, look)
+	}
+	w.doc.texts[key] = out
+	return out
+}
+
+func (w *prose) look(pr *etree.Element) Run {
+	if pr == nil {
+		return Run{}
+	}
+	if !w.word {
+		on := func(name string) bool { v := attr(pr, name); return v == "1" || v == "true" }
+		strike := attr(pr, "strike")
+		underline := attr(pr, "u")
+		return Run{Bold: on("b"), Italic: on("i"), Underline: underline != "" && underline != "none", Strike: strike != "" && strike != "noStrike", Color: rgb(attr(child(pr, "solidFill", "srgbClr"), "val"))}
+	}
+	on := func(name string) bool {
+		e := child(pr, name)
+		if e == nil {
+			return false
+		}
+		switch attr(e, "val") {
+		case "0", "false", "off", "none":
+			return false
+		}
+		return true
+	}
+	return Run{Bold: on("b"), Italic: on("i"), Underline: on("u"), Strike: on("strike"), Color: rgb(attr(child(pr, "color"), "val"))}
+}
+
+// rgb returns v when it is a color as RRGGBB, else "".
+func rgb(v string) string {
+	if len(v) != 6 || strings.Trim(v, "0123456789abcdefABCDEF") != "" {
+		return ""
+	}
+	return v
+}
+
+// setText changes p's text to text. Only what differs is touched, so words that stay keep their formatting, links and fields, and new ones take the look of the text before them.
+func (w *prose) setText(p *etree.Element, text string) {
+	text = clean(text)
+	pieces := w.pieces(p)
+	var old strings.Builder
+	for _, pc := range pieces {
+		old.WriteString(pc.text)
+	}
+	from, to, added := difference(old.String(), text)
+	if from == to && added == "" {
+		return
+	}
+
+	// The new text goes after the character before it, or before the first one when it leads.
+	var host *piece
+	offset, at := 0, 0
+	var gone []*etree.Element
+	for i := range pieces {
+		pc := &pieces[i]
+		start, end := at, at+len(pc.text)
+		at = end
+		if i == 0 && from == 0 || start < from && from <= end {
+			host, offset = pc, from-start
+		}
+		cutFrom, cutTo := max(from, start), min(to, end)
+		switch {
+		case cutFrom >= cutTo:
+		case pc.plain():
+			pc.text = pc.text[:cutFrom-start] + pc.text[cutTo-start:]
+			w.setPiece(pc)
+		default:
+			gone = append(gone, pc.el)
+		}
+	}
+	if host != nil && host.plain() && !strings.ContainsAny(added, w.breaks()) {
+		host.text = host.text[:offset] + added + host.text[offset:]
+		w.setPiece(host)
+	} else {
+		w.insert(p, host, offset, added)
+	}
+	for _, el := range gone {
+		el.Parent().RemoveChild(el)
+	}
+}
+
+// breaks are the characters that are elements of their own instead of text.
+func (w *prose) breaks() string {
+	if w.word {
+		return "\n\t"
+	}
+	return "\n"
+}
+
+func (w *prose) setPiece(pc *piece) {
+	pc.el.SetText(pc.text)
+	if w.word && strings.TrimSpace(pc.text) != pc.text {
+		pc.el.CreateAttr("xml:space", "preserve")
+	}
+}
+
+// insert puts text into p after the first offset bytes of host, which for a break are 0 or 1, or as p's only text when host is nil.
+func (w *prose) insert(p *etree.Element, host *piece, offset int, text string) {
+	name := func(tag string) string {
+		if p.Space == "" {
+			return tag
+		}
+		return p.Space + ":" + tag
+	}
+	newRun := func() *etree.Element {
+		run := etree.NewElement(name("r"))
+		var pr *etree.Element
+		switch {
+		case host != nil:
+			pr = child(host.run, "rPr")
+		case w.word:
+			pr = child(p, "pPr", "rPr")
+		default:
+			pr = child(p, "endParaRPr")
+		}
+		if pr != nil {
+			pr = pr.Copy()
+			pr.Tag = "rPr"
+			run.AddChild(pr)
+		}
+		return run
+	}
+	// The new runs go after host's run, which is cut in two when the text goes into its middle.
+	parent, index := p, -1
+	var rest *etree.Element
+	switch {
+	case host != nil && !host.plain() && offset == 0:
+		parent, index = host.run.Parent(), host.run.Index()
+	case host != nil:
+		parent, index = host.run.Parent(), host.run.Index()+1
+		if host.run != host.el {
+			after := host.el.Index() + 1
+			tail := newRun()
+			if host.plain() && offset < len(host.text) {
+				t := tail.CreateElement(name("t"))
+				w.setPiece(&piece{el: t, text: host.text[offset:]})
+				host.text = host.text[:offset]
+				w.setPiece(host)
+			}
+			for len(host.run.Child) > after {
+				tail.AddChild(host.run.Child[after])
+			}
+			if len(tail.ChildElements()) > 1 || len(tail.ChildElements()) == 1 && tail.ChildElements()[0].Tag != "rPr" {
+				rest = tail
+			}
+		}
+	case child(p, "endParaRPr") != nil:
+		index = child(p, "endParaRPr").Index()
+	default:
+		index = len(p.Child)
+	}
+	add := func(e *etree.Element) {
+		parent.InsertChildAt(index, e)
+		index++
+	}
+	for text != "" {
+		n := strings.IndexAny(text, w.breaks())
+		if n != 0 {
+			if n < 0 {
+				n = len(text)
+			}
+			run := newRun()
+			w.setPiece(&piece{el: run.CreateElement(name("t")), text: text[:n]})
+			add(run)
+			text = text[n:]
+			continue
+		}
+		run := newRun()
+		switch {
+		case !w.word:
+			br := etree.NewElement(name("br"))
+			if pr := child(run, "rPr"); pr != nil {
+				br.AddChild(pr)
+			}
+			run = br
+		case text[0] == '\t':
+			run.CreateElement(name("tab"))
+		default:
+			run.CreateElement(name("br"))
+		}
+		add(run)
+		text = text[1:]
+	}
+	if rest != nil {
+		add(rest)
+	}
+}
+
+// clean drops the characters XML cannot hold and makes every line end "\n".
+func clean(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	return strings.Map(func(r rune) rune {
+		if r < ' ' && r != '\n' && r != '\t' || r == 0xFFFE || r == 0xFFFF || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// difference returns the bytes from..to of old that added replaces to make it next, on rune boundaries.
+func difference(old, next string) (from, to int, added string) {
+	for from < len(old) && from < len(next) {
+		a, n := utf8.DecodeRuneInString(old[from:])
+		b, m := utf8.DecodeRuneInString(next[from:])
+		if a != b || n != m {
+			break
+		}
+		from += n
+	}
+	to = len(old)
+	end := len(next)
+	for to > from && end > from {
+		a, n := utf8.DecodeLastRuneInString(old[from:to])
+		b, m := utf8.DecodeLastRuneInString(next[from:end])
+		if a != b || n != m {
+			break
+		}
+		to -= n
+		end -= m
+	}
+	return from, to, next[from:end]
+}
+
+// size reads the width and height attributes of e, in EMU.
+func size(e *etree.Element, width, height string) (float64, float64) {
+	var w, h float64
+	_, _ = fmt.Sscan(attr(e, width), &w)
+	_, _ = fmt.Sscan(attr(e, height), &h)
+	return w / emuPerPoint, h / emuPerPoint
+}

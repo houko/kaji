@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS creation_receipts (
 	snapshot TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_creation_receipts_updated ON creation_receipts(updated_at);
 
 CREATE TABLE IF NOT EXISTS message_receipts (
 	agent_id TEXT NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS message_receipts (
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (agent_id, message_id)
 );
+CREATE INDEX IF NOT EXISTS idx_message_receipts_updated ON message_receipts(updated_at);
 
 CREATE TABLE IF NOT EXISTS placement_receipts (
 	key TEXT PRIMARY KEY,
@@ -79,14 +81,21 @@ func (s *Store) migrateReceipts() error {
 func (s *Store) PruneReceipts(cutoff time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`DELETE FROM creation_receipts WHERE updated_at < ?`, cutoff.UnixNano()); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`DELETE FROM placement_receipts WHERE updated_at < ?`, cutoff.UnixNano()); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM creation_receipts WHERE updated_at < ?`, cutoff.UnixNano()); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`DELETE FROM message_receipts WHERE updated_at < ?`, cutoff.UnixNano())
-	return err
+	if _, err := tx.Exec(`DELETE FROM placement_receipts WHERE updated_at < ?`, cutoff.UnixNano()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM message_receipts WHERE updated_at < ?`, cutoff.UnixNano()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) GetPlacementReceipt(key string) (r PlacementReceipt, ok bool, err error) {
@@ -116,8 +125,9 @@ func (s *Store) SavePlacementReceipt(key string, r PlacementReceipt) error {
 }
 
 func (s *Store) GetCreationReceipt(identity string) (CreationReceipt, bool, error) {
-	var fp, inFlight, raw string
-	err := s.db.QueryRow(`SELECT fingerprint, in_flight, snapshot FROM creation_receipts WHERE identity = ?`, identity).Scan(&fp, &inFlight, &raw)
+	var fp, inFlight string
+	var raw []byte
+	err := s.roDB().QueryRow(`SELECT fingerprint, in_flight, snapshot FROM creation_receipts WHERE identity = ?`, identity).Scan(&fp, &inFlight, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CreationReceipt{}, false, nil
 	}
@@ -125,7 +135,7 @@ func (s *Store) GetCreationReceipt(identity string) (CreationReceipt, bool, erro
 		return CreationReceipt{}, false, err
 	}
 	r := CreationReceipt{Fingerprint: fp, InFlight: protocol.CreationStage(inFlight)}
-	return r, true, json.Unmarshal([]byte(raw), &r.Snapshot)
+	return r, true, json.Unmarshal(raw, &r.Snapshot)
 }
 
 func (s *Store) SaveCreationReceipt(identity string, r CreationReceipt) error {
@@ -145,7 +155,7 @@ func (s *Store) SaveCreationReceipt(identity string, r CreationReceipt) error {
 
 func (s *Store) GetMessageReceipt(agentID, messageID string) (MessageReceipt, bool, error) {
 	var r MessageReceipt
-	err := s.db.QueryRow(`SELECT fingerprint, state FROM message_receipts WHERE agent_id = ? AND message_id = ?`, agentID, messageID).Scan(&r.Fingerprint, &r.State)
+	err := s.roDB().QueryRow(`SELECT fingerprint, state FROM message_receipts WHERE agent_id = ? AND message_id = ?`, agentID, messageID).Scan(&r.Fingerprint, &r.State)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MessageReceipt{}, false, nil
 	}

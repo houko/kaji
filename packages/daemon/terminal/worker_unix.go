@@ -3,7 +3,7 @@
 package terminal
 
 import (
-	"bytes"
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -83,14 +83,14 @@ func writeFrame(w io.Writer, kind byte, payload []byte) error {
 	var hdr [5]byte
 	hdr[0] = kind
 	binary.BigEndian.PutUint32(hdr[1:5], uint32(len(payload)))
-	if _, err := w.Write(hdr[:]); err != nil {
+	if len(payload) == 0 {
+		_, err := w.Write(hdr[:])
 		return err
 	}
-	if len(payload) > 0 {
-		_, err := w.Write(payload)
-		return err
-	}
-	return nil
+	// Use writev on net.Conn (Unix domain socket) to coalesce header+payload into one syscall.
+	bufs := net.Buffers{hdr[:], payload}
+	_, err := bufs.WriteTo(w)
+	return err
 }
 
 func readFrame(r io.Reader) (byte, []byte, error) {
@@ -149,7 +149,7 @@ func RunWorker(opts WorkerOptions) error {
 
 	var (
 		mu         sync.Mutex
-		scrollback bytes.Buffer
+		scrollback scrollbackRing
 		activeConn net.Conn
 		writeMu    sync.Mutex
 		exited     bool
@@ -175,16 +175,13 @@ func RunWorker(opts WorkerOptions) error {
 	// Read PTY output -> scrollback + current daemon connection.
 	go func() {
 		defer close(done)
-		buf := make([]byte, 8192)
+		buf := make([]byte, 32*1024)
 		for {
 			n, rerr := proc.RW.Read(buf)
 			if n > 0 {
-				chunk := append([]byte(nil), buf[:n]...)
+				chunk := buf[:n]
 				mu.Lock()
 				scrollback.Write(chunk)
-				if scrollback.Len() > maxScrollbackBytes {
-					scrollback.Next(scrollback.Len() - maxScrollbackBytes)
-				}
 				if emu != nil {
 					emu.Feed(chunk)
 				}
@@ -225,7 +222,7 @@ func RunWorker(opts WorkerOptions) error {
 				snap = emu.Snapshot()
 			}
 			if snap == nil {
-				snap = append([]byte(nil), scrollback.Bytes()...)
+				snap = scrollback.Bytes()
 			}
 			isExited := exited
 			code := exitCode
@@ -251,8 +248,9 @@ func RunWorker(opts WorkerOptions) error {
 					}
 					mu.Unlock()
 				}()
+				br := bufio.NewReaderSize(c, 32*1024)
 				for {
-					kind, payload, rerr := readFrame(c)
+					kind, payload, rerr := readFrame(br)
 					if rerr != nil {
 						return
 					}
@@ -313,8 +311,9 @@ func dialWorkerProcess(link workerlink.Dialer, socketPath, metaPath, shell strin
 
 	go func() {
 		defer pw.Close()
+		br := bufio.NewReaderSize(conn, 32*1024)
 		for {
-			kind, payload, rerr := readFrame(conn)
+			kind, payload, rerr := readFrame(br)
 			if rerr != nil {
 				wc.finishExit(0)
 				return
@@ -520,6 +519,7 @@ func (m *Manager) RestoreDetached() int {
 		}
 		s := m.newSession(info, proc, meta.Token)
 		m.sessions[info.ID] = s
+		m.slots[info.Slot] = s
 		m.mu.Unlock()
 
 		go m.readLoop(s)

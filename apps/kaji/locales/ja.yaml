@@ -120,6 +120,26 @@ paneBrowser:
   message: ブラウザ
 paneScripts:
   message: スクリプト
+paneRepository:
+  message: "リポジトリ"
+repositoryUnavailable:
+  message: "このワークスペースにはリポジトリビューがありません"
+repositoryAgentTitle:
+  message: "エージェントが作業中です"
+repositoryAgentDesc:
+  message: "{agents} がこのチェックアウトで実行中です。この操作はファイルまたは履歴を変更します。"
+repositoryAgentContinue:
+  message: "続行する"
+repositoryAgentHeld:
+  message: "エージェントが作業中のため実行しませんでした"
+repositoryFileChanged:
+  message: "その間にファイルが変更されたため、書き込みませんでした"
+repositoryStashLeft:
+  message: "接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してください"
+repositoryOutsideWorkspace:
+  message: "{path} はこのワークスペースのフォルダーの外にあります"
+repositoryNoWorkspace:
+  message: "{path} を開いているワークスペースはありません"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -3933,6 +3953,8 @@ daemonBusyKilnJobs:
   message: "Kiln ジョブ {count} 件"
 daemonBusyOAuthFlows:
   message: "OAuth 認証 {count} 件"
+daemonBusyGitCommands:
+  message: "Git コマンド {count} 件"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -8197,3 +8219,37 @@ settingsPlacementDisk:
   message: "残しておくディスクの空き"
 settingsPlacementDefault:
   message: "既定"
+officeLoading:
+  message: "文書を開いています…"
+officeProtected:
+  message: "この文書はパスワードで保護されているか、古い Office 形式のため表示できません。"
+officeTooLarge:
+  message: "この文書は大きすぎて表示できません。上限は {limit} です。"
+officeOpenFailed:
+  message: "この文書を開けません: {error}"
+officeOffline:
+  message: "この文書のオフラインコピーはありません。"
+officeHostTooOld:
+  message: "Office 文書を保存するには、このホストの Kaji を更新してください。"
+officeSlide:
+  message: "スライド {number}"
+officeNotes:
+  message: "発表者ノート"
+officeChart:
+  message: "グラフ（表示できません）"
+officePicture:
+  message: "画像（表示できません）"
+officeObject:
+  message: "オブジェクト（表示できません）"
+officeSlideFailed:
+  message: "このスライドは表示できません。"
+officeSheetFailed:
+  message: "このシートは表示できません。"
+officeSheets:
+  message: "シート"
+officeCell:
+  message: "セル {cell}"
+officeCellPlaceholder:
+  message: "値または =数式"
+officeEditText:
+  message: "テキストを編集"

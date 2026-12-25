@@ -28,6 +28,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -73,6 +74,8 @@ const (
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
 	PaneDesign   PaneKind = "design"
+	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
+	PaneRepository PaneKind = "repository"
 	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
 	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
@@ -111,7 +114,8 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
-	ImageData      []byte // image tabs: raw bytes for the preview
+	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
+	DataError      string // why Data could not be loaded
 	SubscriptionID string
 	DiskState      string // "" | DiskChanged | DiskDeleted
 	DiskRevision   string // revision found on disk while DiskState is DiskChanged
@@ -120,6 +124,9 @@ type OpenFileTab struct {
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
+func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
 
 // LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
 type LiveTerminal struct {
@@ -972,6 +979,16 @@ func (s *AppState) dialing(seq uint64) bool {
 func (s *AppState) Client() *client.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.client
+}
+
+// HostClient is the connection to the host hostID, or nil while the app has none to it.
+func (s *AppState) HostClient(hostID string) *client.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil || s.clientHostID != hostID {
+		return nil
+	}
 	return s.client
 }
 

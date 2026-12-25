@@ -189,7 +189,17 @@ func (m *Monitor) Usage(ctx context.Context) ([]protocol.ResourceUsage, error) {
 	}
 	m.sampleMu.Lock()
 	defer m.sampleMu.Unlock()
-	procs, err := m.sys.processes(ctx)
+	var (
+		procs []procInfo
+		err   error
+	)
+	if tp, ok := m.sys.(interface {
+		processesForOwners(context.Context, []Owner) ([]procInfo, error)
+	}); ok {
+		procs, err = tp.processesForOwners(ctx, owners)
+	} else {
+		procs, err = m.sys.processes(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

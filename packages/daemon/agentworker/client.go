@@ -31,8 +31,9 @@ type client struct {
 
 	mu   sync.Mutex
 	cond *sync.Cond // signals new events, registrations and the end of the connection
-	// queue holds the events received and not applied yet.
+	// queue holds the events received and not applied yet; qHead is the index of the next item to dequeue.
 	queue     []entry
+	qHead     int
 	turns     map[string]*clientTurn
 	discarded map[string]bool
 	asks      map[string]context.CancelFunc
@@ -181,7 +182,7 @@ func (c *client) detach() {
 func (c *client) busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.turns) > 0 || len(c.queue) > 0 || c.background > 0 || len(c.subagents) > 0 || len(c.asks) > 0
+	return len(c.turns) > 0 || len(c.queue)-c.qHead > 0 || c.background > 0 || len(c.subagents) > 0 || len(c.asks) > 0
 }
 
 // exit ends the worker and its session.
@@ -374,8 +375,19 @@ func (c *client) resume(req providers.TurnRequest, drained func()) {
 	}
 }
 
+// isOutputEntry reports whether e only forwards turn output to turn.sink without changing client state or sending an ack.
+func isOutputEntry(e *entry) bool {
+	switch e.Kind {
+	case kindReasoning, kindAssistant, kindToolStart, kindToolEnd, kindTodos, kindNotice, kindUsage, kindObserved, kindInfo:
+		return true
+	}
+	return false
+}
+
 // run applies the worker's events in order.
 func (c *client) run() {
+	var work []entry
+	var smallBatch [64]entry
 	for {
 		c.mu.Lock()
 		for {
@@ -383,57 +395,151 @@ func (c *client) run() {
 				c.mu.Unlock()
 				return
 			}
-			if len(c.queue) > 0 && c.readyLocked(c.queue[0]) {
+			if c.qHead < len(c.queue) && c.readyLocked(&c.queue[c.qHead]) {
 				break
 			}
 			c.cond.Wait()
 		}
-		e := c.queue[0]
-		c.queue = c.queue[1:]
-		turn := c.turns[e.TurnID]
-		skip := e.TurnID != "" && c.discarded[e.TurnID]
+		first := &c.queue[c.qHead]
+		turnID := first.TurnID
+		turn := c.turns[turnID]
+		skip := turnID != "" && c.discarded[turnID]
 		session := c.session
+		pureOutput := isOutputEntry(first)
+		var batch []entry
+		usedWork := false
+		if pureOutput {
+			// Find the maximal contiguous run of pure-output entries for the same turn.
+			end := c.qHead + 1
+			for end < len(c.queue) {
+				cur := &c.queue[end]
+				if cur.TurnID != turnID || !isOutputEntry(cur) {
+					break
+				}
+				end++
+			}
+			count := end - c.qHead
+			if count <= len(smallBatch) {
+				// Copy small bursts into stack buffer so c.queue keeps its allocated capacity.
+				copy(smallBatch[:count], c.queue[c.qHead:end])
+				clear(c.queue[c.qHead:end])
+				c.qHead = end
+				if c.qHead == len(c.queue) {
+					c.queue = c.queue[:0]
+					c.qHead = 0
+				} else if c.qHead >= 256 && c.qHead*2 >= len(c.queue) {
+					kept := copy(c.queue, c.queue[c.qHead:])
+					clear(c.queue[kept:])
+					c.queue = c.queue[:kept]
+					c.qHead = 0
+				}
+				batch = smallBatch[:count]
+			} else if c.qHead == 0 && end == len(c.queue) {
+				// Zero-copy swap for large bursts: ping-pong reusable buffers.
+				work, c.queue = c.queue, work[:0]
+				batch = work
+				usedWork = true
+			} else {
+				work = append(work[:0], c.queue[c.qHead:end]...)
+				clear(c.queue[c.qHead:end])
+				c.qHead = end
+				if c.qHead == len(c.queue) {
+					c.queue = c.queue[:0]
+					c.qHead = 0
+				} else if c.qHead >= 256 && c.qHead*2 >= len(c.queue) {
+					kept := copy(c.queue, c.queue[c.qHead:])
+					clear(c.queue[kept:])
+					c.queue = c.queue[:kept]
+					c.qHead = 0
+				}
+				batch = work
+				usedWork = true
+			}
+		} else {
+			smallBatch[0] = *first
+			*first = entry{}
+			c.qHead++
+			if c.qHead == len(c.queue) {
+				c.queue = c.queue[:0]
+				c.qHead = 0
+			} else if c.qHead >= 256 && c.qHead*2 >= len(c.queue) {
+				kept := copy(c.queue, c.queue[c.qHead:])
+				clear(c.queue[kept:])
+				c.queue = c.queue[:kept]
+				c.qHead = 0
+			}
+			batch = smallBatch[:1]
+		}
 		c.mu.Unlock()
-		if !skip {
-			c.apply(e, turn, session)
+
+		if skip {
+			clear(batch)
+			if usedWork {
+				if cap(work) > 16384 {
+					work = nil
+				} else {
+					work = work[:0]
+				}
+			}
+			continue
+		}
+		if !pureOutput {
+			c.apply(&batch[0], turn, session)
+			batch[0] = entry{}
+			continue
+		}
+		sink := turn.sink
+		for i := range batch {
+			applyOutput(sink, &batch[i])
+			batch[i] = entry{}
+		}
+		if usedWork {
+			if cap(work) > 16384 {
+				work = nil
+			} else {
+				work = work[:0]
+			}
 		}
 	}
 }
 
 // readyLocked reports whether the receiver of e is known: after a restart the agent manager takes sessions and turns up one by one. Caller holds c.mu.
-func (c *client) readyLocked(e entry) bool {
+func (c *client) readyLocked(e *entry) bool {
 	if e.TurnID == "" || e.Kind == kindBegin {
 		return c.session != nil || c.discarded[e.TurnID]
 	}
 	return c.turns[e.TurnID] != nil || c.discarded[e.TurnID]
 }
 
-func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest) {
+func (c *client) apply(e *entry, turn *clientTurn, session *providers.TurnRequest) {
 	switch e.Kind {
 	case kindBackground:
+		bg := e.background()
 		c.mu.Lock()
-		c.background = len(e.Background)
+		c.background = len(bg)
 		c.mu.Unlock()
 		c.noteActivity()
 		if session.Background != nil {
-			session.Background.OnBackgroundWork(e.Background)
+			session.Background.OnBackgroundWork(bg)
 		}
 	case kindSubagent:
-		if ev := e.Subagent; ev.Type == providers.SubagentUpsert && ev.Status != "" {
-			c.mu.Lock()
-			if ev.Status.Finished() {
-				delete(c.subagents, ev.ID)
-			} else {
-				c.subagents[ev.ID] = true
+		if ev := e.subagent(); ev != nil {
+			if ev.Type == providers.SubagentUpsert && ev.Status != "" {
+				c.mu.Lock()
+				if ev.Status.Finished() {
+					delete(c.subagents, ev.ID)
+				} else {
+					c.subagents[ev.ID] = true
+				}
+				c.mu.Unlock()
+				c.noteActivity()
 			}
-			c.mu.Unlock()
-			c.noteActivity()
-		}
-		if session.Background != nil {
-			session.Background.OnSubagent(*e.Subagent)
+			if session.Background != nil {
+				session.Background.OnSubagent(*ev)
+			}
 		}
 	case kindHarness:
-		providers.SetHarnessProcesses(c.agentID, e.Harness)
+		providers.SetHarnessProcesses(c.agentID, e.harness())
 	case kindReplayed:
 		c.mu.Lock()
 		drained := c.drained
@@ -450,10 +556,10 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 		if turn != nil {
 			req, ctx = &turn.req, turn.ctx
 		}
-		c.ask(ctx, req, e)
+		c.ask(ctx, req, *e)
 	case kindAskCancel:
 		c.mu.Lock()
-		cancel := c.asks[e.AskID]
+		cancel := c.asks[e.askID()]
 		c.mu.Unlock()
 		if cancel != nil {
 			cancel()
@@ -463,14 +569,15 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 		keeper := c.commands
 		c.mu.Unlock()
 		if keeper != nil {
-			keeper.SetCommands(e.Commands)
+			keeper.SetCommands(e.commands())
 		}
 	case kindDone:
-		if e.Result != nil {
-			turn.result = *e.Result
+		if res := e.result(); res != nil {
+			turn.result = *res
 		}
-		turn.err = e.Err.error()
-		turn.result.Settle = func() { c.tell(methodSettle, turnParams{TurnID: e.TurnID}) }
+		turn.err = e.wireErr().error()
+		turnID := e.TurnID
+		turn.result.Settle = func() { c.tell(methodSettle, turnParams{TurnID: turnID}) }
 		turn.cancel()
 		close(turn.done)
 	default:
@@ -481,29 +588,29 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 	}
 }
 
-func applyOutput(sink providers.EventSink, e entry) {
+func applyOutput(sink providers.EventSink, e *entry) {
 	switch e.Kind {
 	case kindReasoning:
 		sink.OnReasoningDelta(e.Text)
 	case kindAssistant:
 		sink.OnAssistantDelta(e.Text)
 	case kindToolStart:
-		sink.OnToolCallStart(e.CallID, e.Tool, e.Detail)
+		sink.OnToolCallStart(e.CallID, e.Tool, e.detail())
 	case kindToolEnd:
-		sink.OnToolCallUpdate(e.CallID, e.Status, e.Detail)
+		sink.OnToolCallUpdate(e.CallID, e.status(), e.detail())
 	case kindTodos:
-		sink.OnTodos(e.Todos)
+		sink.OnTodos(e.todos())
 	case kindNotice:
-		sink.OnNotice(e.Severity, e.Text)
+		sink.OnNotice(e.severity(), e.Text)
 	case kindUsage:
-		sink.OnUsage(*e.Usage)
+		sink.OnUsage(*e.usageVal())
 	case kindObserved:
 		if s, ok := sink.(providers.UsageObserverSink); ok {
-			s.OnUsageObserved(*e.Observed)
+			s.OnUsageObserved(*e.observed())
 		}
 	case kindInfo:
 		if s, ok := sink.(providers.SessionInfoSink); ok {
-			s.OnSessionInfo(*e.Info)
+			s.OnSessionInfo(*e.info())
 		}
 	}
 }
@@ -542,15 +649,16 @@ func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) 
 
 // ask shows a prompt to the user and sends the answer to the worker. A prompt nobody answered before the daemon closed stays with the worker, which shows it to the next one.
 func (c *client) ask(ctx context.Context, req *providers.TurnRequest, e entry) {
+	askID := e.askID()
 	ctx, cancel := context.WithCancel(ctx)
 	c.mu.Lock()
-	c.asks[e.AskID] = cancel
+	c.asks[askID] = cancel
 	c.mu.Unlock()
 	go func() {
 		defer func() {
 			cancel()
 			c.mu.Lock()
-			delete(c.asks, e.AskID)
+			delete(c.asks, askID)
 			c.mu.Unlock()
 		}()
 		go func() {
@@ -560,17 +668,17 @@ func (c *client) ask(ctx context.Context, req *providers.TurnRequest, e entry) {
 			case <-ctx.Done():
 			}
 		}()
-		a := answerParams{AskID: e.AskID}
+		a := answerParams{AskID: askID}
 		var err error
 		if e.Kind == kindPermission {
 			var resp protocol.PermissionResponseRequest
-			resp, err = req.AskPermissionDetailed(ctx, *e.Permission)
+			resp, err = req.AskPermissionDetailed(ctx, *e.permission())
 			a.Permission = &resp
 		} else if req.AskQuestion == nil {
 			err = errors.New("nobody can answer questions of this agent")
 		} else {
 			var resp protocol.QuestionAnswerRequest
-			resp, err = req.AskQuestion(ctx, *e.Question)
+			resp, err = req.AskQuestion(ctx, *e.question())
 			a.Question = &resp
 		}
 		if ctx.Err() != nil {

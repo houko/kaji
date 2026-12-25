@@ -24,9 +24,10 @@ const (
 	BusyWorkMove     = "move"
 	BusyWorkKiln     = "kiln"
 	BusyWorkOAuth    = "oauth"
+	BusyWorkGit      = "git"
 )
 
-// DaemonBusy is the work a daemon restart would cut short. Running turns, counting an agent whose subagents outlived its turn as one, schedule runs, workflow runs, agent moves, Kiln jobs and OAuth flows block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
+// DaemonBusy is the work a daemon restart would cut short. Running turns, counting an agent whose subagents outlived its turn as one, schedule runs, workflow runs, agent moves, Kiln jobs, OAuth flows and the Git commands of a repository view block a restart. Terminals and the turns that run in a worker process go on without the daemon, so they are only counted, and so is a schedule or workflow run that waits for such a turn: the next daemon waits on.
 type DaemonBusy struct {
 	Busy               bool `json:"busy"`
 	RunningTurns       int  `json:"runningTurns"`
@@ -36,6 +37,7 @@ type DaemonBusy struct {
 	ActiveMoves        int  `json:"activeMoves"`
 	KilnJobs           int  `json:"kilnJobs,omitempty"`
 	OAuthFlows         int  `json:"oauthFlows,omitempty"`
+	GitCommands        int  `json:"gitCommands,omitempty"`
 	Terminals          int  `json:"terminals"`
 	// DetachedTurns counts the running turns, and the agents whose subagents outlived their turn, that a restart does not interrupt.
 	DetachedTurns int `json:"detachedTurns,omitempty"`
@@ -49,7 +51,7 @@ type DaemonBusy struct {
 
 // DaemonBusyWork is one piece of work that blocks a restart.
 type DaemonBusyWork struct {
-	Kind  string `json:"kind"` // BusyWorkTurn | BusyWorkSchedule | BusyWorkWorkflow | BusyWorkMove | BusyWorkKiln | BusyWorkOAuth
+	Kind  string `json:"kind"` // BusyWorkTurn | BusyWorkSchedule | BusyWorkWorkflow | BusyWorkMove | BusyWorkKiln | BusyWorkOAuth | BusyWorkGit
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
 }

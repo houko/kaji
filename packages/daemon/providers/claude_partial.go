@@ -42,7 +42,7 @@ type claudeLiveMessage struct {
 type claudeLiveBlock struct {
 	index int
 	kind  string // "text" or "thinking"
-	text  string
+	text  strings.Builder
 }
 
 // handlePartial shows what the model adds to the main thread's reply. A subagent's timeline takes complete frames only, and the summary a compaction writes is no reply.
@@ -79,7 +79,7 @@ func (s *claudeSession) handlePartial(ev map[string]any) {
 		if text == "" {
 			return
 		}
-		b.text += text
+		b.text.WriteString(text)
 		if b.kind == "thinking" {
 			turn.sink.OnReasoningDelta(text)
 			return
@@ -140,7 +140,7 @@ func (l *claudeLiveMessage) rest(id, kind, full string) string {
 }
 
 func (b *claudeLiveBlock) shown(kind string) bool {
-	return b.kind == kind && strings.TrimSpace(b.text) != ""
+	return b.kind == kind && b.text.Len() > 0 && strings.TrimSpace(b.text.String()) != ""
 }
 
 // missing returns the end of full that was not streamed, and whether full is this block at all. Claude Code can trim a complete block, and a stopped one can be shorter than what was streamed.
@@ -148,8 +148,9 @@ func (b *claudeLiveBlock) missing(kind, full string) (string, bool) {
 	if !b.shown(kind) {
 		return "", false
 	}
-	if more, ok := strings.CutPrefix(full, b.text); ok {
+	streamed := b.text.String()
+	if more, ok := strings.CutPrefix(full, streamed); ok {
 		return more, true
 	}
-	return "", strings.HasPrefix(strings.TrimSpace(b.text), strings.TrimSpace(full))
+	return "", strings.HasPrefix(strings.TrimSpace(streamed), strings.TrimSpace(full))
 }

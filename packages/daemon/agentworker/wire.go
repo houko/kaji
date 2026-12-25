@@ -67,13 +67,51 @@ const (
 	kindReplayed entryKind = "replayed"
 )
 
-// entry is one event of a worker's log. Which fields are set depends on Kind.
+// entry is one event of a worker's log. Hot streaming text/tool fields live inline (96 bytes total)
+// while infrequent payload fields live behind extra *entryExtra.
 type entry struct {
+	Seq    uint64
+	Kind   entryKind
+	TurnID string
+	Text   string
+	CallID string
+	Tool   string
+	extra  *entryExtra
+}
+
+type entryExtra struct {
+	AskID      string
+	Severity   string
+	Status     protocol.ToolCallStatus
+	Detail     *protocol.ToolCallDetail
+	Todos      []protocol.TodoItem
+	Usage      *protocol.AgentUsage
+	Observed   *usage.Observation
+	Info       *providers.SessionInfo
+	Commands   []protocol.SlashCommand
+	Result     *providers.TurnResult
+	Err        *wireError
+	Permission *protocol.AgentPermissionRequest
+	Question   *protocol.AgentQuestionRequest
+	Background []providers.BackgroundWorkInput
+	Subagent   *providers.SubagentEvent
+	Harness    []providers.HarnessProcess
+}
+
+type entryHotWire struct {
 	Seq    uint64    `json:"seq"`
 	Kind   entryKind `json:"kind"`
 	TurnID string    `json:"turnId,omitempty"`
-	AskID  string    `json:"askId,omitempty"`
+	Text   string    `json:"text,omitempty"`
+	CallID string    `json:"callId,omitempty"`
+	Tool   string    `json:"tool,omitempty"`
+}
 
+type entryFullWire struct {
+	Seq        uint64                           `json:"seq"`
+	Kind       entryKind                        `json:"kind"`
+	TurnID     string                           `json:"turnId,omitempty"`
+	AskID      string                           `json:"askId,omitempty"`
 	Text       string                           `json:"text,omitempty"`
 	Severity   string                           `json:"severity,omitempty"`
 	CallID     string                           `json:"callId,omitempty"`
@@ -92,6 +130,195 @@ type entry struct {
 	Background []providers.BackgroundWorkInput  `json:"background,omitempty"`
 	Subagent   *providers.SubagentEvent         `json:"subagent,omitempty"`
 	Harness    []providers.HarnessProcess       `json:"harness,omitempty"`
+}
+
+func (e entry) MarshalJSON() ([]byte, error) {
+	if e.extra == nil {
+		return json.Marshal(entryHotWire{
+			Seq:    e.Seq,
+			Kind:   e.Kind,
+			TurnID: e.TurnID,
+			Text:   e.Text,
+			CallID: e.CallID,
+			Tool:   e.Tool,
+		})
+	}
+	x := e.extra
+	return json.Marshal(entryFullWire{
+		Seq:        e.Seq,
+		Kind:       e.Kind,
+		TurnID:     e.TurnID,
+		AskID:      x.AskID,
+		Text:       e.Text,
+		Severity:   x.Severity,
+		CallID:     e.CallID,
+		Tool:       e.Tool,
+		Status:     x.Status,
+		Detail:     x.Detail,
+		Todos:      x.Todos,
+		Usage:      x.Usage,
+		Observed:   x.Observed,
+		Info:       x.Info,
+		Commands:   x.Commands,
+		Result:     x.Result,
+		Err:        x.Err,
+		Permission: x.Permission,
+		Question:   x.Question,
+		Background: x.Background,
+		Subagent:   x.Subagent,
+		Harness:    x.Harness,
+	})
+}
+
+func (e *entry) UnmarshalJSON(data []byte) error {
+	var w entryFullWire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	e.Seq = w.Seq
+	e.Kind = w.Kind
+	e.TurnID = w.TurnID
+	e.Text = w.Text
+	e.CallID = w.CallID
+	e.Tool = w.Tool
+	if w.AskID != "" || w.Severity != "" || w.Status != "" || w.Detail != nil ||
+		len(w.Todos) > 0 || w.Usage != nil || w.Observed != nil || w.Info != nil ||
+		len(w.Commands) > 0 || w.Result != nil || w.Err != nil || w.Permission != nil ||
+		w.Question != nil || len(w.Background) > 0 || w.Subagent != nil || len(w.Harness) > 0 {
+		e.extra = &entryExtra{
+			AskID:      w.AskID,
+			Severity:   w.Severity,
+			Status:     w.Status,
+			Detail:     w.Detail,
+			Todos:      w.Todos,
+			Usage:      w.Usage,
+			Observed:   w.Observed,
+			Info:       w.Info,
+			Commands:   w.Commands,
+			Result:     w.Result,
+			Err:        w.Err,
+			Permission: w.Permission,
+			Question:   w.Question,
+			Background: w.Background,
+			Subagent:   w.Subagent,
+			Harness:    w.Harness,
+		}
+	} else {
+		e.extra = nil
+	}
+	return nil
+}
+
+func (e *entry) askID() string {
+	if e.extra == nil {
+		return ""
+	}
+	return e.extra.AskID
+}
+
+func (e *entry) severity() string {
+	if e.extra == nil {
+		return ""
+	}
+	return e.extra.Severity
+}
+
+func (e *entry) status() protocol.ToolCallStatus {
+	if e.extra == nil {
+		return ""
+	}
+	return e.extra.Status
+}
+
+func (e *entry) detail() *protocol.ToolCallDetail {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Detail
+}
+
+func (e *entry) todos() []protocol.TodoItem {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Todos
+}
+
+func (e *entry) usageVal() *protocol.AgentUsage {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Usage
+}
+
+func (e *entry) observed() *usage.Observation {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Observed
+}
+
+func (e *entry) info() *providers.SessionInfo {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Info
+}
+
+func (e *entry) commands() []protocol.SlashCommand {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Commands
+}
+
+func (e *entry) result() *providers.TurnResult {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Result
+}
+
+func (e *entry) wireErr() *wireError {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Err
+}
+
+func (e *entry) permission() *protocol.AgentPermissionRequest {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Permission
+}
+
+func (e *entry) question() *protocol.AgentQuestionRequest {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Question
+}
+
+func (e *entry) background() []providers.BackgroundWorkInput {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Background
+}
+
+func (e *entry) subagent() *providers.SubagentEvent {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Subagent
+}
+
+func (e *entry) harness() []providers.HarnessProcess {
+	if e.extra == nil {
+		return nil
+	}
+	return e.extra.Harness
 }
 
 // agentScoped reports whether the entry leaves the log on acknowledgment rather than with a turn or an answer.

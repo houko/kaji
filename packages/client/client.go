@@ -1179,6 +1179,28 @@ func (t *TerminalConn) closeLocal() {
 
 // UploadFile streams raw file bytes over the binary file transfer protocol into cwd/relPath.
 func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, data []byte) error {
+	_, err := c.upload(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, MimeType: mimeType}, data)
+	return err
+}
+
+// SaveFileData is SaveFile for content that need not be text. It fails on a host that would overwrite the file without checking its version.
+func (c *Client) SaveFileData(ctx context.Context, cwd, relPath string, data []byte, expectedRevision string) (protocol.FileSaveResult, error) {
+	var out protocol.FileSaveResult
+	if !c.ServerInfo().Features.SaveFileData {
+		return out, ErrSaveFileDataUnsupported
+	}
+	answer, err := c.upload(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Save: true, ExpectedRevision: expectedRevision}, data)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(answer, &out)
+}
+
+// ErrSaveFileDataUnsupported is SaveFileData's error for a host whose Kaji is too old.
+var ErrSaveFileDataUnsupported = errors.New("the host's Kaji is too old to save this kind of file")
+
+// upload sends data as begin describes and returns what the daemon's end frame carries.
+func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data []byte) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 8)}
 	c.mu.Lock()
@@ -1190,39 +1212,34 @@ func (c *Client) UploadFile(ctx context.Context, cwd, relPath, mimeType string, 
 		c.mu.Unlock()
 	}()
 
-	meta, err := json.Marshal(protocol.FileBeginMeta{
-		Cwd:       cwd,
-		Path:      relPath,
-		Size:      int64(len(data)),
-		MimeType:  mimeType,
-		Direction: "upload",
-	})
+	begin.Direction, begin.Size = "upload", int64(len(data))
+	meta, err := json.Marshal(begin)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
-		return err
+		return nil, err
 	}
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		end := min(off+protocol.FileTransferChunkSize, len(data))
 		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, data[off:end])); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)); err != nil {
-		return err
+		return nil, err
 	}
 	select {
 	case frame, ok := <-fs.ch:
 		if !ok {
-			return errors.New("connection closed during upload")
+			return nil, errors.New("connection closed during upload")
 		}
 		if frame.Opcode == protocol.FileOpError {
-			return errors.New(string(frame.Payload))
+			return nil, errors.New(string(frame.Payload))
 		}
-		return nil
+		return frame.Payload, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
