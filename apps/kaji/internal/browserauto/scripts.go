@@ -37,7 +37,7 @@ const RuntimeScript = `(() => {
   };
   const push = (level, message, source, line) => {
     const entry = { id: ++seq, level, message: String(message).slice(0, 4000), timestamp: Date.now() };
-    if (source) entry.source = String(source);
+    if (source) entry.source = String(source).slice(0, 2000);
     if (line) entry.line = Number(line);
     logs.push(entry);
     if (logs.length > 200) logs.shift();
@@ -422,8 +422,8 @@ func BoundEvaluateJSON(s string) (string, bool) {
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
-// ConsoleScript returns the console entries the runtime kept.
-const ConsoleScript = `(window.` + consoleGlobal + ` ? window.` + consoleGlobal + `.logs : [])`
+// ConsoleScript returns the console entries the runtime kept, the last ones when the page has added more to them.
+const ConsoleScript = `(window.` + consoleGlobal + ` ? window.` + consoleGlobal + `.logs.slice(-200) : [])`
 
 // LogsScript returns the last console entries the runtime kept and the page's resource timing entries.
 func LogsScript(maxEntries int) string {

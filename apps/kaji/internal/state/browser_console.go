@@ -31,14 +31,22 @@ type BrowserConsoleEntry struct {
 	protocol.BrowserConsoleLogEntry
 }
 
-// NoteConsole takes a message from the page of tab id that its console changed. It reports whether raw is one. The page can say anything, so only numbers are taken from it.
+// What the app takes of a page's console. The runtime in the page keeps to the same, but the page can reach what it keeps.
+const (
+	consoleEntries      = 200
+	consoleMessageChars = 4000
+	consoleSourceChars  = 2000
+	consolePageChars    = 64
+)
+
+// NoteConsole takes a message from the page of tab id that its console changed. It reports whether raw is one. The page can say anything, so only a count and the short name of its load are taken from it.
 func (b *BrowserState) NoteConsole(id, raw string) bool {
 	var m struct {
 		Type   string `json:"type"`
 		Page   string `json:"page"`
 		Errors int    `json:"errors"`
 	}
-	if json.Unmarshal([]byte(raw), &m) != nil || m.Type != browserauto.ConsoleMessage {
+	if json.Unmarshal([]byte(raw), &m) != nil || m.Type != browserauto.ConsoleMessage || len(m.Page) > consolePageChars {
 		return false
 	}
 	c := b.Console.GetUntracked()[id]
@@ -79,12 +87,30 @@ func (b *BrowserState) ReadConsole(id string, done func([]BrowserConsoleEntry, e
 			return
 		}
 		through := b.Console.GetUntracked()[id].clearedThrough
-		entries = slices.DeleteFunc(entries, func(e BrowserConsoleEntry) bool { return e.ID <= through })
+		entries = boundConsole(entries, through)
 		for i := range entries {
 			entries[i].Source = b.PageURL(id, entries[i].Source)
 		}
 		done(entries, nil)
 	})
+}
+
+// boundConsole is the last of the entries a page gave that come after the one with ID through, each cut to what the runtime would have kept. Their IDs ascend, so an entry out of order is one the page made up.
+func boundConsole(entries []BrowserConsoleEntry, through int) []BrowserConsoleEntry {
+	entries = entries[max(len(entries)-consoleEntries, 0):]
+	kept := make([]BrowserConsoleEntry, 0, len(entries))
+	for _, e := range entries {
+		if e.ID <= through {
+			continue
+		}
+		through = e.ID
+		if !slices.Contains([]string{"log", "info", "warn", "error", "debug"}, e.Level) {
+			e.Level = "log"
+		}
+		e.Message, e.Source = clipRunes(e.Message, consoleMessageChars), clipRunes(e.Source, consoleSourceChars)
+		kept = append(kept, e)
+	}
+	return kept
 }
 
 // ClearConsole hides the entries of tab id's page up to the one with ID through. The page keeps them for its session's browser_logs.

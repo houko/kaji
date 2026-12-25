@@ -11,7 +11,7 @@ The browser kept the last 200 console messages and errors of a page for the sess
 - **The page says when its console changed.** The script that runs before each page (`browserauto.RuntimeScript`) sends the app a message with its error count, at most every 300 ms. Nothing polls. The button of the console shows the count while the console is closed.
 - **Messages are read only while the console is open**, and again with each message of the page. They stand among the user's own expressions by time.
 - **To the message**: each message of the page can be quoted, and one button adds all errors. They go into the composer as a quoted block that names the page and says that it is reference, not instructions. Nothing is sent until the user sends it.
-- **The page is not trusted.** Only numbers are taken from its message. What it wrote is read on the app's request and shown as plain text.
+- **The page is not trusted.** Only numbers are taken from its message. What it wrote is read on the app's request and shown as plain text. It can also change what the runtime keeps, so the app bounds what it reads: the last 200 entries in order, with a known level and with message and source cut.
 - **Clear** hides what is there in this window. The page keeps its messages, as the session may still read them with `browser_logs`.
 - The quote is a `pr_context` attachment, whose text every daemon passes on, so the change needs no new daemon.
 

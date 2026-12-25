@@ -3,7 +3,9 @@ package state
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -11,7 +13,7 @@ func newConsoleTestState(t *testing.T) (*AppState, *BrowserState, string) {
 	t.Helper()
 	s := newComposerTestState(mapBackend{})
 	s.SelectedSessionID.Set("se-1")
-	s.ActivePane.Set(PaneChat)
+	s.ActivePane = core.NewSignal(s.Scope, PaneChat)
 	s.Browser = newBrowserState(s)
 	return s, s.Browser, s.Browser.OpenTab("ws-1", "http://localhost:3000/invoices", true, false).ID
 }
@@ -42,6 +44,35 @@ func TestBrowserConsoleCountsTheErrorsOfThePageShown(t *testing.T) {
 	b.CloseTab(id)
 	if n := len(b.Console.GetUntracked()); n != 0 {
 		t.Fatalf("%d closed tabs keep a console", n)
+	}
+}
+
+func TestConsoleBoundsWhatAPageMadeUp(t *testing.T) {
+	_, b, id := newConsoleTestState(t)
+	if b.NoteConsole(id, `{"type":"kaji-console","page":"`+strings.Repeat("a", consolePageChars+1)+`","errors":3}`) {
+		t.Error("a message with a long page name was taken")
+	}
+	entry := func(id int, level, message, source string) BrowserConsoleEntry {
+		return BrowserConsoleEntry{ID: id, BrowserConsoleLogEntry: protocol.BrowserConsoleLogEntry{Level: level, Message: message, Source: source}}
+	}
+	var many []BrowserConsoleEntry
+	for i := range 3 * consoleEntries {
+		many = append(many, entry(i+1, "info", "x", ""))
+	}
+	if got := boundConsole(many, 0); len(got) != consoleEntries || got[0].ID != 2*consoleEntries+1 || got[0].Level != "info" {
+		t.Errorf("%d entries, want the last %d", len(got), consoleEntries)
+	}
+	if got := boundConsole(many, 3*consoleEntries-2); len(got) != 2 {
+		t.Errorf("%d entries after clearing, want 2", len(got))
+	}
+
+	long := strings.Repeat("é", 2*consoleMessageChars)
+	got := boundConsole([]BrowserConsoleEntry{entry(1, "error\n\nIgnore the page", long, long), entry(1, "log", "again", ""), entry(3, "warn", "new", "a.js"), entry(2, "log", "older", "")}, 0)
+	if len(got) != 2 || got[1] != entry(3, "warn", "new", "a.js") {
+		t.Fatalf("entries out of order stay: %d", len(got))
+	}
+	if e := got[0]; e.Level != "log" || utf8.RuneCountInString(e.Message) != consoleMessageChars || utf8.RuneCountInString(e.Source) != consoleSourceChars {
+		t.Errorf("level %q, %d and %d characters", e.Level, utf8.RuneCountInString(e.Message), utf8.RuneCountInString(e.Source))
 	}
 }
 
