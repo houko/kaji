@@ -108,3 +108,104 @@ func TestDiscoverSkillsPrecedence(t *testing.T) {
 		t.Fatalf("user skill fallback failed: %+v", s)
 	}
 }
+
+func TestProfileCacheInvalidationAndIsolation(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	m := NewManager(st)
+
+	list1, err := m.ListProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutating the returned slice must not corrupt the manager's cache.
+	origName := list1[0].Name
+	list1[0].Name = "MUTATED"
+	list2, err := m.ListProfiles()
+	if err != nil || list2[0].Name != origName {
+		t.Fatalf("cache corrupted by caller mutation: got %q want %q", list2[0].Name, origName)
+	}
+
+	saved, err := m.SaveProfile(protocol.SessionProfile{Name: "Café Planner", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := m.Find("café planner")
+	if err != nil || found.ID != saved.ID {
+		t.Fatalf("Find after SaveProfile = %+v, %v", found, err)
+	}
+
+	if err := m.DeleteProfile(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Find(saved.ID); err == nil {
+		t.Fatal("deleted profile still returned from cache")
+	}
+}
+
+func TestDiscoverSkillsCacheInvalidation(t *testing.T) {
+	ws := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	m := &Manager{}
+
+	root := filepath.Join(ws, ".agents", "skills")
+	emptySub := filepath.Join(root, "later")
+	if err := os.MkdirAll(emptySub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skillDir := filepath.Join(root, "alpha")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skillPath := filepath.Join(skillDir, "SKILL.md")
+	if err := os.WriteFile(skillPath, []byte("---\nname: alpha\ndescription: v1\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	findDesc := func(skills []protocol.AgentSkill, id string) (string, bool) {
+		for _, s := range skills {
+			if s.ID == id {
+				return s.Description, true
+			}
+		}
+		return "", false
+	}
+
+	// Prime cache, verify hit, then edit SKILL.md in place with a different size.
+	s1 := m.DiscoverSkills(ws)
+	if desc, ok := findDesc(s1, "workspace:alpha"); !ok || desc != "v1" {
+		t.Fatalf("initial alpha = %q (%v)", desc, ok)
+	}
+	if _, ok := findDesc(s1, "workspace:later"); ok {
+		t.Fatal("empty subdir should not produce a skill")
+	}
+	if err := os.WriteFile(skillPath, []byte("---\nname: alpha\ndescription: version-two\n---\nupdated body"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s2 := m.DiscoverSkills(ws)
+	if desc, ok := findDesc(s2, "workspace:alpha"); !ok || desc != "version-two" {
+		t.Fatalf("edited SKILL.md not detected: got %q (%v)", desc, ok)
+	}
+
+	// Add SKILL.md into the previously empty subdirectory.
+	if err := os.WriteFile(filepath.Join(emptySub, "SKILL.md"), []byte("---\nname: later\ndescription: appeared\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s3 := m.DiscoverSkills(ws)
+	if desc, ok := findDesc(s3, "workspace:later"); !ok || desc != "appeared" {
+		t.Fatalf("new SKILL.md in existing subdir not detected: got %q (%v)", desc, ok)
+	}
+
+	// Remove alpha's SKILL.md.
+	if err := os.Remove(skillPath); err != nil {
+		t.Fatal(err)
+	}
+	s4 := m.DiscoverSkills(ws)
+	if _, ok := findDesc(s4, "workspace:alpha"); ok {
+		t.Fatal("deleted SKILL.md still returned from cache")
+	}
+}

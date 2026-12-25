@@ -2,16 +2,13 @@ package browsertools
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-type logsSummaryPayload struct {
-	Console []protocol.BrowserConsoleLogEntry `json:"console"`
-	Network []protocol.BrowserNetworkLogEntry `json:"network"`
-}
 
 // Summarize renders a broker response as the text sessions read, following Paseo's browser tool summaries.
 func Summarize(resp protocol.BrowserAutomationResponse) string {
@@ -62,6 +59,11 @@ func plural(n int, one, many string) string {
 	return many
 }
 
+func writeInt(b *strings.Builder, v int) {
+	var buf [20]byte
+	b.Write(strconv.AppendInt(buf[:0], int64(v), 10))
+}
+
 func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 	if r == nil {
 		return "Browser command complete."
@@ -89,7 +91,14 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 		b.WriteByte('.')
 		return b.String()
 	case protocol.BrowserCmdResize:
-		return "Resized browser viewport to " + strconv.Itoa(r.Width) + "x" + strconv.Itoa(r.Height) + "."
+		var b strings.Builder
+		b.Grow(48)
+		b.WriteString("Resized browser viewport to ")
+		writeInt(&b, r.Width)
+		b.WriteByte('x')
+		writeInt(&b, r.Height)
+		b.WriteByte('.')
+		return b.String()
 	case protocol.BrowserCmdCloseTab:
 		return "Closed browser tab " + r.BrowserID + "."
 	case protocol.BrowserCmdClick:
@@ -109,23 +118,23 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 	case protocol.BrowserCmdLogs:
 		c, n := len(r.Console), len(r.Network)
 		var b strings.Builder
-		b.Grow(64)
-		b.WriteString("Read ")
-		b.WriteString(strconv.Itoa(c))
-		b.WriteString(" console ")
-		b.WriteString(plural(c, "log", "logs"))
-		b.WriteString(" and ")
-		b.WriteString(strconv.Itoa(n))
-		b.WriteString(" network ")
-		b.WriteString(plural(n, "entry", "entries"))
-		b.WriteByte('.')
 		if c+n == 0 {
+			b.Grow(64)
+			writeLogsHeader(&b, c, n)
 			return b.String()
 		}
-		body, _ := json.MarshalIndent(logsSummaryPayload{Console: r.Console, Network: r.Network}, "", "  ")
-		b.Grow(1 + len(body))
+		// Estimate exact buffer size so logs JSON renders in a single allocation.
+		est := 128 + c*96 + n*144
+		for i := range r.Console {
+			est += len(r.Console[i].Message) + len(r.Console[i].Source)
+		}
+		for i := range r.Network {
+			est += len(r.Network[i].URL) + len(r.Network[i].Type)
+		}
+		b.Grow(est)
+		writeLogsHeader(&b, c, n)
 		b.WriteByte('\n')
-		b.Write(body)
+		writeLogsJSON(&b, r.Console, r.Network)
 		return b.String()
 	case protocol.BrowserCmdType:
 		if r.Ref != "" {
@@ -142,19 +151,44 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 	case protocol.BrowserCmdBack, protocol.BrowserCmdForward, protocol.BrowserCmdReload:
 		return "Browser " + r.Command + " complete."
 	case protocol.BrowserCmdScreenshot:
-		return "Captured browser screenshot (" + strconv.Itoa(r.Width) + "x" + strconv.Itoa(r.Height) + ")."
+		var b strings.Builder
+		b.Grow(48)
+		b.WriteString("Captured browser screenshot (")
+		writeInt(&b, r.Width)
+		b.WriteByte('x')
+		writeInt(&b, r.Height)
+		b.WriteString(").")
+		return b.String()
 	case protocol.BrowserCmdUpload:
 		n := len(r.FilePaths)
-		return "Uploaded " + strconv.Itoa(n) + " " + plural(n, "file", "files") + " to browser element " + r.Ref + "."
+		var b strings.Builder
+		b.Grow(48 + len(r.Ref))
+		b.WriteString("Uploaded ")
+		writeInt(&b, n)
+		b.WriteByte(' ')
+		b.WriteString(plural(n, "file", "files"))
+		b.WriteString(" to browser element ")
+		b.WriteString(r.Ref)
+		b.WriteByte('.')
+		return b.String()
 	case protocol.BrowserCmdListTabs:
 		n := len(r.Tabs)
 		if n == 0 {
 			return "No Kaji browser tabs are open. Call browser_new_tab to create one."
 		}
+		est := 88
+		for i := range r.Tabs {
+			t := &r.Tabs[i]
+			hostLen := 0
+			if t.BrowserHost != nil {
+				hostLen = len(t.BrowserHost.Label)
+			}
+			est += 48 + len(t.BrowserID) + max(len(t.Title), len("Untitled")) + len(t.URL) + hostLen
+		}
 		var b strings.Builder
-		b.Grow(80 + n*96)
+		b.Grow(est)
 		b.WriteString("Found ")
-		b.WriteString(strconv.Itoa(n))
+		writeInt(&b, n)
 		b.WriteString(" Kaji browser ")
 		b.WriteString(plural(n, "tab", "tabs"))
 		b.WriteString(". Use these browserId values for tab-scoped browser tools.")
@@ -197,6 +231,114 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 	return "Browser " + r.Command + " complete."
 }
 
+func writeLogsHeader(b *strings.Builder, c, n int) {
+	b.WriteString("Read ")
+	writeInt(b, c)
+	b.WriteString(" console ")
+	b.WriteString(plural(c, "log", "logs"))
+	b.WriteString(" and ")
+	writeInt(b, n)
+	b.WriteString(" network ")
+	b.WriteString(plural(n, "entry", "entries"))
+	b.WriteByte('.')
+}
+
+// writeLogsJSON writes indented JSON matching json.MarshalIndent(logsSummaryPayload{Console, Network}, "", "  ") byte-for-byte.
+func writeLogsJSON(b *strings.Builder, console []protocol.BrowserConsoleLogEntry, network []protocol.BrowserNetworkLogEntry) {
+	b.WriteString("{\n  \"console\": ")
+	if console == nil {
+		b.WriteString("null")
+	} else if len(console) == 0 {
+		b.WriteString("[]")
+	} else {
+		b.WriteString("[\n")
+		for i := range console {
+			e := &console[i]
+			if i > 0 {
+				b.WriteString(",\n")
+			}
+			b.WriteString("    {\n      \"level\": ")
+			writeJSONString(b, e.Level)
+			b.WriteString(",\n      \"message\": ")
+			writeJSONString(b, e.Message)
+			if e.Source != "" {
+				b.WriteString(",\n      \"source\": ")
+				writeJSONString(b, e.Source)
+			}
+			if e.Line != 0 {
+				b.WriteString(",\n      \"line\": ")
+				writeInt(b, e.Line)
+			}
+			b.WriteString(",\n      \"timestamp\": ")
+			writeJSONFloat(b, e.Timestamp)
+			b.WriteString("\n    }")
+		}
+		b.WriteString("\n  ]")
+	}
+	b.WriteString(",\n  \"network\": ")
+	if network == nil {
+		b.WriteString("null")
+	} else if len(network) == 0 {
+		b.WriteString("[]")
+	} else {
+		b.WriteString("[\n")
+		for i := range network {
+			e := &network[i]
+			if i > 0 {
+				b.WriteString(",\n")
+			}
+			b.WriteString("    {\n      \"url\": ")
+			writeJSONString(b, e.URL)
+			if e.Method != "" {
+				b.WriteString(",\n      \"method\": ")
+				writeJSONString(b, e.Method)
+			}
+			if e.Status != 0 {
+				b.WriteString(",\n      \"status\": ")
+				writeInt(b, e.Status)
+			}
+			if e.Type != "" {
+				b.WriteString(",\n      \"type\": ")
+				writeJSONString(b, e.Type)
+			}
+			b.WriteString(",\n      \"startTime\": ")
+			writeJSONFloat(b, e.StartTime)
+			b.WriteString(",\n      \"duration\": ")
+			writeJSONFloat(b, e.Duration)
+			if e.TransferSize != 0 {
+				b.WriteString(",\n      \"transferSize\": ")
+				writeJSONFloat(b, e.TransferSize)
+			}
+			b.WriteString("\n    }")
+		}
+		b.WriteString("\n  ]")
+	}
+	b.WriteString("\n}")
+}
+
+func writeJSONFloat(b *strings.Builder, f float64) {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		b.WriteString("null")
+		return
+	}
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmtByte = 'e'
+	}
+	var buf [32]byte
+	out := strconv.AppendFloat(buf[:0], f, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		// Match encoding/json: strip leading zero in negative two-digit exponent (e.g. e-07 -> e-7).
+		n := len(out)
+		if n >= 4 && out[n-4] == 'e' && out[n-3] == '-' && out[n-2] == '0' {
+			out[n-2] = out[n-1]
+			out = out[:n-1]
+		}
+	}
+	b.Write(out)
+}
+
 func writeSnapshotSummary(b *strings.Builder, r *protocol.BrowserAutomationResult, extraCap int) {
 	nodes, refs := 0, 0
 	if r.Stats != nil {
@@ -208,11 +350,11 @@ func writeSnapshotSummary(b *strings.Builder, r *protocol.BrowserAutomationResul
 	}
 	b.Grow(len(r.Snapshot) + len(title) + len(r.URL) + 80 + extraCap)
 	b.WriteString("Snapshot captured ")
-	b.WriteString(strconv.Itoa(nodes))
+	writeInt(b, nodes)
 	b.WriteByte(' ')
 	b.WriteString(plural(nodes, "node", "nodes"))
 	b.WriteString(" with ")
-	b.WriteString(strconv.Itoa(refs))
+	writeInt(b, refs)
 	b.WriteByte(' ')
 	b.WriteString(plural(refs, "ref", "refs"))
 	b.WriteString(".\nTitle: ")
@@ -285,24 +427,92 @@ func writeHost(b *strings.Builder, h protocol.BrowserHostTarget) {
 	}
 }
 
+const lowerHex = "0123456789abcdef"
+
+// writeJSONString writes s as a JSON string matching encoding/json.Marshal (with HTML escaping) without intermediate allocations.
 func writeJSONString(b *strings.Builder, s string) {
-	// Fast path: printable ASCII without JSON or HTML-escaped characters matches json.Marshal exactly.
-	clean := true
+	first := -1
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c < 0x20 || c >= 0x7f || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
-			clean = false
+		if c < 0x20 || c >= utf8.RuneSelf || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			first = i
 			break
 		}
 	}
-	if clean {
+	if first < 0 {
 		b.WriteByte('"')
 		b.WriteString(s)
 		b.WriteByte('"')
 		return
 	}
-	encoded, _ := json.Marshal(s)
-	b.Write(encoded)
+	// Check for Go-version-sensitive edge cases (\b, \f, invalid UTF-8) from first onward before writing into b.
+	for i := first; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c == '\b' || c == '\f' {
+				encoded, _ := json.Marshal(s)
+				b.Write(encoded)
+				return
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			encoded, _ := json.Marshal(s)
+			b.Write(encoded)
+			return
+		}
+		i += size
+	}
+	b.WriteByte('"')
+	start := 0
+	for i := first; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' {
+				i++
+				continue
+			}
+			if start < i {
+				b.WriteString(s[start:i])
+			}
+			switch c {
+			case '\\', '"':
+				b.WriteByte('\\')
+				b.WriteByte(c)
+			case '\n':
+				b.WriteString(`\n`)
+			case '\r':
+				b.WriteString(`\r`)
+			case '\t':
+				b.WriteString(`\t`)
+			default:
+				b.WriteString(`\u00`)
+				b.WriteByte(lowerHex[c>>4])
+				b.WriteByte(lowerHex[c&0x0f])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == '\u2028' || r == '\u2029' {
+			if start < i {
+				b.WriteString(s[start:i])
+			}
+			b.WriteString(`\u202`)
+			b.WriteByte(lowerHex[r&0x0f])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	if start < len(s) {
+		b.WriteString(s[start:])
+	}
+	b.WriteByte('"')
 }
 
 func writeNum(b *strings.Builder, f float64) {
