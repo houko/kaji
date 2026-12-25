@@ -500,7 +500,6 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
 		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
 		toolSum := core.NewMemo(cx, func() string { return toolSummary(itemFn().Item.Detail) }).Get
-		toolStatus := core.NewMemo(cx, func() string { return string(itemFn().Item.ToolStatus) }).Get
 		subagentID := core.NewMemo(cx, func() string { return providerSubagentFor(app, itemFn()) }).Get
 		toggle := func(core.PressEvent) {
 			if !core.Untracked(cx, hasOut) {
@@ -524,8 +523,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			},
 			Children: []core.Node{
 				motion.Button{
-					LabelFunc: toolName,
-					OnPress:   toggle,
+					LabelFunc: func() string {
+						if status := theme.ToolStatusLabel(cx, itemFn().Item); status != "" {
+							return toolName() + ", " + status
+						}
+						return toolName()
+					},
+					OnPress: toggle,
 					Style: core.Style{
 						Direction:      core.Row,
 						AlignItems:     core.AlignCenter,
@@ -554,9 +558,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								motion.Badge{
-									TextFunc: toolStatus,
-								},
+								theme.ToolStatusMark(cx, func() protocol.TimelineItem { return itemFn().Item }),
 								core.Show{
 									When: func() bool { return subagentID() != "" },
 									Then: func(cx *core.Scope) core.Node {

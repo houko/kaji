@@ -114,6 +114,9 @@ func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	chat.ComposerSubmenuSurvivesProviderRefresh(t)
 }
+func TestKajiToolRowStatus(t *testing.T) {
+	chat.ToolRowStatus(t)
+}
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }

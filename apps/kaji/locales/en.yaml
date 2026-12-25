@@ -3210,6 +3210,10 @@ subagentStatusAwaitingApproval:
   message: "Awaiting approval"
 subagentTranscriptEmpty:
   message: "No activity yet"
+toolStatusWaiting:
+  message: Waiting
+toolStatusFailedExit:
+  message: "Failed, exit code {code}"
 toolOpenSubagent:
   message: "Open subagent transcript"
 sideChatTitle:
@@ -4857,6 +4861,8 @@ toolGroupSearches:
   message: "{count, plural, one {searched # time} other {searched # times}}"
 toolGroupOtherTools:
   message: "{count, plural, one {used # other tool} other {used # other tools}}"
+toolGroupFailed:
+  message: "{count, plural, one {# failed} other {# failed}}"
 toolGroupAnd:
   message: and
 turnSummaryDetails:
