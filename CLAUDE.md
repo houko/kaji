@@ -9,7 +9,7 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
 - `packages/sshtunnel`: SSH tunnel transport and remote host bootstrap.
-- `packages/relay`: Embedded Tailscale node, end-to-end encryption and pairing offers.
+- `packages/relay`: Embedded Tailscale node, AnyTLS client, end-to-end encryption and pairing offers.
 - `packages/client`: Go client SDK and WebSocket driver.
 - `packages/daemon`: Pure-Go self-hosted daemon and its subsystems.
 
