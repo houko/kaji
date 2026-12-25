@@ -52,6 +52,7 @@ What changed since the first release.
 - Usage limits stay on show when a reading fails, with the reason and the time of the last one.
 - The terminal splits into nested panes.
 - The terminal has its own font, colors and cursor under Settings > Appearance, and can take them from Ghostty, Kitty or Alacritty.
+- A setting opened from the command palette stands out for a moment, a switch that is on no longer looks like a chosen row, and checkboxes are square.
 - The workspace header runs the project and opens its page, and the workspace list marks each workspace with a running script.
 - A broken `kaji.yaml` is reported with the line or the script at fault, and its `servicePort` and `healthUrl` take effect.
 - Kaji Studio can be run from the command line and shows which computer it is connected to.

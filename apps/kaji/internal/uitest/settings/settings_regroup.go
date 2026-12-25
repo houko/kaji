@@ -114,13 +114,13 @@ func SettingsRegroup(t *testing.T) {
 	// 4. A setting id opens its section, scrolls its row into view and highlights it, which fades after a second.
 	app.Post(func() { st.OpenSetting("auto-review.model") })
 	app.WaitFor("id:settings-page-models >> id:settings-item-auto-review.model", 3*time.Second)
-	if app.Find("id:settings-item-auto-review.model").Style.Background == 0 {
+	if !app.Exists("id:settings-item-auto-review.model >> id:settings-highlight") {
 		t.Fatal("the opened setting is not highlighted")
 	}
 	app.Settle()
 	app.Screenshot("settings/after-open-setting")
 	app.Advance(1500 * time.Millisecond)
-	if app.Find("id:settings-item-auto-review.model").Style.Background != 0 {
+	if app.Exists("id:settings-highlight") {
 		t.Fatal("the highlight did not fade")
 	}
 	// A moved setting opens where it lives now: keep-awake left General for Daemon.
@@ -157,7 +157,7 @@ func SettingsRegroupOpenSettingScrolls(t *testing.T) {
 	}
 	app.Post(func() { st.OpenSetting("metadata.instructions") })
 	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "metadata.instructions") > 300 })
-	if app.Find("id:settings-item-metadata.instructions").Style.Background == 0 {
+	if !app.Exists("id:settings-item-metadata.instructions >> id:settings-highlight") {
 		t.Fatal("the scrolled-to setting is not highlighted")
 	}
 
@@ -191,7 +191,7 @@ func SettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 		}
 		app.Post(func() { st.OpenSetting(id) })
 		app.WaitFor("id:settings-page-"+e.Section+" >> id:settings-item-"+id, 5*time.Second)
-		app.WaitUntil(3*time.Second, func() bool { return app.Find("id:settings-item-"+id).Style.Background != 0 })
+		app.WaitFor("id:settings-item-"+id+" >> id:settings-highlight", 3*time.Second)
 	}
 	// The last rows of Tunnels & Hub sit below a short window, so opening one scrolls the page down to it.
 	app.Post(func() { st.OpenSetting("push.register-device") })
@@ -246,16 +246,37 @@ func SettingsDisclosure(t *testing.T) {
 		app.Post(func() { st.OpenSetting(id) })
 		sel := "id:settings-item-" + id
 		app.WaitFor(sel, 3*time.Second)
-		if app.Find(sel).Style.Background == 0 {
+		if !app.Exists(sel + " >> id:settings-highlight") {
 			t.Fatalf("%s not highlighted", id)
 		}
 		app.Advance(1500 * time.Millisecond)
-		if app.Find(sel).Style.Background != 0 {
+		if app.Exists("id:settings-highlight") {
 			t.Fatalf("%s still highlighted", id)
 		}
 	}
 	app.Press("id:settings-automation")
 	app.WaitForGone("id:settings-terminal-hooks-switch", 3*time.Second)
+
+	// The palette opens a setting of a folded group: the group unfolds, and the rim lies over the row once it is in place without keeping the pointer from the switch, whose row looks the same on and off.
+	fixture.OpenPalette(app, ",usage limits")
+	const option = "id:command-center-palette >> role:option >> text:Continue after usage limits reset"
+	app.WaitFor(option, 3*time.Second)
+	app.Press(option)
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	const row = "id:settings-item-general.usage-limit-auto-resume"
+	app.WaitFor(row+" >> id:settings-highlight", 3*time.Second)
+	app.Settle()
+	if rim, item := app.Find("id:settings-highlight").WindowFrame(), app.Find(row).WindowFrame(); rim != item {
+		t.Fatalf("the rim lies at %v, its row at %v", rim, item)
+	}
+	app.Screenshot("settings/opened-in-folded-group")
+	was := st.DaemonConfig.GetUntracked().UsageLimitAutoResume
+	app.Press("id:settings-usage-limit-auto-resume-switch")
+	app.WaitUntil(5*time.Second, func() bool { return st.DaemonConfig.GetUntracked().UsageLimitAutoResume != was })
+	app.Advance(1500 * time.Millisecond)
+	app.WaitForGone("id:settings-highlight", 3*time.Second)
+	app.Settle()
+	app.Screenshot("settings/switch-on")
 }
 
 // LocalUpdate offers a build from source to an app that runs its own daemon, which is a kaji-cli process.
