@@ -9,13 +9,31 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// Keep selected output stable while a tool appends text or replaces its tail.
-func selectableToolLog(cx *core.Scope, output func() string, conv *chat.ConversationState) core.Node {
+// Keep selected output stable while a tool appends text or replaces its tail. While running, a log shows its last line until the reader scrolls up, and again once they are back at the end; one opened later starts at its first line. A nil running is a text that is complete.
+func selectableToolLog(cx *core.Scope, output func() string, running func() bool, conv *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
 	held := core.NewSignal(cx, "")
+	scroll := &core.Ref{}
+	following, lastY := false, core.Points(0)
+	if running != nil {
+		runs := core.NewMemo(cx, running)
+		cx.Effect(func() { following = runs.Get() || following })
+	}
 	return core.View{Children: []core.Node{
-		core.Scroll{Style: core.Style{MaxHeight: core.Pt(260)}, Children: []core.Node{
-			core.View{Selectable: true, OnMouseDown: func(core.MouseButtonEvent) {
+		core.Scroll{Ref: scroll, TestID: "tool-log", Style: core.Style{MaxHeight: core.Pt(260)}, OnScroll: func(e core.ScrollEvent) {
+			switch {
+			case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:
+				following = true
+			case e.Offset.Y < lastY-1:
+				following = false
+			}
+			lastY = e.Offset.Y
+		}, Children: []core.Node{
+			core.View{Selectable: true, OnLayout: func(core.Bounds) {
+				if following && held.GetUntracked() == "" {
+					scroll.ScrollToEnd(false)
+				}
+			}, OnMouseDown: func(core.MouseButtonEvent) {
 				if conv != nil {
 					conv.StopFollowing()
 				}

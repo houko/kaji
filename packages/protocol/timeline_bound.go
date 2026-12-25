@@ -31,7 +31,7 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 	return TimelineItemBudget
 }
 
-// BoundTimelineItem returns item unchanged when it fits its budget; otherwise a copy whose largest strings are cut to a shared length with a "…[truncated N]" marker, whose oversized data: URLs are replaced by the marker, and whose arrays drop trailing elements that do not fit. Strings up to 1 KiB stay whole. Bounding an already bounded item returns it unchanged. Budgets count string bytes plus a fixed cost per JSON node, so they bound long strings and long arrays but not wide objects.
+// BoundTimelineItem returns item unchanged when it fits its budget; otherwise a copy whose largest strings are cut to a shared length with a "…[truncated N]" marker, at their end or, in a tool call's output, between its start and its end, whose oversized data: URLs are replaced by the marker, and whose arrays drop trailing elements that do not fit. Strings up to 1 KiB stay whole. Bounding an already bounded item returns it unchanged. Budgets count string bytes plus a fixed cost per JSON node, so they bound long strings and long arrays but not wide objects.
 func BoundTimelineItem(item TimelineItem) TimelineItem {
 	budget := TimelineItemBudgetFor(item.Type)
 	raw, err := json.Marshal(item)
@@ -66,6 +66,7 @@ func BoundTimelineItem(item TimelineItem) TimelineItem {
 	// Strings get what structure leaves, but at least half the budget, less a margin for JSON escaping.
 	available := budget*15/16 - min(size.nodeCost, budget/2) - boundMarkerCost*long
 	stringCap := max(boundShortString, findStringCap(size.stringLengths, available))
+	cutToolOutput(tree, stringCap)
 	state := boundCut{stringCap: stringCap, remaining: budget}
 	cut := state.cut(tree, 0)
 	out, err := json.Marshal(cut)
@@ -194,6 +195,33 @@ func cutBoundString(s string, limit int) string {
 	}
 	// strings.Clone releases the provider's full output instead of keeping it alive through a slice.
 	return strings.Clone(s[:keep]) + truncatedMarker(len(s)-keep)
+}
+
+// cutToolOutput cuts the output of the tool call that tree encodes. A command says at its end what failed, so its output keeps a quarter from its start and the rest from its end; what the cut leaves is short enough for cutBoundString to keep as it is.
+func cutToolOutput(tree any, limit int) {
+	item, _ := tree.(map[string]any)
+	detail, _ := item["detail"].(map[string]any)
+	out, _ := detail["output"].(string)
+	if len(out) <= limit || strings.HasPrefix(out, "data:") {
+		return
+	}
+	room := limit - boundMarkerCost
+	head := room / 4
+	tail := len(out) - (room - head)
+	// Cut at line ends, unless a long line would take more than half of a part with it.
+	if i := strings.LastIndexByte(out[:head], '\n'); i > head/2 {
+		head = i
+	}
+	if i := strings.IndexByte(out[tail:], '\n'); i >= 0 && i < (len(out)-tail)/2 {
+		tail += i + 1
+	}
+	for head > 0 && !utf8.RuneStart(out[head]) {
+		head--
+	}
+	for tail < len(out) && !utf8.RuneStart(out[tail]) {
+		tail++
+	}
+	detail["output"] = out[:head] + "\n" + truncatedMarker(tail-head) + "\n" + out[tail:]
 }
 
 func truncatedMarker(n int) string {

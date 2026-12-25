@@ -2,9 +2,11 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func encodedSize(t *testing.T, item TimelineItem) int {
@@ -45,11 +47,75 @@ func TestBoundTimelineItemCutsLargeToolOutput(t *testing.T) {
 	if got.CallID != "call-1" || got.Detail.Command != "cat big.log" || got.Detail.FilePath != path {
 		t.Fatalf("identity fields were cut: %+v", got.Detail)
 	}
-	if !strings.HasSuffix(got.Detail.Output, " MB]") || !strings.Contains(got.Detail.Output, "…[truncated ") {
-		t.Fatalf("missing truncation marker: %q", got.Detail.Output[len(got.Detail.Output)-40:])
+	if strings.Count(got.Detail.Output, "…[truncated ") != 1 || !strings.Contains(got.Detail.Output, " MB]") {
+		t.Fatalf("missing truncation marker: %.40q", got.Detail.Output)
 	}
 	if again := BoundTimelineItem(got); !reflect.DeepEqual(again, got) {
 		t.Fatal("bounding is not idempotent")
+	}
+}
+
+func TestBoundTimelineItemKeepsTheEndOfToolOutput(t *testing.T) {
+	var lines, chinese, mixed strings.Builder
+	for i := range 4000 {
+		fmt.Fprintf(&lines, "line %d of a command that prints a great deal\n", i)
+		fmt.Fprintf(&chinese, "第%d行，这个命令写了很多内容\n", i)
+		fmt.Fprintf(&mixed, "ok 第%d项 \"passed\" 🎉\t%s\n", i, strings.Repeat("=", i%60))
+	}
+	for name, tc := range map[string]struct {
+		output string
+		// whole says that the text is broken at line ends.
+		whole bool
+	}{
+		"lines":           {lines.String() + "FAIL: 2 of 900 tests\n", true},
+		"chinese":         {chinese.String() + "失败：900 项中有 2 项\n", true},
+		"mixed":           {mixed.String() + "FAIL 失败 🎉", true},
+		"no line ends":    {strings.Repeat("火", 60*1024) + "失败", false},
+		"one line at end": {strings.Repeat("x", 200*1024) + "\nFAIL\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := TimelineItem{Type: TimelineToolCall, CallID: "call-1", ToolName: "Bash", ToolStatus: ToolCallRunning, Detail: &ToolCallDetail{Type: ToolDetailShell, Command: "make test", Output: tc.output}}
+			got := BoundTimelineItem(item)
+			out := got.Detail.Output
+			start, end, ok := strings.Cut(out, "\n…[truncated ")
+			_, end, okEnd := strings.Cut(end, "]\n")
+			if !ok || !okEnd {
+				t.Fatalf("no marker on a line of its own in %d bytes", len(out))
+			}
+			if !strings.HasPrefix(tc.output, start) || !strings.HasSuffix(tc.output, end) {
+				t.Fatal("what is left is not the start and the end of the output")
+			}
+			if len(out) > TimelineToolCallBudget || len(out) < TimelineToolCallBudget*3/4 {
+				t.Fatalf("%d bytes are left, budget %d", len(out), TimelineToolCallBudget)
+			}
+			if len(start) < len(out)/8 || len(end) < len(out)/2 {
+				t.Fatalf("kept %d bytes of the start and %d of the end", len(start), len(end))
+			}
+			if !utf8.ValidString(out) || strings.ContainsRune(out, utf8.RuneError) {
+				t.Fatal("a character was cut in two")
+			}
+			if tc.whole && (tc.output[len(start)] != '\n' || tc.output[len(tc.output)-len(end)-1] != '\n') {
+				t.Fatal("a line was cut in two")
+			}
+			if again := BoundTimelineItem(got); again.Detail.Output != out {
+				t.Fatal("bounding is not idempotent")
+			}
+		})
+	}
+}
+
+func TestBoundTimelineItemKeepsTheStartOfOtherToolFields(t *testing.T) {
+	long := "first line\n" + strings.Repeat("more\n", 60*1024) + "last line"
+	item := TimelineItem{Type: TimelineToolCall, CallID: "call-1", ToolName: "Write", Detail: &ToolCallDetail{Type: ToolDetailWrite, Content: long, Output: "data:text/plain," + long, RawInput: map[string]any{"output": long}}}
+	got := BoundTimelineItem(item)
+	raw, _ := got.Detail.RawInput["output"].(string)
+	for name, s := range map[string]string{"content": got.Detail.Content, "raw input": raw} {
+		if !strings.HasPrefix(s, "first line\n") || !strings.HasSuffix(s, "]") {
+			t.Errorf("%s does not keep its start alone: %.40q", name, s)
+		}
+	}
+	if !strings.HasPrefix(got.Detail.Output, "…[truncated ") {
+		t.Errorf("data URL not replaced by marker: %.40q", got.Detail.Output)
 	}
 }
 
