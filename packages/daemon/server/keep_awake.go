@@ -5,6 +5,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
@@ -28,8 +29,13 @@ func (d *Daemon) newKeepAwake() *power.Holder {
 
 // wireKeepAwake feeds the holder the agents that are working and the schedule runs in flight, then applies the configured mode; workflow runs report through the workflow update callback.
 func (d *Daemon) wireKeepAwake() {
+	var mu sync.Mutex
 	setAgent := func(snap protocol.AgentSnapshot) {
-		d.awake.Set(awakeLeaseAgent+snap.ID, protocol.AgentHasOwnWork(snap))
+		// An older snapshot can arrive last, as in wireUpdateGate; the agent's current one decides.
+		mu.Lock()
+		defer mu.Unlock()
+		now, _ := d.agents.Get(snap.ID)
+		d.awake.Set(awakeLeaseAgent+snap.ID, protocol.AgentHasOwnWork(now))
 	}
 	d.unsubAwake = d.agents.Subscribe("keep-awake", agent.Listener{
 		OnAgentUpdate: setAgent,

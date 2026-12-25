@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -97,5 +98,38 @@ func TestBackgroundSubagentKeepsTheDaemonBusy(t *testing.T) {
 	defer mu.Unlock()
 	if slices.Index(pushed, false) != len(pushed)-1 {
 		t.Fatalf("pushed busy states = %v, want idle only once the subagent ended", pushed)
+	}
+}
+
+// The turn's end is announced after it was saved. A subagent that ends in between must not leave the daemon busy for good.
+func TestSubagentEndingWithTheTurnLeavesTheDaemonIdle(t *testing.T) {
+	prov := delegatingProvider{providers.NewMockProvider(), make(chan providers.BackgroundReporter, 1)}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{prov}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	settled := make(chan struct{})
+	defer d.agents.Subscribe("test", agent.Listener{
+		OnStreamEvent: func(ev protocol.AgentStreamEvent) {
+			if ev.Type == protocol.StreamTurnCompleted {
+				(<-prov.reporter).OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: "survey", Status: protocol.ProviderSubagentCompleted})
+			}
+		},
+		OnTurnSettled: func(agent.TurnSettled) { close(settled) },
+	})()
+	if _, err := d.agents.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "demo", Title: "Survey"}, Prompt: "Survey the workspace"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-settled:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the turn did not end")
+	}
+	if b := d.daemonBusy(); b.Busy {
+		t.Errorf("busy with nothing running = %+v", b)
+	}
+	if n := d.awake.Leases(); n != 0 {
+		t.Errorf("keep-awake leases with nothing running = %d, want 0", n)
 	}
 }

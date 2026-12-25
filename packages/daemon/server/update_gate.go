@@ -79,16 +79,19 @@ func (d *Daemon) wireUpdateGate() {
 	g.workflows = make(map[string]busyWorkflow)
 	g.changed = make(chan struct{})
 	g.mu.Unlock()
-	setAgent := func(snap protocol.AgentSnapshot) {
-		working := protocol.AgentHasOwnWork(snap)
+	setAgent := func(changed protocol.AgentSnapshot) {
+		id := changed.ID
 		g.mu.Lock()
-		prev, had := g.turns[snap.ID]
+		// The end of a turn and that of a subagent are reported by two goroutines, so an older snapshot can arrive last. The agent's current one decides.
+		snap, _ := d.agents.Get(id)
+		working := protocol.AgentHasOwnWork(snap)
+		prev, had := g.turns[id]
 		next := busyAgent{title: snap.Title, turnID: snap.ActiveTurnID, permissions: len(snap.PendingPermissions)}
 		next.subagentsOnly = snap.Status != protocol.AgentStatusRunning && snap.Status != protocol.AgentStatusInitializing
 		if working {
-			g.turns[snap.ID] = next
+			g.turns[id] = next
 		} else {
-			delete(g.turns, snap.ID)
+			delete(g.turns, id)
 		}
 		moved := had != working || (working && prev != next)
 		g.mu.Unlock()
