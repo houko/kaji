@@ -3,6 +3,7 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -150,4 +151,48 @@ func TestClientListingMarksFollowCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark("committed", "")
+}
+
+// A file that is not text is saved over the version it was read from only, whatever its size.
+func TestClientSaveFileData(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "book.xlsx")
+	first, second := bytes.Repeat([]byte("PK\x00\xff"), 200_000), bytes.Repeat([]byte("PK\x00\xfe"), 700_000)
+	if err := os.WriteFile(path, first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := cl.FileVersion(ctx, root, "book.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cl.SaveFileData(ctx, root, "book.xlsx", second, v.Revision)
+	if err != nil || res.Status != protocol.FileSaveWritten || res.Version.Revision == v.Revision {
+		t.Fatalf("save = %+v, %v", res, err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, second) {
+		t.Fatalf("%d bytes on disk of %d", len(got), len(second))
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode not preserved: %v", info.Mode())
+	}
+	stale, err := cl.SaveFileData(ctx, root, "book.xlsx", first, v.Revision)
+	if err != nil || stale.Status != protocol.FileSaveConflict || stale.Version.Revision != res.Version.Revision {
+		t.Fatalf("stale save = %+v, %v", stale, err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, second) {
+		t.Fatal("a stale save overwrote the file")
+	}
 }

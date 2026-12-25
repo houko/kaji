@@ -988,6 +988,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GoogleWork:              true,
 			DemoWorkspace:           true,
 			AgentBrief:              true,
+			SaveFileData:            true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1225,6 +1226,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				return
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if up.meta.Save {
+			result, err := json.Marshal(d.files.SaveBytes(up.meta.Cwd, up.meta.Path, up.buf, up.meta.ExpectedRevision))
+			if err != nil {
+				sendErr(err.Error())
+				return
+			}
+			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, result))
 			return
 		}
 		if err := d.files.WriteBytes(up.meta.Cwd, up.meta.Path, up.buf); err != nil {
