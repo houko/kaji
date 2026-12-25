@@ -29,6 +29,7 @@ What changed since the first release.
 ### Files, review and Git
 
 - The file list shows the right Git marks, for renames and new folders too, and joins folders that hold only one folder.
+- Renaming a file no longer replaces another file of that name.
 - The review shows every changed file, or says why it does not and offers to load it.
 - The review compares the two versions of a changed image, and the Markdown preview shows pictures and opens links.
 - New worktrees start from the latest state of the base branch on origin.
