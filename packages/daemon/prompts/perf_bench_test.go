@@ -298,3 +298,34 @@ func TestLoadRepoCacheInvalidation(t *testing.T) {
 		t.Fatalf("after add = %+v, %v", got4, err)
 	}
 }
+
+func TestMergeSortedFastPathParity(t *testing.T) {
+	builtins := Builtins()
+	daemon := []protocol.SavedPrompt{
+		{Name: "alpha", Body: "d-alpha", Scope: protocol.PromptScopeDaemon},
+		{Name: "review", Body: "d-review", Scope: protocol.PromptScopeDaemon},
+		{Name: "zebra", Body: "d-zebra", Scope: protocol.PromptScopeDaemon},
+	}
+	repo := []protocol.SavedPrompt{
+		{Name: "beta", Body: "r-beta", Scope: protocol.PromptScopeRepo},
+		{Name: "review", Body: "r-review", Scope: protocol.PromptScopeRepo},
+		{Name: "zebra", Body: "r-zebra", Scope: protocol.PromptScopeRepo},
+	}
+	got := Merge(repo, daemon, builtins)
+	// Force slow path by reversing one input and compare results.
+	revDaemon := []protocol.SavedPrompt{daemon[2], daemon[1], daemon[0]}
+	want := Merge(repo, revDaemon, builtins)
+	if len(got) != len(want) {
+		t.Fatalf("len got=%d want=%d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Name != want[i].Name || got[i].Body != want[i].Body || got[i].Scope != want[i].Scope || len(got[i].Shadows) != len(want[i].Shadows) {
+			t.Fatalf("idx %d mismatch:\ngot =%+v\nwant=%+v", i, got[i], want[i])
+		}
+		for j := range want[i].Shadows {
+			if got[i].Shadows[j] != want[i].Shadows[j] {
+				t.Fatalf("idx %d shadow[%d] got=%v want=%v", i, j, got[i].Shadows[j], want[i].Shadows[j])
+			}
+		}
+	}
+}

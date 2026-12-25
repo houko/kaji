@@ -30,13 +30,15 @@ const (
 )
 
 type tplOp struct {
-	kind tplOpKind
-	text string
-	jump int
+	kind   tplOpKind
+	text   string
+	varIdx int32
+	jump   int
 }
 
 type fastTemplate struct {
 	ops       []tplOp
+	varNames  []string
 	staticLen int
 }
 
@@ -70,6 +72,17 @@ func simplePathName(n ast.Node) (string, bool) {
 	return name, true
 }
 
+func internFastVar(ft *fastTemplate, name string) int32 {
+	for i, existing := range ft.varNames {
+		if existing == name {
+			return int32(i)
+		}
+	}
+	idx := int32(len(ft.varNames))
+	ft.varNames = append(ft.varNames, name)
+	return idx
+}
+
 func compileFastProgram(prog *ast.Program, ft *fastTemplate) bool {
 	if prog == nil {
 		return true
@@ -91,7 +104,7 @@ func compileFastProgram(prog *ast.Program, ft *fastTemplate) bool {
 			if !ok || isBuiltinHelperName(name) {
 				return false
 			}
-			ft.ops = append(ft.ops, tplOp{kind: opVar, text: name})
+			ft.ops = append(ft.ops, tplOp{kind: opVar, varIdx: internFastVar(ft, name)})
 		case *ast.BlockStatement:
 			if n.Expression == nil || n.Expression.Hash != nil || len(n.Expression.Params) != 1 {
 				return false
@@ -114,7 +127,7 @@ func compileFastProgram(prog *ast.Program, ft *fastTemplate) bool {
 				return false
 			}
 			branchIdx := len(ft.ops)
-			ft.ops = append(ft.ops, tplOp{kind: kind, text: condName})
+			ft.ops = append(ft.ops, tplOp{kind: kind, varIdx: internFastVar(ft, condName)})
 			if !compileFastProgram(n.Program, ft) {
 				return false
 			}
@@ -185,29 +198,45 @@ type resolvedFieldVal struct {
 	isBool bool
 }
 
-func lookupFastVal(name string, fields []resolvedFieldVal, vars map[string]string) (str string, b bool, isBool bool) {
-	// Reverse scan matches map overwrite semantics (last field with a given name wins).
-	for i := len(fields) - 1; i >= 0; i-- {
-		if fields[i].name == name {
-			return fields[i].str, fields[i].b, fields[i].isBool
-		}
-	}
-	return vars[name], false, false
+type resolvedSlot struct {
+	str    string
+	b      bool
+	isBool bool
+	set    bool
 }
 
 func execFastTemplate(ft *fastTemplate, fields []resolvedFieldVal, vars map[string]string) string {
-	// Estimate output size using static literals + resolved variable lengths along taken branches.
+	nVars := len(ft.varNames)
+	var stackSlots [16]resolvedSlot
+	var slots []resolvedSlot
+	if nVars <= len(stackSlots) {
+		slots = stackSlots[:nVars]
+	} else {
+		slots = make([]resolvedSlot, nVars)
+	}
 	extra := 0
+	// Populate fields first (last field with a given name wins, matching map overwrite semantics).
 	for i := range fields {
-		if fields[i].isBool {
-			extra += 5
-		} else {
-			extra += len(fields[i].str)
+		f := &fields[i]
+		for vi, name := range ft.varNames {
+			if name == f.name {
+				slots[vi] = resolvedSlot{str: f.str, b: f.b, isBool: f.isBool, set: true}
+				break
+			}
 		}
 	}
-	for _, v := range vars {
-		extra += len(v)
+	for vi, name := range ft.varNames {
+		sl := &slots[vi]
+		if !sl.set {
+			sl.str = vars[name]
+		}
+		if sl.isBool {
+			extra += 5
+		} else {
+			extra += len(sl.str)
+		}
 	}
+
 	var sb strings.Builder
 	sb.Grow(ft.staticLen + extra)
 	ops := ft.ops
@@ -218,22 +247,22 @@ func execFastTemplate(ft *fastTemplate, fields []resolvedFieldVal, vars map[stri
 			sb.WriteString(op.text)
 			pc++
 		case opVar:
-			str, b, isBool := lookupFastVal(op.text, fields, vars)
-			if isBool {
-				if b {
+			sl := &slots[op.varIdx]
+			if sl.isBool {
+				if sl.b {
 					sb.WriteString("true")
 				} else {
 					sb.WriteString("false")
 				}
-			} else if str != "" {
-				sb.WriteString(str)
+			} else if sl.str != "" {
+				sb.WriteString(sl.str)
 			}
 			pc++
 		case opJumpIfFalse:
-			str, b, isBool := lookupFastVal(op.text, fields, vars)
-			truthy := len(str) > 0
-			if isBool {
-				truthy = b
+			sl := &slots[op.varIdx]
+			truthy := len(sl.str) > 0
+			if sl.isBool {
+				truthy = sl.b
 			}
 			if !truthy {
 				pc = op.jump
@@ -241,10 +270,10 @@ func execFastTemplate(ft *fastTemplate, fields []resolvedFieldVal, vars map[stri
 				pc++
 			}
 		case opJumpIfTrue:
-			str, b, isBool := lookupFastVal(op.text, fields, vars)
-			truthy := len(str) > 0
-			if isBool {
-				truthy = b
+			sl := &slots[op.varIdx]
+			truthy := len(sl.str) > 0
+			if sl.isBool {
+				truthy = sl.b
 			}
 			if truthy {
 				pc = op.jump

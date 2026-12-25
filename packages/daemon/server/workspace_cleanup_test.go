@@ -288,3 +288,47 @@ func TestWorkspaceCleanupProjectOverrideAndMergedLatch(t *testing.T) {
 		t.Fatalf("project off verdict = %+v", v)
 	}
 }
+
+// TestWorkspaceCleanupSquashMerged removes a worktree and its branch once the base branch has the work through a squash merge, which leaves the branch's own commits unmerged for git, and keeps the one whose work is nowhere else.
+func TestWorkspaceCleanupSquashMerged(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, cl, ctx := startCheckoutDaemon(t)
+	ids := map[string]protocol.Workspace{}
+	for _, branch := range []string{"feat/squashed", "feat/open"} {
+		resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: branch, CreateWorktree: true, BranchName: branch, BaseBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws := resp.Workspace
+		ids[branch] = ws
+		waitSetupDone(t, d, ws.ID)
+		backdateWorkspace(t, d, ws.ID, 5)
+		for _, body := range []string{"half\n", "half\nwhole\n"} {
+			writeFile(t, ws.Cwd, filepath.Base(branch)+".txt", body)
+			gitCmd(t, ws.Cwd, "add", ".")
+			gitCmd(t, ws.Cwd, "commit", "-m", "feat: step")
+		}
+	}
+	gitCmd(t, repo, "merge", "--squash", "feat/squashed")
+	gitCmd(t, repo, "commit", "-m", "feat: squashed (#1)")
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		c.WorkspaceCleanup = protocol.WorkspaceCleanupConfig{Inactive: protocol.WorkspaceCleanupInactiveRule{Days: 3, Action: protocol.CleanupDelete}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := cl.RunWorkspaceCleanup(ctx, protocol.WorkspaceCleanupRunRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	squashed, open := ids["feat/squashed"], ids["feat/open"]
+	if row := cleanupRow(t, run, squashed.ID); row.Outcome != protocol.CleanupRemoved || row.BranchKept != "" || isDir(squashed.Cwd) {
+		t.Fatalf("squash-merged row = %+v", row)
+	}
+	if row := cleanupRow(t, run, open.ID); row.Outcome != protocol.CleanupKept || row.Keep != protocol.KeepUnpushed || !isDir(open.Cwd) {
+		t.Fatalf("unmerged row = %+v", row)
+	}
+	if out := strings.TrimSpace(gitCmd(t, repo, "branch", "--list", "feat/squashed", "feat/open", "--format=%(refname:short)")); out != "feat/open" {
+		t.Fatalf("branches after the cleanup = %q, want only feat/open", out)
+	}
+}
