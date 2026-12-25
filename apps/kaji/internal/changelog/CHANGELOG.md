@@ -23,6 +23,7 @@ What changed since the first release.
 - An agent is no longer woken for what it already knows, and a worker still running after a restart is no longer lost.
 - An agent that waits for other agents or for a lock no longer counts as finished, so its notification comes when there is something to look at.
 - Codex keeps its own instructions beside Kaji's.
+- When Claude Code refuses full access because Kaji runs as root, the error says how to go on.
 
 ### Files, review and Git
 
