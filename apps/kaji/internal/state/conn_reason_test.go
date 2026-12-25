@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -172,5 +174,23 @@ func TestDialNeedsUser(t *testing.T) {
 		if got := dialNeedsUser(tt.host, tt.err, tt.cause); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	err = client.New(client.Options{URL: "ws://" + l.Addr().String() + "/ws"}, client.EventHandlers{}).Connect(t.Context())
+	if err == nil {
+		t.Fatal("nobody listens there")
+	}
+	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+l.Addr().String()+": ") {
+		t.Fatalf("reason = %q, from %q", got, err)
+	}
+	if got := dialReason(errors.New("the token was refused")); got != "the token was refused" {
+		t.Fatalf("another failure became %q", got)
 	}
 }

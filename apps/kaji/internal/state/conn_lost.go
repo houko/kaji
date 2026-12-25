@@ -1,6 +1,8 @@
 package state
 
 import (
+	"errors"
+	"net"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -30,6 +32,15 @@ func (s *AppState) watchLost(cx *core.Scope) {
 
 // reconnectGrace is how long after a drop failed retries still count as reconnecting, so that a daemon that restarts does not show an error.
 const reconnectGrace = 5 * time.Second
+
+// dialReason is err as the user reads it in one line. When the network failed, that is what the system said, without the layers that passed it on, which would push it out of sight.
+func dialReason(err error) string {
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return op.Error()
+	}
+	return err.Error()
+}
 
 // connFailed shows why attempt of dial seq failed; again tells whether the app keeps trying. A retry it made by itself shows the failure only once the host has been away for reconnectGrace.
 func (s *AppState) connFailed(seq uint64, help, detail string, attempt int, again bool) {
