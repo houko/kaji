@@ -108,7 +108,6 @@ jobs:
           server=github.com/yldm-ai/kaji/packages/daemon/server
           ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
           echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
-          .github/scripts/no-mac-widgets.sh
           # Only the app of a release reports: the commands below are built without it.
           if [[ -n "$SENTRY_DSN" ]]; then
             ldflags+=" -X github.com/yldm-ai/kaji/apps/kaji/internal/errtrack.DSN=$SENTRY_DSN"
