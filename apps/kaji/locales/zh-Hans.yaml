@@ -452,6 +452,18 @@ permissionAllowOnce:
   message: 仅允许一次
 permissionAllowAlways:
   message: 始终允许
+permissionAllowAlwaysCommand:
+  message: "始终允许 {command}"
+permissionAllowAlwaysExact:
+  message: "始终允许这条命令"
+permissionAllowAlwaysAny:
+  message: "始终允许所有 {tool}"
+permissionRuleAny:
+  message: "所有 {tool}"
+composerAllowed:
+  message: "始终允许：{what}"
+composerAllowedRevoke:
+  message: "恢复询问"
 permissionDeny:
   message: 拒绝
 attentionFocus:

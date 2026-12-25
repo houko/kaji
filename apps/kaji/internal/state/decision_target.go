@@ -40,7 +40,25 @@ func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
 	return h, ok && h.Status != RemoteOffline && h.ServerID == c.ServerID && matchesDecision(c, h.Sessions)
 }
 
+// DecidePermission answers permission card c. An "always" covers the whole tool, whatever it runs (AlwaysAllowCard covers less).
 func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
+	return s.decidePermission(c, dec, "", message)
+}
+
+// AlwaysAllowCard allows permission card c for the rest of the session: what its command does when the request names that, else its tool.
+func (s *AppState) AlwaysAllowCard(c SlotCard) bool {
+	return s.decidePermission(c, protocol.PermissionAllowAlways, alwaysScope(protocol.PermissionAllowAlways, c.Permission), "")
+}
+
+// alwaysScope is the narrowest scope request p offers for decision dec.
+func alwaysScope(dec protocol.PermissionDecision, p protocol.SessionPermissionRequest) string {
+	if dec == protocol.PermissionAllowAlways && len(p.AlwaysRules) > 0 {
+		return protocol.PermissionScopeCommand
+	}
+	return ""
+}
+
+func (s *AppState) decidePermission(c SlotCard, dec protocol.PermissionDecision, scope, message string) bool {
 	h, ok := s.decisionTarget(c)
 	if !ok || c.Kind != SlotPermission {
 		return false
@@ -51,10 +69,10 @@ func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision,
 			s.NotifyError(locales.DaemonNotConnected(s.Scope))
 			return false
 		}
-		s.resolveLocalPermission(c.Session.ID, c.Permission.ID, dec, message)
+		s.resolveLocalPermission(protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message})
 		return true
 	}
-	req := protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Message: message}
+	req := protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message}
 	s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 		a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == c.Permission.ID })
 	}, c.Session.ID)

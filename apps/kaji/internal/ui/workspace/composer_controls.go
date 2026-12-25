@@ -251,6 +251,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 				}
 			}),
 
+			allowedMenu(cx, app, choose),
+
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				text := thinkingText.Get()
 				if text == "" {
@@ -503,4 +505,59 @@ func controlIcon(name string) func() *core.SVG {
 	default:
 		return lucide.SlidersHorizontal
 	}
+}
+
+// allowedMenu lists what the user allowed for the rest of the session on show; picking an entry takes it back. It is absent while nothing is allowed.
+func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	rules := func() []protocol.PermissionRule {
+		if ag := app.SelectedSession(); ag != nil {
+			return ag.PermissionRules
+		}
+		return nil
+	}
+	name := func(cx *core.Scope, r protocol.PermissionRule) string {
+		if r.Command == "" {
+			return locales.PermissionRuleAny(cx, r.Tool)
+		}
+		return strings.Join(strings.Fields(r.Command), " ")
+	}
+	// The name is a memo for the same reason as those of the submenus above.
+	text := core.NewMemo(cx, func() string {
+		var names []string
+		for _, r := range rules() {
+			names = append(names, name(cx, r))
+		}
+		return strings.Join(names, ", ")
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if text.Get() == "" {
+			return core.Group{}
+		}
+		return motion.Submenu{
+			TestID: "composer-allowed",
+			Text:   locales.ComposerAllowed(cx, clipLabel(text.Get(), 40)),
+			Icon:   lucide.ShieldCheck,
+			Back:   locales.ShellBack(cx),
+			Children: []core.Node{
+				core.Each(rules, func(r protocol.PermissionRule) string { return r.ID },
+					func(cx *core.Scope, item func() protocol.PermissionRule, _ func() int) core.Node {
+						return motion.MenuItem{
+							TestID:   "composer-allowed-" + item().ID,
+							TextFunc: func() string { return clipLabel(name(cx, item()), 60) },
+							Trailing: core.Text{ContentFunc: func() string { return locales.ComposerAllowedRevoke(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
+							OnSelect: choose(func() { app.RemovePermissionRule(app.SelectedSessionID.GetUntracked(), item().ID) }),
+						}
+					}),
+			},
+		}
+	})
+}
+
+// clipLabel shortens a command or name of any length to n characters for a button or menu row.
+func clipLabel(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

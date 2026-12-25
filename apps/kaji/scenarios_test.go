@@ -42,6 +42,7 @@ func TestKajiSessionReferences(t *testing.T)              { sessions.SessionRefe
 func TestKajiSessionSearchQuery(t *testing.T)             { sessions.SessionSearchQuery(t) }
 func TestKajiSessionTitlesVisualAcceptance(t *testing.T)  { sessions.SessionTitlesVisualAcceptance(t) }
 func TestKajiAutoPermissionMode(t *testing.T)             { sessions.AutoPermissionMode(t) }
+func TestKajiPermissionRules(t *testing.T)                { sessions.PermissionRules(t) }
 func TestKajiSubagentModel(t *testing.T)                  { sessions.SubagentModel(t) }
 func TestKajiSessionBrief(t *testing.T)                   { sessions.SessionBrief(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
