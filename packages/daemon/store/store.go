@@ -30,13 +30,21 @@ type Store struct {
 	labelSeq   int64
 	// searchFTS is set when SQLite offers the FTS5 trigram index the agent search uses (see search_index.go).
 	searchFTS bool
+	// toldUnreadable holds the rows already logged as unreadable (see damage.go).
+	toldUnreadable sync.Map
 }
 
 // Open opens or initializes the SQLite database in homeDir/kaji.db (or ":memory:").
-func Open(homeDir string) (*Store, error) {
+func Open(homeDir string) (*Store, error) { return open(homeDir, "") }
+
+// open opens and migrates the database, for the program of the given version unless that is empty (see OpenVersion).
+func open(homeDir, version string) (*Store, error) {
 	s, err := openDatabase(homeDir)
 	if err != nil {
 		return nil, err
+	}
+	if version != "" {
+		s.copyBeforeUpgrade(homeDir, version)
 	}
 	if err := s.migrate(); err != nil {
 		_ = s.Close()
@@ -57,6 +65,12 @@ func Open(homeDir string) (*Store, error) {
 	if err := s.migrateBots(); err != nil {
 		_ = s.Close()
 		return nil, err
+	}
+	if version != "" {
+		if err := s.rememberVersion(version); err != nil {
+			_ = s.Close()
+			return nil, err
+		}
 	}
 	s.loadSequences()
 	return s, nil
@@ -332,25 +346,19 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 	return p, true, json.Unmarshal([]byte(raw), &p)
 }
 
+// ListProjects lists the projects, without those whose record cannot be read.
 func (s *Store) ListProjects() ([]protocol.Project, error) {
-	rows, err := s.db.Query(`SELECT data FROM projects ORDER BY name ASC`)
+	list, _, err := s.ScanProjects()
+	return list, err
+}
+
+// ScanProjects is ListProjects that also returns the projects it leaves out.
+func (s *Store) ScanProjects() ([]protocol.Project, []UnreadableRow, error) {
+	rows, err := s.db.Query(`SELECT id, '', path, data FROM projects ORDER BY name ASC`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer rows.Close()
-	var out []protocol.Project
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var p protocol.Project
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return scanRecords[protocol.Project](s, "projects", rows)
 }
 
 func (s *Store) DeleteProject(id string) error {
@@ -423,30 +431,24 @@ func (s *Store) GetWorkspace(id string) (protocol.Workspace, bool, error) {
 	return w, true, json.Unmarshal([]byte(raw), &w)
 }
 
+// ListWorkspaces lists the workspaces, without those whose record cannot be read.
 func (s *Store) ListWorkspaces(includeArchived bool) ([]protocol.Workspace, error) {
-	query := `SELECT data FROM workspaces`
+	list, _, err := s.ScanWorkspaces(includeArchived)
+	return list, err
+}
+
+// ScanWorkspaces is ListWorkspaces that also returns the workspaces it leaves out.
+func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []UnreadableRow, error) {
+	query := `SELECT id, project_id, cwd, data FROM workspaces`
 	if !includeArchived {
 		query += ` WHERE archived = 0`
 	}
 	query += ` ORDER BY updated_at DESC`
 	rows, err := s.db.Query(query)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer rows.Close()
-	var out []protocol.Workspace
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var w protocol.Workspace
-		if err := json.Unmarshal([]byte(raw), &w); err != nil {
-			return nil, err
-		}
-		out = append(out, w)
-	}
-	return out, rows.Err()
+	return scanRecords[protocol.Workspace](s, "workspaces", rows)
 }
 
 func (s *Store) DeleteWorkspace(id string) error {
@@ -601,7 +603,7 @@ func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
 	return a, true, json.Unmarshal([]byte(raw), &a)
 }
 
-// ReadStoppedAgents lists an existing daemon's snapshots without initializing or migrating its database. The caller holds the instance lock.
+// ReadStoppedAgents lists an existing daemon's snapshots without initializing or migrating its database. It fails when one cannot be read, as the caller needs to know that every agent is idle. The caller holds the instance lock.
 func ReadStoppedAgents(homeDir string) ([]protocol.AgentSnapshot, error) {
 	path, err := filepath.Abs(filepath.Join(homeDir, "kaji.db"))
 	if err != nil {
@@ -617,10 +619,21 @@ func ReadStoppedAgents(homeDir string) ([]protocol.AgentSnapshot, error) {
 		return nil, err
 	}
 	defer db.Close()
-	return (&Store{db: db}).ListAgents("", true)
+	agents, unreadable, err := (&Store{db: db}).ScanAgents("", true)
+	if err == nil && len(unreadable) > 0 {
+		err = fmt.Errorf("the record of agent %s cannot be read", unreadable[0].ID)
+	}
+	return agents, err
 }
 
+// ListAgents lists the agents, without those whose record cannot be read.
 func (s *Store) ListAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, error) {
+	list, _, err := s.ScanAgents(workspaceID, includeArchived)
+	return list, err
+}
+
+// ScanAgents is ListAgents that also returns the agents it leaves out.
+func (s *Store) ScanAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, []UnreadableRow, error) {
 	var where []string
 	var args []any
 	if workspaceID != "" {
@@ -630,29 +643,16 @@ func (s *Store) ListAgents(workspaceID string, includeArchived bool) ([]protocol
 	if !includeArchived {
 		where = append(where, "archived = 0")
 	}
-	q := `SELECT data FROM agents`
+	q := `SELECT id, workspace_id, cwd, data FROM agents`
 	if len(where) > 0 {
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	q += ` ORDER BY updated_at DESC`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer rows.Close()
-	var out []protocol.AgentSnapshot
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var a protocol.AgentSnapshot
-		if err := json.Unmarshal([]byte(raw), &a); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return scanRecords[protocol.AgentSnapshot](s, "agents", rows)
 }
 
 func (s *Store) DeleteAgent(id string) error {
@@ -791,6 +791,24 @@ func (s *Store) FetchTimeline(agentID string, afterSeq int64, limit int, include
 	var lastSeq int64
 	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE agent_id = ?`, agentID).Scan(&lastSeq)
 	return out, hasMore, lastSeq, nil
+}
+
+// RetireTimelineRow marks one timeline row as retired and drops it from the search index.
+func (s *Store) RetireTimelineRow(agentID string, seq int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE timeline_rows SET retired = 1 WHERE agent_id = ? AND seq = ?`, agentID, seq); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM agent_search_text WHERE agent_id = ? AND seq = ? AND kind != ?`, agentID, seq, protocol.SearchKindTitle); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RetireTimelineAfter marks all timeline rows with seq > toSeq as retired (used by rewind) and drops them from the search and files indexes.

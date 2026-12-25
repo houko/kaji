@@ -95,14 +95,15 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 	}
 }
 
-// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx).
-func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref) core.Node {
+// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the agent works on it, and afterwards while held keeps the rows between two sequences in place.
+func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
 	key := func() string { return app.ActiveHostID.Get() + "/" + agentID() + "/" + item().Key }
 	open := func() bool {
 		if on, ok := app.Chat.Disclosure.Get()[key()]; ok {
 			return on
 		}
-		return item().Loading
+		e := item()
+		return e.Live || held(e.Calls[0].Sequence, e.Calls[len(e.Calls)-1].Sequence)
 	}
 	toggle := func() {
 		next := !open()
@@ -117,13 +118,15 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 		Children: []core.Node{
 			summaryBadge(cx, "tool-group", lucide.Wrench,
 				func() string {
-					if target := chatview.CurrentStep(item().Calls); target != "" {
-						return target
+					if e := item(); e.Live {
+						if step := chatview.LatestStep(e.Calls); step != "" {
+							return step
+						}
 					}
 					return overviewLabel(cx, item().Summary)
 				},
 				open,
-				func() bool { return item().Loading },
+				func() bool { return item().Live },
 				toggle),
 			motion.Reveal{
 				When: open,

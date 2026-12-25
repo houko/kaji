@@ -104,6 +104,7 @@ func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 }
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
+func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
 func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
 
@@ -163,6 +164,7 @@ func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktop
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
+func TestKajiConnectionReason(t *testing.T)                { hosts.ConnectionReason(t) }
 func TestKajiSaveRemoteFiles(t *testing.T)                 { hosts.SaveRemoteFiles(t) }
 func TestKajiPhoneSaveFile(t *testing.T)                   { hosts.PhoneSaveFile(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
@@ -230,6 +232,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
+func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }
@@ -282,10 +285,12 @@ func TestKajiExplorerKeepsEntriesOverStaleFileList(t *testing.T) {
 func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 	workspaces.ExplorerTreeMarksAndMergedFolders(t)
 }
-func TestKajiPhoneFilesMergedFolders(t *testing.T)      { workspaces.PhoneFilesMergedFolders(t) }
-func TestKajiProjectContentSearch(t *testing.T)         { workspaces.ProjectContentSearch(t) }
-func TestKajiNewWorkspaceCreationProgress(t *testing.T) { workspaces.NewWorkspaceCreationProgress(t) }
-func TestKajiWorktreeCreationFailed(t *testing.T)       { workspaces.WorktreeCreationFailed(t) }
+func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
+func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
+func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
+func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
+func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
+func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }
 func TestKajiFileObservationVisualAcceptance(t *testing.T) {
 	workspaces.FileObservationVisualAcceptance(t)
 }
@@ -293,6 +298,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) { workspaces.TerminalDe
 func TestKajiWorkspaceShellVisual(t *testing.T)          { workspaces.WorkspaceShellVisual(t) }
 func TestKajiDirtyTabCloseConfirm(t *testing.T)          { workspaces.DirtyTabCloseConfirm(t) }
 func TestKajiArchiveUndoKeepsWorktree(t *testing.T)      { workspaces.ArchiveUndoKeepsWorktree(t) }
+func TestKajiConfirmedArchiveUndo(t *testing.T)          { workspaces.ConfirmedArchiveUndo(t) }
 func TestKajiWorkspaceHeader(t *testing.T)               { workspaces.WorkspaceHeader(t) }
 func TestKajiSyncedToolbar(t *testing.T)                 { workspaces.SyncedToolbar(t) }
 func TestKajiWorkspaceStatusBar(t *testing.T)            { workspaces.WorkspaceStatusBar(t) }

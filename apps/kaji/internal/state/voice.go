@@ -42,6 +42,7 @@ type SpeechState struct {
 
 	mu           sync.Mutex
 	utterance    *utteranceStream
+	epoch        int // counts the ends of dictation, so that what a recording hears later is dropped (UI goroutine)
 	voiceAgentID string
 	polling      bool
 }
@@ -90,6 +91,7 @@ type utteranceStream struct {
 	finish chan struct{}
 	cancel chan struct{}
 	once   sync.Once
+	draft  *dictationDraft // where the transcript goes (UI goroutine)
 
 	mu      sync.Mutex
 	samples []int16
@@ -152,13 +154,13 @@ func (s *AppState) beginUtterance() *utteranceStream {
 	}
 	cl := s.Client()
 	site, streaming := s.streamingSite()
-	baseDraft := s.ComposerDraft.GetUntracked()
-	voiceMode := s.VoiceModeEnabled.GetUntracked()
-	go s.runUtterance(u, cl, site, streaming, baseDraft, voiceMode)
+	// The microphone's goroutine starts utterances.
+	s.Scope.Post(func() { u.draft = s.newDictationDraft() })
+	go s.runUtterance(u, cl, site, streaming)
 	return u
 }
 
-func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site string, streaming bool, baseDraft string, voiceMode bool) {
+func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site string, streaming bool) {
 	var ds *client.DictationStream
 	if cl != nil && streaming {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -166,12 +168,7 @@ func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site stri
 		ds, err = cl.StartDictationStream(ctx, client.DictationStreamOptions{
 			Site: site,
 			OnPartial: func(text string) {
-				s.Scope.Post(func() {
-					s.VoiceLiveTranscript.Set(text)
-					if !voiceMode {
-						s.ComposerDraft.Set(strings.TrimSpace(baseDraft + " " + text))
-					}
-				})
+				s.Scope.Post(func() { s.partialTranscript(u.draft, text) })
 			},
 		})
 		cancel()
@@ -218,19 +215,14 @@ func (s *AppState) runUtterance(u *utteranceStream, cl *client.Client, site stri
 				u.mu.Lock()
 				captured := u.samples
 				u.mu.Unlock()
-				s.Scope.Post(func() { s.submitCapturedAudio(captured) })
+				s.Scope.Post(func() { s.submitCapturedAudio(u.draft, captured) })
 				return
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			text, err := ds.Finish(ctx)
 			cancel()
 			s.Scope.Post(func() {
-				if err != nil {
-					s.NotifyError(err.Error())
-					s.finishUtteranceUI()
-					return
-				}
-				s.deliverTranscript(baseDraft, text, voiceMode)
+				s.finishTranscript(u.draft, text, err)
 			})
 			return
 		}
@@ -247,28 +239,49 @@ func (s *AppState) finishUtteranceUI() {
 	}
 }
 
+// partialTranscript shows what a recording has heard so far, outside voice mode in the composer as well.
+func (s *AppState) partialTranscript(draft *dictationDraft, text string) {
+	if !draft.live() {
+		return
+	}
+	s.VoiceLiveTranscript.Set(text)
+	if !draft.voice {
+		draft.write(text)
+	}
+}
+
+// finishTranscript takes the daemon's answer to a finished utterance.
+func (s *AppState) finishTranscript(draft *dictationDraft, text string, err error) {
+	if err != nil {
+		if draft.live() {
+			s.NotifyError(err.Error())
+		}
+		s.finishUtteranceUI()
+		return
+	}
+	s.deliverTranscript(draft, text)
+}
+
 // deliverTranscript writes a final transcript into the composer, or in voice mode submits it to the selected agent or the voice assistant agent.
-func (s *AppState) deliverTranscript(baseDraft, text string, voiceMode bool) {
+func (s *AppState) deliverTranscript(draft *dictationDraft, text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" || !draft.live() {
 		s.finishUtteranceUI()
 		return
 	}
 	s.VoiceLiveTranscript.Set("")
-	combined := strings.TrimSpace(baseDraft + " " + text)
-	if !voiceMode || !s.VoiceModeEnabled.GetUntracked() {
-		s.ComposerDraft.Set(combined)
+	if !draft.voice || !s.VoiceModeEnabled.GetUntracked() {
+		draft.write(text)
 		s.finishUtteranceUI()
 		return
 	}
 	s.Speech.Phase.Set(VoicePhaseWaiting)
 	if s.Speech.UseAgent.GetUntracked() {
-		s.ComposerDraft.Set(baseDraft)
 		s.SendVoiceUtterance(text)
 		return
 	}
-	s.ComposerDraft.Set(combined)
-	s.SendPrompt(combined)
+	draft.write(text)
+	s.SendPrompt(s.ComposerDraft.GetUntracked())
 }
 
 // voiceTurnEnded leaves the waiting phase once the agent a voice utterance went to finishes, fails, or is canceled.

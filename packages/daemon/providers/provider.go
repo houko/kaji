@@ -68,6 +68,8 @@ type TurnResult struct {
 	Model string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail
+	// Undelivered holds the messages taken from TurnRequest.SteerCh that did not reach the provider's turn, oldest first.
+	Undelivered []string `json:",omitempty"`
 	// Settle, when set, tells the worker process that ran the turn that its outcome is stored, so the worker can forget it.
 	Settle func() `json:"-"`
 }
