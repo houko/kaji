@@ -280,17 +280,34 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 	}
 	if len(item.Todos) > 0 {
 		m.nodeCost += 5 + boundNodeCost + len(item.Todos)*todoItemBaseCost
+		strTotal := 0
+		shortTotal := 0
 		for i := range item.Todos {
 			td := &item.Todos[i]
-			for _, n := range [3]int{len(td.ID), len(td.Content), len(td.Status)} {
-				m.stringTotal += n
-				if n > boundShortString {
-					m.recordLong(n)
-				} else {
-					m.shortTotal += n
-				}
+			if n := len(td.ID); n > boundShortString {
+				strTotal += n
+				m.recordLong(n)
+			} else {
+				strTotal += n
+				shortTotal += n
+			}
+			if n := len(td.Content); n > boundShortString {
+				strTotal += n
+				m.recordLong(n)
+			} else {
+				strTotal += n
+				shortTotal += n
+			}
+			if n := len(td.Status); n > boundShortString {
+				strTotal += n
+				m.recordLong(n)
+			} else {
+				strTotal += n
+				shortTotal += n
 			}
 		}
+		m.stringTotal += strTotal
+		m.shortTotal += shortTotal
 	}
 	m.addStr(9, item.ErrorCode, false)
 	if item.Stall != nil {
