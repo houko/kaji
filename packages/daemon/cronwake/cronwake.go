@@ -41,10 +41,31 @@ func Watch(ctx context.Context, reconcile func(now time.Time, slept bool)) {
 
 // Reconcile catches the cron up at now. An entry whose fire is more than Tick in the past missed it while the host slept: its job is returned to run once (missed fires are not replayed one by one). Missed entries, and every entry after a sleep, are added again so their next fire is computed from now and the cron's timer is re-armed. entries maps the caller's keys to entry IDs and is updated in place; the caller holds the lock that guards it and runs the returned jobs after releasing it.
 func Reconcile(c *cron.Cron, entries map[string]cron.EntryID, now time.Time, slept bool) []cron.Job {
+	if len(entries) == 0 {
+		return nil
+	}
+	// Snapshot all entries once (O(N)) instead of calling c.Entry(id) per key (O(N^2) + N channel round-trips).
+	all := c.Entries()
+	if !slept {
+		anyLate := false
+		for i := range all {
+			if !all[i].Next.IsZero() && now.Sub(all[i].Next) > Tick {
+				anyLate = true
+				break
+			}
+		}
+		if !anyLate {
+			return nil
+		}
+	}
+	byID := make(map[cron.EntryID]cron.Entry, len(all))
+	for i := range all {
+		byID[all[i].ID] = all[i]
+	}
 	var missed []cron.Job
 	for key, id := range entries {
-		e := c.Entry(id)
-		if !e.Valid() {
+		e, ok := byID[id]
+		if !ok || !e.Valid() {
 			continue
 		}
 		late := !e.Next.IsZero() && now.Sub(e.Next) > Tick
