@@ -44,8 +44,11 @@ var (
 	fmCloseMid    = []byte("\n---\n")
 	fmCloseSuffix = []byte("\n---")
 
-	builtinsOnce sync.Once
-	builtinsData []protocol.SavedPrompt
+	builtinsOnce    sync.Once
+	builtinsData    []protocol.SavedPrompt
+	builtinsFields  int
+	builtinsOptions int
+	builtinsShadows int
 
 	repoCacheMu sync.RWMutex
 	repoCache   = make(map[string]*repoCacheEntry, 16)
@@ -235,8 +238,7 @@ func splitFrontMatter(content []byte) (front, body []byte, ok bool) {
 	return front, body, true
 }
 
-// Builtins returns the built-in prompts embedded in the daemon, sorted by name.
-func Builtins() []protocol.SavedPrompt {
+func initBuiltins() {
 	builtinsOnce.Do(func() {
 		entries, _ := fs.ReadDir(builtinFS, "builtins")
 		out := make([]protocol.SavedPrompt, 0, len(entries))
@@ -254,8 +256,24 @@ func Builtins() []protocol.SavedPrompt {
 			out = append(out, p)
 		}
 		builtinsData = out
+		builtinsFields, builtinsOptions, builtinsShadows = countPromptCloneSizes(out)
 	})
-	return clonePrompts(builtinsData)
+}
+
+func isBuiltinName(name string) bool {
+	initBuiltins()
+	for i := range builtinsData {
+		if builtinsData[i].Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Builtins returns the built-in prompts embedded in the daemon, sorted by name.
+func Builtins() []protocol.SavedPrompt {
+	initBuiltins()
+	return clonePromptsWithCounts(builtinsData, builtinsFields, builtinsOptions, builtinsShadows)
 }
 
 // LoadRepo reads the prompts a checkout at dir ships: the `prompts` list of kaji.yaml (paseo.json's when kaji.yaml has none), then .kaji/prompts/<name>.md files, which replace a listed prompt of the same name. Prompts that do not parse or validate are skipped and reported in the returned error, which joins every problem; the others are still returned, sorted by name.

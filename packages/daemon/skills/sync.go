@@ -67,14 +67,14 @@ func invalidateInstalledSkillCache(dir string) {
 
 func (c *cachedInstalledDir) valid() bool {
 	for _, d := range c.dirs {
-		info, err := os.Lstat(d.path)
-		if err != nil || !info.IsDir() || info.ModTime().UnixNano() != d.modTimeNano {
+		st := lstatFast(d.path)
+		if !st.exists || !st.isDir || st.modNano != d.modTimeNano {
 			return false
 		}
 	}
 	for _, f := range c.files {
-		info, err := os.Lstat(f.path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != f.size || info.ModTime().UnixNano() != f.modTimeNano {
+		st := lstatFast(f.path)
+		if !st.exists || !st.isReg || st.size != f.size || st.modNano != f.modTimeNano {
 			return false
 		}
 	}
@@ -90,8 +90,7 @@ func hashInstalledSkill(dir string) (skillFiles, error) {
 		return cached.sums, nil
 	}
 
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
+	if st := statFast(dir); !st.exists || !st.isDir {
 		if cached != nil {
 			invalidateInstalledSkillCache(dir)
 		}
@@ -109,7 +108,7 @@ func hashInstalledSkill(dir string) (skillFiles, error) {
 	files := skillFiles{}
 	var dirs []dirStamp
 	var stamps []fileStamp
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -179,8 +178,10 @@ func hasRetiredFiles(dir string, bundle, disk skillFiles) bool {
 		return false
 	}
 	for rel, sum := range m.Files {
-		if _, still := bundle[rel]; !still && disk[rel] == sum {
-			return true
+		if _, still := bundle[rel]; !still {
+			if dsum, ok := disk[rel]; ok && dsum == sum {
+				return true
+			}
 		}
 	}
 	return false
@@ -188,15 +189,15 @@ func hasRetiredFiles(dir string, bundle, disk skillFiles) bool {
 
 func readManagedManifest(dir string) *managedManifest {
 	manifestPath := filepath.Join(dir, managedManifestName)
-	info, err := os.Stat(manifestPath)
-	if err != nil {
+	st := statFast(manifestPath)
+	if !st.exists {
 		installedCacheMu.Lock()
 		delete(managedManifestCache, manifestPath)
 		installedCacheMu.Unlock()
 		return nil
 	}
-	sz := info.Size()
-	mt := info.ModTime().UnixNano()
+	sz := st.size
+	mt := st.modNano
 	installedCacheMu.RLock()
 	cached, ok := managedManifestCache[manifestPath]
 	installedCacheMu.RUnlock()
