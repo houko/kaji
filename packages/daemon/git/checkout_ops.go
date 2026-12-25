@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,7 @@ import (
 )
 
 // mutationTimeout bounds merges and other history-changing git commands (Paseo uses 120s).
-const mutationTimeout = 2 * time.Minute
+var mutationTimeout = 2 * time.Minute
 
 // Limits for CI check details, as Paseo's github-service (FAILED_CHECK_JOB_LIMIT and the log tail it keeps).
 const (
@@ -59,8 +60,9 @@ func (s *Service) requireRepo(ctx context.Context, cwd string) error {
 	return nil
 }
 
+// withMutationTimeout is for a git command that changes the checkout. The end of ctx does not stop it: a client that goes away would leave the change half done.
 func withMutationTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, mutationTimeout)
+	return context.WithTimeout(context.WithoutCancel(ctx), mutationTimeout)
 }
 
 // CurrentBranch returns the checked-out branch, or "" when HEAD is detached.
@@ -217,11 +219,13 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		return "", err
 	}
 
+	// What follows is done to the end or undone, also when the client goes away.
+	ctx = context.WithoutCancel(ctx)
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
 	// putBack returns the checkout to the branch it was on. The branch that git ends up on counts, not its exit status: when a post-checkout hook fails, git fails after it has switched.
 	putBack := func(failed bool) error {
-		rctx, cancel := cleanupContext(ctx)
+		rctx, cancel := withMutationTimeout(ctx)
 		defer cancel()
 		if _, err := runGit(rctx, operationCwd, "checkout", current, "--"); err != nil && s.CurrentBranch(rctx, operationCwd) != current {
 			return err
@@ -237,9 +241,10 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		if !hasLocal {
 			args = []string{"checkout", "-b", base, "--track", "refs/remotes/origin/" + base}
 		}
+		was := headCommit(ctx, operationCwd)
 		if _, err := runGit(mctx, operationCwd, args...); err != nil {
 			if s.CurrentBranch(ctx, operationCwd) == current {
-				return "", err
+				return "", s.undoMerge(ctx, operationCwd, was, base, true, err, "")
 			}
 			err = fmt.Errorf("nothing was merged, because switching to %s failed: %w", base, err)
 			if backErr := putBack(true); backErr != nil {
@@ -268,7 +273,7 @@ func (s *Service) MergeToBase(ctx context.Context, req protocol.MergeToBaseReque
 		return err
 	}()
 	if mergeErr != nil {
-		mergeErr = s.undoMerge(ctx, operationCwd, head, true, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base))
+		mergeErr = s.undoMerge(ctx, operationCwd, head, "refs/heads/"+current, true, mergeErr, fmt.Sprintf("Merge conflict while merging %s into %s", current, base))
 	}
 	if switching {
 		if err := putBack(mergeErr != nil); err != nil {
@@ -326,9 +331,9 @@ func (s *Service) MergeFromBase(ctx context.Context, req protocol.MergeFromBaseR
 	best = mergeName(ctx, cwd, best)
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	head := headCommit(ctx, cwd)
+	head := headCommit(mctx, cwd)
 	if _, err := runGit(mctx, cwd, "merge", "--no-edit", best); err != nil {
-		return s.undoMerge(ctx, cwd, head, !dirty, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current))
+		return s.undoMerge(ctx, cwd, head, best, !dirty, err, fmt.Sprintf("Merge conflict while merging %s into %s. Please merge manually.", best, current))
 	}
 	return nil
 }
@@ -371,38 +376,30 @@ func (s *Service) mostAheadBaseRef(ctx context.Context, cwd, baseRef string) (st
 	return local, nil
 }
 
-// cleanupContext is for putting a checkout back after a command failed, which the end of ctx may have caused.
-func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return withMutationTimeout(context.WithoutCancel(ctx))
-}
-
-// undoMerge puts cwd back to how it was before the merge that failed with mergeErr, and returns the error to report: MERGE_CONFLICT with message when files conflicted, else mergeErr. The caller has checked that no other operation was in progress. head is the commit cwd was on, and clean says that its tracked files had no changes; otherwise only a merge that git did start is aborted, which keeps the changes.
-func (s *Service) undoMerge(ctx context.Context, cwd, head string, clean bool, mergeErr error, message string) error {
-	ctx, cancel := cleanupContext(ctx)
+// undoMerge puts cwd back to how it was before the merge of other that failed with mergeErr, and returns the error to report: MERGE_CONFLICT with message when files conflicted, else mergeErr. The caller has checked that no other operation was in progress. head is the commit cwd was on, and clean says that its tracked files had no changes; otherwise only a merge that git did start is undone. What was done to the files meanwhile is not lost, see resetMerge.
+func (s *Service) undoMerge(ctx context.Context, cwd, head, other string, clean bool, mergeErr error, message string) error {
+	ctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
 	files := unmergedFiles(ctx, cwd)
-	undoErr := func() error {
-		if _, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"); err == nil {
-			if _, err := runGit(ctx, cwd, "merge", "--abort"); err == nil || !clean {
-				return err
-			}
+	_, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+	merging := err == nil
+	var ge *gitCmdError
+	ofGit := errors.As(mergeErr, &ge)
+	left, note := "", ""
+	if now := headCommit(ctx, cwd); now != head {
+		left = fmt.Sprintf("; the commit %s, which was made in %s meanwhile, stays", shortID(now), cwd)
+	}
+	// Without a MERGE_HEAD the merge was a squash, whose commit failed, or was stopped. Any other command that fails without a conflict has changed nothing.
+	stopped := ofGit && !merging && left == "" && ge.args[0] != "commit" && errors.Is(ge.err, context.DeadlineExceeded)
+	if merging || stopped || clean && (len(files) > 0 || !ofGit || ge.args[0] == "commit") {
+		kept, err := s.resetMerge(ctx, cwd, other, files, clean, merging, stopped)
+		if err != nil {
+			left += fmt.Sprintf("; the unfinished merge is still in %s: %v", cwd, err)
 		}
-		if !clean {
-			return nil
-		}
-		// A squash merge leaves no MERGE_HEAD to abort. A hard reset is for files that a hook changed before it failed.
-		if _, err := runGit(ctx, cwd, "reset", "--merge", head); err == nil {
-			return nil
-		}
-		_, err := runGit(ctx, cwd, "reset", "--hard", head)
-		return err
-	}()
-	left := ""
-	if undoErr != nil {
-		left = fmt.Sprintf("; the unfinished merge is still in %s: %v", cwd, undoErr)
+		note = kept
 	}
 	if len(files) > 0 {
-		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message + left, ConflictFiles: files, Operation: protocol.GitOperationMerge}
+		return &protocol.CheckoutError{Code: protocol.CheckoutErrMergeConflict, Message: message + left + note, ConflictFiles: files, Operation: protocol.GitOperationMerge}
 	}
 	if said, refused := s.mergeHookOutput(ctx, cwd, mergeErr); refused {
 		text := "a commit hook refused the merge"
@@ -412,19 +409,114 @@ func (s *Service) undoMerge(ctx context.Context, cwd, head string, clean bool, m
 		if said != "" {
 			text += ": " + said
 		}
-		return errors.New(text + left)
+		return errors.New(text + left + note)
 	}
-	if left != "" {
-		return errors.New(mergeErr.Error() + left)
+	if left+note != "" {
+		return errors.New(mergeErr.Error() + left + note)
 	}
 	return mergeErr
+}
+
+// changedNames lists the files git diff reports with args, relative to the repository root. A renamed file is listed under both names.
+func changedNames(ctx context.Context, cwd string, args ...string) ([]string, error) {
+	out, err := runGit(ctx, cwd, append([]string{"diff", "--name-only", "--no-renames", "-z"}, args...)...)
+	return slices.Compact(nulList(out)), err
+}
+
+// resetMerge puts the files that the unfinished merge of other changed in cwd back to the commit cwd is on. The merge may have run for minutes, so an edit made meanwhile, by a person or by a hook, survives: it stays where it is in a file the merge did not touch, and goes into a commit under refs/kaji/merge-undo otherwise, which the returned text names. unmerged are the files with conflicts, which git leaves as soon as it finds them. clean says that no tracked file had changes before, merging that there is a MERGE_HEAD, and stopped that git ran out of time.
+func (s *Service) resetMerge(ctx context.Context, cwd, other string, unmerged []string, clean, merging, stopped bool) (string, error) {
+	edited, err := changedNames(ctx, cwd)
+	if err != nil {
+		return "", err
+	}
+	staged, err := changedNames(ctx, cwd, "--cached", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	note := ""
+	// add is what has to enter the index to be kept, keep every file to name, and leave what was staged beside the merge.
+	var add, keep, leave []string
+	if len(staged) == 0 && stopped {
+		// git writes the files before the index, so those it got to look like edits.
+		note = "; git was stopped while it wrote files, some of which may be left in " + cwd
+		if clean {
+			add, keep = []string{"."}, edited
+		}
+	}
+	if len(staged) > 0 {
+		// The index differs from the merge itself where something was staged since. A git before 2.38 cannot tell, and everything counts as that.
+		byMerge, since := staged, staged
+		result, _ := runGit(ctx, cwd, "merge-tree", "--write-tree", "HEAD", other)
+		if tree, _, _ := strings.Cut(result, "\n"); tree != "" {
+			if byMerge, err = changedNames(ctx, cwd, "HEAD", tree); err != nil {
+				return "", err
+			}
+			if since, err = changedNames(ctx, cwd, "--cached", tree); err != nil {
+				return "", err
+			}
+		}
+		for _, name := range staged {
+			later := slices.Contains(edited, name)
+			switch {
+			case slices.Contains(unmerged, name):
+				add = append(add, name)
+			case slices.Contains(since, name) && !slices.Contains(byMerge, name):
+				leave = append(leave, name)
+			case slices.Contains(since, name) || later:
+				keep = append(keep, name)
+				if later {
+					add = append(add, name)
+				}
+			}
+		}
+	}
+	atRoot := func(names []string) []string {
+		specs := make([]string, len(names))
+		for i, name := range names {
+			specs[i] = ":(top,literal)" + name
+		}
+		return specs
+	}
+	if len(leave) > 0 {
+		if _, err := runGit(ctx, cwd, append([]string{"reset", "--quiet", "--"}, atRoot(leave)...)...); err != nil {
+			return "", err
+		}
+	}
+	if len(keep) > 0 {
+		// Through the index, because reset then refuses a file that changes once more.
+		if len(add) > 0 {
+			if _, err := runGit(ctx, cwd, append([]string{"add", "-u", "--"}, atRoot(add)...)...); err != nil {
+				return "", err
+			}
+		}
+		tree, err := runGit(ctx, cwd, "write-tree")
+		if err != nil {
+			return "", err
+		}
+		ref := fmt.Sprintf("refs/kaji/merge-undo/%d", time.Now().UnixNano())
+		if _, err := PinTree(ctx, cwd, ref, strings.TrimSpace(tree)); err != nil {
+			return "", err
+		}
+		names := strings.Join(keep[:min(len(keep), 5)], ", ")
+		if more := len(keep) - 5; more > 0 {
+			names += fmt.Sprintf(" and %d more", more)
+		}
+		note += fmt.Sprintf("; what %s held by then is kept in %s", names, ref)
+	}
+	args := []string{"reset", "--merge"}
+	if merging {
+		// This also brings back what git set aside for merge.autoStash.
+		args = []string{"merge", "--abort"}
+	}
+	_, err = runGit(ctx, cwd, args...)
+	return note, err
 }
 
 // mergeHookOutput reports whether a commit hook stopped the merge that failed with err, and what was printed. git itself names no hook, and asks to finish the merge, which is undone by then.
 func (s *Service) mergeHookOutput(ctx context.Context, cwd string, err error) (string, bool) {
 	const unfinished = "Not committing merge; use 'git commit' to complete the merge."
 	var ge *gitCmdError
-	if !errors.As(err, &ge) {
+	if !errors.As(err, &ge) || errors.Is(ge.err, context.DeadlineExceeded) {
 		return "", false
 	}
 	if strings.Contains(ge.stderr, unfinished) {

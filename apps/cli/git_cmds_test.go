@@ -254,6 +254,8 @@ func TestCheckoutGitCLI(t *testing.T) {
 	testGit(t, other, "commit", "-q", "--allow-empty", "-m", "Theirs")
 	testGit(t, other, "push", "-q", "origin", "main")
 	c.run(&out, at("switch", "main")...)
+	c.refused("switch to main, which follows it", at("switch", "origin/main")...)
+	c.refused("not a branch", at("switch", commit.Hash)...)
 	var back struct {
 		Branch string `json:"branch"`
 	}
