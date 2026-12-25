@@ -76,13 +76,13 @@ func TestFetchTimelineTailAndBefore(t *testing.T) {
 	if newer, _ := st.HasTimelineRowsAfter("se-1", 45); newer {
 		t.Fatal("retired rows must not count as newer")
 	}
-	if err := st.RetireTimelineRow("ag-1", 44); err != nil {
+	if err := st.RetireTimelineRow("se-1", 44); err != nil {
 		t.Fatal(err)
 	}
-	if seqs, err := st.RetiredTimelineSeqs("ag-1", 2); err != nil || len(seqs) != 0 {
+	if seqs, err := st.RetiredTimelineSeqs("se-1", 2); err != nil || len(seqs) != 0 {
 		t.Fatalf("retired in another epoch: %v %v", seqs, err)
 	}
-	if seqs, err := st.RetiredTimelineSeqs("ag-1", 1); err != nil || len(seqs) < 2 || seqs[0] != 44 || seqs[1] != 46 {
+	if seqs, err := st.RetiredTimelineSeqs("se-1", 1); err != nil || len(seqs) < 2 || seqs[0] != 44 || seqs[1] != 46 {
 		t.Fatalf("retired: %v %v", seqs, err)
 	}
 }
