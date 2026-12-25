@@ -81,6 +81,13 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 	snap := la.snap
 	la.mu.Unlock()
 
+	checkpoint := ""
+	if mode != "conversation" {
+		if checkpoint = checkpointForRewind(rows, req.ToSequence); checkpoint == "" {
+			return protocol.AgentSnapshot{}, errors.New("there is no file checkpoint to restore: Kaji takes them only in Git repositories")
+		}
+	}
+
 	var plan conversationCut
 	if rewindConversation {
 		cutSeq := req.ToSequence
@@ -116,11 +123,9 @@ func (m *Manager) Rewind(req protocol.RewindAgentRequest) (protocol.AgentSnapsho
 		}
 	}
 
-	if mode == "files" || mode == "both" {
-		if ref := checkpointForRewind(rows, req.ToSequence); ref != "" {
-			if err := RestoreGitCheckpoint(snap.Cwd, ref); err != nil {
-				return protocol.AgentSnapshot{}, err
-			}
+	if checkpoint != "" {
+		if err := RestoreGitCheckpoint(snap.Cwd, checkpoint); err != nil {
+			return protocol.AgentSnapshot{}, err
 		}
 	}
 
