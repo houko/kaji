@@ -234,17 +234,23 @@ func printBoardCardDetail(c protocol.BoardCard) {
 func newBoardEditCmd() *cobra.Command {
 	var target boardTarget
 	var want protocol.BoardCard
+	var attach cmdutil.AttachFlags
+	var clearAttachments bool
 	cmd := &cobra.Command{
 		Use:   "edit <card>",
-		Short: "Change a card's title, prompt or agent settings",
-		Long:  "Change a card's title, prompt or agent settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's.",
+		Short: "Change a card's title, prompt, attachments or agent settings",
+		Long:  "Change a card's title, prompt, attachments or agent settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. --image and --file add to what is attached, or replace it together with --clear-attachments.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
-			if !slices.ContainsFunc([]string{"title", "prompt", "provider", "model", "mode"}, changed) {
-				return errors.New("nothing to change; pass --title, --prompt, --provider, --model or --mode")
+			if !slices.ContainsFunc([]string{"title", "prompt", "provider", "model", "mode", "image", "file", "clear-attachments"}, changed) {
+				return errors.New("nothing to change; pass --title, --prompt, --provider, --model, --mode, --image, --file or --clear-attachments")
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			files, err := attach.Read()
+			if err != nil {
+				return err
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -264,6 +270,20 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("mode") {
 					c.ModeID = want.ModeID
 				}
+				if clearAttachments {
+					c.Attachments = nil
+				}
+				if len(files) > 0 {
+					res, err := cl.ListBoardCards(ctx, c.BoardID)
+					if err != nil {
+						return err
+					}
+					added, err := attachToBoard(ctx, cl, res.Board, files)
+					if err != nil {
+						return err
+					}
+					c.Attachments = append(c.Attachments, added...)
+				}
 				saved, err := cl.UpsertBoardCard(ctx, c)
 				if err != nil {
 					return err
@@ -280,6 +300,8 @@ func newBoardEditCmd() *cobra.Command {
 	f.StringVar(&want.Provider, "provider", "", "Agent provider for this card")
 	f.StringVar(&want.Model, "model", "", "Model for this card")
 	f.StringVar(&want.ModeID, "mode", "", "Agent mode for this card")
+	attach.Bind(f)
+	f.BoolVar(&clearAttachments, "clear-attachments", false, "Take off what is attached to the card")
 	return cmd
 }
 

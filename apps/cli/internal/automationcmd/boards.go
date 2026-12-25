@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -156,17 +157,28 @@ func newBoardCardsCmd() *cobra.Command {
 func newBoardAddCmd() *cobra.Command {
 	var target boardTarget
 	var card protocol.BoardCard
+	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "add <title>",
 		Short: "Add a card to the bottom of To do",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			files, err := attach.Read()
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(args[0]) == "" {
+				return errors.New("a card needs a title")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
 				if err != nil {
 					return err
 				}
 				card.BoardID, card.Title = b.ID, args[0]
+				if card.Attachments, err = attachToBoard(ctx, cl, b, files); err != nil {
+					return err
+				}
 				saved, err := cl.UpsertBoardCard(ctx, card)
 				if err != nil {
 					return err
@@ -182,7 +194,24 @@ func newBoardAddCmd() *cobra.Command {
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
 	f.StringVar(&card.ModeID, "mode", "", "Agent mode for this card (default: the board's)")
+	attach.Bind(f)
 	return cmd
+}
+
+// attachToBoard uploads files into the board's project, whose directory outlives the worktree a card is worked on in.
+func attachToBoard(ctx context.Context, cl *client.Client, b protocol.Board, files []cmdutil.LocalFile) ([]protocol.AgentAttachment, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == b.ProjectID })
+	if i < 0 {
+		return nil, fmt.Errorf("project not found: %s", b.ProjectID)
+	}
+	return cmdutil.Upload(ctx, cl, list[i].Path, files)
 }
 
 func newBoardStartCmd() *cobra.Command {

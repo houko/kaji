@@ -75,6 +75,10 @@ What changed since the first release.
 - `kaji agent` rewinds and forks a conversation, manages its queued messages and subagents, and marks it read or unread; `kaji profile` creates and edits agent profiles.
 - `kaji file`, `kaji script` and `kaji machine` read and change a workspace's files, follow its scripts and show a computer's load and ports.
 - `kaji workspace` pins, colors and labels workspaces and sets their environment; `kaji board` edits whole boards, and `kaji arena` starts and settles an arena.
+- `kaji run`, `kaji send` and board cards take pictures and other files with `--image` and `--file`, with or without text, and every agent can now open them.
+- `kaji workspace create --issue` starts an agent on a GitHub, Linear or Jira issue in a worktree of its own.
+- `kaji usage` shows every limit with the time it resets, and why and when a reading failed.
+- `kaji bot group set` changes a group's members, lead and rules, and `kaji bot set` changes how often a bot looks around and tidies its memory.
 - `kaji hub sync` compares files by content, never deletes what it leaves out or writes through a link, copies large folders to another host in parts, and changes nothing when its source is missing or cannot be read.
 - `kaji wait`, `kaji run` and `kaji send` no longer return while an agent waits for its subagents or a lock.
 - `kaji run`, `kaji send`, `kaji wait` and `kaji agent side-chat` exit with an error when the turn failed, was stopped or ran out of time.

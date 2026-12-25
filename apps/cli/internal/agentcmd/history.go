@@ -146,7 +146,7 @@ func newAgentForkCmd() *cobra.Command {
 func newAgentSideChatCmd() *cobra.Command {
 	var noWait bool
 	var timeoutFlag string
-	var images []string
+	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "side-chat <agent-id> <question>",
 		Short: "Ask a question in a side chat that knows an agent's conversation, without interrupting the agent",
@@ -161,14 +161,14 @@ func newAgentSideChatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			attachments, err := loadImageAttachments(images)
+			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
 			watch := newAgentWatch()
-			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
+			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout+cmdutil.UploadTimeout(files))
 			defer dcancel()
 			cl, err := cmdutil.DialClient(dctx, watch.handlers())
 			if err != nil {
@@ -176,6 +176,10 @@ func newAgentSideChatCmd() *cobra.Command {
 			}
 			defer cl.Close()
 			a, err := cmdutil.ResolveAgent(dctx, cl, args[0])
+			if err != nil {
+				return err
+			}
+			attachments, err := cmdutil.Upload(dctx, cl, a.Cwd, files)
 			if err != nil {
 				return err
 			}
@@ -196,6 +200,6 @@ func newAgentSideChatCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
-	cmd.Flags().StringArrayVar(&images, "image", nil, "Attach an image (repeatable)")
+	attach.Bind(cmd.Flags())
 	return cmd
 }

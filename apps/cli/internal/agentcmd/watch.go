@@ -4,13 +4,8 @@ package agentcmd
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"mime"
-	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -236,38 +231,6 @@ func parseEnvFlags(values []string) (map[string]string, error) {
 	}
 	if len(out) == 0 {
 		return nil, nil
-	}
-	return out, nil
-}
-
-// loadImageAttachments reads image files into base64 prompt attachments.
-func loadImageAttachments(paths []string) ([]protocol.AgentAttachment, error) {
-	var out []protocol.AgentAttachment
-	for _, p := range paths {
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return nil, err
-		}
-		data, err := os.ReadFile(abs)
-		if err != nil {
-			return nil, fmt.Errorf("read image %s: %w", p, err)
-		}
-		mt := mime.TypeByExtension(strings.ToLower(filepath.Ext(abs)))
-		if mt == "" {
-			mt = http.DetectContentType(data)
-		}
-		if i := strings.IndexByte(mt, ';'); i >= 0 {
-			mt = strings.TrimSpace(mt[:i])
-		}
-		if !strings.HasPrefix(mt, "image/") {
-			return nil, fmt.Errorf("file is not an image: %s (detected type: %s)", p, mt)
-		}
-		out = append(out, protocol.AgentAttachment{
-			Type:     "image",
-			Name:     filepath.Base(abs),
-			MimeType: mt,
-			Data:     base64.StdEncoding.EncodeToString(data),
-		})
 	}
 	return out, nil
 }
