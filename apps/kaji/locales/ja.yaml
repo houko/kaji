@@ -6624,6 +6624,10 @@ remoteDesktopClipGiven:
   message: "{host}のクリップボードに入れました。向こうでペーストしてください。"
 remoteDesktopClipEmpty:
   message: "このクリップボードにはテキストも画像もありません"
+remoteDesktopFull:
+  message: "全画面"
+remoteDesktopFullLeave:
+  message: "全画面を終了"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:

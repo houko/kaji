@@ -33,10 +33,23 @@ func RemoteDesktopView(cx *core.Scope, app *state.AppState) core.Node {
 		When: rd.Open.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.Modal{
-				Presentation:   core.ModalFullScreen,
-				OnRequestClose: func(string) { rd.Close() },
-				StatusBar:      core.StatusBarSetting{Hidden: core.ToggleOn},
-				Children:       []core.Node{remoteDesktopBody(cx, app)},
+				Presentation: core.ModalFullScreen,
+				OnRequestClose: func(string) {
+					// The system's way back leaves the full screen first.
+					if rd.Full.GetUntracked() {
+						rd.Full.Set(false)
+						return
+					}
+					rd.Close()
+				},
+				StatusBarFunc: func() core.StatusBarSetting {
+					s := core.StatusBarSetting{Hidden: core.ToggleOn}
+					if rd.Full.Get() {
+						s.Immersive = core.ToggleOn
+					}
+					return s
+				},
+				Children: []core.Node{remoteDesktopBody(cx, app)},
 			}
 		},
 	}
@@ -61,12 +74,25 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	if !touch {
 		side = 12
 	}
+	// around is the room kept free around the picture.
+	around := func(full bool) core.Edges {
+		if full {
+			return core.Edges{}
+		}
+		return core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}
+	}
 	return core.View{
 		TestID:    "remote-desktop",
 		StyleFunc: func() core.Style { return core.Style{FlexGrow: 1, Background: remoteTheme(cx).Background} },
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + side, Right: insets.Right + side}},
+				StyleFunc: func() core.Style {
+					s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: insets.Top + 8, Bottom: 8, Left: insets.Left + side, Right: insets.Right + side}}
+					if rd.Full.Get() {
+						s.Display = core.DisplayNone
+					}
+					return s
+				},
 				Children: []core.Node{
 					remoteRoundButton(cx, "remote-desktop-close", lucide.X, func() string { return locales.RemoteDesktopClose(cx) }, rd.Close),
 					core.View{
@@ -163,9 +189,12 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.View{
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}},
+				StyleFunc: func() core.Style {
+					return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: around(rd.Full.Get())}
+				},
 				OnLayout: func(b core.Bounds) {
-					w, h := b.Size.Width-insets.Left-insets.Right-2*side, b.Size.Height-remoteAreaBottom(touch, side)
+					e := around(rd.Full.GetUntracked())
+					w, h := b.Size.Width-e.Left-e.Right, b.Size.Height-e.Bottom
 					// The key bar takes height for a while; only another width is another shape.
 					if w != rd.ViewSize.GetUntracked().Width {
 						rd.ViewSize.Set(core.Size{Width: w, Height: h})
@@ -193,21 +222,34 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{When: rd.Resuming.Get, Then: func(cx *core.Scope) core.Node {
-						return remoteStill(cx, rd, core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)})
+						return remoteStill(cx, rd, around)
 					}},
 					core.Show{When: rd.ClipOffer.Get, Then: func(cx *core.Scope) core.Node { return remoteClipOffer(cx, app) }},
 					core.Show{
-						When: func() bool { return touch },
+						When: func() bool { return touch && !rd.Full.Get() },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
+					core.Show{When: rd.Full.Get, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:    core.Style{Position: core.Absolute, Top: core.Pt(insets.Top + 8), Right: core.Pt(insets.Right + 8), Opacity: core.Alpha(0.6)},
+							Children: []core.Node{remoteRoundButton(cx, "remote-desktop-full-leave", lucide.Minimize2, func() string { return locales.RemoteDesktopFullLeave(cx) }, func() { rd.Full.Set(false) })},
+						}
+					}},
 					remoteUnlock(cx, app),
 					remoteTransfers(cx, rd, touch, insets.Right+side, remoteAreaBottom(touch, side)),
 				},
 			},
 			motion.Reveal{
-				When: func() bool { return touch && keyboard.Get() },
+				When: func() bool { return touch && keyboard.Get() && !rd.Full.Get() },
 				Then: func(cx *core.Scope) core.Node { return remoteKeyBar(cx, app, mods, insets) },
-				Else: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(insets.Bottom)}} },
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{StyleFunc: func() core.Style {
+						if rd.Full.Get() {
+							return core.Style{Height: core.Pt(0)}
+						}
+						return core.Style{Height: core.Pt(insets.Bottom)}
+					}}
+				},
 			},
 		},
 	}
@@ -423,6 +465,7 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 							return remoteDockToggle(cx, "remote-desktop-fit", lucide.Proportions, func() string { return locales.RemoteDesktopFit(cx) }, rd.Fit.Get, func() { rd.SetFit(!rd.Fit.GetUntracked()) })
 						},
 					},
+					remoteDockToggle(cx, "remote-desktop-full", lucide.Maximize2, func() string { return locales.RemoteDesktopFull(cx) }, rd.Full.Get, func() { rd.Full.Set(true) }),
 					remoteDockToggle(cx, "remote-desktop-keyboard", lucide.Keyboard, func() string { return locales.RemoteDesktopKeyboard(cx) }, keyboard.Get, func() { keyboard.Set(!keyboard.GetUntracked()) }),
 				},
 			},
@@ -505,10 +548,11 @@ func remoteClipOffer(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // remoteStill is the last picture of a stream that broke off, faded since it is old, while the view connects again. It covers what is under it, so nothing is clicked on a picture that is not there any more.
-func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, inset core.Edges) core.Node {
+func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, around func(full bool) core.Edges) core.Node {
 	return core.View{
 		TestID: "remote-desktop-still",
 		StyleFunc: func() core.Style {
+			inset := around(rd.Full.Get())
 			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(inset.Left), Right: core.Pt(inset.Right), Bottom: core.Pt(inset.Bottom),
 				CornerRadius: 10, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: remoteTheme(cx).Background}
 		},

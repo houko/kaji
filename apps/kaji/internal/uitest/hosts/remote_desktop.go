@@ -603,6 +603,18 @@ func RemoteDesktopFromPhone(t *testing.T) {
 		t.Fatal("the trackpad is not chosen")
 	}
 
+	// Full screen leaves the picture alone with a button to come back, on the same stream.
+	height := ui.Find(area).Frame.Size.Height
+	ui.Press("id:remote-desktop-full")
+	ui.WaitForGone("id:remote-desktop-keyboard", 3*time.Second)
+	ui.Settle()
+	if full := ui.Find(area).Frame.Size.Height; full <= height+60 || full < 840 {
+		t.Fatalf("the picture has %v of the screen's height in full screen, and %v before", full, height)
+	}
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-full")
+	ui.Press("id:remote-desktop-full-leave")
+	ui.WaitFor("id:remote-desktop-keyboard", 3*time.Second)
+
 	// The key bar types text and sends shortcuts with a held modifier.
 	ui.Press("id:remote-desktop-keyboard")
 	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)
