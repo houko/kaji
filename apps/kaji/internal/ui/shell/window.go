@@ -12,6 +12,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// WindowLimits keep a window at a width the desktop's layout has room in.
+var WindowLimits = core.WindowConstraints{MinWidth: 600}
+
 // installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
 func installNewWindow(cx *core.Scope, app *state.AppState) {
 	if !desktop.IsAvailable(cx) {
@@ -30,7 +33,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 			key = "workspace:" + wsID
 		}
 		frame := desktop.Frame(cx)
-		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden}, func(wcx *core.Scope) core.Node {
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, Constraints: WindowLimits}, func(wcx *core.Scope) core.Node {
 			return Root{App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
@@ -123,7 +126,7 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step. A phone never shows the wizard.
+// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step.
 func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) {
 	if app.SkipFirstRun() {
 		return
@@ -142,11 +145,6 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) 
 			asked = host
 			cx.Untrack(func() {
 				switch {
-				case cx.Env().Idiom() == core.IdiomPhone:
-					// A phone joins a computer that is set up already. It starts in the system's language on the control room, and the wizard stays on the computer. The company can still be set up from Settings.
-					if first && !sh.OnboardingCompleted.Get() {
-						sh.CompleteOnboarding(changelog.Latest())
-					}
 				case first && !sh.OnboardingCompleted.Get():
 					sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
 					access := app.ServerInfo.Get().Access
@@ -164,16 +162,7 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) 
 		}
 		news = true
 		cx.Untrack(func() {
-			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), keyboardDevice(cx))
+			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), true)
 		})
 	})
-}
-
-// keyboardDevice reports whether cx shows on a desktop or a Mac, where the keyboard shortcuts are at hand. NSGo does not report whether a phone or a tablet has a hardware keyboard attached, so both count as having none: https://github.com/nsgo-dev/nsgo/issues/3241
-func keyboardDevice(cx *core.Scope) bool {
-	switch cx.Env().Idiom() {
-	case core.IdiomDesktop, core.IdiomMac:
-		return true
-	}
-	return false
 }

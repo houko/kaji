@@ -1,4 +1,4 @@
-// Package mobile is the compact layout of the app: its own navigation and the screens to see, approve, dispatch and be notified from a phone. It stands on what it shares with the desktop layout, the state package and the presentation in hostview, and nothing but the shell imports it.
+// Package mobile is the phone's app: its own root and navigation, and the screens to see, approve, dispatch and be notified from a phone. It stands on what it shares with the desktop's shell, the state package, the presentation in hostview and what every root does in approot. Only the executable in apps/kaji/mobile imports it, so none of it is in the desktop's.
 package mobile
 
 import (

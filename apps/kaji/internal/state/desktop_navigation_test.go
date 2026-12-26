@@ -103,7 +103,6 @@ func TestTerminalListCannotUndoNewerEvents(t *testing.T) {
 	s := newPaneTestState(t)
 	s.Terminals = core.NewSignalFunc(s.Scope, []protocol.TerminalInfo(nil), nil)
 	s.ActiveTerminalID = core.NewSignal(s.Scope, "")
-	s.CompactLayout.Set(true)
 	before := s.terminalRevision
 	s.upsertTerminal(protocol.TerminalInfo{ID: "new", WorkspaceID: "ws-1"})
 	s.applyTerminalList(before, nil)
@@ -111,8 +110,8 @@ func TestTerminalListCannotUndoNewerEvents(t *testing.T) {
 		t.Fatalf("stale empty response removed the new shell: %v", entries)
 	}
 	s.applyTerminalList(s.terminalRevision, []protocol.TerminalInfo{{ID: "other", WorkspaceID: "ws-1"}})
-	if s.ActiveTerminalID.GetUntracked() != "other" {
-		t.Fatal("fresh response did not select its terminal")
+	if entries := s.Terminals.GetUntracked(); len(entries) != 1 || entries[0].ID != "other" {
+		t.Fatalf("a fresh response did not replace the list: %v", entries)
 	}
 	s.SelectedWorkspaceID.Set("ws-2")
 	s.activateTerminal(protocol.TerminalInfo{ID: "late", WorkspaceID: "ws-1"})

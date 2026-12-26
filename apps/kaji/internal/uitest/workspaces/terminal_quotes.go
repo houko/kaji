@@ -89,30 +89,3 @@ func TerminalQuotes(t *testing.T) {
 	app.Settle()
 	app.Screenshot("terminal-quotes/composer")
 }
-
-// PhoneTerminalQuotes covers the same on a phone, where a long press selects.
-func PhoneTerminalQuotes(t *testing.T) {
-	t.Setenv("PS1", "$ ")
-	app, cl, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
-	fixture.PressMobileTab(app, "tab-spaces")
-	fixture.RevealRow(app, ws.Workspace.ID)
-	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("id:thread-contact", 5*time.Second)
-	app.Press("id:thread-contact")
-	app.WaitFor("id:contact-pane-terminal", 3*time.Second)
-	app.ScrollIntoView("id:contact-pane-terminal")
-	app.Press("id:contact-pane-terminal")
-	app.WaitFor("id:terminal-keyboard", 10*time.Second)
-	id := sayInTerminal(t, app, cl, ws.Workspace.ID, "3 failed, 41 passed")
-	if app.Exists("id:btn-terminal-quote") {
-		t.Fatal("a quote is offered while nothing is selected")
-	}
-	app.LongPress("id:terminal-view-" + id + "-screen")
-	app.WaitFor("text:Select All", 3*time.Second)
-	app.Press("text:Select All")
-	app.WaitFor("id:btn-terminal-quote", 3*time.Second)
-	app.Settle()
-	app.Screenshot("terminal-quotes/phone")
-	app.Press("id:btn-terminal-quote")
-	app.WaitFor("text:/added to your message/", 3*time.Second)
-}

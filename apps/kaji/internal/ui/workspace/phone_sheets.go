@@ -130,7 +130,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 		t.ownSheet(cx),
 		t.besideSheet(cx),
 		sideChatSheet(cx, app),
-		subagentTranscriptDialog(cx, app),
+		subagentTranscriptSheet(cx, app),
 	}
 }
 

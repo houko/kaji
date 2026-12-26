@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -28,7 +27,7 @@ func DarkModeVisualAcceptance(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:         d.WSURL(),
 			AutoStartLocal:    false,
 			InitialAppearance: "dark",

@@ -74,12 +74,7 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 				Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 				LabelFunc: func() string { return locales.WorkspaceTools(cx) },
 				Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.LayoutGrid, Size: ui.SizeSmall,
-					TextFunc: func() string {
-						if app.CompactLayout.Get() {
-							return ""
-						}
-						return locales.WorkspaceTools(cx)
-					}, LabelFunc: func() string { return locales.WorkspaceTools(cx) }},
+					TextFunc: func() string { return locales.WorkspaceTools(cx) }},
 				Children: items,
 			},
 		},
@@ -164,9 +159,8 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					// On a phone the bar does not take the focus as Home shows, so the keyboard does not cover Home on every visit.
 					core.Show{When: writing.Get, Then: func(cx *core.Scope) core.Node {
-						return DispatchBar(cx, app, !app.CompactLayout.GetUntracked())
+						return DispatchBar(cx, app)
 					}, Else: func(cx *core.Scope) core.Node {
 						return motion.Button{TestID: "plaza-letter", LabelFunc: func() string { return locales.HomeDispatch(cx) }, OnPress: func(core.PressEvent) { app.Home.Show(true) }, Style: core.Style{AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(10, 36), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .1)}}, Children: []core.Node{
 							core.Show{
@@ -198,8 +192,8 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 
 // --- Dispatch bar ---
 
-// DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: the host, project and optional base branch over a composer whose bottom row picks the session, the worktree and how many sessions run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
-func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node {
+// DispatchBar is Home's dispatch bar: the host, project and optional base branch over a composer whose bottom row picks the session, the worktree and how many sessions run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. Its composer takes the keyboard focus as it shows.
+func DispatchBar(cx *core.Scope, app *state.AppState) core.Node {
 	ref := &core.Ref{}
 	h := app.Home
 	cx.Effect(func() {
@@ -211,11 +205,11 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 			cx.Post(ref.Focus)
 		})
 	})
-	return dispatchBar(cx, app, ref, autoFocus, true, func(stay bool) { h.Dispatch(stay) })
+	return dispatchBar(cx, app, ref, true, func(stay bool) { h.Dispatch(stay) })
 }
 
 // dispatchBar is the bar itself, whose composer ref names and opens into a page where opens says there is room for one; dispatch starts its task.
-func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, opens bool, dispatch func(stay bool)) core.Node {
+func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, opens bool, dispatch func(stay bool)) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
@@ -242,7 +236,7 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, 
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
+							motion.Miniature("commission", 54, 38),
 							homeHostMenu(cx, app),
 							theme.Text("◆", 11, ui.Medium, colors.Accent),
 							homeProjectMenu(cx, app),
@@ -272,7 +266,7 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, 
 					chat.Composer{
 						TestID:             "home-dispatch",
 						Ref:                ref,
-						AutoFocus:          autoFocus,
+						AutoFocus:          true,
 						Draft:              h.Draft,
 						OnDraftChange:      large.Typed(h.SetDraft),
 						EditorHeight:       large.Height(cx),
@@ -948,7 +942,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	}
 }
 
-// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other sessions' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
+// homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other sessions' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane. A long press, or a secondary click, opens its menu.
 func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -966,23 +960,14 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
 	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
-	compact := app.CompactLayout.Get
-	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
-	touch := cx.Env().Idiom() == core.IdiomPhone
-	// The actions wrap below the title once the row is too narrow for both; on a phone the answers take a full-width line of their own under it.
+	// The actions wrap below the title once the row is too narrow for both.
 	rowView := core.View{
 		TestID: "home-row-" + key,
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
-			s := core.Style{Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}}
-			if !touch {
-				s.Background = colors.Surface()
-			}
-			if row().Answers() || (!touch && selected()) {
+			s := core.Style{Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}, Background: colors.Surface(), Hover: &core.Style{Background: colors.Now().Selection}}
+			if row().Answers() || selected() {
 				s.BorderColors.Left = colors.Accent()
-			}
-			if !touch {
-				s.Hover = &core.Style{Background: colors.Now().Selection}
 			}
 			if row().Offline {
 				s.Opacity = core.Alpha(0.55)
@@ -990,7 +975,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 			if row().Sub {
 				s.Padding = core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 32}
 			}
-			if !touch && selected() {
+			if selected() {
 				s.Background = colors.Now().Selection
 			}
 			if h.IsMarked(wsID) && !row().Sub {
@@ -1003,10 +988,6 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 				TestID:    "home-select-" + key,
 				LabelFunc: title,
 				OnPress: func(core.PressEvent) {
-					if touch || app.CompactLayout.GetUntracked() {
-						h.OpenRow(core.Untracked(cx, row))
-						return
-					}
 					h.Select(key)
 					h.FocusList.Set(true)
 				},
@@ -1098,15 +1079,8 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 					}
 				},
 			},
-			core.Show{
-				When: func() bool { return !compact() },
-				Then: func(cx *core.Scope) core.Node { return homeRowDecisions(cx, app, row, false) },
-			},
+			homeRowDecisions(cx, app, row),
 			homeRowManage(cx, app, row, snoozeOpen),
-			core.Show{
-				When: compact,
-				Then: func(cx *core.Scope) core.Node { return homeRowDecisions(cx, app, row, true) },
-			},
 		},
 	}
 	return ui.ContextMenu{
@@ -1141,8 +1115,8 @@ func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) 
 	)
 }
 
-// homeRowDecisions answer a row in place: Deny, Approve and, in a menu, Allow always for a permission, the options of a question, Approve and Deny for a plan. On a phone (full) they fill a line of their own, Deny and Approve in equal halves. A row of an offline host says so before its answers, which are off.
-func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.HomeRow, full bool) core.Node {
+// homeRowDecisions answer a row in place: Deny, Approve and, in a menu, Allow always for a permission, the options of a question, Approve and Deny for a plan. A row of an offline host says so before its answers, which are off.
+func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	key := row().Key
 	offers := func(verb string) bool {
@@ -1151,20 +1125,11 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 	}
 	offline := func() bool { return row().Offline }
 	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
-		b := motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
-		if !full {
-			return b
-		}
-		b.Style = core.Style{Width: core.Pct(100)}
-		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(96)}, Children: []core.Node{b}}
-	}
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}
-	if full {
-		style = core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Width: core.Pct(100), Padding: core.Edges{Left: 25}}
+		return motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
 	}
 	return core.View{
 		TestID: "home-decisions-" + key,
-		Style:  style,
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			core.Show{
 				When: offline,
@@ -1230,16 +1195,15 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 	}
 }
 
-// homeRowManage finishes, snoozes or opens a row in place: Done and Snooze for a workspace row, then Open. A phone keeps Done for a ready row and Snooze, at a size a finger hits, and the row itself opens it.
+// homeRowManage finishes, snoozes or opens a row in place: Done and Snooze for a workspace row, then Open.
 func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
 	wsID := row().Workspace.ID
-	compact := app.CompactLayout.Get
 	done := func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) }
 	manages := func() bool { return !row().Sub && row().HostID == "" }
-	snooze := func(cx *core.Scope, size core.Points) core.Node {
+	snooze := func(cx *core.Scope) core.Node {
 		return motion.Menu{
 			TestID:    "home-snooze-" + key,
 			LabelFunc: func() string { return locales.InboxSnooze(cx) },
@@ -1252,7 +1216,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				}
 			},
 			Face: motion.MenuFace{
-				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+				Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 				Children: []core.Node{theme.Icon(lucide.AlarmClock, 14, colors.Muted)},
 			},
 			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
@@ -1264,7 +1228,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return manages() && !compact() },
+				When: manages,
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						motion.IconButton{
@@ -1276,28 +1240,13 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 							Tooltip: func() string { return locales.InboxMarkDone(cx) },
 							OnPress: done,
 						},
-						snooze(cx, 26),
+						snooze(cx),
 					}
 				},
-			},
-			core.Show{
-				When: func() bool { return manages() && compact() && row().Kind == state.AttentionReady },
-				Then: func(cx *core.Scope) core.Node {
-					return motion.Action{TestID: "home-done-" + key, Disabled: func() bool { return !app.Shell.CanComplete(wsID) }, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: done}
-				},
-			},
-			core.Show{
-				When: func() bool { return manages() && compact() },
-				Then: func(cx *core.Scope) core.Node { return snooze(cx, 32) },
 			},
 			motion.IconButton{
-				TestID: "home-open-" + key,
-				Icon: func() *core.SVG {
-					if compact() {
-						return lucide.ChevronRight()
-					}
-					return lucide.ArrowRight()
-				},
+				TestID:    "home-open-" + key,
+				Icon:      lucide.ArrowRight,
 				Size:      26,
 				IconSize:  14,
 				LabelFunc: func() string { return locales.ShellOpen(cx) },

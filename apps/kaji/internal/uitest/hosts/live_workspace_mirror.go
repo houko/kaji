@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -29,7 +28,7 @@ func LiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: local.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: local.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.remoteHosts": string(pref)}))
 
 	// The build server's workspace offers a mirror into this machine's checkout of the same repository.

@@ -9090,12 +9090,8 @@ phThreadScope:
   message: "Changes to show"
 phThreadFiles:
   message: "{count, plural, one {# file} other {# files}}"
-phThreadDeleteAsk:
-  message: "Delete {name}?"
 phThreadDiscardAsk:
   message: "Discard changes to {name}?"
-phThreadNoTerminal:
-  message: "No terminals"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "What needs doing?"

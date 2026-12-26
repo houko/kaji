@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strconv"
@@ -128,13 +129,44 @@ type assetServer struct {
 }
 
 // Handler serves a web build. index.html carries the same-origin connection hint and is never cached; content-hashed assets are cached for a year; precompressed .br and .gz siblings are served to clients that accept them. Paths without an extension fall back to index.html so app links load the app. Static files need no daemon authentication: the API and WebSocket still do.
+//
+// Assets that hold a second build in phone/, the app for phones, serve that one at /phone/, where the page of a phone's browser is sent.
 func Handler(assets fs.FS) http.Handler {
-	srv := &assetServer{
-		assets: assets,
+	desktop := newAssetServer(assets)
+	phone, err := fs.Sub(assets, "phone")
+	if err != nil || Validate(phone) != nil {
+		return desktop
 	}
+	return &byDevice{desktop: desktop, phone: http.StripPrefix("/phone", newAssetServer(phone))}
+}
+
+func newAssetServer(assets fs.FS) *assetServer {
+	srv := &assetServer{assets: assets}
 	empty := make(map[string]*cachedAssetMeta)
 	srv.metaMap.Store(&empty)
 	return srv
+}
+
+type byDevice struct{ desktop, phone http.Handler }
+
+func (d *byDevice) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/phone/") {
+		d.phone.ServeHTTP(w, r)
+		return
+	}
+	page := path.Ext(r.URL.Path) == "" || r.URL.Path == "/index.html"
+	if !page || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		d.desktop.ServeHTTP(w, r)
+		return
+	}
+	w.Header().Add("Vary", "User-Agent")
+	// Browsers say Mobile, or in Opera Mobi, on a phone, and tablets with the room for the desktop's page do not.
+	if r.URL.Path != "/phone" && !strings.Contains(r.UserAgent(), "Mobi") {
+		d.desktop.ServeHTTP(w, r)
+		return
+	}
+	to := url.URL{Path: "/phone/", RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, to.String(), http.StatusFound)
 }
 
 // cleanAssetPath normalizes r.URL.Path into a relative fs.FS name with zero allocations for clean paths,

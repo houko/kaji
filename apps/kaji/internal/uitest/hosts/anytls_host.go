@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -48,7 +47,7 @@ func AnyTLSHost(t *testing.T) {
 		var st *state.AppState
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			st = state.NewAppState(cx, state.BootOptions{DaemonURL: near.WSURL(), SkipFirstRun: true})
-			return shell.Root{App: st}
+			return fixture.RootOf(cx, st)
 		}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Secrets(map[string]string{}), fixture.EnglishStorage(nil))
 		fill := func(password, credential string) {
 			fixture.OpenFromMore(app, "nav-more-add-host")
@@ -85,7 +84,7 @@ func AnyTLSHost(t *testing.T) {
 		var st *state.AppState
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			st = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-			return shell.Root{App: st}
+			return fixture.RootOf(cx, st)
 		}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}), fixture.EnglishStorage(nil))
 		app.Post(func() { st.AddHostOpen.Set(true) })
 		app.WaitFor("id:add-host-url", 5*time.Second)

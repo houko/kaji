@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -21,9 +20,8 @@ func startCloudflareApp(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *
 	d := fixture.StartTestDaemon(t)
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		root := shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CloudflareHTTP: cftest.Demo().Session().HTTPClient()})
-		st = root.(shell.Root).App
-		return root
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CloudflareHTTP: cftest.Demo().Session().HTTPClient()})
+		return fixture.RootOf(cx, st)
 	}, append([]nsgotest.Option{fixture.EnglishStorage(nil)}, opts...)...)
 	return app, st
 }

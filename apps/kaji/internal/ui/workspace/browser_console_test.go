@@ -1,6 +1,9 @@
 package workspace
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestMergeConsoleKeepsTheOrderOfTime(t *testing.T) {
 	own := []consoleLine{{text: "> 1+1", at: 20}, {text: "2", at: 20}}
@@ -11,4 +14,13 @@ func TestMergeConsoleKeepsTheOrderOfTime(t *testing.T) {
 	if own[0].text != "> 1+1" || page[1].text != "failed" {
 		t.Fatal("the lines they came from changed")
 	}
+}
+
+// consoleWords is lines as one text.
+func consoleWords(lines []consoleLine) string {
+	words := make([]string, len(lines))
+	for i, l := range lines {
+		words[i] = l.text
+	}
+	return strings.Join(words, "\n")
 }

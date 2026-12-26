@@ -1142,6 +1142,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
 	for _, k := range shellkit.WorkspacePanes {
+		if !app.HasPane(k) {
+			continue
+		}
 		icon, label := shellkit.PaneIconAndLabel(cx, k)
 		out = append(out, base.CommandItem{ID: paneItemIDs[k], Label: label, Group: panes, Icon: icon})
 	}

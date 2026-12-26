@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,7 +28,7 @@ func MobileContactFinds(t *testing.T) {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		// Stands until the daemon's own list arrives, which would otherwise replace the sessions seeded below.
 		st.ProviderSessions.Set([]protocol.ProviderSessionSummary{{ProviderSessionID: "not-loaded"}})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
 	fixture.StartPhoneDemo(app)
 	app.WaitFor("id:mobile-workspace-header", fixture.DemoStart)

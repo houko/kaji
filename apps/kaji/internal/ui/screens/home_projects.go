@@ -216,7 +216,7 @@ func projectCardInfo(cx *core.Scope, item func() state.HomeProject) core.Node {
 }
 
 func homeProjectTools(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Show{When: func() bool { return app.Home.Project() != nil && !app.CompactLayout.Get() }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return app.Home.Project() != nil }, Then: func(cx *core.Scope) core.Node {
 		var buttons []core.Node
 		for _, pane := range []state.PaneKind{state.PaneTerminal, state.PaneDiff, state.PaneScripts} {
 			icon, label := shellkit.PaneMeta(cx, pane)

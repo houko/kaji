@@ -18,7 +18,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -43,7 +42,7 @@ func BrowserMiniView(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, opts...)
 	var pictures atomic.Int32
 	if fixture.Headless() {

@@ -1,3 +1,4 @@
+# The desktop app and the web build for a computer. The app for phones is a project of its own in mobile/.
 name: Kaji
 id: dev.yldm.kaji
 # MAJOR.MINOR.PATCH.BUILD. A release, started by hand with release-on-main.yml, takes the next BUILD, counted from 100, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
@@ -14,16 +15,12 @@ updates:
   automatic: true
   automatic_downloads: true
 
-# Every icon shows the wing mark of assets/wings/ice.svg: macOS, Windows and Linux use it as it is, on its inset rounded tile, Icon.png (iOS and the web) comes from ice-ios.svg, which is full bleed because iOS rounds the icon itself and shows transparent corners black, and Android's layers come from ice-android.svg and ice-android-mono.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
+# Every icon shows the wing mark of assets/wings/ice.svg: macOS, Windows and Linux use it as it is, on its inset rounded tile, and Icon.png (the web) comes from ice-ios.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png
   windows: assets/IconDesktop.png
   linux: assets/IconDesktop.png
-  android:
-    foreground: assets/IconForeground.png
-    background: "#E3F1FD"
-    monochrome: assets/IconMonochrome.png
 
 dev:
   target: native
@@ -33,7 +30,7 @@ dev:
 
 build:
   output: dist
-  targets: [macos_arm64, windows_x64, ios, android_arm64, web]
+  targets: [macos_arm64, windows_x64, web]
 
 i18n:
   dir: locales
@@ -60,28 +57,6 @@ apple:
     # The browser shows a paired computer's web servers over plain HTTP, from a port the app forwards on this device's loopback address.
     NSAppTransportSecurity:
       NSAllowsLocalNetworking: true
-  # Links, text, screenshots and files shared from other apps open the share sheet (internal/ui/modals/share_target.go).
-  share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
-
-# The iPhone and Android Home Screen widget and the Live Activity (internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets.
-widgets:
-  - kind: sessions
-    platforms: [ios, android]
-    name: widgetSessionsName
-    description: widgetSessionsDescription
-    families: [small, medium]
-
-live_activities:
-  enabled: true
-
-android:
-  permissions:
-    - CAMERA
-    - RECORD_AUDIO
-    - POST_NOTIFICATIONS
-  share_types: [text/*, image/*, application/pdf, "*/*"]
-  # For the browser's forwarded ports, as NSAllowsLocalNetworking above.
-  loopback_cleartext: true
 
 licenses:
   allow:

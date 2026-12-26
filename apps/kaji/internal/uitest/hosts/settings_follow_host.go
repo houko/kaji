@@ -14,7 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -73,7 +72,7 @@ func SettingsFollowHost(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true, InitialAppearance: "light"})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	// Until the host's config is read, a dash stands where a field goes.
 	connected := func(host string) {

@@ -385,21 +385,3 @@ func countCaseInsensitiveMatches(text, q string) int {
 	}
 	return count
 }
-
-// replaceInFile puts with in place of the find bar's first match in the open file, or of all of them.
-func replaceInFile(app *state.AppState, with string, all bool) {
-	q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
-	if q == "" {
-		return
-	}
-	cur := app.OpenFileContent.GetUntracked()
-	next := cur
-	if all {
-		next = findPattern(q).ReplaceAllLiteralString(cur, with)
-	} else if loc := findPattern(q).FindStringIndex(cur); loc != nil {
-		next = cur[:loc[0]] + with + cur[loc[1]:]
-	}
-	if next != cur {
-		app.UpdateOpenFileContent(next)
-	}
-}

@@ -232,8 +232,8 @@ func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sessionMoveSheet(cx, app, move, hostName)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.sessionMove(cx, app, move, hostName)
 	}
 	return motion.Dialog{
 		TestID:    "session-move-dialog",

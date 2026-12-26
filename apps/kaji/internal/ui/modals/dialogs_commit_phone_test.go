@@ -70,6 +70,7 @@ func TestCommitSheetCommitsWhatIsChecked(t *testing.T) {
 
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneSheets.Provide(cx, PhoneSheets())
 		cx.SetTheme(theme.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		st.CompactLayout.Set(true)

@@ -433,22 +433,6 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 	row := func(kind state.PaneKind, icon phone.Icon, text func(*core.Scope) string, value func() string) phone.ActionRow {
 		return phone.ActionRow{TestID: "contact-pane-" + string(kind), Icon: icon, Text: func() string { return text(cx) }, Value: value, Push: true, OnPress: func() { app.OpenWorkspacePane(c.workspace(cx).ID, kind) }}
 	}
-	pane := func(kind state.PaneKind) phone.ActionRow {
-		icon, label := shellkit.PaneMeta(cx, kind)
-		return row(kind, icon, func(*core.Scope) string { return label() }, nil)
-	}
-	terminals := func() string {
-		n := 0
-		for _, t := range app.Terminals.Get() {
-			if t.WorkspaceID == c.row().Workspace.ID {
-				n++
-			}
-		}
-		if n == 0 {
-			return ""
-		}
-		return strconv.Itoa(n)
-	}
 	changes := row(state.PaneDiff, lucide.FileDiff, locales.PhWorkChanges, nil)
 	changes.End = core.Show{When: func() bool { return status().Additions+status().Deletions > 0 }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, FlexShrink: core.NoShrink}, Children: []core.Node{
@@ -468,7 +452,6 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			}
 			return ""
 		}),
-		row(state.PaneTerminal, lucide.Terminal, locales.PaneTerminal, terminals),
 		row(state.PaneEditor, lucide.Folder, locales.PaneFiles, nil),
 		row(state.PaneBrowser, lucide.Globe, locales.PaneBrowser, func() string {
 			if !here() {
@@ -476,8 +459,10 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			}
 			return state.BrowserURLLabel(app.BrowserURL.Get())
 		}),
-		pane(state.PaneScripts), pane(state.PaneDesign),
-		core.Show{When: app.DeployAllowed, Then: func(*core.Scope) core.Node { return pane(state.PaneDeploy) }},
+		core.Show{When: app.DeployAllowed, Then: func(cx *core.Scope) core.Node {
+			icon, _ := shellkit.PaneMeta(cx, state.PaneDeploy)
+			return row(state.PaneDeploy, icon, locales.PaneDeploy, nil)
+		}},
 	)
 }
 

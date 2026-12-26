@@ -14,7 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -48,7 +47,7 @@ func startSleepLockApp(t *testing.T, w, h core.Points, lock power.AcquireFunc, p
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
 	return ui, d, app
 }

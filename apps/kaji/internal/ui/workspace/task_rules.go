@@ -259,8 +259,8 @@ func (f *ruleForm) pickRule(id string) {
 // RuleDialog reviews p before it becomes a rule. Closing it keeps p for later.
 func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {
 	f := newRuleForm(cx, app, p, close)
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return ruleSheet(cx, f, func() bool { return true })
+	if sheet := ruleLook.Use(cx); sheet != nil {
+		return sheet(cx, f, func() bool { return true })
 	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {

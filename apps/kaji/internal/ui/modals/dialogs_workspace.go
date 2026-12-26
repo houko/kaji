@@ -232,8 +232,8 @@ func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, t
 
 // modelBrowserDialog provides Paseo-style cross-provider searchable model selection.
 func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return modelBrowserSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.modelBrowser(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
@@ -410,8 +410,8 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.ImportSessionInto.Set("")
 		}
 	})
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return importSessionSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.importSession(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	filter := core.NewSignal(cx, "")
@@ -726,8 +726,8 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		d.Title, d.Comment = draft.GetUntracked(), comment.GetUntracked()
 		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return workspaceRenameSheet(cx, app, draft, comment, save)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.workspaceRename(cx, app, draft, comment, save)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-rename-dialog",
@@ -987,8 +987,8 @@ func compactContext(app *state.AppState) {
 // contextWindowDetailsDialog displays detailed token usage, cached tokens, context fill progress,
 // and a one-click Compact Context trigger for the active session.
 func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return contextWindowSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.contextWindow(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	metricRow := func(label func() string, value func() string) core.Node {
@@ -1152,8 +1152,8 @@ func copyDiagnostics(cx *core.Scope, app *state.AppState) {
 // diagnosticsDialog shows live Kaji daemon, transport, provider, and Go runtime diagnostics
 // with one-click JSON export to clipboard.
 func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return diagnosticsSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.diagnostics(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 

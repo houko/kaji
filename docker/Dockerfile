@@ -10,7 +10,7 @@
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG BASE_IMAGE=debian:bookworm-slim
 
-# The NSGo web build (WebAssembly) is the same for every image platform. An empty package stands in for nsgo-voice, a private module that only desktop builds compile, so that the image builds without access to it.
+# The NSGo web builds (WebAssembly), the desktop's and in phone/ the phone's, are the same for every image platform. An empty package stands in for nsgo-voice, a private module that only desktop builds compile, so that the image builds without access to it.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
 COPY --parents go.work go.work.sum **/go.mod **/go.sum ./
@@ -26,7 +26,11 @@ RUN set -eux; \
     go tool nsgo build -target web -installers=false -output /tmp/web-out apps/kaji; \
     mkdir -p /webui; \
     cp -R /tmp/web-out/Kaji-*-web/. /webui/; \
-    test -f /webui/index.html
+    test -f /webui/index.html; \
+    go tool nsgo build -target web -installers=false -output /tmp/phone-out apps/kaji/mobile; \
+    mkdir -p /webui/phone; \
+    cp -R /tmp/phone-out/Kaji-*-web/. /webui/phone/; \
+    test -f /webui/phone/index.html
 
 # The daemon binary with the web build embedded (-tags webui), cross-compiled for the image platform. It builds outside the Go workspace, whose other modules it does not need.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS daemon

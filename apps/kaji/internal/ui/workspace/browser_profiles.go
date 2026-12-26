@@ -7,7 +7,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -201,51 +200,4 @@ func (p *browserProfiles) signOutTitle(cx *core.Scope) func() string {
 
 func (p *browserProfiles) deleteTitle(cx *core.Scope) func() string {
 	return func() string { return locales.BrowserProfileDeleteTitle(cx, p.aboutName.Get()) }
-}
-
-// phoneRow opens the profiles on a phone, from the browser's menu.
-func (p *browserProfiles) phoneRow(cx *core.Scope, menu *core.Signal[bool]) core.Node {
-	return core.Show{When: p.possible(cx), Then: func(cx *core.Scope) core.Node {
-		return closing(menu, phone.ActionRow{TestID: "browser-profile", Icon: lucide.CircleUserRound, Text: saying(cx, locales.BrowserProfile), Value: p.currentName, Push: true, OnPress: func() { p.menuOpen.Set(true) }})
-	}}
-}
-
-// phoneSheets are the menu and its questions on a phone.
-func (p *browserProfiles) phoneSheets(cx *core.Scope) core.Node {
-	row := func(id string, icon phone.Icon, text func(*core.Scope) string, step profileStep) core.Node {
-		return closing(p.menuOpen, phone.ActionRow{TestID: id, Icon: icon, Text: saying(cx, text), OnPress: func() { p.ask(cx, step) }})
-	}
-	own := func(node core.Node) core.Node {
-		return core.Show{When: func() bool { return p.current() != "" }, Then: func(*core.Scope) core.Node { return node }}
-	}
-	question := func(id string, step profileStep, title, text, action func() string, run func()) core.Node {
-		return phone.Sheet{TestID: id, Open: p.is(step), OnClose: p.end, Title: title, Children: []core.Node{phone.Pad(12,
-			phone.Label(text, phone.TypeBody, phone.ColorsOf(cx).Muted, 0),
-			phone.DangerAction(cx, id+"-run", action, nil, run),
-		)}}
-	}
-	return core.Group{
-		phone.Sheet{TestID: "browser-profiles", Open: p.menuOpen.Get, OnClose: func() { p.menuOpen.Set(false) }, Title: saying(cx, locales.BrowserProfile), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-			return core.Group{
-				phone.Actions(cx,
-					closing(p.menuOpen, phone.ActionRow{TestID: "browser-profile-default", Text: saying(cx, locales.BrowserProfileDefault), Checked: func() bool { return p.current() == "" }, OnPress: func() { p.use(cx, "") }}),
-					core.Each(p.app.Browser.Profiles, func(b state.BrowserProfile) string { return b.ID }, func(cx *core.Scope, item func() state.BrowserProfile, _ func() int) core.Node {
-						id := core.Untracked(cx, item).ID
-						return closing(p.menuOpen, phone.ActionRow{TestID: "browser-profile-" + id, Text: func() string { return item().Name }, Checked: func() bool { return p.current() == id }, OnPress: func() { p.use(cx, id) }})
-					}),
-					row("browser-profile-new", lucide.Plus, locales.BrowserProfileNew, profileNew),
-					own(row("browser-profile-rename", lucide.Pencil, locales.BrowserProfileRename, profileRename)),
-					row("browser-profile-sign-out", lucide.LogOut, locales.BrowserProfileSignOut, profileSignOut),
-					own(row("browser-profile-delete", lucide.Trash, locales.BrowserProfileDelete, profileDelete)),
-				),
-			}
-		})}},
-		phone.Sheet{TestID: "browser-profile-name", Open: p.is(profileNew, profileRename), OnClose: p.end, Title: func() string { return p.nameTitle(cx) }, Children: []core.Node{phone.Pad(10,
-			phone.Field{TestID: "browser-profile-name-input", Value: p.name.Get, OnChange: p.name.Set, Placeholder: saying(cx, locales.BrowserProfileName), OnSubmit: func() { p.saveName(cx) }},
-			phone.Label(saying(cx, locales.BrowserProfileAbout), phone.TypeBody, phone.ColorsOf(cx).Muted, 0),
-			phone.Button{TestID: "browser-profile-name-submit", Kind: phone.Primary, Text: func() string { return p.nameAction(cx) }, Disabled: func() bool { return !p.nameFits() }, OnPress: func() { p.saveName(cx) }},
-		)}},
-		question("browser-profile-sign-out-confirm", profileSignOut, p.signOutTitle(cx), saying(cx, locales.BrowserProfileSignOutText), saying(cx, locales.BrowserProfileSignOutRun), p.signOut),
-		question("browser-profile-delete-confirm", profileDelete, p.deleteTitle(cx), saying(cx, locales.BrowserProfileDeleteText), saying(cx, locales.ActionDelete), p.remove),
-	}
 }

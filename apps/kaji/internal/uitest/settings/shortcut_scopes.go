@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -28,7 +27,7 @@ func ShortcutScopes(t *testing.T) {
 		searchKey, reboundKey, themeKey = cx.KeyLabel("mod+shift+f"), cx.KeyLabel("mod+alt+j"), cx.KeyLabel("mod+alt+t")
 		search = locales.In("en").SearchChatsTitle()
 		refusal = locales.In("en").ShellShortcutNeedsModifier(cx.KeyLabel("a"), cx.KeyLabel("mod+a"))
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 

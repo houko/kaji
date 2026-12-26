@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -97,7 +96,7 @@ func startNodesCluster(t *testing.T, w, h core.Points, idiom core.Idiom, appeara
 		t.Fatal(err)
 	}
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true, InitialAppearance: appearance})
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(map[string]string{"kaji.remoteHosts": string(pref)}))
 	app.Settle()
 	app.WaitUntil(20*time.Second, func() bool {

@@ -17,8 +17,8 @@ import (
 )
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return chatSearchSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.chatSearch(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{
@@ -141,8 +141,8 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
 		nameIn.Set("")
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return labelManagerSheet(cx, app, nameIn, colorIn, create)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.labelManager(cx, app, nameIn, colorIn, create)
 	}
 
 	colorBtns := make([]core.Node, 0, len(labelPalette))

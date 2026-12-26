@@ -6,7 +6,7 @@ description: "A message app whose contacts work for you. Warm near-black or crea
 
 # Kaji phone client
 
-The design system of the compact layout (a window narrower than 600pt). Its parts are in `apps/kaji/internal/ui/phone` and its colours in `apps/kaji/internal/ui/theme/phone.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
+The design system of the phone's app (`apps/kaji/mobile`). Its parts are in `apps/kaji/internal/ui/phone` and its colours in `apps/kaji/internal/ui/theme/phone.go`; a page uses them and never its own sizes, colours or type styles. The desktop layout and its scene keep the theme they have.
 
 The language follows a customer-messaging inbox: warm ground, charcoal ink, one orange. No logo, name, copy or typeface of another product is used; text is in the system font.
 

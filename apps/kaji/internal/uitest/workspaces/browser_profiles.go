@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -140,40 +139,4 @@ func pause() {
 	if !fixture.Headless() {
 		time.Sleep(time.Second)
 	}
-}
-
-// BrowserProfilesPhone makes a profile from the browser's menu on a phone.
-func BrowserProfilesPhone(t *testing.T) {
-	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
-	fixture.PressMobileTab(app, "tab-spaces")
-	fixture.RevealRow(app, ws.Workspace.ID)
-	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("id:thread-contact", 5*time.Second)
-	app.Press("id:thread-contact")
-	app.WaitFor("id:contact-pane-browser", 3*time.Second)
-	app.ScrollIntoView("id:contact-pane-browser")
-	app.Press("id:contact-pane-browser")
-	menu := func() {
-		t.Helper()
-		app.WaitFor("id:browser-more", 5*time.Second)
-		app.Press("id:browser-more")
-		app.WaitFor("id:browser-profile", 3*time.Second)
-		app.Press("id:browser-profile")
-		app.WaitFor("id:browser-profile-default", 3*time.Second)
-	}
-	menu()
-	app.Press("id:browser-profile-new")
-	app.WaitFor("id:browser-profile-name-input", 3*time.Second)
-	app.Type("id:browser-profile-name-input", "Work")
-	app.Press("id:browser-profile-name-submit")
-	app.WaitForGone("id:browser-profile-name-input", 5*time.Second)
-	menu()
-	app.WaitFor("text:Work", 3*time.Second)
-	app.WaitFor("id:browser-profile-delete", 3*time.Second)
-	app.Settle()
-	app.Screenshot("browser-profiles/phone")
-	app.Press("id:browser-profile-delete")
-	app.WaitFor("id:browser-profile-delete-confirm-run", 3*time.Second)
-	app.Press("id:browser-profile-delete-confirm-run")
-	app.WaitFor("text:Deleted the profile Work", 10*time.Second)
 }

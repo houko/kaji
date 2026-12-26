@@ -4,7 +4,6 @@ package shell
 
 import (
 	"testing"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -22,14 +21,33 @@ func startShell(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *state.Ap
 	return app, s
 }
 
-// A tablet is wide and still has the phone's pages, so Usage is its page and not the desktop's dialog over it.
-func TestTabletOpensUsageOnce(t *testing.T) {
-	app, s := startShell(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
-	app.Post(func() { s.UsageOpen.Set(true) })
-	app.WaitFor("id:usage-modal", 3*time.Second)
+// The desktop has one shell: a window as narrow as a phone keeps its pages and gets none of the phone's.
+func TestNarrowWindowStaysTheDesktop(t *testing.T) {
+	app, s := startShell(t, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
+	for _, width := range []core.Points{1280, 420} {
+		app.Resize(width, 800)
+		app.Settle()
+		if s.CompactLayout.GetUntracked() {
+			t.Errorf("%v points turned the phone's navigation on", width)
+		}
+		for _, id := range []string{"tab-bar", "tab-spaces"} {
+			if app.Exists("id:" + id) {
+				t.Errorf("%v points show the phone's %s", width, id)
+			}
+		}
+	}
+	app.Post(func() { s.ActiveNav.Set(state.NavSettings) })
 	app.Settle()
-	if n := len(app.Query("id:usage-modal")); n != 1 {
-		t.Fatalf("Usage is open %d times", n)
+	if got := s.Shell.PhoneRoutes(); len(got) != 0 {
+		t.Errorf("the desktop pushes pages: %v", got)
+	}
+	if app.Exists("id:settings-list") || !app.Exists("id:settings-constellation") {
+		t.Error("a narrow window shows the phone's list of settings")
+	}
+	app.Post(func() { s.UsageOpen.Set(true) })
+	app.Settle()
+	if !app.Exists("id:usage-modal") {
+		t.Error("a narrow window does not open the usage")
 	}
 }
 

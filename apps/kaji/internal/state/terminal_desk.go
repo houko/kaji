@@ -47,7 +47,7 @@ type deskPlan struct {
 	layout *workspace.Layout
 }
 
-// TerminalDesk shows the selected workspace's terminals in tabs of nested splits, on every layout but the compact one, whose page shows one LiveTerminal at a time.
+// TerminalDesk shows the selected workspace's terminals in tabs of nested splits, on the desktop only.
 //
 // The daemon owns the terminals and AppState.Terminals lists them. The desk gives each of them a pane, whoever started it, and lets go of a pane whose terminal is gone. Closing a pane ends its terminal; the desk itself going away only detaches.
 type TerminalDesk struct {
@@ -166,8 +166,6 @@ func (s *AppState) clientOf(host string) *client.Client {
 
 func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 	d := &TerminalDesk{app: s, key: p.key, cwd: p.cwd, changed: core.NewSignal(cx, 0), seen: map[string]bool{}, closing: map[string]bool{}, named: map[string]string{}, claimed: map[string]bool{}}
-	// A window that was compact until now has the terminals attached for its page.
-	s.releaseLiveTerminals()
 	opts := workspace.Options{
 		Open:               d.open,
 		Layout:             p.layout,

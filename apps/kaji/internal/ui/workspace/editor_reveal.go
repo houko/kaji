@@ -10,8 +10,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-// sourceEditor is the code editor of file, the active tab's, with a Quote button at the selection if quotes is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
-func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, quotes bool, find *editorFind) core.Node {
+// sourceEditor is the code editor of file, the active tab's, to be changed and with a Quote button at the selection if edits is set, to be read otherwise, and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
+func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits bool, find *editorFind) core.Node {
 	ref := &editor.Ref{}
 	if find != nil {
 		ref = find.ref
@@ -63,6 +63,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		OnChange: func(text string) {
 			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
 		},
+		ReadOnly:     !edits,
 		LanguageFunc: app.OpenFileLang.Get,
 		SoftWrapFunc: app.DiffReview.WrapLines.Get,
 		Label:        file.Path,
@@ -76,13 +77,13 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		},
 		OnSelectionChange: func(sels []editor.Selection) {
 			keep()
-			if quotes {
+			if edits {
 				quote.selectionChanged(sels)
 			}
 		},
 		OnScroll: func(e core.ScrollEvent) {
 			keep()
-			if quotes {
+			if edits {
 				quote.scrolled(e)
 			}
 		},
@@ -90,7 +91,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	if find != nil {
 		source.Search, source.OnSearchChange = find.search, find.found
 	}
-	if !quotes {
+	if !edits {
 		return source
 	}
 	source.Style = core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}

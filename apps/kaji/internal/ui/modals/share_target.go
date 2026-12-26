@@ -144,8 +144,8 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return shareTargetSheet(cx, app, shareForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.shareTarget(cx, app, shareForm{
 			text: text, target: target, query: query, session: sessionID, workspace: workspaceID, provider: provider,
 			files: files.Get, removeFile: removeFile, hosts: hosts, switching: switching.Get, effectiveWorkspace: effectiveWorkspace,
 			canSend: canSend, send: send, discard: discard,

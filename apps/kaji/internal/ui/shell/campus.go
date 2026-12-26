@@ -91,11 +91,9 @@ type journey struct {
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
-	// fromControlRoom marks the return from the control room a narrow window showed in place of the world.
-	fromControlRoom bool
-	guideWMemo      *core.Memo[core.Points]
-	hasGuideMemo    *core.Memo[bool]
-	bannerHMemo     *core.Memo[core.Points]
+	guideWMemo   *core.Memo[core.Points]
+	hasGuideMemo *core.Memo[bool]
+	bannerHMemo  *core.Memo[core.Points]
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
@@ -144,15 +142,6 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		last = nav
 		j.outing.Set(campusGrounds)
 		cx.Untrack(func() {
-			if app.CompactLayout.Get() {
-				// The world stays closed until the window is wide again, and then opens at the desk of the page the user left.
-				j.journal.Set(nav != state.NavStudio)
-				return
-			}
-			if j.fromControlRoom {
-				j.fromControlRoom = false
-				return
-			}
 			j.speaking.Set(-1)
 			j.here.Set(nav.Canonical())
 			if nav == state.NavHome && j.entry == studio.LeaveOffice {
@@ -164,7 +153,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		})
 	})
 	cx.Effect(func() {
-		if app.Home.FocusDispatch.Get() && app.HomeShown() && !app.CompactLayout.Get() {
+		if app.Home.FocusDispatch.Get() && app.HomeShown() {
 			cx.Untrack(func() { j.setJournal(true) })
 		}
 	})
@@ -176,13 +165,11 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 
 func (j *journey) setJournal(on bool) {
 	j.outing.Set(campusGrounds)
-	if !on && !j.app.CompactLayout.GetUntracked() {
+	if !on {
 		j.details.Set(false)
 		j.message.Set(false)
 		j.app.SidebarOpen.Set(false)
 		j.app.ExplorerOpen.Set(false)
-	}
-	if !on {
 		j.explored.Set(true)
 	}
 	j.journal.Set(on)

@@ -133,7 +133,7 @@ func TestOpeningAPortLoadsItInTheTabThatIsThere(t *testing.T) {
 
 // TestDesignInstructionStaysWhileAnUploadHoldsItBack picks an element while a file is still on its way to the host, which holds back every message.
 func TestDesignInstructionStaysWhileAnUploadHoldsItBack(t *testing.T) {
-	s, host := startLive(t, nil, phoneBrowserPage)
+	s, host := startLive(t, nil, browserPane)
 	s.Post(func() {
 		s.state.AttachBytes("notes.txt", "text/plain", []byte("notes"))
 		s.state.BrowserDesignMode.Set(true)

@@ -13,7 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/approot"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
@@ -35,8 +35,7 @@ func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	return Root{App: app}
 }
 
-// Root mounts the entire Kaji responsive UI shell, keyboard shortcuts, theme/locale sync,
-// modals, desktop menus, and toast stack.
+// Root is the desktop app: the world and its tools, keyboard shortcuts, dialogs, desktop menus and toasts. The phone has an app of its own (package mobile), and this one knows nothing of it.
 type Root struct {
 	App *state.AppState
 	// Secondary marks a window opened with New Window: it leaves the tray, the application menu, notifications and first-run sheets to the main window.
@@ -56,65 +55,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	// Keep NSGo appearance & locale synced with persisted user preferences.
-	cx.Effect(func() {
-		switch app.AppearancePref.Get() {
-		case "light":
-			cx.SetAppearance(core.AppearanceLight)
-		case "dark":
-			cx.SetAppearance(core.AppearanceDark)
-		default:
-			cx.SetAppearance(core.AppearanceSystem)
-		}
-	})
-	cx.Effect(func() {
-		cx.SetLocale(app.LanguagePref.Get())
-	})
-	// The text size is the app's, not a window's: each window sets the same one, so it follows the setting whichever window stays open.
-	cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * app.InterfaceScale()) })
-	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
-	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
-	})
-	motion.Flat.Provide(cx, isCompact.Get)
-	activeTheme := func() *core.Theme {
-		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
-			return t
-		}
-		if isCompact.Get() {
-			return theme.PhoneTheme(app.Shell.ThemeVariant.Get())
-		}
-		return theme.CampusTheme(app.Shell.ThemeVariant.Get())
-	}
-	cx.Untrack(func() { cx.SetTheme(activeTheme()) })
-	cx.Effect(func() {
-		t := activeTheme()
-		cx.Untrack(func() { cx.SetTheme(t) })
-	})
-
-	// Compact navigation reuses the desktop panel signals for Spaces and the files sheet. Keep their wide layout separate across resizes.
-	var restorePanels, wideSidebar bool
-	cx.Effect(func() {
-		compact := isCompact.Get()
-		cx.Untrack(func() {
-			app.CompactLayout.Set(compact)
-			if compact {
-				wideSidebar = app.SidebarOpen.GetUntracked()
-				restorePanels = true
-				app.SidebarOpen.Set(false)
-				app.DiffUnified.Set(true)
-			} else {
-				if restorePanels {
-					restorePanels = false
-					app.SidebarOpen.Set(wideSidebar)
-				}
-				// The phone's More list has no place in a wide window.
-				app.Shell.MoreOpen.Set(false)
-			}
-		})
-	})
+	approot.FollowPreferences(cx, app, theme.CampusTheme)
+	motion.Flat.Provide(cx, func() bool { return false })
 
 	// Update desktop window title to reflect active workspace.
 	cx.Effect(func() {
@@ -143,49 +85,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up a level (mobile.Shell), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
-	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
-
 	j := newJourney(cx, app)
-	// A phone and a window that opens as narrow as one land in the control room, and a window narrowed later shows it in the world's place until it is wide again.
-	touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-	opening, narrow := true, false
-	office := false               // the window was narrowed in the company office
-	var worldNav state.NavSection // the district the control room took the place of
-	cx.Effect(func() {
-		compact := isCompact.Get()
-		cx.Untrack(func() {
-			if compact && !narrow {
-				office = !opening && app.ActiveNav.Get() == state.NavStudio
-			}
-			switch {
-			case compact && touch && (opening || app.ActiveNav.Get() == state.NavHome):
-				// The page the last launch ended on is not where the next one starts: what waits for the user is.
-				app.Shell.SelectMobileTab(state.MobileTabControl)
-			case compact && !touch && (!j.journal.Get() && app.ActiveNav.Get() != state.NavStudio || opening && app.ActiveNav.Get() == state.NavHome):
-				worldNav = app.ActiveNav.Get()
-				app.Shell.SelectMobileTab(state.MobileTabControl)
-			case !compact && worldNav != "":
-				if app.ActiveNav.Get() == state.NavStudio {
-					j.fromControlRoom = true
-					app.ActiveNav.Set(worldNav)
-				}
-				worldNav = ""
-			case !compact && narrow && !office && app.ActiveNav.Get() == state.NavStudio && app.Shell.StaffID.Get() == "" && !app.Shell.MoreDetailOpen.Get():
-				// Every root tab of a narrow window is NavStudio; a wide one has Home.
-				app.ActiveNav.Set(state.NavHome)
-			}
-			opening, narrow = false, compact
-		})
-	})
 	// Opening the already selected tool emits no ActiveNav change.
 	// Reveal it even when the player has walked away from that desk or the Cloudflare page covers it.
 	reveal := func() {
 		app.Cloudflare.Leave(func() {
-			if !compactNow() {
-				j.speaking.Set(-1)
-				j.setJournal(true)
-			}
+			j.speaking.Set(-1)
+			j.setJournal(true)
 		})
 	}
 	// showing is a menu item that shows a place, which the Cloudflare page would cover.
@@ -193,7 +99,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return func() { app.Cloudflare.Leave(show) }
 	}
 	dispatchAction := func(id string) bool {
-		ok := runAction(cx, app, id)
+		ok := approot.RunAction(cx, app, id)
 		if ok && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "session.new" || id == "terminal.dock") {
 			reveal()
 		}
@@ -205,67 +111,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if !r.Secondary {
 		installNewWindow(cx, app)
 		rememberWindowFrame(cx, app)
-		showFirstRunSheets(cx, app, func() bool { return isCompact.Get() || j.journal.Get() })
+		showFirstRunSheets(cx, app, j.journal.Get)
 		installQuitGuard(cx, app)
 	}
 
-	// Native OS notification press -> jump straight to the session or terminal that raised it. Only the primary window owns notifications and the badge.
-	notificationsOwner := !r.Secondary
-	cx.OnNotificationPress(func(id string) {
-		if !notificationsOwner {
-			return
-		}
-		// The studio's orders open where the player is, also on the map.
-		if strings.HasPrefix(id, "studio:") {
-			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
-			return
-		}
-		app.OpenNotificationTarget(id, reveal)
-	})
-	// A notification's buttons and its reply answer the session without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
-	cx.OnNotificationAction(func(r core.NotificationResponse) { app.AnswerNotificationAction(r, notificationsOwner) })
-
-	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
-
-	// Handle incoming kaji://pair?..., kaji://session/<id> and kaji://terminal/<workspace>/<id> deep links (paseo:// too) on desktop and mobile, session links (kaji://h/<serverId>/session/<sessionId>) that wait until their session loads, and prompt links that wait until their project has a workspace.
-	app.WatchPendingSessionLinks(cx)
-	app.WatchDaemonUpdate(cx)
-	app.WatchPendingPromptLinks(cx)
-	openLinks := func(links []string) {
-		for _, u := range links {
-			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
-			if link, err := state.ParsePromptLink(u); err != nil {
-				app.NotifyError(state.PromptLinkErrorText(cx, err))
-				continue
-			} else if link != nil {
-				app.OpenPromptLink(*link)
-				continue
-			}
-			if link := state.ParseSessionDeepLink(u); link != nil {
-				app.OpenSessionDeepLink(*link)
-				continue
-			}
-			if target := state.NotificationLinkTarget(u); target != "" {
-				app.OpenNotificationTarget(target, func() {})
-				continue
-			}
-			if strings.Contains(u, "pair") {
-				if err := app.AddHostFromPairing(u, ""); err == nil {
-					app.NotifyInfo(locales.HostPairedFromLink(cx))
-				} else {
-					app.NotifyError(err.Error())
-				}
-			}
-		}
-	}
-	handleLinks := func(links []string) {
-		app.Cloudflare.Leave(func() { openLinks(links) })
-	}
+	// Only the primary window owns notifications and the badge, which is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
+	approot.OpenNotifications(cx, app, !r.Secondary, reveal)
+	approot.WatchLinks(cx, app)
 	if !r.Secondary {
-		// desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
-		desktop.OnOpenLinks(cx, handleLinks)
-		// Text, links and files shared from other apps wait in the share sheet (modals/share_target.go) until the user sends or discards them.
-		app.Shares.Listen(cx)
+		approot.OpenLinks(cx, app)
 	}
 
 	if !r.Secondary {
@@ -327,7 +181,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 							w.Show()
 						}
 					}},
-					{Label: locales.NewWorkspace(cx), OnSelect: showing(func() { runAction(cx, app, "workspace.new") })},
+					{Label: locales.NewWorkspace(cx), OnSelect: showing(func() { approot.RunAction(cx, app, "workspace.new") })},
 					{Label: locales.NavUsage(cx), OnSelect: showing(func() { app.UsageOpen.Set(true) })},
 				}...)
 				if app.Cloudflare != nil {
@@ -369,8 +223,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuFile(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: showing(func() { runAction(cx, app, "workspace.new") })},
-						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { runAction(cx, app, "window.new") }},
+						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: showing(func() { approot.RunAction(cx, app, "workspace.new") })},
+						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { approot.RunAction(cx, app, "window.new") }},
 						{Label: locales.ShellAddProject(cx), OnSelect: showing(func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) })},
 						{Label: locales.WelcomeStartDemo(cx), OnSelect: showing(func() { app.CreateDemoWorkspace() })},
 						{Separator: true},
@@ -383,7 +237,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					Label: locales.MenuEdit(cx),
 					Items: []desktop.MenuItem{
 						// A focused field takes Undo first; elsewhere it takes back the last Done, Snooze or Archive.
-						{Label: locales.ActionUndo(cx), Role: core.MenuUndo, Shortcut: "mod+z", OnSelect: func() { runAction(cx, app, "workspace.archive.undo") }},
+						{Label: locales.ActionUndo(cx), Role: core.MenuUndo, Shortcut: "mod+z", OnSelect: func() { approot.RunAction(cx, app, "workspace.archive.undo") }},
 						{Label: locales.MenuRedo(cx), Role: core.MenuRedo, Shortcut: "mod+shift+z"},
 						{Separator: true},
 						{Label: locales.MenuCut(cx), Role: core.MenuCut, Shortcut: "mod+x"},
@@ -395,11 +249,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { runAction(cx, app, "command-center.toggle") }},
+						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { approot.RunAction(cx, app, "command-center.toggle") }},
 						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: showing(func() { app.Shell.Navigate(-1) })},
 						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: showing(func() { app.Shell.Navigate(1) })},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
-						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.CompactLayout.Get() || app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
+						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
 							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: showing(func() { app.ToggleReviewSplit() })},
 							{Label: locales.SessionSplitToggle(cx), Shortcut: key("session.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneSessionChat, OnSelect: showing(app.ToggleSessionSplit)},
 							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: showing(func() { app.CloseSplit() })},
@@ -427,13 +281,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 
 	sidebarShown := core.NewMemo(cx, func() bool {
-		return !isCompact.Get() && app.DesktopTasksShown() && app.ActiveNav.Get() != state.NavSettings && app.ActiveNav.Get() != state.NavStudio
+		return app.DesktopTasksShown() && app.ActiveNav.Get() != state.NavSettings && app.ActiveNav.Get() != state.NavStudio
 	})
 	// Reserve 300 points for the conversation and 280 for each side of a split. A temporary sheet must never replace the user's desktop preference.
 	explorerSheet := core.NewMemo(cx, func() bool {
-		if isCompact.Get() {
-			return true
-		}
 		w := cx.Env().Window().Width
 		if w <= 0 {
 			return false
@@ -468,10 +319,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	})
 	homeShown := core.NewMemo(cx, app.HomeShown)
 	destinationMotion := motion.Swap(cx, func() {
-		// The compact layout's pages move by themselves.
-		if isCompact.Get() {
-			return
-		}
 		app.ActiveNav.Get()
 		homeShown.Get()
 	})
@@ -503,7 +350,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
-	// Phone and tablet clients operate the host through the control room and its tabs.
 	// Desk tools can be opened from the world and dismissed without stopping work.
 	journal := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
@@ -516,7 +362,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
 				return core.Style{Margin: core.Edges{Left: j.guideWidth()}, Background: colors.Background()}
 			}, Children: []core.Node{
-				motion.QuietSky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				motion.QuietSky(colors.Accent), core.Show{When: func() bool { return j.details.Get() || sidebarShown.Get() }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
 				// Task history is optional. The signal house has its own navigation.
 				core.Show{
 					When: sidebarShown.Get,
@@ -535,22 +381,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return j.current().nav == state.NavWorkspace }, Then: j.toolbelt},
 		}}
 	}
-	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobile.Shell(cx, app)
-		}}
+	mainContent := core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app, func() {
+			j.entry = studio.LeaveOffice
+			j.party.atlas.Set(false)
+			j.setJournal(false)
+			j.here.Set(state.NavHome)
+			app.ActiveNav.Set(state.NavHome)
+		})}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app, func() {
-				j.entry = studio.LeaveOffice
-				j.party.atlas.Set(false)
-				j.setJournal(false)
-				j.here.Set(state.NavHome)
-				app.ActiveNav.Set(state.NavHome)
-			})}}
-		}, Else: func(cx *core.Scope) core.Node {
-			return j.excursion(cx, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
-		}}
+		return j.excursion(cx, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
 	}}
 	return core.View{
 		TestID: "kaji-root",
@@ -559,10 +399,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
-			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobile.Shell).
-			if isCompact.Get() {
-				return core.Style{Background: colors.Background()}
-			}
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {
@@ -585,12 +421,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				TestID: "destination-host",
 				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
-					if top := desktop.TitleBar(cx).Top; top > 0 && (isCompact.Get() || len(app.RemoteDesktop.ControlledBy()) > 0) {
-						fill := core.Color(ocean)
-						if isCompact.Get() {
-							fill = colors.Background()
-						}
-						return core.Style{Padding: core.Edges{Top: top}, Background: fill}
+					if top := desktop.TitleBar(cx).Top; top > 0 && len(app.RemoteDesktop.ControlledBy()) > 0 {
+						return core.Style{Padding: core.Edges{Top: top}, Background: core.Color(ocean)}
 					}
 					return core.Style{}
 				},
@@ -616,17 +448,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, dispatchAction),
 
-			// Toast stack (bottom-end; inset above the compact bottom tab bar so toasts never block tab navigation)
-			core.Show{
-				When: isCompact.Get,
-				Then: func(cx *core.Scope) core.Node {
-					// The system's back closes a toast before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
-					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true}
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true}
-				},
-			},
+			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
 			cliActivity(cx),
 		}}},
 	}

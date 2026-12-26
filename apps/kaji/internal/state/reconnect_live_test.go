@@ -9,12 +9,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	nsterminal "github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -256,23 +259,35 @@ func testLiveReconnect(t *testing.T, published bool) {
 		return s.workspaceByID(wsID) != nil
 	})
 	runOnUI(func() {
-		// Only the compact layout's page has LiveTerminals.
-		s.CompactLayout.Set(true)
 		s.SelectWorkspace(wsID)
 		s.CreateAndAttachTerminal()
 	})
 
 	var termID string
-	var oldLT *LiveTerminal
-	waitFor("terminal attached on v1", 10*time.Second, func() bool {
+	waitFor("terminal started on v1", 10*time.Second, func() bool {
 		terms := s.Terminals.GetUntracked()
 		if len(terms) == 0 {
 			return false
 		}
 		termID = terms[0].ID
-		oldLT = s.LiveTerminal(termID)
-		return oldLT != nil && oldLT.Conn != nil && oldLT.Session != nil
+		return true
 	})
+	attach := func() (*client.TerminalConn, *nsterminal.Terminal) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		conn, err := s.Client().OpenTerminalConn(ctx, termID)
+		if err != nil {
+			t.Fatalf("attach terminal: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		shell, err := nsterminal.New(nsterminal.Options{Conn: conn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = shell.Close() })
+		return conn, shell
+	}
 
 	// Keep PTY workers alive on the same listen address and let the client reconnect without a manual reconnect call.
 	ld := s.localHandle()
@@ -280,12 +295,13 @@ func testLiveReconnect(t *testing.T, published bool) {
 		t.Fatal("expected local daemon handle")
 	}
 	if published {
+		conn, shell := attach()
 		// The expected marker never appears in the echoed command. Only the original shell can expand the variable after the daemon switches.
-		if _, err := io.WriteString(oldLT.Conn, "export KAJI_TEST_SHELL=survived; printf 'before-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+		if _, err := io.WriteString(conn, "export KAJI_TEST_SHELL=survived; printf 'before-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
 			t.Fatal(err)
 		}
 		waitFor("shell variable set on v1", 10*time.Second, func() bool {
-			return strings.Contains(oldLT.Session.Text(), "before-survived")
+			return strings.Contains(shell.Text(), "before-survived")
 		})
 		store, err := devrelease.DaemonStore(home)
 		if err != nil {
@@ -337,8 +353,8 @@ func testLiveReconnect(t *testing.T, published bool) {
 		}
 	}
 
-	// Verify the new connection generation, version, PID and workspace refresh, including the surviving terminal with a fresh LiveTerminal.
-	waitFor("automatic reconnect to v2 with re-attached terminal", 20*time.Second, func() bool {
+	// Verify the new connection generation, version, PID and workspace refresh, including the surviving terminal.
+	waitFor("automatic reconnect to v2 with the terminal", 20*time.Second, func() bool {
 		if s.ConnStatus.GetUntracked() != "connected" {
 			return false
 		}
@@ -351,8 +367,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 		if s.Lifecycle.PID.GetUntracked() == start1.Instance.PID || s.Lifecycle.PID.GetUntracked() == 0 {
 			return false
 		}
-		newLT := s.LiveTerminal(termID)
-		if newLT == nil || newLT == oldLT || newLT.Conn == nil || newLT.Session == nil {
+		if !slices.ContainsFunc(s.Terminals.GetUntracked(), func(ti protocol.TerminalInfo) bool { return ti.ID == termID }) {
 			return false
 		}
 		return len(s.WorkspaceFiles.GetUntracked()) > 0
@@ -361,12 +376,12 @@ func testLiveReconnect(t *testing.T, published bool) {
 		return s.Lifecycle.Updates.Current.GetUntracked().Phase == ""
 	})
 	if published {
-		lt := s.LiveTerminal(termID)
-		if _, err := io.WriteString(lt.Conn, "printf 'after-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+		conn, shell := attach()
+		if _, err := io.WriteString(conn, "printf 'after-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
 			t.Fatal(err)
 		}
 		waitFor("shell variable retained on v2", 10*time.Second, func() bool {
-			return strings.Contains(lt.Session.Text(), "after-survived")
+			return strings.Contains(shell.Text(), "after-survived")
 		})
 	}
 }

@@ -82,20 +82,4 @@ func MultiSessionSplit(t *testing.T) {
 	app.WaitForGone("id:pane-session-split", 3*time.Second)
 	app.Key("mod+shift+\\")
 	app.WaitFor("id:split-pane-host >> id:pane-session-split", 3*time.Second)
-
-	// 5. A compact window keeps the split for later but does not show it; the shortcut there opens the other session.
-	app.Resize(520, 820)
-	app.WaitForGone("id:pane-session-split", 3*time.Second)
-	// The first press drops the split that is kept, the second opens the other session.
-	app.Key("mod+shift+\\")
-	app.Key("mod+shift+\\")
-	app.WaitUntil(3*time.Second, func() bool {
-		return !app.Exists("id:session-conversation >> text:Run shell verification with permission")
-	})
-	app.WaitFor("id:session-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
-	if app.Exists("id:pane-session-split") {
-		t.Fatal("a compact window shows the split")
-	}
-	app.Settle()
-	app.Screenshot("multi-session-split/04-compact")
 }

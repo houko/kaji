@@ -165,8 +165,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return commitSheet(cx, app, commitForm{files: files, message: message, loading: loading, generating: generating, included: func(path string) bool { return !excluded.Get()[path] }, include: include, chosen: chosen, generate: generate, commit: commit})
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.commit(cx, app, commitForm{files: files, message: message, loading: loading, generating: generating, included: func(path string) bool { return !excluded.Get()[path] }, include: include, chosen: chosen, generate: generate, commit: commit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",

@@ -356,7 +356,7 @@ func BenchmarkQuickTaskDispatchBar(b *testing.B) {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Projects.Set(projects)
 		s.Providers.Set(provs)
-		return dispatchBar(cx, s, &core.Ref{}, true, true, func(bool) {})
+		return dispatchBar(cx, s, &core.Ref{}, true, func(bool) {})
 	}, nsgotest.Size(720, 520), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 

@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -59,66 +58,6 @@ func terminalActivityDot(cx *core.Scope, item func() protocol.TerminalInfo) core
 			}
 		},
 	}
-}
-
-// terminalSearch looks for text in the active terminal's scrollback, with NSGo's terminal search highlighting the matches.
-type terminalSearch struct {
-	app    *state.AppState
-	query  *core.Signal[string]
-	status *core.Signal[terminal.SearchStatus]
-}
-
-// newTerminalSearch follows the active terminal's search status, and ends the search of a terminal it leaves.
-func newTerminalSearch(cx *core.Scope, app *state.AppState) *terminalSearch {
-	s := &terminalSearch{app: app, query: core.NewSignal(cx, ""), status: core.NewSignal(cx, terminal.SearchStatus{})}
-	cx.Effect(func() {
-		lt := app.LiveTerminal(app.ActiveTerminalID.Get())
-		if lt == nil || lt.Session == nil {
-			return
-		}
-		lt.SetSearchListener(func(st terminal.SearchStatus) { app.Scope.Post(func() { s.status.Set(st) }) })
-		if q := s.query.GetUntracked(); q != "" {
-			lt.Session.Search(q)
-		}
-		cx.Cleanup(func() {
-			lt.SetSearchListener(nil)
-			lt.Session.EndSearch()
-		})
-	})
-	return s
-}
-
-// session is the active terminal's, nil without one.
-func (s *terminalSearch) session() *terminal.Terminal {
-	if lt := s.app.LiveTerminal(s.app.ActiveTerminalID.GetUntracked()); lt != nil {
-		return lt.Session
-	}
-	return nil
-}
-
-func (s *terminalSearch) set(text string) {
-	s.query.Set(text)
-	if t := s.session(); t != nil {
-		t.Search(text)
-	}
-}
-
-func (s *terminalSearch) step(back bool) {
-	switch t := s.session(); {
-	case t == nil:
-	case back:
-		t.SearchPrevious()
-	default:
-		t.SearchNext()
-	}
-}
-
-func (s *terminalSearch) end() {
-	if t := s.session(); t != nil {
-		t.EndSearch()
-	}
-	s.query.Set("")
-	s.status.Set(terminal.SearchStatus{})
 }
 
 // terminalRenameDialog renames terminal id while there is one (Paseo terminal.rename).

@@ -8,10 +8,10 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Decision
 
-`internal/ui/mobile` is the phone's shell. It owns the navigation, the Hosts tab, the page of a host and the notifications page. The desktop keeps every tool it has.
+`internal/ui/mobile` is the phone's shell. It owns the navigation, the Hosts tab, the page of a host and the notifications page. The desktop keeps every tool it has. The app that mounts the shell is [a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md).
 
 - **The phone has four tabs**: Control, Spaces, Hosts and Team. Control opens notifications from its bell, and says above the sessions when a host runs short of something.
-- **Only `ui/shell` imports `ui/mobile`**, because it picks the layout for the window's width. `ui/hostview` holds what both layouts say about a host and imports neither. `TestImportBoundaries` in `ui/mobile` enforces both rules.
+- **`ui/hostview` holds what both layouts say about a host** and imports neither shell. `TestImportBoundaries` in `ui/mobile` enforces it.
 - **State goes to `internal/state`, words and thresholds to `ui/hostview`, phone controls to `ui/phone`.** A screen never decides itself when a reading is high: `hostview.Reading.Level` does.
 - **The older `phone_*.go` screens stay in `ui/screens`, `ui/sidebar` and `ui/workspace`.** They share private code with their desktop counterparts. `ui/mobile` puts them together.
 - **Whoever shows readings calls `Nodes.Watch`.** Hosts are asked while a watcher is shown and the app is in front. Tabs stay mounted when they are hidden, so mounting must never start the polling. After a pause of more than 5 seconds the charts start again, because a line across the gap would show readings nobody took.
@@ -20,7 +20,6 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Alternatives considered
 
-- **A separate mobile app module**: a smaller binary and no desktop code on a phone. Both would need the same state, protocol and locale packages, and one window changes between the layouts when it is resized, on a tablet or a desktop.
 - **Move all `phone_*.go` files into `ui/mobile`**: one place for everything on the phone. The composer, the conversation and the diff would have to export most of what they share with the desktop, which widens the API without changing what anybody sees.
 - **Hosts inside Control**: three tabs. Load is what people look at between approvals, and the session list pushes it off the screen.
 - **Remote push to the device itself**: the right end state. NSGo has no APNs or FCM registration yet, so a token could not be obtained. The host's push to webhook addresses exists and works while Kaji is closed.

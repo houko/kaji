@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -48,7 +47,7 @@ func ReadableColors(t *testing.T) {
 	start := func(t *testing.T, appearance, variant string, opts ...nsgotest.Option) *nsgotest.App {
 		t.Helper()
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+			return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 		}, append(opts, fixture.EnglishStorage(map[string]string{
 			"kaji.appearance":   `{"version":0,"value":"` + appearance + `"}`,
 			"kaji.themeVariant": `{"version":0,"value":"` + variant + `"}`,

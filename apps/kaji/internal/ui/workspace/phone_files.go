@@ -6,14 +6,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -22,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// phoneFiles is the workspace's files: one folder at a time, and one open file. A page that opens with a file starts at it, another at the workspace's root.
+// phoneFiles is the workspace's files to read: one folder at a time, and one open file. They are changed on the desktop. A page that opens with a file starts at it, another at the workspace's root.
 type phoneFiles struct {
 	app    *state.AppState
 	colors phone.Colors
@@ -36,18 +34,9 @@ type phoneFiles struct {
 	found     *core.Signal[[]protocol.FileEntry]
 	// answered is the query found is for.
 	answered *core.Signal[string]
-	// at is the entry whose menu is open, and naming what the name asked for is of: "file" or "directory" to create, "rename" for at.
-	at     *core.Signal[protocol.FileEntry]
-	menu   *core.Signal[bool]
-	naming *core.Signal[bool]
-	named  *core.Signal[string]
-	name   *core.Signal[string]
-	// refused is why the last rename failed, shown under the name, and renaming that one is on its way.
-	refused  *core.Signal[string]
-	renaming atomic.Bool
-	deleting *core.Signal[bool]
-	// noTrash is why the trash did not take the entry that is to be deleted.
-	noTrash *core.Signal[string]
+	// at is the entry whose menu is open.
+	at   *core.Signal[protocol.FileEntry]
+	menu *core.Signal[bool]
 	// tools is the open file's menu, and outlined shows the outline of the document in it.
 	tools, outlined *core.Signal[bool]
 	outline         *documentOutline
@@ -58,7 +47,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), noTrash: text(), tools: flag(false), outlined: flag(false), outline: newDocumentOutline(cx, app)}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: newDocumentOutline(cx, app)}
 	f.follow(cx)
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }
@@ -234,11 +223,6 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			return toolDetail(app)()
 		}, Lined: true, Back: phone.Back(cx, app), Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
 			phone.IconButton{TestID: "explorer-filter", Icon: lucide.Search, Label: saying(cx, locales.ExplorerFilterFiles), OnPress: func() { f.searching.Set(true) }},
-			phone.IconButton{TestID: "explorer-new", Icon: lucide.Plus, Label: saying(cx, locales.ActionCreate), Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
-				f.at.Set(protocol.FileEntry{IsDir: true, Path: f.dir.GetUntracked()})
-				f.named.Set("")
-				f.menu.Set(true)
-			}},
 		}}},
 		phone.OfflineBar(cx, app),
 		core.Show{When: f.searching.Get, Then: func(cx *core.Scope) core.Node {
@@ -314,95 +298,6 @@ func (f *phoneFiles) about(e protocol.FileEntry) {
 	f.menu.Set(true)
 }
 
-// ask asks for a name: of a new file or folder in dir, or the new one of the entry.
-func (f *phoneFiles) ask(what, name string) func() {
-	return func() {
-		f.named.Set(what)
-		f.name.Set(name)
-		f.refused.Set("")
-		f.naming.Set(true)
-	}
-}
-
-// changed reads the checkout again after the files did.
-func (f *phoneFiles) changed() { refreshCheckout(f.app) }
-
-func (f *phoneFiles) save(cx *core.Scope) {
-	e, what, name := f.at.GetUntracked(), f.named.GetUntracked(), strings.TrimSpace(f.name.GetUntracked())
-	if what == "rename" {
-		f.rename(cx, e.Path, name)
-		return
-	}
-	f.naming.Set(false)
-	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
-		rel, err := cl.CreateFileEntry(ctx, cwd, e.Path, name, what)
-		return func() {
-			f.changed()
-			f.open(protocol.FileEntry{Path: rel, IsDir: what == "directory"})
-		}, err
-	})
-}
-
-// rename moves the entry at from to name. The sheet stays until that worked, so that a refused name can be corrected.
-func (f *phoneFiles) rename(cx *core.Scope, from, name string) {
-	if name == from {
-		f.naming.Set(false)
-		return
-	}
-	app := f.app
-	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
-		if !f.renaming.CompareAndSwap(false, true) {
-			return func() {}, nil
-		}
-		defer f.renaming.Store(false)
-		err := cl.RenameFile(ctx, cwd, from, name)
-		return func() {
-			asking := f.naming.GetUntracked() && f.named.GetUntracked() == "rename" && f.at.GetUntracked().Path == from
-			switch {
-			case err != nil && asking:
-				f.refused.Set(err.Error())
-				return
-			case err != nil:
-				app.NotifyError(err.Error())
-				return
-			case asking:
-				f.naming.Set(false)
-			}
-			app.FollowMovedFile(from, name)
-			app.NotifyInfo(locales.ExplorerRenamed(cx, name))
-			f.changed()
-		}, nil
-	})
-}
-
-func (f *phoneFiles) duplicate(cx *core.Scope, e protocol.FileEntry) {
-	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
-		rel, err := cl.DuplicateFileEntry(ctx, cwd, e.Path)
-		return func() {
-			f.app.NotifyInfo(locales.ExplorerDuplicated(cx, rel))
-			f.changed()
-		}, err
-	})
-}
-
-// remove deletes the entry of the menu. When the trash does not take it, the question comes again, about deleting it for good.
-func (f *phoneFiles) remove() {
-	e := f.at.GetUntracked()
-	f.app.DeleteEntry(e.Path, f.noTrash.GetUntracked() != "", f.changed, func(reason string) {
-		f.at.Set(e)
-		f.noTrash.Set(reason)
-		f.deleting.Set(true)
-	})
-}
-
-// removeAsk asks before the entry of the menu is deleted.
-func (f *phoneFiles) removeAsk(cx *core.Scope) core.Node {
-	return ui.AlertDialog{TestID: "explorer-delete-dialog", Open: f.deleting.Get, OnOpenChange: func(v bool, _ base.Reason) { f.deleting.Set(v) }, TitleFunc: func() string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, DescriptionFunc: func() string { return f.app.DeleteWarning(f.noTrash.Get()) }, Actions: []ui.AlertAction{
-		{TestID: "explorer-delete-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
-		{TestID: "explorer-delete-confirm", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.ActionDelete(cx) }, OnPress: f.remove},
-	}}
-}
-
 // attach puts a file in the next message.
 func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
 	app, full := f.app, e.Path
@@ -415,46 +310,26 @@ func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
 	app.ActivePane.Set(state.PaneChat)
 }
 
-// entryRows are what can be done with the entry of the menu, or in the folder itself, which has no name.
+// entryRows are what can be done with the entry of the menu.
 func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 	offline := func() bool { return !phone.Online(f.app) }
-	row := func(id string, icon phone.Icon, text func(*core.Scope) string, press func()) phone.ActionRow {
-		return closing(f.menu, phone.ActionRow{TestID: id, Icon: icon, Text: saying(cx, text), Disabled: offline, OnPress: press})
+	row := func(id string, icon phone.Icon, text func(*core.Scope) string, off func() bool, press func(protocol.FileEntry)) core.Node {
+		return closing(f.menu, phone.ActionRow{TestID: id, Icon: icon, Text: saying(cx, text), Disabled: off, OnPress: func() { press(f.at.GetUntracked()) }})
 	}
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		e := f.at.Get()
-		var rows []core.Node
-		if e.IsDir {
-			rows = append(rows, row("btn-explorer-new-file", lucide.FilePlus, locales.ExplorerNewFile, f.ask("file", "")), row("btn-explorer-new-folder", lucide.FolderPlus, locales.ExplorerNewFolder, f.ask("directory", "")))
-		} else {
-			rows = append(rows, row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, e) }), row("explorer-save", lucide.Download, locales.ExplorerSaveToDevice, func() { f.app.SaveFileHere(e) }))
-		}
-		if e.Name != "" {
-			copying := row("explorer-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(e.Path); cx.PlayHaptic(core.HapticLight) })
-			copying.Disabled = nil
-			remove := row("explorer-delete", lucide.Trash, locales.ActionDelete, func() { f.noTrash.Set(""); f.deleting.Set(true) })
-			remove.Danger = true
-			rows = append(rows, copying, row("explorer-duplicate", lucide.CopyPlus, locales.ExplorerDuplicate, func() { f.duplicate(cx, e) }), row("explorer-rename", lucide.Pencil, locales.ExplorerRename, f.ask("rename", e.Path)), remove)
-		}
-		return phone.Actions(cx, rows...)
-	})
+	return core.Group{
+		core.Show{When: func() bool { return !f.at.Get().IsDir }, Then: func(cx *core.Scope) core.Node {
+			return phone.Actions(cx,
+				row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, offline, func(e protocol.FileEntry) { f.attach(cx, e) }),
+				row("explorer-save", lucide.Download, locales.ExplorerSaveToDevice, offline, f.app.SaveFileHere),
+			)
+		}},
+		phone.Actions(cx, row("explorer-copy-path", lucide.Copy, locales.ExplorerCopyPath, nil, func(e protocol.FileEntry) { cx.SetClipboard(e.Path); cx.PlayHaptic(core.HapticLight) })),
+	}
 }
 
 func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 	return core.Group{
 		phone.Sheet{TestID: "explorer-menu", Open: f.menu.Get, OnClose: func() { f.menu.Set(false) }, Title: func() string { return f.at.Get().Name }, NoTitle: true, Children: []core.Node{core.Func(f.entryRows)}},
-		nameSheet(cx, "explorer-name", f.naming, func(cx *core.Scope) string {
-			switch f.named.Get() {
-			case "rename":
-				return strings.TrimSuffix(locales.ExplorerRename(cx), "…")
-			case "directory":
-				return locales.ExplorerNewFolder(cx)
-			}
-			return locales.ExplorerNewFile(cx)
-		}, f.name, locales.ActionSave, func() { f.save(cx) }, core.Show{When: func() bool { return f.refused.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "explorer-name-error", Children: []core.Node{phone.Label(f.refused.Get, phone.TypeBody, f.colors.Danger, 0)}}
-		}}),
-		f.removeAsk(cx),
 		phone.Sheet{TestID: "editor-menu", Open: f.tools.Get, OnClose: func() { f.tools.Set(false) }, Title: func() string { return path.Base(f.app.OpenFilePath.Get()) }, NoTitle: true, Children: []core.Node{core.Func(f.fileRows)}},
 		phone.Sheet{TestID: "editor-outline-sheet", Open: f.outlined.Get, OnClose: func() { f.outlined.Set(false) }, Title: saying(cx, locales.DocumentOutline), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			return f.outline.phoneRows(cx, func() { f.outlined.Set(false) })
@@ -465,22 +340,14 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 // file is the open file with its tabs, when there are several.
 func (f *phoneFiles) file(cx *core.Scope) core.Node {
 	app := f.app
-	dirty := func() bool { t, ok := app.ActiveOpenFileTab(); return ok && t.Dirty() }
 	// The next file opens without the find bar.
 	cx.Cleanup(func() { app.PaneFindOpen.Set(false) })
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return path.Base(app.OpenFilePath.Get()) }, Detail: func() string { return parentFolder(app.OpenFilePath.Get()) }, Lined: true, Back: phone.Back(cx, app), Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Show{When: dirty, Then: func(cx *core.Scope) core.Node {
-				return phone.TextAction(cx, "editor-save", saying(cx, locales.EditorSave), func() {
-					app.SaveOpenFile()
-					cx.DismissKeyboard()
-				})
-			}, Else: func(cx *core.Scope) core.Node {
-				return phone.IconButton{TestID: "editor-open-files", Icon: lucide.FolderOpen, Label: saying(cx, locales.PaneFiles), OnPress: func() {
-					f.listed.Set(false)
-					f.dir.Set(parentFolder(app.OpenFilePath.GetUntracked()))
-					f.listing.Set(true)
-				}}
+			phone.IconButton{TestID: "editor-open-files", Icon: lucide.FolderOpen, Label: saying(cx, locales.PaneFiles), OnPress: func() {
+				f.listed.Set(false)
+				f.dir.Set(parentFolder(app.OpenFilePath.GetUntracked()))
+				f.listing.Set(true)
 			}},
 			phone.IconButton{TestID: "editor-more", Icon: lucide.Ellipsis, Label: saying(cx, locales.WorkspaceHeaderMore), OnPress: func() { f.tools.Set(true) }},
 		}}},
@@ -488,12 +355,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(app.OpenFiles.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
 			return phoneStrip(cx, "editor-tabs", core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, equalOpenFileTab, func(cx *core.Scope, t func() state.OpenFileTab, _ func() int) core.Node {
 				at := core.Untracked(cx, t).Path
-				return stripTab{TestID: "editor-tab-" + path.Base(at), Text: func() string {
-					if t().Dirty() {
-						return path.Base(at) + " •"
-					}
-					return path.Base(at)
-				}, Label: func() string { return at }, On: func() bool { return app.OpenFilePath.Get() == at }, OnPress: func() { app.SwitchOpenFile(at) }}
+				return stripTab{TestID: "editor-tab-" + path.Base(at), Text: func() string { return path.Base(at) }, Label: func() string { return at }, On: func() bool { return app.OpenFilePath.Get() == at }, OnPress: func() { app.SwitchOpenFile(at) }}
 			}), phone.IconButton{TestID: "editor-tab-close", Icon: lucide.X, Size: 19, Label: saying(cx, locales.ShellCloseTab), OnPress: func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }})
 		}},
 		f.notices(cx),
@@ -529,10 +391,10 @@ func (f *phoneFiles) notices(cx *core.Scope) core.Node {
 	}
 }
 
-// find looks for text in the open file and replaces it.
+// find looks for text in the open file.
 func (f *phoneFiles) find(cx *core.Scope) core.Node {
 	app := f.app
-	with, at := core.NewSignal(cx, ""), core.NewSignal(cx, -1)
+	at := core.NewSignal(cx, -1)
 	matches := core.NewMemoFunc(cx, func() [][]int {
 		q := strings.TrimSpace(app.PaneFindQuery.Get())
 		if q == "" {
@@ -558,11 +420,6 @@ func (f *phoneFiles) find(cx *core.Scope) core.Node {
 	return core.View{TestID: "editor-find-bar", Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		phoneFind{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: func(q string) { at.Set(-1); app.PaneFindQuery.Set(q) }, Placeholder: saying(cx, locales.EditorFindPlaceholder),
 			At: func() string { return matchAt(min(at.Get()+1, len(matches())), len(matches())) }, None: func() bool { return len(matches()) == 0 }, Prev: step(-1), Next: step(1), Close: func() { app.PaneFindOpen.Set(false) }},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: phone.Inset, Right: 8, Bottom: 6}}, Children: []core.Node{
-			phone.Field{TestID: "editor-replace-input", Exact: true, Value: with.Get, OnChange: with.Set, Placeholder: saying(cx, locales.EditorReplacePlaceholder)},
-			phone.TextAction(cx, "editor-replace-one", saying(cx, locales.EditorReplace), func() { replaceInFile(app, with.GetUntracked(), false) }),
-			phone.TextAction(cx, "editor-replace-all", saying(cx, locales.EditorReplaceAll), func() { replaceInFile(app, with.GetUntracked(), true) }),
-		}},
 	}}
 }
 
@@ -580,9 +437,6 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 	row := func(id string, icon phone.Icon, text func(*core.Scope) string, press func()) phone.ActionRow {
 		return closing(f.tools, phone.ActionRow{TestID: id, Icon: icon, Text: saying(cx, text), OnPress: press})
 	}
-	clean := func() bool { return !tab().Dirty() }
-	revert := row("editor-revert", lucide.Undo2, locales.EditorRevert, func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) })
-	revert.Disabled = clean
 	find := row("editor-find-toggle", lucide.Search, locales.EditorFindPlaceholder, func() { app.PaneFindOpen.Set(true) })
 	find.Disabled = func() bool { return officeOpen(app) }
 	return core.Group{
@@ -610,10 +464,6 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 				f.dir.Set(parentFolder(app.OpenFilePath.GetUntracked()))
 				f.listing.Set(true)
 			}),
-			revert,
-			core.Show{When: func() bool { return tab().DiskState == state.DiskChanged }, Then: func(cx *core.Scope) core.Node {
-				return row("editor-conflict-overwrite", lucide.Save, locales.FileOverwrite, func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) })
-			}},
 			row("editor-close-file", lucide.X, locales.ShellCloseTab, func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }),
 		),
 	}

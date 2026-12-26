@@ -211,7 +211,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								TestID: "guild-party", StyleFunc: func() core.Style {
-									if !app.CompactLayout.Get() && len(app.Bots.Bots.Get()) <= 3 && len(app.Bots.Groups.Get()) == 0 {
+									if len(app.Bots.Bots.Get()) <= 3 && len(app.Bots.Groups.Get()) == 0 {
 										return core.Style{MinHeight: core.Pt(min(680, cx.Env().Window().Height*.70)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
 									}
 									return core.Style{}
@@ -228,7 +228,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 												Children: []core.Node{
 													core.Dynamic(func(cx *core.Scope) core.Node {
 														w := core.Points(162)
-														if !app.CompactLayout.Get() && len(app.Bots.Bots.Get()) <= 3 {
+														if len(app.Bots.Bots.Get()) <= 3 {
 															w = 230
 														}
 														return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
@@ -1617,12 +1617,9 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-memory-tab",
 		Style:  core.Style{Gap: 16},
 		Children: []core.Node{
-			// Disk folder path indicator; a phone has no access to the folder.
+			// Disk folder path indicator.
 			core.Show{
 				When: func() bool {
-					if cx.Env().Idiom() == core.IdiomPhone {
-						return false
-					}
 					s := app.Bots.Memory.Get()
 					return s != nil && s.Dir != ""
 				},

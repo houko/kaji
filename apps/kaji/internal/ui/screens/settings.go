@@ -277,11 +277,8 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				Children: []core.Node{motion.Crest(v.icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
 		}})
 	}
-	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
-	phone := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
-	})
+	// The phone's app shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
+	phone := app.CompactLayout
 
 	listShown := func() bool { return phone.Get() && !pushed && !pageOpen.Get() }
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
@@ -1673,9 +1670,9 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a page's header: the phone's in the compact layout and otherwise the desk's, whose ribbon already names the page.
+// screenHeader is a page's header: the phone's in its own app and otherwise the desk's, whose ribbon already names the page.
 func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
-	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: app.CompactLayout.Get, Then: func(cx *core.Scope) core.Node {
 		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
 }

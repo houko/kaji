@@ -43,34 +43,13 @@ func (e *equipment) equip(id string) {
 	_ = e.slots.Set(ids)
 }
 
-func (j *journey) openDistrict(d location) {
-	a := j.app
-	if !a.CompactLayout.GetUntracked() {
-		j.desk(d.nav)
-		return
-	}
-	j.setJournal(true)
-	a.SidebarOpen.Set(false)
-	a.Shell.MoreOpen.Set(false)
-	switch d.nav {
-	case state.NavHome:
-		a.Shell.SelectMobileTab(state.MobileTabControl)
-	case state.NavWorkspace:
-		a.Shell.SelectMobileTab(state.MobileTabSpaces)
-	case state.NavBotHub:
-		a.Shell.SelectMobileTab(state.MobileTabTeam)
-	default:
-		a.Shell.OpenMoreDestination(d.nav)
-	}
-}
-
 func (j *journey) relics(page int) []relic {
 	cx, a := j.cx, j.app
 	var out []relic
 	switch page {
 	case 0:
 		for _, d := range campus {
-			out = append(out, relic{d.room, d.title(cx), d.journal(cx), j.icon(d), func() { j.openDistrict(d) }})
+			out = append(out, relic{d.room, d.title(cx), d.journal(cx), j.icon(d), func() { j.desk(d.nav) }})
 		}
 	case 1:
 		for _, k := range shellkit.WorkspacePanes {
@@ -87,7 +66,7 @@ func (j *journey) relics(page int) []relic {
 				group = locales.CampusRelay(cx)
 			}
 			out = append(out, relic{"setting-" + sec.ID, name, group, icon, func() {
-				j.openDistrict(place(state.NavSettings))
+				j.desk(state.NavSettings)
 				a.OpenSetting(sec.ID)
 			}})
 		}
@@ -134,9 +113,7 @@ func (j *journey) nextGuide(cx *core.Scope, id string) core.Node {
 			j.gear.open.Set(false)
 			j.travel(destination)
 			j.setJournal(false)
-			if !j.app.CompactLayout.GetUntracked() {
-				j.speaking.Set(0)
-			}
+			j.speaking.Set(0)
 		}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink, Background: veil, BorderWidth: 1, BorderColor: core.RGB(0x9b885e), CornerRadius: 16, Padding: core.Symmetric(7, 12)}, Children: []core.Node{
 			motion.Trim(), motion.Portrait(d.guide, 46),
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{

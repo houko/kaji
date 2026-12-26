@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -35,7 +34,7 @@ func MobileNotificationsPage(t *testing.T) {
 	start := func(size core.Size, storage nsgotest.Option) *nsgotest.App {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-			return shell.Root{App: st}
+			return fixture.RootOf(cx, st)
 		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), storage)
 		app.WaitFor("id:tab-bar", 8*time.Second)
 		app.WaitUntil(8*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })

@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -51,7 +50,7 @@ func OrcaBotsEndToEndUI(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(importDir, ".env"), []byte("API_TOKEN=secret-do-not-import\n"), 0o600)
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -270,7 +269,7 @@ func OrcaBotsChineseDarkVisual(t *testing.T) {
 	})
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -362,7 +361,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -518,7 +517,7 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 
 	// 1. Japanese desktop view
 	jaApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -536,7 +535,7 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 
 	// 2. Compact mobile phone layout (390x844) in dark zh-Hans
 	mob := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -628,7 +627,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -887,7 +886,7 @@ func BotsRealCodexLiveGUI(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -971,7 +970,7 @@ func BotGroupChatVisual(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -1151,7 +1150,7 @@ func BotGroupChatLiveCodex(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -1214,7 +1213,7 @@ func PrimaryBotVisual(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -1325,7 +1324,7 @@ func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string
 	}
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,

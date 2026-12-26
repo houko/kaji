@@ -3,7 +3,6 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
@@ -13,12 +12,6 @@ func compactMemo(cx *core.Scope) *core.Memo[bool] {
 		w := cx.Env().Window().Width
 		return w > 0 && w < theme.CompactBreakpoint
 	})
-}
-
-// phoneLayout reports whether the screen shows as a page of the phone shell, which a phone on its side has too, or in a window as narrow as one.
-func phoneLayout(cx *core.Scope, app *state.AppState) *core.Memo[bool] {
-	narrow := compactMemo(cx)
-	return core.NewMemo(cx, func() bool { return app.CompactLayout.Get() || narrow.Get() })
 }
 
 // compactPadding is a screen's content inset on a compact layout, where the desktop's 24 points waste a phone's width.

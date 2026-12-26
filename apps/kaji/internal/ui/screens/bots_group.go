@@ -1518,12 +1518,9 @@ func botGroupMemoryTab(
 		TestID: "bot-group-memory-tab",
 		Style:  core.Style{Gap: 18},
 		Children: []core.Node{
-			// Shared group workspace directory pill; a phone has no access to the folder.
+			// Shared group workspace directory pill.
 			core.Show{
 				When: func() bool {
-					if cx.Env().Idiom() == core.IdiomPhone {
-						return false
-					}
 					g := app.Bots.SelectedGroup()
 					return g != nil && strings.TrimSpace(g.Dir) != ""
 				},

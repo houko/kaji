@@ -78,8 +78,8 @@ func timeDialog(cx *core.Scope, choice timeChoice) core.Node {
 		today := base.NewDate(now.Year(), now.Month(), now.Day(), base.TimeOfDay{})
 		return d.Before(today) || d.Sub(today) > protocol.MaxSnoozeAhead
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return timeSheet(cx, choice, day, clock, disabled, valid, closeDialog, save)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.time(cx, choice, day, clock, disabled, valid, closeDialog, save)
 	}
 	return motion.Dialog{
 		TestID:    choice.id + "-dialog",

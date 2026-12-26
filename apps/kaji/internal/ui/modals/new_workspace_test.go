@@ -78,6 +78,9 @@ func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
 		}
 		r.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		r.st.CompactLayout.Set(idiom == core.IdiomPhone)
+		if idiom == core.IdiomPhone {
+			phoneSheets.Provide(cx, PhoneSheets())
+		}
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{newWorkspaceDialog(cx, r.st), ui.Toasts{Toaster: r.st.Toasts}}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
 	r.WaitUntil(30*time.Second, func() bool {
@@ -134,7 +137,11 @@ func TestCreationLeavesTheNextWorkspaceAlone(t *testing.T) {
 	for name, idiom := range map[string]core.Idiom{"desktop": core.IdiomDesktop, "phone": core.IdiomPhone} {
 		t.Run(name, func(t *testing.T) {
 			r, next := startSlowWorkspace(t, idiom), t.TempDir()
-			r.launch = state.LaunchTerminalPrefix
+			launch, want := state.LaunchTerminalPrefix, state.PaneTerminal
+			if idiom == core.IdiomPhone {
+				launch, want = string(state.PaneDiff), state.PaneDiff
+			}
+			r.launch = launch
 			r.submitWorktree()
 			r.setOpen(true)
 			r.Clear("id:new-ws-path")
@@ -154,8 +161,8 @@ func TestCreationLeavesTheNextWorkspaceAlone(t *testing.T) {
 			r.WaitFor("text:Created Invoices", 3*time.Second)
 			r.Press(`text:"Open"`)
 			r.WaitUntil(5*time.Second, func() bool { return r.selected() == "Invoices" })
-			if pane := r.st.ActivePane.GetUntracked(); pane != state.PaneTerminal {
-				t.Fatalf("the new workspace opens on %q instead of its terminal", pane)
+			if pane := r.st.ActivePane.GetUntracked(); pane != want {
+				t.Fatalf("the new workspace opens on %q instead of %q", pane, want)
 			}
 			r.WaitForGone("id:new-ws-submit", 3*time.Second)
 			r.setOpen(true)

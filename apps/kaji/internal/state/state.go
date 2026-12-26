@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/audio"
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -129,16 +128,6 @@ func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
 
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
-
-// LiveTerminal holds an attached NSGo terminal.Terminal backed by a daemon TerminalConn.
-type LiveTerminal struct {
-	Info    protocol.TerminalInfo
-	Conn    *client.TerminalConn
-	Session *terminal.Terminal
-
-	searchMu sync.Mutex
-	onSearch func(terminal.SearchStatus)
-}
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
@@ -296,7 +285,7 @@ type AppState struct {
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]
 	SplitAttachments *core.Signal[[]protocol.SessionAttachment]
-	// CompactLayout mirrors the shell's compact breakpoint: compact windows show no split pane.
+	// CompactLayout is on in the phone's app, which has its own navigation (mobile_shell.go) and no split pane. That app sets it as it starts; the desktop never does, however narrow its window.
 	CompactLayout *core.Signal[bool]
 	// recentSessions are the sessions shown in the main view, most recent first, for the split toggle.
 	recentSessions     []string
@@ -378,7 +367,7 @@ type AppState struct {
 	terminalRevision uint64
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
-	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
+	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
 	TerminalDesk *core.Signal[*TerminalDesk]
 	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
 	TerminalClose  *core.Signal[*TerminalCloseRequest]
@@ -581,31 +570,27 @@ type AppState struct {
 	hostAhead *core.Signal[time.Duration]
 
 	// Per-session timelines & live PTY sessions
-	mu                   sync.Mutex
-	timelines            map[string]*core.Signal[[]protocol.TimelineRow]
-	liveTerms            map[string]*LiveTerminal
-	attachingTerms       map[string]bool
-	pendingReattachHost  string
-	pendingReattachTerms map[string]struct{}
-	resolvedPerms        map[string]struct{}
-	issuedTokens         map[string]string // host ID -> device credential issued by a redeemed pairing invitation
-	repairing            *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
-	speechSession        *core.SpeechSession
-	audioOut             *audio.Output
-	micStream            *microphone.Stream
-	micSamples           []int16
-	client               *client.Client
-	clientHostID         string
-	localDaemon          *localdaemon.Handle
-	reconnectSeq         uint64
-	retrySeq             uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
-	directoryLimit       time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
-	refreshRetry         refreshRetry
-	launchMu             sync.Mutex    // held while this computer's daemon starts
-	launched             chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL          string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial            uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped          bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	mu             sync.Mutex
+	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
+	resolvedPerms  map[string]struct{}
+	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
+	repairing      *HostEntry        // a saved host being paired again, whose entry in Hosts stays until the daemon has taken the new code
+	speechSession  *core.SpeechSession
+	audioOut       *audio.Output
+	micStream      *microphone.Stream
+	micSamples     []int16
+	client         *client.Client
+	clientHostID   string
+	localDaemon    *localdaemon.Handle
+	reconnectSeq   uint64
+	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
+	refreshRetry   refreshRetry
+	launchMu       sync.Mutex    // held while this computer's daemon starts
+	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
+	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -847,9 +832,6 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		tsync:                newTimelineSync(),
 		directoryLimit:       30 * time.Second,
 		launched:             make(chan struct{}, 1),
-		liveTerms:            make(map[string]*LiveTerminal),
-		attachingTerms:       make(map[string]bool),
-		pendingReattachTerms: make(map[string]struct{}),
 		Lifecycle:            newDaemonLifecycle(cx),
 	}
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
@@ -1074,23 +1056,10 @@ func (s *AppState) shutdown() {
 	s.reconnectSeq++
 	cl := s.client
 	ld := s.localDaemon
-	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
-	for _, lt := range s.liveTerms {
-		terms = append(terms, lt)
-	}
-	s.liveTerms = make(map[string]*LiveTerminal)
 	s.client = nil
 	s.localDaemon = nil
 	s.mu.Unlock()
 
-	for _, lt := range terms {
-		if lt.Session != nil {
-			_ = lt.Session.Close()
-		}
-		if lt.Conn != nil {
-			_ = lt.Conn.Close()
-		}
-	}
 	if cl != nil {
 		_ = cl.Close()
 	}
@@ -1171,39 +1140,6 @@ func (s *AppState) ConnectHost(host HostEntry) {
 	s.connectHostAttempt(host, 0)
 }
 
-func (s *AppState) resetLiveTerminalsLocked(hostID string, sameHost bool) []*LiveTerminal {
-	if !sameHost {
-		s.pendingReattachHost = ""
-		s.pendingReattachTerms = make(map[string]struct{})
-	} else if len(s.liveTerms) > 0 {
-		if s.pendingReattachHost != hostID {
-			s.pendingReattachHost = hostID
-			s.pendingReattachTerms = make(map[string]struct{})
-		}
-		for id := range s.liveTerms {
-			s.pendingReattachTerms[id] = struct{}{}
-		}
-	}
-	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
-	for _, lt := range s.liveTerms {
-		terms = append(terms, lt)
-	}
-	s.liveTerms = make(map[string]*LiveTerminal)
-	s.attachingTerms = make(map[string]bool)
-	return terms
-}
-
-func closeLiveTerminals(terms []*LiveTerminal) {
-	for _, lt := range terms {
-		if lt.Session != nil {
-			_ = lt.Session.Close()
-		}
-		if lt.Conn != nil {
-			_ = lt.Conn.Close()
-		}
-	}
-}
-
 func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.mu.Lock()
 	if s.closed {
@@ -1217,10 +1153,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	}
 	old := s.client
 	s.client = nil
-	sameHost := s.clientHostID == host.ID || s.pendingReattachHost == host.ID
-	staleTerms := s.resetLiveTerminalsLocked(host.ID, sameHost)
 	s.mu.Unlock()
-	closeLiveTerminals(staleTerms)
 	if old != nil {
 		_ = old.Close()
 	}
@@ -1759,8 +1692,6 @@ func (s *AppState) refreshAll(done func()) {
 					if ws := s.workspaceByID(wsID); ws != nil {
 						s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 					}
-				} else if s.hasPendingReattachTerms() {
-					s.reattachHostTerminals(cl)
 				}
 			}
 			if len(s.UsageSnapshots.GetUntracked()) == 0 {
@@ -3296,7 +3227,6 @@ func (s *AppState) killTerminal(id string, done func()) {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.releaseLiveTerminal(id)
 			if s.SelectedWorkspaceID.GetUntracked() == ws {
 				s.dropTerminal(id)
 			}
@@ -3477,109 +3407,11 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			case err != nil:
 				s.NotifyError(err.Error())
 			default:
-				s.showNewTerminal(cl, info)
+				// The desk gives it a tab.
+				s.activateTerminal(info)
 			}
 		})
 	}()
-}
-
-// showNewTerminal shows a terminal the daemon has just started.
-func (s *AppState) showNewTerminal(cl *client.Client, info protocol.TerminalInfo) {
-	if s.CompactLayout.GetUntracked() {
-		s.attachTerminal(cl, info, false)
-		return
-	}
-	// The desk gives it a tab.
-	s.activateTerminal(info)
-}
-
-// AttachTerminal connects an NSGo base/terminal.Session to a daemon terminal slot via TerminalConn, for the compact layout's page.
-func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
-	if cl := s.Client(); cl != nil {
-		s.attachTerminal(cl, info, false)
-	}
-}
-
-func (s *AppState) reattachTerminal(cl *client.Client, info protocol.TerminalInfo) {
-	s.attachTerminal(cl, info, true)
-}
-
-func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, reattach bool) {
-	s.mu.Lock()
-	if _, exists := s.liveTerms[info.ID]; exists {
-		s.mu.Unlock()
-		s.postTerminalResult(cl, info, nil, reattach)
-		return
-	}
-	if s.attachingTerms[info.ID] {
-		s.mu.Unlock()
-		return
-	}
-	s.attachingTerms[info.ID] = true
-	s.mu.Unlock()
-
-	go func() {
-		defer func() {
-			s.mu.Lock()
-			delete(s.attachingTerms, info.ID)
-			s.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		tc, err := cl.OpenTerminalConn(ctx, info.ID)
-		if err != nil {
-			s.postTerminalResult(cl, info, err, reattach)
-			return
-		}
-		lt := &LiveTerminal{Info: info, Conn: tc}
-		sess, err := terminal.New(terminal.Options{
-			Conn:        tc,
-			CursorBlink: true,
-			OnSearch:    lt.searchChanged,
-		})
-		if err != nil {
-			_ = tc.Close()
-			s.postTerminalResult(cl, info, err, reattach)
-			return
-		}
-		s.mu.Lock()
-		if s.client != cl || s.closed {
-			s.mu.Unlock()
-			_ = sess.Close()
-			_ = tc.Close()
-			return
-		}
-		lt.Session = sess
-		s.liveTerms[info.ID] = lt
-		s.mu.Unlock()
-		s.postTerminalResult(cl, info, nil, reattach)
-	}()
-}
-
-func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, err error, reattach bool) {
-	s.Scope.Post(func() {
-		if s.Client() != cl {
-			return
-		}
-		if err != nil {
-			s.NotifyError(err.Error())
-			return
-		}
-		if reattach {
-			s.upsertTerminal(info)
-			if s.ActiveTerminalID.GetUntracked() == "" && (info.WorkspaceID == "" || info.WorkspaceID == s.SelectedWorkspaceID.GetUntracked()) {
-				s.ActiveTerminalID.Set(info.ID)
-			}
-			return
-		}
-		s.activateTerminal(info)
-	})
-}
-
-func (s *AppState) LiveTerminal(id string) *LiveTerminal {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.liveTerms[id]
 }
 
 func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Transport, error) {

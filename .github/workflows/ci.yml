@@ -130,8 +130,10 @@ jobs:
       - name: Verify the full desktop app
         run: |
           go vet ./apps/kaji/...
+          CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -o /dev/null ./apps/kaji
+          # The phone's app is a project of its own.
           for target in android/arm64 js/wasm; do
-            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./apps/kaji
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./apps/kaji/mobile
           done
           go build -o "$RUNNER_TEMP/kaji-cli" ./apps/cli
           git config --global user.name 'Kaji CI'

@@ -129,6 +129,48 @@ func PhoneFilesMergedFolders(t *testing.T) {
 	app.WaitFor("id:explorer-entry-README.md", 5*time.Second)
 }
 
+// PhoneFilesAreReadOnly opens a file from the phone's list: who works on the workspace leads to what there is to see and approve, and nothing there or in the file changes it.
+func PhoneFilesAreReadOnly(t *testing.T) {
+	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
+	writeTreeFile(t, ws.Workspace.Cwd, "cart.go", "package cart\n")
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:thread-contact", 5*time.Second)
+	app.Press("id:thread-contact")
+	app.WaitFor("id:contact-pane-editor", 3*time.Second)
+	for _, kind := range []string{"terminal", "scripts", "design"} {
+		if app.Exists("id:contact-pane-" + kind) {
+			t.Errorf("the phone offers the desktop's %s", kind)
+		}
+	}
+	app.ScrollIntoView("id:contact-pane-editor")
+	app.Settle()
+	app.Screenshot("phone-files/contact")
+	app.Press("id:contact-pane-editor")
+	app.WaitFor("id:explorer-menu-cart.go", 8*time.Second)
+	app.Press("id:explorer-menu-cart.go")
+	app.WaitFor("id:explorer-copy-path", 3*time.Second)
+	for _, id := range []string{"explorer-new", "explorer-rename", "explorer-duplicate", "explorer-delete"} {
+		if app.Exists("id:" + id) {
+			t.Errorf("the phone's files offer %s", id)
+		}
+	}
+	app.Settle()
+	app.Screenshot("phone-files/menu")
+	app.Back()
+	app.WaitForGone("id:explorer-copy-path", 3*time.Second)
+	app.Press("id:explorer-entry-cart.go")
+	app.WaitFor("id:code-editor", 8*time.Second)
+	app.Settle()
+	app.Screenshot("phone-files/file")
+	app.Press("id:editor-more")
+	app.WaitFor("id:editor-find-toggle", 3*time.Second)
+	if app.Exists("id:editor-revert") || app.Exists("id:editor-save") {
+		t.Error("the phone offers to change the file")
+	}
+}
+
 // ExplorerRenameKeepsTakenNames covers renaming a file to the name of another: both files stay as they were, the field keeps the name with the reason under it, and a corrected name goes through.
 func ExplorerRenameKeepsTakenNames(t *testing.T) {
 	app, _, ws := fixture.AcceptI18nApp(t, "en", 1280, 800, core.IdiomDesktop)
@@ -161,44 +203,6 @@ func ExplorerRenameKeepsTakenNames(t *testing.T) {
 	app.Press("id:explorer-rename-bar >> label:Save")
 	app.WaitForGone("id:explorer-rename-bar", 5*time.Second)
 	app.WaitFor("id:explorer-file-basket.go", 8*time.Second)
-}
-
-// PhoneRenameKeepsTakenNames is ExplorerRenameKeepsTakenNames in the phone's files, where a sheet asks for the name.
-func PhoneRenameKeepsTakenNames(t *testing.T) {
-	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
-	root := ws.Workspace.Cwd
-	writeTreeFile(t, root, "cart.go", "package cart\n")
-	writeTreeFile(t, root, "checkout.go", "package checkout\n")
-	fixture.PressMobileTab(app, "tab-spaces")
-	fixture.RevealRow(app, ws.Workspace.ID)
-	app.Press("id:ws-row-" + ws.Workspace.ID)
-	app.WaitFor("id:thread-contact", 5*time.Second)
-	app.Press("id:thread-contact")
-	app.WaitFor("id:contact-pane-editor", 3*time.Second)
-	app.ScrollIntoView("id:contact-pane-editor")
-	app.Press("id:contact-pane-editor")
-	app.WaitFor("id:explorer-menu-cart.go", 8*time.Second)
-
-	app.Press("id:explorer-menu-cart.go")
-	app.WaitFor("id:explorer-rename", 3*time.Second)
-	app.Press("id:explorer-rename")
-	app.WaitFor("id:explorer-name-input", 3*time.Second)
-	app.Clear("id:explorer-name-input")
-	app.Type("id:explorer-name-input", "checkout.go")
-	app.Press("id:explorer-name-submit")
-	app.WaitFor("id:explorer-name-error >> text:/already exists/", 5*time.Second)
-	if got := app.Find("id:explorer-name-input").Text; got != "checkout.go" {
-		t.Fatalf("the refused name became %q", got)
-	}
-	filesUnchanged(t, root)
-	app.Settle()
-	app.Screenshot("explorer-rename/taken-phone")
-
-	app.Clear("id:explorer-name-input")
-	app.Type("id:explorer-name-input", "basket.go")
-	app.Press("id:explorer-name-submit")
-	app.WaitForGone("id:explorer-name-input", 5*time.Second)
-	app.WaitFor("id:explorer-entry-basket.go", 8*time.Second)
 }
 
 func filesUnchanged(t *testing.T, root string) {

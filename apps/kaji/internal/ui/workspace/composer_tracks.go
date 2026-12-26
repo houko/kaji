@@ -886,9 +886,6 @@ func subagentAt(app *state.AppState, ref state.SubagentRef) (protocol.ProviderSu
 func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	viewer := app.SubagentViewer()
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return subagentTranscriptSheet(cx, app)
-	}
 	descriptor := func() (protocol.ProviderSubagent, bool) { return subagentAt(app, viewer.Get()) }
 	rows := func() []protocol.TimelineRow {
 		ref := viewer.Get()

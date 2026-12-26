@@ -70,10 +70,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		})
 	})
 
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
-	})
+	isCompact := core.NewMemo(cx, app.CompactLayout.Get)
 	// On a phone the projects are a list and a project's details open in its place (state.ShellUIState.MoreDetailOpen), with back to the list.
 	detailOpen := app.Shell.MoreDetailOpen
 	listLevel := func() bool { return !isCompact.Get() || !detailOpen.Get() }

@@ -2,34 +2,15 @@ package state
 
 import (
 	"context"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-// SetSearchListener receives the terminal's find status as it changes; nil stops it.
-func (lt *LiveTerminal) SetSearchListener(fn func(terminal.SearchStatus)) {
-	lt.searchMu.Lock()
-	lt.onSearch = fn
-	lt.searchMu.Unlock()
-}
-
-func (lt *LiveTerminal) searchChanged(st terminal.SearchStatus) {
-	lt.searchMu.Lock()
-	fn := lt.onSearch
-	lt.searchMu.Unlock()
-	if fn != nil {
-		fn(st)
-	}
-}
 
 // TerminalProfiles returns the daemon's terminal profiles.
 func (s *AppState) TerminalProfiles() []protocol.TerminalProfile {
@@ -63,60 +44,6 @@ func (s *AppState) applyTerminalList(revision uint64, terms []protocol.TerminalI
 		return
 	}
 	s.Terminals.Set(terms)
-	// The desk's focused pane decides which terminal is the active one on the other layouts.
-	if len(terms) > 0 && s.CompactLayout.GetUntracked() && s.ActiveTerminalID.GetUntracked() == "" {
-		s.ActiveTerminalID.Set(terms[0].ID)
-	}
-	s.reattachSurvivingTerminals(terms)
-}
-
-func (s *AppState) hasPendingReattachTerms() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.pendingReattachTerms) > 0
-}
-
-func (s *AppState) reattachSurvivingTerminals(terms []protocol.TerminalInfo) {
-	cl := s.Client()
-	if cl == nil || len(terms) == 0 {
-		return
-	}
-	var toAttach []protocol.TerminalInfo
-	s.mu.Lock()
-	if s.client == cl && len(s.pendingReattachTerms) > 0 && (s.pendingReattachHost == "" || s.pendingReattachHost == s.clientHostID) {
-		for _, t := range terms {
-			if _, ok := s.pendingReattachTerms[t.ID]; ok {
-				delete(s.pendingReattachTerms, t.ID)
-				if _, exists := s.liveTerms[t.ID]; !exists {
-					toAttach = append(toAttach, t)
-				}
-			}
-		}
-		if len(s.pendingReattachTerms) == 0 {
-			s.pendingReattachHost = ""
-		}
-	}
-	s.mu.Unlock()
-	for _, t := range toAttach {
-		s.reattachTerminal(cl, t)
-	}
-}
-
-func (s *AppState) reattachHostTerminals(cl *client.Client) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		terms, err := cl.ListTerminals(ctx, "")
-		if err != nil {
-			return
-		}
-		s.Scope.Post(func() {
-			if s.Client() != cl {
-				return
-			}
-			s.reattachSurvivingTerminals(terms)
-		})
-	}()
 }
 
 // activateTerminal makes a terminal the user started or chose the active one, unless they went to another workspace meanwhile.
@@ -171,32 +98,6 @@ func (s *AppState) dropTerminal(id string) {
 	}
 }
 
-// releaseLiveTerminals detaches the terminals attached for the compact layout's page.
-func (s *AppState) releaseLiveTerminals() {
-	s.mu.Lock()
-	ids := slices.Collect(maps.Keys(s.liveTerms))
-	s.mu.Unlock()
-	for _, id := range ids {
-		s.releaseLiveTerminal(id)
-	}
-}
-
-func (s *AppState) releaseLiveTerminal(id string) {
-	s.mu.Lock()
-	lt := s.liveTerms[id]
-	delete(s.liveTerms, id)
-	s.mu.Unlock()
-	if lt == nil {
-		return
-	}
-	if lt.Session != nil {
-		_ = lt.Session.Close()
-	}
-	if lt.Conn != nil {
-		_ = lt.Conn.Close()
-	}
-}
-
 // FocusTerminal tells the daemon the user looks at a terminal, clearing its finished or needs-input attention.
 func (s *AppState) FocusTerminal(id string) {
 	cl := s.Client()
@@ -219,9 +120,9 @@ func (s *AppState) FocusTerminal(id string) {
 	}()
 }
 
-// terminalVisible reports whether the user is looking at terminal id now.
+// terminalVisible reports whether the user is looking at terminal id now, which a phone never shows.
 func (s *AppState) terminalVisible(workspaceID, id string) bool {
-	if s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != workspaceID {
+	if s.CompactLayout.GetUntracked() || s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != workspaceID {
 		return false
 	}
 	pane := s.ActivePane.GetUntracked() == PaneTerminal || s.SplitPane.GetUntracked() == PaneTerminal

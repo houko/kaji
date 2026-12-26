@@ -23,6 +23,7 @@ func startSheets(t *testing.T, url string, size core.Size, scale float32) (*nsgo
 	t.Helper()
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneSheets.Provide(cx, PhoneSheets())
 		cx.SetTheme(theme.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		st.CompactLayout.Set(true)

@@ -4,7 +4,8 @@
 
 Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps/` and `packages/`:
 
-- `apps/kaji`: Cross-platform NSGo app (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
+- `apps/kaji/mobile`: The app for iOS, Android and a phone's browser, an NSGo project in the module of `apps/kaji` with the shared code of its `internal/`. Terminals, scripts and file editing stay out of it.
+- `apps/kaji`: NSGo app for macOS, Windows, Linux and a computer's browser (`nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`). Declares `tool github.com/nsgo-dev/nsgo/cmd/nsgo`.
 - `apps/cli`: Standalone `kaji` CLI and daemon runner (also bundled into desktop builds as `kaji-cli` via `apps/kaji/nsgo.yaml`).
 - `apps/site`: Official Kaji website built with TanStack Start/Router/Query, Tailwind CSS v4, and Vite+ (`vp`).
 - `packages/protocol`: Wire protocol types, codecs, and shared `diffrank` subpackage.
@@ -30,4 +31,4 @@ Kaji is a Go workspace (`go.work`) monorepo with independent modules under `apps
 ## Release Notes
 
 - A pull request with a change that users can see adds one plain sentence about it to the newest section of `apps/kaji/internal/changelog/CHANGELOG.md`, which the app shows as "What's new".
-- A new section belongs to a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml`, and the app then opens "What's new" once by itself. Releases that only raise BUILD do not open it.
+- A new section belongs to a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml` and `apps/kaji/mobile/nsgo.yaml`, and the app then opens "What's new" once by itself. Releases that only raise BUILD do not open it.

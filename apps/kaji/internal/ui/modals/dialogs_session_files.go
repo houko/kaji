@@ -42,8 +42,8 @@ func sessionFilesEmpty(cx *core.Scope, sf *state.SessionFilesState) string {
 
 // sessionFilesDialog lists the files a session wrote or edited, the last changed first; choosing one opens it.
 func sessionFilesDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sessionFilesSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.sessionFiles(cx, app)
 	}
 	sf := app.SessionFiles
 	colors := ui.ColorsOf(cx)

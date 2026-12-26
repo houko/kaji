@@ -1,0 +1,65 @@
+name: Kaji
+id: dev.yldm.kaji
+# The version of ../nsgo.yaml, which a test compares: the two are one app on different devices.
+version: 0.2.0.0
+
+# iOS rounds Icon.png itself and shows transparent corners black, so it is full bleed (../assets/wings/ice-ios.svg). Android's layers come from ice-android.svg and ice-android-mono.svg.
+icon:
+  png: ../assets/Icon.png
+  android:
+    foreground: ../assets/IconForeground.png
+    background: "#E3F1FD"
+    monochrome: ../assets/IconMonochrome.png
+
+# The web build is the page a daemon serves to a phone's browser. It is also how to see this app on a computer without a simulator.
+build:
+  output: dist
+  targets: [ios, android_arm64, web]
+
+i18n:
+  dir: ../locales
+  source: en
+  coverage: off
+
+url_schemes: [kaji, paseo]
+
+web:
+  storage: indexeddb
+
+apple:
+  info:
+    NSCameraUsageDescription: Scan the code your computer shows to pair with it.
+    NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
+    NSSpeechRecognitionUsageDescription: Turn what you say into text.
+    NSLocalNetworkUsageDescription: Connect to your computer on the same network.
+    # The browser shows a paired computer's web servers over plain HTTP, from a port the app forwards on this device's loopback address.
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+  # Links, text, screenshots and files shared from other apps open the share sheet (../internal/ui/modals/share_target.go).
+  share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
+
+# The iPhone and Android Home Screen widget and the Live Activity (../internal/state/live_*.go). An iOS device build needs the app group group.dev.yldm.kaji and a profile for dev.yldm.kaji.widgets.
+widgets:
+  - kind: sessions
+    platforms: [ios, android]
+    name: widgetSessionsName
+    description: widgetSessionsDescription
+    families: [small, medium]
+
+live_activities:
+  enabled: true
+
+android:
+  permissions:
+    - CAMERA
+    - RECORD_AUDIO
+    - POST_NOTIFICATIONS
+  share_types: [text/*, image/*, application/pdf, "*/*"]
+  # For the browser's forwarded ports, as NSAllowsLocalNetworking above.
+  loopback_cleartext: true
+
+licenses:
+  allow:
+    - modernc.org/memory
+    - modernc.org/sqlite
+    - github.com/segmentio/asm
