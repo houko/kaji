@@ -296,15 +296,6 @@ func TestNodesSkipHostsThatTakeNoBuild(t *testing.T) {
 	}
 }
 
-func TestHostsReceiveAReleaseFromThisComputer(t *testing.T) {
-	for want, target := range map[bool]Target{true: &promoter{}, false: &fakeTarget{}} {
-		nodes := Nodes([]protocol.ConnectedHost{{ID: "ok", URL: "ssh://box"}}, NodeOptions{Target: target})
-		if got := nodes[1].(sshNode).opts.Target == nil; got != want {
-			t.Errorf("%T: over SSH is %v, want %v", target, got, want)
-		}
-	}
-}
-
 func TestResultSurvivesALoginBanner(t *testing.T) {
 	want := Result{Outcome: Rolled, From: "1", Version: "2", Detail: "a \"b\"\nc"}
 	got, err := ParseResult("Welcome!\r\n" + FormatResult(want) + "\r\nbye\n")

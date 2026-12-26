@@ -59,3 +59,12 @@ func WithoutPassword(u *url.URL) *url.URL {
 	}
 	return &plain
 }
+
+// URLWithoutPassword is raw as WithoutPassword has it. What does not parse as a URL is returned as it is.
+func URLWithoutPassword(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	return WithoutPassword(u).String()
+}

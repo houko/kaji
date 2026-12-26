@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -335,24 +336,30 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if ws.Kind != protocol.WorkspaceKindWorktree || !isDir(ws.Cwd) {
 		return in
 	}
-	st := d.git.WorktreeCleanupState(ctx, ws.Cwd, ws.BaseBranch)
+	st := d.cleanupGitState(ctx, ws.Cwd, ws.BaseBranch, cleanupStoredPR(ws))
 	in.git.Checked = st.Known
 	in.git.Dirty = st.Status.Dirty
 	in.git.Additions, in.git.Deletions = st.Status.Additions, st.Status.Deletions
 	in.git.Unpushed = st.Unpushed
 	in.git.UpstreamGone = st.UpstreamGone
-	// A squash or rebase merge leaves the branch's own commits off every remote once the PR branch is deleted; the merged PR's head being HEAD proves they are in the PR.
-	if pr := cleanupStoredPR(ws); pr != nil && in.git.PRState == "merged" && pr.HeadSHA != "" && pr.HeadSHA == st.Status.HeadSHA {
-		in.git.Unpushed = 0
-	}
-	// Without a recorded pull request, as after a squash or rebase merge made with git or on another computer, git can still prove that the base branch has the work.
-	if in.git.Unpushed > 0 && d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, ws.BaseBranch) {
-		in.git.Unpushed = 0
-	}
 	if rules, _ := cc.rules(ws); rules.FinishedSwarmWorkers && st.Known {
 		in.swarmTaken = d.swarmWorkTaken(ctx, ws, st.Status)
 	}
 	return in
+}
+
+// cleanupGitState reads the local git state of cwd without counting commits as unpushed whose work is known to have landed in base. pr is the change request last seen for the checkout.
+func (d *Daemon) cleanupGitState(ctx context.Context, cwd, base string, pr *protocol.PullRequestInfo) git.WorktreeCleanupState {
+	st := d.git.WorktreeCleanupState(ctx, cwd, base)
+	// A squash or rebase merge leaves the branch's own commits off every remote once the PR branch is deleted; the merged PR's head being HEAD proves they are in the PR.
+	if pr != nil && strings.EqualFold(pr.State, "merged") && pr.HeadSHA != "" && pr.HeadSHA == st.Status.HeadSHA {
+		st.Unpushed = 0
+	}
+	// Without a recorded pull request, as after a squash or rebase merge made with git or on another computer, git can still prove that the base branch has the work.
+	if st.Unpushed > 0 && d.git.LandedIn(ctx, cwd, st.Status.HeadSHA, base) {
+		st.Unpushed = 0
+	}
+	return st
 }
 
 func cleanupStoredPR(ws protocol.Workspace) *protocol.PullRequestInfo {

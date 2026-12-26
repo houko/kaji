@@ -23,7 +23,7 @@ func newClusterLoadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "load",
 		Short: "Show the live load of this host and the connected ones, and which gets new work",
-		Long:  "Show the live load of this host and the connected ones against their caps, and which of them gets the next work that is placed automatically (kaji run --on auto) and why. FREE SLOTS is how many more sessions fit into what each computer has left now, whatever uses the rest: a session counts as one core, 2 GB of memory and 2 GB of disk. Each host keeps its own caps: set placement.max_sessions, placement.max_cpu_percent, placement.max_memory_percent or placement.min_free_disk_gb there with kaji daemon config set, or placement.disabled to keep automatic work off it. placement.labels describe the host to work that asks for a label (--node-selector), and placement.taints keep off work that does not tolerate them (--toleration). The table shows labels and taints once a host has some; every host also has the labels os and arch, which --json lists.",
+		Long:  "Show the live load of this host and the connected ones against their caps, and which of them gets the next work that is placed automatically (kaji run --on auto) and why. FREE SLOTS is how many more sessions fit into what each computer has left now, whatever uses the rest: a session counts as one core, 2 GB of memory and 2 GB of disk unless placement.session_cores, placement.session_memory_gb and placement.session_disk_gb say otherwise. Each host keeps its own caps: set placement.max_sessions, placement.max_cpu_percent, placement.max_memory_percent or placement.min_free_disk_gb there with kaji daemon config set, or placement.disabled to keep automatic work off it. placement.labels describe the host to work that asks for a label (--node-selector), and placement.taints keep off work that does not tolerate them (--toleration). The table shows labels and taints once a host has some; every host also has the labels os and arch, which --json lists.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := cmdutil.SignalContext()
@@ -86,7 +86,7 @@ func printHostLoads(st protocol.PlacementStatus) {
 		if h.Next {
 			state = "next"
 		} else if h.Reason != "" {
-			state = "no: " + strings.ReplaceAll(h.Reason, "_", " ")
+			state = "no: " + protocol.PlacementReasonText(h.Reason, h.Load, protocol.HostRules{})
 		}
 		row := []string{cmp.Or(h.Name, h.ID), cmp.Or(h.ID, "-"), state, "-", "-", "-", "-", "-", "-", "-", "-"}
 		if l := h.Load; l != nil {
@@ -116,6 +116,8 @@ func printHostLoads(st protocol.PlacementStatus) {
 		}
 		rows = append(rows, row)
 	}
+	running, slots, limit := protocol.PlacementCapacity(st.Hosts)
+	fmt.Printf("%d running, %d can start now (at most %d if every host were idle)\n\n", running, slots, limit)
 	cmdutil.PrintTable(head, rows)
 	if st.Why != "" {
 		fmt.Println("\nNext:", st.Why)

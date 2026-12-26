@@ -3777,6 +3777,8 @@ diffSharedWorktree:
   message: "共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます"
 diffHideTests:
   message: テストを隠す
+wrapLongLines:
+  message: 長い行を折り返す
 diffFileOrder:
   message: ファイルの順序
 diffOrderTree:
@@ -4477,6 +4479,20 @@ quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
   message: "デーモンを残して終了"
+daemonHome:
+  message: "Kaji ホーム"
+daemonHomeElsewhere:
+  message: "このコンピューターのデーモンはセッションを {home} に保存しています"
+daemonHomeOwn:
+  message: "独自のホームを使う"
+daemonHomeOwnDetail:
+  message: "このアプリには独自のホーム {home} もあります"
+daemonElsewhereTitle:
+  message: "このアプリは別のデーモンを表示しています"
+daemonElsewhereDetail:
+  message: "ターミナルや他のコンピューターから開始したセッションは、{home} を使うこのコンピューターのデーモンで実行されています。このアプリは {current} を使っています。"
+daemonElsewhereSwitch:
+  message: "切り替える"
 daemonRunAsService:
   message: "ログインサービスとして実行"
 daemonRunAsServiceDetail:
@@ -9070,11 +9086,11 @@ placementRestarting:
 placementFull:
   message: "自動タスクなし：すでに {max} 件のセッションが実行中"
 placementCPU:
-  message: "自動タスクなし：CPU が {limit} 超"
+  message: "自動タスクなし：CPU に上限 {limit} までの余裕なし"
 placementMemory:
-  message: "自動タスクなし：メモリが {limit} 超"
+  message: "自動タスクなし：メモリに上限 {limit} までの余裕なし"
 placementDisk:
-  message: "自動タスクなし：ディスクの空きが {size} 未満"
+  message: "自動タスクなし：ディスクの空き不足（{size} を確保）"
 placementTainted:
   message: "テイント {taints} を許容するタスクのみ"
 placementNoLabel:
@@ -9087,6 +9103,10 @@ placementSessions:
   message: "セッション {running} / {max}"
 placementSlots:
   message: "あと {count} 件実行可能"
+placementNoAgents:
+  message: "自動タスクなし：使えるエージェントなし。インストールかログインが必要"
+placementNoGit:
+  message: "自動タスクなし：git が未インストール"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:

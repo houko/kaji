@@ -3859,6 +3859,8 @@ diffSharedWorktree:
   message: "Shared worktree: other sessions ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
+wrapLongLines:
+  message: Wrap long lines
 diffFileOrder:
   message: File order
 diffOrderTree:
@@ -4564,6 +4566,20 @@ quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
   message: "Keep daemon & quit"
+daemonHome:
+  message: "Kaji home"
+daemonHomeElsewhere:
+  message: "This computer's daemon keeps its sessions in {home}"
+daemonHomeOwn:
+  message: "Use own home"
+daemonHomeOwnDetail:
+  message: "This app also has a home of its own, {home}"
+daemonElsewhereTitle:
+  message: "This app shows another daemon"
+daemonElsewhereDetail:
+  message: "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses {home}. This app uses {current}."
+daemonElsewhereSwitch:
+  message: "Switch"
 daemonRunAsService:
   message: "Run as a login service"
 daemonRunAsServiceDetail:
@@ -9212,11 +9228,11 @@ placementRestarting:
 placementFull:
   message: "No automatic tasks: {max} sessions run already"
 placementCPU:
-  message: "No automatic tasks: CPU is over {limit}"
+  message: "No automatic tasks: no CPU left below {limit}"
 placementMemory:
-  message: "No automatic tasks: memory is over {limit}"
+  message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
-  message: "No automatic tasks: less than {size} of disk free"
+  message: "No automatic tasks: too little disk space, {size} must stay free"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:
@@ -9229,6 +9245,10 @@ placementSessions:
   message: "{running} of {max} sessions"
 placementSlots:
   message: "Room for {count} more"
+placementNoAgents:
+  message: "No automatic tasks: no agent is ready; install one or sign in"
+placementNoGit:
+  message: "No automatic tasks: git is not installed"
 placementQueued:
   message: "{count} queued"
 placementOutdated:
