@@ -31,6 +31,8 @@ Agents you manage are now called sessions.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.
 - A file or folder you delete in the file list goes to the trash of its computer, with an Undo right after, and `kaji file delete` does the same unless you pass `--permanent`.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
+- Sessions now report what they are doing, how far they are and what they need from you; `kaji control sessions` shows it for every session on every computer together with its branch, pull request and tests, and the control center says when one makes no progress for 30 minutes.
+- The control center follows a new version of Kaji from the merge to every computer: it reports when the build starts or fails, when the release is out, each computer that runs it or goes back, and when its pull requests are live everywhere.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
