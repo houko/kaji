@@ -95,6 +95,8 @@ type ServerFeatures struct {
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
 	Placement bool `json:"placement,omitempty"`
+	// CloudNodes advertises the cloud.* requests.
+	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
 	ControlCenter bool `json:"controlCenter,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.

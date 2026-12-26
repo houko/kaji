@@ -471,7 +471,7 @@ func (t Target) sshArgs(remoteCommand string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := connectOptions("15")
+	args := t.connectOptions("15")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", fmt.Sprint(t.SSHPort))
 	}

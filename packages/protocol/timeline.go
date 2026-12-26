@@ -114,6 +114,8 @@ type TimelineItem struct {
 	ErrorCode string `json:"errorCode,omitempty"`
 	// Stall details an ErrorCodeTurnStalled row.
 	Stall *TurnStall `json:"stall,omitempty"`
+	// Repeat details an ErrorCodeTurnRepeated row.
+	Repeat *TurnRepeat `json:"repeat,omitempty"`
 	// Limit details an ErrorCodeTurnLimit row, or a warning notification row of a turn nearing its limit.
 	Limit *TurnLimit `json:"limit,omitempty"`
 	// Retry details a warning notification row of a turn that is tried again after a passing failure.

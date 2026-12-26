@@ -335,6 +335,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			}
 			it.Stall = &cp
 		}
+		if it.Repeat != nil {
+			cp := *it.Repeat
+			it.Repeat = &cp
+		}
 		if it.Retry != nil {
 			cp := *it.Retry
 			it.Retry = &cp
@@ -651,6 +655,7 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 	return len(a.PendingPermissions) == 0 &&
 		len(a.PendingQuestions) == 0 &&
 		len(a.QueuedMessages) == 0 &&
+		len(a.LaterMessages) == 0 &&
 		len(a.ProviderOptions) == 0 &&
 		len(a.BackgroundWork) == 0 &&
 		len(a.ProviderSubagents) == 0 &&

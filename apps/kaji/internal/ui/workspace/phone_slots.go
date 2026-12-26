@@ -84,6 +84,8 @@ func (t *phoneThread) slotCards(cx *core.Scope) core.Node {
 				{TestID: "session-move-proposal-dismiss", Text: func() string { return locales.SessionMoveProposalDismiss(cx) }, OnPress: func() { app.SessionMove.DismissProposal(c.Session.ID) }},
 				{TestID: "session-move-proposal-review", Kind: phone.Primary, Text: func() string { return locales.SessionMoveProposalReview(cx) }, OnPress: func() { app.SessionMove.Review(c.Session.ID, core.Untracked(cx, proposal)) }},
 			}}
+		case state.SlotRuleProposal:
+			return phoneRuleProposal(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
 		case state.SlotMoved:
 			moved := func() (server, id, host string, ok bool) {
 				if a := app.Session(c.Session.ID); a != nil {
@@ -139,6 +141,24 @@ func (s stopCard) Render(cx *core.Scope) core.Node {
 		kids = append(kids, phone.Halves(cx, row...))
 	}
 	return core.View{TestID: s.TestID, Style: core.Style{Padding: core.All(14), Gap: 12}.Merge(phone.Rounded(phone.RadiusDeck)), StyleFunc: theme.Filled(colors.Surface), Children: kids}
+}
+
+// phoneRuleProposal is a rule that a session offers for the project's later sessions, to review or to decline.
+func phoneRuleProposal(cx *core.Scope, app *state.AppState, sessionID, proposalID string) core.Node {
+	reviewing := core.NewSignal(cx, false)
+	proposal := ruleProposal(app, sessionID, proposalID)
+	resolve := func() { app.ResolveRuleProposal(sessionID, proposalID) }
+	off := func() bool { return !phone.Online(app) }
+	return core.Group{
+		stopCard{TestID: "rule-proposal", Icon: lucide.BookOpen, Tint: phone.ColorsOf(cx).Accent, Title: saying(cx, locales.RuleProposalTitle), Text: func() string {
+			p := proposal()
+			return strings.TrimSpace(p.Text + "\n\n" + p.Reason)
+		}, Buttons: []phone.Button{
+			{TestID: "rule-proposal-decline", Disabled: off, Text: saying(cx, locales.RuleProposalDecline), OnPress: resolve},
+			{TestID: "rule-proposal-review", Kind: phone.Primary, Disabled: off, Text: saying(cx, locales.TaskRuleReview), OnPress: func() { reviewing.Set(true) }},
+		}},
+		ruleProposalReview(app, sessionID, proposal, reviewing, resolve),
+	}
 }
 
 // phoneTurnLimit is a turn a limit stopped: go on once, or with a higher limit.

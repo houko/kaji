@@ -52,7 +52,7 @@ func moveBlockerLocked(la *liveSession) *protocol.SessionMoveBlocker {
 	}
 	busy := la.moving || la.rewinding || la.cancelTurn != nil ||
 		s.Status == protocol.SessionStatusRunning || s.Status == protocol.SessionStatusInitializing ||
-		len(s.QueuedMessages) > 0 || len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0
+		len(s.QueuedMessages) > 0 || len(s.LaterMessages) > 0 || len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0
 	if busy {
 		return &protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockBusy, Detail: string(s.Status)}
 	}
