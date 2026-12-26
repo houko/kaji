@@ -9,6 +9,9 @@ import (
 
 // RepositoryPaneAvailable reports whether the open workspace has a repository view (tracked): a desktop window on a Git checkout, whose daemon runs git for its clients and lets this one open terminals.
 func (s *AppState) RepositoryPaneAvailable() bool {
+	if s.ActiveRepository() != "" {
+		return false
+	}
 	if !repositoryPaneBuilt || s.CompactLayout.Get() || s.SelectedWorkspaceID.Get() == "" {
 		return false
 	}

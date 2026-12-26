@@ -296,6 +296,7 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
+	pageMu        sync.Mutex // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
@@ -1543,6 +1544,16 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	client.enqueue(websocket.MessageText, envBytes)
 }
 
+// sendHistoryPage replies with a page of a history once the socket has room for it. Several chats that read at once, as after a reconnect, would together pass the outbound limit and close the connection, which makes them all read again.
+func (d *Daemon) sendHistoryPage(client *wsClient, respType, reqID string, page any, err error) {
+	client.pageMu.Lock()
+	defer client.pageMu.Unlock()
+	if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
+		page, err = nil, errors.New("the connection stopped taking data")
+	}
+	d.sendSessionReply(client, respType, reqID, page, err)
+}
+
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
 	envBytes, _ := marshalSessionReply(sm.Type, sm.RequestID, sm.Error, sm.Code, len(sm.Data) > 0, sm.Data)
 	client.enqueue(websocket.MessageText, envBytes)
@@ -2327,7 +2338,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FetchTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.sessions.FetchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
+		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
@@ -2393,6 +2404,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
+
+	case protocol.MsgFolderRepositoriesReq:
+		var req protocol.FolderRepositoriesRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
 		var req struct {

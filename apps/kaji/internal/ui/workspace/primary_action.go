@@ -45,6 +45,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		return shipActionView{primary: p, menu: m}
 	}, nil)
 	confirming := core.NewSignal[*state.ShipStep](cx, nil)
+	var asked shipTarget // what the confirmation asks about
 	// A clean branch needs only its menu in the toolbar. Keep progress, errors, the result link and any open confirmation visible.
 	synced := core.NewMemo(cx, func() bool {
 		return placement == shipToolbar && confirming.Get() == nil && app.Ship.Current().Phase == state.ShipIdle && view.Get().primary.DisabledReason == state.ShipBlockUpToDate
@@ -62,24 +63,25 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
-	// The layer belongs to the workspace it opened in.
+	// The layer belongs to the checkout it opened in.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
+		app.CheckoutID()
 		cx.Untrack(func() { confirming.Set(nil) })
 	})
 
 	cr := func() string { return changeRequestAbbrev(app) }
-	run := func(step state.ShipStep) { runShipStep(cx, app, step, method.GetUntracked()) }
+	run := func(in shipTarget, step state.ShipStep) { runShipStep(cx, app, in, step, method.GetUntracked()) }
 	press := func(step state.ShipStep) {
 		if step.Disabled() || app.Ship.Running() {
 			return
 		}
 		if step.Confirm {
 			method.Set(core.Untracked(cx, app.MergeMethod.Get))
+			asked = shipTargetNow(cx, app)
 			confirming.Set(&step)
 			return
 		}
-		run(step)
+		run(shipTargetNow(cx, app), step)
 	}
 	confirm := func() {
 		step := confirming.GetUntracked()
@@ -90,7 +92,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		if step.Kind == state.ShipMerge {
 			_ = app.MergeMethod.Set(method.GetUntracked())
 		}
-		run(*step)
+		run(asked, *step)
 	}
 	failed := func() bool { return app.Ship.Current().Phase == state.ShipFailed }
 	pressPrimary := func() {
@@ -697,9 +699,23 @@ func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 	}
 }
 
-// runShipStep runs a step: git steps through app.Ship.Run, which shows their progress and result on the button, and the others by opening where the user acts.
-func runShipStep(cx *core.Scope, app *state.AppState, step state.ShipStep, method string) {
-	st := app.CheckoutStatus.GetUntracked()
+// shipTarget is what a delivery step works on: the checkout and its status when the user pressed. A step that asks first keeps them until the answer, so that it never runs on another repository or merges another change request than the one it asked about.
+type shipTarget struct {
+	ws protocol.Workspace
+	st *protocol.CheckoutStatus
+}
+
+func shipTargetNow(cx *core.Scope, app *state.AppState) shipTarget {
+	in := shipTarget{st: app.CheckoutStatus.GetUntracked()}
+	if ws := core.Untracked(cx, app.GitWorkspace); ws != nil {
+		in.ws = *ws
+	}
+	return in
+}
+
+// runShipStep runs a step in a checkout: git steps through app.Ship.RunIn, which shows their progress and result on the button, and the others by opening where the user acts.
+func runShipStep(cx *core.Scope, app *state.AppState, in shipTarget, step state.ShipStep, method string) {
+	st := in.st
 	switch step.Kind {
 	case state.ShipApprove, state.ShipAnswer:
 		// The cards are most urgent first, so the session's first is the one the step names.
@@ -717,47 +733,43 @@ func runShipStep(cx *core.Scope, app *state.AppState, step state.ShipStep, metho
 		// The recovery card's conflict when it has one, else the merge, rebase or cherry-pick the checkout is stopped in without conflicted files left.
 		f := core.Untracked(cx, app.GitRecovery.Active)
 		if (f == nil || f.Kind != state.GitRecoveryConflict) && st != nil {
-			ws := core.Untracked(cx, app.SelectedWorkspace)
-			f = &state.GitFailure{Kind: state.GitRecoveryConflict, Cwd: st.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
-			if ws != nil {
-				f.WorkspaceID = ws.ID
-			}
+			f = &state.GitFailure{Kind: state.GitRecoveryConflict, WorkspaceID: in.ws.ID, Cwd: st.Cwd, Branch: st.Branch, Operation: st.Operation, ConflictFiles: st.ConflictFiles, Paused: true}
 		}
 		if f != nil {
 			app.UpdateComposerDraft(state.BuildGitRecoveryPrompt(*f, ""))
 			app.ActivePane.Set(state.PaneChat)
 		}
 	case state.ShipRebase:
-		app.Ship.Run(step.Kind, shipTimeout, shipPullOp(true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipPullOp(true))
 	case state.ShipPull:
-		app.Ship.Run(step.Kind, shipTimeout, shipPullOp(false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipPullOp(false))
 	case state.ShipReview:
 		app.DiffReview.OpenTurn("")
 	case state.ShipCommitPushPR:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(true, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, true))
 	case state.ShipCommitPush:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(true, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, false))
 	case state.ShipCommit:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(true, false, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, false, false))
 	case state.ShipCommitDialog:
 		app.Ship.CommitOpen.Set(true)
 	case state.ShipPush, state.ShipPublish:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(false, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, false))
 	case state.ShipPushPR:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(false, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, true))
 	case state.ShipCreatePR:
-		app.Ship.Run(step.Kind, shipTimeout, shipDeliverOp(false, false, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, false, true))
 	case state.ShipCreatePRForm:
 		app.ActivePane.Set(state.PaneGit)
 		app.Ship.PRFormOpen.Set(true)
 	case state.ShipFixChecks:
 		if st != nil && st.PullRequest != nil {
 			app.ActivePane.Set(state.PaneChat)
-			app.SendRawPrompt(failedChecksPrompt(*st.PullRequest))
+			app.SendRawPrompt(app.InRepository(failedChecksPrompt(*st.PullRequest)))
 		}
 	case state.ShipMerge:
 		if st != nil && st.PullRequest != nil {
-			app.Ship.Run(step.Kind, shipTimeout, shipMergeOp(*st.PullRequest, method))
+			app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipMergeOp(*st.PullRequest, method))
 		}
 	case state.ShipArchive:
 		if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
@@ -767,8 +779,8 @@ func runShipStep(cx *core.Scope, app *state.AppState, step state.ShipStep, metho
 		app.ActivePane.Set(state.PaneGit)
 		app.Ship.RenameOpen.Set(true)
 	case state.ShipStash:
-		app.Ship.Run(step.Kind, shipTimeout, shipStashOp)
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipStashOp)
 	case state.ShipForcePush:
-		app.Ship.Run(step.Kind, shipTimeout, shipForcePushOp)
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipForcePushOp)
 	}
 }

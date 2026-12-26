@@ -681,6 +681,8 @@ diffReviewSessionChecksSkipped:
   message: Some repository checks could not be read
 reviewNeedsSession:
   message: Select a session whose changes to review
+reviewNeedsWorkspace:
+  message: "A review by a session needs a workspace of its own."
 reviewAttached:
   message: Added to the review already running
 reviewRunning:
@@ -1047,6 +1049,26 @@ hostConnect:
   message: Connect
 hostPairSubtitle:
   message: Show QR code and E2EE pairing link for mobile clients
+folderRepositories:
+  message: "{count, plural, one {# repository} other {# repositories}}"
+folderRepositoriesIncomplete:
+  message: This folder is large and may hold more repositories.
+folderRepositoryChanged:
+  message: "{count, plural, one {# changed file} other {# changed files}}"
+folderRepositoryAhead:
+  message: "{count, plural, one {# commit to push} other {# commits to push}}"
+folderRepositoryBehind:
+  message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
+folderRepositoryGone:
+  message: "This folder no longer has the repository {name}."
+folderRepositoriesAll:
+  message: "All repositories"
+folderRepositoryLimits:
+  message: "Ship, Restack, another base branch and the repository view need a workspace of its own."
+folderRepositoryLimitsPhone:
+  message: "Ship, Restack and other bases are off here."
+folderRepositoryOpen:
+  message: "Open as a workspace"
 gitNewBranch:
   message: New branch
 actionDelete:
@@ -1479,6 +1501,8 @@ paletteSnooze:
   message: "Snooze…"
 paletteNothingToRewind:
   message: "No prompt to rewind to"
+chatMessageGone:
+  message: "This message is no longer in the conversation"
 chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:
