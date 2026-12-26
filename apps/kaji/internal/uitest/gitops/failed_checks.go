@@ -175,7 +175,7 @@ func FailedChecks(t *testing.T) {
 		}
 		app.WaitFor("id:event-"+reports[0]+" >> text:Checks failed on acme/widgets #12", 10*time.Second)
 		app.Press("id:event-expand-" + reports[0])
-		app.WaitFor("text:unit-tests", 5*time.Second)
+		app.WaitFor("id:event-"+reports[0]+" >> text:unit-tests", 5*time.Second)
 		app.Settle()
 		app.Screenshot("failed-checks/report")
 		app.Press("id:event-expand-" + reports[0])
