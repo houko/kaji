@@ -98,10 +98,10 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 	}
 }
 
-// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the session works on it, and afterwards while held keeps the rows between two sequences in place.
-func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool) core.Node {
+// toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx). Until the reader opens or closes it, it is open while the session works on it, and afterwards while held keeps the rows between two sequences in place. It spins while working, not while the session waits for the user.
+func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref, held func(first, last int64) bool, working func() bool) core.Node {
 	key := core.NewMemo(cx, func() string { return app.ActiveHostID.Get() + "/" + sessionID() + "/" + item().Key }).Get
-	live := core.NewMemo(cx, func() bool { return item().Live }).Get
+	spins := core.NewMemo(cx, func() bool { return item().Live && working() }).Get
 	open := core.NewMemo(cx, func() bool {
 		if on, ok := app.Chat.Disclosure.Get()[key()]; ok {
 			return on
@@ -131,7 +131,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, sessionID func() string,
 			summaryBadge(cx, "tool-group", lucide.Wrench,
 				label,
 				open,
-				live,
+				spins,
 				toggle),
 			motion.Reveal{
 				When: open,

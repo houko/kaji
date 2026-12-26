@@ -140,6 +140,39 @@ func copyFileRegular(src, dst string) error {
 	return err
 }
 
+// ghStatusRollup is what gh reports as statusCheckRollup: check runs, and the commit statuses that services such as Vercel or CircleCI set, which have a context, a state and a target URL instead.
+type ghStatusRollup []struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	DetailsURL string `json:"detailsUrl"`
+	Context    string `json:"context"`
+	State      string `json:"state"`
+	TargetURL  string `json:"targetUrl"`
+}
+
+func (r ghStatusRollup) checks() []protocol.CICheck {
+	var out []protocol.CICheck
+	for _, c := range r {
+		check := protocol.CICheck{Name: c.Name, Status: strings.ToLower(c.Status), Conclusion: strings.ToLower(c.Conclusion), URL: c.DetailsURL}
+		if c.Context != "" {
+			check = protocol.CICheck{Name: c.Context, Status: "completed", URL: c.TargetURL}
+			switch c.State {
+			case "SUCCESS":
+				check.Conclusion = "success"
+			case "FAILURE", "ERROR":
+				check.Conclusion = "failure"
+			case "PENDING":
+				check.Status = "in_progress"
+			default: // EXPECTED: a required status that nobody has set yet
+				check.Status = "queued"
+			}
+		}
+		out = append(out, check)
+	}
+	return out
+}
+
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
 func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
@@ -170,12 +203,7 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 		Author      struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -194,14 +222,7 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 			Draft:      r.IsDraft,
 			UpdatedAt:  r.UpdatedAt,
 		}
-		for _, c := range r.StatusCheckRollup {
-			pr.Checks = append(pr.Checks, protocol.CICheck{
-				Name:       c.Name,
-				Status:     strings.ToLower(c.Status),
-				Conclusion: strings.ToLower(c.Conclusion),
-				URL:        c.DetailsURL,
-			})
-		}
+		pr.Checks = r.StatusCheckRollup.checks()
 		res = append(res, pr)
 	}
 	return res, nil
@@ -272,12 +293,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -298,13 +314,6 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		AutoMerge:        raw.AutoMergeRequest != nil,
 		UpdatedAt:        time.Now().UTC(),
 	}
-	for _, c := range raw.StatusCheckRollup {
-		pr.Checks = append(pr.Checks, protocol.CICheck{
-			Name:       c.Name,
-			Status:     strings.ToLower(c.Status),
-			Conclusion: strings.ToLower(c.Conclusion),
-			URL:        c.DetailsURL,
-		})
-	}
+	pr.Checks = raw.StatusCheckRollup.checks()
 	return pr, nil
 }

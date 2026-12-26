@@ -86,6 +86,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 																TestID:  "editor-tab-" + filepath.Base(item().Path),
 																Label:   item().Path,
 																OnPress: func(core.PressEvent) { app.SwitchOpenFile(item().Path) },
+																Desktop: app.DragOut(func() string { return item().Path }),
 																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 																Children: []core.Node{
 																	theme.Icon(lucide.FileCode, 12.5, colors.Muted),

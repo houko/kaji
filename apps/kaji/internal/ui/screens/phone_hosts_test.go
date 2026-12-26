@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,10 +57,10 @@ func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
 	words := func(remote state.RemoteHost) string {
 		app.Post(func() { s.RemoteSessions.Set(map[string]state.RemoteHost{"a": remote}) })
 		app.Settle()
-		return core.Untracked(s.Scope, func() string { return settingsHostWords(s.Scope, s, host, now) })
+		return core.Untracked(s.Scope, func() string { return hostview.Words(s.Scope, s, host, now) })
 	}
 	since := func(at time.Time) string {
-		return locales.PhSettingsOff(s.Scope, settingsHostSince(s.Scope, at, now))
+		return locales.PhSettingsOff(s.Scope, hostview.Since(s.Scope, at, now))
 	}
 	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed, Lost: lost}); got != since(lost) {
 		t.Errorf("a computer lost at 17:40 is %q", got)
@@ -209,7 +210,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "worktrees.folder"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)

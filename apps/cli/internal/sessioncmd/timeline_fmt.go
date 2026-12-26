@@ -585,6 +585,7 @@ type timelineWriter struct {
 	denseBase  int64 // base sequence for denseState (valid when len(denseState) > 0)
 	denseState []uint8
 	streamed   map[int64]bool
+	stored     map[int64]int // bytes of text the history held for a row
 	toolStatus map[int64]protocol.ToolCallStatus
 	printed    map[int64]renderedDigest
 
@@ -645,6 +646,16 @@ func (t *timelineWriter) markStreamed(seq int64) {
 		t.streamed = make(map[int64]bool, 8)
 	}
 	t.streamed[seq] = true
+}
+
+func (t *timelineWriter) setStored(seq int64, n int) {
+	if n == 0 {
+		return
+	}
+	if t.stored == nil {
+		t.stored = make(map[int64]int, 8)
+	}
+	t.stored[seq] = n
 }
 
 func (t *timelineWriter) checkAndSetToolStatus(seq int64, st protocol.ToolCallStatus) bool {
@@ -784,6 +795,7 @@ func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
 		r := &rows[i]
 		if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
 			t.markStreamed(r.Sequence)
+			t.setStored(r.Sequence, len(r.Item.Text))
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
 			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
@@ -801,6 +813,7 @@ func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
 		isText := r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning
 		if isText {
 			t.markStreamed(r.Sequence)
+			t.setStored(r.Sequence, len(r.Item.Text))
 			if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
 				t.emitItem(&r.Item)
 			}
@@ -865,6 +878,13 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 	}
 	isText := item.Type == protocol.TimelineAssistantMessage || item.Type == protocol.TimelineReasoning
 	if isText && delta != "" {
+		// Text that arrived while the history was read is in the history too. A row whose text was cut for its length does not end with the delta and has no offset to compare.
+		if known := t.stored[row.Sequence]; known > len(item.Text)-len(delta) && strings.HasSuffix(item.Text, delta) {
+			if known >= len(item.Text) {
+				return
+			}
+			delta = item.Text[known:]
+		}
 		if t.openSeq != row.Sequence {
 			t.closeChain()
 			t.openSeq = row.Sequence

@@ -424,6 +424,7 @@ type AppState struct {
 	VoiceModeEnabled          *core.Signal[bool]
 	DictationEngine           *core.Persisted[string]
 	VoiceLiveTranscript       *core.Signal[string]
+	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
 	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
@@ -524,8 +525,10 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
-	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	// Nodes is the status of every daemon the app knows.
 	Nodes *NodesState
+	// Push changes where the active host sends notifications.
+	Push *PushState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
@@ -762,6 +765,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceModeEnabled:     core.NewSignal(cx, false),
 		DictationEngine:      core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{}),
 		VoiceLiveTranscript:  core.NewSignal(cx, ""),
+		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
@@ -956,6 +960,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.SessionMove = newSessionMoveState(cx, s)
@@ -2608,7 +2613,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
-		}, sessionID)
+		}, sessionID, nil)
 		return
 	}
 	scoped(s.Sessions.GetUntracked())
@@ -3694,7 +3699,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
-	s.Chat.Read.forget(id)
+	s.Chat.Read.forget(s.Chat.Read.key(id))
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {

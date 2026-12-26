@@ -1537,7 +1537,7 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 	return out
 }
 
-// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
+// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the delivery step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
 func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.CommandItem {
 	sh := app.Shell
 	inWorkspace := app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspace() != nil
@@ -1548,7 +1548,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 	ship := false
 	if inWorkspace && !app.CompactLayout.Get() {
 		primary, _ := app.Ship.Action()
-		ship = primary.Kind != state.ShipNone && !primary.Disabled()
+		ship = primary.Kind != state.ShipNone && !primary.Disabled() && !primary.AboutSession()
 	}
 	verbs := []struct {
 		id    string

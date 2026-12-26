@@ -1381,6 +1381,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			var generation int
 			// loaded is the device of a scene whose first frame has not been drawn yet.
 			var loaded *gpu.Device
+			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
+			var load func()
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
@@ -1388,12 +1390,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
+					load = nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
+					load = nil
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
 						fallback()
@@ -1425,17 +1429,27 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						loaded = dev
 						chart.Set(false)
 					}
-					if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
-						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
-						go func() {
-							scene, err := prepareLevel(office, pool, upper, look)
-							vcx.Post(func() { install(scene, err) })
-						}()
-						return
+					load = func() {
+						if current != generation {
+							return
+						}
+						if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
+							// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
+							go func() {
+								scene, err := prepareLevel(office, pool, upper, look)
+								vcx.Post(func() { install(scene, err) })
+							}()
+							return
+						}
+						install(prepareLevel(office, pool, upper, look))
 					}
-					install(prepareLevel(office, pool, upper, look))
 				},
 				OnFrame: func(fr *gpu.Frame) {
+					if start := load; start != nil {
+						load = nil
+						// After this frame, which must not wait for the scene.
+						vcx.Post(start)
+					}
 					fw, fh := fr.Size()
 					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
 						return

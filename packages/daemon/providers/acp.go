@@ -154,7 +154,8 @@ func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSi
 }
 
 func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, end := harnessCommand(ctx, bin, args...)
+	defer end()
 	cmd.Dir = req.Cwd
 	cmd.Env = env
 	applyTurnEnv(cmd, req.Env)
@@ -166,9 +167,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
-	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
@@ -370,7 +370,16 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		"sessionId": providerSessionID,
 		"prompt":    promptBlocks,
 	}
-	promptRaw, promptErr := call("session/prompt", promptParams)
+	if err := ctx.Err(); err != nil {
+		stop()
+		return result, err
+	}
+	// A stopped turn is canceled over the protocol: the agent ends what it runs and then answers the prompt, or it is killed.
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.Notify("session/cancel", map[string]any{"sessionId": providerSessionID})
+	})
+	promptRaw, promptErr := conn.Call(context.WithoutCancel(ctx), "session/prompt", promptParams)
+	stopCancel()
 	if promptErr == nil {
 		if u := parseACPPromptUsage(promptRaw); u != nil {
 			stateMu.Lock()
@@ -381,18 +390,22 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			sink.OnUsage(merged)
 		}
 	}
-	if promptErr != nil && ctx.Err() != nil && providerSessionID != "" {
-		_ = conn.Notify("session/cancel", map[string]any{"sessionId": providerSessionID})
+	if ctx.Err() != nil {
+		promptErr = ctx.Err()
+	} else if promptErr == nil {
+		promptErr = acpStopError(p.spec.Label, promptRaw)
 	}
 	promptErr = exitError(promptErr)
 	_ = conn.Close()
+	// The turn is over: an agent or a command it left behind that keeps the output open must not hold it up.
+	lingered := time.AfterFunc(harnessExitGrace, end)
 	<-conn.Drained()
 	result.LastText = lastText.String()
 	waitErr := waitHarness(cmd)
 	if promptErr != nil {
 		return result, promptErr
 	}
-	if waitErr != nil && ctx.Err() == nil {
+	if lingered.Stop() && waitErr != nil && ctx.Err() == nil {
 		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
 			return result, errors.New(msg)
 		}
@@ -2010,7 +2023,7 @@ func resolveACPPath(cwd, requested string) (string, error) {
 		target = filepath.Clean(filepath.Join(absCwd, requested))
 	}
 	rel, err := filepath.Rel(absCwd, target)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
 	}
 	if store.OwnFile(target) {
@@ -2113,6 +2126,23 @@ func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
 		}
 	}
 	return out
+}
+
+// acpStopError is why an answered prompt was not finished, nil when it was. "cancelled" is no failure: the turn was stopped, or the agent ended it after a refused permission.
+func acpStopError(label string, result json.RawMessage) error {
+	var res struct {
+		StopReason string `json:"stopReason"`
+	}
+	_ = json.Unmarshal(result, &res)
+	switch res.StopReason {
+	case "refusal":
+		return fmt.Errorf("%s refused to go on with this request", label)
+	case "max_tokens":
+		return fmt.Errorf("%s stopped before it was done: the reply reached the most output tokens the model allows", label)
+	case "max_turn_requests":
+		return fmt.Errorf("%s stopped before it was done: the turn reached the most model requests the agent allows", label)
+	}
+	return nil
 }
 
 func acpSystemInstructions(text string) string {
@@ -2253,7 +2283,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
