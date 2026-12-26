@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +90,45 @@ func BenchmarkSortCards_500Cards_AlreadySorted(b *testing.B) {
 	}
 }
 
+func BenchmarkShortIssuePrompt(b *testing.B) {
+	issue := protocol.ForgeIssue{
+		Number: 568,
+		Title:  "Put an issue on the board",
+		URL:    "https://github.com/yldm-ai/kaji/issues/568",
+	}
+	shortPrompt := strings.Repeat("Reproduce the issue and add a regression test for the dispatcher.\n", 40)
+	longASCII := strings.Repeat("Detailed stack trace and reproduction notes for the board issue card.\n", 500)
+	longUTF8 := strings.Repeat("这是一个包含中文描述和复现步骤的详细工单内容，用于测试超长截断性能。\n", 600)
+
+	b.Run("under_limit", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got := shortIssuePrompt(shortPrompt, issue)
+			if len(got) != len(shortPrompt) {
+				b.Fatal("unexpected truncation")
+			}
+		}
+	})
+	b.Run("over_limit_ascii", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got := shortIssuePrompt(longASCII, issue)
+			if len(got) == 0 {
+				b.Fatal("empty")
+			}
+		}
+	})
+	b.Run("over_limit_utf8", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			got := shortIssuePrompt(longUTF8, issue)
+			if len(got) == 0 {
+				b.Fatal("empty")
+			}
+		}
+	})
+}
+
 func TestSortCardsParityAndEdgeCases(t *testing.T) {
 	base := time.Unix(1_800_000_000, 0).UTC()
 	refSort := func(in []protocol.BoardCard) []protocol.BoardCard {
@@ -152,4 +192,37 @@ func TestSortCardsParityAndEdgeCases(t *testing.T) {
 		}
 	}
 	assertSameOrder("ties-desc", tiesDesc)
+}
+
+func TestShortIssuePromptParity(t *testing.T) {
+	ref := func(prompt string, issue protocol.ForgeIssue) string {
+		r := []rune(prompt)
+		if len(r) <= protocol.MaxBoardCardPromptRunes {
+			return prompt
+		}
+		note := "\n\n[Shortened. Read the whole issue: " + cmp.Or(issue.URL, protocol.BoardCardIssueOf(issue).Ref()) + "]"
+		return strings.TrimSpace(string(r[:max(0, protocol.MaxBoardCardPromptRunes-len([]rune(note)))])) + note
+	}
+	issueURL := protocol.ForgeIssue{Number: 568, URL: "https://github.com/yldm-ai/kaji/issues/568"}
+	issueNoURL := protocol.ForgeIssue{Identifier: "ENG-42"}
+	cases := []struct {
+		name   string
+		prompt string
+		issue  protocol.ForgeIssue
+	}{
+		{"empty", "", issueURL},
+		{"short_ascii", "Fix bug", issueURL},
+		{"exact_ascii", strings.Repeat("a", protocol.MaxBoardCardPromptRunes), issueURL},
+		{"over_by_1_ascii", strings.Repeat("a", protocol.MaxBoardCardPromptRunes+1), issueURL},
+		{"short_utf8_bytes_over", strings.Repeat("中", protocol.MaxBoardCardPromptRunes), issueURL},
+		{"over_utf8", strings.Repeat("中a", protocol.MaxBoardCardPromptRunes), issueNoURL},
+		{"trailing_space_before_cut", strings.Repeat("x", protocol.MaxBoardCardPromptRunes-100) + strings.Repeat(" ", 200), issueURL},
+	}
+	for _, tc := range cases {
+		got := shortIssuePrompt(tc.prompt, tc.issue)
+		want := ref(tc.prompt, tc.issue)
+		if got != want {
+			t.Fatalf("%s mismatch: len(got)=%d len(want)=%d", tc.name, len(got), len(want))
+		}
+	}
 }

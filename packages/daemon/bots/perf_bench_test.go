@@ -324,6 +324,65 @@ func BenchmarkRunLookAroundDedup(b *testing.B) {
 	}
 }
 
+func BenchmarkComputeLineDiffSummary(b *testing.B) {
+	before := strings.Repeat("- Owner prefers concise bullets and verifiable diffs.\n", 80) +
+		"- Old rule line 1\n- Old rule line 2\n"
+	after := strings.Repeat("- Owner prefers concise bullets and verifiable diffs.\n", 80) +
+		"- New rule line 1\n- New rule line 2\n- New rule line 3\n"
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		diff := computeLineDiffSummary(before, after)
+		if len(diff) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkSanitizeSlug(b *testing.B) {
+	inputs := []string{"pr-review-checklist", "Flaky Checks.md", "  Release_Notes 2026! ", "topic-01"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		for _, in := range inputs {
+			s, err := SanitizeSlug(in)
+			if err != nil || s == "" {
+				b.Fatalf("in=%q err=%v", in, err)
+			}
+		}
+	}
+}
+
+func BenchmarkBuildPrimaryBotLiveRoster(b *testing.B) {
+	bots := make([]protocol.Bot, 12)
+	for i := range bots {
+		bots[i] = protocol.Bot{
+			ID:      fmt.Sprintf("bot-%02d", i),
+			Name:    fmt.Sprintf("Specialist %d", i),
+			Handle:  fmt.Sprintf("spec%d", i),
+			Purpose: "Review PRs, triage CI failures, and draft specs",
+			Paused:  i%5 == 0,
+		}
+	}
+	groups := make([]protocol.BotGroup, 6)
+	for i := range groups {
+		groups[i] = protocol.BotGroup{
+			ID:           fmt.Sprintf("grp-%02d", i),
+			Name:         fmt.Sprintf("Squad %d", i),
+			RoutingMode:  protocol.BotGroupRoutingAuto,
+			MemberBotIDs: []string{"bot-00", "bot-01", "bot-02"},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := BuildPrimaryBotLiveRoster(bots[0], bots, groups)
+		if len(out) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
 func TestReadMemorySnapshotUnixStatInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	if err := EnsureBotFiles(dir, "# Soul v1\n", "# Mem v1\n"); err != nil {
@@ -391,6 +450,108 @@ func TestRedactSecretLinesFastPathParity(t *testing.T) {
 		_, redacted := RedactSecretLines("ok line\n" + s + "\nok line 2")
 		if redacted == 0 {
 			t.Fatalf("secret was not redacted: %q", s)
+		}
+	}
+}
+
+func TestSanitizeSlugAndLineDiffParity(t *testing.T) {
+	refSlug := func(raw string) (string, bool) {
+		s := strings.ToLower(strings.TrimSpace(raw))
+		s = strings.TrimSuffix(s, ".md")
+		s = strings.ReplaceAll(s, " ", "-")
+		var b strings.Builder
+		for _, r := range s {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+				b.WriteRune(r)
+			}
+		}
+		out := strings.Trim(b.String(), "-_")
+		if len(out) == 0 || len(out) > 64 {
+			return "", false
+		}
+		if !((out[0] >= 'a' && out[0] <= 'z') || (out[0] >= '0' && out[0] <= '9')) {
+			return "", false
+		}
+		return out, true
+	}
+	for _, raw := range []string{
+		"pr-review-checklist",
+		"Flaky Checks.MD",
+		"  --Release_Notes 2026!--  ",
+		"café-note.md",
+		"Kelvin.md",
+		"___",
+		"",
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 65),
+		strings.Repeat("a", 64) + "---",
+		"../etc/passwd",
+	} {
+		want, wantOK := refSlug(raw)
+		got, err := SanitizeSlug(raw)
+		if (err == nil) != wantOK || (wantOK && got != want) {
+			t.Fatalf("SanitizeSlug(%q) = (%q, %v), want (%q, %v)", raw, got, err, want, wantOK)
+		}
+	}
+
+	diffCases := [][2]string{
+		{"a\nb\n", "a\nb\n"},
+		{"a\r\nb\r\n", "a\nb\n"},
+		{"a\nb\na\n", "a\n"},
+		{"a\na\nb\na\n", "a\nc\n"},
+		{"", "x\ny\n"},
+		{"x\ny\n", ""},
+	}
+	for _, tc := range diffCases {
+		got := computeLineDiffSummary(tc[0], tc[1])
+		// Verify exact match against reference implementation.
+		split := func(s string) []string {
+			raw := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+			var out []string
+			for _, l := range raw {
+				if t := strings.TrimSpace(l); t != "" {
+					out = append(out, t)
+				}
+			}
+			return out
+		}
+		oldL, newL := split(tc[0]), split(tc[1])
+		oldSet, newSet := map[string]int{}, map[string]int{}
+		for _, l := range oldL {
+			oldSet[l]++
+		}
+		for _, l := range newL {
+			newSet[l]++
+		}
+		var added, removed []string
+		for _, l := range newL {
+			if oldSet[l] > 0 {
+				oldSet[l]--
+			} else {
+				added = append(added, "+ "+l)
+			}
+		}
+		for _, l := range oldL {
+			if newSet[l] > 0 {
+				newSet[l]--
+			} else {
+				removed = append(removed, "- "+l)
+			}
+		}
+		want := "No changes."
+		if len(added) > 0 || len(removed) > 0 {
+			var b strings.Builder
+			fmt.Fprintf(&b, "+%d / -%d lines\n", len(added), len(removed))
+			for _, l := range removed {
+				b.WriteString(l + "\n")
+			}
+			for _, l := range added {
+				b.WriteString(l + "\n")
+			}
+			want = strings.TrimSpace(b.String())
+		}
+		if got != want {
+			t.Fatalf("computeLineDiffSummary(%q, %q):\ngot:\n%s\nwant:\n%s", tc[0], tc[1], got, want)
 		}
 	}
 }
