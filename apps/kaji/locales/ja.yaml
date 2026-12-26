@@ -5183,6 +5183,10 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 quickReplies:
   message: "クイック返信"
+quickRepliesEdit:
+  message: "クイック返信を編集…"
+quickRepliesHint:
+  message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:

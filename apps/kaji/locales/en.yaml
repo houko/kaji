@@ -5285,6 +5285,10 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 quickReplies:
   message: "Quick replies"
+quickRepliesEdit:
+  message: "Edit quick replies…"
+quickRepliesHint:
+  message: "One reply per line. Leave it empty for the built-in ones."
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:

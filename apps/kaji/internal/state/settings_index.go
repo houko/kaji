@@ -187,6 +187,8 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.titles-follow", SettingsModels, locales.Messages.MetadataTitlesFollow, []string{"title", "name", "rename", "session"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
+	{"prompts.quick-replies", SettingsPrompts, locales.Messages.QuickReplies, []string{"quick replies", "phrases", "canned", "composer"}},
+
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
 	{"skills.repository", SettingsProfiles, locales.Messages.SkillsRepoTitle, []string{"skills", "install", "github"}},
 

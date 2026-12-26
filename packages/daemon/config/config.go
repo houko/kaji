@@ -511,6 +511,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateBackupModels(cfg.BackupModels); err != nil {
 		return err
 	}
+	if err := protocol.ValidateQuickReplies(cfg.QuickReplies); err != nil {
+		return err
+	}
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
