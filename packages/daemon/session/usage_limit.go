@@ -333,6 +333,7 @@ func usageResumedItem(item protocol.TimelineItem) protocol.TimelineItem {
 
 // markOutput records that the turn produced something the model would have to redo.
 func (s *managerSink) markOutput() {
+	s.tryOutput.Store(true)
 	if s.outputMarked.Load() || !s.outputMarked.CompareAndSwap(false, true) {
 		return
 	}

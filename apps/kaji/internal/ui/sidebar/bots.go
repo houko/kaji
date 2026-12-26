@@ -3,7 +3,6 @@ package sidebar
 import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -49,9 +48,9 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 										Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Faint) },
 									},
 									core.Text{
-										ContentFunc: func() string { return strings.ToUpper(locales.BotsSectionTitle(cx)) },
-										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4},
-										StyleFunc:   theme.Colored(colors.Faint),
+										ContentFunc: func() string { return locales.BotsSectionTitle(cx) },
+										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold},
+										StyleFunc:   theme.Colored(colors.Muted),
 									},
 								},
 							},

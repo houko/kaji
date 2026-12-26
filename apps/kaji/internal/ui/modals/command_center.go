@@ -992,20 +992,33 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	sh := app.Shell
 	actions := locales.ShellGroupActions(cx)
 
+	// Pack the 5 localized keyword slices into one slab to avoid 5 separate small slice allocations.
+	kwSlab := []string{
+		locales.ArenaTitle(cx),
+		locales.FleetLaunchArena(cx),
+		locales.WelcomeStartDemo(cx),
+		locales.NavSessions(cx),
+		locales.NavAutomations(cx),
+	}
+	kwArena := kwSlab[0:2:2]
+	kwDemo := kwSlab[2:3:3]
+	kwResume := kwSlab[3:4:4]
+	navAutoKW := kwSlab[4:5:5]
+
 	// Quick Actions
 	out = append(out,
 		base.CommandItem{ID: "action:new-workspace", Label: locales.NewWorkspace(cx), Group: actions, Icon: lucide.Plus()},
 		base.CommandItem{ID: "action:add-project", Label: locales.ShellAddProject(cx), Group: actions, Icon: lucide.FolderPlus()},
 		base.CommandItem{ID: "action:new-window", Label: locales.ShellNewWindow(cx), Group: actions, Icon: lucide.AppWindow()},
-		base.CommandItem{ID: "action:launch-arena", Label: locales.PaletteArena(cx), Keywords: []string{locales.ArenaTitle(cx), locales.FleetLaunchArena(cx)}, Group: actions, Icon: lucide.GitFork()},
+		base.CommandItem{ID: "action:launch-arena", Label: locales.PaletteArena(cx), Keywords: kwArena, Group: actions, Icon: lucide.GitFork()},
 		base.CommandItem{ID: "action:open-fleet", Label: locales.NavFleet(cx), Group: actions, Icon: lucide.LayoutGrid()},
 		base.CommandItem{ID: "action:new-bot", Label: locales.BotsNewBot(cx), Keywords: kwBotNew, Group: actions, Icon: lucide.Bot()},
-		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: []string{locales.WelcomeStartDemo(cx)}, Group: actions, Icon: lucide.Sparkles()},
+		base.CommandItem{ID: "action:demo-workspace", Label: locales.PaletteStartDemo(cx), Keywords: kwDemo, Group: actions, Icon: lucide.Sparkles()},
 		base.CommandItem{ID: "action:search-chats", Label: locales.SearchChatsTitle(cx), Group: actions, Icon: lucide.Search()},
 		base.CommandItem{ID: "action:search-content", Label: locales.ContentSearchTitle(cx), Keywords: kwSearchContent, Group: actions, Icon: lucide.TextSearch()},
 		base.CommandItem{ID: "action:model-browser", Label: locales.ModelBrowserTitle(cx), Group: actions, Icon: lucide.Cpu()},
 		base.CommandItem{ID: "action:import-session", Label: locales.ImportSessionTitle(cx), Group: actions, Icon: lucide.ClockFading()},
-		base.CommandItem{ID: "action:resume-session", Label: locales.PaletteResumeSession(cx), Keywords: []string{locales.NavSessions(cx)}, Group: actions, Icon: lucide.RotateCcwClock()},
+		base.CommandItem{ID: "action:resume-session", Label: locales.PaletteResumeSession(cx), Keywords: kwResume, Group: actions, Icon: lucide.RotateCcwClock()},
 		base.CommandItem{ID: "action:voice-overlay", Label: locales.VoiceOverlayTitle(cx), Group: actions, Icon: lucide.AudioLines()},
 		base.CommandItem{ID: "action:manage-labels", Label: locales.LabelsTitle(cx), Group: actions, Icon: lucide.Tag()},
 		base.CommandItem{ID: "action:context-window", Label: locales.ContextWindowTitle(cx), Group: actions, Icon: lucide.Gauge()},
@@ -1055,7 +1068,6 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 
 	// Navigation
 	navGroup := locales.ShellGroupNavigate(cx)
-	navAutoKW := []string{locales.NavAutomations(cx)}
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
@@ -1071,20 +1083,20 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
 	for _, k := range shellkit.WorkspacePanes {
-		icon, label := shellkit.PaneMeta(cx, k)
-		out = append(out, base.CommandItem{ID: paneItemIDs[k], Label: label(), Group: panes, Icon: icon()})
+		icon, label := shellkit.PaneIconAndLabel(cx, k)
+		out = append(out, base.CommandItem{ID: paneItemIDs[k], Label: label, Group: panes, Icon: icon})
 	}
 	if app.RepositoryPaneAvailable() {
-		icon, label := shellkit.PaneMeta(cx, state.PaneRepository)
-		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label(), Keywords: kwRepoPane, Group: panes, Icon: icon()})
+		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneRepository)
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label, Keywords: kwRepoPane, Group: panes, Icon: icon})
 	}
 	if app.DeployPaneAvailable() {
 		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
 		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label(), Keywords: kwDeployPane, Group: panes, Icon: icon()})
 	}
 	if app.CanvasSession() != "" {
-		icon, label := shellkit.PaneMeta(cx, state.PaneCanvas)
-		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneCanvas], Label: label(), Group: panes, Icon: icon()})
+		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneCanvas)
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneCanvas], Label: label, Group: panes, Icon: icon})
 	}
 	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
 	if app.SelectedWorkspaceID.Get() != "" {
@@ -1144,6 +1156,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	sessions := app.Sessions.Get()
 	out := make([]base.CommandItem, 0, 128+len(files)+len(workspaces)+len(sessions)+len(state.ShortcutActions))
 	out = appendBaseCommandItems(cx, app, out)
+	baseEnd := len(out)
 
 	// Workspace files
 	out = append(out, files...)
@@ -1151,7 +1164,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	out = appendWorkspaceItems(cx, app, workspaces, sessions, out)
 	out = appendSessionItems(cx, app, sessions, out)
 
-	return withShortcuts(cx, app, out)
+	return withShortcutsRange(cx, app, out, baseEnd)
 }
 
 // paletteItems are the rows a query that is not empty searches in q's scope, the workspace files among them for a search of every row.
@@ -1366,7 +1379,7 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 		out = append(out, base.CommandItem{
 			ID:          "needs:" + rankedKey(r),
 			Label:       cmp.Or(r.Workspace.Title, r.Workspace.ID),
-			Description: state.WaitSummary(r, app.HostSessions(r.HostID)),
+			Description: state.WaitSummary(cx, r, app.HostSessions(r.HostID)),
 			Group:       group,
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},
@@ -1927,7 +1940,11 @@ var coveredCommandShortcuts = func() map[string]bool {
 
 // withShortcuts sets the key of each row that performs a keyboard action, and adds a row for every other action that works outside a focused list, slot or Review pane, and for the actions of the attention slot and Home's list that apply now (focusedOffers).
 func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem) []base.CommandItem {
-	for i := range items {
+	return withShortcutsRange(cx, app, items, len(items))
+}
+
+func withShortcutsRange(cx *core.Scope, app *state.AppState, items []base.CommandItem, scanLimit int) []base.CommandItem {
+	for i := range scanLimit {
 		if id, ok := commandShortcuts[items[i].ID]; ok {
 			items[i].Shortcut = app.Shell.ShortcutCombo(id)
 		}

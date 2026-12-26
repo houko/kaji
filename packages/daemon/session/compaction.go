@@ -357,6 +357,11 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		}
 		usage = res.Usage
 	}
+	if m.leaveLostSessionLocked(la, compactErr) {
+		// Starting over with the chat history leaves the context as short as a compaction would have.
+		compactErr = nil
+		detail.Trigger, detail.SessionLost = protocol.CompactionHandoff, true
+	}
 	var next *protocol.QueuedMessage
 	canceled := errors.Is(compactErr, context.Canceled)
 	switch {

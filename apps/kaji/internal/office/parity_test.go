@@ -1,9 +1,11 @@
 package office
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -291,5 +293,97 @@ func TestParallelSlidesAndLazyExcelizeParity(t *testing.T) {
 	}
 	if rawOut, err := wb.Bytes(); err != nil || len(rawOut) == 0 {
 		t.Fatalf("lazy Bytes() failed: len=%d err=%v", len(rawOut), err)
+	}
+}
+
+func TestArchivePooledStoreDeflateAndRelTargets(t *testing.T) {
+	// Verify readPooled on both Store and Deflate zip methods, plus CRC mismatch fallback.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, tc := range []struct {
+		name   string
+		method uint16
+		body   string
+	}{
+		{"stored.txt", zip.Store, "stored payload with utf-8 日本語"},
+		{"deflated.txt", zip.Deflate, strings.Repeat("deflated payload ", 64)},
+	} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: tc.name, Method: tc.method})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, tc.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	pkg, err := openArchive(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"stored.txt":   "stored payload with utf-8 日本語",
+		"deflated.txt": strings.Repeat("deflated payload ", 64),
+	} {
+		got, bp, err := pkg.readPooled(name)
+		if err != nil {
+			t.Fatalf("readPooled(%s): %v", name, err)
+		}
+		if string(got) != want {
+			releaseZipBuf(bp)
+			t.Fatalf("readPooled(%s) mismatch", name)
+		}
+		releaseZipBuf(bp)
+	}
+	// Corrupt stored payload byte -> CRC mismatch must fail.
+	corrupt := bytes.Clone(raw)
+	idx := bytes.Index(corrupt, []byte("stored payload"))
+	if idx < 0 {
+		t.Fatal("stored payload not found in zip")
+	}
+	corrupt[idx] ^= 0xff
+	badPkg, err := openArchive(corrupt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, bp, err := badPkg.readPooled("stored.txt"); err == nil {
+		releaseZipBuf(bp)
+		t.Fatal("expected CRC error on corrupted zip entry")
+	}
+
+	// Verify resolveRelTarget parity with path.Join / path.Clean.
+	relCases := []struct {
+		base, target, want string
+	}{
+		{"ppt/slides", "../notesSlides/notesSlide1.xml", "ppt/notesSlides/notesSlide1.xml"},
+		{"ppt", "slides/slide1.xml", "ppt/slides/slide1.xml"},
+		{".", "/ppt/presentation.xml", "ppt/presentation.xml"},
+		{"word", "media/a&amp;b.png", "word/media/a&b.png"},
+		{"word", "./styles.xml", "word/styles.xml"},
+	}
+	for _, tc := range relCases {
+		if got := resolveRelTarget(tc.base, []byte(tc.target)); got != tc.want {
+			t.Errorf("resolveRelTarget(%q, %q) = %q, want %q", tc.base, tc.target, got, tc.want)
+		}
+	}
+
+	// Verify internRGB across >8 distinct colors (overflow map path) and invalid colors.
+	var sh proseShared
+	colors := []string{"112233", "223344", "334455", "445566", "556677", "667788", "778899", "8899AA", "99AABB", "AABBCC"}
+	for _, c := range colors {
+		if got := sh.internRGB([]byte(c)); got != c {
+			t.Fatalf("internRGB(%q) = %q", c, got)
+		}
+		if got := sh.internRGB([]byte(c)); got != c {
+			t.Fatalf("internRGB repeat(%q) = %q", c, got)
+		}
+	}
+	for _, bad := range []string{"", "12345", "1234567", "GGGGGG"} {
+		if got := sh.internRGB([]byte(bad)); got != "" {
+			t.Fatalf("internRGB(%q) = %q, want empty", bad, got)
+		}
 	}
 }

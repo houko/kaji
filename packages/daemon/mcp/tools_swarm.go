@@ -17,9 +17,6 @@ import (
 )
 
 const (
-	maxSwarmTasks = 200
-	// maxSwarmWorkers caps the workers of a swarm that run at once, whatever the hosts could carry, since they share one provider account.
-	maxSwarmWorkers = 64
 	// swarmHostTimeout bounds asking one host whether it can take workers.
 	swarmHostTimeout = 15 * time.Second
 	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files.
@@ -33,8 +30,8 @@ type swarmTask struct {
 }
 
 type swarmInput struct {
-	Tasks            []swarmTask  `json:"tasks" jsonschema:"The parts of the work, one worker each, as many as the work really has (up to 200); they must not depend on each other. Put first what matters most: tasks start in this order as the computers have room"`
-	MaxWorkers       int          `json:"maxWorkers,omitempty" jsonschema:"Most workers to run at once (up to 64). Omit it to let Kaji add and remove workers with the load of the computers"`
+	Tasks            []swarmTask  `json:"tasks" jsonschema:"The parts of the work, one worker each, as many as the work really has within the limit in the tool's description; they must not depend on each other. Put first what matters most: tasks start in this order as the computers have room"`
+	MaxWorkers       int          `json:"maxWorkers,omitempty" jsonschema:"Fewer workers to run at once than the limit in the tool's description. Omit it to let Kaji add and remove workers with the load of the computers"`
 	Provider         string       `json:"provider,omitempty" jsonschema:"Provider ID or provider/model of the workers; omitted: your own provider and model, or the ones the user chose for subagents"`
 	Model            string       `json:"model,omitempty" jsonschema:"Optional model ID"`
 	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
@@ -45,7 +42,7 @@ type swarmInput struct {
 
 type swarmUpdateInput struct {
 	Add         []swarmTask `json:"add,omitempty" jsonschema:"More parts of the work, each for a worker of its own"`
-	MaxWorkers  *int        `json:"maxWorkers,omitempty" jsonschema:"New cap on the workers that run at once; 0 leaves it to the load of the computers. Running workers go on"`
+	MaxWorkers  *int        `json:"maxWorkers,omitempty" jsonschema:"New cap on the workers that run at once; 0 leaves it to the load of the computers, within the user's limit. Running workers go on"`
 	CancelQueue bool        `json:"cancelQueue,omitempty" jsonschema:"Drop the tasks that have no worker yet; running workers go on"`
 }
 
@@ -71,9 +68,12 @@ type swarmResult struct {
 	BaseCommit string              `json:"baseCommit,omitempty"`
 	Workers    []swarmWorkerResult `json:"workers"`
 	Queued     int                 `json:"queued"`
-	Hosts      []swarmHostResult   `json:"hosts"`
-	Warning    string              `json:"warning,omitempty"`
-	Guidance   string              `json:"guidance"`
+	// The limits that hold for this swarm.
+	MaxTasks   int               `json:"maxTasks"`
+	MaxWorkers int               `json:"maxWorkers"`
+	Hosts      []swarmHostResult `json:"hosts"`
+	Warning    string            `json:"warning,omitempty"`
+	Guidance   string            `json:"guidance"`
 }
 
 type swarmStatus struct {
@@ -81,7 +81,8 @@ type swarmStatus struct {
 	Running    []string `json:"running"`
 	Done       int      `json:"done"`
 	Canceled   int      `json:"canceled,omitempty"`
-	MaxWorkers int      `json:"maxWorkers,omitempty"`
+	MaxTasks   int      `json:"maxTasks"`
+	MaxWorkers int      `json:"maxWorkers"`
 }
 
 func (s *Server) registerSwarmTool(c *catalog) {
@@ -89,9 +90,10 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	if !ok || s.deps.Ops == nil || snap.Labels[session.LabelSwarm] != "" {
 		return
 	}
+	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap())
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
-		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 100: Kaji runs as many workers at once as this computer and the connected hosts that have the repository can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives.",
+		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts that have the repository can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in swarmInput) (*sdkmcp.CallToolResult, any, error) {
 		// A client that stops waiting must not leave half a swarm behind; the results reach the caller by message anyway.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swarmStartTimeout)
@@ -104,7 +106,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	})
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "update_swarm",
-		Description: "Change the swarm you started while it is at work: add tasks when the work turns out bigger, cap how many workers run at once, or drop the tasks that have not started. Without arguments it only tells how far the swarm is.",
+		Description: "Change the swarm you started while it is at work: add tasks when the work turns out bigger, cap how many workers run at once, or drop the tasks that have not started. Without arguments it only tells how far the swarm is." + limits,
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, in swarmUpdateInput) (*sdkmcp.CallToolResult, any, error) {
 		res, err := s.updateSwarm(c.caller, in)
 		if err != nil {
@@ -125,22 +127,52 @@ func checkSwarmTasks(tasks []swarmTask) ([]store.SwarmTask, error) {
 	return out, nil
 }
 
-func checkSwarmWorkers(n int) error {
-	if n < 0 || n > maxSwarmWorkers {
-		return fmt.Errorf("maxWorkers must be 1 to %d, or 0 for as many as the computers can carry", maxSwarmWorkers)
+// raiseSwarmLimit says how the user allows n where a swarm may have less.
+func raiseSwarmLimit(key string, n, most int) string {
+	if n > most {
+		return fmt.Sprintf("%d is the most the user can allow", most)
+	}
+	return fmt.Sprintf("only the user may raise this, in Settings > Models & permissions > Limits or with `kaji daemon config set %s %d`", key, n)
+}
+
+func (s *Server) checkSwarmSize(n int) error {
+	if most := s.config().SwarmTaskCap(); n > most {
+		return fmt.Errorf("a swarm has at most %d tasks here, and this one would have %d: give each worker a larger part, or ask the user (%s)", most, n, raiseSwarmLimit("swarm_max_tasks", n, protocol.MaxSwarmTasks))
 	}
 	return nil
 }
 
+func (s *Server) checkSwarmWorkers(n int) error {
+	if n < 0 {
+		return errors.New("maxWorkers must be 1 or more, or 0 for as many as the computers can carry")
+	}
+	if most := s.config().SwarmWorkerCap(); n > most {
+		return fmt.Errorf("at most %d workers of a swarm run at once here, not %d: omit maxWorkers, or ask the user (%s)", most, n, raiseSwarmLimit("swarm_max_workers", n, protocol.MaxSwarmWorkers))
+	}
+	return nil
+}
+
+// swarmWorkers is the most workers of sw that may run at once: what its lead asked for, within what the user allows now.
+func (s *Server) swarmWorkers(sw store.Swarm) int {
+	most := s.config().SwarmWorkerCap()
+	if sw.MaxWorkers > 0 {
+		return min(sw.MaxWorkers, most)
+	}
+	return most
+}
+
 func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swarmResult, error) {
-	if n := len(in.Tasks); n < 2 || n > maxSwarmTasks {
-		return swarmResult{}, fmt.Errorf("a swarm has 2 to %d tasks, not %d; use create_session for a single one", maxSwarmTasks, n)
+	if n := len(in.Tasks); n < 2 {
+		return swarmResult{}, fmt.Errorf("a swarm has 2 tasks or more, not %d; use create_session for a single one", n)
+	}
+	if err := s.checkSwarmSize(len(in.Tasks)); err != nil {
+		return swarmResult{}, err
 	}
 	tasks, err := checkSwarmTasks(in.Tasks)
 	if err != nil {
 		return swarmResult{}, err
 	}
-	if err := checkSwarmWorkers(in.MaxWorkers); err != nil {
+	if err := s.checkSwarmWorkers(in.MaxWorkers); err != nil {
 		return swarmResult{}, err
 	}
 	caller, ok := s.callerSnapshot(c)
@@ -202,7 +234,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		return swarmResult{}, ctx.Err()
 	}
 
-	res := swarmResult{BaseCommit: base.HeadSHA, Workers: r.out, Hosts: r.hostResults(), Guidance: "End your turn now; one message arrives when all workers are done. Do not poll. You hear at once when a worker errors or needs permission."}
+	res := swarmResult{BaseCommit: base.HeadSHA, Workers: r.out, Hosts: r.hostResults(), MaxTasks: s.config().SwarmTaskCap(), MaxWorkers: s.swarmWorkers(sw), Guidance: "End your turn now; one message arrives when all workers are done. Do not poll. You hear at once when a worker errors or needs permission."}
 	started := 0
 	for _, w := range r.out {
 		if w.Error == "" {
@@ -240,14 +272,14 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 	}
 	var res swarmStatus
 	if in.MaxWorkers != nil {
-		if err := checkSwarmWorkers(*in.MaxWorkers); err != nil {
+		if err := s.checkSwarmWorkers(*in.MaxWorkers); err != nil {
 			return swarmStatus{}, err
 		}
 	}
 	if len(tasks) > 0 {
 		_, queued, running, done := s.sessions.SwarmState(sw.ID)
-		if n := len(queued) + len(running) + done + len(tasks); n > maxSwarmTasks {
-			return swarmStatus{}, fmt.Errorf("a swarm has at most %d tasks; this one would have %d", maxSwarmTasks, n)
+		if err := s.checkSwarmSize(len(queued) + len(running) + done + len(tasks)); err != nil {
+			return swarmStatus{}, err
 		}
 	}
 	// Canceled before adding, so new tasks can replace the old ones; added before the last old one may leave, so the swarm does not end in between.
@@ -270,7 +302,7 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 	s.swarms.wake(s, sw.ID)
 
 	now, queued, running, done := s.sessions.SwarmState(sw.ID)
-	res.Queued, res.Done, res.MaxWorkers, res.Running = len(queued), done, now.MaxWorkers, []string{}
+	res.Queued, res.Done, res.MaxTasks, res.MaxWorkers, res.Running = len(queued), done, s.config().SwarmTaskCap(), s.swarmWorkers(now), []string{}
 	for _, sub := range running {
 		res.Running = append(res.Running, sub.ChildSessionID)
 	}

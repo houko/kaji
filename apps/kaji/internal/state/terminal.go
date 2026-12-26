@@ -287,7 +287,7 @@ type pendingTerminalLaunch struct {
 }
 
 // CreateWorkspaceWithTerminal creates a workspace whose launch target is a terminal from profileID ("" for the default shell) instead of a chat session (Paseo's new-workspace LaunchTarget). onCreated is that of CreateWorkspaceInPane.
-func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string, onCreated func()) {
+func (s *AppState) CreateWorkspaceWithTerminal(req protocol.CreateWorkspaceRequest, profileID string, onCreated func() bool) {
 	req.InitialSession = nil
 	req.InitialPrompt = ""
 	if strings.TrimSpace(req.IdempotencyKey) == "" {

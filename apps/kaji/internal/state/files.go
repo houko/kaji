@@ -41,13 +41,15 @@ func openFileTabFrom(res protocol.FileReadResponse) OpenFileTab {
 	}
 }
 
-// PreviewKind returns which rendered preview a file supports: "markdown", "html", "image", or "" for source only.
+// PreviewKind returns which rendered preview a file supports: "markdown", "html", "table", "image", or "" for source only.
 func PreviewKind(path, kind string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".markdown":
 		return "markdown"
 	case ".html", ".htm":
 		return "html"
+	case ".csv", ".tsv":
+		return "table"
 	}
 	if kind == protocol.FileKindImage {
 		return "image"

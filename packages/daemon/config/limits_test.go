@@ -3,10 +3,39 @@
 package config
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+func TestSwarmSettings(t *testing.T) {
+	mgr, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The limits show before anyone sets them.
+	for key, want := range map[string]string{"swarm_max_tasks": "32", "swarm_max_workers": "8"} {
+		if v, ok, err := mgr.GetConfigValue(key); err != nil || !ok || fmt.Sprint(v) != want {
+			t.Fatalf("%s = %v %v %v, want %s", key, v, ok, err, want)
+		}
+	}
+	for key, values := range map[string][2][]string{"swarm_max_tasks": {{"2", "200", "0"}, {"1", "-1", "201"}}, "swarm_max_workers": {{"1", "64", "0"}, {"-1", "65"}}} {
+		for _, bad := range values[1] {
+			if _, err := mgr.SetConfigValue(key, ParseConfigScalar(bad)); err == nil {
+				t.Errorf("accepted %s %s", key, bad)
+			}
+		}
+		for _, good := range values[0] {
+			if _, err := mgr.SetConfigValue(key, ParseConfigScalar(good)); err != nil {
+				t.Errorf("set %s %s: %v", key, good, err)
+			}
+		}
+	}
+	if cfg := mgr.Config(); cfg.SwarmTaskCap() != protocol.DefaultSwarmMaxTasks || cfg.SwarmWorkerCap() != protocol.DefaultSwarmMaxWorkers {
+		t.Fatalf("0 means %d tasks and %d workers", cfg.SwarmTaskCap(), cfg.SwarmWorkerCap())
+	}
+}
 
 func TestLimitSettings(t *testing.T) {
 	mgr, err := Open(t.TempDir())
