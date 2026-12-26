@@ -27,6 +27,7 @@ Agents you manage are now called sessions.
 - The last line of a conversation stays in view when the message box grows, as with pictures or a long draft.
 - Replace All in the file editor replaces every match, also past the first 10,000, and long lines of very large files scroll to their end.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
+- Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & Skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - A schedule can now run once at a set time, such as tomorrow at 9:00, and every schedule can stop runs that take longer than a time limit; `kaji schedule create --at 09:00 --time-limit 45m` does the same on the command line.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - A schedule with a webhook lists its latest deliveries and why one was refused or started nothing, sends itself a test, and takes deliveries of Stripe, Slack and every sender of Standard Webhooks; `kaji schedule hooks` does the same with `--log`, `--test` and `--set-secret`.
@@ -150,6 +151,7 @@ Agents you manage are now called sessions.
 - A session you come back to marks where the messages begin that arrived while you were away.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 - A workspace on a plain folder with several git repositories below it lists them with their branches and changes instead of saying that it is not a git repository, and `kaji checkout repositories` does the same.
+- After you approve machine types and a daily budget once with `kaji cloud pool enable`, Kaji creates cloud machines by itself when no computer has room, shares them between sessions, stops at the budget and destroys them when they are idle.
 - `kaji cloud` creates machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine once you accept the price, lets placement put work on them, and destroys them when they are idle.
 - When a session works in another worktree than its own, its conversation says so and opens that worktree as a workspace.
 - `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.
@@ -297,6 +299,7 @@ Agents you manage are now called sessions.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
+- The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 
 ## 0.1.1 - 2026-12-25
 

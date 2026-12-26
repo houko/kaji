@@ -243,6 +243,8 @@ type HookEvent struct {
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events and on release.published.
 	Rollout *HookRollout `json:"rollout,omitempty"`
+	// Budget is set on cloud.budget, beside Cloud, which names the provider.
+	Budget *HookBudget `json:"budget,omitempty"`
 	// Each of these is set on the events that start with its name; Provider is on host.provider_lost and host.provider_ready.
 	Swarm     *HookSwarm     `json:"swarm,omitempty"`
 	Placement *HookPlacement `json:"placement,omitempty"`
@@ -256,6 +258,13 @@ type HookEvent struct {
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
+}
+
+// HookBudget is what the cloud nodes of a provider cost, in US dollars.
+type HookBudget struct {
+	SpentUSD  float64 `json:"spentUsd"`
+	HourlyUSD float64 `json:"hourlyUsd"`
+	DailyUSD  float64 `json:"dailyUsd"`
 }
 
 // HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress.

@@ -116,7 +116,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 	case "cloud":
 		ev.Cloud = &protocol.HookCloud{Provider: "demo"}
 		if eventType == protocol.HookCloudBudget {
-			ev.Cloud.Percent, ev.Cloud.Budget = 80, &protocol.CloudBudget{DailyUSD: 10, SpentUSD: 8, ReservedUSD: 9}
+			ev.Cloud.Percent, ev.Cloud.Budget = 80, &protocol.CloudBudget{DailyUSD: 10, SpentUSD: 8, ReservedUSD: 9, HourlyUSD: 0.1}
+			ev.Budget = &protocol.HookBudget{SpentUSD: 8, HourlyUSD: 0.1, DailyUSD: 10}
 			break
 		}
 		ev.Cloud.NodeID, ev.Cloud.Name, ev.Cloud.Region, ev.Cloud.InstanceType = "node-sample", "sample", "sample-region", "sample-type"

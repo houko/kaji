@@ -426,11 +426,11 @@ func (m *Manager) Create(req protocol.CreateSessionRequest) (protocol.SessionSna
 			return protocol.SessionSnapshot{}, fmt.Errorf("%q is not a directory", req.Cwd)
 		}
 	}
-	return m.create(req, "")
+	return m.create(req, "", true)
 }
 
-// create is Create; sideChatOf, when set, marks the session as a side chat of that session from its first broadcast on.
-func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (protocol.SessionSnapshot, error) {
+// create is Create; sideChatOf, when set, marks the session as a side chat of that session from its first broadcast on. withStoredRules adds the rules this host keeps, which a session that goes on with another one's conversation has not been told.
+func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, withStoredRules bool) (protocol.SessionSnapshot, error) {
 	req, err := m.resolveCreateCaller(req)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
@@ -440,6 +440,13 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (
 		return protocol.SessionSnapshot{}, err
 	}
 	m.inheritFromCaller(&req)
+	if req.Config.NoRules {
+		req.Config.Rules = nil
+	} else if withStoredRules {
+		if err := m.addStoredRules(&req); err != nil {
+			return protocol.SessionSnapshot{}, err
+		}
+	}
 	hooks := m.lifecycleHooks()
 	var createEnv map[string]string
 	if hooks != nil {

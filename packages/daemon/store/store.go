@@ -371,6 +371,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateSettledRules(); err != nil {
 		return err
 	}
+	if err := s.migrateRules(); err != nil {
+		return err
+	}
 	if err := s.migrateMcpServers(); err != nil {
 		return err
 	}
@@ -411,9 +414,6 @@ CREATE TABLE IF NOT EXISTS push_devices (
 		return err
 	}
 	if err := s.migrateCloudNodes(); err != nil {
-		return err
-	}
-	if _, err := s.db.Exec(cloudChargesSchema); err != nil {
 		return err
 	}
 	if err := s.migrateTaskRecords(); err != nil {
@@ -627,6 +627,9 @@ func (s *Store) DeleteProject(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM rules WHERE project_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM mcp_servers WHERE scope = 'project' AND scope_id = ?`, id); err != nil {

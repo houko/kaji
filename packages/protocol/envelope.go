@@ -66,6 +66,8 @@ type ServerFeatures struct {
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
 	BackupModels bool `json:"backupModels,omitempty"`
+	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
+	QuickReplies bool `json:"quickReplies,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -143,6 +145,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
+	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
+	StoredRules bool `json:"storedRules,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.

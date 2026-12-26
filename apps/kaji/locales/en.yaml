@@ -5285,6 +5285,10 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 quickReplies:
   message: "Quick replies"
+quickRepliesEdit:
+  message: "Edit quick replies…"
+quickRepliesHint:
+  message: "One reply per line. Leave it empty for the built-in ones."
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:
@@ -6928,8 +6932,18 @@ taskRuleChanged:
   message: "This rule changed. Select it again to compare."
 taskRuleManage:
   message: "Task rules"
-taskRuleDisable:
-  message: "Disable"
+taskRuleText:
+  message: "Rule"
+taskRuleEdit:
+  message: "Edit rule"
+taskRuleOwner:
+  message: "the owner of this host"
+taskRuleAuthor:
+  message: "By {name}"
+taskRuleAppOnly:
+  message: "Only for sessions started in this app"
+taskRuleDeleteTitle:
+  message: "Delete this rule?"
 taskRuleEnable:
   message: "Enable"
 taskRepair:

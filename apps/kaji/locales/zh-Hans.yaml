@@ -5183,6 +5183,10 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 quickReplies:
   message: "快捷回复"
+quickRepliesEdit:
+  message: "编辑快捷回复…"
+quickRepliesHint:
+  message: "每行一条。留空则使用内置的回复。"
 quickReplyContinue:
   message: "继续"
 quickReplyGoAhead:
@@ -6800,8 +6804,18 @@ taskRuleChanged:
   message: "原规则已变化，请重新选择后对比。"
 taskRuleManage:
   message: "任务规则"
-taskRuleDisable:
-  message: "停用"
+taskRuleText:
+  message: "规则"
+taskRuleEdit:
+  message: "编辑规则"
+taskRuleOwner:
+  message: "此主机的所有者"
+taskRuleAuthor:
+  message: "作者：{name}"
+taskRuleAppOnly:
+  message: "仅用于在此应用中启动的会话"
+taskRuleDeleteTitle:
+  message: "删除这条规则？"
 taskRuleEnable:
   message: "启用"
 taskRepair:

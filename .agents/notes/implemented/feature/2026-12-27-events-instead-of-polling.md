@@ -17,6 +17,7 @@ A manager agent behind the [control center](2026-12-26-control-center.md) heard 
 | session done, needs input | `session.idle`, `session.question` |
 | host changed its version, daemon updated itself | `rollout.host_rolled` |
 | update did not start or was rolled back | `rollout.host_failed` |
+| budget threshold crossed | `cloud.budget`, which `cloud_pool.daily_alert_usd` sends too |
 | disk low, sustained severe pressure | `host.pressure`, already held back until it lasts |
 
 **The host reports what only it can see, and the center derives the rest.** `session.created`, `session.phase` and `session.archived` follow from the state that the center keeps, so it makes them itself. That works for hosts with an older Kaji, and for what changed while the link was down. It ignores these types from a link, or they would come twice.

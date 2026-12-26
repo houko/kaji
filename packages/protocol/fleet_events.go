@@ -26,13 +26,14 @@ const (
 	HookProviderLost  = "host.provider_lost"  // an agent that worked on a host cannot be used any more
 	HookProviderReady = "host.provider_ready" // it can be used, or can be used again
 
-	HookCloudApproved      = "cloud.approved"       // somebody accepted the price of a node
+	HookCloudApproved      = "cloud.approved"       // somebody accepted the price of a node, or the cloud pool ordered it within its budget
 	HookCloudCreated       = "cloud.created"        // the provider made its machine
 	HookCloudReady         = "cloud.ready"          // work can go there
 	HookCloudStepFailed    = "cloud.step_failed"    // a step of setting the node up failed
 	HookCloudDestroyed     = "cloud.destroyed"      // the machine is gone and costs nothing more
 	HookCloudDestroyFailed = "cloud.destroy_failed" // the machine could not be destroyed and goes on costing money
-	HookCloudBudget        = "cloud.budget_crossed" // the machines of a provider used up a part of its budget of the day
+	HookCloudPaused        = "cloud.paused"         // the machine is stopped until the budget allows it to go on
+	HookCloudBudget        = "cloud.budget"         // the nodes of a provider used up a part of its budget of the day, or cost more than cloud_pool.daily_alert_usd
 
 	HookDaemonUpdateStarted = "daemon.update_started" // the daemon downloads a newer version of itself; rollout.host_rolled or rollout.host_failed says how it ends
 	HookDaemonUpdateFailed  = "daemon.update_failed"  // the newer version could not be downloaded or checked
@@ -48,12 +49,12 @@ var FleetEventTypes = []string{
 	HookSwarmWorkerSpawned, HookSwarmWorkerFinished, HookSwarmBudgetHit,
 	HookPlacementQueued, HookPlacementDispatched, HookPlacementFailed,
 	HookProviderLost, HookProviderReady,
-	HookCloudApproved, HookCloudCreated, HookCloudReady, HookCloudStepFailed, HookCloudDestroyed, HookCloudDestroyFailed, HookCloudBudget,
+	HookCloudApproved, HookCloudCreated, HookCloudReady, HookCloudPaused, HookCloudStepFailed, HookCloudDestroyed, HookCloudDestroyFailed, HookCloudBudget,
 	HookDaemonUpdateStarted, HookDaemonUpdateFailed, HookDaemonConfigError, HookDaemonConfigFixed,
 	HookAuthExpiring, HookAuthExpired,
 }
 
-// CloudBudgetSteps are the parts of a provider's daily budget, in percent, that cloud.budget_crossed is sent for, once a day each.
+// CloudBudgetSteps are the parts of a provider's daily budget, in percent, that cloud.budget is sent for, once a day each.
 var CloudBudgetSteps = []int{50, 80, 100}
 
 // HookSwarm is the task or the swarm of an event.
@@ -99,7 +100,7 @@ type HookProvider struct {
 	Error string `json:"error,omitempty"`
 }
 
-// HookCloud is a cloud node, or on cloud.budget_crossed a provider of them.
+// HookCloud is a cloud node, or on cloud.budget a provider of them.
 type HookCloud struct {
 	Provider     string `json:"provider"`
 	NodeID       string `json:"nodeId,omitempty"`
@@ -115,7 +116,9 @@ type HookCloud struct {
 	Error string `json:"error,omitempty"`
 	// Missing is what a ready node lacks of what it was meant to have.
 	Missing string `json:"missing,omitempty"`
-	// Budget is the provider's, and Percent the step of CloudBudgetSteps that was crossed.
+	// Pool says that the daemon ordered the node by itself, within the budget of the cloud pool.
+	Pool bool `json:"pool,omitempty"`
+	// Budget is the provider's, and Percent the step of CloudBudgetSteps that was crossed. Without it, cloud_pool.daily_alert_usd was.
 	Budget  *CloudBudget `json:"budget,omitempty"`
 	Percent int          `json:"percent,omitempty"`
 }
@@ -190,7 +193,8 @@ func (ev *HookEvent) HasPayload() bool {
 	case "host":
 		return ev.Provider != nil
 	case "cloud":
-		return ev.Cloud != nil
+		// A daemon that predates Cloud sends cloud.budget with Budget alone.
+		return ev.Cloud != nil || ev.Type == HookCloudBudget && ev.Budget != nil
 	case "daemon":
 		return ev.Daemon != nil
 	case "auth":
@@ -234,6 +238,8 @@ func (ev *HookEvent) describe() string {
 		return fmt.Sprintf("%s: %s cannot be used any more.%s", host, name, because(ev.Provider.Error))
 	case ev.Cloud != nil:
 		return ev.Cloud.describe(ev.Type)
+	case ev.Budget != nil:
+		return fmt.Sprintf("%s: its cloud nodes cost %.2f of %.2f USD today.", host, ev.Budget.SpentUSD, ev.Budget.DailyUSD)
 	case ev.Daemon != nil:
 		return ev.Daemon.describe(ev.Type, host)
 	case ev.Auth != nil:
@@ -442,7 +448,11 @@ func (c *HookCloud) describe(eventType string) string {
 	node := fmt.Sprintf("The cloud node %s at %s", cmp.Or(c.Name, c.NodeID), c.Provider)
 	switch eventType {
 	case HookCloudApproved:
-		out := fmt.Sprintf("%s was approved: %s in %s", node, c.InstanceType, c.Region)
+		how := "was approved"
+		if c.Pool {
+			how = "was ordered by the cloud pool"
+		}
+		out := fmt.Sprintf("%s %s: %s in %s", node, how, c.InstanceType, c.Region)
 		if c.Price != nil && c.Price.Known {
 			return fmt.Sprintf("%s for %.4g %s per hour.", out, c.Price.Hourly, c.Price.Currency)
 		}
@@ -455,6 +465,8 @@ func (c *HookCloud) describe(eventType string) string {
 			out += " It lacks something: " + c.Missing
 		}
 		return out
+	case HookCloudPaused:
+		return node + " is stopped, because the budget of today is used up. It keeps its disk and goes on when the budget allows."
 	case HookCloudStepFailed:
 		out := fmt.Sprintf("%s: the step %q failed", node, c.Step)
 		if c.Fatal {
@@ -470,6 +482,9 @@ func (c *HookCloud) describe(eventType string) string {
 	}
 	if c.Budget == nil {
 		return "The cloud nodes at " + c.Provider + " used a part of their budget."
+	}
+	if c.Percent == 0 {
+		return fmt.Sprintf("The cloud nodes at %s cost more than the daily alert allows: %.2f of %.2f USD today.", c.Provider, c.Budget.SpentUSD, c.Budget.DailyUSD)
 	}
 	return fmt.Sprintf("The cloud nodes at %s have used %d%% of the budget of today: %.2f of %.2f USD.", c.Provider, c.Percent, c.Budget.SpentUSD, c.Budget.DailyUSD)
 }

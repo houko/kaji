@@ -222,13 +222,16 @@ func TestSelfUpdateIsReportedOncePerVersion(t *testing.T) {
 func TestCloudBudgetIsReportedOncePerStepAndDay(t *testing.T) {
 	url, events := hookReceiver(t)
 	home := t.TempDir()
-	cfg := "control_center:\n  enabled: true\n  webhook_url: " + url + "\n  events: [cloud.budget_crossed]\ncloud:\n  aws:\n    daily_budget_usd: 10\n"
+	cfg := "control_center:\n  enabled: true\n  webhook_url: " + url + "\n  events: [cloud.budget]\ncloud:\n  aws:\n    daily_budget_usd: 10\n"
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	first := startMockDaemon(t, home, "127.0.0.1:0")
 	today := time.Now().UTC().Truncate(24 * time.Hour)
-	if err := first.store.SaveCloudCharge(store.CloudCharge{NodeID: "n", Provider: "aws", HourlyUSD: 8.5, StartedAt: today, EndedAt: today.Add(time.Hour)}); err != nil {
+	if err := first.store.SetCloudRate("n", "aws", today, 8.5); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.store.SetCloudRate("n", "aws", today.Add(time.Hour), 0); err != nil {
 		t.Fatal(err)
 	}
 	first.Close()
@@ -238,7 +241,7 @@ func TestCloudBudgetIsReportedOncePerStepAndDay(t *testing.T) {
 		d.Close()
 	}
 	ev := nextControlEvent(t, events, "the budget", func(protocol.HookEvent) bool { return true })
-	if ev.Cloud == nil || ev.Cloud.Percent != 80 || ev.Cloud.Provider != "aws" || ev.Cloud.Budget.SpentUSD != 8.5 {
+	if ev.Cloud == nil || ev.Cloud.Percent != 80 || ev.Cloud.Provider != "aws" || ev.Budget == nil || ev.Budget.SpentUSD != 8.5 {
 		t.Errorf("event = %+v", ev)
 	}
 	if len(events) > 0 {

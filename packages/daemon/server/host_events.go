@@ -275,7 +275,7 @@ func (f *hostEvents) checkBudgets(now time.Time) {
 		}
 		f.mu.Unlock()
 		if news {
-			f.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Cloud: &c})
+			f.budgetEvent(c)
 		}
 	}
 }
@@ -359,6 +359,12 @@ func (f *hostEvents) updateChanged(st protocol.AutoUpdateStatus) {
 		f.publish(protocol.HookEvent{Type: typ, Daemon: about})
 		f.save(before)
 	}
+}
+
+// budgetEvent publishes what the nodes of a provider cost.
+func (f *hostEvents) budgetEvent(c protocol.HookCloud) {
+	b := c.Budget
+	f.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Cloud: &c, Budget: &protocol.HookBudget{SpentUSD: b.SpentUSD, HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}})
 }
 
 // cloudEvent publishes what happened to a cloud node.

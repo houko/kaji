@@ -30,6 +30,7 @@ Two more things were wrong with what placement knew and showed:
 
 ## Consequences
 
+- [The cloud pool](../feature/2026-12-26-the-cloud-pool-works-within-a-budget.md) creates a node when every host refuses, not when the slots run out: a host with 0 free slots below its caps still takes work before money is spent. Lower caps make it grow sooner.
 - A host may be ready with 0 free slots. It gets work only when no host has a slot.
 - A daemon that predates slots counts as having one when hosts are ordered, and the status page estimates its slots.
 - The next host can still refuse a particular task, since the status does not know the project or the provider. The last decision then says so.
