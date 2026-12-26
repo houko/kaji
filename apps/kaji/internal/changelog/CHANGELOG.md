@@ -180,6 +180,7 @@ Agents you manage are now called sessions.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 - The large message box keeps Send and its other buttons in view when the window is small.
 - When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
+- The browser offers the pages you were at under its address as you type; the arrow keys pick one, and each can be forgotten.
 
 ### Connected computers
 

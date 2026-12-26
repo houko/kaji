@@ -121,6 +121,7 @@ func (b *BrowserState) DeleteProfile(id string) {
 		}
 	}
 	b.closed.Set(slices.DeleteFunc(slices.Clone(b.closed.GetUntracked()), func(c closedTab) bool { return c.tab.Profile == id }))
+	b.forgetPagesOf(id)
 	b.changeProfile(id, func(p *BrowserProfile) { p.Leaving = true })
 	b.eraseProfile(id)
 }
