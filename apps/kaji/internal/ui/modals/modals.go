@@ -823,7 +823,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 	isWorktree := func() bool {
 		w := app.ArchiveConfirmWS.Get()
-		return w != nil && w.Kind == protocol.WorkspaceKindWorktree
+		return w != nil && w.OwnsWorktree()
 	}
 	archive := func(deleteWorktree bool) {
 		w := app.ArchiveConfirmWS.GetUntracked()

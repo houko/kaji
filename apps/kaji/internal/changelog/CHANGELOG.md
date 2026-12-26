@@ -21,6 +21,7 @@ Agents you manage are now called sessions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- New work in a folder that holds several repositories can have a worktree of its own too: Kaji makes one of every repository, all on one new branch, with copies of the files beside them.
 - Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.

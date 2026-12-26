@@ -143,6 +143,69 @@ func FolderRepositories(t *testing.T) {
 	phone.Screenshot("folder-repositories/phone")
 }
 
+// FolderWorktrees starts a workspace that has a worktree of every repository of a folder from the dialog, and archives it with them.
+func FolderWorktrees(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	folder := shopFolder(t)
+	t.Cleanup(func() { _ = os.RemoveAll(folder + "-wt-feat-round-totals") })
+	if err := os.WriteFile(filepath.Join(folder, "AGENTS.md"), []byte("Run make first.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := startOn(t, d, core.Size{Width: 1280, Height: 860}, core.IdiomDesktop)
+	app.WaitFor("id:sidebar", 20*time.Second)
+	fixture.OpenNewWorkspaceDialog(app)
+	app.Type("id:new-ws-path", folder)
+	app.Type("id:new-ws-title", "Round the totals")
+	app.Press("id:new-ws-worktree-switch")
+	app.WaitFor("id:new-ws-branch", 3*time.Second)
+	app.Settle()
+	app.Type("id:new-ws-branch", "feat/round-totals")
+	app.Press("id:new-ws-submit")
+	var ws protocol.Workspace
+	app.WaitUntil(20*time.Second, func() bool {
+		list, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range list {
+			if len(w.RepositoryWorktrees) == 3 {
+				ws = w
+			}
+		}
+		return ws.ID != ""
+	})
+	app.WaitFor("id:btn-folder-repositories >> text:3 repositories", 10*time.Second)
+	app.Press("id:btn-folder-repositories")
+	const list = "id:pane-diff >> id:folder-repositories >> id:folder-repository-"
+	for _, repo := range ws.RepositoryWorktrees {
+		app.WaitFor(list+repo+" >> text:feat/round-totals", 10*time.Second)
+	}
+	app.Settle()
+	app.Screenshot("folder-worktrees/desktop")
+
+	if err := os.WriteFile(filepath.Join(ws.Cwd, "PLAN.md"), []byte("Round up.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.RightClick("id:ws-row-" + ws.ID)
+	app.Press("id:ws-menu-archive-" + ws.ID)
+	app.WaitFor("id:archive-confirm-dialog", 10*time.Second)
+	app.WaitFor("text:1 local file not in the main checkout: PLAN.md", 3*time.Second)
+	app.Settle()
+	app.Screenshot("folder-worktrees/archive")
+	app.Press("id:archive-confirm-delete")
+	app.WaitForGone("id:ws-row-"+ws.ID, 5*time.Second)
+	app.WaitUntil(30*time.Second, func() bool {
+		_, err := os.Stat(ws.Cwd)
+		return os.IsNotExist(err)
+	})
+	if _, err := os.Stat(filepath.Join(folder, "api", "orders.go")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // SwitchRepository works with one repository of a plain folder after the other, on the desktop and on a phone: Changes, Git and the header are about the chosen one, a dialog does not outlive the switch, and a commit stays where it was started.
 func SwitchRepository(t *testing.T) {
 	d := fixture.StartTestDaemon(t)

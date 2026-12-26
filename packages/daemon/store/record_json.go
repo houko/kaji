@@ -337,6 +337,10 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 		dst = append(dst, `,"originalWorkDir":`...)
 		dst = appendJSONString(dst, w.OriginalWorkDir)
 	}
+	if len(w.RepositoryWorktrees) > 0 {
+		dst = append(dst, `,"repositoryWorktrees":`...)
+		dst = appendJSONStringSlice(dst, w.RepositoryWorktrees)
+	}
 	if w.ArenaStart != "" {
 		dst = append(dst, `,"arenaStart":`...)
 		dst = appendJSONString(dst, w.ArenaStart)
@@ -658,6 +662,17 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 				dst.ArchivedSessionIDs = nil
 			} else {
 				dst.ArchivedSessionIDs = v
+			}
+			i = n
+		case "repositoryWorktrees":
+			v, isNull, n, ok := parseJSONStringSliceValue(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.RepositoryWorktrees = nil
+			} else {
+				dst.RepositoryWorktrees = v
 			}
 			i = n
 		case "worktreePort":
