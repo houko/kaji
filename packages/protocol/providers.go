@@ -23,6 +23,8 @@ const (
 	MsgACPCatalogListResp      = "provider.acp_catalog.list.response"
 	MsgACPCatalogAddReq        = "provider.acp_catalog.add.request"
 	MsgACPCatalogAddResp       = "provider.acp_catalog.add.response"
+	MsgProviderAccountAddReq   = "provider.account.add.request"
+	MsgProviderAccountAddResp  = "provider.account.add.response"
 )
 
 // ProviderProfileModel is a model entry declared in a provider profile (`models` / `additional_models`).
@@ -147,6 +149,29 @@ type ProviderTargetRequest struct {
 // ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).
 type ACPCatalogAddRequest struct {
 	ID string `json:"id"`
+}
+
+// ProviderAccountAddRequest adds a further account of an agent, as a provider profile with a folder of its own for the sign-in, the settings and the conversations.
+type ProviderAccountAddRequest struct {
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+}
+
+// ProviderAccountAddResult is the provider the account became and the saved configuration.
+type ProviderAccountAddResult struct {
+	Provider string       `json:"provider"`
+	Config   DaemonConfig `json:"config"`
+}
+
+// ProviderAccountEnv is the variable that names the folder an agent keeps an account in, "" for an agent that has one account only.
+func ProviderAccountEnv(provider string) string {
+	switch provider {
+	case "claude":
+		return "CLAUDE_CONFIG_DIR"
+	case "codex":
+		return "CODEX_HOME"
+	}
+	return ""
 }
 
 // ACPCatalogEntry is a preset for adding a common ACP agent with one click.

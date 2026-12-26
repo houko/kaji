@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -94,6 +96,13 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		_ = json.Unmarshal(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
 		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, d.clientConfig(cfg), err)
+		return true
+
+	case protocol.MsgProviderAccountAddReq:
+		var req protocol.ProviderAccountAddRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		id, cfg, err := d.addProviderAccount(req.Provider, req.Name)
+		d.sendSessionReply(client, protocol.MsgProviderAccountAddResp, sm.RequestID, protocol.ProviderAccountAddResult{Provider: id, Config: d.clientConfig(cfg)}, err)
 		return true
 	}
 	return false
@@ -244,6 +253,45 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 	}
 	d.replaceProviders()
 	return saved, nil
+}
+
+// maxAccountName bounds the name of an account, which every list of agents shows.
+const maxAccountName = 40
+
+// addProviderAccount adds a profile of the agent kind that signs in to an account of its own, and makes the folder for it.
+func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonConfig, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if protocol.ProviderAccountEnv(kind) == "" {
+		return "", protocol.DaemonConfig{}, fmt.Errorf("provider %q cannot have a second account", kind)
+	}
+	if name == "" || utf8.RuneCountInString(name) > maxAccountName {
+		return "", protocol.DaemonConfig{}, fmt.Errorf("an account needs a name of at most %d characters", maxAccountName)
+	}
+	var id, dir string
+	saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+		var conf protocol.ProviderUserConf
+		id, conf = providers.NewAccount(kind, name, func(id string) bool {
+			if _, ok := c.Providers[id]; ok {
+				return true
+			}
+			_, ok := d.providers.Get(id)
+			return ok
+		})
+		dir = providers.AccountDir(conf)
+		if c.Providers == nil {
+			c.Providers = make(map[string]protocol.ProviderUserConf)
+		}
+		c.Providers[id] = conf
+	})
+	if err != nil {
+		return "", protocol.DaemonConfig{}, err
+	}
+	// Codex refuses to start with a folder that is not there.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", protocol.DaemonConfig{}, fmt.Errorf("make the folder of the account: %w", err)
+	}
+	d.replaceProviders()
+	return id, saved, nil
 }
 
 // registerOptionProviders adds the providers Options brought to reg.

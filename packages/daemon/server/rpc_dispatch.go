@@ -445,6 +445,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProviderCommandsReq,
 		protocol.MsgACPCatalogListReq,
 		protocol.MsgACPCatalogAddReq,
+		protocol.MsgProviderAccountAddReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleAgentWorkerRPC(c, sm)
