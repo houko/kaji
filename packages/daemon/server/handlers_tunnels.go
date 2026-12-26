@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"hash/fnv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -44,37 +43,71 @@ func tunnelSlugLabel(v string) string {
 	return b.String()
 }
 
+func appendTunnelSlugLabel(dst []byte, raw string) []byte {
+	start := len(dst)
+	pendingDash := false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			if pendingDash && len(dst) > start {
+				dst = append(dst, '-')
+			}
+			pendingDash = false
+			dst = append(dst, c)
+		} else if len(dst) > start {
+			pendingDash = true
+		}
+	}
+	if len(dst) == start {
+		return append(dst, "untitled"...)
+	}
+	return dst
+}
+
 // serviceTunnelSlug builds "<script>[--<branch>]--<project>", capped at 63 characters with an FNV-1a suffix when longer.
 func serviceTunnelSlug(scriptName, branch, projectName string) string {
-	var parts [3]string
-	n := 0
-	parts[n] = tunnelSlugLabel(scriptName)
-	n++
+	var stack [256]byte
+	buf := appendTunnelSlugLabel(stack[:0], scriptName)
 	if b := strings.TrimSpace(branch); b != "" && b != "main" && b != "master" {
-		parts[n] = tunnelSlugLabel(b)
-		n++
+		buf = append(buf, '-', '-')
+		buf = appendTunnelSlugLabel(buf, b)
 	}
-	parts[n] = tunnelSlugLabel(projectName)
-	n++
-	combined := strings.Join(parts[:n], "--")
+	buf = append(buf, '-', '-')
+	buf = appendTunnelSlugLabel(buf, projectName)
+
 	const maxLen = 63
-	if len(combined) <= maxLen {
-		return combined
+	if len(buf) <= maxLen {
+		return string(buf)
 	}
-	const hexDigits = "0123456789abcdef"
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(combined))
-	sum := h.Sum32()
+	var sum uint32 = 2166136261
+	for _, c := range buf {
+		sum ^= uint32(c)
+		sum *= 16777619
+	}
 	var suffix [8]byte
 	for i := 7; i >= 0; i-- {
 		suffix[i] = hexDigits[sum&0xf]
 		sum >>= 4
 	}
-	prefix := strings.TrimRight(combined[:maxLen-len(suffix)-2], "-")
-	if prefix == "" {
-		prefix = "svc"
+	prefixLen := maxLen - len(suffix) - 2
+	for prefixLen > 0 && buf[prefixLen-1] == '-' {
+		prefixLen--
 	}
-	return prefix + "--" + string(suffix[:])
+	var out [maxLen]byte
+	n := 0
+	if prefixLen == 0 {
+		n = copy(out[:], "svc")
+	} else {
+		n = copy(out[:], buf[:prefixLen])
+	}
+	out[n] = '-'
+	out[n+1] = '-'
+	n += 2
+	n += copy(out[n:], suffix[:])
+	return string(out[:n])
 }
 
 func (d *Daemon) openScriptTunnel(req protocol.ScriptTunnelRequest) (protocol.TunnelExposure, error) {

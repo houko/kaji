@@ -34,6 +34,7 @@ const (
 	SettingsProfiles      = "profiles"
 	SettingsPrompts       = "prompts"
 	SettingsSessionTools  = "session-tools"
+	SettingsMcp           = "mcp"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
@@ -66,6 +67,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsProfiles, SettingsGroupSessions},
 	{SettingsPrompts, SettingsGroupSessions},
 	{SettingsSessionTools, SettingsGroupSessions},
+	{SettingsMcp, SettingsGroupSessions},
 	{SettingsBots, SettingsGroupSessions},
 	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},
@@ -166,6 +168,8 @@ var SettingsIndex = []SettingEntry{
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
+	{"limits.swarm-tasks", SettingsModels, locales.Messages.SettingsLimitsSwarmTasks, []string{"swarm", "budget", "parts"}},
+	{"limits.swarm-workers", SettingsModels, locales.Messages.SettingsLimitsSwarmWorkers, []string{"swarm", "budget", "parallel", "concurrency"}},
 	{"auto-compact.enabled", SettingsModels, locales.Messages.SettingsAutoCompact, []string{"compact", "context window"}},
 	{"auto-compact.threshold", SettingsModels, locales.Messages.SettingsAutoCompactThreshold, []string{"compact", "context", "percent"}},
 	{"auto-compact.instructions", SettingsModels, locales.Messages.SettingsAutoCompactInstructions, []string{"compact", "summary"}},

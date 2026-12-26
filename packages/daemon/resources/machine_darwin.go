@@ -143,6 +143,13 @@ func cfEqual(sc *darwinPowerScratch, a, b uintptr) bool {
 	return byte(r) != 0
 }
 
+// readPowerConcurrent reports whether readOnBattery and readIdleSeconds would spawn slow external tools.
+// When IOKit is loaded (the normal macOS path), both calls run in-process without needing a goroutine.
+func readPowerConcurrent() bool {
+	initDarwinPower()
+	return !darwinPowerReady
+}
+
 // readOnBattery queries IOKit power sources directly via IOPSCopyPowerSourcesInfo / IOPSGetProvidingPowerSourceType, falling back to pmset if IOKit cannot be loaded.
 func readOnBattery(ctx context.Context) (bool, bool) {
 	initDarwinPower()
