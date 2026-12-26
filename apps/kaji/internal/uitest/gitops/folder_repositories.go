@@ -180,6 +180,8 @@ func FolderWorktrees(t *testing.T) {
 		}
 		return ws.ID != ""
 	})
+	// The dialog lies over the header until it has left.
+	app.WaitForGone("id:new-workspace-dialog", 10*time.Second)
 	app.WaitFor("id:btn-folder-repositories >> text:3 repositories", 10*time.Second)
 	app.Press("id:btn-folder-repositories")
 	const list = "id:pane-diff >> id:folder-repositories >> id:folder-repository-"
