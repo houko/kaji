@@ -2194,8 +2194,41 @@ func (c *Client) SaveFileData(ctx context.Context, cwd, relPath string, data []b
 // ErrSaveFileDataUnsupported is SaveFileData's error for a host whose Kaji is too old.
 var ErrSaveFileDataUnsupported = errors.New("the host's Kaji is too old to save this kind of file")
 
+// AddFile adds the size bytes that r gives to the workspace cwd as the new file relPath, or next to what is there already under the next free name, and returns its path. sent, when not nil, hears how much is on its way.
+func (c *Client) AddFile(ctx context.Context, cwd, relPath string, r io.Reader, size int64, executable bool, sent func(int64)) (string, error) {
+	return c.addEntry(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Size: size, Executable: executable}, r, sent)
+}
+
+// AddFolder adds an empty folder to the workspace cwd, as AddFile adds a file.
+func (c *Client) AddFolder(ctx context.Context, cwd, relPath string) (string, error) {
+	return c.addEntry(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Folder: true}, nil, nil)
+}
+
+// ErrAddFilesUnsupported is AddFile's error for a host whose Kaji is too old.
+var ErrAddFilesUnsupported = errors.New("the host's Kaji is too old to add files without replacing others")
+
+func (c *Client) addEntry(ctx context.Context, begin protocol.FileBeginMeta, r io.Reader, sent func(int64)) (string, error) {
+	if !c.ServerInfo().Features.AddFiles {
+		return "", ErrAddFilesUnsupported
+	}
+	begin.Add = true
+	answer, err := c.uploadFrom(ctx, begin, r, sent)
+	if err != nil {
+		return "", err
+	}
+	var out protocol.FileAddResult
+	err = json.Unmarshal(answer, &out)
+	return out.Path, err
+}
+
 // upload sends data as begin describes and returns what the daemon's end frame carries.
 func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data []byte) ([]byte, error) {
+	begin.Size = int64(len(data))
+	return c.uploadFrom(ctx, begin, bytes.NewReader(data), nil)
+}
+
+// uploadFrom sends the begin.Size bytes that r gives. The daemon may refuse them while they are on their way, which ends the upload early.
+func (c *Client) uploadFrom(ctx context.Context, begin protocol.FileBeginMeta, r io.Reader, sent func(int64)) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 8)}
 	c.mu.Lock()
@@ -2207,7 +2240,7 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 		c.mu.Unlock()
 	}()
 
-	begin.Direction, begin.Size = "upload", int64(len(data))
+	begin.Direction = "upload"
 	meta, err := json.Marshal(begin)
 	if err != nil {
 		return nil, err
@@ -2215,17 +2248,7 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
 		return nil, err
 	}
-	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
-		end := min(off+protocol.FileTransferChunkSize, len(data))
-		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, data[off:end])); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)); err != nil {
-		return nil, err
-	}
-	select {
-	case frame, ok := <-fs.ch:
+	answer := func(frame protocol.FileTransferFrame, ok bool) ([]byte, error) {
 		if !ok {
 			return nil, errors.New("connection closed during upload")
 		}
@@ -2233,6 +2256,41 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 			return nil, errors.New(string(frame.Payload))
 		}
 		return frame.Payload, nil
+	}
+	end := protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)
+	// A new file has its place already, so one that is given up has to be ended: too short, it is removed.
+	giveUp := func(err error) ([]byte, error) {
+		if begin.Add {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			_ = c.writeRaw(ctx, websocket.MessageBinary, end)
+		}
+		return nil, err
+	}
+	buf := make([]byte, min(begin.Size, protocol.FileTransferChunkSize))
+	for off := int64(0); off < begin.Size; {
+		select {
+		case frame, ok := <-fs.ch:
+			return answer(frame, ok)
+		default:
+		}
+		n, err := io.ReadFull(r, buf[:min(begin.Size-off, int64(len(buf)))])
+		if err != nil {
+			return giveUp(err)
+		}
+		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, buf[:n])); err != nil {
+			return giveUp(err)
+		}
+		if off += int64(n); sent != nil {
+			sent(off)
+		}
+	}
+	if err := c.writeRaw(ctx, websocket.MessageBinary, end); err != nil {
+		return giveUp(err)
+	}
+	select {
+	case frame, ok := <-fs.ch:
+		return answer(frame, ok)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

@@ -4949,6 +4949,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+windowPicture:
+  message: "手前のウインドウの画像を添付"
+windowPictureNone:
+  message: "画像にできるウインドウが手前にありません"
+windowPictureRefused:
+  message: "Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。"
+windowPictureAllow:
+  message: "許可"
 quickTask:
   message: "クイックタスク"
 shortcutScopeSystem:
@@ -8849,3 +8857,49 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   copyLogs: "すべての行をコピー"
   statusFailed: "稼働状況を読み取れませんでした"
   releasesFailed: "リリースを読み取れませんでした"
+explorerAddFiles:
+  message: "ファイルを追加…"
+explorerDropHint:
+  message: "{folder} に追加"
+explorerAddPreparing:
+  message: "ファイルを準備しています…"
+explorerAddProgress:
+  message: "{name} · {number} / {count}"
+explorerAddStop:
+  message: "停止"
+explorerAddRetry:
+  message: "再試行"
+explorerAddDismiss:
+  message: "閉じる"
+explorerAddFailed:
+  message: "{count, plural, other {# 件を追加できませんでした}}"
+explorerAddFailedMore:
+  message: "{count, plural, other {ほか # 件}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, other {# 件が {folder} に届きませんでした}}"
+explorerAddedOne:
+  message: "{name} を {folder} に追加しました"
+explorerAdded:
+  message: "{count, plural, other {# 件を {folder} に追加しました}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, other {中のリンク # 件は除外しました。}}"
+explorerAddStopped:
+  message: "{count, plural, other {{folder} への追加を # 件で停止しました}}"
+explorerAddTooMany:
+  message: "一度に追加できるのは {count} ファイルまでです"
+explorerAddOffline:
+  message: "このワークスペースのコンピューターに接続していません"
+explorerAddHostOutdated:
+  message: "「{host}」の Kaji は古いためファイルを追加できません。そのホストで更新してください。"
+explorerAddTooLarge:
+  message: "{size} を超えています"
+explorerAddNotAFile:
+  message: "ファイルではありません"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"

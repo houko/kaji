@@ -55,6 +55,7 @@ Agents you manage are now called sessions.
 - A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
 - A file reference in a reply opens at the line, column or range it names, and a right click on it opens the file in another editor, shows it in the files or copies it.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
+- Agents are also found after a start from the Dock when your shell's profile leaves a program running in the background.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - A session you come back to marks where the messages begin that arrived while you were away.
@@ -83,6 +84,9 @@ Agents you manage are now called sessions.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- On a Mac, a key that works in any app can put a picture of the window in front into your message; record it under Settings › Shortcuts, at "Attach a picture of the front window". Nothing is sent until you send it.
+- Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
+- Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 
 ### Connected computers
@@ -95,6 +99,7 @@ Agents you manage are now called sessions.
 - A notification that starts the app, or that belongs to another of your computers, opens its conversation once that computer answers.
 - The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
 - A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
+- A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
 
 ### Messages
 
@@ -125,6 +130,8 @@ Agents you manage are now called sessions.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
+- Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
+- When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 
 ## 0.1.1 - 2026-12-25
 

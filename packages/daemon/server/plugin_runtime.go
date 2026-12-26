@@ -325,8 +325,15 @@ func (d *Daemon) worktreeOwner(wtDir string) string {
 }
 
 func (d *Daemon) recordWorktreeOwner(wtDir, pluginID string) {
+	d.worktreeOwnersMu.Lock()
+	defer d.worktreeOwnersMu.Unlock()
 	vals, err := d.store.GetPluginSettings(worktreeOwnersKey)
-	if err != nil || vals == nil {
+	if err != nil {
+		// Saving now would drop the owners of all other worktrees.
+		d.logger().Warn("worktree manager not recorded", "path", wtDir, "plugin", pluginID, "err", err)
+		return
+	}
+	if vals == nil {
 		vals = map[string]any{}
 	}
 	key := filepath.Clean(wtDir)
@@ -338,7 +345,9 @@ func (d *Daemon) recordWorktreeOwner(wtDir, pluginID string) {
 	} else {
 		vals[key] = pluginID
 	}
-	_ = d.store.SavePluginSettings(worktreeOwnersKey, vals)
+	if err := d.store.SavePluginSettings(worktreeOwnersKey, vals); err != nil {
+		d.logger().Warn("worktree manager not recorded", "path", wtDir, "plugin", pluginID, "err", err)
+	}
 }
 
 // defaultTerminalShell is the shell a wrapped default terminal starts behind the wrap.

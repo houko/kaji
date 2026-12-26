@@ -211,6 +211,10 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
+	// replaceProvidersMu orders the replacements of the provider registry (replaceProviders).
+	replaceProvidersMu sync.Mutex
+	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
+	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   sessionMoves
@@ -282,6 +286,8 @@ type pendingFileUpload struct {
 	buf  []byte
 	// move streams a part of a session move package to the staging area instead of buf (see handlers_move.go).
 	move *moveUpload
+	// add streams a new file of the workspace to its place instead of buf.
+	add *files.NewFile
 }
 
 type wsClient struct {
@@ -300,7 +306,7 @@ type wsClient struct {
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
-	termDetach    map[string]func()
+	termDetach    map[string]func() // what to end when the connection closes, by key (onClose)
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
 
@@ -722,15 +728,22 @@ func (d *Daemon) rebuildClientSnapLocked() {
 	d.clientSnap.Store(&snap)
 }
 
-func (d *Daemon) addClient(c *wsClient) {
+// addClient registers a connection, unless the daemon is closing.
+func (d *Daemon) addClient(c *wsClient) bool {
 	c.subs.attach(&d.subHub, c)
 	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		c.subs.detach()
+		return false
+	}
 	if d.clients == nil {
 		d.clients = make(map[string]*wsClient)
 	}
 	d.clients[c.id] = c
 	d.rebuildClientSnapLocked()
 	d.mu.Unlock()
+	return true
 }
 
 func (d *Daemon) removeClient(c *wsClient) {
@@ -999,7 +1012,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		client.setAuthLocked(true, newSessionPermissions(owner.permissions))
 	}
 
-	d.addClient(client)
+	if !d.addClient(client) {
+		// The listener stays open almost until the end of Close. A client served now would talk to a daemon without sessions and store, and stay connected to it.
+		_ = transport.Close(websocket.StatusGoingAway, "the daemon is closing")
+		return
+	}
 
 	defer func() {
 		d.removeClient(client)
@@ -1181,6 +1198,24 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 	c.sendMu.Unlock()
 }
 
+// onClose has fn end something this client started, at the latest when its connection closes, and takes the place of what key named before. Requests are served beside the connection, so one can finish after it closed; then fn runs at once and onClose returns false.
+func (c *wsClient) onClose(key string, fn func()) bool {
+	c.mu.Lock()
+	open := !c.closed
+	var old func()
+	if open {
+		old = c.termDetach[key]
+		c.termDetach[key] = fn
+	}
+	c.mu.Unlock()
+	if !open {
+		fn()
+	} else if old != nil {
+		old()
+	}
+	return open
+}
+
 func (c *wsClient) close() {
 	c.mu.Lock()
 	if !c.closed {
@@ -1195,6 +1230,9 @@ func (c *wsClient) close() {
 	for _, up := range c.fileUploads {
 		if up.move != nil {
 			up.move.abort()
+		}
+		if up.add != nil {
+			up.add.Abort()
 		}
 	}
 	c.fileUploads = nil
@@ -1278,6 +1316,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
+			AddFiles:                 true,
 			FileRanges:               true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
@@ -1814,6 +1853,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	sendErr := func(msg string) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpError, frame.StreamID, []byte(msg)))
 	}
+	sendAdded := func(path string, err error) {
+		var result []byte
+		if err == nil {
+			result, err = json.Marshal(protocol.FileAddResult{Path: path})
+		}
+		if err != nil {
+			sendErr(err.Error())
+			return
+		}
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, result))
+	}
 	switch frame.Opcode {
 	case protocol.FileOpBegin:
 		var meta protocol.FileBeginMeta
@@ -1868,7 +1918,19 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
-		if meta.Size > 16*1024*1024 {
+		if meta.Add && meta.Folder {
+			path, err := d.files.AddFolder(meta.Cwd, meta.Path)
+			sendAdded(path, err)
+			return
+		}
+		var add *files.NewFile
+		if meta.Add {
+			var err error
+			if add, err = d.files.AddFile(meta.Cwd, meta.Path, meta.Size, meta.Executable); err != nil {
+				sendErr(err.Error())
+				return
+			}
+		} else if meta.Size > 16*1024*1024 {
 			sendErr("upload exceeds 16 MiB limit")
 			return
 		}
@@ -1876,11 +1938,20 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		if client.fileUploads == nil {
 			client.fileUploads = make(map[uint32]*pendingFileUpload)
 		}
-		client.fileUploads[frame.StreamID] = &pendingFileUpload{
-			meta: meta,
-			buf:  make([]byte, 0, min(int(meta.Size), 1024*1024)),
+		prev, closed := client.fileUploads[frame.StreamID], client.closed
+		up := &pendingFileUpload{meta: meta, add: add}
+		if add == nil {
+			up.buf = make([]byte, 0, min(int(meta.Size), 1024*1024))
 		}
+		client.fileUploads[frame.StreamID] = up
 		client.mu.Unlock()
+		if prev != nil && prev.add != nil {
+			prev.add.Abort()
+		}
+		if closed && add != nil {
+			// The connection ended meanwhile, and what it had begun is cleared already.
+			add.Abort()
+		}
 
 	case protocol.FileOpChunk:
 		client.mu.Lock()
@@ -1890,6 +1961,14 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
 				up.move.abort()
+				sendErr(err.Error())
+				return
+			}
+		} else if up != nil && up.add != nil {
+			if _, err := up.add.Write(frame.Payload); err != nil {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.add.Abort()
 				sendErr(err.Error())
 				return
 			}
@@ -1919,6 +1998,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				return
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if up.add != nil {
+			sendAdded(up.add.Finish())
 			return
 		}
 		if up.meta.Save {
@@ -2667,23 +2750,39 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			TerminalID string `json:"terminalId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		// Output that arrives before the snapshot is on its way waits for it: the snapshot does not have it, and would put the screen back to before it.
+		var feedMu sync.Mutex
+		var early [][]byte
+		started := false
 		info, snap, detach, err := d.terminals.Attach(req.TerminalID, client.id, terminal.Subscriber{
 			OnOutput: func(slot uint8, data []byte) {
-				client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data))
+				frame := protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data)
+				feedMu.Lock()
+				defer feedMu.Unlock()
+				if !started {
+					early = append(early, frame)
+					return
+				}
+				client.enqueue(websocket.MessageBinary, frame)
 			},
 		})
-		if err == nil {
-			client.mu.Lock()
-			if old, ok := client.termDetach[req.TerminalID]; ok {
-				old()
-			}
-			client.termDetach[req.TerminalID] = detach
-			client.mu.Unlock()
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
+			return
 		}
-		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
-		if err == nil && len(snap) > 0 {
+		if !client.onClose(req.TerminalID, detach) {
+			return
+		}
+		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, nil)
+		if len(snap) > 0 {
 			client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, info.Slot, snap))
 		}
+		feedMu.Lock()
+		defer feedMu.Unlock()
+		for _, frame := range early {
+			client.enqueue(websocket.MessageBinary, frame)
+		}
+		early, started = nil, true
 
 	case protocol.MsgTerminalKillReq:
 		var req struct {
@@ -2901,7 +3000,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil {
-			d.replaceProviders(saved)
+			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
@@ -2929,7 +3028,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonReloadReq:
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
-			d.replaceProviders(cfg)
+			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
