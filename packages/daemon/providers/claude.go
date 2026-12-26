@@ -443,6 +443,14 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 	return out, nil
 }
 
+// sessionTitle shortens the first prompt of a session to a title.
+func sessionTitle(prompt string) string {
+	if r := []rune(prompt); len(r) > 72 {
+		return string(r[:72]) + "…"
+	}
+	return prompt
+}
+
 func readClaudeSessionMeta(path string) (cwd string, title string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -466,10 +474,7 @@ func readClaudeSessionMeta(path string) (cwd string, title string) {
 				if msg, ok := row["message"].(map[string]any); ok {
 					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
 					if txt != "" {
-						if len(txt) > 72 {
-							txt = txt[:72] + "…"
-						}
-						title = txt
+						title = sessionTitle(txt)
 					}
 				}
 			}
