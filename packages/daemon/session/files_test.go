@@ -26,15 +26,20 @@ func TestSessionFilesNeedNoRepository(t *testing.T) {
 	la.mu.Unlock()
 	root := protocol.CleanSearchPath(dir)
 	at := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	record := func(seq int64, after time.Duration, source string, paths ...string) {
+	record := func(after time.Duration, source string, paths ...string) int64 {
 		t.Helper()
-		if err := st.RecordSessionFiles("se-claude", seq, at.Add(after), paths, source); err != nil {
+		row, err := st.AppendTimelineRow("se-claude", 0, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Changed the files"})
+		if err != nil {
 			t.Fatal(err)
 		}
+		if err := st.RecordSessionFiles("se-claude", row.Seq, at.Add(after), paths, source); err != nil {
+			t.Fatal(err)
+		}
+		return row.Seq
 	}
-	record(10, 0, protocol.SessionFileSourceTool, root+"/docs/plan.md", root+"/gone.txt")
-	record(12, time.Minute, protocol.SessionFileSourceTool, "/elsewhere/notes.md")
-	record(14, 2*time.Minute, protocol.SessionFileSourceDiff, "docs/plan.md")
+	record(0, protocol.SessionFileSourceTool, root+"/docs/plan.md", root+"/gone.txt")
+	record(time.Minute, protocol.SessionFileSourceTool, "/elsewhere/notes.md")
+	last := record(2*time.Minute, protocol.SessionFileSourceDiff, "docs/plan.md")
 
 	res, err := m.SessionFiles("se-claude")
 	if err != nil {
@@ -47,7 +52,7 @@ func TestSessionFilesNeedNoRepository(t *testing.T) {
 		}
 		got[f.Path] = f
 	}
-	if len(res.Files) == 0 || res.Files[0].Path != "docs/plan.md" || res.Files[0].TurnSeq != 14 {
+	if len(res.Files) == 0 || res.Files[0].Path != "docs/plan.md" || res.Files[0].TurnSeq != last {
 		t.Errorf("the file changed last is not first: %+v", res.Files)
 	}
 	if f, ok := got["gone.txt"]; !ok || !f.Deleted {
