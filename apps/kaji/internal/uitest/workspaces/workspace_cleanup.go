@@ -46,7 +46,7 @@ func cleanupWrite(t *testing.T, path string, size int, body string) {
 	}
 }
 
-// seedCleanupWorkspaces creates five demo worktrees on a daemon at home, then rewrites their records the way weeks of use would leave them: last activity days ago, and a merged pull request the PR poller stored. It returns the workspaces by title and the main checkout.
+// seedCleanupWorkspaces creates six demo worktrees on a daemon at home, then rewrites their records the way weeks of use would leave them: last activity days ago, and a merged pull request the PR poller stored. It returns the workspaces by title and the main checkout.
 func seedCleanupWorkspaces(t *testing.T, home string) (map[string]protocol.Workspace, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
@@ -65,14 +65,14 @@ func seedCleanupWorkspaces(t *testing.T, home string) (map[string]protocol.Works
 		t.Fatal(err)
 	}
 	byTitle := map[string]protocol.Workspace{}
-	for _, title := range []string{"checkout-redesign", "search-index", "payment-retry", "pricing-page", "docs-refresh"} {
+	for _, title := range []string{"checkout-redesign", "search-index", "payment-retry", "pricing-page", "invoice-export", "docs-refresh"} {
 		resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Title: title, CreateWorktree: true, BranchName: "feat/" + title, BaseBranch: "main"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		byTitle[title] = resp.Workspace
 	}
-	// checkout-redesign: merged into main; search-index: one unpushed commit; payment-retry: uncommitted edits; pricing-page: an edited .env only it holds.
+	// checkout-redesign: merged into main; search-index: one unpushed commit; payment-retry: uncommitted edits; pricing-page: an edited .env only it holds; invoice-export: a repository in an ignored folder with a commit that is nowhere else.
 	merged := byTitle["checkout-redesign"].Cwd
 	cleanupWrite(t, filepath.Join(merged, "src", "checkout.ts"), 0, "export const checkout = 'v2'\n")
 	cleanupGit(t, merged, "add", "-A")
@@ -87,6 +87,11 @@ func seedCleanupWorkspaces(t *testing.T, home string) (map[string]protocol.Works
 	cleanupWrite(t, filepath.Join(byTitle["payment-retry"].Cwd, "README.md"), 0, "# Acme Store\n\nRetry failed payments.\n")
 	cleanupWrite(t, filepath.Join(byTitle["pricing-page"].Cwd, ".env"), 0, "API_URL=http://localhost:4000\n")
 	cleanupWrite(t, filepath.Join(byTitle["pricing-page"].Cwd, "node_modules", "stripe", "index.js"), 1<<20, "")
+	invoices := byTitle["invoice-export"].Cwd
+	cleanupGit(t, invoices, "init", "-q", "node_modules/pdf-writer")
+	cleanupWrite(t, filepath.Join(invoices, "node_modules", "pdf-writer", "index.js"), 0, "export const write = () => {}\n")
+	cleanupGit(t, filepath.Join(invoices, "node_modules", "pdf-writer"), "add", "-A")
+	cleanupGit(t, filepath.Join(invoices, "node_modules", "pdf-writer"), "commit", "-m", "feat: write tables")
 
 	cfg, err := cl.GetDaemonConfig(ctx)
 	if err != nil {
@@ -104,7 +109,7 @@ func seedCleanupWorkspaces(t *testing.T, home string) (map[string]protocol.Works
 		t.Fatal(err)
 	}
 	defer st.Close()
-	age := map[string]int{"checkout-redesign": 3, "search-index": 21, "payment-retry": 30, "pricing-page": 18, "docs-refresh": 0}
+	age := map[string]int{"checkout-redesign": 3, "search-index": 21, "payment-retry": 30, "pricing-page": 18, "invoice-export": 16, "docs-refresh": 0}
 	for title, ws := range byTitle {
 		cur, ok, err := st.GetWorkspace(ws.ID)
 		if err != nil || !ok {
@@ -154,6 +159,7 @@ func WorkspaceCleanupVisual(t *testing.T) {
 	app.WaitFor("text:Inactive · Unpushed commits", 5*time.Second)
 	app.WaitFor("text:Inactive · Uncommitted changes", 5*time.Second)
 	app.WaitFor("text:Inactive · 1 local file not in the main checkout: .env", 10*time.Second)
+	app.WaitFor("text:Inactive · Unsaved work in another repository: node_modules/pdf-writer", 10*time.Second)
 	app.WaitFor("text:Inactive rule in 14 days", 5*time.Second)
 	app.WaitFor("text:Measure disk usage", 20*time.Second)
 	// Size and reclaimable both read 3.0 MB for the merged worktree, so the text is not unique.

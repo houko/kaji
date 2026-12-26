@@ -34,6 +34,13 @@ func (c *Client) CompactSession(ctx context.Context, req protocol.SessionCompact
 	return out, err
 }
 
+// RemovePermissionRule takes back what the user allowed for the rest of a session.
+func (c *Client) RemovePermissionRule(ctx context.Context, req protocol.PermissionRuleRemoveRequest) (protocol.SessionSnapshot, error) {
+	var out protocol.PermissionRuleRemoveResponse
+	err := c.Call(ctx, protocol.MsgSessionPermissionRuleRemoveReq, req, &out)
+	return out.Session, err
+}
+
 // SetSessionAutoCompact sets a session's auto-compact override, or follows the daemon default again with a nil setting.
 func (c *Client) SetSessionAutoCompact(ctx context.Context, req protocol.SessionAutoCompactSetRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionAutoCompactSetResponse

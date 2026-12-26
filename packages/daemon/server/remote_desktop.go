@@ -8,18 +8,23 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/yldm-ai/kaji/packages/daemon/devices"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startRemoteDesktop creates the remote desktop service over the OS backend; d.opts.RemoteDesktopBackend replaces it in tests.
 func (d *Daemon) startRemoteDesktop(workerBin string) {
-	backend := d.opts.RemoteDesktopBackend
+	backend, attached := d.opts.RemoteDesktopBackend, d.opts.RemoteDesktopDevices
 	if backend == nil {
 		backend = remotedesktop.NewBackend()
+		if attached == nil {
+			attached = devices.New()
+		}
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
 		Backend:         backend,
+		Devices:         attached,
 		Enabled:         func() bool { return d.cfgMgr.Config().RemoteDesktop },
 		SessionsEnabled: func() bool { return d.cfgMgr.Config().SessionComputerUse },
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {

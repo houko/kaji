@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"slices"
@@ -75,7 +76,27 @@ func itoa(v int) string {
 	return itoa(v/10) + string(rune('0'+v%10))
 }
 
+// fakePhone is a phone attached to that computer.
+type fakePhone struct{ fakeScreen }
+
+const phoneID = protocol.FirstDeviceDisplayID
+
+func (*fakePhone) Displays() []protocol.RemoteDisplay {
+	return []protocol.RemoteDisplay{{ID: phoneID, Width: 1080, Height: 2160, Scale: 1, Name: "Pixel 3 XL"}}
+}
+func (f *fakePhone) Screen(id int) remotedesktop.DeviceScreen { return phoneScreen{f} }
+
+type phoneScreen struct{ f *fakePhone }
+
+func (phoneScreen) Capture() (*image.RGBA, error) {
+	return image.NewRGBA(image.Rect(0, 0, 1080, 2160)), nil
+}
+func (s phoneScreen) Input(in protocol.RemoteDesktopInput) error {
+	return s.f.rec(fmt.Sprintf("%s %.2f,%.2f %s%s", in.Kind, in.X, in.Y, in.Key, in.Text))
+}
+
 type computerRig struct {
+	phone   *fakePhone
 	srv     *Server
 	am      *session.Manager
 	screen  *fakeScreen
@@ -98,8 +119,8 @@ func newComputerRig(t *testing.T) *computerRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &computerRig{am: am, screen: &fakeScreen{}, enabled: &atomic.Bool{}}
-	r.svc = remotedesktop.New(remotedesktop.Options{Backend: r.screen, SessionsEnabled: r.enabled.Load})
+	r := &computerRig{am: am, phone: &fakePhone{}, screen: &fakeScreen{}, enabled: &atomic.Bool{}}
+	r.svc = remotedesktop.New(remotedesktop.Options{Backend: r.screen, Devices: r.phone, SessionsEnabled: r.enabled.Load})
 	r.srv = NewServer(st, am, git.NewService(), ExtendedDeps{Ops: &fakeOps{}, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{} }, Computer: computerService{r.svc}})
 	return r
 }
@@ -231,5 +252,39 @@ func TestComputerToolsShutOutAnSessionTheUserStopped(t *testing.T) {
 	r.enabled.Store(true)
 	if res := callTool(t, cs, "computer_screenshot", nil); res.IsError {
 		t.Fatalf("after turning computer use off and on: %q", resultText(res))
+	}
+}
+
+func TestComputerToolsOperateAnAttachedDevice(t *testing.T) {
+	r := newComputerRig(t)
+	r.enabled.Store(true)
+	caller, err := r.am.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, r.srv, caller.ID)
+	call := func(name string, args map[string]any) string {
+		t.Helper()
+		res := callTool(t, cs, name, args)
+		if res.IsError {
+			t.Fatalf("%s: %s", name, resultText(res))
+		}
+		return resultText(res)
+	}
+	if text := call("computer_displays", nil); !strings.Contains(text, "display 1000: Pixel 3 XL, 1080x2160 pixels") || !strings.Contains(text, "display 1: 1280x800 points") {
+		t.Fatalf("displays: %q", text)
+	}
+	// The picture is 640 by 1280.
+	if text := call("computer_screenshot", map[string]any{"displayId": phoneID}); !strings.Contains(text, "640x1280 pixels") {
+		t.Fatalf("screenshot: %q", text)
+	}
+	call("computer_click", map[string]any{"displayId": phoneID, "x": 639, "y": 0})
+	call("computer_type", map[string]any{"displayId": phoneID, "text": "hi"})
+	call("computer_key", map[string]any{"displayId": phoneID, "key": "escape"})
+	if got, want := r.phone.snapshot(), []string{"click 1.00,0.00 ", "text 0.00,0.00 hi", "key 0.00,0.00 escape"}; !slices.Equal(got, want) {
+		t.Fatalf("the phone got %q, want %q", got, want)
+	}
+	if got := r.screen.snapshot(); len(got) != 0 {
+		t.Fatalf("the computer got %q", got)
 	}
 }

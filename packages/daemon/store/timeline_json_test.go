@@ -17,8 +17,8 @@ import (
 
 func TestTimelineItemStructFieldCountGuard(t *testing.T) {
 	// Guard against silent drift if fields are added to protocol.TimelineItem or protocol.ToolCallDetail.
-	if got := reflect.TypeOf(protocol.TimelineItem{}).NumField(); got != 34 {
-		t.Fatalf("protocol.TimelineItem has %d fields (expected 34); update timeline_json.go fast codec", got)
+	if got := reflect.TypeOf(protocol.TimelineItem{}).NumField(); got != 35 {
+		t.Fatalf("protocol.TimelineItem has %d fields (expected 35); update timeline_json.go fast codec", got)
 	}
 	if got := reflect.TypeOf(protocol.ToolCallDetail{}).NumField(); got != 14 {
 		t.Fatalf("protocol.ToolCallDetail has %d fields (expected 14); update timeline_json.go fast codec", got)
@@ -205,6 +205,14 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Type:       protocol.TimelinePlugin,
 				PluginID:   "p1",
 				PluginData: map[string]any{"count": 3},
+			},
+			expectFast: false,
+		},
+		{
+			name: "fallback_retry",
+			item: protocol.TimelineItem{
+				Type:  protocol.TimelineNotification,
+				Retry: &protocol.TurnRetry{Attempt: 1, Max: 5, WaitSeconds: 15, Error: "API Error: 529 Overloaded"},
 			},
 			expectFast: false,
 		},
