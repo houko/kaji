@@ -108,6 +108,7 @@ Agents you manage are now called sessions.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
+- A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
 
 ## 0.1.1 - 2026-12-25
 

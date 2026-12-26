@@ -883,9 +883,23 @@ func (m *Manager) WaitForSession(ctx context.Context, callerID, sessionID string
 
 // withdrawTurnNotice takes the message about the end of childID's turn turnID off the caller's queue, if it still waits there unchanged.
 func (m *Manager) withdrawTurnNotice(callerID, childID, turnID string) {
+	m.withdrawNotice(callerID, childID, func(src protocol.SessionMessageSource) bool { return src.TurnID == turnID })
+}
+
+// withdrawPermissionNotice takes the message about a permission request of childID off every queue it still waits in unchanged. The callers are not looked up by their subscriptions, as one that stopped the child has none any more.
+func (m *Manager) withdrawPermissionNotice(childID, requestID string) {
+	for _, s := range m.List("", false) {
+		if len(s.QueuedMessages) > 0 {
+			m.withdrawNotice(s.ID, childID, func(src protocol.SessionMessageSource) bool { return src.RequestID == requestID })
+		}
+	}
+}
+
+// withdrawNotice takes the notices about childID that match off the caller's queue.
+func (m *Manager) withdrawNotice(callerID, childID string, match func(protocol.SessionMessageSource) bool) {
 	_, _ = m.editQueue(callerID, func(snap protocol.SessionSnapshot) ([]protocol.QueuedMessage, error) {
 		next := slices.DeleteFunc(slices.Clone(snap.QueuedMessages), func(q protocol.QueuedMessage) bool {
-			return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindNotification && q.Source.SessionID == childID && q.Source.TurnID == turnID
+			return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindNotification && q.Source.SessionID == childID && match(*q.Source)
 		})
 		if len(next) == len(snap.QueuedMessages) {
 			return nil, errNoNotice
@@ -945,6 +959,8 @@ type finishNotice struct {
 	work string
 	// retries is how often the child went on after an error before this one.
 	retries int
+	// wait leaves the notice in the caller's queue instead of starting a turn with it.
+	wait bool
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes. followers are the subscriptions there were as the child read as settled: whoever saw that and gave the child more work subscribed to the end of that work, not to this one.
@@ -1049,12 +1065,72 @@ func heldAt(child protocol.SessionSnapshot, turnID string) *protocol.TurnLimit {
 	return child.Limits.Stop
 }
 
-// notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends.
+// notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends. The answer may come meanwhile: clearPendingPermission ends the request before it looks for the notices, so one of the two sides always takes them back.
 func (m *Manager) notifyFinishPermission(child protocol.SessionSnapshot, req protocol.SessionPermissionRequest) {
 	for _, sub := range m.subsForChild(child.ID) {
+		if !m.permissionPending(child.ID, req.ID) {
+			break
+		}
 		r := req
 		m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &r})
 	}
+	if !m.permissionPending(child.ID, req.ID) {
+		m.withdrawPermissionNotice(child.ID, req.ID)
+	}
+}
+
+func (m *Manager) permissionPending(sessionID, requestID string) bool {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return slices.ContainsFunc(la.snap.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == requestID })
+}
+
+// reportCutChildren tells the callers of the sessions whose turn the end of a daemon cut off, as no turn end will do it. A caller whose own turn was cut as well goes on only when the user says so, so it finds the message in its queue.
+func (m *Manager) reportCutChildren() {
+	m.orch.mu.RLock()
+	subs := make([]store.FinishSubscription, 0, len(m.orch.subs))
+	for _, sub := range m.orch.subs {
+		if !sub.Done && sub.Remote == nil && sub.Queued == nil {
+			subs = append(subs, sub)
+		}
+	}
+	m.orch.mu.RUnlock()
+	slices.SortFunc(subs, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for _, sub := range subs {
+		cut, now := m.cutByExit(sub.ChildSessionID)
+		child, _ := m.Get(sub.ChildSessionID)
+		// Messages behind a turn that an earlier daemon settled may be held for a restart and start any moment.
+		if !cut || !now && len(child.QueuedMessages) > 0 {
+			continue
+		}
+		callerCut, _ := m.cutByExit(sub.CallerSessionID)
+		// Without the turn: what the child told its caller during it was not its end.
+		m.endSubscription(sub, child, finishNotice{reason: "was interrupted: " + protocol.TurnCutByExitText, event: protocol.SessionNotificationErrored, wait: callerCut}, "")
+	}
+}
+
+// cutByExit reports whether the last thing a session did was a turn that the end of a daemon cut off, with nothing going on from there, and whether that was the daemon right before this one.
+func (m *Manager) cutByExit(sessionID string) (cut, now bool) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false, false
+	}
+	la.mu.Lock()
+	cutTurnID := la.cutTurnID
+	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || la.reattaching || runsSubagents(la.snap)
+	la.mu.Unlock()
+	if goesOn || m.waitsForLock(sessionID) {
+		return false, false
+	}
+	rows, _, err := m.store.FetchTimelineTail(sessionID, 1, false)
+	if err != nil || len(rows) == 0 || rows[0].Item.Interrupted != protocol.TurnInterruptedDaemonExit {
+		return false, false
+	}
+	return true, rows[0].Item.TurnID == cutTurnID
 }
 
 // releaseOrchestration runs before a session is deleted: callers following it hear it was closed, children waiting on its answer are released, and its own subscriptions, questions and launch config go away.
@@ -1159,7 +1235,21 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Ses
 		Event:     n.event,
 		TurnID:    n.turnID,
 	}
-	_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: caller.ID, Text: body}, src)
+	if n.permission != nil {
+		src.RequestID = n.permission.ID
+	}
+	m.tellCaller(caller.ID, body, src, n.wait)
+}
+
+// tellCaller sends a session a notice. With wait it starts no turn: the notice stays in the queue behind the next one.
+func (m *Manager) tellCaller(callerID, text string, src *protocol.SessionMessageSource, wait bool) {
+	if !wait {
+		_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: callerID, Text: text}, src)
+		return
+	}
+	_, _ = m.editQueue(callerID, func(snap protocol.SessionSnapshot) ([]protocol.QueuedMessage, error) {
+		return append(slices.Clone(snap.QueuedMessages), protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}), nil
+	})
 }
 
 func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice, lastAssistant string) string {

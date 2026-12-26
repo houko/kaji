@@ -195,6 +195,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
+		cutTurnID := ""
 		// A turn that goes on reports its calls again.
 		a.Activity = ""
 		if a.WorkFolder != "" {
@@ -208,6 +209,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+			cutTurnID = a.ActiveTurnID
 			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
 		}
@@ -218,8 +220,16 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
+		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
+		if n := len(a.QueuedMessages); n > 0 {
+			a.QueuedMessages = slices.DeleteFunc(a.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.Source != nil && q.Source.RequestID != "" })
+			if len(a.QueuedMessages) < n {
+				a, _ = st.SaveSession(a)
+			}
+		}
 		la := &liveSession{
 			snap:            a,
+			cutTurnID:       cutTurnID,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
@@ -1357,6 +1367,7 @@ func (m *Manager) clearPendingPermission(la *liveSession, permID, decision strin
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
+	m.withdrawPermissionNotice(saved.ID, permID)
 }
 
 // ResolvePermission delivers the user's permission decision to a paused turn.

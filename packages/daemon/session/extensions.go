@@ -159,7 +159,7 @@ func (m *Manager) CaptureRunningForRestart() int {
 	return count
 }
 
-// ResumeRecoveredSessions dispatches a continuation prompt to any sessions marked during shutdown.
+// ResumeRecoveredSessions dispatches a continuation prompt to any sessions marked during shutdown, and tells the callers of those that do not go on.
 func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	if strings.TrimSpace(resumePrompt) == "" {
 		resumePrompt = "Daemon restarted while your turn was in progress. Review workspace state and continue cleanly."
@@ -187,5 +187,6 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 			Text:      resumePrompt,
 		})
 	}
+	m.reportCutChildren()
 	return len(ids)
 }
