@@ -7,6 +7,7 @@ Agents you manage are now called sessions.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
+- Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.

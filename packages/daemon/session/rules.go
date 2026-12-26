@@ -127,7 +127,7 @@ func (m *Manager) ProposeRule(sessionID, text, reason string) (protocol.RuleProp
 	}
 	// Snapshots handed out earlier share the slice, so it is replaced and never changed.
 	la.snap.RuleProposals = append(slices.Clip(la.snap.RuleProposals), p)
-	_, err := m.saveAndUnlock(la)
+	_, err = m.saveAndUnlock(la)
 	return p, err
 }
 
