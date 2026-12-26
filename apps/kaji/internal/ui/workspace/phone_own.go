@@ -57,7 +57,7 @@ func (t *phoneThread) ownSheet(cx *core.Scope) core.Node {
 				}
 			}),
 			core.Show{When: older, Then: func(cx *core.Scope) core.Node {
-				return phone.ActionRow{TestID: "thread-own-older", Icon: lucide.History, Text: func() string { return locales.TimelineLoadOlder(cx) }, Disabled: func() bool { v := t.View.Get(); return v == nil || v.LoadingOlder.Get() }, OnPress: func() { t.app.LoadOlderTimeline(core.Untracked(cx, t.sessionID)) }}
+				return phone.ActionRow{TestID: "thread-own-older", Icon: lucide.RotateCcwClock, Text: func() string { return locales.TimelineLoadOlder(cx) }, Disabled: func() bool { v := t.View.Get(); return v == nil || v.LoadingOlder.Get() }, OnPress: func() { t.app.LoadOlderTimeline(core.Untracked(cx, t.sessionID)) }}
 			}},
 		}}
 	})}}
