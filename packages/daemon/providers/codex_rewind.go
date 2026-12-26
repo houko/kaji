@@ -139,6 +139,9 @@ func rewindCodexThread(ctx context.Context, rpc codexCaller, in codexRewindInput
 		if err != nil {
 			return "", err
 		}
+		if rolled.Thread.Turns != nil && len(rolled.Thread.Turns) == 0 {
+			return "", errCodexNoTurnLeft
+		}
 		return rolled.Thread.ID, nil
 	}
 
@@ -154,13 +157,16 @@ func rewindCodexThread(ctx context.Context, rpc codexCaller, in codexRewindInput
 	return forked.Thread.ID, nil
 }
 
-// codexFirstDroppedTurn returns the id of the earliest of the thread's last dropTurns turns.
+// errCodexNoTurnLeft refuses a rewind to before the first turn. The prompt of that turn may have brought the earlier conversation with it, which a thread without turns no longer has.
+var errCodexNoTurnLeft = fmt.Errorf("codex thread would have no turn left: %w", ErrRewindUnsupported)
+
+// codexFirstDroppedTurn returns the id of the earliest of the thread's last dropTurns turns, which another turn comes before.
 func codexFirstDroppedTurn(ctx context.Context, rpc codexCaller, threadID, historyMode string, dropTurns int) (string, error) {
 	var ids []string
 	if historyMode == "paginated" {
 		raw, err := rpc.call(ctx, "thread/turns/list", map[string]any{
 			"threadId":      threadID,
-			"limit":         dropTurns,
+			"limit":         dropTurns + 1,
 			"sortDirection": "desc",
 			"itemsView":     "notLoaded",
 		})
@@ -187,17 +193,18 @@ func codexFirstDroppedTurn(ctx context.Context, rpc codexCaller, threadID, histo
 		for _, t := range thread.Thread.Turns {
 			ids = append(ids, t.ID)
 		}
-		if len(ids) > dropTurns {
-			ids = ids[len(ids)-dropTurns:]
-		}
 	}
 	if len(ids) < dropTurns {
 		return "", fmt.Errorf("codex thread has %d turns, cannot drop %d", len(ids), dropTurns)
 	}
-	if ids[0] == "" {
+	if len(ids) == dropTurns {
+		return "", errCodexNoTurnLeft
+	}
+	first := ids[len(ids)-dropTurns]
+	if first == "" {
 		return "", errors.New("codex did not report the turn to rewind to")
 	}
-	return ids[0], nil
+	return first, nil
 }
 
 func codexThreadCall(ctx context.Context, rpc codexCaller, method string, params any) (codexThreadResponse, error) {

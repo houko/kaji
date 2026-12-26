@@ -149,7 +149,7 @@ func TestRewindCodexThreadForksBeforeTurnWithoutRollback(t *testing.T) {
 
 	f = &fakeCodex{results: map[string]string{
 		"thread/read":       `{"thread":{"id":"t-old","historyMode":"paginated"}}`,
-		"thread/turns/list": `{"data":[{"id":"turn-9"},{"id":"turn-8"}]}`,
+		"thread/turns/list": `{"data":[{"id":"turn-9"},{"id":"turn-8"},{"id":"turn-7"}]}`,
 		"thread/fork":       `{"thread":{"id":"t-new"}}`,
 	}}
 	if _, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2, RollbackAvailable: true}); err != nil {
@@ -165,6 +165,31 @@ func TestRewindCodexThreadForksBeforeTurnWithoutRollback(t *testing.T) {
 	}}
 	if _, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2}); err == nil {
 		t.Fatal("expected dropping more turns than the thread has to fail before forking")
+	}
+}
+
+// The first turn of a thread may have brought the earlier conversation with it, so a thread without any turn is not the same as the conversation before it.
+func TestRewindCodexThreadRefusesToDropEveryTurn(t *testing.T) {
+	for name, f := range map[string]*fakeCodex{
+		"rollback": {results: map[string]string{
+			"thread/read":     `{"thread":{"id":"t-old"}}`,
+			"thread/fork":     `{"thread":{"id":"t-fork"}}`,
+			"thread/rollback": `{"thread":{"id":"t-fork","turns":[]}}`,
+		}},
+		"legacy": {results: map[string]string{
+			"thread/read":       `{"thread":{"id":"t-old"}}`,
+			"thread/read+turns": `{"thread":{"id":"t-old","turns":[{"id":"turn-1"},{"id":"turn-2"}]}}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		}},
+		"paginated": {results: map[string]string{
+			"thread/read":       `{"thread":{"id":"t-old","historyMode":"paginated"}}`,
+			"thread/turns/list": `{"data":[{"id":"turn-2"},{"id":"turn-1"}]}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		}},
+	} {
+		if id, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2, RollbackAvailable: name == "rollback"}); err == nil {
+			t.Errorf("%s: got thread %s, want a refusal", name, id)
+		}
 	}
 }
 
