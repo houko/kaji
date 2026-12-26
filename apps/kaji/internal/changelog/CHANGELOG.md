@@ -96,6 +96,7 @@ Agents you manage are now called sessions.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - The find bar of an open file marks the matches and goes from one to the next with Return and Shift+Return, Replace changes the one you are at, and undo takes it back.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
+- While a session works, its current step is named once, in the title of its steps, and that title no longer spins while the session waits for your answer.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
