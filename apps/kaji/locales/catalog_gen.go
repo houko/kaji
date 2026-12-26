@@ -3529,6 +3529,9 @@ const (
 	textLinkOpenInKaji
 	textLinkOpenInSystem
 	textBrowserDownloadPageClosed
+	textBrowserLoadFailed
+	textBrowserRecentPages
+	textBrowserForgetPage
 	textBrowserDownloadsAllow
 	textBrowserDownloading
 	textBrowserDownloadEnded
@@ -5427,6 +5430,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textBrowserEditAddress
+	textBrowserReloadPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -7502,6 +7507,9 @@ var keyOfText = [numTexts]string{
 	"linkOpenInKaji",
 	"linkOpenInSystem",
 	"browserDownloadPageClosed",
+	"browserLoadFailed",
+	"browserRecentPages",
+	"browserForgetPage",
 	"browserDownloadsAllow",
 	"browserDownloading",
 	"browserDownloadEnded",
@@ -9400,6 +9408,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"browserEditAddress",
+	"browserReloadPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -11473,6 +11483,9 @@ Reset viewport
 Open in Kaji's browser
 Open in the system browser
 its page was closed
+This page could not be loaded
+Recent pages
+Forget this page
 Allow
 Downloading…
 Not downloaded
@@ -13371,6 +13384,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Edit Address
+Reload Page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -15444,6 +15459,9 @@ Kaji のセットアップに失敗しました
 Kaji のブラウザーで開く
 システムのブラウザーで開く
 ページが閉じられました
+このページを読み込めませんでした
+最近のページ
+このページを履歴から削除
 許可
 ダウンロード中…
 ダウンロードできませんでした
@@ -17342,6 +17360,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+アドレスを編集
+ページを再読み込み
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -19415,6 +19435,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 在 Kaji 浏览器中打开
 在系统浏览器中打开
 网页已关闭
+无法打开此网页
+最近访问的网页
+从记录中移除此网页
 允许
 正在下载…
 未下载
@@ -21313,6 +21336,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+编辑地址
+重新加载页面
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -57049,6 +57074,33 @@ func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
 
+// BrowserLoadFailed says "This page could not be loaded"
+// in the language the app shows under cx.
+//
+// Title in place of a page; its address and the system's reason follow.
+func BrowserLoadFailed(cx *core.Scope) string { return textFor(cx, textBrowserLoadFailed) }
+
+// BrowserLoadFailed is the package's BrowserLoadFailed in the language of msgs.
+func (msgs Messages) BrowserLoadFailed() string { return msgs.text(textBrowserLoadFailed) }
+
+// BrowserRecentPages says "Recent pages"
+// in the language the app shows under cx.
+//
+// Names the list under the address of the browser.
+func BrowserRecentPages(cx *core.Scope) string { return textFor(cx, textBrowserRecentPages) }
+
+// BrowserRecentPages is the package's BrowserRecentPages in the language of msgs.
+func (msgs Messages) BrowserRecentPages() string { return msgs.text(textBrowserRecentPages) }
+
+// BrowserForgetPage says "Forget this page"
+// in the language the app shows under cx.
+//
+// Takes a page off the list of recent ones.
+func BrowserForgetPage(cx *core.Scope) string { return textFor(cx, textBrowserForgetPage) }
+
+// BrowserForgetPage is the package's BrowserForgetPage in the language of msgs.
+func (msgs Messages) BrowserForgetPage() string { return msgs.text(textBrowserForgetPage) }
+
 // BrowserDownloadsHeld says "{address} wants to download more files"
 // in the language the app shows under cx.
 //
@@ -85854,6 +85906,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// BrowserEditAddress says "Edit Address"
+// in the language the app shows under cx.
+func BrowserEditAddress(cx *core.Scope) string { return textFor(cx, textBrowserEditAddress) }
+
+// BrowserEditAddress is the package's BrowserEditAddress in the language of msgs.
+func (msgs Messages) BrowserEditAddress() string { return msgs.text(textBrowserEditAddress) }
+
+// BrowserReloadPage says "Reload Page"
+// in the language the app shows under cx.
+func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserReloadPage) }
+
+// BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
+func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
 
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.

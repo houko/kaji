@@ -182,6 +182,10 @@ Agents you manage are now called sessions.
 - On Android a web page that gives one file after another has to ask first, as on other devices.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 - The large message box keeps Send and its other buttons in view when the window is small.
+- When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
+- The browser offers the pages you were at under its address as you type; the arrow keys pick one, and each can be forgotten.
+- In the browser, Command+L or Ctrl+L goes to the address, Command+R or Ctrl+R reloads the page, and a tab shows the title of its page.
+- Going to another pane or another tab no longer loads the page in the browser again: the pages seen last stay as they are for 20 minutes, and the others give their memory back until you return to them.
 
 ### Connected computers
 
@@ -261,6 +265,7 @@ Agents you manage are now called sessions.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
+- Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 
 ## 0.1.1 - 2026-12-25
 

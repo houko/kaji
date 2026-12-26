@@ -45,6 +45,9 @@ type browserModel struct {
 	toggleDesignMode     func()
 	captureActiveElement func()
 	handleWebMessage     func(id, raw string)
+	// selected reports that text is selected in the shown page, and quote adds it to the message.
+	selected func() bool
+	quote    func()
 	// loaded turns design mode on in the page tab id has loaded.
 	loaded func(id string)
 }
@@ -273,6 +276,13 @@ return 'design-mode-disabled';
 		}
 	}
 
+	bar.open = navigate
+	bar.recent = func(query string) []state.RecentPage {
+		t, _ := activeTab()
+		return br.RecentPages(t.Profile, query, t.URL)
+	}
+	bar.forget = br.ForgetPage
+
 	addTab := func(targetURL string) {
 		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
 			// A tab beside one of a profile is most likely about the same account.
@@ -284,10 +294,10 @@ return 'design-mode-disabled';
 		}
 	}
 
-	// Every workspace shows at least one tab.
+	// Every workspace shows at least one tab, once its browser is looked at: the pages of others may only be waiting under another pane.
 	cx.Effect(func() {
 		ws := wsID()
-		if ws == "" {
+		if ws == "" || app.ActivePane.Get() != state.PaneBrowser && app.SplitPane.Get() != state.PaneBrowser {
 			return
 		}
 		cx.Untrack(func() {
@@ -356,7 +366,7 @@ return 'design-mode-disabled';
 				navigate(cmd.URL)
 				reply(true, app.BrowserURL.GetUntracked(), "")
 			case "reload":
-				webRef.Reload()
+				app.Browser.Reload(core.Untracked(cx, activeID))
 				reply(true, "reloaded", "")
 			case "click":
 				webRef.SendInput(core.WebClick(core.Points(cmd.X), core.Points(cmd.Y)))
@@ -381,13 +391,16 @@ return 'design-mode-disabled';
 		})
 	})
 
+	empty := func() bool {
+		t, ok := activeTab()
+		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
+	}
 	return &browserModel{
 		app: app, bar: bar, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
-		empty: func() bool {
-			t, ok := activeTab()
-			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
-		},
+		empty:    empty,
+		selected: func() bool { return !empty() && br.Console.Get()[activeID()].Selected },
+		quote:    func() { br.QuoteSelection(core.Untracked(cx, activeID)) },
 		loaded: func(id string) {
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
 				evalActive(designModeEnableJS, func(_ string, _ error) {})
@@ -400,7 +413,7 @@ return 'design-mode-disabled';
 func (b *browserModel) stack(cx *core.Scope) core.Node {
 	app, br := b.app, b.app.Browser
 	empty, wsID, activeID := b.empty, b.wsID, b.activeID
-	// Every tab keeps a live web view so sessions can drive background tabs; only the workspace's shown tab is visible.
+	// The tabs that are awake keep a live web view, so that sessions can drive background tabs; only the workspace's shown tab is visible.
 	return core.View{
 		TestID: "browser-tab-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},
@@ -434,11 +447,16 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	landing := func() bool {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
+	field := &core.Ref{}
+	cx.Cleanup(br.OnEditAddress(func() {
+		field.Focus()
+		field.SetSelection(0, core.UTF16Len(bar.text.GetUntracked()))
+	}))
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: bar.submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.submit(bar.text.GetUntracked()) }}
 	}
 
 	return core.View{
@@ -508,9 +526,9 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	theme.Icon(tabIcon, 12, colors.Muted),
 																	core.Text{
-																		ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
+																		ContentFunc: func() string { return item().Label() },
 																		MaxLines:    1,
-																		Style:       core.Style{FontSize: 11.5},
+																		Style:       core.Style{FontSize: 11.5, MaxWidth: core.Pt(180)},
 																		StyleFunc: func() core.Style {
 																			if isActive() {
 																				return core.Style{Color: colors.Text()}
@@ -591,15 +609,16 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      26,
 								LabelFunc: func() string { return locales.BrowserReload(cx) },
 								OnPress: func() {
-									if ref := activeRef(); ref != nil {
-										ref.Reload()
-									}
+									br.Reload(core.Untracked(cx, activeID))
 								},
 							},
 							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
 								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
 								goButton(ui.ButtonSecondary),
 							),
+							core.Show{When: b.selected, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "btn-browser-quote", TextFunc: func() string { return locales.ComposerQuote(cx) }, Icon: lucide.TextQuote, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: b.quote}
+							}},
 							motion.Action{
 								TestID:   "btn-browser-design-mode",
 								TextFunc: func() string { return locales.BrowserDesignMode(cx) },

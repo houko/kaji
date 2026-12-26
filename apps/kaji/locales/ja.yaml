@@ -4801,6 +4801,12 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserLoadFailed:
+  message: "このページを読み込めませんでした"
+browserRecentPages:
+  message: "最近のページ"
+browserForgetPage:
+  message: "このページを履歴から削除"
 browserDownloadsHeld:
   message: "{address} がさらにファイルをダウンロードしようとしています"
 browserDownloadsAllow:
@@ -9163,6 +9169,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserEditAddress:
+  message: アドレスを編集
+browserReloadPage:
+  message: ページを再読み込み
 browserReopenTab:
   message: 閉じたブラウザタブを開き直す
 shortcutPromptPrevious:
