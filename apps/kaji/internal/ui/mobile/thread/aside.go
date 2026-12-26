@@ -184,13 +184,13 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 	}}
 }
 
-// asideCount is how many things go on beside the turn: a goal, work in the background, sub-agents and side chats (tracked).
+// asideCount is how many things go on beside the turn: a goal, loops, work in the background, sub-agents and side chats (tracked).
 func (t *phoneThread) asideCount() int {
 	a := t.Session()
 	if a == nil {
 		return 0
 	}
-	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID))
+	n := len(a.BackgroundWork) + len(workspace.ChildSessions(t.App, a.ID)) + len(workspace.VisibleProviderSubagents(a)) + len(t.App.SideChatsOf(a.ID)) + len(t.App.Loops(a.ID))
 	if a.Goal != nil {
 		n++
 	}
@@ -206,6 +206,8 @@ func (t *phoneThread) beside(cx *core.Scope) core.Node {
 				switch subs := workspace.VisibleProviderSubagents(a); {
 				case a.Goal != nil:
 					return a.Goal.Objective
+				case len(t.App.Loops(a.ID)) > 0:
+					return workspace.LoopTitle(cx, t.App.Loops(a.ID))
 				case len(a.BackgroundWork) > 0:
 					return backgroundTitle(cx, a.BackgroundWork[0])
 				case len(subs) > 0:
@@ -256,7 +258,7 @@ func (r asideRow) Render(cx *core.Scope) core.Node {
 	}}
 }
 
-// besideSheet lists the goal, the work in the background, the sub-agents and the side chats of the session.
+// besideSheet lists the goal, the loops, the work in the background, the sub-agents and the side chats of the session.
 func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 	app, colors := t.App, t.colors
 	session := func() protocol.SessionSnapshot {
@@ -296,6 +298,22 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 				phone.Hairline(cx, reviewui.StepEdge),
 			}
 		}},
+		core.Each(func() []protocol.Schedule { return app.Loops(session().ID) }, func(sc protocol.Schedule) string { return sc.ID }, func(cx *core.Scope, sc func() protocol.Schedule, _ func() int) core.Node {
+			id := core.Untracked(cx, sc).ID
+			return core.Group{
+				asideRow{TestID: "loop-row-" + id, Icon: icon(lucide.Repeat), Text: func() string { return sc().Prompt }, Detail: func() string { return workspace.LoopDetail(cx, sc(), cx.WallTime()) }},
+				phone.ActionRow{TestID: "loop-pause-" + id, Icon: lucide.CirclePause, Text: func() string {
+					if sc().Paused {
+						return locales.SchedulesResume(cx)
+					}
+					return locales.SchedulesPause(cx)
+				}, OnPress: func() { cur := core.Untracked(cx, sc); app.SetSchedulePaused(cur, !cur.Paused) }},
+				core.Show{When: app.HasLoops, Then: func(cx *core.Scope) core.Node {
+					return phone.ActionRow{TestID: "loop-stop-" + id, Icon: lucide.X, Danger: true, Text: func() string { return locales.LoopStop(cx) }, OnPress: func() { app.StopLoop(id) }}
+				}},
+				phone.Hairline(cx, reviewui.StepEdge),
+			}
+		}),
 		core.EachFunc(func() []protocol.BackgroundWorkItem { return session().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, workspace.EqualBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 			now, stopping := workspace.EverySecond(cx), core.NewSignal(cx, false)
 			first := core.Untracked(cx, it)

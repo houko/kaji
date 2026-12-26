@@ -2411,6 +2411,8 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/goal":
 		s.handleGoalCommand(text, rawArgs)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(s.SelectedSessionID.GetUntracked(), text, rawArgs, len(s.PendingAttachments.GetUntracked()), func() { s.ComposerDraft.Set(text) })
 	case "/fork":
 		if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
 			s.ForkSession(agID, 0)

@@ -5571,6 +5571,32 @@ goalNeedsSession:
   message: 先选择一个会话再设置目标
 goalNoAttachments:
   message: /goal 不能带附件
+loopTitle:
+  message: "重复提示词"
+loopFor:
+  message: "最长时间"
+loopStart:
+  message: "开始循环"
+loopStop:
+  message: "停止循环"
+loopRuns:
+  message: "已运行 {count} 次"
+loopRunsOf:
+  message: "已运行 {done}/{max} 次"
+loopCount:
+  message: "{count} 个循环"
+loopEnds:
+  message: "{time} 结束"
+loopUntil:
+  message: "直到“{condition}”"
+loopUntilExample:
+  message: "部署已上线"
+loopNeedsSession:
+  message: "先选择一个会话再重复提示词"
+loopNoAttachments:
+  message: "/loop 不能带附件"
+schedulesUntil:
+  message: "结束条件"
 goalCommandUsage:
   message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:

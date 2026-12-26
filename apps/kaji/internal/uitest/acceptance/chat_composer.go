@@ -75,7 +75,7 @@ func AcceptChatComposer(t *testing.T) {
 	// 1. Completions: "/" lists the slash commands, "@" the workspace's files.
 	app.Type("id:session-composer", "/")
 	// The app's own commands /compact, /btw and /export are listed, and the built-in saved prompts after them once they load.
-	for _, name := range []string{"/goal", "/compact", "/btw", "/export", "/restack"} {
+	for _, name := range []string{"/goal", "/loop", "/compact", "/btw", "/export", "/restack"} {
 		app.WaitFor("id:session-composer-suggestions >> text:"+name, 3*time.Second)
 	}
 	app.Settle()

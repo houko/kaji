@@ -123,6 +123,7 @@ func TestKajiFailedUpload(t *testing.T)            { chat.FailedUpload(t) }
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
 func TestKajiQuickReplies(t *testing.T)            { chat.QuickReplies(t) }
 func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
+func TestKajiLoops(t *testing.T)                   { chat.Loops(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }

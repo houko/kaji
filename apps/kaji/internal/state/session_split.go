@@ -315,9 +315,14 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	if s.sendEdit(s.Chat.SessionDraftKey(sessionID), sessionID, text, s.SplitAttachments.GetUntracked()) {
 		return
 	}
-	if strings.HasPrefix(text, "/") && s.handleSplitSlashCommand(sessionID, text) {
+	if strings.HasPrefix(text, "/") {
+		// Clear first: a command that does not run puts its text back.
+		draft := s.SplitDraft.GetUntracked()
 		s.SplitDraft.Set("")
-		return
+		if s.handleSplitSlashCommand(sessionID, text) {
+			return
+		}
+		s.SplitDraft.Set(draft)
 	}
 	key := s.Chat.SessionDraftKey(sessionID)
 	if s.Chat.waitsForUpload(key) {
@@ -347,7 +352,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	}()
 }
 
-// handleSplitSlashCommand runs the client commands that act on the session a composer belongs to against the split session: /exit archives it and /fork forks it. The others reach the session as text.
+// handleSplitSlashCommand runs the client commands that act on the session a composer belongs to against the split session: /exit archives it, /fork forks it and /loop repeats a prompt in it. The others reach the session as text.
 func (s *AppState) handleSplitSlashCommand(sessionID, text string) bool {
 	fields := strings.Fields(text)
 	bare := len(fields) == 1 && len(s.SplitAttachments.GetUntracked()) == 0
@@ -361,6 +366,8 @@ func (s *AppState) handleSplitSlashCommand(sessionID, text string) bool {
 	case "/fork":
 		s.ForkSession(sessionID, 0)
 		return true
+	case "/loop":
+		return s.handleLoopCommand(sessionID, text, strings.TrimSpace(strings.TrimPrefix(text, fields[0])), len(s.SplitAttachments.GetUntracked()), func() { s.SplitDraft.Set(text) })
 	}
 	return false
 }

@@ -5571,6 +5571,32 @@ goalNeedsSession:
   message: ゴールを設定するセッションを選択してください
 goalNoAttachments:
   message: /goal には添付ファイルを付けられません
+loopTitle:
+  message: "プロンプトを繰り返す"
+loopFor:
+  message: "最長"
+loopStart:
+  message: "ループを開始"
+loopStop:
+  message: "ループを停止"
+loopRuns:
+  message: "{count} 回実行"
+loopRunsOf:
+  message: "{max} 回中 {done} 回実行"
+loopCount:
+  message: "ループ {count} 件"
+loopEnds:
+  message: "{time} に終了"
+loopUntil:
+  message: "「{condition}」まで"
+loopUntilExample:
+  message: "デプロイが公開された"
+loopNeedsSession:
+  message: "プロンプトを繰り返すセッションを選択してください"
+loopNoAttachments:
+  message: "/loop には添付ファイルを付けられません"
+schedulesUntil:
+  message: "終了条件"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:

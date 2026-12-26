@@ -61,6 +61,8 @@ type scheduleForm struct {
 	mode      *core.Signal[string]
 	thinking  *core.Signal[string]
 	maxRuns   *core.Signal[string]
+	// until is the condition the schedule ends on; empty means none.
+	until *core.Signal[string]
 	// timeLimit is a duration such as 45m; empty means no limit.
 	timeLimit *core.Signal[string]
 	isolation *core.Signal[string]
@@ -91,6 +93,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		mode:      core.NewSignal(cx, ""),
 		thinking:  core.NewSignal(cx, ""),
 		maxRuns:   core.NewSignal(cx, ""),
+		until:     core.NewSignal(cx, ""),
 		timeLimit: core.NewSignal(cx, ""),
 		isolation: core.NewSignal(cx, protocol.ScheduleIsolationNone),
 		archive:   core.NewSignal(cx, false),
@@ -130,6 +133,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.mode.Set("")
 	f.thinking.Set("")
 	f.maxRuns.Set("")
+	f.until.Set("")
 	f.timeLimit.Set("")
 	f.isolation.Set(protocol.ScheduleIsolationNone)
 	f.archive.Set(false)
@@ -193,6 +197,7 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	} else {
 		f.maxRuns.Set("")
 	}
+	f.until.Set(sc.Until)
 	f.timeLimit.Set("")
 	if sc.TimeLimitMinutes > 0 {
 		f.timeLimit.Set(protocol.FormatEveryDuration(sc.TimeLimit()))
@@ -272,6 +277,10 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 			return sc, fmt.Errorf("%s: %q", maxRunsLabel, raw)
 		}
 		sc.MaxRuns = n
+	}
+	sc.Until = ""
+	if !once {
+		sc.Until = strings.TrimSpace(f.until.GetUntracked())
 	}
 	sc.TimeLimitMinutes = 0
 	if raw := strings.TrimSpace(f.timeLimit.GetUntracked()); raw != "" {
@@ -681,6 +690,12 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					Control:   formControl(motion.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
 				}
 			},
+			"until": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.SchedulesUntil(cx) },
+					Control:   formControl(motion.Input{TestID: "sched-until", Value: form.until.Get, OnChange: form.until.Set, PlaceholderFunc: func() string { return locales.LoopUntilExample(cx) }, LabelFunc: func() string { return locales.SchedulesUntil(cx) }}),
+				}
+			},
 			"preRun": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
@@ -752,6 +767,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 			if !once {
 				keys = append(keys, "maxRuns")
+				if app.HasLoops() {
+					keys = append(keys, "until")
+				}
 			}
 			if app.ServerInfo.Get().Features.ScheduleOnce {
 				keys = append(keys, "timeLimit")
@@ -764,7 +782,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "at", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
-			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
+			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "until", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
 		for _, k := range rowOrder {
 			rows = append(rows, core.Show{When: func() bool { return slices.Contains(visibleRows(), k) }, Then: rowNodes[k]})

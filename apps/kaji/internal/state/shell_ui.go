@@ -158,6 +158,8 @@ type ShellUIState struct {
 	SnoozeCustomWS       *core.Signal[string]
 	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.
 	SendLaterSession *core.Signal[string]
+	// LoopDraft is the loop the open dialog sets up, its SessionID "" while the dialog is closed.
+	LoopDraft *core.Signal[LoopDraft]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -279,6 +281,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarSnoozeMenu:         core.NewSignal(cx, ""),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		SendLaterSession:          core.NewSignal(cx, ""),
+		LoopDraft:                 core.NewSignal(cx, LoopDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),

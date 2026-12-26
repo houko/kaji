@@ -159,6 +159,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 				Style:    core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
 					goalChip(cx, app, sessionID),
+					splitLoops(cx, app, sessionID),
 					shipChip(cx, app, sessionID),
 					core.View{
 						Style: core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(640)},

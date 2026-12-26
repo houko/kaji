@@ -20,9 +20,10 @@ const (
 	trayQueue  = "queue"
 	trayLater  = "later"
 	trayGoal   = "goal"
+	trayLoop   = "loop"
 )
 
-// composerTray is the one row of chips above the composer for what goes on without waiting on the user: the messages waiting for their host, the session's queue, the messages waiting for their time, its goal, its tracks, its shipping and the checkout's changes. A chip counts its items and opens its drawer above the row, one at a time; the diff chip opens the Diff pane.
+// composerTray is the one row of chips above the composer for what goes on without waiting on the user: the messages waiting for their host, the session's queue, the messages waiting for their time, its goal, its loops, its tracks, its shipping and the checkout's changes. A chip counts its items and opens its drawer above the row, one at a time; the diff chip opens the Diff pane.
 func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) core.Node {
 	sessionID := app.SelectedSessionID.Get
 	tracks := newComposerTracks(cx, app, timeline)
@@ -45,6 +46,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		}
 		return nil
 	}
+	loops := func() []protocol.Schedule { return app.Loops(sessionID()) }
 	has := func(item string) bool {
 		switch item {
 		case trayOutbox:
@@ -55,6 +57,8 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 			return len(later()) > 0
 		case trayGoal:
 			return goal() != nil
+		case trayLoop:
+			return len(loops()) > 0
 		}
 		return tracks.has(item)
 	}
@@ -63,7 +67,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
 	}
 	shown := func() bool {
-		for _, item := range []string{trayOutbox, trayQueue, trayLater, trayGoal, trackTasks, trackBackground, trackSubagents, trackSideChats} {
+		for _, item := range []string{trayOutbox, trayQueue, trayLater, trayGoal, trayLoop, trackTasks, trackBackground, trackSubagents, trackSideChats} {
 			if has(item) {
 				return true
 			}
@@ -108,6 +112,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 			}
 			return ""
 		}),
+		loopChip(cx, app, loops, func() bool { return active(trayLoop) }, func() { toggle(trayLoop) }),
 	}
 	row = append(row, tracks.pills(cx, active, toggle)...)
 	row = append(row,
@@ -129,6 +134,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return sessionQueueDrawer(cx, app, sessionID) }},
 						motion.Reveal{When: func() bool { return active(trayLater) }, Then: func(cx *core.Scope) core.Node { return laterDrawer(cx, app, sessionID, later) }},
 						motion.Reveal{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, sessionID) }},
+						motion.Reveal{When: func() bool { return active(trayLoop) }, Then: func(cx *core.Scope) core.Node { return loopDrawer(cx, app, loops) }},
 						tracks.panel(cx, open.Get),
 						core.View{
 							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
