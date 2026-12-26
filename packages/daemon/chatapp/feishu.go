@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,7 +176,8 @@ func feishuMessage(e *larkim.P2MessageReceiveV1, me string) (Message, bool) {
 	}
 	mentioned := false
 	var names []string
-	for _, who := range m.Mentions {
+	// From the last one, because @_user_1 is also the start of @_user_10.
+	for _, who := range slices.Backward(m.Mentions) {
 		name := "@" + larkcore.StringValue(who.Name)
 		if who.Id != nil && me != "" && larkcore.StringValue(who.Id.OpenId) == me {
 			mentioned, name = true, ""
