@@ -51,8 +51,14 @@ func TestImportBoundaries(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && !in(pkg, ui+"shell") {
+			if in(imported, ui+"mobile") && !in(pkg, ui+"mobile") && !(pkg == ui+"shell" && imported == ui+"mobile") {
 				t.Errorf("%s imports the phone's shell, which only internal/ui/shell may", path)
+			}
+			if in(pkg, ui+"mobile") && (in(imported, ui+"shell") || in(imported, ui+"studio") || imported == ui+"modals") {
+				t.Errorf("%s imports desktop entry point %s", path, imported)
+			}
+			if pkg == ui+"mobile" && (imported == ui+"screens" || imported == ui+"sidebar" || imported == ui+"workspace") {
+				t.Errorf("%s must route to a mobile page, got %s", path, imported)
 			}
 			if in(pkg, ui+"hostview") && slices.ContainsFunc(layouts, func(l string) bool { return in(imported, l) }) {
 				t.Errorf("%s imports %s, but hostview is shared by the layouts and may know none", path, imported)
@@ -63,7 +69,7 @@ func TestImportBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"mobile", "shell", "hostview"} {
+	for _, name := range []string{"mobile", "mobile/pages", "mobile/spaces", "mobile/thread", "phone/sheets", "shell", "hostview"} {
 		if !seen[ui+name] {
 			t.Errorf("found no files of internal/ui/%s, so the test checks nothing", name)
 		}
