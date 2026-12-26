@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,6 +84,16 @@ func fakeClaude() {
 			}
 		}
 	}
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	defer func() {
+		// "slow-exit" makes it take a moment to end its background shells, which it only does when it is terminated.
+		if _, err := os.Stat("slow-exit"); err == nil {
+			<-term
+			time.Sleep(300 * time.Millisecond)
+			_ = os.WriteFile("cleaned-up", nil, 0o600)
+		}
+	}()
 	answers := make(chan string, 1)
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)

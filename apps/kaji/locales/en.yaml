@@ -903,6 +903,16 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsCodeFont:
+  message: Code font
+settingsChatWidth:
+  message: Chat width
+settingsChatWidthStandard:
+  message: Standard
+settingsChatWidthWide:
+  message: Wide
+settingsChatWidthFull:
+  message: Full width
 terminalFont:
   message: "Terminal font"
 terminalFontSystem:
@@ -4022,6 +4032,8 @@ explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
+explorerReadFailed:
+  message: "Couldn't read this folder"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
@@ -9030,3 +9042,21 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
+cloudflareToken:
+  message: "API token"
+  description: Label of the field for the Cloudflare API token.
+cloudflareCreateToken:
+  message: "Create a token"
+  description: Opens the token form at Cloudflare.
+cloudflareRefused:
+  message: "Cloudflare does not accept this token."
+cloudflareNoAccount:
+  message: "This token reaches no account or website."
+cloudflareUnreachable:
+  message: "Could not reach Cloudflare: {reason}"
+cloudflareNotKept:
+  message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
+cloudflareNotForgotten:
+  message: "The keychain did not delete the token: {reason}"
+cloudflareNotRead:
+  message: "The keychain could not be read: {reason}"

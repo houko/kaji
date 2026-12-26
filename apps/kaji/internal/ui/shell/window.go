@@ -18,7 +18,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 	}
 	app.Shell.OpenWindowWithWS = func(wsID string) {
 		hostURL, laterHost := activeHostURL(app)
-		opts := state.BootOptions{DaemonURL: hostURL, SkipFirstRun: true, Tailnet: app.Tailnet}
+		opts := state.BootOptions{DaemonURL: hostURL, SkipFirstRun: true, Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
 		title := locales.AppName(cx)
 		key := ""
 		if wsID != "" {

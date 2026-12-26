@@ -83,6 +83,9 @@ func TestDeviceStream(t *testing.T) {
 		t.Fatalf("start = %+v, %v", resp, err)
 	}
 	defer s.Stop("c", 1)
+	if s.ScreenWatched() {
+		t.Fatal("a phone's screen counts as the computer's")
+	}
 	frame, err := protocol.DecodeRemoteDesktopFrame(out.next(t))
 	if err != nil || frame.Header.CursorX != -1 {
 		t.Fatalf("frame = %+v, %v", frame.Header, err)

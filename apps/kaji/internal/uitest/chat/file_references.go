@@ -47,6 +47,10 @@ func FileReferences(t *testing.T) {
 		t.Errorf("the path copied is %q, want %q", app.Clipboard, want)
 	}
 
+	if got := app.DragFilesOut("id:reply-file-pkg/ferry.go:120-122", core.DragCopied); !slices.Equal(got, []string{filepath.Join(dir, "pkg", "ferry.go")}) {
+		t.Errorf("dragging a reference carries %q", got)
+	}
+
 	app.Press("id:reply-file-pkg/ferry.go:120-122")
 	app.WaitFor("id:code-editor", 5*time.Second)
 	app.WaitFor("text:/line 120$/", 5*time.Second)

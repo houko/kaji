@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -29,9 +32,11 @@ type surfaceDaemon struct {
 	fails map[string]string
 	held  map[string]chan struct{}
 	asked map[string]int
-	fresh int                 // requests that asked to look anew
-	cwds  map[string][]string // the folders each kind of request was about
-	gone  string              // the repository of /folder that was deleted
+	// files are the contents of files, and watched the files that are subscribed to, by subscription.
+	files, watched map[string]string
+	fresh          int                 // requests that asked to look anew
+	cwds           map[string][]string // the folders each kind of request was about
+	gone           string              // the repository of /folder that was deleted
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -73,8 +78,10 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		return nil
 	}
 	var req struct {
-		Cwd   string `json:"cwd"`
-		Fresh bool   `json:"fresh"`
+		Cwd            string `json:"cwd"`
+		Path           string `json:"path"`
+		SubscriptionID string `json:"subscriptionId"`
+		Fresh          bool   `json:"fresh"`
 	}
 	_ = json.Unmarshal(sm.Data, &req)
 	name := req.Cwd[min(1, len(req.Cwd)):]
@@ -114,6 +121,8 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		reply.Data, _ = json.Marshal(protocol.MetadataTranslateResponse{Text: ask.Language + ": " + ask.Text})
 	case protocol.MsgAbortSessionReq:
 		reply.Data = []byte(`{"aborted":true}`)
+	case protocol.MsgFileReadReq, protocol.MsgFileSubscribeReq, protocol.MsgFileUnsubscribeReq:
+		reply.Data = d.file(sm.Type, req.Cwd+"/"+req.Path, req.SubscriptionID)
 	default:
 		reply.Type, reply.Error = protocol.MsgRPCError, "not supported"
 	}
@@ -146,6 +155,45 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		}
 	}()
 	return nil
+}
+
+// file answers a request about a file, whose content is also its revision.
+func (d *surfaceDaemon) file(kind, path, sub string) json.RawMessage {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	content, ok := d.files[path]
+	var out any
+	switch kind {
+	case protocol.MsgFileReadReq:
+		out = protocol.FileReadResponse{Path: filepath.Base(path), Content: content, Revision: content}
+	case protocol.MsgFileSubscribeReq:
+		sub = fmt.Sprintf("file-%d", d.asked[kind])
+		d.watched[sub] = path
+		version := protocol.FileVersion{Status: protocol.FileVersionReady, Revision: content}
+		if !ok {
+			version = protocol.FileVersion{Status: protocol.FileVersionMissing}
+		}
+		out = protocol.FileSubscribeResponse{SubscriptionID: sub, Initial: version}
+	default:
+		delete(d.watched, sub)
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
+// write changes a file on the daemon's disk, or deletes it when content is empty.
+func (d *surfaceDaemon) write(path, content string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.files[path] = content; content == "" {
+		delete(d.files, path)
+	}
+}
+
+func (d *surfaceDaemon) watches() map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.watched)
 }
 
 // fail makes the daemon refuse requests of these kinds with why, or answer them again when why is empty.
@@ -213,7 +261,7 @@ var surfaceReads = []string{protocol.MsgFileListReq, protocol.MsgCheckoutStatusR
 
 func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 	t.Helper()
-	d := &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}}
+	d := &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, files: map[string]string{}, watched: map[string]string{}}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		// Without a URL the app would connect to the daemon that runs on this machine.
@@ -422,4 +470,102 @@ func TestStopThatFailsSaysSo(t *testing.T) {
 	d.fail("the session does not answer", protocol.MsgAbortSessionReq)
 	s.StopActiveSession()
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:the session does not answer") })
+}
+
+// openWatched opens a file of the selected workspace and waits until the daemon reports its changes.
+func openWatched(app *nsgotest.App, s *AppState, path string) {
+	s.OpenFile(path)
+	app.WaitUntil(5*time.Second, func() bool { return watchOf(s, path) != "" })
+}
+
+// watchOf is the subscription of the tab of path.
+func watchOf(s *AppState, path string) string {
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Path == path {
+			return t.SubscriptionID
+		}
+	}
+	return ""
+}
+
+// The files open in a workspace may change while the user is in another one.
+func TestReturningToAWorkspaceShowsItsFilesAsTheyAre(t *testing.T) {
+	const path = "notes.md"
+	for name, c := range map[string]struct {
+		typed, disk       string
+		away              bool
+		content, original string
+		state             string
+	}{
+		"changed":                         {disk: "two", content: "two", original: "two"},
+		"changed over unsaved edits":      {typed: "mine", disk: "two", content: "mine", original: "one", state: DiskChanged},
+		"deleted":                         {content: "one", original: "one", state: DiskDeleted},
+		"changed while the host was away": {disk: "two", away: true, content: "two", original: "two"},
+		"not changed, with unsaved edits": {typed: "mine", disk: "one", content: "mine", original: "one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, s, d := startSurfaceApp(t)
+			d.write("/a/"+path, "one")
+			s.SelectWorkspace("a")
+			openWatched(app, s, path)
+			if c.typed != "" {
+				s.UpdateOpenFileContent(c.typed)
+			}
+			s.SelectWorkspace("b")
+			app.WaitUntil(5*time.Second, func() bool { return len(d.watches()) == 0 })
+			d.write("/a/"+path, c.disk)
+			cl := s.Client()
+			if c.away {
+				s.mu.Lock()
+				s.client = nil
+				s.mu.Unlock()
+			}
+			s.SelectWorkspace("a")
+			if c.away {
+				app.Settle()
+				s.mu.Lock()
+				s.client = cl
+				s.mu.Unlock()
+				s.resubscribeOpenFiles()
+			}
+			tab := func() OpenFileTab { return s.OpenFiles.GetUntracked()[0] }
+			app.WaitUntil(5*time.Second, func() bool {
+				return tab().SubscriptionID != "" && tab().DiskState == c.state && tab().Content == c.content && tab().Original == c.original
+			})
+			settleAnswers(app)
+			if got := tab(); got.DiskState != c.state || got.Content != c.content || s.OpenFileContent.GetUntracked() != c.content {
+				t.Fatalf("the tab shows %+v", got)
+			}
+			if got := d.watches(); len(got) != 1 || got[tab().SubscriptionID] != "/a/"+path {
+				t.Fatalf("the daemon watches %v for the tab with %q", got, tab().SubscriptionID)
+			}
+		})
+	}
+}
+
+// The answers of visits that are over arrive after the user came back, and both workspaces have a file of that name.
+func TestSwitchingBackAtOnceKeepsOneWatch(t *testing.T) {
+	const path = "notes.md"
+	app, s, d := startSurfaceApp(t)
+	d.write("/a/"+path, "one")
+	d.write("/b/"+path, "other")
+	for _, ws := range []string{"b", "a"} {
+		s.SelectWorkspace(ws)
+		openWatched(app, s, path)
+	}
+	release := d.hold(protocol.MsgFileSubscribeReq)
+	asked := d.times(protocol.MsgFileSubscribeReq)
+	for _, ws := range []string{"b", "a", "b", "a"} {
+		s.SelectWorkspace(ws)
+	}
+	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgFileSubscribeReq) == asked+4 })
+	release()
+	app.WaitUntil(5*time.Second, func() bool { return watchOf(s, path) != "" && len(d.watches()) == 1 })
+	settleAnswers(app)
+	if got := d.watches(); len(got) != 1 || got[watchOf(s, path)] != "/a/"+path {
+		t.Fatalf("the daemon watches %v for the tab with %q", got, watchOf(s, path))
+	}
+	if got := s.OpenFileContent.GetUntracked(); got != "one" {
+		t.Fatalf("the tab shows %q", got)
+	}
 }

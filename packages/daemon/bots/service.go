@@ -69,26 +69,28 @@ type Service struct {
 	doneCh          chan struct{}
 	primaryFallback string // used only when deps.SetPrimaryBotID is nil (unit tests)
 
-	groupMu           sync.Mutex
-	groupTurns        map[string]*groupTurnTracker // sessionID -> active group turn
-	pendingGroupTurns map[string]*groupTurnTracker // "groupID:botID" -> turn created before sessionID is known
-	groupRunGen       map[string]uint64            // groupID -> generation incremented on Stop/Clear/Delete
-	unsubSessions     func()
+	memoryMu sync.Mutex // guards every read-modify-write of the memory files of bots and groups
+
+	groupMu       sync.Mutex
+	groupTurns    map[string][]*groupTurnTracker // sessionID -> group turns that have not ended, in the order they were sent
+	groupRunGen   map[string]uint64              // groupID -> generation incremented on Stop/Clear/Delete
+	groupWakes    map[string]*sync.Mutex         // groupID -> held while its bots are woken, so two messages do not start two sessions for one bot
+	unsubSessions func()
 }
 
 // NewService constructs a Bots service.
 func NewService(deps Deps) *Service {
 	s := &Service{
-		deps:              deps,
-		studioCancels:     make(map[string]context.CancelFunc),
-		queueWake:         make(chan struct{}, 1),
-		reportWake:        make(chan struct{}, 1),
-		practiceStart:     make(chan func(error), 1),
-		stopCh:            make(chan struct{}),
-		doneCh:            make(chan struct{}),
-		groupTurns:        make(map[string]*groupTurnTracker),
-		pendingGroupTurns: make(map[string]*groupTurnTracker),
-		groupRunGen:       make(map[string]uint64),
+		deps:          deps,
+		studioCancels: make(map[string]context.CancelFunc),
+		queueWake:     make(chan struct{}, 1),
+		reportWake:    make(chan struct{}, 1),
+		practiceStart: make(chan func(error), 1),
+		stopCh:        make(chan struct{}),
+		doneCh:        make(chan struct{}),
+		groupTurns:    make(map[string][]*groupTurnTracker),
+		groupRunGen:   make(map[string]uint64),
+		groupWakes:    make(map[string]*sync.Mutex),
 	}
 	if deps.Sessions != nil {
 		s.unsubSessions = deps.Sessions.Subscribe("bots-groups", session.Listener{
@@ -635,6 +637,31 @@ func (s *Service) SetMemory(req protocol.BotTextUpdateRequest) (protocol.BotMemo
 		return protocol.BotMemorySnapshot{}, err
 	}
 	cleaned, _ := RedactSecretLines(req.Content)
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
+	if _, err := WriteMemory(b.Dir, cleaned, true); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+// AppendMemory adds one note to MEMORY.md, unless it is already there.
+func (s *Service) AppendMemory(req protocol.BotTextUpdateRequest) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	content := req.Content
+	if strings.TrimSpace(snap.Memory) != "" {
+		content = appendNote(snap.Memory, content)
+	}
+	cleaned, _ := RedactSecretLines(content)
 	if _, err := WriteMemory(b.Dir, cleaned, true); err != nil {
 		return protocol.BotMemorySnapshot{}, err
 	}
@@ -670,6 +697,8 @@ func (s *Service) RunMemoryUpkeep(ctx context.Context, idOrHandle string) (proto
 	if err != nil {
 		return protocol.BotMemoryUpkeepResult{}, err
 	}
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
 	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
 	if err != nil {
 		return protocol.BotMemoryUpkeepResult{}, err
@@ -761,6 +790,8 @@ func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, err
 	if err != nil {
 		return protocol.BotMemorySnapshot{}, err
 	}
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
 	if err := UndoMemory(b.Dir); err != nil {
 		return protocol.BotMemorySnapshot{}, err
 	}
@@ -1244,11 +1275,9 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 	// Reassigning to a bot wakes it with the handoff; assigning to yourself does not wake a bot.
 	if saved.AssigneeType == "bot" && s.deps.Sessions != nil {
 		handoff := fmt.Sprintf("Handoff: item #%d (%s) was assigned to you. Summary: %s. %s", saved.Number, saved.Title, saved.Summary, strings.TrimSpace(req.Note))
-		_, _ = s.Chat(ctx, protocol.BotChatRequest{
-			BotID:  saved.BotID,
-			Prompt: handoff,
-			ItemID: saved.ID,
-		})
+		if saved, err = s.resumeItem(ctx, saved, handoff); err != nil {
+			return protocol.BotItem{}, err
+		}
 	}
 
 	if s.deps.OnItemChanged != nil {
@@ -2049,6 +2078,7 @@ func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotI
 
 	var soulParts, memParts []string
 	pausedSchedules := 0
+	topics, abilities := map[string]bool{}, map[string]bool{}
 	for _, entry := range plan.ComesOver {
 		if excluded[strings.ToLower(entry.Source)] || excluded[strings.ToLower(entry.Label)] {
 			continue
@@ -2059,9 +2089,13 @@ func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotI
 		case "memory":
 			memParts = append(memParts, entry.Content)
 		case "topic":
-			_, _ = WriteMemoryTopic(bot.Dir, entry.Label, entry.Content)
+			if _, err := WriteMemoryTopic(bot.Dir, importSlug(topics, entry.Label, "note"), entry.Content); err != nil {
+				return protocol.BotImportApplyResponse{}, fmt.Errorf("import %s: %w", entry.Source, err)
+			}
 		case "skill":
-			_, _ = WriteSkill(bot.Dir, entry.Label, entry.Content)
+			if _, err := WriteSkill(bot.Dir, importSlug(abilities, entry.Label, "ability"), entry.Content); err != nil {
+				return protocol.BotImportApplyResponse{}, fmt.Errorf("import %s: %w", entry.Source, err)
+			}
 		case "schedule":
 			if s.deps.CreateSchedule != nil {
 				_, scErr := s.deps.CreateSchedule(protocol.Schedule{
@@ -2084,10 +2118,14 @@ func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotI
 	}
 
 	if len(soulParts) > 0 {
-		_ = WriteSoul(bot.Dir, strings.Join(soulParts, "\n\n---\n\n"))
+		if err := WriteSoul(bot.Dir, strings.Join(soulParts, "\n\n---\n\n")); err != nil {
+			return protocol.BotImportApplyResponse{}, err
+		}
 	}
 	if len(memParts) > 0 {
-		_, _ = WriteMemory(bot.Dir, strings.Join(memParts, "\n\n"), false)
+		if _, err := WriteMemory(bot.Dir, strings.Join(memParts, "\n\n"), false); err != nil {
+			return protocol.BotImportApplyResponse{}, err
+		}
 	}
 
 	memSnap, err := ReadMemorySnapshot(bot.ID, bot.Dir)

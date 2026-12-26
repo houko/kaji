@@ -249,6 +249,7 @@ func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInP
 func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 	navigation.NotificationActionsAndRetirement(t)
 }
+func TestKajiNotificationReplies(t *testing.T) { navigation.NotificationReplies(t) }
 func TestKajiNotificationActionsToastFallback(t *testing.T) {
 	navigation.NotificationActionsToastFallback(t)
 }
@@ -296,6 +297,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionV
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
+func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }
@@ -318,6 +320,9 @@ func TestKajiFirstRunReadOnlyDevice(t *testing.T)         { settings.FirstRunRea
 func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
 func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
+func TestKajiCloudflare(t *testing.T)                     { settings.Cloudflare(t) }
+func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareLeaving(t) }
+func TestKajiCloudflarePhone(t *testing.T)                { settings.CloudflarePhone(t) }
 func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }
 func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
@@ -362,6 +367,8 @@ func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFiles
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
 func TestKajiFileQuotes(t *testing.T)                    { workspaces.FileQuotes(t) }
+func TestKajiFileFind(t *testing.T)                      { workspaces.FileFind(t) }
+func TestKajiFilePlace(t *testing.T)                     { workspaces.FilePlace(t) }
 func TestKajiBrowserConsole(t *testing.T)                { workspaces.BrowserConsole(t) }
 func TestKajiBrowserProfiles(t *testing.T)               { workspaces.BrowserProfiles(t) }
 func TestKajiBrowserProfilesPhone(t *testing.T)          { workspaces.BrowserProfilesPhone(t) }

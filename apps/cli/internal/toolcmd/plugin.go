@@ -3,6 +3,7 @@
 package toolcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -182,7 +183,11 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 				return err
 			}
 			var proposals []protocol.PluginUpdateProposal
+			var unchecked error
 			for _, pv := range previews {
+				if pv.Outcome == "error" {
+					unchecked = errors.Join(unchecked, fmt.Errorf("check %s: %s", pv.PluginID, pv.Error))
+				}
 				if pv.Proposal != nil {
 					proposals = append(proposals, *pv.Proposal)
 				}
@@ -204,7 +209,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 				if cmdutil.StructuredOutput() || cmdutil.FlagQuiet {
 					cmdutil.PrintOutput(previews, func() {})
 				}
-				return nil
+				return unchecked
 			}
 			// The question waits for a person, so the connection is opened again after it.
 			if !updYes && !explicit {
@@ -226,7 +231,13 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 						fmt.Println(line)
 					}
 				})
-				return nil
+				failed := unchecked
+				for _, r := range results {
+					if r.Outcome != "updated" {
+						failed = errors.Join(failed, fmt.Errorf("update %s: %s", r.PluginID, cmp.Or(r.Error, r.Outcome)))
+					}
+				}
+				return failed
 			})
 		},
 	}
