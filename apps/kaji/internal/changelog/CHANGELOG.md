@@ -27,6 +27,7 @@ Agents you manage are now called sessions.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.
 - A file or folder you delete in the file list goes to the trash of its computer, with an Undo right after, and `kaji file delete` does the same unless you pass `--permanent`.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
+- GitHub can now deliver pull request events to the control center itself through a signed webhook, set with `pull_request_events.webhook`, so they arrive at once and without polling; a new event tells when all checks of a pull request passed.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.

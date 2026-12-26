@@ -31,6 +31,7 @@ const (
 type pullRequestEvents struct {
 	d       *Daemon
 	watcher *repowatch.Watcher
+	hook    *gitHubHook
 	stop    context.CancelFunc
 	done    chan struct{}
 
@@ -54,7 +55,9 @@ func (d *Daemon) startPullRequestEvents() {
 		Emit:     p.emit,
 		Logf:     func(format string, args ...any) { d.logger().Warn(fmt.Sprintf(format, args...)) },
 		Interval: d.opts.ChangeRequestPollInterval,
+		Settle:   d.opts.ChangeRequestPollInterval,
 	})
+	p.hook = &gitHubHook{d: d, deliver: p.watcher.Deliver}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.stop, p.done = cancel, make(chan struct{})
 	p.watcher.Start()
@@ -80,6 +83,7 @@ func (d *Daemon) startPullRequestEvents() {
 func (p *pullRequestEvents) close() {
 	p.stop()
 	<-p.done
+	p.hook.close()
 	p.watcher.Close()
 }
 
@@ -89,6 +93,8 @@ func (p *pullRequestEvents) sync(ctx context.Context) {
 	if !cfg.ControlCenter.Enabled && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
 		off := false
 		p.watcher.Sync(nil, protocol.PullRequestEventsConfig{Enabled: &off})
+		p.hook.sync("")
+		p.watcher.Listening(false)
 		return
 	}
 	p.findRemotes(ctx)
@@ -99,9 +105,20 @@ func (p *pullRequestEvents) sync(ctx context.Context) {
 			used = append(used, o.Session.Repository)
 		}
 	}
-	if ctx.Err() == nil {
-		p.watcher.Sync(used, cfg.PullRequestEvents)
+	if ctx.Err() != nil {
+		return
 	}
+	p.watcher.Sync(used, cfg.PullRequestEvents)
+	addr := cfg.PullRequestEvents.Webhook.Listen
+	if !cfg.PullRequestEvents.Watches() || p.d.opts.StudioPractice {
+		addr = ""
+	}
+	opened, open := p.hook.sync(addr)
+	if opened {
+		// The port may have been another one until now.
+		p.watcher.Listening(false)
+	}
+	p.watcher.Listening(open)
 }
 
 // findRemotes looks up the origin of projects that had none when they were added.
