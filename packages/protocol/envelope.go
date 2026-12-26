@@ -97,6 +97,8 @@ type ServerFeatures struct {
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
 	ControlCenter bool `json:"controlCenter,omitempty"`
+	// ControlPages advertises control.pages.request and control.link.create.request.
+	ControlPages bool `json:"controlPages,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.

@@ -215,6 +215,9 @@ func NewDaemonStatusCmd() *cobra.Command {
 					rpcErr = err
 				} else {
 					out["rpc"] = st
+					if pages := cmdutil.ControlPages(ctx, cl); pages != nil {
+						out["pages"] = pages
+					}
 					mismatch := cli.Differs(DaemonBuild(st))
 					out["buildMismatch"] = mismatch
 					// Another daemon may answer on the port of a home whose own does not run.
@@ -252,6 +255,14 @@ func NewDaemonStatusCmd() *cobra.Command {
 					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
+				}
+				if pages, ok := out["pages"].(*protocol.ControlPages); ok {
+					if pages.Error != "" {
+						fmt.Printf("Pages:    not open on %s (%s)\n", pages.Listen, pages.Error)
+					}
+					for _, p := range pages.URLs {
+						fmt.Printf("Pages:    %s and %s (%s)\n", strings.TrimSuffix(p.URL, protocol.ControlPath)+protocol.FleetPath, protocol.ControlPath, p.Network)
+					}
 				}
 				if binary, ok := out["pinnedBinary"]; ok {
 					hint := ""

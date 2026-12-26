@@ -448,6 +448,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgControlStatusReq:                reqDaemonRead,
 	protocol.MsgControlTaskRegisterReq:          reqWorkspaceManage,
 	protocol.MsgControlDigestReq:                reqDaemonRead,
+	protocol.MsgControlPagesReq:                 reqDaemonRead,
+	protocol.MsgControlLinkCreateReq:            reqAccessManage,
 	protocol.MsgClusterActionReq:                reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
