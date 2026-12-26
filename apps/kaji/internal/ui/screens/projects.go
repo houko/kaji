@@ -12,6 +12,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mcpview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/secretsview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -96,7 +98,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.BookOpen, func() string {
+			ScreenHeader(cx, app, lucide.BookOpen, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
 					return p.Name
 				}
@@ -112,7 +114,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 					Children: []core.Node{
 						// A phone's header has room for one ＋, which offers both ways to add a project.
 						core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-							return phoneMenu(cx, "projects-header-add", lucide.Plus, func() string { return locales.ProjectsAdd(cx) }, func(closeThen func(func()) func()) []core.Node {
+							return prefsui.PhoneMenu(cx, "projects-header-add", lucide.Plus, func() string { return locales.ProjectsAdd(cx) }, func(closeThen func(func()) func()) []core.Node {
 								return []core.Node{
 									motion.MenuItem{TestID: "projects-add-folder-item", Icon: lucide.FolderPlus, TextFunc: func() string { return locales.ProjectsAdd(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectFolder) })},
 									motion.MenuItem{TestID: "projects-clone-item", Icon: lucide.GitBranch, TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectClone) })},
@@ -196,12 +198,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 										Children: []core.Node{
 											core.Show{When: func() bool { return !detailShown() && isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
-												return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, equalProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+												return phone.Column("archive-shelf", core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 													return phone.Lined(cx, phone.Row{
 														TestID: "projects-row-" + item().ID,
 														Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Folder},
 														Title:  func() string { return item().Name },
-														Detail: func() string { return projectPlace(item().Path) }, DetailMono: true,
+														Detail: func() string { return companydata.ProjectPlace(item().Path) }, DetailMono: true,
 														OnPress: func() {
 															app.SelectedProjID.Set(item().ID)
 															detailOpen.Set(true)
@@ -217,7 +219,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 														}
 														return core.Style{}
 													}, Children: []core.Node{
-														core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, equalProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+														core.EachFunc(app.Projects.Get, func(p protocol.Project) string { return p.ID }, companydata.EqualProject, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 															selected := func() bool { return app.SelectedProjID.Get() == item().ID }
 															return motion.Button{TestID: "projects-row-" + item().ID, LabelFunc: func() string { return item().Name }, Selected: selected, OnPress: func(core.PressEvent) {
 																app.SelectedProjID.Set(item().ID)

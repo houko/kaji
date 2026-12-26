@@ -38,7 +38,7 @@ func (q *editorQuote) selectionChanged(sels []editor.Selection) {
 	// Several selections have no single place to quote from.
 	text := q.ref.SelectedText()
 	// A match of the find bar is selected by the app, not by the user.
-	match := q.app.PaneFindOpen.GetUntracked() && strings.EqualFold(text, findQuery(q.app))
+	match := q.app.PaneFindOpen.GetUntracked() && strings.EqualFold(text, FindQuery(q.app))
 	q.selected.Set(len(sels) == 1 && sels[0].Anchor != sels[0].Head && strings.TrimSpace(text) != "" && !match)
 	q.put()
 }

@@ -6,7 +6,9 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -23,7 +25,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return state.MirrorSource{}
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return workspaceMirrorSheet(cx, app, source)
+		return sheetui.WorkspaceMirrorSheet(cx, app, source)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-mirror-dialog",
@@ -52,7 +54,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					modalField(cx, func() string { return locales.WorkspaceMirrorCheckout(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.WorkspaceMirrorCheckout(cx) }, "",
 						core.View{
 							Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart},
 							Children: []core.Node{

@@ -502,6 +502,12 @@ var errCleanupRunning = errors.New("a workspace cleanup run is already in progre
 
 // runWorkspaceCleanup runs the rules over every workspace, or cleans up the listed ones, and records the receipt. Each workspace is re-evaluated from fresh evidence right before it is touched, and rule runs never force.
 func (d *Daemon) runWorkspaceCleanup(trigger string, req protocol.WorkspaceCleanupRunRequest) (protocol.WorkspaceCleanupRun, error) {
+	manual := len(req.WorkspaceIDs) > 0
+	return d.cleanUpWorkspaces(context.Background(), trigger, req.WorkspaceIDs, cleanupMode{manual: manual, force: manual && req.Force})
+}
+
+// cleanUpWorkspaces is runWorkspaceCleanup in a mode of its own. When ctx ends it stops before the next workspace.
+func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []string, mode cleanupMode) (protocol.WorkspaceCleanupRun, error) {
 	c := &d.cleanup
 	c.mu.Lock()
 	if c.running {
@@ -521,10 +527,10 @@ func (d *Daemon) runWorkspaceCleanup(trigger string, req protocol.WorkspaceClean
 	if err != nil {
 		return run, err
 	}
-	manual := len(req.WorkspaceIDs) > 0
+	manual := mode.manual
 	var targets []protocol.Workspace
 	if manual {
-		for _, id := range req.WorkspaceIDs {
+		for _, id := range ids {
 			ws, ok, err := d.store.GetWorkspace(id)
 			if err != nil || !ok {
 				run.Rows = append(run.Rows, protocol.WorkspaceCleanupRunRow{WorkspaceID: id, Title: id, Outcome: protocol.CleanupKept, Keep: protocol.KeepWorkspaceMissing})
@@ -532,17 +538,25 @@ func (d *Daemon) runWorkspaceCleanup(trigger string, req protocol.WorkspaceClean
 			}
 			targets = append(targets, ws)
 		}
-	} else if targets, err = d.cleanupTargets(""); err != nil {
-		return run, err
+	} else {
+		list := func() ([]protocol.Workspace, error) { return d.cleanupTargets("") }
+		if mode.archivedDays > 0 {
+			list = d.archivedTargets
+		}
+		if targets, err = list(); err != nil {
+			return run, err
+		}
 	}
-	mode := cleanupMode{manual: manual, force: manual && req.Force}
 	for _, ws := range targets {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		if ctx.Err() != nil {
+			break
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
 		switch v.action {
 		case protocol.CleanupKeep:
-			row.Outcome, row.Keep = protocol.CleanupKept, v.keep
+			row.Outcome, row.Keep, row.DaysLeft = protocol.CleanupKept, v.keep, v.daysLeft
 			if !manual && cleanupUnwatched(v.keep) {
 				cancel()
 				continue
@@ -562,6 +576,10 @@ func (d *Daemon) runWorkspaceCleanup(trigger string, req protocol.WorkspaceClean
 		}
 	}
 	finishCleanupRun(&run)
+	if trigger == protocol.CleanupTriggerGC && run.Removed == 0 && run.Failed == 0 {
+		// It runs often, and a receipt that says nothing would push out one that does.
+		return run, nil
+	}
 	if err := d.store.SaveWorkspaceCleanupRun(run); err != nil {
 		d.logger().Warn("save workspace cleanup run", "err", err)
 	}

@@ -125,22 +125,58 @@ func (b *Board) Clear(width, height int) {
 	b.send(b.whole())
 }
 
-// Join puts a pointer on the board, for the session sessionID.
+// Join puts a pointer on the board, for the session sessionID. A session that had one gets it back, with its color.
 func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if i := slices.IndexFunc(b.workers, func(w *Worker) bool { return w.info.SessionID == sessionID }); i >= 0 {
+		w := b.workers[i]
+		if w.leaving() {
+			n := len(w.jobs) - 1
+			close(w.jobs[n].done)
+			w.jobs = w.jobs[:n]
+		}
+		if !w.info.Gone {
+			return w, nil
+		}
+		if b.active >= MaxWorkers {
+			return nil, errFull
+		}
+		w.info.Gone, w.info.Name = false, name
+		w.pos = b.startPlace(w.info.ID)
+		b.arrive(w)
+		return w, nil
+	}
 	if b.active >= MaxWorkers {
-		return nil, fmt.Errorf("the canvas already has %d workers", MaxWorkers)
+		return nil, errFull
 	}
 	id := len(b.workers)
-	// Pointers start along the bottom. The golden ratio spreads any number of them evenly, over the edge as over the color wheel.
-	_, at := math.Modf(float64(id)*math.Phi + .5)
-	w := &Worker{b: b, info: WorkerInfo{ID: id, SessionID: sessionID, Name: name, Color: hue(at)}, pos: Point{round(float64(b.width) * at), float64(b.height) - 20}}
+	w := &Worker{b: b, info: WorkerInfo{ID: id, SessionID: sessionID, Name: name, Color: hue(spread(id))}, pos: b.startPlace(id)}
 	b.workers = append(b.workers, w)
+	b.arrive(w)
+	return w, nil
+}
+
+var errFull = fmt.Errorf("the canvas already has %d workers", MaxWorkers)
+
+// arrive tells the viewers of a pointer that is new or back. The caller holds the lock.
+func (b *Board) arrive(w *Worker) {
 	b.active++
+	// The next step sees it come to rest, so viewers learn its place although it may never draw.
+	w.state = stateHover
 	b.joined = append(b.joined, w.info)
 	b.poke()
-	return w, nil
+}
+
+// spread is a place from 0 to 1 for the pointer id. The golden ratio spreads any number of them evenly, over the edge as over the color wheel.
+func spread(id int) float64 {
+	_, at := math.Modf(float64(id)*math.Phi + .5)
+	return at
+}
+
+// startPlace is where a pointer starts, along the bottom.
+func (b *Board) startPlace(id int) Point {
+	return Point{round(float64(b.width) * spread(id)), float64(b.height) - 20}
 }
 
 const hexDigits = "0123456789abcdef"

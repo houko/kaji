@@ -2483,6 +2483,8 @@ cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
 cleanupReasonSwarmWorker:
   message: 完了したスウォームのワーカー
+cleanupReasonArchived:
+  message: アーカイブから日数が経過
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -2683,6 +2685,20 @@ arenaAddSlot:
   message: レーンを追加
 arenaLaunchBtn:
   message: 並列レーンを起動
+arenaCheck:
+  message: "チェック"
+arenaCheckPlaceholder:
+  message: "成功すべきコマンド（例：make test）"
+arenaCheckRunning:
+  message: "チェック中"
+arenaCheckPassed:
+  message: "チェック成功"
+arenaCheckFailed:
+  message: "チェック失敗"
+arenaCheckAgain:
+  message: "もう一度チェック"
+arenaKept:
+  message: "{entered} 回中 {kept} 回採用"
 arenaLaunched:
   message: "{count, plural, other {#本の並列レーンを起動しました}}"
 workspaceEnvSaved:
@@ -5181,6 +5197,10 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 quickReplies:
   message: "クイック返信"
+quickRepliesEdit:
+  message: "クイック返信を編集…"
+quickRepliesHint:
+  message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:
@@ -6798,8 +6818,18 @@ taskRuleChanged:
   message: "ルールが変更されました。選び直して比較してください。"
 taskRuleManage:
   message: "タスクルール"
-taskRuleDisable:
-  message: "無効にする"
+taskRuleText:
+  message: "ルール"
+taskRuleEdit:
+  message: "ルールを編集"
+taskRuleOwner:
+  message: "このホストの所有者"
+taskRuleAuthor:
+  message: "作成者: {name}"
+taskRuleAppOnly:
+  message: "このアプリで開始したセッションのみ"
+taskRuleDeleteTitle:
+  message: "このルールを削除しますか？"
 taskRuleEnable:
   message: "有効にする"
 taskRepair:
@@ -9128,13 +9158,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "キャンバス"
 canvasPainting:
-  message: "{count, plural, other {#人が描画中}}"
+  message: "{count, plural, other {#人が作業中}}"
 canvasLeft:
   message: "{count, plural, other {#人が完了}}"
 canvasNames:
   message: "名前を表示"
 canvasNone:
-  message: "このワークスペースで描いているスウォームはありません。"
+  message: "このワークスペースにはスウォームのキャンバスがありません。"
 canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
@@ -9400,6 +9430,10 @@ explorerAddFiles:
   message: "ファイルを追加…"
 explorerDropHint:
   message: "{folder} に追加"
+explorerMoveTo:
+  message: "{folder} へ移動"
+explorerMoveToTop:
+  message: "最上位へ移動"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:

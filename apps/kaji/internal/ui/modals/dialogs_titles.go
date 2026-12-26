@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -19,7 +20,7 @@ func titleRegenerateDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return titleRegenerateSheet(cx, app, question)
+		return sheetui.TitleRegenerateSheet(cx, app, question)
 	}
 	return motion.AlertDialog{
 		TestID:          "title-regenerate-dialog",

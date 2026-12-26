@@ -11,7 +11,9 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -82,8 +84,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 }
 
-const launchChat = string(state.PaneChat)
-
 func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pathVal := core.NewSignal(cx, "")
 	titleVal := core.NewSignal(cx, "")
@@ -99,7 +99,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if !app.NewWorkspaceOpen.Get() {
 			closed++
 			providerChosen, worktreeChosen = false, false
-			app.Shell.NewWorkspaceLaunch.Set(launchChat)
+			app.Shell.NewWorkspaceLaunch.Set(formdata.LaunchChat)
 			return
 		}
 		app.Providers.Get()
@@ -116,7 +116,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	launchVal := app.Shell.NewWorkspaceLaunch
 	launchOptions := func() []ui.Option[string] {
-		opts := []ui.Option[string]{{Value: launchChat, Label: locales.NewWsLaunchChat(cx)}}
+		opts := []ui.Option[string]{{Value: formdata.LaunchChat, Label: locales.NewWsLaunchChat(cx)}}
 		for _, k := range shellkit.WorkspacePanes {
 			switch k {
 			case state.PaneChat:
@@ -148,7 +148,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				return v
 			}
 		}
-		return launchChat
+		return formdata.LaunchChat
 	}
 
 	providerOptions := func() []ui.Option[string] {
@@ -191,7 +191,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		var launch string
 		cx.Untrack(func() { launch = effectiveLaunch() })
 		var prompt string
-		if launch == launchChat {
+		if launch == formdata.LaunchChat {
 			prompt = strings.TrimSpace(promptVal.GetUntracked())
 		}
 		if prompt != "" {
@@ -221,7 +221,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				promptVal.Set("")
 				worktreeChosen = false
 				useWorktree.Set(false)
-				launchVal.Set(launchChat)
+				launchVal.Set(formdata.LaunchChat)
 			}
 			return !reopened
 		}
@@ -233,12 +233,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return newWorkspaceSheet(cx, app, newWorkspaceForm{
-			path: pathVal, title: titleVal, branch: branchVal, prompt: promptVal,
-			worktree: useWorktree.Get, setWorktree: setWorktree,
-			launches: launchOptions, launch: effectiveLaunch, setLaunch: launchVal.Set,
-			providers: providerOptions, provider: providerVal.Get, setProvider: setProvider,
-			submit: submit,
+		return sheetui.NewWorkspaceSheet(cx, app, sheetui.NewWorkspaceForm{
+			Path: pathVal, Title: titleVal, Branch: branchVal, Prompt: promptVal,
+			Worktree: useWorktree.Get, SetWorktree: setWorktree,
+			Launches: launchOptions, Launch: effectiveLaunch, SetLaunch: launchVal.Set,
+			Providers: providerOptions, Provider: providerVal.Get, SetProvider: setProvider,
+			Submit: submit,
 		})
 	}
 	return motion.Dialog{
@@ -253,9 +253,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
-					modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 						hostFolderField(cx, app, pathVal, "new-ws-path", locales.ShellFolderPlaceholder)),
-					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 						motion.Input{
 							TestID:          "new-ws-title",
 							Value:           titleVal.Get,
@@ -280,7 +280,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: useWorktree.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
+							return formdata.ModalField(cx, func() string { return locales.GitBranch(cx) }, "",
 								motion.Input{
 									TestID:          "new-ws-branch",
 									Value:           branchVal.Get,
@@ -290,7 +290,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								})
 						},
 					},
-					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
 						motion.Select[string]{
 							TestID:      "new-ws-launch",
 							Style:       core.Style{Width: core.Pct(100)},
@@ -299,10 +299,10 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							OptionsFunc: launchOptions,
 						}),
 					core.Show{
-						When: func() bool { return effectiveLaunch() == launchChat },
+						When: func() bool { return effectiveLaunch() == formdata.LaunchChat },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
-								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
 									motion.Select[string]{
 										TestID: "new-ws-provider",
 										// Full width like the fields above, so a provider's name and its "(Ready)" are not cut at the select's default 200 pt.
@@ -311,7 +311,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 										OnChange:    setProvider,
 										OptionsFunc: providerOptions,
 									}),
-								modalField(cx, func() string { return locales.NewWsInitialPrompt(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.NewWsInitialPrompt(cx) }, "",
 									motion.Input{
 										TestID:          "new-ws-prompt",
 										Value:           promptVal.Get,
@@ -337,25 +337,10 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TextFunc:      func() string { return locales.ActionCreate(cx) },
 				Variant:       ui.ButtonPrimary,
 				Busy:          app.CreatingWorkspace,
-				BusyLabelFunc: func() string { return workspaceCreationLabel(cx, app.WorkspaceCreation.Get()) },
+				BusyLabelFunc: func() string { return formdata.WorkspaceCreationLabel(cx, app.WorkspaceCreation.Get()) },
 				OnPress:       submit,
 			},
 		},
-	}
-}
-
-// workspaceCreationLabel names the step a keyed workspace creation is running.
-func workspaceCreationLabel(cx *core.Scope, snap *protocol.CreationSnapshot) string {
-	if snap == nil || snap.SessionID == "" {
-		return locales.CreatingWorkspace(cx)
-	}
-	switch snap.Phase {
-	case protocol.CreationWorkspaceReady:
-		return locales.StartingSession(cx)
-	case protocol.CreationSessionReady, protocol.CreationPromptStarted, protocol.CreationCompleted:
-		return locales.SendingPrompt(cx)
-	default:
-		return locales.CreatingWorkspace(cx)
 	}
 }
 
@@ -438,7 +423,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			scanned.Set(scanResult{})
 			urlVal.Set("")
 			errVal.Set("")
-			anyTLS.reset()
+			anyTLS.Reset()
 			clearSSH()
 			return
 		}
@@ -477,10 +462,10 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		var err error
 		if method.GetUntracked() == state.HostTransportAnyTLS {
-			err = app.AddAnyTLSHost(anyTLS.host(strings.TrimSpace(nameVal.GetUntracked())))
+			err = app.AddAnyTLSHost(anyTLS.Host(strings.TrimSpace(nameVal.GetUntracked())))
 		} else if link := strings.TrimSpace(urlVal.GetUntracked()); anytls.IsURI(link) {
-			anyTLS.server.Set(link)
-			err = app.AddAnyTLSHost(anyTLS.host(strings.TrimSpace(nameVal.GetUntracked())))
+			anyTLS.Server.Set(link)
+			err = app.AddAnyTLSHost(anyTLS.Host(strings.TrimSpace(nameVal.GetUntracked())))
 		} else {
 			input := scanned.GetUntracked().link
 			if input == "" {
@@ -514,16 +499,16 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sshPort.Set("")
 		daemonPort.Set("")
 		daemonPassword.Set("")
-		anyTLS.reset()
+		anyTLS.Reset()
 		added()
 	}
 
 	if phone {
-		return addHostSheet(cx, app, addHostForm{
-			name: nameVal, link: urlVal, err: errVal, tailnetReady: tailnetReady,
-			scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
-			forget:  func() { scanned.Set(scanResult{}) },
-			scan:    scan, submit: submit, added: &added, read: &read, anyTLS: anyTLS,
+		return sheetui.AddHostSheet(cx, app, sheetui.AddHostForm{
+			Name: nameVal, Link: urlVal, Err: errVal, TailnetReady: tailnetReady,
+			Scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
+			Forget:  func() { scanned.Set(scanResult{}) },
+			Scan:    scan, Submit: submit, Added: &added, Read: &read, AnyTLS: anyTLS,
 		})
 	}
 	return motion.Dialog{
@@ -570,7 +555,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 						motion.Input{
 							TestID:      "add-host-name",
 							Value:       nameVal.Get,
@@ -588,9 +573,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 								return anyTLSHostFields(cx, anyTLS, errVal)
 							}, Else: func(cx *core.Scope) core.Node {
 								return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
-									return modalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
+									return formdata.ModalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
 								}, Else: func(cx *core.Scope) core.Node {
-									return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+									return formdata.ModalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
 										motion.Input{
 											TestID:      "add-host-url",
 											Value:       urlVal.Get,
@@ -750,7 +735,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return pairDeviceSheet(cx, app, qrBytes.Get, caption, copyLink)
+		return sheetui.PairDeviceSheet(cx, app, qrBytes.Get, caption, copyLink)
 	}
 	return motion.Dialog{
 		TestID:    "pair-device-dialog",
@@ -836,13 +821,13 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	archiveKeep := func() { archive(false) }
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return archiveConfirmSheet(cx, app, archive)
+		return sheetui.ArchiveConfirmSheet(cx, app, archive)
 	}
 	folder := motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
 		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil && !isWorktree() },
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
-		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
+		DescriptionFunc: func() string { return formdata.ArchiveConfirmDescription(cx, app) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.ArchiveConfirmWS.Set(nil)
@@ -867,7 +852,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:          "archive-confirm-dialog",
 		Open:            isWorktree,
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
-		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
+		DescriptionFunc: func() string { return formdata.ArchiveConfirmDescription(cx, app) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.ArchiveConfirmWS.Set(nil)
@@ -888,8 +873,8 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TestID: "archive-confirm-delete",
 				TextFunc: func() string {
-					r, _ := archiveConfirmRisk(app)
-					return archiveDeleteLabel(cx, r.LocalFiles.Risky(), locales.ArchiveDeleteWorktree)
+					r, _ := formdata.ArchiveConfirmRisk(app)
+					return formdata.ArchiveDeleteLabel(cx, r.LocalFiles.Risky(), locales.ArchiveDeleteWorktree)
 				},
 				Role:    core.AlertDestructive,
 				Variant: ui.ButtonDanger,
@@ -897,30 +882,4 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}}
-}
-
-func modalField(cx *core.Scope, label func() string, _ string, control core.Node) core.Node {
-	return modalFieldErr(cx, label, nil, control)
-}
-
-func modalFieldErr(cx *core.Scope, label func() string, errFn func() string, control core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style: core.Style{Direction: core.Row, Gap: 10, MinWidth: core.Pt(0)},
-		Children: []core.Node{
-			core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{
-				motion.Crest(lucide.Compass, 26, func() bool { return errFn == nil || errFn() == "" }),
-				core.View{Style: core.Style{Width: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcda866, .58)}},
-			}},
-			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-				theme.Textf(label, 13, ui.Semibold, colors.Accent),
-				control,
-				core.Show{
-					When: func() bool { return errFn != nil && errFn() != "" },
-					Then: func(cx *core.Scope) core.Node {
-						return theme.Textf(errFn, 12, ui.Regular, colors.Danger)
-					},
-				}}},
-		},
-	}
 }

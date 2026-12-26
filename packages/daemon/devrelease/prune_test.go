@@ -104,9 +104,16 @@ func TestPruneVersionsKeepsWhatIsNeeded(t *testing.T) {
 	stop := func() { _ = worker.Process.Kill(); _ = worker.Wait() }
 	defer stop()
 
-	removed, err := PruneVersions(context.Background(), home, "0.1.0.8")
+	planned, err := prunedDirs(home, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	removed, err := prunedDirs(home, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(planned, removed) {
+		t.Fatalf("a dry run says %v, but %v went", planned, removed)
 	}
 	slices.Sort(removed)
 	slices.Sort(unused)
@@ -126,8 +133,95 @@ func TestPruneVersionsKeepsWhatIsNeeded(t *testing.T) {
 
 	// The version goes once its last worker ended.
 	stop()
-	removed, err = PruneVersions(context.Background(), home, "0.1.0.8")
+	removed, err = prunedDirs(home, false)
 	if err != nil || !slices.Equal(removed, []string{filepath.Dir(busy)}) {
 		t.Fatalf("after the worker ended: removed %v, %v", removed, err)
+	}
+}
+
+func prunedDirs(home string, dryRun bool) ([]string, error) {
+	pruned, err := PruneVersions(context.Background(), home, "0.1.0.8", dryRun)
+	var dirs []string
+	for _, v := range pruned {
+		dirs = append(dirs, v.Dir)
+	}
+	return dirs, err
+}
+
+// Twenty-eight versions that were installed within a day once took 3.7 GB, because each of them was kept for a day.
+func TestPruneVersionsOfABusyDay(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	store := Store{Root: filepath.Join(home, "daemon-builds")}
+	install := func(id string, age time.Duration) string {
+		t.Helper()
+		bin := Binary(store.Release(id), "kaji-cli")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("cli"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		for _, path := range []string{bin, filepath.Dir(bin)} {
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return bin
+	}
+	for i := range 25 {
+		install("old-"+strings.Repeat("x", i+1), 20*time.Hour-time.Duration(i)*time.Minute)
+	}
+	previous, current := install("previous", 5*time.Hour), install("current", 4*time.Hour)
+	next := install("next", 2*time.Hour)
+	if err := SaveDaemonSelection(home, DaemonSelection{Current: DaemonTarget{Binary: current}, Previous: DaemonTarget{Binary: previous}}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := PruneVersions(context.Background(), home, "0.1.0.8", false)
+	if err != nil || len(removed) != 25 || removed[0].Bytes != 3 || removed[0].Download {
+		t.Fatalf("removed %d versions, want 25: %+v, %v", len(removed), removed, err)
+	}
+	for _, path := range []string{previous, current, next} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("a needed version is gone: %v", err)
+		}
+	}
+	// Once a newer one is selected, the version that was the next one before is not waited for.
+	newer := install("newer", 90*time.Minute)
+	if err := SaveDaemonSelection(home, DaemonSelection{Current: DaemonTarget{Binary: newer}, Previous: DaemonTarget{Binary: current}}); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err = PruneVersions(context.Background(), home, "0.1.0.8", false); err != nil || len(removed) != 2 {
+		t.Fatalf("removed %+v, %v; want previous and next", removed, err)
+	}
+}
+
+// A daemon that was not started from its store has no selection, which must not cost it every version.
+func TestPruneVersionsWithoutASelection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	store := Store{Root: filepath.Join(home, "daemon-builds")}
+	for i, id := range []string{"c-newest", "a-second", "d-third", "b-oldest"} {
+		bin := Binary(store.Release(id), "kaji-cli")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("cli"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-time.Duration(i+2) * 24 * time.Hour)
+		for _, path := range []string{bin, filepath.Dir(bin)} {
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := PruneVersions(context.Background(), home, "0.1.0.8", false); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(filepath.Join(store.Root, "versions"))
+	if err != nil || len(left) != 2 || left[0].Name() != "a-second" || left[1].Name() != "c-newest" {
+		t.Fatalf("left %v, %v; want the newest two", left, err)
 	}
 }

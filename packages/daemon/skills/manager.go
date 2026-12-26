@@ -43,12 +43,18 @@ type Manager struct {
 	// Snapshot reads one commit of a repository for the skills in it.
 	Snapshot func(ctx context.Context, repo, ref string) (git.Snapshot, error)
 
-	dirPaths   map[string]map[string]string
-	selCached  bool
-	selExists  bool
-	selSize    int64
-	selModNano int64
-	selValue   protocol.AgentSkillSelection
+	dirPaths          map[string]map[string]string
+	selCached         bool
+	selExists         bool
+	selSize           int64
+	selModNano        int64
+	selValue          protocol.AgentSkillSelection
+	repoSkillsPath    string
+	repoSkillsCached  bool
+	repoSkillsExists  bool
+	repoSkillsSize    int64
+	repoSkillsModNano int64
+	repoSkillsValue   []protocol.RepositorySkill
 }
 
 // NewManager stores the selection and transaction backups under stateDir (the daemon home) and resolves the provider skill roots from the user's home directory on each operation.
@@ -64,11 +70,12 @@ func NewManager(stateDir string) *Manager {
 
 func newManager(stateDir string, bundle fs.FS, roots func() ([]string, error)) *Manager {
 	return &Manager{
-		stateDir: stateDir,
-		selPath:  filepath.Join(stateDir, selectionFileName),
-		txnDir:   txnRoot(stateDir),
-		bundle:   bundle,
-		roots:    roots,
+		stateDir:       stateDir,
+		selPath:        filepath.Join(stateDir, selectionFileName),
+		repoSkillsPath: filepath.Join(stateDir, repositorySkillsFileName),
+		txnDir:         txnRoot(stateDir),
+		bundle:         bundle,
+		roots:          roots,
 	}
 }
 

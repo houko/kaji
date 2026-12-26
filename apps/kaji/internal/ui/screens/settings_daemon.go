@@ -15,9 +15,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// settingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.
-func settingsLocalDaemon(cx *core.Scope) bool {
-	return localdaemon.Supported() && !settingsOnTouch(cx)
+// SettingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.
+func SettingsLocalDaemon(cx *core.Scope) bool {
+	return localdaemon.Supported() && !SettingsOnTouch(cx)
 }
 
 // daemonPID is the process id in a daemon's status. JSON numbers decode as float64, which fmt would print as 1.881694e+06 from a million on, an ordinary PID on Linux.
@@ -41,7 +41,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(func() { lc.Status.Set(nil) })
 		}
 	})
-	desktop := settingsLocalDaemon(cx)
+	desktop := SettingsLocalDaemon(cx)
 	isLocal := func() bool { return app.ActiveHostID.Get() == "local" }
 	statusText := func() string {
 		if lc.Mode.Get() == "stopped" {

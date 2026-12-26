@@ -17,14 +17,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// restackCard is what the desktop's card of a restack and the phone's share.
-type restackCard struct {
+// RestackCard is what the desktop's card of a restack and the phone's share.
+type RestackCard struct {
 	cx  *core.Scope
 	app *state.AppState
 	row func() protocol.TimelineRow
 }
 
-func (c restackCard) restack() protocol.Restack {
+func NewRestackCard(cx *core.Scope, app *state.AppState, row func() protocol.TimelineRow) RestackCard {
+	return RestackCard{cx: cx, app: app, row: row}
+}
+
+func (c RestackCard) Restack() protocol.Restack {
 	if r := c.row().Item.Restack; r != nil {
 		return *r
 	}
@@ -32,59 +36,59 @@ func (c restackCard) restack() protocol.Restack {
 }
 
 // mismatch reports whether the rewrite changed the final tree, whatever the user made of that since.
-func (c restackCard) mismatch() bool {
-	switch c.restack().Status {
+func (c RestackCard) Mismatch() bool {
+	switch c.Restack().Status {
 	case protocol.RestackMismatch, protocol.RestackReset, protocol.RestackKept:
 		return true
 	}
 	return false
 }
 
-func (c restackCard) commits() string {
-	r := c.restack()
+func (c RestackCard) commits() string {
+	r := c.Restack()
 	return locales.GitRestackDone(c.cx, strconv.Itoa(r.OldCommits), r.NewCommits)
 }
 
-func (c restackCard) title() string {
-	if c.mismatch() {
+func (c RestackCard) Title() string {
+	if c.Mismatch() {
 		return locales.GitRestackMismatch(c.cx)
 	}
 	return c.commits()
 }
 
 // detail says what a mismatch differs from, and once it is settled what the rewrite did.
-func (c restackCard) detail() string {
-	if r := c.restack(); r.Status == protocol.RestackMismatch {
+func (c RestackCard) Detail() string {
+	if r := c.Restack(); r.Status == protocol.RestackMismatch {
 		return locales.GitRestackMismatchDetail(c.cx, shortSHA(r.OldHead))
 	}
 	return c.commits()
 }
 
 // settled reports whether the user has decided about a mismatch.
-func (c restackCard) settled() bool {
-	s := c.restack().Status
+func (c RestackCard) Settled() bool {
+	s := c.Restack().Status
 	return s == protocol.RestackReset || s == protocol.RestackKept
 }
 
-func (c restackCard) outcome() string {
-	if r := c.restack(); r.Status == protocol.RestackReset {
+func (c RestackCard) Outcome() string {
+	if r := c.Restack(); r.Status == protocol.RestackReset {
 		return locales.GitRestackWasReset(c.cx, r.Branch, shortSHA(r.OldHead))
 	}
 	return locales.GitRestackKept(c.cx)
 }
 
 // pushed reports whether the remote still has the old commits.
-func (c restackCard) pushed() bool {
-	r := c.restack()
+func (c RestackCard) Pushed() bool {
+	r := c.Restack()
 	return r.Pushed && r.Status != protocol.RestackReset
 }
 
-func (c restackCard) resetDescription() string {
-	r := c.restack()
+func (c RestackCard) ResetDescription() string {
+	r := c.Restack()
 	return locales.GitRestackResetDescription(c.cx, r.Branch, shortSHA(r.OldHead))
 }
 
-func (c restackCard) resolve(action string) {
+func (c RestackCard) Resolve(action string) {
 	app, cl, r := c.app, c.app.Client(), core.Untracked(c.cx, func() *protocol.Restack { return c.row().Item.Restack })
 	if cl == nil || r == nil || r.ID == "" {
 		return
@@ -108,9 +112,9 @@ func (c restackCard) resolve(action string) {
 // restackTimelineCard is the verification the daemon records when a restack turn ends: the commit count change of a rewrite that kept the final tree, linking to the commits in the git pane, or a warning with the changed files and the reset and keep actions when the tree changed.
 func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
-	card := restackCard{cx, app, itemFn}
+	card := NewRestackCard(cx, app, itemFn)
 	tone := func() core.Color {
-		if card.mismatch() {
+		if card.Mismatch() {
 			return theme.StatusWarning(cx.Dark())
 		}
 		return theme.StatusSuccess(cx.Dark())
@@ -125,31 +129,31 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(func() *core.SVG {
-						if card.mismatch() {
+						if card.Mismatch() {
 							return lucide.TriangleAlert()
 						}
 						return lucide.Layers()
 					}, 15, tone),
 					core.Text{
 						TestID:      "restack-card-title",
-						ContentFunc: card.title,
+						ContentFunc: card.Title,
 						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
 				},
 			},
 			core.Show{
-				When: card.mismatch,
+				When: card.Mismatch,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 4},
 						Children: []core.Node{
 							core.Text{
-								ContentFunc: card.detail,
+								ContentFunc: card.Detail,
 								Style:       core.Style{FontSize: 12},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
-							core.Each(func() []protocol.RestackFileStat { return card.restack().Files }, func(f protocol.RestackFileStat) string { return f.Path },
+							core.Each(func() []protocol.RestackFileStat { return card.Restack().Files }, func(f protocol.RestackFileStat) string { return f.Path },
 								func(cx *core.Scope, f func() protocol.RestackFileStat, _ func() int) core.Node {
 									return core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -178,22 +182,22 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 				},
 			},
 			core.Show{
-				When: card.pushed,
+				When: card.Pushed,
 				Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "restack-card-pushed",
-						ContentFunc: func() string { return locales.GitRestackPushed(cx, card.restack().Branch) },
+						ContentFunc: func() string { return locales.GitRestackPushed(cx, card.Restack().Branch) },
 						Style:       core.Style{FontSize: 12},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					}
 				},
 			},
 			core.Show{
-				When: card.settled,
+				When: card.Settled,
 				Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "restack-card-outcome",
-						ContentFunc: card.outcome,
+						ContentFunc: card.Outcome,
 						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					}
@@ -203,11 +207,11 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 				Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return card.restack().Status == protocol.RestackMismatch },
+						When: func() bool { return card.Restack().Status == protocol.RestackMismatch },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group([]core.Node{
 								motion.Action{TestID: "restack-reset", TextFunc: func() string { return locales.GitRestackReset(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { confirmReset.Set(true) }},
-								motion.Action{TestID: "restack-keep", TextFunc: func() string { return locales.GitRestackKeep(cx) }, Icon: lucide.Check, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { card.resolve(protocol.RestackActionKeep) }},
+								motion.Action{TestID: "restack-keep", TextFunc: func() string { return locales.GitRestackKeep(cx) }, Icon: lucide.Check, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { card.Resolve(protocol.RestackActionKeep) }},
 							})
 						},
 					},
@@ -225,7 +229,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 				TestID:          "restack-reset-dialog",
 				Open:            confirmReset.Get,
 				TitleFunc:       func() string { return locales.GitRestackResetTitle(cx) },
-				DescriptionFunc: card.resetDescription,
+				DescriptionFunc: card.ResetDescription,
 				OnOpenChange:    func(v bool, _ base.Reason) { confirmReset.Set(v) },
 				Actions: []ui.AlertAction{
 					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirmReset.Set(false) }},
@@ -235,7 +239,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 						Role:     core.AlertDestructive,
 						OnPress: func() {
 							confirmReset.Set(false)
-							card.resolve(protocol.RestackActionReset)
+							card.Resolve(protocol.RestackActionReset)
 						},
 					},
 				},
