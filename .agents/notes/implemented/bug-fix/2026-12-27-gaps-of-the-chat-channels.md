@@ -18,7 +18,7 @@ Tags of the block inside the text lose their opening bracket, and a name from ou
 
 ## Alternatives considered
 
-- **A tag with a random name for each turn, as for webhooks**: as good, but the instructions of every bot name this tag.
+- **A tag with a random name for each turn, as for webhooks**: it leaves the text as it was written, but the block then looks different in every message of a conversation. Escaping is the smaller change and does the same.
 - **Stop the running turn when somebody is taken off the list**: the work may be wanted by the owner, who sees it in Kaji.
 - **Save who asked with the session**: it would also hold over a restart, for a case that needs a change of the list during a turn and a restart at the same time.
 
