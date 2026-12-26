@@ -149,6 +149,7 @@ Agents you manage are now called sessions.
 - After the computer wakes up, changes its network, or the app comes back on a phone, dead connections are noticed and dialed again within seconds.
 - On a slow connection, the lists of a computer are read again until they arrive, and messages that wait for it are sent then.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
+- The sidebar, the file list and a conversation keep only the glow and small stars of the chart behind their text, and the row the keyboard is on no longer has a cut-off ring around the whole list.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
 - A review comment you have not saved yet is still there when you come back from the chat or another workspace.
