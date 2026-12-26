@@ -417,6 +417,10 @@ type Schedule struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	// EveryMs runs the schedule at a fixed interval instead of Cron when > 0.
 	EveryMs int64 `json:"everyMs,omitempty"`
+	// At runs the schedule once at this time instead of on a cadence. The schedule is completed after that run; giving it another time arms it again.
+	At *time.Time `json:"at,omitempty"`
+	// TimeLimitMinutes stops a run that takes longer, also one that waits for an answer; 0 is no limit.
+	TimeLimitMinutes int `json:"timeLimitMinutes,omitempty"`
 	// Timezone is the IANA zone Cron is evaluated in (empty means the daemon's local zone).
 	Timezone string `json:"timezone,omitempty"`
 	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).

@@ -83,9 +83,9 @@ func (b *phoneBrowser) on(act func(*core.Ref)) func() {
 
 func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 	open := func() bool { return !b.Empty() }
-	step := func(icon phone.Icon, label func(*core.Scope) string, id string, act func(*core.Ref)) core.Node {
+	step := func(icon phone.Icon, label func(*core.Scope) string, id string, act func()) core.Node {
 		return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
-			return phone.IconButton{TestID: id, Icon: icon, Label: reviewdata.Saying(cx, label), OnPress: b.on(act)}
+			return phone.IconButton{TestID: id, Icon: icon, Label: reviewdata.Saying(cx, label), OnPress: act}
 		}}
 	}
 	return core.View{TestID: "browser-navigation", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, MinHeight: core.Pt(56)}, StyleFunc: func() core.Style {
@@ -95,12 +95,12 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 		}
 		return core.Style{Padding: core.Symmetric(6, phone.Inset)}
 	}, Children: []core.Node{
-		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", func(r *core.Ref) { r.GoBack() }),
-		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", func(r *core.Ref) { r.GoForward() }),
+		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", b.on(func(r *core.Ref) { r.GoBack() })),
+		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", b.on(func(r *core.Ref) { r.GoForward() })),
 		b.Bar.Around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.Bar.Text.Get, OnChange: b.Bar.Typed, OnSubmit: func() { b.Navigate(b.Bar.Text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
 		),
-		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func(r *core.Ref) { r.Reload() }),
+		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func() { b.App.Browser.Reload(core.Untracked(cx, b.ActiveID)) }),
 	}}
 }
 

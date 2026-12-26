@@ -189,9 +189,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      26,
 								LabelFunc: func() string { return locales.BrowserReload(cx) },
 								OnPress: func() {
-									if ref := activeRef(); ref != nil {
-										ref.Reload()
-									}
+									app.Browser.Reload(core.Untracked(cx, activeID))
 								},
 							},
 							bar.Around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},

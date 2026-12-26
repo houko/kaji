@@ -4298,6 +4298,14 @@ schedulesPresetInterval:
   message: "Fixed interval"
 schedulesPresetEventOnly:
   message: "Only on events"
+schedulesPresetOnce:
+  message: "Once, at a set time"
+schedulesAt:
+  message: "Run at"
+schedulesOnceAt:
+  message: "Once · {time}"
+schedulesTimeLimit:
+  message: "Time limit per run"
 schedulesInterval:
   message: "Interval"
 schedulesTimezone:
@@ -4370,6 +4378,48 @@ schedulesWebhookSecretShown:
   message: "Already shown; rotating replaces it"
 schedulesWebhookCopied:
   message: "Copied"
+schedulesWebhookSenderSecret:
+  message: "From {sender}'s settings"
+schedulesWebhookSecretStored:
+  message: "Stored"
+schedulesDeliveries:
+  message: "Deliveries"
+schedulesDeliveriesNone:
+  message: "None in the last week"
+schedulesDeliveryTest:
+  message: "Send a test"
+schedulesWebhookTestLost:
+  message: "The test did not arrive: {reason}"
+schedulesDeliveryTestPassed:
+  message: "Test passed"
+schedulesDeliveryStarted:
+  message: "Started"
+schedulesDeliveryDuplicate:
+  message: "Repeated"
+schedulesDeliveryFiltered:
+  message: "Other event"
+schedulesDeliveryPaused:
+  message: "Paused"
+schedulesDeliveryPing:
+  message: "Checked"
+schedulesDeliveryRefused:
+  message: "Refused"
+schedulesRefusedNoSecret:
+  message: "The secret is missing"
+schedulesRefusedUnsigned:
+  message: "No signature"
+schedulesRefusedSignature:
+  message: "Signed with another secret"
+schedulesRefusedStale:
+  message: "Signed more than 5 minutes ago"
+schedulesRefusedTooLarge:
+  message: "Larger than 1 MB"
+schedulesRefusedRate:
+  message: "Too many deliveries"
+schedulesRefusedFull:
+  message: "Too many events are waiting"
+schedulesRefusedFailed:
+  message: "The run could not start"
 schedulesPRTrigger:
   message: "Pull request"
 schedulesPRChange:
@@ -4917,6 +4967,9 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserLoadFailed:
+  message: "This page could not be loaded"
+  description: "Title in place of a page; its address and the system's reason follow."
 browserDownloadsHeld:
   message: "{address} wants to download more files"
   description: "A page gave several files already; the message has an Allow button."

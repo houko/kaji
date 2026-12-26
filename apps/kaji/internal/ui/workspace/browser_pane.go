@@ -349,7 +349,7 @@ return 'design-mode-disabled';
 				navigate(cmd.URL)
 				reply(true, app.BrowserURL.GetUntracked(), "")
 			case "reload":
-				webRef.Reload()
+				app.Browser.Reload(core.Untracked(cx, activeID))
 				reply(true, "reloaded", "")
 			case "click":
 				webRef.SendInput(core.WebClick(core.Points(cmd.X), core.Points(cmd.Y)))
