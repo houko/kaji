@@ -47,9 +47,11 @@ type Engine struct {
 	// startedAt tells the runs of an earlier daemon from this engine's own.
 	startedAt time.Time
 	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
-	holdOver chan struct{}
-	parked   map[string]bool
-	onParked func()
+	holdActive  atomic.Bool
+	parkedCount atomic.Int32
+	holdOver    chan struct{}
+	parked      map[string]bool
+	onParked    func()
 }
 
 func NewEngine(st *store.Store, am *session.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
@@ -413,7 +415,7 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 	if cwd == "" {
 		cwd = wf.Cwd
 	}
-	mergedVars := make(map[string]string)
+	mergedVars := make(map[string]string, len(wf.Variables)+len(vars))
 	for k, v := range wf.Variables {
 		mergedVars[k] = v
 	}
@@ -427,6 +429,15 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 		return e.startMachineRun(wf, cwd, mergedVars)
 	}
 
+	steps := make([]protocol.WorkflowStepRun, len(wf.Steps))
+	for i, st := range wf.Steps {
+		steps[i] = protocol.WorkflowStepRun{
+			StepID: st.ID,
+			Name:   st.Name,
+			Kind:   st.Kind,
+			Status: "pending",
+		}
+	}
 	run := protocol.WorkflowRun{
 		ID:         "wfrun-" + uuid.NewString()[:8],
 		WorkflowID: wf.ID,
@@ -434,15 +445,8 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 		Status:     "running",
 		Cwd:        cwd,
 		Variables:  mergedVars,
+		Steps:      steps,
 		StartedAt:  time.Now().UTC(),
-	}
-	for _, st := range wf.Steps {
-		run.Steps = append(run.Steps, protocol.WorkflowStepRun{
-			StepID: st.ID,
-			Name:   st.Name,
-			Kind:   st.Kind,
-			Status: "pending",
-		})
 	}
 	if err := e.store.SaveWorkflowRun(run); err != nil {
 		return protocol.WorkflowRun{}, err
@@ -537,9 +541,11 @@ func (e *Engine) SetRestartHold(hold bool) {
 	switch {
 	case hold && e.holdOver == nil:
 		e.holdOver = make(chan struct{})
+		e.holdActive.Store(true)
 	case !hold && e.holdOver != nil:
 		close(e.holdOver)
 		e.holdOver = nil
+		e.holdActive.Store(false)
 	}
 }
 
@@ -552,6 +558,9 @@ func (e *Engine) OnParked(fn func()) {
 
 // Parked reports whether the run waits for the end of the restart hold before its next step.
 func (e *Engine) Parked(runID string) bool {
+	if e.parkedCount.Load() == 0 {
+		return false
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.parked[runID]
@@ -559,16 +568,25 @@ func (e *Engine) Parked(runID string) bool {
 
 // waitRestartHold parks the run while a restart hold is in effect; it returns false when ctx ends first.
 func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
+	if !e.holdActive.Load() && e.parkedCount.Load() == 0 {
+		return ctx.Err() == nil
+	}
 	for {
 		e.mu.Lock()
 		over := e.holdOver
 		if over == nil {
-			delete(e.parked, runID)
+			if _, ok := e.parked[runID]; ok {
+				delete(e.parked, runID)
+				e.parkedCount.Store(int32(len(e.parked)))
+			}
 			e.mu.Unlock()
 			return ctx.Err() == nil
 		}
 		parked := e.parked[runID]
-		e.parked[runID] = true
+		if !parked {
+			e.parked[runID] = true
+			e.parkedCount.Store(int32(len(e.parked)))
+		}
 		onParked := e.onParked
 		e.mu.Unlock()
 		if !parked && onParked != nil {
@@ -578,7 +596,10 @@ func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
 		case <-over:
 		case <-ctx.Done():
 			e.mu.Lock()
-			delete(e.parked, runID)
+			if _, ok := e.parked[runID]; ok {
+				delete(e.parked, runID)
+				e.parkedCount.Store(int32(len(e.parked)))
+			}
 			e.mu.Unlock()
 			return false
 		}

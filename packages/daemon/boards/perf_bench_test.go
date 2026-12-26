@@ -4,6 +4,7 @@ package boards
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -223,6 +226,206 @@ func TestShortIssuePromptParity(t *testing.T) {
 		want := ref(tc.prompt, tc.issue)
 		if got != want {
 			t.Fatalf("%s mismatch: len(got)=%d len(want)=%d", tc.name, len(got), len(want))
+		}
+	}
+}
+
+func BenchmarkStatusesOf(b *testing.B) {
+	options := []git.GitHubProjectOption{
+		{ID: "o0", Name: "Backlog"},
+		{ID: "o1", Name: "To_Do"},
+		{ID: "o2", Name: "In-Progress"},
+		{ID: "o3", Name: "In Review"},
+		{ID: "o4", Name: "Done"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		s, err := statusesOf(options, nil)
+		if err != nil || len(s) != 4 {
+			b.Fatalf("err=%v len=%d", err, len(s))
+		}
+	}
+}
+
+func BenchmarkProjectStatusesColumnAndWhoMoved(b *testing.B) {
+	options := []git.GitHubProjectOption{
+		{ID: "o0", Name: "Backlog"},
+		{ID: "o1", Name: "Todo"},
+		{ID: "o2", Name: "In Progress"},
+		{ID: "o3", Name: "In Review"},
+		{ID: "o4", Name: "Done"},
+	}
+	statuses, err := statusesOf(options, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0).UTC()
+	card := protocol.BoardCard{
+		ID:        "card-1",
+		Status:    protocol.BoardInProgress,
+		UpdatedAt: now,
+		Item:      &protocol.BoardCardItem{ID: "item-1", Status: "In Progress", Column: protocol.BoardInProgress},
+	}
+	item := git.GitHubProjectItem{ID: "item-1", Status: "In-Review", StatusAt: now.Add(time.Minute)}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		col := statuses.column(item.Status)
+		mv := statuses.whoMoved(card, item)
+		if col != protocol.BoardInReview || mv != moveCard {
+			b.Fatalf("col=%q mv=%v", col, mv)
+		}
+	}
+}
+
+func BenchmarkApplyProject_200Items_Unchanged(b *testing.B) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer st.Close()
+	ops := &recordingOps{sessions: map[string]protocol.SessionSnapshot{}, replies: map[string]string{}, st: st}
+	d := New(st, ops)
+	boards, err := d.ListBoards("proj-1")
+	if err != nil {
+		b.Fatal(err)
+	}
+	board := boards[0]
+	opts := []git.GitHubProjectOption{
+		{ID: "o0", Name: "Backlog"},
+		{ID: "o1", Name: "Todo"},
+		{ID: "o2", Name: "In Progress"},
+		{ID: "o3", Name: "In Review"},
+		{ID: "o4", Name: "Done"},
+	}
+	items := make([]git.GitHubProjectItem, 200)
+	colStatuses := []string{"Todo", "In Progress", "In Review", "Backlog", "Done"}
+	for i := range items {
+		items[i] = git.GitHubProjectItem{
+			ID:     fmt.Sprintf("item-%03d", i),
+			Status: colStatuses[i%len(colStatuses)],
+			Title:  fmt.Sprintf("Issue %d", i+1),
+			Issue:  githubIssue(i+1, fmt.Sprintf("Issue %d", i+1)),
+		}
+	}
+	ops.project.GitHubProject = git.GitHubProject{
+		ID: "P", Title: "Roadmap", URL: "https://github.com/orgs/acme/projects/7",
+		FieldID: "F", Complete: true, Options: opts, Items: items,
+	}
+	ctx := context.Background()
+	board, err = d.SetProject(ctx, protocol.BoardProjectSetRequest{BoardID: board.ID, Project: "acme/7"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	proj := ops.project.GitHubProject
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if err := d.applyProject(ctx, board, proj); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkApplyProject_200Items_IssueMatch(b *testing.B) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer st.Close()
+	ops := &recordingOps{sessions: map[string]protocol.SessionSnapshot{}, replies: map[string]string{}, st: st}
+	d := New(st, ops)
+	boards, err := d.ListBoards("proj-1")
+	if err != nil {
+		b.Fatal(err)
+	}
+	board := boards[0]
+	// Seed 200 unmatched cards with issues and 200 project items with non-matching skipped issues to exercise issue matching.
+	for i := range 200 {
+		ref := protocol.BoardCardIssueOf(*githubIssue(i+1, fmt.Sprintf("Card %d", i+1)))
+		if _, err := d.saveCard(protocol.BoardCard{BoardID: board.ID, Title: fmt.Sprintf("Card %d", i+1), Issue: &ref}, board.ProjectID); err != nil {
+			b.Fatal(err)
+		}
+	}
+	skip := make([]string, 200)
+	items := make([]git.GitHubProjectItem, 200)
+	for i := range items {
+		id := fmt.Sprintf("unmatched-%03d", i)
+		skip[i] = id
+		items[i] = git.GitHubProjectItem{
+			ID:     id,
+			Status: "Todo",
+			Title:  fmt.Sprintf("Other %d", i+1000),
+			Issue:  githubIssue(i+1000, fmt.Sprintf("Other %d", i+1000)),
+		}
+	}
+	board.Project = &protocol.BoardProject{Host: "github.com", Owner: "acme", Number: 7, Skip: skip}
+	proj := git.GitHubProject{
+		ID: "P", Title: "Roadmap", URL: "https://github.com/orgs/acme/projects/7",
+		FieldID: "F", Complete: true,
+		Options: []git.GitHubProjectOption{
+			{ID: "o1", Name: "Todo"},
+			{ID: "o2", Name: "In Progress"},
+			{ID: "o3", Name: "In Review"},
+			{ID: "o4", Name: "Done"},
+		},
+		Items: items,
+	}
+	ctx := context.Background()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if err := d.applyProject(ctx, board, proj); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestEqualStatusNameAndUnmatchedIssueIndexParity(t *testing.T) {
+	refStatusName := func(s string) string {
+		return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == ' ' || r == '-' || r == '_' }), " ")
+	}
+	samples := []string{
+		"", " ", "---", "Todo", "To Do", "to_do", "to-do", "  IN__PROGRESS  ",
+		"In-Review", "In review", "Done", "Done ", " Done", "a - b", "a_b", "a--b",
+		"Café-Done", "café done", "進行中", "進行-中",
+	}
+	for _, a := range samples {
+		if got, want := statusName(a), refStatusName(a); got != want {
+			t.Fatalf("statusName(%q) = %q, want %q", a, got, want)
+		}
+		for _, b := range samples {
+			want := refStatusName(a) == refStatusName(b)
+			if got := equalStatusName(a, b); got != want {
+				t.Fatalf("equalStatusName(%q, %q) = %v, want %v", a, b, got, want)
+			}
+		}
+	}
+
+	cards := []protocol.BoardCard{
+		{ID: "c0", Item: &protocol.BoardCardItem{ID: "taken"}, Issue: &protocol.BoardCardIssue{Provider: "github", Number: 1, URL: "https://github.com/acme/repo/issues/1"}},
+		{ID: "c1", Issue: &protocol.BoardCardIssue{Provider: "github", Number: 1, URL: "https://github.com/Acme/Repo/issues/1/"}},
+		{ID: "c2", Issue: &protocol.BoardCardIssue{Provider: "github", Number: 2}},
+		{ID: "c3", Issue: &protocol.BoardCardIssue{Provider: "github", Number: 2, URL: "https://github.com/acme/repo/issues/2"}},
+		{ID: "c4", Issue: &protocol.BoardCardIssue{Provider: "linear", Identifier: "ENG-42"}},
+	}
+	var idx unmatchedIssueIndex
+	queries := []protocol.ForgeIssue{
+		{Provider: "github", Number: 1, URL: "https://github.com/acme/repo/issues/1"},
+		{Provider: "github", Number: 1},
+		{Provider: "github", Number: 2, URL: "https://github.com/acme/repo/issues/2"},
+		{Provider: "github", Number: 2, URL: "https://github.com/acme/other/issues/2"},
+		{Provider: "linear", Identifier: "eng-42"},
+		{Provider: "github", Number: 99, URL: "https://github.com/acme/repo/issues/99"},
+	}
+	for _, q := range queries {
+		want := slices.IndexFunc(cards, func(c protocol.BoardCard) bool {
+			return c.Item == nil && c.Issue != nil && c.Issue.Same(protocol.BoardCardIssueOf(q))
+		})
+		got, ok := idx.find(cards, q)
+		if ok != (want >= 0) || (ok && got != want) {
+			t.Fatalf("find(%+v) = (%d, %v), want %d", q, got, ok, want)
 		}
 	}
 }

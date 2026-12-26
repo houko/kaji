@@ -622,15 +622,29 @@ func (s *Service) FollowSessionTitle(ctx context.Context, cwd, title, history st
 
 // FollowTitlePrompt renders the question whether title still fits.
 func FollowTitlePrompt(title, history, hostInstructions string, project ProjectInstructions) string {
-	return BuildMetadataPrompt(PromptOptions{
+	const (
+		p1 = "<present-title>\n"
+		p2 = "\n</present-title>\n\n<conversation>\n"
+		p3 = "\n</conversation>"
+	)
+	trimmedHistory := strings.TrimSpace(history)
+	var b strings.Builder
+	writeMetadataPromptHeader(&b, PromptOptions{
 		Contract:         followTitleContract,
 		Styles:           sessionTitleStyles,
 		HostInstructions: hostInstructions,
 		Project:          project,
 		After:            "Return JSON only with a single field 'title'.",
-		Trailing:         "<present-title>\n" + title + "\n</present-title>\n\n<conversation>\n" + strings.TrimSpace(history) + "\n</conversation>",
-	})
+	}, len(p1)+len(title)+len(p2)+len(trimmedHistory)+len(p3))
+	b.WriteString("\n\n")
+	b.WriteString(p1)
+	b.WriteString(title)
+	b.WriteString(p2)
+	b.WriteString(trimmedHistory)
+	b.WriteString(p3)
+	return b.String()
 }
+
 // GenerateSessionRecap sums up where a session stands from the end of its conversation.
 func (s *Service) GenerateSessionRecap(ctx context.Context, cwd, history string, current *Candidate) (string, error) {
 	trimmed := strings.TrimSpace(history)

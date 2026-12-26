@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -224,5 +225,73 @@ func BenchmarkHistorySpend(b *testing.B) {
 	}
 	if sink == "" {
 		b.Fatal("empty")
+	}
+}
+
+func BenchmarkResetLabel(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{})
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	b.Run("utc_future", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for b.Loop() {
+			sink = ResetLabel(cx, "2026-12-26T15:30:00Z", now)
+		}
+		if sink == "" {
+			b.Fatal("empty")
+		}
+	})
+	b.Run("offset_future", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for b.Loop() {
+			sink = ResetLabel(cx, "2026-12-27T00:30:00+09:00", now)
+		}
+		if sink == "" {
+			b.Fatal("empty")
+		}
+	})
+	b.Run("expired", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for b.Loop() {
+			sink = ResetLabel(cx, "2026-12-26T11:00:00Z", now)
+		}
+		if sink != "" {
+			b.Fatalf("expected empty, got %q", sink)
+		}
+	})
+}
+
+func TestParseRFC3339InstantParity(t *testing.T) {
+	samples := []string{
+		"",
+		"not-a-time",
+		"2026-12-26T15:30:00Z",
+		"2026-12-26T15:30:00.5Z",
+		"2026-12-26T15:30:00.123456789Z",
+		"2026-12-27T00:30:00+09:00",
+		"2026-12-26T06:30:00-05:30",
+		"2026-12-26T06:30:00.25-05:30",
+		"2024-02-29T23:59:59Z",
+		"2026-02-29T00:00:00Z",
+		"2000-02-29T12:00:00Z",
+		"1900-02-29T12:00:00Z",
+		"2026-04-31T00:00:00Z",
+		"2026-13-01T00:00:00Z",
+		"2026-12-26T24:00:00Z",
+		"2026-12-26T15:30:00+24:00",
+		"2026-12-26T15:30:00Zextra",
+		"2026-12-26T15:30:00.Z",
+	}
+	for _, s := range samples {
+		want, err := time.Parse(time.RFC3339, s)
+		got, ok := parseRFC3339Instant(s)
+		if ok != (err == nil) {
+			t.Fatalf("parseRFC3339Instant(%q) ok=%v, time.Parse err=%v", s, ok, err)
+		}
+		if ok && !got.Equal(want) {
+			t.Fatalf("parseRFC3339Instant(%q) = %v, want %v", s, got, want)
+		}
 	}
 }
