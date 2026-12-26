@@ -263,14 +263,22 @@ type ollamaStream struct {
 	usage bool
 	// begun is whether the first event is out, and called whether a tool call is.
 	begun, called bool
+	buf           bytes.Buffer
+	enc           *json.Encoder
 }
 
 func (s *ollamaStream) event(v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
+	if s.enc == nil {
+		s.buf.Grow(512)
+		s.enc = json.NewEncoder(&s.buf)
+	}
+	s.buf.Reset()
+	s.buf.WriteString("data: ")
+	if err := s.enc.Encode(v); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(s.w, "data: %s\n\n", raw)
+	s.buf.WriteByte('\n')
+	_, err := s.w.Write(s.buf.Bytes())
 	return err
 }
 

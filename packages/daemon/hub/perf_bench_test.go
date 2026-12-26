@@ -330,3 +330,35 @@ func TestPlanSyncDepthBitmaskCollisions(t *testing.T) {
 		t.Fatalf("unexpected plan: copy=%+v del=%+v", toCopy, toDel)
 	}
 }
+
+func TestLinkManagerResolvePrecedence(t *testing.T) {
+	hosts := []protocol.ConnectedHost{
+		{ID: "alpha", ServerID: "srv-a", Name: "Beta"},
+		{ID: "beta", ServerID: "alpha", Name: "Alpha"},
+		{ID: "gamma", ServerID: "srv-c", Name: "beta"},
+	}
+	idx := buildHostIndex(hosts)
+	lm := &LinkManager{}
+	lm.index.Store(idx)
+
+	// ID "alpha" beats ServerID "alpha" and Name "Alpha".
+	if h, ok := lm.Resolve("alpha"); !ok || h.ID != "alpha" {
+		t.Fatalf("Resolve(alpha) = (%+v, %v), want alpha", h, ok)
+	}
+	// ID "beta" beats Name "Beta".
+	if h, ok := lm.Resolve("beta"); !ok || h.ID != "beta" {
+		t.Fatalf("Resolve(beta) = (%+v, %v), want beta", h, ok)
+	}
+	// Exact Name "Beta" beats later Name "beta" and matches host "alpha".
+	if h, ok := lm.Resolve("Beta"); !ok || h.ID != "alpha" {
+		t.Fatalf("Resolve(Beta) = (%+v, %v), want alpha", h, ok)
+	}
+	// Case-insensitive Name "BETA" falls back to first host with lowercased name "beta" ("alpha").
+	if h, ok := lm.Resolve("BETA"); !ok || h.ID != "alpha" {
+		t.Fatalf("Resolve(BETA) = (%+v, %v), want alpha", h, ok)
+	}
+	// ServerID "srv-c" matches "gamma".
+	if h, ok := lm.Resolve("srv-c"); !ok || h.ID != "gamma" {
+		t.Fatalf("Resolve(srv-c) = (%+v, %v), want gamma", h, ok)
+	}
+}

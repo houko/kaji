@@ -439,24 +439,22 @@ func appendCRLineRunes(out []byte, line string, runeBuf *[]rune) []byte {
 	return out
 }
 
-// prevCRCheckASCII scans s right-to-left using 8-byte SWAR, returning the index of the rightmost '\r'
-// (or -1 if none) and whether all bytes scanned in [prevCR..len(s)) (or all of s when prevCR < 0) are ASCII.
+// prevCRCheckASCII scans b right-to-left using borrow-free 8-byte SWAR, returning the index of the rightmost '\r'
+// (or -1 if none) and whether all bytes scanned in [prevCR..len(b)) (or all of b when prevCR < 0) are ASCII.
 // If any non-ASCII byte (>= 0x80) is encountered in the word containing or to the right of the rightmost '\r',
-// it returns (-1, false) so the caller falls back to the rune-accurate loop.
+// it returns (LastIndexByte(b, '\r'), false) so the caller falls back to the rune-accurate loop.
 func prevCRCheckASCII(s string) (int, bool) {
+	const low7 = 0x7f7f7f7f7f7f7f7f
 	b := unsafe.Slice(unsafe.StringData(s), len(s))
 	i := len(b)
 	for i >= 8 {
 		i -= 8
 		w := binary.LittleEndian.Uint64(b[i : i+8])
 		if w&0x8080808080808080 != 0 {
-			// Check if a '\r' exists to the right of any non-ASCII byte or anywhere in this word:
-			// either way, the line has non-ASCII bytes and needs the rune fallback if it has '\r'.
 			return strings.LastIndexByte(s[:i+8], '\r'), false
 		}
 		x := w ^ 0x0d0d0d0d0d0d0d0d
-		m := (x - 0x0101010101010101) &^ x & 0x8080808080808080
-		if m != 0 {
+		if m := ^(((x & low7) + low7) | x | low7); m != 0 {
 			return i + 7 - (bits.LeadingZeros64(m) >> 3), true
 		}
 	}

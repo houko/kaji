@@ -4,7 +4,22 @@
 
 Agents you manage are now called sessions.
 
+- On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
+- The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
+- `kaji demo` always starts with its sample work; it sometimes showed none.
+- The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
+- On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
+- `kaji` without a command welcomes you with the state of the daemon and your hosts and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
+- The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
+- A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
+- A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
+- The pointer of a painter that was stopped leaves the shared canvas at once instead of finishing its strokes.
+- The recap of a session you come back to begins with what you asked for in the first place.
+- Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
+- Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
+- Automatic placement goes to the least loaded computer that can take the work and says in one line why, a used-up GitHub API quota no longer keeps a computer from cloning the project, and the app shows how many more sessions fit on each computer now, whatever else keeps it busy.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
 - In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
@@ -87,6 +102,7 @@ Agents you manage are now called sessions.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
+- Deploys also work with Argo CD, can take over an app that something else created, run a command such as a database migration before a new version starts, and set the start command and the name of the app for each target; two deploys to one Docker server at the same time no longer make one of the apps unreachable.
 - Settings > Providers says which agents have a newer version, also those installed with npm, Homebrew, uv or pipx, and updates them all with one press; `kaji provider update --all` does the same.
 - The Deploy tab picks up a deploy that is still running after you quit and reopen the app, or that was started elsewhere: it shows the progress from the beginning and can stop it.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
@@ -129,6 +145,8 @@ Agents you manage are now called sessions.
 - Sending from a phone includes the word the keyboard is still composing, and quick replies speak the app's language and ask before they replace a draft.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- A button beside Send opens the message box to most of the window for a long message, where Return starts a new line; Escape makes it small again.
+- Settings > General can start Kaji when you log in to your computer.
 - Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.
 - A `localhost` link in a reply, a document or a terminal of another computer opens the page of that computer in Kaji's browser, the menu of a web link offers both browsers, and in Kaji's browser links for a new window get a tab and downloads go to your downloads folder.
 - The browser can keep several accounts of one site apart: its new profile button gives a tab sign-ins of its own, signs out of all sites in one profile, or deletes a profile with its cookies.
@@ -139,6 +157,7 @@ Agents you manage are now called sessions.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
 - While a session works, its current step is named once, in the title of its steps, and that title no longer spins while the session waits for your answer.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
+- A Markdown file with several headings shows its outline beside the text, or from its menu on a phone, and links to a heading of the same file go there.
 - "Files of this session" in a session's menu, and `kaji session files`, list what the session wrote or edited, also in a folder without git; press a file to open it.
 - Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
@@ -150,6 +169,12 @@ Agents you manage are now called sessions.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
+- Start typing without clicking a field first: the text goes into the message box, or into the new task on Home.
+- The message field and its buttons in a chat, on Home and in the quick task panel now follow the app's language as soon as it is changed.
+- The lists of code and terminal fonts no longer offer fonts without letters, such as emoji fonts.
+- Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
+- On Android a web page that gives one file after another has to ask first, as on other devices.
+- The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 
 ### Connected computers
 
@@ -184,7 +209,7 @@ Agents you manage are now called sessions.
 - Back closes the find bar of a file or a terminal first, and the next file opens without it.
 - The menu of a workspace no longer offers window and tab commands.
 - Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
-- The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
+- The settings and their search offer only what a phone has, without the chat display, the chat outline and "Press Enter to send".
 - The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
@@ -228,6 +253,7 @@ Agents you manage are now called sessions.
 - A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
+- Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 
 ## 0.1.1 - 2026-12-25
 

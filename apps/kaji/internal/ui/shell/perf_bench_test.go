@@ -59,3 +59,13 @@ func startShellBench(b *testing.B, width, height core.Points) (*nsgotest.App, *s
 	app.Settle()
 	return app, s
 }
+
+func BenchmarkCompassDraw(b *testing.B) {
+	d := core.NewDrawing(nil)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		d.Reset()
+		drawCompass(d, "plaza")
+	}
+}

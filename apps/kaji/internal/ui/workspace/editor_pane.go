@@ -32,6 +32,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 		return false
 	}
 
+	outline := newDocumentOutline(cx, app)
 	find := newEditorFind(cx, app)
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
@@ -154,6 +155,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									editorViewerToggle(cx, app),
+									outline.toggle(cx),
 									motion.IconButton{
 										TestID:    "editor-reveal-in-files",
 										Icon:      lucide.LocateFixed,
@@ -216,7 +218,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return editorSurface(cx, app, true, find)
+							return editorSurface(cx, app, outline, true, find)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{

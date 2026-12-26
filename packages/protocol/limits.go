@@ -35,6 +35,9 @@ const (
 	LimitCostCap = "cost_cap"
 	// LimitBudget holds the next turn of a session that used up its budget.
 	LimitBudget = "budget"
+	// LimitSwarmCost and LimitSwarmTime stop all workers of a swarm that used up its budget.
+	LimitSwarmCost = "swarm_cost"
+	LimitSwarmTime = "swarm_time"
 )
 
 // Limit measures: what a TurnLimit's Limit and Used count.
@@ -60,6 +63,11 @@ type TurnLimit struct {
 // Holds reports whether the stop holds the session's next turn until the limit is raised (a cost cap or budget), rather than ending one turn.
 func (l *TurnLimit) Holds() bool {
 	return l != nil && (l.Kind == LimitCostCap || l.Kind == LimitBudget)
+}
+
+// OfSwarm reports whether the limit is one of a whole swarm, which no setting of a single session raises.
+func (l *TurnLimit) OfSwarm() bool {
+	return l != nil && (l.Kind == LimitSwarmCost || l.Kind == LimitSwarmTime)
 }
 
 // ChildBudget is what a session may spend over its life: turns, input and output tokens, and cost. A zero limit is no limit. Lead sessions give one to the sessions they create; the daemon's child_session_default_budget applies when they do not.
@@ -106,6 +114,10 @@ func (l TurnLimit) Text() string {
 		return fmt.Sprintf("Turn cost limit reached (%s) — turn stopped", amount(l.Limit))
 	case LimitCostCap:
 		return "Cost cap reached: " + amount(l.Limit)
+	case LimitSwarmCost:
+		return fmt.Sprintf("Swarm cost limit reached (%s of %s used) — its workers were stopped", amount(l.Used), amount(l.Limit))
+	case LimitSwarmTime:
+		return fmt.Sprintf("Swarm time limit reached (%s) — its workers were stopped", amount(l.Limit))
 	}
 	return "Budget used up: " + amount(l.Limit)
 }

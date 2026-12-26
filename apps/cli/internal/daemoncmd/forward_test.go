@@ -3,12 +3,14 @@
 package daemoncmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
@@ -142,7 +144,11 @@ func TestForwardedCommandLines(t *testing.T) {
 		args []string
 		want bool
 	}{
-		{nil, true},
+		{nil, false},
+		{[]string{"--home", "/h"}, false},
+		{[]string{"--help"}, true},
+		{[]string{"--version"}, true},
+		{[]string{"--flag-of-a-newer-build"}, true},
 		{[]string{"daemon", "status"}, true},
 		{[]string{"run", "daemon run"}, true},
 		{[]string{"command-of-a-newer-build", "--flag"}, true},
@@ -206,5 +212,46 @@ func TestOldCLIBecomesTheDaemonsBuild(t *testing.T) {
 	}
 	if out, _ := call("X=", "--home", t.TempDir(), "version"); out != "self 0.2.0.128 no-forward=\"\"\n" {
 		t.Errorf("home without an update: %q", out)
+	}
+}
+
+// A build that never gets to its first instruction, as when the system holds a new program back, must not take kaji with it.
+func TestABuildThatHangsDoesNotHangTheCLI(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	target := selectBuild(t, home, "0.2.0.164", backendrelease.Repository)
+	if err := os.WriteFile(target.Binary, []byte("#!/bin/sh\nexec sleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if target.SHA256, err = devrelease.Digest(target.Binary); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devrelease.SelectDaemon(home, target); err != nil {
+		t.Fatal(err)
+	}
+	call := func(args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, self, args...)
+		cmd.Env = append(os.Environ(), forwardHelperEnv+"=0.2.0.128", "KAJI_HOME="+home)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("kaji %q: %v", args, err)
+		}
+		return string(out)
+	}
+	const own = "self 0.2.0.128 no-forward=\"\"\n"
+	// Without a daemon the build is tried first.
+	if out := call("ls"); out != own {
+		t.Errorf("ls: %q", out)
+	}
+	// With one it is not, and bare kaji does not depend on it either way.
+	runningDaemon(t, home, target.SHA256)
+	if out := call(); out != own {
+		t.Errorf("bare kaji: %q", out)
 	}
 }

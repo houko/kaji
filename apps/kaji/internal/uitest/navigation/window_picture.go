@@ -94,7 +94,7 @@ func WindowPicture(t *testing.T) {
 		t.Fatal("a picture was taken without the permission")
 	}
 	if fixture.Headless() {
-		app.Press("role:alert >> text:Allow")
+		app.Press("role:alert >> role:button >> text:Allow")
 		if app.Guide != core.PermissionScreenRecording {
 			t.Fatalf("Allow guides to %q", app.Guide)
 		}

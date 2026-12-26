@@ -294,6 +294,7 @@ func RunDaemonMember(flags MemberFlags, publicAddr string, serviceManaged bool, 
 		if webHandler != nil {
 			fmt.Printf("Web UI: http://%s/\n", d.Addr())
 		}
+		followDaemon(home, exe, serviceManaged)
 		go pruneVersions(work, home)
 		if server.BuildChannel() == server.ChannelRelease {
 			updater = newUpdater(home, balancer)

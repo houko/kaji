@@ -49,6 +49,10 @@ func turnLimitText(cx *core.Scope, lim protocol.TurnLimit) string {
 		return locales.TurnLimitCostStopped(cx, formatUSD(lim.Limit))
 	case protocol.LimitCostCap:
 		return locales.TurnLimitCostCap(cx, formatUSD(lim.Limit))
+	case protocol.LimitSwarmCost:
+		return locales.TurnLimitSwarmCost(cx, formatUSD(lim.Used), formatUSD(lim.Limit))
+	case protocol.LimitSwarmTime:
+		return locales.TurnLimitSwarmTime(cx, minutes(lim.Limit))
 	}
 	switch lim.Measure {
 	case protocol.LimitMeasureTurns:
@@ -65,7 +69,7 @@ func formatUSD(v float64) string { return fmt.Sprintf("$%.2f", v) }
 // turnLimitIcon is the icon of a limit's kind.
 func turnLimitIcon(lim protocol.TurnLimit) func() *core.SVG {
 	switch {
-	case lim.Kind == protocol.LimitTurnTime:
+	case lim.Kind == protocol.LimitTurnTime, lim.Kind == protocol.LimitSwarmTime:
 		return lucide.Timer
 	case lim.Kind == protocol.LimitBudget && lim.Measure != protocol.LimitMeasureUSD:
 		return lucide.Gauge
@@ -103,8 +107,11 @@ func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 			},
 		},
 	}
-	if lim.Holds() {
+	switch {
+	case lim.Holds():
 		out = append(out, theme.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
+	case lim.OfSwarm():
+		out = append(out, theme.Textf(func() string { return locales.TurnLimitSwarmDetail(cx) }, 11.5, ui.Regular, colors.Muted))
 	}
 	return out
 }
@@ -162,12 +169,18 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
-					motion.Action{
-						TestID:   "turn-limit-raise",
-						TextFunc: func() string { return locales.TurnLimitRaise(cx) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
+					core.Show{
+						// The limit of a swarm is a setting of the daemon, and raising it brings no stopped swarm back.
+						When: func() bool { return !lim.OfSwarm() },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Action{
+								TestID:   "turn-limit-raise",
+								TextFunc: func() string { return locales.TurnLimitRaise(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
+							}
+						},
 					},
 					motion.Action{
 						TestID:   "turn-limit-continue",

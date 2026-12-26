@@ -4,18 +4,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"slices"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// chartDeskQuads stores precomputed world-space XZ quads for one furnished desk seat on the software floor chart.
+type chartDeskQuads struct {
+	roomIdx  int
+	chair    [4]float32
+	back     [4]float32
+	top      [4]float32
+	monitor  [4]float32
+	keyboard [4]float32
+}
+
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
 	level int
 	// hires is the number of specialist desks per desk room this plan is furnished for (officeLayout.staffed); zero, as loaded, furnishes every seat.
-	hires     int
-	obstacles []rect
-	roomIndex map[string]int
+	hires          int
+	obstacles      []rect
+	chartObstacles []rect
+	chartDesks     []chartDeskQuads
+	roomIndex      map[string]int
 	Version   int        `json:"version"`
 	Bounds    rect       `json:"bounds"`
 	Lifts     [2]float32 `json:"lifts"`
@@ -159,13 +172,42 @@ func readStorey(files fs.FS, name string, upper bool) (officeLayout, error) {
 	return l, nil
 }
 
-// collectObstacles gathers the world-metre collision rectangles: the corridor props, the executive desk and every room's obstacles.
+// collectObstacles gathers the world-metre collision rectangles: the corridor props, the executive desk and every room's obstacles, and precomputes static software chart geometry.
 func (l *officeLayout) collectObstacles() {
 	l.obstacles = append(append([]rect(nil), l.Props...), l.Core)
+	l.chartObstacles = l.chartObstacles[:0]
+	l.chartDesks = l.chartDesks[:0]
 	for i := range l.Rooms {
 		r := &l.Rooms[i]
 		for _, b := range r.Obstacles {
-			l.obstacles = append(l.obstacles, r.worldRect(b))
+			wr := r.worldRect(b)
+			l.obstacles = append(l.obstacles, wr)
+			if b.Min[0] >= -r.Half[0] && b.Max[0] <= r.Half[0] && b.Min[1] >= -r.Half[1] && b.Max[1] <= r.Half[1] {
+				l.chartObstacles = append(l.chartObstacles, wr)
+			}
+		}
+		if r.Kind == "desk" && !island(*r) {
+			for _, s := range r.Seats[:r.furnished()] {
+				orig := r.at(s.Pos)
+				sy64, cy64 := math.Sincos(float64(s.Yaw))
+				sy, cy := float32(sy64), float32(cy64)
+				quad := func(lx0, lz0, lx1, lz1 float32) [4]float32 {
+					return [4]float32{
+						orig.X + lx0*cy + lz0*sy,
+						orig.Z + lz0*cy - lx0*sy,
+						orig.X + lx1*cy + lz1*sy,
+						orig.Z + lz1*cy - lx1*sy,
+					}
+				}
+				l.chartDesks = append(l.chartDesks, chartDeskQuads{
+					roomIdx:  i,
+					chair:    quad(-.29, -.29, .29, .23),
+					back:     quad(-.24, -.22, .24, .17),
+					top:      quad(-.63, .30, .63, 1.0),
+					monitor:  quad(-.44, .69, .44, .85),
+					keyboard: quad(-.22, .37, .22, .48),
+				})
+			}
 		}
 	}
 }

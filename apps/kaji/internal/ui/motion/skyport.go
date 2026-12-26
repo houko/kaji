@@ -351,16 +351,29 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 
 // Dial sets the current instrument inside the calibrated wheel shared by the Atelier and Clock tower.
 func Dial(cx *core.Scope, model string) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if flat(cx) {
-			return Miniature(model, 56, 56)
-		}
-		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
-		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
-			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: drawDial},
-			Miniature(model, size, size),
-		}}
-	})
+	return core.Show{
+		When: func() bool { return flat(cx) },
+		Then: func(*core.Scope) core.Node { return Miniature(model, 56, 56) },
+		Else: func(cx *core.Scope) core.Node {
+			source := Artwork(model)
+			var img core.Node = core.View{}
+			if source.Data != nil {
+				img = core.Image{Source: source, ResizeMode: core.Contain, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}}
+			}
+			return core.View{
+				Style: core.Style{JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}},
+				StyleFunc: func() core.Style {
+					win := cx.Env().Window()
+					size := min(core.Points(328), win.Width*.58, win.Height*.35)
+					return core.Style{Width: core.Pt(size), Height: core.Pt(size)}
+				},
+				Children: []core.Node{
+					core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: drawDial},
+					img,
+				},
+			}
+		},
+	}
 }
 
 func drawDial(d *core.Drawing, s core.Size) {

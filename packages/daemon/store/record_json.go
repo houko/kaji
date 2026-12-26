@@ -20,7 +20,7 @@ var (
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
-		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
@@ -28,12 +28,77 @@ var (
 )
 
 func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
-	if y := t.Year(); y < 0 || y >= 10000 {
+	year, month, day := t.Date()
+	if year < 0 || year >= 10000 {
 		return dst, false
 	}
-	dst = append(dst, '"')
-	dst = t.AppendFormat(dst, time.RFC3339Nano)
-	return append(dst, '"'), true
+	hour, min, sec := t.Clock()
+	nsec := t.Nanosecond()
+	_, off := t.Zone()
+	var buf [38]byte
+	buf[0] = '"'
+	buf[1] = byte('0' + year/1000)
+	buf[2] = byte('0' + (year/100)%10)
+	buf[3] = byte('0' + (year/10)%10)
+	buf[4] = byte('0' + year%10)
+	buf[5] = '-'
+	m := int(month)
+	buf[6] = byte('0' + m/10)
+	buf[7] = byte('0' + m%10)
+	buf[8] = '-'
+	buf[9] = byte('0' + day/10)
+	buf[10] = byte('0' + day%10)
+	buf[11] = 'T'
+	buf[12] = byte('0' + hour/10)
+	buf[13] = byte('0' + hour%10)
+	buf[14] = ':'
+	buf[15] = byte('0' + min/10)
+	buf[16] = byte('0' + min%10)
+	buf[17] = ':'
+	buf[18] = byte('0' + sec/10)
+	buf[19] = byte('0' + sec%10)
+	pos := 20
+	if nsec != 0 {
+		buf[pos] = '.'
+		pos++
+		v := nsec
+		for i := pos + 8; i >= pos; i-- {
+			buf[i] = byte('0' + v%10)
+			v /= 10
+		}
+		end := pos + 9
+		for end > pos && buf[end-1] == '0' {
+			end--
+		}
+		pos = end
+	}
+	if off == 0 {
+		buf[pos] = 'Z'
+		pos++
+	} else {
+		sign := byte('+')
+		if off < 0 {
+			sign = '-'
+			off = -off
+		}
+		offMin := off / 60
+		offH := offMin / 60
+		offM := offMin % 60
+		if offH >= 100 {
+			dst = append(dst, '"')
+			dst = t.AppendFormat(dst, time.RFC3339Nano)
+			return append(dst, '"'), true
+		}
+		buf[pos] = sign
+		buf[pos+1] = byte('0' + offH/10)
+		buf[pos+2] = byte('0' + offH%10)
+		buf[pos+3] = ':'
+		buf[pos+4] = byte('0' + offM/10)
+		buf[pos+5] = byte('0' + offM%10)
+		pos += 6
+	}
+	buf[pos] = '"'
+	return append(dst, buf[:pos+1]...), true
 }
 
 func appendJSONStringSlice(dst []byte, ss []string) []byte {
@@ -893,6 +958,10 @@ func appendSessionRecapJSONFast(dst []byte, r *protocol.SessionRecap) ([]byte, b
 	var ok bool
 	dst = append(dst, `{"text":`...)
 	dst = appendJSONString(dst, r.Text)
+	if r.Ask != "" {
+		dst = append(dst, `,"ask":`...)
+		dst = appendJSONString(dst, r.Ask)
+	}
 	dst = append(dst, `,"epoch":`...)
 	dst = strconv.AppendInt(dst, int64(r.Epoch), 10)
 	dst = append(dst, `,"sequence":`...)
@@ -1369,6 +1438,15 @@ func parseSessionRecapFast(s string, i int, r *protocol.SessionRecap) (int, bool
 			}
 			if !isNull {
 				r.Text = v
+			}
+			i = n
+		case "ask":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Ask = v
 			}
 			i = n
 		case "epoch":

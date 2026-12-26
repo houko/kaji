@@ -132,16 +132,18 @@ func fileVersionDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 					}
 					return core.Style{Height: core.Pt(h), MinWidth: core.Pt(0)}
 				},
-				Children: []core.Node{uieditor.Editor{
-					TestID:       "diff-file-version-text",
-					Value:        func() string { return file.Get().NewContent },
-					LanguageFunc: func() string { return file.Get().Path },
-					Label:        locales.DiffViewVersion(cx),
-					ReadOnly:     true,
-					FontFamily:   app.CodeFamily(),
-					FontSize:     core.Points(app.CodeSize.Get()),
-					Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-				}},
+				Children: []core.Node{atCodeSize(app, func(_ *core.Scope, size core.Points) core.Node {
+					return uieditor.Editor{
+						TestID:       "diff-file-version-text",
+						Value:        func() string { return file.Get().NewContent },
+						LanguageFunc: func() string { return file.Get().Path },
+						Label:        locales.DiffViewVersion(cx),
+						ReadOnly:     true,
+						FontFamily:   app.CodeFamily(),
+						FontSize:     size,
+						Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+					}
+				})},
 			},
 		},
 		Footer: []core.Node{motion.Action{TestID: "diff-file-version-close", TextFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { open.Set(false) }}},

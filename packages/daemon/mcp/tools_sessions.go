@@ -746,6 +746,9 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 	if resp.Session != nil {
 		out["sessionId"] = resp.Session.ID
 	}
+	if resp.PlacedBecause != "" {
+		out["placedBecause"] = resp.PlacedBecause
+	}
 	if resp.Host != nil {
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
 	}

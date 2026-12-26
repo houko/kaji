@@ -23,7 +23,7 @@ import (
 
 const (
 	// deployLimit leaves a slow platform time for the three requests of a rollback, each of which has a limit of its own.
-	deployLimit = 8 * time.Minute
+	deployLimit = 25 * time.Minute
 	// deployReconnect is how long a deploy or logs wait for the daemon after losing the connection to it.
 	deployReconnect = 2 * time.Minute
 	// deployInterrupt is how long an interrupted deploy waits for the daemon, which gives back what it holds on a platform before it says that it stopped.
@@ -48,6 +48,18 @@ func deployWorkspaceFlag(cmd *cobra.Command, id *string) {
 // deployImageFlag refuses an empty image: a script passes one when the step that built it gave none, and the image in the file may be older than what runs.
 func deployImageFlag(cmd *cobra.Command, image *string) {
 	cmdutil.NamedVar(cmd.Flags(), image, "image", "Deploy this image instead of the one in "+protocol.DeployFile)
+}
+
+func deployAdoptFlag(cmd *cobra.Command, app *string) {
+	cmdutil.NamedVar(cmd.Flags(), app, "adopt", "Take over the app of this name, which something else created")
+}
+
+// howToAdopt adds the flag to an error that says that something else created the app, unless the flag would not help.
+func howToAdopt(err error, target protocol.DeployTargetRequest) error {
+	if errors.Is(err, deployer.ErrAdoptable) {
+		return fmt.Errorf("%w\nTo take it over, add --adopt with the name of the app, and read the plan before you apply it. To see the name: kaji deploy targets --workspace %s%s", err, target.WorkspaceID, cmdutil.OnArg())
+	}
+	return err
 }
 
 // withDeploys connects to a daemon that can deploy and finds the workspace.
@@ -79,14 +91,14 @@ func newDeployTargetsCmd() *cobra.Command {
 				var rows [][]string
 				for _, t := range p.Targets {
 					names = append(names, t.Name)
-					rows = append(rows, []string{t.Name, t.Platform, t.Destination})
+					rows = append(rows, []string{t.Name, p.AppName(t), t.Platform, t.Destination})
 				}
 				cmdutil.PrintOutputIDs(p, names, func() {
 					if !p.Found {
 						fmt.Println("This workspace has no " + protocol.DeployFile + " at its root")
 						return
 					}
-					cmdutil.PrintTable([]string{"TARGET", "PLATFORM", "DEPLOYS TO"}, rows)
+					cmdutil.PrintTable([]string{"TARGET", "APP", "PLATFORM", "DEPLOYS TO"}, rows)
 				})
 				return nil
 			})
@@ -97,18 +109,17 @@ func newDeployTargetsCmd() *cobra.Command {
 }
 
 func newDeployPlanCmd() *cobra.Command {
-	var wsID, image string
+	var wsID, image, adopt string
 	cmd := &cobra.Command{
 		Use:   "plan <target>",
 		Short: "Show what a deploy would change, and change nothing",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDeploys(wsID, func(ctx context.Context, cl *client.Client, id string) error {
-				plan, err := cl.DeployPlan(ctx, protocol.DeployPlanRequest{
-					DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: id, Target: args[0]}, Kind: protocol.DeployPlanDeploy, Image: image,
-				})
+				req := protocol.DeployPlanRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: id, Target: args[0]}, Kind: protocol.DeployPlanDeploy, Image: image, Adopt: adopt}
+				plan, err := cl.DeployPlan(ctx, req)
 				if err != nil {
-					return err
+					return howToAdopt(err, req.DeployTargetRequest)
 				}
 				cmdutil.PrintOutput(plan, func() { fmt.Print(describeDeployPlan(plan, "")) })
 				return nil
@@ -117,23 +128,25 @@ func newDeployPlanCmd() *cobra.Command {
 	}
 	deployWorkspaceFlag(cmd, &wsID)
 	deployImageFlag(cmd, &image)
+	deployAdoptFlag(cmd, &adopt)
 	return cmd
 }
 
 func newDeployApplyCmd() *cobra.Command {
-	var wsID, image string
+	var wsID, image, adopt string
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "apply <target>",
 		Short: "Show the plan, ask, then deploy and wait until the app is healthy",
-		Long:  "Show the plan, ask, then deploy and wait until the app is healthy. Ctrl+C stops the deploy where it is. If the connection is lost, the daemon goes on.",
+		Long:  "Show the plan, ask, then deploy and wait until the app is healthy. Ctrl+C stops the deploy where it is. If the connection is lost, the daemon goes on. A deploy that waits for somebody, such as for a pull request to be merged, ends with an error that says so; run the same command again to wait for the app.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return changeDeploy("apply", wsID, args[0], protocol.DeployPlanRequest{Kind: protocol.DeployPlanDeploy, Image: image}, yes)
+			return changeDeploy("apply", wsID, args[0], protocol.DeployPlanRequest{Kind: protocol.DeployPlanDeploy, Image: image, Adopt: adopt}, yes)
 		},
 	}
 	deployWorkspaceFlag(cmd, &wsID)
 	deployImageFlag(cmd, &image)
+	deployAdoptFlag(cmd, &adopt)
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Deploy without asking for confirmation")
 	return cmd
 }
@@ -183,7 +196,8 @@ type deployOutcome struct {
 	Plan    protocol.DeployPlan    `json:"plan"`
 	Release string                 `json:"release,omitempty"` // the one a rollback goes back to
 	Events  []protocol.DeployEvent `json:"events"`
-	Applied bool                   `json:"applied"` // everything was done
+	Applied bool                   `json:"applied"`           // everything was done and runs
+	Pending string                 `json:"pending,omitempty"` // everything was done, and this is what it waits for before it runs
 }
 
 // changeDeploy shows the plan that req asks for, lets a person confirm it and carries it out.
@@ -201,7 +215,10 @@ func changeDeploy(verb, workspaceID, target string, req protocol.DeployPlanReque
 			}
 		}
 		out.Release = req.Release
-		out.Plan, err = cl.DeployPlan(ctx, req)
+		if out.Plan, err = cl.DeployPlan(ctx, req); req.Kind == protocol.DeployPlanDeploy {
+			// With the other two it would only change or delete what others made.
+			err = howToAdopt(err, req.DeployTargetRequest)
+		}
 		return err
 	}); err != nil {
 		return err
@@ -243,13 +260,16 @@ func changeDeploy(verb, workspaceID, target string, req protocol.DeployPlanReque
 			fmt.Fprintln(os.Stderr, e.Message)
 		}
 	})
+	if errors.Is(err, deployer.ErrPending) {
+		out.Pending = strings.TrimSuffix(err.Error(), ": "+deployer.ErrPending.Error())
+	}
 	if out.Applied = err == nil; out.Applied || cmdutil.StructuredOutput() {
 		cmdutil.PrintOutput(out, func() { fmt.Println("Done.") })
 	}
 
 	failed, _ := errors.AsType[*protocol.DeployError](err)
 	switch {
-	case failed != nil && failed.Code == protocol.DeployErrCanceled:
+	case failed != nil && out.Pending == "" && (failed.Code == protocol.DeployErrCanceled || ctx.Err() != nil):
 		rest := "changes already made stay, and the platform may go on with the rollout; run the same command again to complete it"
 		switch req.Kind {
 		case protocol.DeployPlanRollback:
@@ -258,9 +278,19 @@ func changeDeploy(verb, workspaceID, target string, req protocol.DeployPlanReque
 		case protocol.DeployPlanDestroy:
 			rest = "part of it may be gone already; run the same command again to remove the rest"
 		}
+		if failed.Code != protocol.DeployErrCanceled {
+			// It says more than that it was stopped, such as what may still run.
+			rest += "\n" + failed.Message
+		}
 		return errors.New("stopped: " + rest)
 	case errors.Is(err, client.ErrDeployNotStopped):
 		return errors.New("the daemon did not say that it stopped, so it may still make the changes; see kaji deploy status " + target + " --workspace " + req.WorkspaceID + cmdutil.OnArg())
+	case out.Pending != "":
+		again := "run the same command again to wait for it"
+		if req.Kind == protocol.DeployPlanRollback {
+			again = "run rollback again and name release " + req.Release + " to wait for it"
+		}
+		return fmt.Errorf("not deployed yet: %s\nThe changes are made; %s", out.Pending, again)
 	case errors.Is(err, deployer.ErrStale):
 		return fmt.Errorf("%w\nRun the command again to see the new plan", err)
 	}
@@ -275,7 +305,7 @@ func lastHealthyRelease(ctx context.Context, cl *client.Client, target protocol.
 	}
 	current := slices.IndexFunc(releases, func(r protocol.DeployRelease) bool { return r.Current })
 	from := current + 1
-	if current > 0 {
+	if current >= 0 { // the newer one may not be in the list, as when Argo CD could not deploy it
 		status, err := cl.DeployStatus(ctx, target)
 		if err != nil {
 			return "", err
@@ -289,7 +319,7 @@ func lastHealthyRelease(ctx context.Context, cl *client.Client, target protocol.
 			return r.ID, nil
 		}
 	}
-	return "", errors.New("no earlier healthy release to go back to; see kaji deploy releases " + target.Target + " --workspace " + target.WorkspaceID + cmdutil.OnArg() + " and name one")
+	return "", errors.New("no earlier release is known to be healthy; see kaji deploy releases " + target.Target + " --workspace " + target.WorkspaceID + cmdutil.OnArg() + " and name one")
 }
 
 // describeDeployPlan is the plan as a person confirms it. The daemon has masked the secrets in it and escaped what could hide a part of it.
@@ -302,7 +332,11 @@ func describeDeployPlan(p protocol.DeployPlan, release string) string {
 	for _, w := range p.Warnings {
 		fmt.Fprintf(&b, "warning: %s\n", w)
 	}
-	if len(p.Changes) == 0 {
+	switch {
+	case len(p.Changes) > 0:
+	case p.NotRunning:
+		b.WriteString("Nothing to change, but it does not run yet.\n")
+	default:
 		b.WriteString("Nothing to change.\n")
 	}
 	for _, change := range p.Changes {

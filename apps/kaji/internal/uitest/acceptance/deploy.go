@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -350,6 +351,50 @@ func AcceptDeployStops(t *testing.T) {
 		}
 		close(held.finish)
 	})
+}
+
+// AcceptDeployTakeOver deploys to a target that calls the app something else and where something else created it, and the new version waits for somebody. The panel offers to take the app over, and a tab that is closed meanwhile says in a toast what it waits for.
+func AcceptDeployTakeOver(t *testing.T) {
+	target := newDeployTarget()
+	target.Foreign = true
+	started, finish := make(chan struct{}), make(chan struct{})
+	target.Apply = func(_ context.Context, emit func(deployer.Event)) error {
+		emit(deployer.Event{Change: 0, Done: true, Message: "opened a pull request"})
+		close(started)
+		<-finish
+		return fmt.Errorf("the pull request waits to be merged: %w", deployer.ErrPending)
+	}
+	a := startDeployApp(t, target, []string{deployFile + "  preview: {name: storefront-preview, argocd: {repository: \"https://git.example.com/acme/deploy.git\", pullRequest: true}}\n"})
+	fixture.ShowDocument(a.App, "deploy")
+	a.WaitFor("id:deploy-target-preview >> text:/storefront-preview · /", 10*time.Second)
+	a.Settle()
+	a.Screenshot("deploy/09-named-target")
+	a.Press("id:deploy-target-preview")
+	a.WaitFor("id:deployview >> id:facts", 10*time.Second)
+	a.Press("id:review-changes")
+	a.WaitFor("id:take-over", 10*time.Second)
+	a.Settle()
+	a.Screenshot("deploy/10-somebody-elses")
+	a.Press("id:take-over")
+	a.WaitFor("id:apply", 10*time.Second)
+	a.Settle()
+	a.Screenshot("deploy/11-take-over")
+	a.Press("id:apply")
+	arrives(t, "the apply", started)
+	if planned := target.Planned(); len(planned) != 2 || planned[0].Adopt || !planned[1].Adopt || planned[1].App.Name != "storefront-preview" {
+		t.Errorf("the target planned %+v", planned)
+	}
+	a.Press("id:tab-close-deploy")
+	a.WaitForGone("id:tab-deploy", 3*time.Second)
+	close(finish)
+	a.WaitFor("text:Not deployed yet", 15*time.Second)
+	a.WaitFor("text:/the pull request waits to be merged$/", time.Second)
+	a.Settle()
+	a.Screenshot("deploy/12-waits-toast")
+	a.Press("text:Not deployed yet")
+	a.WaitFor("id:pane-deploy >> id:plan-again", 5*time.Second)
+	a.Settle()
+	a.Screenshot("deploy/13-waits")
 }
 
 // AcceptDeployFile shows a workspace without a project file, with the example as its file, with a broken one and with one whose target moved.

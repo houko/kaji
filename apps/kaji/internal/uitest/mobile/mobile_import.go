@@ -17,6 +17,8 @@ import (
 
 // MobileContactFinds opens the sheets a contact page leads to: a search, the context and the list of sessions to import each lie over the page, which is still there when they close. Only a session chosen leaves it, for its conversation.
 func MobileContactFinds(t *testing.T) {
+	// The daemon lists the sessions of the agents in the home folder.
+	t.Setenv("HOME", t.TempDir())
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)

@@ -190,6 +190,23 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							core.Show{
+								When: func() bool { d := app.TerminalDesk.Get(); return d != nil && d.Selected() },
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Action{
+										TestID:   "btn-terminal-quote",
+										TextFunc: func() string { return locales.ComposerQuote(cx) },
+										Icon:     lucide.TextQuote,
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											if d := app.TerminalDesk.GetUntracked(); d != nil {
+												d.Quote()
+											}
+										},
+									}
+								},
+							},
+							core.Show{
 								When: hasTerminals.Get,
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{

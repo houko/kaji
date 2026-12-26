@@ -81,7 +81,7 @@ func nodeDaemons(cx *core.Scope, app *state.AppState, id string, item func() sta
 			}},
 			nodeText(func() string { return clusterUpdateText(cx, status().Update) }, colors.Muted, 3, 16),
 		}}, core.Show{When: func() bool { return item().CanManage }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 				core.Show{When: func() bool { return status().Previous != "" }, Then: func(cx *core.Scope) core.Node {
 					return action(id+"-rollback", locales.ClusterRollBack, nil, blocked, func() protocol.ClusterActionRequest {
 						return protocol.ClusterActionRequest{Action: protocol.ClusterRollBack}

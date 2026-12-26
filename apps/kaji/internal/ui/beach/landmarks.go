@@ -1,10 +1,6 @@
 package beach
 
-import (
-	"math"
-
-	"github.com/nsgo-dev/nsgo/core"
-)
+import "github.com/nsgo-dev/nsgo/core"
 
 func (s shore) pier() {
 	if s.project(-9, 0, -14).X < 0 && s.project(-9, 0, 0).X < 0 {
@@ -369,11 +365,11 @@ func (s shore) palm(x, z, height, lean float32) {
 		wBase         float32
 	}
 	var fronds [12]frondData
+	sin136t, cos136t := s.sin136t, s.cos136t
 	for i := range 12 {
-		a := float32(i)*math.Pi/6 + .16
 		sinA, cosA := palmFrondSin[i], palmFrondCos[i]
 		length := height * palmFrondLen[i]
-		droop := palmFrondDroop[i] + .17*sin(s.t*1.36+a)
+		droop := palmFrondDroop[i] + .17*(sin136t*cosA+cos136t*sinA)
 		lenCosA, lenSinA := length*cosA, length*sinA
 		fronds[i] = frondData{
 			cux:    m[0]*lenCosA + m[8]*lenSinA,
@@ -399,7 +395,7 @@ func (s shore) palm(x, z, height, lean float32) {
 		minX, maxX := origin.X, origin.X
 		minY, maxY := origin.Y, origin.Y
 		for j := 1; j <= 12; j++ {
-			u := float32(j) / 12
+			u := palmU[j]
 			wp := wSide * palmLeafSinPi[j]
 			risep := len44*palmLeafSin268[j] - lenDroop*u
 			px := c0x + u*fd.cux + risep*cyx + wp*fd.cwx
@@ -408,7 +404,7 @@ func (s shore) palm(x, z, height, lean float32) {
 			invp := 1 / max(.1, pw)
 			p := xy{X: (1 + px*invp) * halfW, Y: (1 - py*invp) * halfH}
 
-			un := u - .046
+			un := palmUN[j]
 			wq := wNotch * palmNotchSinPi[j]
 			riseq := len44*palmNotchSin268[j] - lenDroop*un
 			qx := c0x + un*fd.cux + riseq*cyx + wq*fd.cwx
@@ -430,20 +426,18 @@ func (s shore) palm(x, z, height, lean float32) {
 		for k := range 12 {
 			s.LineTo(pPts[k].X, pPts[k].Y).LineTo(qPts[k].X, qPts[k].Y)
 		}
-		spinePt := func(j int) xy {
-			u := float32(j) / 12
+		var sp [4]xy
+		for si, j := range [4]int{12, 9, 6, 3} {
+			u := palmU[j]
 			ws := wSpine * palmLeafSinPi[j]
 			rises := len44*palmLeafSin268[j] - lenDroop*u
 			px := c0x + u*fd.cux + rises*cyx + ws*fd.cwx
 			py := c0y + u*fd.cuy + rises*cyy + ws*fd.cwy
 			pw := c0w + u*fd.cuw + rises*cyw + ws*fd.cww
 			inv := 1 / max(.1, pw)
-			return xy{X: (1 + px*inv) * halfW, Y: (1 - py*inv) * halfH}
+			sp[si] = xy{X: (1 + px*inv) * halfW, Y: (1 - py*inv) * halfH}
 		}
-		pTip := spinePt(12)
-		p34 := spinePt(9)
-		pMid := spinePt(6)
-		p14 := spinePt(3)
+		pTip, p34, pMid, p14 := sp[0], sp[1], sp[2], sp[3]
 		c1x, c1y := 2*p34.X-.5*(pTip.X+pMid.X), 2*p34.Y-.5*(pTip.Y+pMid.Y)
 		c2x, c2y := 2*p14.X-.5*(pMid.X+origin.X), 2*p14.Y-.5*(pMid.Y+origin.Y)
 		s.LineTo(pTip.X, pTip.Y).QuadTo(c1x, c1y, pMid.X, pMid.Y).QuadTo(c2x, c2y, origin.X, origin.Y).ClosePath()
@@ -488,7 +482,7 @@ func (s shore) palm(x, z, height, lean float32) {
 	s.SetFillColor(s.color(0x674027, 0x3a2337)).BeginPath()
 	rx, ry := .089*scale, .115*scale
 	for i := range 3 {
-		u := .964 + .028*sin(float32(i)*4)
+		u := palmCoconutU[i]
 		side := float32(i - 1) * 1.2
 		p := s.project(x+lean*u*u+side*(.18-.099*u), u*height, z-.46*u)
 		s.Ellipse(p.X, p.Y, rx, ry)

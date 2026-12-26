@@ -286,13 +286,13 @@ func TestControlPageData(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.control.mu.Lock()
-	d.control.local.load = &protocol.HookHost{Level: "severe", Pressure: &protocol.HostPressure{Heaviest: []protocol.ResourceUsage{{}}}, Machine: protocol.MachineStatus{Cores: 8, Disks: []protocol.DiskStatus{{Path: "/home/someone"}}}}
+	d.control.local.load = &protocol.HookHost{Level: "severe", Pressure: &protocol.HostPressure{Kind: protocol.PressureMemory, Severity: protocol.PressureSevere, Heaviest: []protocol.ResourceUsage{{}}}, Machine: protocol.MachineStatus{Cores: 8, Disks: []protocol.DiskStatus{{Path: "/home/someone"}}}}
 	d.control.mu.Unlock()
 	st, err := d.pages.controlStatus(t.Context())
-	if err != nil || st.Hosts[0].Load == nil || st.Hosts[0].Load.Level != "severe" || st.Hosts[0].Load.Pressure != nil || len(st.Hosts[0].Load.Machine.Disks) != 0 {
+	if err != nil || st.Hosts[0].Load == nil || st.Hosts[0].Load.Level != "severe" || st.Hosts[0].Load.Pressure == nil || st.Hosts[0].Load.Pressure.Kind != protocol.PressureMemory || len(st.Hosts[0].Load.Pressure.Heaviest) != 0 || len(st.Hosts[0].Load.Machine.Disks) != 0 {
 		t.Errorf("load %+v, %v", st.Hosts[0].Load, err)
 	}
-	if d.control.local.load.Machine.Cores != 8 {
+	if d.control.local.load.Machine.Cores != 8 || len(d.control.local.load.Pressure.Heaviest) != 1 {
 		t.Error("the state of the control center was changed")
 	}
 }

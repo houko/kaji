@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo/core"
@@ -28,9 +29,20 @@ type shore struct {
 	pos              point
 	yaw              float32
 	sinYaw, cosYaw   float32
+	sin136t, cos136t float32
 	w, h, t, horizon float32
 	dusk             bool
 }
+
+type sandStrandCache struct {
+	posX, posZ, yaw, aspect float32
+	x                       [129]float32
+	baseZ                   [129]float32
+	sin61x, cos61x          [129]float32
+	sin18x, cos18x          [129]float32
+}
+
+var lastSandStrand atomic.Pointer[sandStrandCache]
 
 var (
 	sandPebbleCos   [360]float32
@@ -65,6 +77,10 @@ var (
 	palmFrondSin    [12]float32
 	palmFrondLen    [12]float32
 	palmFrondDroop  [12]float32
+	palmU           [13]float32
+	palmUN          [13]float32
+	palmCoconutU    [3]float32
+	headlandBushRY  [13]float32
 	parasolCos      [17]float32
 	parasolSin      [17]float32
 	starCos         [5]float32
@@ -114,11 +130,19 @@ func init() {
 	}
 	for j := 0; j <= 12; j++ {
 		u := float32(j) / 12
+		palmU[j] = u
 		palmLeafSinPi[j] = sin(u * math.Pi)
 		palmLeafSin268[j] = sin(2.68 * u)
 		un := u - .046
+		palmUN[j] = un
 		palmNotchSinPi[j] = sin(un * math.Pi)
 		palmNotchSin268[j] = sin(2.68 * un)
+	}
+	for i := range 3 {
+		palmCoconutU[i] = .964 + .028*sin(float32(i)*4)
+	}
+	for j := range 13 {
+		headlandBushRY[j] = .013 + .009*sin(float32(j)*4)
 	}
 	for i := range 12 {
 		a := float32(i)*math.Pi/6 + .16
@@ -226,8 +250,9 @@ const estimatedBeachOps = 4400
 func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
 	d.Ops = slices.Grow(d.Ops, estimatedBeachOps)
 	sy, cy := sin(visitor.yaw), cos(visitor.yaw)
+	s136, c136 := math.Sincos(float64(t * 1.36))
 	vp, pos := visitor.viewProj(w, h, sy, cy)
-	s := shore{Drawing: d, grads: new(beachFrameGradients), matrix: vp, pos: pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
+	s := shore{Drawing: d, grads: new(beachFrameGradients), matrix: vp, pos: pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, sin136t: float32(s136), cos136t: float32(c136), w: w, h: h, t: t, dusk: dusk}
 	s.horizon = s.project(s.pos.X+sy*100, s.pos.Y, s.pos.Z-cy*100).Y
 	sun := s.sky()
 	s.sea(sun)
@@ -323,8 +348,7 @@ func (s shore) sea(sun float32) {
 		s.SetFillColor(s.color(0x327c81, 0x544973)).BeginPath().MoveTo(-4, .009).LineTo(-4, -.06).LineTo(-.2, -.104).LineTo(-.082, -.083).LineTo(-.039, -.051).LineTo(.002, -.048).LineTo(.049, -.012).LineTo(.084, .006).Fill()
 		s.SetFillColor(bushCol).BeginPath()
 		for j := range 13 {
-			v := float32(j)
-			s.Ellipse(.08-.025*v, .008, .027, .013+.009*sin(v*4))
+			s.Ellipse(.08-.025*float32(j), .008, .027, headlandBushRY[j])
 		}
 		s.Fill()
 		if side > 0 {
@@ -461,25 +485,44 @@ func (s shore) sea(sun float32) {
 func (s shore) sand() {
 	h, w := s.h, s.w
 	beach := s.projectGroundY(s.pos.X, -1)
-	// Precompute the 129 strand samples and X-dependent projection terms once on the stack for all 4 crests.
-	var pyBase, pwBase, baseZ, waveZ [129]float32
+	// Cache the camera-dependent 129 strand samples and trig terms so animation frames at rest avoid 645 math.Sin calls.
 	aspect := w / h
-	zPlus1 := s.pos.Z + 1
-	sy, cy := s.sinYaw, s.cosYaw
+	sc := lastSandStrand.Load()
+	if sc == nil || sc.posX != s.pos.X || sc.posZ != s.pos.Z || sc.yaw != s.yaw || sc.aspect != aspect {
+		built := &sandStrandCache{posX: s.pos.X, posZ: s.pos.Z, yaw: s.yaw, aspect: aspect}
+		zPlus1 := s.pos.Z + 1
+		sy, cy := s.sinYaw, s.cosYaw
+		for k := 0; k <= 128; k++ {
+			u := float32(k) * (1.0 / 128)
+			slope := (u - .5) * aspect
+			x := s.pos.X + zPlus1*(slope*cy+sy)/max(.18, cy-slope*sy)
+			built.x[k] = x
+			built.baseZ[k] = -1 + .31*sin(.91*x) + .14*sin(2.42*x) + .044*sin(x*11)
+			s61, c61 := math.Sincos(float64(x * .61))
+			built.sin61x[k], built.cos61x[k] = float32(s61), float32(c61)
+			s18, c18 := math.Sincos(float64(x * 18))
+			built.sin18x[k], built.cos18x[k] = float32(s18), float32(c18)
+		}
+		lastSandStrand.Store(built)
+		sc = built
+	}
+	s11t, c11t := math.Sincos(float64(s.t * 1.1))
+	sin11t, cos11t := float32(s11t), float32(c11t)
+	sT, cT := math.Sincos(float64(s.t))
+	sinT, cosT := float32(sT), float32(cT)
+	var pyBase, pwBase, waveZ [129]float32
 	m := &s.matrix
 	m1, m9, m13 := m[1], m[9], m[13]
 	m3, m11, m15 := m[3], m[11], m[15]
 	halfH := h * .5
 	stepX := w * (1.0 / 128)
 	for k := 0; k <= 128; k++ {
-		u := float32(k) * (1.0 / 128)
-		slope := (u - .5) * aspect
-		x := s.pos.X + zPlus1*(slope*cy+sy)/max(.18, cy-slope*sy)
+		x := sc.x[k]
 		pyBase[k] = m1*x + m13
 		pwBase[k] = m3*x + m15
-		baseZ[k] = -1 + .31*sin(.91*x) + .14*sin(2.42*x) + .044*sin(x*11)
-		waveZ[k] = .25*sin(s.t*1.1+x*.61) + .035*sin(x*18+s.t)
+		waveZ[k] = .25*(sin11t*sc.cos61x[k]+cos11t*sc.sin61x[k]) + .035*(sc.sin18x[k]*cosT+sc.cos18x[k]*sinT)
 	}
+	baseZ := &sc.baseZ
 	colors := [4]core.Color{core.RGBA(0xffffff, .36), core.RGBA(0xffffff, .94), s.color(0xe9c393, 0xe99c72), s.color(0xffdd9f, 0xffc487)}
 	starts := [4]float32{-.96, -.33, -.21, .44}
 	// Nested, phase-shifted crests advance and retreat along the same gently scalloped strand.

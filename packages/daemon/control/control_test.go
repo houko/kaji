@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -121,17 +122,31 @@ func TestStopOnAHomeWhoseConfigIsRefused(t *testing.T) {
 	home := t.TempDir()
 	res := helperStart(t, home)
 	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Force: true}) })
-	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("agent_max_cost_usd: 5\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("session_max_cost_usd: [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := control.Start(control.StartOptions{Home: home, Binary: os.Args[0]}); err == nil {
-		t.Fatal("start accepted the config of an earlier version")
+		t.Fatal("start accepted a config that cannot be read")
 	}
 	if inst, ok, err := control.Find(home); err != nil || !ok || inst.PID != res.Instance.PID {
 		t.Fatalf("find = %+v %v %v", inst, ok, err)
 	}
 	if stopped, err := control.Stop(home, control.StopOptions{Timeout: 10 * time.Second}); err != nil || stopped.Action != "stopped" {
 		t.Fatalf("stop = %+v %v", stopped, err)
+	}
+}
+
+func TestDaemonSavesTheConfigOfAnEarlierVersionWithPresentNames(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(path, []byte("agent_computer_use: false\nagent_max_cost_usd: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Force: true}) })
+	helperStart(t, home)
+	b, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(b), "agent_max_cost_usd") || !strings.Contains(string(b), "session_max_cost_usd: 5") {
+		t.Fatalf("config = %q, %v", b, err)
 	}
 }
 

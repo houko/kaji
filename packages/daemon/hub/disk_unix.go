@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"os"
 	"syscall"
@@ -41,7 +42,33 @@ func hashRegularFileFast(path string, w *hashWorker, arena *stringArena) (size i
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
 		return 0, 0, 0, "", false, true, nil
 	}
-	w.h.Reset()
+	// Fast single-read path for files smaller than w.buf: avoids a second read() returning 0
+	// and hashes in one shot via sha256.Sum256 without hash.Hash interface dispatch.
+	if st.Size >= 0 && st.Size < int64(len(w.buf)) {
+		var n int
+		for {
+			var rerr error
+			n, rerr = syscall.Read(fd, w.buf)
+			if rerr == syscall.EINTR {
+				continue
+			}
+			if rerr != nil {
+				return 0, 0, 0, "", true, true, &os.PathError{Op: "read", Path: path, Err: rerr}
+			}
+			break
+		}
+		if int64(n) == st.Size {
+			digest := sha256.Sum256(w.buf[:n])
+			hex.Encode(w.hexBuf[:], digest[:])
+			return st.Size, uint32(st.Mode) & 0o777, statMtimeSec(&st), arena.intern(w.hexBuf[:]), true, true, nil
+		}
+		w.h.Reset()
+		if n > 0 {
+			_, _ = w.h.Write(w.buf[:n])
+		}
+	} else {
+		w.h.Reset()
+	}
 	for {
 		n, rerr := syscall.Read(fd, w.buf)
 		if n > 0 {

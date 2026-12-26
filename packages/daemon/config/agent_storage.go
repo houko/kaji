@@ -159,6 +159,7 @@ func (m *Manager) readConfigTree() (map[string]any, string, string, agentStorage
 			return nil, "", "", agentStorageSigs{}, fmt.Errorf("parse %s: %w", m.configPath(), err)
 		}
 	}
+	renameOldTreeKeys(tree)
 	if _, ok := tree[agentRefKey]; !ok {
 		return tree, "", "", agentStorageSigs{}, nil
 	}
@@ -199,8 +200,12 @@ func (m *Manager) readConfig() ([]byte, string, error) {
 	if err = yaml.Unmarshal(raw, &tree); err != nil {
 		return nil, "", fmt.Errorf("parse %s: %w", m.configPath(), err)
 	}
+	renamed := renameOldTreeKeys(tree)
 	if _, ok := tree[agentRefKey]; !ok {
-		return raw, "", nil
+		if renamed {
+			raw, err = yaml.Marshal(tree)
+		}
+		return raw, "", err
 	}
 	ref, ok := tree[agentRefKey].(string)
 	if !ok || uuid.Validate(ref) != nil {

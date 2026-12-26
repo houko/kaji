@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -74,6 +75,11 @@ func BuildPlatforms(ctx context.Context, repo, rev, out, release string, platfor
 		if _, err := runIn(ctx, src, append(env[:len(env):len(env)], "GOOS="+goos, "GOARCH="+arch), "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 			return "", nil, fmt.Errorf("build for %s: %w", platform, err)
 		}
+		if goos == "darwin" {
+			if err := signAdHoc(ctx, path); err != nil {
+				return "", nil, err
+			}
+		}
 		info, err := os.Stat(path)
 		if err != nil {
 			return "", nil, err
@@ -85,4 +91,15 @@ func BuildPlatforms(ctx context.Context, repo, rev, out, release string, platfor
 		built[platform] = PlatformBinary{Path: path, SHA256: sum, Size: info.Size()}
 	}
 	return version, built, nil
+}
+
+// signAdHoc gives a Mac program a signature without an identity. Go signs only arm64 builds, and a Mac can kill an unsigned program (exit code 137). It has to happen before the hash is taken, by which hosts and daemons recognize the build. Only a Mac has codesign, so builds from Linux stay as Go made them.
+func signAdHoc(ctx context.Context, path string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	if _, err := runIn(ctx, filepath.Dir(path), os.Environ(), "/usr/bin/codesign", "--force", "--sign", "-", path); err != nil {
+		return fmt.Errorf("sign %s: %w", path, err)
+	}
+	return nil
 }

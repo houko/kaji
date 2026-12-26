@@ -306,3 +306,112 @@ func TestPass6SidebarSplitCandidateParity(t *testing.T) {
 		app.Settle()
 	}
 }
+
+func TestPass7SidebarIndexParity(t *testing.T) {
+	now := time.Now()
+	projects := []protocol.Project{
+		{ID: "p1", Name: "Alpha", IconColor: "coral"},
+		{ID: "p2", Name: "Beta", IconColor: "not-a-token"},
+	}
+	labels := []protocol.WorkspaceLabel{
+		{ID: "l1", Name: "Bug"},
+		{ID: "l2", Name: "Docs"},
+	}
+	workspaces := []protocol.Workspace{
+		{ID: "w1", ProjectID: "p1", Title: "One", LabelIDs: []string{"l2", "missing", "l1"}, UpdatedAt: now},
+		{ID: "w2", ProjectID: "p1", Color: "sage", Title: "Two", UpdatedAt: now},
+		{ID: "w3", ProjectID: "p2", Title: "Three", CreatedBy: protocol.ProvenanceCLI, UpdatedAt: now},
+		{ID: "w4", ProjectID: "p2", Title: "Four", UpdatedAt: now},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s1", WorkspaceID: "w1", Status: protocol.SessionStatusRunning, UpdatedAt: now},
+		{ID: "s2", WorkspaceID: "w1", Status: protocol.SessionStatusIdle, UpdatedAt: now.Add(-time.Second)},
+		{ID: "s3", WorkspaceID: "w4", Status: protocol.SessionStatusIdle, Labels: map[string]string{protocol.LabelScheduleRun: "1"}, UpdatedAt: now},
+	}
+
+	// Verify fillSessionIndex reuse matches fresh buildSessionIndex.
+	fresh := buildSessionIndex(sessions)
+	byWS, entries := fillSessionIndex(sessions, nil, nil)
+	byWS, entries = fillSessionIndex(sessions, byWS, entries)
+	for _, w := range workspaces {
+		var got, want wsSessionSummary
+		if i, ok := byWS[w.ID]; ok {
+			got = entries[i].summary
+		}
+		if i, ok := fresh.byWS[w.ID]; ok {
+			want = fresh.entries[i].summary
+		}
+		if got != want {
+			t.Errorf("%s: reused summary = %+v, want %+v", w.ID, got, want)
+		}
+		if gotP, wantP := provenanceOfSummary(w, got), fresh.provenanceOf(w); gotP != wantP {
+			t.Errorf("%s: provenanceOfSummary = %q, want %q", w.ID, gotP, wantP)
+		}
+	}
+
+	// Verify sidebarIndex tintFor, labelsFor, keyed summaryFor, and keyed pickedFor.
+	var s *state.AppState
+	var idx *sidebarIndex
+	var sumW1 func() wsSessionSummary
+	var pickW1, pickW2 func() bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Projects.Set(projects)
+		s.Labels.Set(labels)
+		s.Workspaces.Set(workspaces)
+		s.Sessions.Set(sessions)
+		idx = newSidebarIndex(cx, s, func() []string { return []string{"w1", "w2", "w3", "w4"} }, func() string { return "" })
+		sumW1 = idx.summaryFor(cx, "w1")
+		pickW1 = idx.pickedFor(cx, "w1")
+		pickW2 = idx.pickedFor(cx, "w2")
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	app.Post(func() {
+		for _, w := range workspaces {
+			if got, want := idx.tintFor(w), s.WorkspaceTint(w); got != want {
+				t.Errorf("%s: tintFor = %q, want %q", w.ID, got, want)
+			}
+			gotL, wantL := idx.labelsFor(w), s.WorkspaceLabels(w)
+			if len(gotL) != len(wantL) {
+				t.Errorf("%s: labelsFor len = %d, want %d", w.ID, len(gotL), len(wantL))
+			} else {
+				for i := range gotL {
+					if gotL[i] != wantL[i] {
+						t.Errorf("%s: label[%d] = %+v, want %+v", w.ID, i, gotL[i], wantL[i])
+					}
+				}
+			}
+		}
+		if sumW1().kind != state.AttentionWorking {
+			t.Errorf("initial sumW1.kind = %v, want working", sumW1().kind)
+		}
+		if pickW1() || pickW2() {
+			t.Errorf("initial picked = (%v, %v), want (false, false)", pickW1(), pickW2())
+		}
+		s.Shell.SelectedWorkspaceIDs.Set([]string{"w1"})
+	})
+	app.Settle()
+
+	app.Post(func() {
+		if !pickW1() || pickW2() {
+			t.Errorf("after pick w1: picked = (%v, %v), want (true, false)", pickW1(), pickW2())
+		}
+		s.Shell.SelectedWorkspaceIDs.Set([]string{"w2"})
+		next := append([]protocol.SessionSnapshot(nil), sessions...)
+		next[0].Status = protocol.SessionStatusIdle
+		s.Sessions.Set(next)
+	})
+	app.Settle()
+
+	app.Post(func() {
+		if pickW1() || !pickW2() {
+			t.Errorf("after swap pick w2: picked = (%v, %v), want (false, true)", pickW1(), pickW2())
+		}
+		if sumW1().kind != state.AttentionIdle {
+			t.Errorf("after idle: sumW1.kind = %v, want idle", sumW1().kind)
+		}
+	})
+	app.Settle()
+}

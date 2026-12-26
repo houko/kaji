@@ -138,7 +138,9 @@ func WatchNotifying(cx *core.Scope, app *state.AppState) (notifying func() Notif
 // HostName is the name of the computer the app shows.
 func HostName(app *state.AppState) string {
 	id := app.ActiveHostID.Get()
-	for _, h := range app.Hosts.Get() {
+	hosts := app.Hosts.Get()
+	for i := range hosts {
+		h := &hosts[i]
 		if h.ID == id {
 			return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
 		}

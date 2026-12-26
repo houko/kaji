@@ -271,6 +271,9 @@ func NewRunCmd() *cobra.Command {
 					label += " (" + ws.Branch + ")"
 				}
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
+				if resp.PlacedBecause != "" {
+					fmt.Fprintln(os.Stderr, "Placed there because:", resp.PlacedBecause)
+				}
 				cmdutil.NoteOtherBranch(wsReq, ws)
 				cmdutil.WarnUntrusted(ws)
 			}
@@ -1096,6 +1099,7 @@ type sessionInspect struct {
 	Labels             map[string]string                   `json:"labels,omitempty"`
 	LastError          string                              `json:"lastError,omitempty"`
 	Recap              string                              `json:"recap,omitempty"`
+	RecapAsk           string                              `json:"recapAsk,omitempty"`
 	Usage              *protocol.SessionUsage              `json:"usage,omitempty"`
 	Capabilities       *protocol.AgentCapabilityFlags      `json:"capabilities,omitempty"`
 	AvailableModes     []protocol.SessionMode              `json:"availableModes,omitempty"`
@@ -1219,7 +1223,7 @@ func NewInspectCmd() *cobra.Command {
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
 			if r := a.CurrentRecap(); r != nil {
-				info.Recap = r.Text
+				info.Recap, info.RecapAsk = r.Text, r.Ask
 			}
 			if info.Thinking == "" {
 				info.Thinking = "auto"
@@ -1245,7 +1249,7 @@ func NewInspectCmd() *cobra.Command {
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{
-					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf}, {"Recap", info.Recap},
+					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf}, {"AskedFor", info.RecapAsk}, {"Recap", info.Recap},
 					{"Options", cmdutil.OptionsLabel(info.ProviderOptions)}, {"Goal", goalLabel(info.Goal)}, {"UsageLimit", usageLimitLabel(info.UsageLimit)},
 				} {
 					if row[1] != "" {

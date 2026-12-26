@@ -28,75 +28,79 @@ func init() {
 func init() {
 	deployviewlocales.Supply("ja", deployviewlocales.Translation{
 		Texts: map[string]string{
-			"absent":         "未デプロイ",
-			"updating":       "更新中",
-			"running":        "稼働中",
-			"idle":           "停止中",
-			"failing":        "異常",
-			"image":          "イメージ",
-			"release":        "リリース",
-			"address":        "アドレス",
-			"problems":       "問題",
-			"loading":        "読み込み中…",
-			"refresh":        "更新",
-			"more":           "その他の操作",
-			"reviewChanges":  "変更を確認",
-			"rollBack":       "ロールバック",
-			"rollBackLast":   "最後に正常だったリリースへ戻す",
-			"destroy":        "削除",
-			"destroyMenu":    "削除…",
-			"tryAgain":       "再試行",
-			"cancel":         "キャンセル",
-			"close":          "閉じる",
-			"releases":       "リリース",
-			"logs":           "ログ",
-			"sections":       "リリースまたはログ",
-			"noReleases":     "リリースはまだありません",
-			"current":        "現在",
-			"healthy":        "正常",
-			"unverified":     "未確認",
-			"lastHealthy":    "最後に正常",
-			"planning":       "変更内容を調べています…",
-			"planFailed":     "計画を作成できませんでした",
-			"upToDate":       "最新の状態です",
-			"waitHealthy":    "正常になるまで待つ",
-			"neverHealthy":   "このリリースが正常に動いた記録はありません。",
-			"warnings":       "注意",
-			"create":         "作成",
-			"update":         "更新",
-			"delete":         "削除",
-			"removed":        "削除済み",
-			"drift":          "外部で変更",
-			"copy":           "コピー",
-			"stopWaiting":    "停止",
-			"stopping":       "停止中…",
-			"applying":       "適用中",
-			"waiting":        "正常になるのを待っています",
-			"done":           "完了",
-			"notDone":        "未完了",
-			"deployed":       "デプロイ済み、正常に稼働中",
-			"rolledBack":     "ロールバック済み、正常に稼働中",
-			"destroyed":      "削除しました",
-			"stopped":        "停止しました",
-			"stoppedDetail":  "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。",
-			"stale":          "計画の作成後に実際の状態が変わりました",
-			"staleDetail":    "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。",
-			"unhealthy":      "新しいリリースが正常になりませんでした",
-			"applyFailed":    "完了できませんでした",
-			"planAgain":      "もう一度計画",
-			"follow":         "追跡",
-			"since":          "期間",
-			"since15m":       "過去 15 分",
-			"since1h":        "過去 1 時間",
-			"since24h":       "過去 24 時間",
-			"sinceAll":       "すべて",
-			"noLogs":         "ログはありません",
-			"waitingForLogs": "ログを待っています",
-			"logsFailed":     "ログの受信が途切れました",
-			"reload":         "再読み込み",
-			"copyLogs":       "すべての行をコピー",
-			"statusFailed":   "稼働状況を読み取れませんでした",
-			"releasesFailed": "リリースを読み取れませんでした",
+			"absent":               "未デプロイ",
+			"updating":             "更新中",
+			"running":              "稼働中",
+			"idle":                 "停止中",
+			"failing":              "異常",
+			"image":                "イメージ",
+			"release":              "リリース",
+			"address":              "アドレス",
+			"problems":             "問題",
+			"loading":              "読み込み中…",
+			"refresh":              "更新",
+			"more":                 "その他の操作",
+			"reviewChanges":        "変更を確認",
+			"rollBack":             "ロールバック",
+			"rollBackLast":         "最後に正常だったリリースへ戻す",
+			"destroy":              "削除",
+			"destroyMenu":          "削除…",
+			"tryAgain":             "再試行",
+			"takeOver":             "引き継ぐ…",
+			"cancel":               "キャンセル",
+			"close":                "閉じる",
+			"releases":             "リリース",
+			"logs":                 "ログ",
+			"sections":             "リリースまたはログ",
+			"noReleases":           "リリースはまだありません",
+			"current":              "現在",
+			"healthy":              "正常",
+			"unverified":           "未確認",
+			"lastHealthy":          "最後に正常",
+			"planning":             "変更内容を調べています…",
+			"planFailed":           "計画を作成できませんでした",
+			"upToDate":             "最新の状態です",
+			"notRunning":           "変更はありませんが、まだ稼働していません",
+			"waitHealthy":          "正常になるまで待つ",
+			"healthUnknown":        "このリリースが正常に動いたかどうかは分かりません。",
+			"warnings":             "注意",
+			"create":               "作成",
+			"update":               "更新",
+			"delete":               "削除",
+			"removed":              "削除済み",
+			"drift":                "外部で変更",
+			"copy":                 "コピー",
+			"stopWaiting":          "停止",
+			"stopping":             "停止中…",
+			"applying":             "適用中",
+			"waiting":              "正常になるのを待っています",
+			"done":                 "完了",
+			"notDone":              "未完了",
+			"deployed":             "デプロイ済み、正常に稼働中",
+			"rolledBack":           "ロールバック済み、正常に稼働中",
+			"destroyed":            "削除しました",
+			"pending":              "まだデプロイされていません",
+			"stopped":              "停止しました",
+			"stoppedDetail":        "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。",
+			"stale":                "計画の作成後に実際の状態が変わりました",
+			"staleDetail":          "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。",
+			"unhealthy":            "新しいリリースが正常になりませんでした",
+			"releaseCommandFailed": "リリースコマンドが失敗しました",
+			"applyFailed":          "完了できませんでした",
+			"planAgain":            "もう一度計画",
+			"follow":               "追跡",
+			"since":                "期間",
+			"since15m":             "過去 15 分",
+			"since1h":              "過去 1 時間",
+			"since24h":             "過去 24 時間",
+			"sinceAll":             "すべて",
+			"noLogs":               "ログはありません",
+			"waitingForLogs":       "ログを待っています",
+			"logsFailed":           "ログの受信が途切れました",
+			"reload":               "再読み込み",
+			"copyLogs":             "すべての行をコピー",
+			"statusFailed":         "稼働状況を読み取れませんでした",
+			"releasesFailed":       "リリースを読み取れませんでした",
 		},
 		Ready: func(ready int, wanted int) string {
 			return i18n.FormatNumber("ja", float64(ready)) + "/" + i18n.FormatNumber("ja", float64(wanted)) + " 準備完了"
@@ -107,6 +111,9 @@ func init() {
 		},
 		PlanDeploy: func(app string) string {
 			return app + " をデプロイ"
+		},
+		PlanTakeOver: func(app string) string {
+			return app + " を引き継ぐ"
 		},
 		PlanRollback: func(app string, release string) string {
 			return app + " を " + release + " に戻す"
@@ -230,6 +237,8 @@ var Parameters = map[string][]string{
 	"TurnLimitTimeStopped":              {"minutes"},
 	"TurnLimitCostStopped":              {"amount"},
 	"TurnLimitCostCap":                  {"amount"},
+	"TurnLimitSwarmCost":                {"used", "limit"},
+	"TurnLimitSwarmTime":                {"minutes"},
 	"TurnLimitBudgetTurns":              {"count"},
 	"TurnLimitBudgetTokens":             {"tokens"},
 	"TurnLimitBudgetCost":               {"amount"},
@@ -432,6 +441,7 @@ var Parameters = map[string][]string{
 	"GitPRReviewPosted":                 {"count"},
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
+	"SessionRecapAsk":                   {"ask"},
 	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
@@ -782,6 +792,7 @@ var Parameters = map[string][]string{
 	"PlacementTainted":                  {"taints"},
 	"PlacementUsed":                     {"percent"},
 	"PlacementSessions":                 {"running", "max_"},
+	"PlacementSlots":                    {"count"},
 	"PlacementQueued":                   {"count"},
 	"PlacementLimits":                   {"cpu", "memory", "disk"},
 	"NodeDrainTitle":                    {"pid", "host"},
@@ -879,6 +890,8 @@ type Translation struct {
 	TurnLimitTimeStopped              func(minutes string) string
 	TurnLimitCostStopped              func(amount string) string
 	TurnLimitCostCap                  func(amount string) string
+	TurnLimitSwarmCost                func(used string, limit string) string
+	TurnLimitSwarmTime                func(minutes string) string
 	TurnLimitBudgetTurns              func(count int) string
 	TurnLimitBudgetTokens             func(tokens string) string
 	TurnLimitBudgetCost               func(amount string) string
@@ -1081,6 +1094,7 @@ type Translation struct {
 	GitPRReviewPosted                 func(count int) string
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
+	SessionRecapAsk                   func(ask string) string
 	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
@@ -1431,6 +1445,7 @@ type Translation struct {
 	PlacementTainted                  func(taints string) string
 	PlacementUsed                     func(percent string) string
 	PlacementSessions                 func(running string, max_ string) string
+	PlacementSlots                    func(count string) string
 	PlacementQueued                   func(count string) string
 	PlacementLimits                   func(cpu string, memory string, disk string) string
 	NodeDrainTitle                    func(pid string, host string) string
@@ -1526,12 +1541,14 @@ const (
 	textDeployUnavailable
 	textDeployLoading
 	textDeployFileFailed
+	textDeployChooseTargetUnnamed
 	textDeployChangeTarget
 	textDeployEmptyDetail
 	textDeployConfigure
 	textDeployCopyExample
 	textDeployApplied
 	textDeployNotApplied
+	textDeployPending
 	textDeployNotStopped
 	textDeployNotStoppedDetail
 	textRepositoryUnavailable
@@ -1621,6 +1638,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
 	textTurnLimitContinueOnce
@@ -1641,6 +1659,8 @@ const (
 	textComposerVoice
 	textComposerVoiceStop
 	textComposerMicHint
+	textComposerLarge
+	textComposerSmall
 	textComposerSessionConfig
 	textComposerCommands
 	textPermissionTitle
@@ -1832,6 +1852,8 @@ const (
 	textSettingsTranslateRepliesDetail
 	textSettingsEnterToSend
 	textSettingsEnterToSendDetail
+	textSettingsLaunchAtLogin
+	textSettingsLaunchAtLoginRefused
 	textSettingsPrivacy
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
@@ -3187,6 +3209,10 @@ const (
 	textSettingsLimitsSwarmTasksDetail
 	textSettingsLimitsSwarmWorkers
 	textSettingsLimitsSwarmWorkersDetail
+	textSettingsLimitsSwarmCost
+	textSettingsLimitsSwarmCostDetail
+	textSettingsLimitsSwarmTime
+	textSettingsLimitsSwarmTimeDetail
 	textSettingsLimitsOff
 	textFileChangedOnDisk
 	textFileDeletedOnDisk
@@ -3696,6 +3722,7 @@ const (
 	textChatDisplayFull
 	textChatDisplayCollapseToolCalls
 	textChatDisplayCollapseTurns
+	textDocumentOutline
 	textChatOutlineTitle
 	textChatOutlineDescription
 	textToolGroupThought
@@ -4165,6 +4192,8 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopOptions
+	textRemoteDesktopSharp
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopDismiss
@@ -5480,12 +5509,14 @@ var keyOfText = [numTexts]string{
 	"deployUnavailable",
 	"deployLoading",
 	"deployFileFailed",
+	"deployChooseTargetUnnamed",
 	"deployChangeTarget",
 	"deployEmptyDetail",
 	"deployConfigure",
 	"deployCopyExample",
 	"deployApplied",
 	"deployNotApplied",
+	"deployPending",
 	"deployNotStopped",
 	"deployNotStoppedDetail",
 	"repositoryUnavailable",
@@ -5575,6 +5606,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
 	"turnLimitContinueOnce",
@@ -5595,6 +5627,8 @@ var keyOfText = [numTexts]string{
 	"composerVoice",
 	"composerVoiceStop",
 	"composerMicHint",
+	"composerLarge",
+	"composerSmall",
 	"composerSessionConfig",
 	"composerCommands",
 	"permissionTitle",
@@ -5786,6 +5820,8 @@ var keyOfText = [numTexts]string{
 	"settingsTranslateRepliesDetail",
 	"settingsEnterToSend",
 	"settingsEnterToSendDetail",
+	"settingsLaunchAtLogin",
+	"settingsLaunchAtLoginRefused",
 	"settingsPrivacy",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
@@ -7141,6 +7177,10 @@ var keyOfText = [numTexts]string{
 	"settingsLimitsSwarmTasksDetail",
 	"settingsLimitsSwarmWorkers",
 	"settingsLimitsSwarmWorkersDetail",
+	"settingsLimitsSwarmCost",
+	"settingsLimitsSwarmCostDetail",
+	"settingsLimitsSwarmTime",
+	"settingsLimitsSwarmTimeDetail",
 	"settingsLimitsOff",
 	"fileChangedOnDisk",
 	"fileDeletedOnDisk",
@@ -7650,6 +7690,7 @@ var keyOfText = [numTexts]string{
 	"chatDisplayFull",
 	"chatDisplayCollapseToolCalls",
 	"chatDisplayCollapseTurns",
+	"documentOutline",
 	"chatOutlineTitle",
 	"chatOutlineDescription",
 	"toolGroupThought",
@@ -8119,6 +8160,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopOptions",
+	"remoteDesktopSharp",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopDismiss",
@@ -9432,12 +9475,14 @@ Deploy
 No deploys for this workspace
 Reading the deploy targets
 The deploy targets could not be read
+Where should it go?
 Choose another target
-It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets.
+It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets.
 Let a session write it
 Copy the example
 Changes applied
 Could not finish the changes
+Not deployed yet
 The deploy may still be running
 Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again.
 No repository view for this workspace
@@ -9527,6 +9572,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
 Continue once
@@ -9547,6 +9593,8 @@ Attach file
 Dictate
 Stop dictation
 Dictate · hold for a voice conversation
+Write in a large box
+Make the box small again
 Session configuration
 Slash commands
 Permission requested
@@ -9738,6 +9786,8 @@ Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
+Start Kaji when you log in
+Your system keeps this off. Turn Kaji on in the system's login items.
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -11093,6 +11143,10 @@ Swarm tasks
 The most parts an agent may split work into with a swarm. An agent cannot raise this.
 Swarm workers at once
 The most workers of one swarm that run at the same time, on all computers together. They share one provider account.
+Swarm cost
+Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only.
+Swarm time
+Ends a swarm after this much time with a worker at work
 Off
 Changed on disk
 File deleted on disk
@@ -11602,6 +11656,7 @@ How much of a session's work the chat shows
 Full
 Collapse tool calls
 Collapse turns
+Outline
 Chat outline
 Show an outline for jumping between prompts
 Thought
@@ -12071,6 +12126,8 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Picture options
+Stay sharp on a slow connection
 Fit the window in front to this screen
 Keyboard
 Dismiss
@@ -13384,12 +13441,14 @@ PR
 このワークスペースではデプロイできません
 デプロイ先を読み込み中
 デプロイ先を読み込めませんでした
+デプロイ先を選択
 別のデプロイ先を選択
-実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。
+実行するコンテナイメージと、Kubernetes、Fly.io、Railway、Docker を入れた自分のサーバー、または Argo CD がデプロイに使う Git リポジトリを指定します。パスワードはシークレットに保存します。
 セッションに書いてもらう
 例をコピー
 変更を適用しました
 変更を完了できませんでした
+まだデプロイされていません
 デプロイがまだ続いている可能性があります
 Kaji のデーモンから停止の確認が取れませんでした。再度デプロイする前に稼働状況を確認してください。
 このワークスペースにはリポジトリビューがありません
@@ -13479,6 +13538,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
 一度だけ続行
@@ -13499,6 +13559,8 @@ git サブモジュールを含むリポジトリは移動できません。
 音声入力
 音声停止
 音声入力 · 長押しで音声会話
+大きな入力欄で書く
+入力欄を元の大きさに戻す
 セッション設定
 スラッシュコマンド
 権限のリクエスト
@@ -13690,6 +13752,8 @@ Kaji
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
+ログイン時に Kaji を起動
+システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -15045,6 +15109,10 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。
 スウォームの同時ワーカー数
 1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。
+スウォームの費用
+ワーカーの費用の合計がこの額に達するとスウォームを終了します。費用を報告しないワーカーには時間の上限だけが適用されます。
+スウォームの時間
+ワーカーが動いている時間の合計がこの長さに達するとスウォームを終了します
 オフ
 ディスク上で変更されました
 ファイルはディスク上から削除されました
@@ -15554,6 +15622,7 @@ Kaji はまだほかのアプリのウインドウを見られません。シス
 すべて
 ツール呼び出しを折りたたむ
 ターンを折りたたむ
+アウトライン
 チャットのアウトライン
 プロンプト間を移動するためのアウトラインを表示します
 思考
@@ -16023,6 +16092,8 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+画面のオプション
+回線が遅くても鮮明さを保つ
 手前のウインドウをこの画面に合わせる
 キーボード
 閉じる
@@ -17336,12 +17407,14 @@ PR
 此工作区不能部署
 正在读取部署目标
 无法读取部署目标
+部署到哪里？
 选择其他目标
-它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。
+它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway、装有 Docker 的自有服务器，或 Argo CD 部署所用的 Git 仓库。密码放在“密钥”里。
 让会话来写
 复制示例
 变更已应用
 未能完成变更
+尚未部署
 部署可能仍在进行
 Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。
 此工作区没有仓库视图
@@ -17431,6 +17504,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
 继续一次
@@ -17451,6 +17525,8 @@ tokens
 语音输入
 停止语音
 听写 · 长按进入语音对话
+用大输入框书写
+恢复输入框大小
 会话配置
 斜杠命令
 请求权限
@@ -17642,6 +17718,8 @@ Kaji
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
+登录时启动 Kaji
+系统没有允许。请在系统的登录项中打开 Kaji。
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -18997,6 +19075,10 @@ Kaji 会选择一个可用的快速模型
 代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。
 蜂群同时运行数
 一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。
+蜂群费用
+所有工作者的费用合计达到此金额后结束蜂群。不报告费用的工作者只受时长限制。
+蜂群时长
+有工作者在工作的时间累计达到此时长后结束蜂群
 关闭
 磁盘上的文件已更改
 文件已从磁盘删除
@@ -19506,6 +19588,7 @@ Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后
 完整
 折叠工具调用
 折叠轮次
+大纲
 聊天大纲
 显示用于在提示词之间跳转的大纲
 已思考
@@ -19975,6 +20058,8 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+画面选项
+网络慢时保持清晰
 让最前面的窗口适应这块屏幕
 键盘
 关闭提示
@@ -21360,6 +21445,8 @@ func init() {
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostStopped", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostCap", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitSwarmCost", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitSwarmTime", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTurns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTokens", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetCost", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
@@ -21562,6 +21649,7 @@ func init() {
 		i18n.MessageSpec{Key: "gitPRReviewPosted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -21912,6 +22000,7 @@ func init() {
 		i18n.MessageSpec{Key: "placementTainted", Params: []i18n.Param{{Name: "taints", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementUsed", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementSessions", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "placementSlots", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementLimits", Params: []i18n.Param{{Name: "cpu", Kind: i18n.ParamString}, {Name: "memory", Kind: i18n.ParamString}, {Name: "disk", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeDrainTitle", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -22159,6 +22248,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TurnLimitCostCap != nil {
 		s.TurnLimitCostCap = t.TurnLimitCostCap
+	}
+	if t.TurnLimitSwarmCost != nil {
+		s.TurnLimitSwarmCost = t.TurnLimitSwarmCost
+	}
+	if t.TurnLimitSwarmTime != nil {
+		s.TurnLimitSwarmTime = t.TurnLimitSwarmTime
 	}
 	if t.TurnLimitBudgetTurns != nil {
 		s.TurnLimitBudgetTurns = t.TurnLimitBudgetTurns
@@ -22765,6 +22860,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.SessionRecapAsk != nil {
+		s.SessionRecapAsk = t.SessionRecapAsk
 	}
 	if t.ModelHandover != nil {
 		s.ModelHandover = t.ModelHandover
@@ -23816,6 +23914,9 @@ func Supply(lang string, t Translation) {
 	if t.PlacementSessions != nil {
 		s.PlacementSessions = t.PlacementSessions
 	}
+	if t.PlacementSlots != nil {
+		s.PlacementSlots = t.PlacementSlots
+	}
 	if t.PlacementQueued != nil {
 		s.PlacementQueued = t.PlacementQueued
 	}
@@ -24793,6 +24894,19 @@ func (msgs Messages) DeployChooseTarget(app string) string {
 	}
 }
 
+// DeployChooseTargetUnnamed says "Where should it go?"
+// in the language the app shows under cx.
+//
+// Like deployChooseTarget, where the app has another name on each target.
+func DeployChooseTargetUnnamed(cx *core.Scope) string {
+	return textFor(cx, textDeployChooseTargetUnnamed)
+}
+
+// DeployChooseTargetUnnamed is the package's DeployChooseTargetUnnamed in the language of msgs.
+func (msgs Messages) DeployChooseTargetUnnamed() string {
+	return msgs.text(textDeployChooseTargetUnnamed)
+}
+
 // DeployChangeTarget says "Choose another target"
 // in the language the app shows under cx.
 func DeployChangeTarget(cx *core.Scope) string { return textFor(cx, textDeployChangeTarget) }
@@ -24845,7 +24959,7 @@ func (msgs Messages) DeployEmptyTitle(file string) string {
 	}
 }
 
-// DeployEmptyDetail says "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+// DeployEmptyDetail says "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets."
 // in the language the app shows under cx.
 func DeployEmptyDetail(cx *core.Scope) string { return textFor(cx, textDeployEmptyDetail) }
 
@@ -24879,6 +24993,15 @@ func DeployNotApplied(cx *core.Scope) string { return textFor(cx, textDeployNotA
 
 // DeployNotApplied is the package's DeployNotApplied in the language of msgs.
 func (msgs Messages) DeployNotApplied() string { return msgs.text(textDeployNotApplied) }
+
+// DeployPending says "Not deployed yet"
+// in the language the app shows under cx.
+//
+// A deploy made its changes and waits for something else before the new version runs, such as a pull request to be merged. The reason follows.
+func DeployPending(cx *core.Scope) string { return textFor(cx, textDeployPending) }
+
+// DeployPending is the package's DeployPending in the language of msgs.
+func (msgs Messages) DeployPending() string { return msgs.text(textDeployPending) }
 
 // DeployNotStopped says "The deploy may still be running"
 // in the language the app shows under cx.
@@ -28198,6 +28321,107 @@ func (msgs Messages) TurnLimitCostCap(amount string) string {
 	}
 }
 
+// TurnLimitSwarmCost says "Swarm cost limit reached: {used} of {limit}"
+// in the language the app shows under cx.
+func TurnLimitSwarmCost(cx *core.Scope, used string, limit string) string {
+	return For(cx).TurnLimitSwarmCost(used, limit)
+}
+
+// TurnLimitSwarmCost is the package's TurnLimitSwarmCost in the language of msgs.
+func (msgs Messages) TurnLimitSwarmCost(used string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitSwarmCost(used, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitSwarmCost", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitSwarmCost; f != nil {
+					return f(used, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitSwarmCost", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitSwarmCost; f != nil {
+					return f(used, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm cost limit reached: " + msgs.arg(used) + " of " + msgs.arg(limit)
+		case "ja":
+			return "スウォームの費用上限に達しました：" + used + " / " + limit
+		case "zh-Hans":
+			return "已达到蜂群费用上限：" + used + " / " + limit
+		}
+	}
+}
+
+// TurnLimitSwarmTime says "Swarm time limit reached ({minutes} min)"
+// in the language the app shows under cx.
+func TurnLimitSwarmTime(cx *core.Scope, minutes string) string {
+	return For(cx).TurnLimitSwarmTime(minutes)
+}
+
+// TurnLimitSwarmTime is the package's TurnLimitSwarmTime in the language of msgs.
+func (msgs Messages) TurnLimitSwarmTime(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitSwarmTime(minutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitSwarmTime", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitSwarmTime; f != nil {
+					return f(minutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitSwarmTime", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitSwarmTime; f != nil {
+					return f(minutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm time limit reached (" + msgs.arg(minutes) + " min)"
+		case "ja":
+			return "スウォームの時間上限に達しました（" + minutes + " 分）"
+		case "zh-Hans":
+			return "已达到蜂群时长上限（" + minutes + " 分钟）"
+		}
+	}
+}
+
+// TurnLimitSwarmDetail says "The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits."
+// in the language the app shows under cx.
+func TurnLimitSwarmDetail(cx *core.Scope) string { return textFor(cx, textTurnLimitSwarmDetail) }
+
+// TurnLimitSwarmDetail is the package's TurnLimitSwarmDetail in the language of msgs.
+func (msgs Messages) TurnLimitSwarmDetail() string { return msgs.text(textTurnLimitSwarmDetail) }
+
 // TurnLimitBudgetTurns says "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
 // in the language the app shows under cx.
 func TurnLimitBudgetTurns(cx *core.Scope, count int) string {
@@ -28642,6 +28866,24 @@ func ComposerMicHint(cx *core.Scope) string { return textFor(cx, textComposerMic
 
 // ComposerMicHint is the package's ComposerMicHint in the language of msgs.
 func (msgs Messages) ComposerMicHint() string { return msgs.text(textComposerMicHint) }
+
+// ComposerLarge says "Write in a large box"
+// in the language the app shows under cx.
+//
+// Button of a message box: opens it into a page to write a long message on.
+func ComposerLarge(cx *core.Scope) string { return textFor(cx, textComposerLarge) }
+
+// ComposerLarge is the package's ComposerLarge in the language of msgs.
+func (msgs Messages) ComposerLarge() string { return msgs.text(textComposerLarge) }
+
+// ComposerSmall says "Make the box small again"
+// in the language the app shows under cx.
+//
+// Button of a message box that is open as a page: makes it as small as before.
+func ComposerSmall(cx *core.Scope) string { return textFor(cx, textComposerSmall) }
+
+// ComposerSmall is the package's ComposerSmall in the language of msgs.
+func (msgs Messages) ComposerSmall() string { return msgs.text(textComposerSmall) }
 
 // ComposerSessionConfig says "Session configuration"
 // in the language the app shows under cx.
@@ -31721,6 +31963,24 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 			return "回车换行，" + key + " 发送"
 		}
 	}
+}
+
+// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// in the language the app shows under cx.
+func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// in the language the app shows under cx.
+func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
+	return textFor(cx, textSettingsLaunchAtLoginRefused)
+}
+
+// SettingsLaunchAtLoginRefused is the package's SettingsLaunchAtLoginRefused in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLoginRefused() string {
+	return msgs.text(textSettingsLaunchAtLoginRefused)
 }
 
 // SettingsPrivacy says "Privacy"
@@ -49805,6 +50065,51 @@ func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) 
 // SessionRecap is the package's SessionRecap in the language of msgs.
 func (msgs Messages) SessionRecap() string { return msgs.text(textSessionRecap) }
 
+// SessionRecapAsk says "You asked for: {ask}"
+// in the language the app shows under cx.
+func SessionRecapAsk(cx *core.Scope, ask string) string { return For(cx).SessionRecapAsk(ask) }
+
+// SessionRecapAsk is the package's SessionRecapAsk in the language of msgs.
+func (msgs Messages) SessionRecapAsk(ask string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionRecapAsk(ask))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You asked for: " + msgs.arg(ask)
+		case "ja":
+			return "最初の依頼：" + ask
+		case "zh-Hans":
+			return "最初的要求：" + ask
+		}
+	}
+}
+
 // MetadataInstructions says "Instructions"
 // in the language the app shows under cx.
 func MetadataInstructions(cx *core.Scope) string { return textFor(cx, textMetadataInstructions) }
@@ -50109,6 +50414,42 @@ func SettingsLimitsSwarmWorkersDetail(cx *core.Scope) string {
 // SettingsLimitsSwarmWorkersDetail is the package's SettingsLimitsSwarmWorkersDetail in the language of msgs.
 func (msgs Messages) SettingsLimitsSwarmWorkersDetail() string {
 	return msgs.text(textSettingsLimitsSwarmWorkersDetail)
+}
+
+// SettingsLimitsSwarmCost says "Swarm cost"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmCost(cx *core.Scope) string { return textFor(cx, textSettingsLimitsSwarmCost) }
+
+// SettingsLimitsSwarmCost is the package's SettingsLimitsSwarmCost in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmCost() string { return msgs.text(textSettingsLimitsSwarmCost) }
+
+// SettingsLimitsSwarmCostDetail says "Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only."
+// in the language the app shows under cx.
+func SettingsLimitsSwarmCostDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSwarmCostDetail)
+}
+
+// SettingsLimitsSwarmCostDetail is the package's SettingsLimitsSwarmCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmCostDetail() string {
+	return msgs.text(textSettingsLimitsSwarmCostDetail)
+}
+
+// SettingsLimitsSwarmTime says "Swarm time"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmTime(cx *core.Scope) string { return textFor(cx, textSettingsLimitsSwarmTime) }
+
+// SettingsLimitsSwarmTime is the package's SettingsLimitsSwarmTime in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmTime() string { return msgs.text(textSettingsLimitsSwarmTime) }
+
+// SettingsLimitsSwarmTimeDetail says "Ends a swarm after this much time with a worker at work"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmTimeDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSwarmTimeDetail)
+}
+
+// SettingsLimitsSwarmTimeDetail is the package's SettingsLimitsSwarmTimeDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmTimeDetail() string {
+	return msgs.text(textSettingsLimitsSwarmTimeDetail)
 }
 
 // SettingsLimitsSwarmTaskCount says "{count, plural, one {# task} other {# tasks}}"
@@ -60573,6 +60914,13 @@ func (msgs Messages) ChatDisplayCollapseTurns() string {
 	return msgs.text(textChatDisplayCollapseTurns)
 }
 
+// DocumentOutline says "Outline"
+// in the language the app shows under cx.
+func DocumentOutline(cx *core.Scope) string { return textFor(cx, textDocumentOutline) }
+
+// DocumentOutline is the package's DocumentOutline in the language of msgs.
+func (msgs Messages) DocumentOutline() string { return msgs.text(textDocumentOutline) }
+
 // ChatOutlineTitle says "Chat outline"
 // in the language the app shows under cx.
 func ChatOutlineTitle(cx *core.Scope) string { return textFor(cx, textChatOutlineTitle) }
@@ -68723,6 +69071,20 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
+
+// RemoteDesktopOptions says "Picture options"
+// in the language the app shows under cx.
+func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemoteDesktopOptions) }
+
+// RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
+func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopSharp says "Stay sharp on a slow connection"
+// in the language the app shows under cx.
+func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSharp) }
+
+// RemoteDesktopSharp is the package's RemoteDesktopSharp in the language of msgs.
+func (msgs Messages) RemoteDesktopSharp() string { return msgs.text(textRemoteDesktopSharp) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
@@ -84745,6 +85107,51 @@ func (msgs Messages) PlacementSessions(running string, max_ string) string {
 			return "セッション " + running + " / " + max_
 		case "zh-Hans":
 			return "会话 " + running + "/" + max_
+		}
+	}
+}
+
+// PlacementSlots says "Room for {count} more"
+// in the language the app shows under cx.
+func PlacementSlots(cx *core.Scope, count string) string { return For(cx).PlacementSlots(count) }
+
+// PlacementSlots is the package's PlacementSlots in the language of msgs.
+func (msgs Messages) PlacementSlots(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementSlots(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Room for " + msgs.arg(count) + " more"
+		case "ja":
+			return "あと " + count + " 件実行可能"
+		case "zh-Hans":
+			return "还可运行 " + count + " 个"
 		}
 	}
 }

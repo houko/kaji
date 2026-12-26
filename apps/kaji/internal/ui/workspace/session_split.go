@@ -29,6 +29,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
+	// The chat written in last gets what the user types while nothing has the keyboard, as in ComposerDock.
+	cx.Effect(func() {
+		if app.ActivePane.Get() != state.PaneDiff && app.FocusedChatPane.Get() == state.ChatPaneSplit {
+			cx.FocusOnTyping(editor)
+		}
+	})
 
 	title := func() string {
 		if a := conversation.Session(); a != nil {
@@ -50,6 +56,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
+	large := NewLargeEditor(cx, app.SplitDraft.Get, sessionID)
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
 	placeholder := func() string {
 		if conversation.Running() {
@@ -162,6 +169,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return shortcuts.ComposerBindings(app, func(id string) { runSplitComposerAction(app, id) })
 								},
 							},
+							large.Escape(composerFocused.Get),
 							chat.Composer{
 								TestID:             "session-split-composer",
 								Ref:                editor,
@@ -170,16 +178,18 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPaste:            app.AttachSplitPasted,
 								State:              convState,
 								Draft:              app.SplitDraft.Get,
-								OnDraftChange:      app.SplitDraft.Set,
-								SubmitBehaviorFunc: ReturnKey(cx, app),
-								Label:              locales.SessionSplitPlaceholder(cx),
+								OnDraftChange:      large.Typed(app.SplitDraft.Set),
+								EditorHeight:       large.Height(cx),
+								SubmitBehaviorFunc: large.ReturnKey(cx, app),
+								LabelFunc:          func() string { return locales.SessionSplitPlaceholder(cx) },
 								PlaceholderFunc:    placeholder,
-								SendLabel:          locales.SessionSend(cx),
-								StopLabel:          locales.SessionStop(cx),
+								SendLabelFunc:      func() string { return locales.SessionSend(cx) },
+								StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 								Running:            conversation.Running,
 								SendDisabled:       func() bool { return len(uploads()) > 0 },
 								OnSend:             send,
 								OnStop:             app.StopSplitSession,
+								Trailing:           func(cx *core.Scope) core.Node { return large.Button(cx, "session-split-large", editor) },
 								HasAttachments:     func() bool { return len(app.SplitAttachments.Get()) > 0 || len(uploads()) > 0 },
 								Attachments: func(cx *core.Scope) core.Node {
 									return core.View{

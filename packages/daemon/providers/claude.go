@@ -489,36 +489,93 @@ func readClaudeSessionMeta(path string) (cwd string, title string) {
 	return cwd, title
 }
 
+func containsFoldASCII(s, lower string) bool {
+	n := len(lower)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lower[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c == first && strings.EqualFold(s[i:i+n], lower) {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizeToolDetail(name string, input map[string]any) *protocol.ToolCallDetail {
-	low := strings.ToLower(name)
 	d := &protocol.ToolCallDetail{RawInput: input}
-	switch {
-	case low == "task" || low == "agent":
-		// Claude's Task/Agent tool and OpenCode's task tool launch a provider subagent; the caller fills SubAgentID with the tool call id.
+	switch name {
+	case "Task", "task", "Agent", "agent":
 		d.Type = protocol.ToolDetailSubAgent
 		d.Description = firstString(input, "description")
 		d.Content = firstString(input, "prompt")
-	case strings.Contains(low, "bash") || strings.Contains(low, "shell") || strings.Contains(low, "exec") || strings.Contains(low, "command"):
+		return d
+	case "Bash", "bash", "shell", "Shell":
 		d.Type = protocol.ToolDetailShell
 		d.Command, _ = input["command"].(string)
 		d.Description, _ = input["description"].(string)
-	case strings.Contains(low, "read") || strings.Contains(low, "view"):
+		return d
+	case "Read", "read":
 		d.Type = protocol.ToolDetailRead
 		d.FilePath = firstString(input, "file_path", "path")
-	case strings.Contains(low, "edit") || strings.Contains(low, "replace"):
+		return d
+	case "Edit", "edit":
 		d.Type = protocol.ToolDetailEdit
 		d.FilePath = firstString(input, "file_path", "path")
 		d.OldString, _ = input["old_string"].(string)
 		d.NewString, _ = input["new_string"].(string)
-	case strings.Contains(low, "write") || strings.Contains(low, "create"):
+		return d
+	case "Write", "write":
 		d.Type = protocol.ToolDetailWrite
 		d.FilePath = firstString(input, "file_path", "path")
 		d.Content, _ = input["content"].(string)
-	case strings.Contains(low, "grep") || strings.Contains(low, "glob") || strings.Contains(low, "search"):
+		return d
+	case "Grep", "grep", "Glob", "glob", "WebSearch":
 		d.Type = protocol.ToolDetailSearch
 		d.Query = firstString(input, "pattern", "query")
 		d.FilePath = firstString(input, "path")
-	case strings.Contains(low, "fetch") || strings.Contains(low, "web"):
+		return d
+	case "WebFetch":
+		d.Type = protocol.ToolDetailFetch
+		d.URL = firstString(input, "url", "query")
+		return d
+	}
+	switch {
+	case strings.EqualFold(name, "task") || strings.EqualFold(name, "agent"):
+		// Claude's Task/Agent tool and OpenCode's task tool launch a provider subagent; the caller fills SubAgentID with the tool call id.
+		d.Type = protocol.ToolDetailSubAgent
+		d.Description = firstString(input, "description")
+		d.Content = firstString(input, "prompt")
+	case containsFoldASCII(name, "bash") || containsFoldASCII(name, "shell") || containsFoldASCII(name, "exec") || containsFoldASCII(name, "command"):
+		d.Type = protocol.ToolDetailShell
+		d.Command, _ = input["command"].(string)
+		d.Description, _ = input["description"].(string)
+	case containsFoldASCII(name, "read") || containsFoldASCII(name, "view"):
+		d.Type = protocol.ToolDetailRead
+		d.FilePath = firstString(input, "file_path", "path")
+	case containsFoldASCII(name, "edit") || containsFoldASCII(name, "replace"):
+		d.Type = protocol.ToolDetailEdit
+		d.FilePath = firstString(input, "file_path", "path")
+		d.OldString, _ = input["old_string"].(string)
+		d.NewString, _ = input["new_string"].(string)
+	case containsFoldASCII(name, "write") || containsFoldASCII(name, "create"):
+		d.Type = protocol.ToolDetailWrite
+		d.FilePath = firstString(input, "file_path", "path")
+		d.Content, _ = input["content"].(string)
+	case containsFoldASCII(name, "grep") || containsFoldASCII(name, "glob") || containsFoldASCII(name, "search"):
+		d.Type = protocol.ToolDetailSearch
+		d.Query = firstString(input, "pattern", "query")
+		d.FilePath = firstString(input, "path")
+	case containsFoldASCII(name, "fetch") || containsFoldASCII(name, "web"):
 		d.Type = protocol.ToolDetailFetch
 		d.URL = firstString(input, "url", "query")
 	default:

@@ -359,7 +359,7 @@ func BenchmarkSessionRecapPrep(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		got, err := svc.GenerateSessionRecap(ctx, "/repo", history, nil)
+		_, got, err := svc.GenerateSessionRecap(ctx, "/repo", "", history, nil)
 		if err != nil || len(got) == 0 {
 			b.Fatalf("GenerateSessionRecap err=%v", err)
 		}

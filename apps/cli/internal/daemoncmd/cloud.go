@@ -33,7 +33,9 @@ func NewCloudCmd() *cobra.Command {
 
 A cloud node is a virtual machine with its own kaji daemon. It joins the connected hosts, so placement can put work on it. The daemon that created it keeps your credentials, watches the node and destroys it after it was idle for the time you chose. It can do so only while it runs itself: a node whose daemon is off goes on costing money.
 
-Nothing is created before you accept its price.`,
+Nothing is created before you accept its price, and nothing that would take a provider over its own daily budget (30 USD unless cloud.<provider>.daily_budget_usd in config.yaml says otherwise). A budget counts the list price of the machines, by UTC day.
+
+cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image; change them with "kaji daemon config set".`,
 	}
 	cmd.AddCommand(newCloudListCmd(), newCloudLoginCmd(), newCloudLogoutCmd(), newCloudQuoteCmd(), newCloudApproveCmd(), newCloudCreateCmd(), newCloudDestroyCmd())
 	cmdutil.AddOnFlag(cmd)
@@ -69,9 +71,16 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if p.Configured {
 			login = "stored"
 		}
-		providers[i] = []string{p.ID, p.Name, login, p.Region, p.InstanceType}
+		budget, spent, reserved := "-", "-", "-"
+		if b := p.Budget; b != nil {
+			budget, spent, reserved = formatUSD(b.DailyUSD), formatUSD(b.SpentUSD), formatUSD(b.ReservedUSD)
+			if b.Uncounted > 0 {
+				spent += fmt.Sprintf(" + %d without a USD price", b.Uncounted)
+			}
+		}
+		providers[i] = []string{p.ID, p.Name, login, p.Region, p.InstanceType, cmdutil.OrDash(p.Image), budget, spent, reserved}
 	}
-	cmdutil.PrintTable([]string{"PROVIDER", "NAME", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE"}, providers)
+	cmdutil.PrintTable([]string{"PROVIDER", "NAME", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE", "DEFAULT IMAGE", "BUDGET/DAY", "SPENT TODAY", "IF ALL RUN ON"}, providers)
 	fmt.Println()
 	if len(st.Nodes) == 0 {
 		fmt.Println("No cloud nodes")
@@ -87,6 +96,8 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 	}
 	cmdutil.PrintTable([]string{"ID", "NAME", "PROVIDER", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "DETAIL"}, rows)
 }
+
+func formatUSD(v float64) string { return fmt.Sprintf("%.2f USD", v) }
 
 func formatCloudPrice(p protocol.CloudPrice) string {
 	if !p.Known {
@@ -221,6 +232,7 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default 40)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
+	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: a name in cloud.<provider>.images of config.yaml, or ubuntu")
 	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default 30m)")
 	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, so that work for it can be placed there")
 	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node first, for example to install and sign in agent CLIs")
@@ -264,6 +276,9 @@ func printCloudQuote(q protocol.CloudQuote) {
 	}
 	fmt.Printf("quote:    %s, valid until %s\n", q.ID, q.ExpiresAt.Local().Format(time.TimeOnly))
 	fmt.Printf("machine:  %s %s (%s), %d GB disk, %s\n", q.Spec.Provider, q.Spec.InstanceType, q.Arch, q.Spec.DiskGB, place)
+	if q.Spec.Image != "" {
+		fmt.Printf("image:    %s\n", q.Spec.Image)
+	}
 	fmt.Printf("price:    %s\n", formatCloudPrice(q.Price))
 	if q.Price.Note != "" {
 		fmt.Printf("note:     %s\n", q.Price.Note)

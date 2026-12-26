@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -72,15 +71,23 @@ func (s *Service) HasBranch(ctx context.Context, repoRoot, name string) bool {
 func eachBeside(folder string, repos []string, visit func(rel string, e os.DirEntry) error) error {
 	var walk func(at string) error
 	walk = func(at string) error {
-		entries, err := os.ReadDir(filepath.Join(folder, filepath.FromSlash(at)))
+		target := folder
+		if at != "" {
+			target = filepath.Join(folder, filepath.FromSlash(at))
+		}
+		entries, err := os.ReadDir(target)
 		if err != nil {
 			return err
 		}
 		for _, e := range entries {
-			rel := path.Join(at, e.Name())
+			name := e.Name()
+			rel := name
+			if at != "" {
+				rel = at + "/" + name
+			}
 			switch {
-			case slices.Contains(repos, rel) || isRegenerableEntry(e.Name(), e.IsDir()):
-			case slices.ContainsFunc(repos, func(r string) bool { return strings.HasPrefix(r, rel+"/") }):
+			case slices.Contains(repos, rel) || isRegenerableEntry(name, e.IsDir()):
+			case slices.ContainsFunc(repos, func(r string) bool { return len(r) > len(rel) && r[len(rel)] == '/' && strings.HasPrefix(r, rel) }):
 				err = walk(rel)
 			default:
 				err = visit(rel, e)
@@ -223,7 +230,7 @@ func (s *Service) BesideAtRisk(ctx context.Context, dir, folder string, repos []
 		}
 	}
 	err = eachBeside(dir, repos, func(rel string, e os.DirEntry) error {
-		if slices.ContainsFunc(unsaved, func(p string) bool { return strings.HasPrefix(p, rel+"/") }) {
+		if slices.ContainsFunc(unsaved, func(p string) bool { return len(p) > len(rel) && p[len(rel)] == '/' && strings.HasPrefix(p, rel) }) {
 			return nil
 		}
 		switch scan.entry(filepath.Join(dir, filepath.FromSlash(rel)), filepath.Join(folder, filepath.FromSlash(rel))) {

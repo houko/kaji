@@ -306,6 +306,22 @@ func (w *Worker) gone() {
 // Leave takes the pointer off the board once it has drawn everything. What it drew stays.
 func (w *Worker) Leave() { _, _ = w.do(&job{leave: true}) }
 
+// drop takes the pointers of a session off the board at once.
+func (b *Board) drop(sessionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, w := range b.workers {
+		if w.info.SessionID != sessionID || w.info.Gone {
+			continue
+		}
+		w.dropJobs()
+		if !w.info.Gone {
+			w.gone()
+		}
+		b.poke()
+	}
+}
+
 // Waiting reports how many pointers on the board have nothing to do, and how many there are.
 func (b *Board) Waiting() (idle, here int) {
 	b.mu.Lock()

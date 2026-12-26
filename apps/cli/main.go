@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/welcome"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -45,7 +46,12 @@ func newRootCmd() *cobra.Command {
 		Short: "Kaji — cross-platform coding agent orchestrator & daemon CLI",
 		// main prints the error once, for usage mistakes too.
 		SilenceErrors: true,
+		// Cobra adds --version only when this is set; the template prints the line.
+		Version: server.Version,
+		Run:     func(*cobra.Command, []string) { welcome.Show() },
 	}
+	cobra.AddTemplateFunc("kajiVersion", daemoncmd.VersionLine)
+	root.SetVersionTemplate("{{kajiVersion}}\n")
 	root.PersistentFlags().StringVar(&cmdutil.FlagHost, "host", "", "Daemon host:port, ws:// or anytls:// URL or pairing link ($KAJI_HOST; default: auto-discover or 127.0.0.1:6767)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagHome, "home", "", "Kaji home directory ($KAJI_HOME)")
 	root.PersistentFlags().StringVar(&cmdutil.FlagToken, "token", "", "Daemon password/auth token")

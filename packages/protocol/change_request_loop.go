@@ -81,53 +81,108 @@ func (r ChangeRequestRef) Label() string {
 	return project + " " + LookupForgeDefinition(r.Forge).ChangeRequestPrefix + strconv.Itoa(r.Number)
 }
 
+var crURLStopByte = func() [128]bool {
+	var t [128]bool
+	for c := range 33 {
+		t[c] = true
+	}
+	for _, c := range []byte("<>\"'`()[]{}|\\^") {
+		t[c] = true
+	}
+	return t
+}()
+
+func parsePositiveInt32(s string) (int, bool) {
+	if len(s) == 0 || len(s) > 10 || s[0] < '1' || s[0] > '9' {
+		return 0, false
+	}
+	var n int64
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int64(c-'0')
+	}
+	if n > 2147483647 {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// hasChangeRequestPathHint reports whether s could contain a recognized PR/MR route before running url.Parse.
+func hasChangeRequestPathHint(s string) bool {
+	if strings.IndexByte(s, '%') >= 0 {
+		return true
+	}
+	return strings.Contains(s, "/pull/") || strings.Contains(s, "/pulls/") || strings.Contains(s, "/-/merge_requests/")
+}
+
 // ParseChangeRequestURL recognizes a change request web URL. The route decides the forge family; a cloud host must belong to that family, and a Gitea-family URL on a cloud host keeps the brand (codeberg, gitea).
 func ParseChangeRequestURL(input string) (ChangeRequestRef, bool) {
-	u, err := url.Parse(strings.TrimSpace(input))
+	trimmed := strings.TrimSpace(input)
+	if len(trimmed) < 12 {
+		return ChangeRequestRef{}, false
+	}
+	if !(strings.EqualFold(trimmed[:7], "http://") || strings.EqualFold(trimmed[:8], "https://")) {
+		return ChangeRequestRef{}, false
+	}
+	if !hasChangeRequestPathHint(trimmed) {
+		return ChangeRequestRef{}, false
+	}
+	u, err := url.Parse(trimmed)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
 		return ChangeRequestRef{}, false
 	}
 	host := NormalizeForgeHost(u.Hostname())
-	if u.Port() != "" {
-		host += ":" + u.Port()
+	if port := u.Port(); port != "" {
+		host += ":" + port
 	}
-	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
-	for _, s := range segs {
-		if s == "" || s == "." || s == ".." {
+	p := strings.Trim(u.Path, "/")
+	var segBuf [16]string
+	segs := segBuf[:0]
+	for {
+		var seg string
+		if idx := strings.IndexByte(p, '/'); idx >= 0 {
+			seg, p = p[:idx], p[idx+1:]
+		} else {
+			seg, p = p, ""
+		}
+		if seg == "" || seg == "." || seg == ".." {
 			return ChangeRequestRef{}, false
+		}
+		segs = append(segs, seg)
+		if p == "" {
+			break
 		}
 	}
 	ref := ChangeRequestRef{Host: host}
 	cloud := ForgeForCloudHost(u.Hostname())
-	number := func(i int) bool {
-		if i >= len(segs) {
-			return false
-		}
-		n, err := strconv.Atoi(segs[i])
-		if err != nil || n < 1 || n > 2147483647 || strconv.Itoa(n) != segs[i] {
-			return false
-		}
-		ref.Number = n
-		return true
-	}
 	for i := 0; i+1 < len(segs); i++ {
-		if segs[i] == "-" && segs[i+1] == "merge_requests" && i >= 2 && number(i+2) {
-			ref.Forge = "gitlab"
-			ref.ProjectPath = strings.ToLower(strings.Join(segs[:i], "/"))
-			break
-		}
-	}
-	if ref.Forge == "" && len(segs) >= 4 && number(3) {
-		switch segs[2] {
-		case "pull":
-			ref.Forge = "github"
-		case "pulls":
-			ref.Forge = "gitea"
-			if cloud == "codeberg" || cloud == "gitea" {
-				ref.Forge = cloud
+		if segs[i] == "-" && segs[i+1] == "merge_requests" && i >= 2 && i+2 < len(segs) {
+			if n, ok := parsePositiveInt32(segs[i+2]); ok {
+				ref.Forge = "gitlab"
+				ref.Number = n
+				ref.ProjectPath = lowerASCIIFast(strings.Join(segs[:i], "/"))
+				break
 			}
 		}
-		ref.ProjectPath = strings.ToLower(segs[0] + "/" + segs[1])
+	}
+	if ref.Forge == "" && len(segs) >= 4 {
+		if n, ok := parsePositiveInt32(segs[3]); ok {
+			switch segs[2] {
+			case "pull":
+				ref.Forge = "github"
+				ref.Number = n
+			case "pulls":
+				ref.Forge = "gitea"
+				if cloud == "codeberg" || cloud == "gitea" {
+					ref.Forge = cloud
+				}
+				ref.Number = n
+			}
+			ref.ProjectPath = lowerASCIIFast(segs[0]) + "/" + lowerASCIIFast(segs[1])
+		}
 	}
 	if ref.Forge == "" || (cloud != "" && changeRequestFamily(cloud) != changeRequestFamily(ref.Forge)) {
 		return ChangeRequestRef{}, false
@@ -147,24 +202,50 @@ func changeRequestFamily(forge string) string {
 
 // ExtractChangeRequestRefs finds change request URLs anywhere in text (session prose, command output, Markdown links), in order of first appearance and without duplicates.
 func ExtractChangeRequestRefs(text string) []ChangeRequestRef {
+	if !strings.Contains(text, "http") {
+		return nil
+	}
 	var refs []ChangeRequestRef
-	seen := map[string]bool{}
+	var seen map[string]bool
 	for rest := text; ; {
 		i := strings.Index(rest, "http")
 		if i < 0 {
 			break
 		}
 		rest = rest[i:]
-		end := strings.IndexFunc(rest, func(r rune) bool {
-			return r <= ' ' || strings.ContainsRune("<>\"'`()[]{}|\\^", r)
-		})
-		if end < 0 {
-			end = len(rest)
+		end := len(rest)
+		for j := 0; j < len(rest); j++ {
+			c := rest[j]
+			if c < 128 && crURLStopByte[c] {
+				end = j
+				break
+			}
 		}
 		candidate := strings.TrimRight(rest[:end], ".,;:!?*_~")
-		if ref, ok := ParseChangeRequestURL(candidate); ok && !seen[ref.URL] {
-			seen[ref.URL] = true
-			refs = append(refs, ref)
+		if ref, ok := ParseChangeRequestURL(candidate); ok {
+			if seen != nil {
+				if !seen[ref.URL] {
+					seen[ref.URL] = true
+					refs = append(refs, ref)
+				}
+			} else {
+				dup := false
+				for j := range refs {
+					if refs[j].URL == ref.URL {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					refs = append(refs, ref)
+					if len(refs) == 16 {
+						seen = make(map[string]bool, 32)
+						for j := range refs {
+							seen[refs[j].URL] = true
+						}
+					}
+				}
+			}
 		}
 		if end == 0 {
 			end = 4

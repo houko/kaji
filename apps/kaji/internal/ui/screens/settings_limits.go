@@ -23,9 +23,11 @@ var (
 	limitBudgetCostChoices  = []float64{0, 1, 2, 5, 10, 20}
 	limitSwarmTaskChoices   = []int{8, 16, protocol.DefaultSwarmMaxTasks, 64, 100, protocol.MaxSwarmTasks}
 	limitSwarmWorkerChoices = []int{2, 4, protocol.DefaultSwarmMaxWorkers, 16, 32, protocol.MaxSwarmWorkers}
+	limitSwarmCostChoices   = []float64{2, 5, protocol.DefaultSwarmMaxCostUSD, 20, 50, 100, protocol.MaxSwarmMaxCostUSD}
+	limitSwarmMinuteChoices = []int{15, 30, 60, protocol.DefaultSwarmMaxMinutes, 240, 480, protocol.MaxSwarmMaxMinutes}
 )
 
-// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, the budget sessions give the sessions they create, and the size of swarms. Sessions can override all but the last with `kaji session limits`.
+// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, the budget sessions give the sessions they create, and the size and budget of swarms. Sessions can override all but those of swarms with `kaji session limits`.
 func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.DaemonConfig { return app.DaemonConfig.Get() }
 	set := app.SetLimitSettings
@@ -154,6 +156,30 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 						return limitOptions(limitSwarmWorkerChoices, cfg().SwarmWorkerCap(), func(v int) string { return locales.SettingsLimitsSwarmWorkerCount(cx, v) })
 					},
 					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.SwarmMaxWorkers = v }) },
+				},
+			}),
+			settingItem(cx, app, "limits.swarm-cost", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsSwarmCost(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsSwarmCostDetail(cx) },
+				Control: motion.Select[float64]{
+					TestID:      "settings-limits-swarm-cost",
+					LabelFunc:   func() string { return locales.SettingsLimitsSwarmCost(cx) },
+					Value:       func() float64 { return cfg().SwarmCostCap() },
+					OptionsFunc: func() []ui.Option[float64] { return limitOptions(limitSwarmCostChoices, cfg().SwarmCostCap(), usd) },
+					OnChange:    func(v float64) { set(func(c *protocol.DaemonConfig) { c.SwarmMaxCostUSD = v }) },
+				},
+			}),
+			settingItem(cx, app, "limits.swarm-time", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsSwarmTime(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsSwarmTimeDetail(cx) },
+				Control: motion.Select[int]{
+					TestID:    "settings-limits-swarm-minutes",
+					LabelFunc: func() string { return locales.SettingsLimitsSwarmTime(cx) },
+					Value:     func() int { return cfg().SwarmMinuteCap() },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitSwarmMinuteChoices, cfg().SwarmMinuteCap(), func(v int) string { return locales.SettingsLimitsMinutes(cx, v) })
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.SwarmMaxMinutes = v }) },
 				},
 			}),
 		},

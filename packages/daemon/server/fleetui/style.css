@@ -31,6 +31,7 @@ b { font-weight: 600; }
 .icon.is-active { fill: currentColor; stroke: none; }
 .icon.is-active, .icon.is-ready { color: var(--ok); }
 .icon.is-failed { color: var(--failed); }
+.icon.is-trouble { color: var(--waiting); }
 .meter { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .meter .fill { height: 100%; border-radius: 2px; background: var(--ok); }
 .meter.over .fill { background: var(--waiting-fill); }
@@ -45,29 +46,34 @@ b { font-weight: 600; }
 .figure b { min-width: 0; font-size: 32px; line-height: 40px; font-weight: 700; }
 .figure .of { color: var(--faint); font-size: 15px; white-space: nowrap; }
 .foot { display: flex; align-items: center; gap: 6px; min-height: 20px; color: var(--muted); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
-.foot .icon { width: 12px; height: 12px; }
-.foot .meter { flex: 1; max-width: 180px; margin-right: 6px; }
+.names { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.foot.why { overflow-wrap: anywhere; }
+.stat.slots b { color: var(--ok); }
+.stat.slots.none b { color: var(--waiting); }
 .stat.attention.some b { color: var(--waiting); }
 .stat.next b { font-size: 20px; line-height: 26px; font-weight: 600; padding-top: 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .stat.next.nowhere b { color: var(--muted); }
 
-/* Every card takes the same five rows of the grid (name, readings, tasks, facts, daemons), so the parts of neighbours stand on one line whatever they hold. */
+/* Every card takes the same five rows of the grid (name, tasks, readings, facts, daemons), so the parts of neighbours stand on one line whatever they hold. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 0 14px; container: fleet / inline-size; }
 .card { display: flex; flex-direction: column; min-width: 0; margin-bottom: 14px; padding: 16px 18px 6px; border-radius: 16px; background: var(--surface); }
 @supports (grid-template-rows: subgrid) {
   .card:not(.down) { display: grid; grid-row: span 5; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; }
-  .card > .top { grid-row: 1; } .card > .metrics { grid-row: 2; } .card > .placement { grid-row: 3; } .card > .facts { grid-row: 4; } .card > .cluster { grid-row: 5; }
+  .card > .top { grid-row: 1; } .card > .placement { grid-row: 2; } .card > .metrics { grid-row: 3; } .card > .facts { grid-row: 4; } .card > .cluster { grid-row: 5; }
 }
 .card header { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
 .card h2 { font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .state { display: flex; align-items: center; gap: 5px; height: 24px; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .meta { grid-column: 1 / -1; color: var(--faint); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.meta span:not(:empty):has(~ span:not(:empty))::after, .who span:has(~ span:not(:empty))::after, .placement p span:has(+ .used:not(:empty))::after { content: "\00a0· "; color: var(--faint); font-weight: 400; white-space: normal; }
+.meta span:not(:empty):has(~ span:not(:empty))::after, .who span:has(~ span:not(:empty))::after { content: "\00a0· "; color: var(--faint); font-weight: 400; white-space: normal; }
 .meta span, .who span { white-space: nowrap; }
 .self { color: var(--muted); font-weight: 500; }
-.top > .error { margin-top: 6px; }
+.trouble { margin-top: 6px; }
+.problem { font-weight: 600; }
+.action { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.trouble .error { margin-top: 2px; color: var(--faint); font-size: 12px; line-height: 17px; -webkit-line-clamp: 2; }
 
-.metrics { margin-top: 14px; container: readings / inline-size; }
+.metrics { padding: 11px 0; border-top: 1px solid var(--line); container: readings / inline-size; }
 .metrics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .reading .label { color: var(--muted); font-size: 13px; line-height: 18px; }
 .value { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
@@ -94,14 +100,16 @@ b { font-weight: 600; }
 .chart.none svg > * { visibility: hidden; }
 .chart.none .empty { display: grid; place-items: center start; height: 100%; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 12px; line-height: 16px; }
 
-.placement { display: grid; grid-template-columns: 16px minmax(0, 1fr) 64px; column-gap: 10px; align-items: center; margin-top: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
-.placement .icon { align-self: start; margin-top: 2px; }
-.placement b { display: block; font-size: 14px; line-height: 20px; }
-.placement p { color: var(--muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.placement.next .icon { color: var(--text); }
-.placement.ready b, .placement.blocked b { font-weight: 500; }
-.placement.wrong .icon, .placement.wrong p span:first-child { color: var(--waiting); }
-.placement.wrong b { font-weight: 600; }
+.placement { display: grid; grid-template-columns: 18px minmax(0, 1fr) 64px; column-gap: 10px; align-items: start; margin-top: 10px; padding: 4px 0 12px; }
+.placement .icon { width: 18px; height: 18px; margin-top: 3px; }
+.placement .meter { margin-top: 10px; }
+.placement b { display: block; font-size: 17px; line-height: 24px; }
+.why { color: var(--muted); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.placement .why::first-letter { text-transform: uppercase; }
+.placement.next .icon { color: var(--ok); }
+.placement.next .action { color: var(--ok); font-weight: 500; }
+.placement.blocked:not(.wrong) b { color: var(--muted); }
+.placement.wrong b, .placement.wrong .why { color: var(--waiting); }
 
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; align-content: start; padding: 11px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
 .facts div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; }
@@ -118,6 +126,7 @@ b { font-weight: 600; }
 .rollout { display: flex; align-items: center; gap: 5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rollout .icon { width: 14px; height: 14px; align-self: start; margin-top: 3px; }
 .cluster .error { margin: -4px 0 10px; }
+.cluster .action { margin-bottom: 10px; }
 .cluster details[open] ~ .error { -webkit-line-clamp: none; margin-top: 4px; }
 .balancer { padding-left: 24px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .cluster li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; padding: 8px 0; }
@@ -140,11 +149,12 @@ b { font-weight: 600; }
   .metric { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
   .metric .chart { margin-top: 0; height: 52px; }
   .range { padding-left: 132px; }
+  .chart.none { display: none; }
 }
 /* The reason starts where the text of the second card above it starts: 14 between cards, 18 inside a card. */
 @container fleet (min-width: 814px) {
   .card.down .top { display: grid; grid-template-columns: calc((100% + 22px) / 2 - 36px) minmax(0, 1fr); column-gap: 50px; align-items: center; }
-  .card.down .error { margin-top: 0; }
+  .card.down .trouble { margin-top: 0; }
 }
 @container fleet (min-width: 1228px) {
   .card.down .top { grid-template-columns: calc((100% + 8px) / 3 - 36px) minmax(0, 1fr); }
@@ -157,8 +167,8 @@ b { font-weight: 600; }
   .figure b { font-size: 28px; line-height: 34px; }
   .stat.next b { font-size: 17px; line-height: 23px; padding-top: 6px; }
   .card { margin-bottom: 12px; padding: 14px 14px 4px; }
-  .used { display: block; }
-  .placement p span:has(+ .used:not(:empty))::after { content: none; }
+  .placement { grid-template-columns: 18px minmax(0, 1fr); }
+  .placement .meter { grid-column: 2; margin-top: 8px; }
   .work { grid-column: 2; }
   .rollout { padding-left: 24px; }
   .facts { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 20px; }

@@ -104,7 +104,7 @@ func NewPressureDismissal(p *protocol.HostPressure, span string, now time.Time) 
 // Notice returns the pressure notice the sidebar shows, nil when the host is fine or the user hid this episode. Reactive; while pressure lasts the daemon pushes it every sample, which re-evaluates a timed dismissal.
 func (r *ResourcesState) Notice() *protocol.HostPressure {
 	p := r.Pressure.Get()
-	if PressureDismissed(r.Dismissal.Get(), p, time.Now()) {
+	if p == nil || PressureDismissed(r.Dismissal.Get(), p, time.Now()) {
 		return nil
 	}
 	return p
@@ -206,13 +206,16 @@ type ResourceGroup struct {
 
 // GroupResourceUsage groups usage by workspace in sort order, heaviest group first; rows without a known workspace share one group with an empty Title. Ported from Orca resource-chat-row-groups and resource-row-sort.
 func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Workspace, projects []protocol.Project, sortBy string) []ResourceGroup {
-	projectName := map[string]string{}
-	for _, p := range projects {
-		projectName[p.ID] = p.Name
+	if len(usage) == 0 {
+		return nil
 	}
-	wsByID := map[string]protocol.Workspace{}
-	for _, w := range workspaces {
-		wsByID[w.ID] = w
+	projectName := make(map[string]string, len(projects))
+	for i := range projects {
+		projectName[projects[i].ID] = projects[i].Name
+	}
+	wsByID := make(map[string]int, len(workspaces))
+	for i := range workspaces {
+		wsByID[workspaces[i].ID] = i
 	}
 	less := func(a, b protocol.ResourceUsage) bool {
 		switch sortBy {
@@ -230,30 +233,34 @@ func GroupResourceUsage(usage []protocol.ResourceUsage, workspaces []protocol.Wo
 		}
 		return a.ID < b.ID
 	}
-	byKey := map[string]*ResourceGroup{}
-	var groups []*ResourceGroup
-	for _, u := range usage {
+	byKey := make(map[string]int, min(len(usage), len(workspaces)+1))
+	out := make([]ResourceGroup, 0, min(len(usage), len(workspaces)+1))
+	for i := range usage {
+		u := usage[i]
 		key := u.WorkspaceID
-		w, known := wsByID[key]
+		wi, known := wsByID[key]
 		if !known {
 			key = ""
 		}
-		g := byKey[key]
-		if g == nil {
-			g = &ResourceGroup{Key: key}
+		gi, ok := byKey[key]
+		if !ok {
+			gi = len(out)
+			byKey[key] = gi
+			g := ResourceGroup{Key: key}
 			if known {
+				w := &workspaces[wi]
 				g.Title, g.Project = w.Title, projectName[w.ProjectID]
 			}
-			byKey[key] = g
-			groups = append(groups, g)
+			out = append(out, g)
 		}
-		g.Usage = append(g.Usage, u)
-		g.Memory += u.MemoryBytes
+		out[gi].Usage = append(out[gi].Usage, u)
+		out[gi].Memory += u.MemoryBytes
 	}
-	out := make([]ResourceGroup, 0, len(groups))
-	for _, g := range groups {
-		sort.SliceStable(g.Usage, func(i, j int) bool { return less(g.Usage[i], g.Usage[j]) })
-		out = append(out, *g)
+	for i := range out {
+		u := out[i].Usage
+		if len(u) > 1 {
+			sort.SliceStable(u, func(a, b int) bool { return less(u[a], u[b]) })
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		// The group of rows without a workspace goes last.

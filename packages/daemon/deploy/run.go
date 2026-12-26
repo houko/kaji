@@ -19,6 +19,8 @@ const (
 	flushTime = 50 * time.Millisecond
 	// maxHistory is about how many events of an apply are kept for the clients that follow it later. A rollout can report for hours.
 	maxHistory = 1000
+	// maxUnread is about how much of an apply waits for a client that is away, as a release command can print without an end.
+	maxUnread = 4 << 20
 )
 
 // Tests shorten these.
@@ -99,6 +101,16 @@ func (r *run) event(e protocol.DeployEvent) {
 	defer r.mu.Unlock()
 	r.events = append(r.events, e)
 	r.size += eventSize(e)
+	if r.size > maxUnread {
+		// The oldest go, and half of it at once, so that this is not done for every line. What was done has to stay.
+		r.events = slices.DeleteFunc(r.events, func(e protocol.DeployEvent) bool {
+			drop := r.size > maxUnread/2 && !e.Done && !e.Undone
+			if drop {
+				r.size -= eventSize(e)
+			}
+			return drop
+		})
+	}
 	r.signal()
 	if r.apply.RunID == "" {
 		return

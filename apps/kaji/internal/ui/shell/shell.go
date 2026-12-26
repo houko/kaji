@@ -70,6 +70,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		cx.SetLocale(app.LanguagePref.Get())
 	})
+	// The text size is the app's, not a window's: each window sets the same one, so it follows the setting whichever window stays open.
+	cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * app.InterfaceScale()) })
 	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
 	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
 	isCompact := core.NewMemo(cx, func() bool {
@@ -507,7 +509,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			return core.Style{Margin: core.Edges{Top: desktop.TitleBar(cx).Top}}
 		}, Children: []core.Node{
 			j.companion(cx), j.ribbon(cx),
-			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: j.hasGuide, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
 			}},
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {

@@ -29,6 +29,7 @@ type gcpCloud struct {
 	project string
 	compute *compute.Service
 	billing *cloudbilling.APIService
+	prices  *gcpPrices
 }
 
 func newGCP(c map[string]string, hc *http.Client) (Provider, error) {
@@ -45,7 +46,7 @@ func newGCP(c map[string]string, hc *http.Client) (Provider, error) {
 		return nil, errors.New("the service account key names no project")
 	}
 	authorized := option.WithHTTPClient(conf.Client(context.WithValue(context.Background(), oauth2.HTTPClient, hc)))
-	g := gcpCloud{project: account.ProjectID}
+	g := gcpCloud{project: account.ProjectID, prices: &gcpPriceCache}
 	if g.compute, err = compute.NewService(context.Background(), authorized); err != nil {
 		return nil, err
 	}
@@ -158,52 +159,6 @@ func matchGCPSKU(desc, familyUpper string) (isCore bool, unit string, ok bool) {
 	return false, "", false
 }
 
-// price adds up the catalog's prices for one core and one GiB of memory of the machine family; the catalog has no price per machine type.
-func (g gcpCloud) price(ctx context.Context, s protocol.CloudNodeSpec, t *compute.MachineType) protocol.CloudPrice {
-	familyUpper, ok := parseGCPMachineFamily(s.InstanceType)
-	if !ok || t.IsSharedCpu {
-		return unknownPrice("Google Cloud publishes no simple hourly price for this machine type", nil)
-	}
-	var corePrice, ramPrice float64
-	var coreCount, ramCount int
-	err := g.billing.Services.Skus.List(gcpComputeService).CurrencyCode("USD").PageSize(5000).Pages(ctx, func(page *cloudbilling.ListSkusResponse) error {
-		for _, k := range page.Skus {
-			isCore, unit, matched := matchGCPSKU(k.Description, familyUpper)
-			if !matched || k.Category == nil || k.Category.UsageType != "OnDemand" || !slices.Contains(k.ServiceRegions, s.Region) || len(k.PricingInfo) == 0 {
-				continue
-			}
-			e := k.PricingInfo[len(k.PricingInfo)-1].PricingExpression
-			if e == nil || e.UsageUnit != unit || len(e.TieredRates) == 0 || e.TieredRates[len(e.TieredRates)-1].UnitPrice == nil {
-				continue
-			}
-			p := e.TieredRates[len(e.TieredRates)-1].UnitPrice
-			v := float64(p.Units) + float64(p.Nanos)/1e9
-			if isCore {
-				if coreCount == 0 {
-					corePrice, coreCount = v, 1
-				} else if v != corePrice {
-					coreCount++
-				}
-			} else {
-				if ramCount == 0 {
-					ramPrice, ramCount = v, 1
-				} else if v != ramPrice {
-					ramCount++
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return unknownPrice("the Google Cloud price catalog could not be read", err)
-	}
-	if coreCount != 1 || ramCount != 1 {
-		return unknownPrice("the Google Cloud price catalog has no single price for this machine type", nil)
-	}
-	return protocol.CloudPrice{Known: true, Hourly: corePrice*float64(t.GuestCpus) + ramPrice*float64(t.MemoryMb)/1024, Currency: "USD",
-		Note: "on-demand cores and memory; disk, public address and traffic cost extra"}
-}
-
 // gcpDisk is a disk type the machine family can boot from; the newest families take only Hyperdisk.
 func gcpDisk(machineType string) string {
 	for _, family := range []string{"c4", "n4", "m4", "x4"} {
@@ -257,12 +212,56 @@ func (g gcpCloud) Create(ctx context.Context, r Request) error {
 	return nil
 }
 
-func gcpStatus(err error) int {
+// gcpError returns the API's own error in err, or nil.
+func gcpError(err error) *googleapi.Error {
 	var api *googleapi.Error
 	if errors.As(err, &api) {
+		return api
+	}
+	return nil
+}
+
+func gcpStatus(err error) int {
+	if api := gcpError(err); api != nil {
 		return api.Code
 	}
 	return 0
+}
+
+// ResolveImage takes the name of an image family in the account's own project, or a full path of a family or an image (projects/P/global/images/[family/]NAME). A family becomes its current image, so that a repeated create request is identical.
+func (g gcpCloud) ResolveImage(ctx context.Context, s protocol.CloudNodeSpec, arch, ref string) (string, error) {
+	project, name, isFamily := g.project, ref, true
+	if rest, ok := strings.CutPrefix(ref, "projects/"); ok {
+		project, name, _ = strings.Cut(rest, "/global/images/")
+		name, isFamily = strings.CutPrefix(name, "family/")
+	}
+	if project == "" || name == "" || strings.Contains(project+name, "/") {
+		return "", fmt.Errorf("%q is neither an image family nor projects/PROJECT/global/images/[family/]NAME", ref)
+	}
+	var image *compute.Image
+	var err error
+	if isFamily {
+		image, err = g.compute.Images.GetFromFamily(project, name).Context(ctx).Do()
+	} else {
+		image, err = g.compute.Images.Get(project, name).Context(ctx).Do()
+	}
+	if gcpStatus(err) == http.StatusNotFound {
+		return "", fmt.Errorf("project %s has no image or image family %s", project, name)
+	}
+	if err != nil {
+		return "", err
+	}
+	if image.Status != "READY" {
+		return "", fmt.Errorf("%s is not ready (%s)", image.Name, image.Status)
+	}
+	// Images made before Google recorded it have no architecture.
+	if image.Architecture != "" && image.Architecture != "ARCHITECTURE_UNSPECIFIED" && ubuntuArch(image.Architecture) != arch {
+		return "", fmt.Errorf("%s is for %s, but %s is %s", image.Name, ubuntuArch(image.Architecture), s.InstanceType, arch)
+	}
+	if image.DiskSizeGb > int64(s.DiskGB) {
+		return "", fmt.Errorf("%s needs a disk of at least %d GB", image.Name, image.DiskSizeGb)
+	}
+	return "projects/" + project + "/global/images/" + image.Name, nil
 }
 
 func (g gcpCloud) Find(ctx context.Context, r Request) (*Machine, error) {

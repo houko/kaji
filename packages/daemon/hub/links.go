@@ -35,31 +35,40 @@ const (
 var ErrHostNotConnected = errors.New("connected host is not online")
 
 // hostIndex holds immutable O(1) lookup maps for saved connected hosts.
+// byExact combines ID, ServerID, and exact-case Name in precedence order (ID > ServerID > Name)
+// so common lookups finish in a single map probe; byName handles case-insensitive name fallback.
 type hostIndex struct {
-	byID       map[string]protocol.ConnectedHost
-	byServerID map[string]protocol.ConnectedHost
-	byName     map[string]protocol.ConnectedHost // lowercased host name
+	byExact map[string]protocol.ConnectedHost
+	byName  map[string]protocol.ConnectedHost // lowercased host name
 }
 
 func buildHostIndex(hosts []protocol.ConnectedHost) *hostIndex {
 	idx := &hostIndex{
-		byID:       make(map[string]protocol.ConnectedHost, len(hosts)),
-		byServerID: make(map[string]protocol.ConnectedHost, len(hosts)),
-		byName:     make(map[string]protocol.ConnectedHost, len(hosts)),
+		byExact: make(map[string]protocol.ConnectedHost, len(hosts)*3),
+		byName:  make(map[string]protocol.ConnectedHost, len(hosts)),
 	}
+	// Populate in reverse precedence order so higher-priority keys overwrite lower-priority ones,
+	// while preserving first-host-wins within each tier.
 	for _, h := range hosts {
-		idx.byID[h.ID] = h
-		if h.ServerID != "" {
-			if _, exists := idx.byServerID[h.ServerID]; !exists {
-				idx.byServerID[h.ServerID] = h
-			}
-		}
 		if h.Name != "" {
 			lower := strings.ToLower(h.Name)
 			if _, exists := idx.byName[lower]; !exists {
 				idx.byName[lower] = h
+				idx.byExact[h.Name] = h
 			}
 		}
+	}
+	seenServer := make(map[string]struct{}, len(hosts))
+	for _, h := range hosts {
+		if h.ServerID != "" {
+			if _, exists := seenServer[h.ServerID]; !exists {
+				seenServer[h.ServerID] = struct{}{}
+				idx.byExact[h.ServerID] = h
+			}
+		}
+	}
+	for _, h := range hosts {
+		idx.byExact[h.ID] = h
 	}
 	return idx
 }
@@ -353,6 +362,12 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 			l.duplicateOf = id
 			l.mu.Unlock()
 			m.mu.Unlock()
+			if learned, ok := m.storedHost(id); ok && learned.FromFleet && !cfg.FromFleet {
+				// The user's own record wins over the learned one. Once that is gone, Sync tries this link again.
+				if err := m.store.DeleteConnectedHost(id); err == nil {
+					go m.Sync()
+				}
+			}
 			return fmt.Sprintf("duplicate of connected host %q", other.config().Name)
 		}
 	}
@@ -370,6 +385,11 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 			h.ServerID = info.ServerID
 			h.Version = info.Version
 			h.Error = ""
+			if !h.FromFleet && !ownedByOneDaemon(h) {
+				// A user added this host just now, which also makes this daemon a member again if it was removed before.
+				_ = m.store.JoinFleet(info.ServerID)
+				_ = m.store.JoinFleet(m.localServerID)
+			}
 			if saved, err := m.store.SaveConnectedHost(h); err == nil {
 				cfg = saved
 				if hosts, err := m.store.ListConnectedHosts(); err == nil {
@@ -452,10 +472,7 @@ func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 		idx = buildHostIndex(hosts)
 		m.index.Store(idx)
 	}
-	if h, ok := idx.byID[ref]; ok {
-		return h, true
-	}
-	if h, ok := idx.byServerID[ref]; ok {
+	if h, ok := idx.byExact[ref]; ok {
 		return h, true
 	}
 	nameKey := ref
@@ -469,6 +486,38 @@ func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 		return h, true
 	}
 	return protocol.ConnectedHost{}, false
+}
+
+// onlineHost is a host whose link is up.
+type onlineHost struct {
+	host protocol.ConnectedHost
+	cli  *client.Client
+}
+
+func (m *LinkManager) online() []onlineHost {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []onlineHost
+	for _, l := range m.links {
+		l.mu.Lock()
+		if l.status == LinkOnline && l.cli != nil {
+			out = append(out, onlineHost{host: l.cfg, cli: l.cli})
+		}
+		l.mu.Unlock()
+	}
+	return out
+}
+
+// answers reports whether the daemon with this serverId is at url and lets this one in without a credential.
+func (m *LinkManager) answers(ctx context.Context, url, serverID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, linkConnectTimeout)
+	defer cancel()
+	cli := client.New(client.Options{URL: url, ClientType: protocol.ClientCLI, ClientName: "Kaji host link"}, client.EventHandlers{})
+	if err := cli.Connect(ctx); err != nil {
+		return false
+	}
+	defer cli.Close()
+	return cli.ServerInfo().ServerID == serverID
 }
 
 // IsLocal reports whether ref names the local daemon (empty, its serverId, or "local").

@@ -133,6 +133,94 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 	})
 }
 
+var compassTickSinCos = func() (pts [48][2]float32) {
+	for i := range pts {
+		a := float64(i) * math.Pi / 24
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
+var compassDirSinCos = func() (pts [8][2]float32) {
+	for i := range pts {
+		a := float64(i) * math.Pi / 4
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{float32(s), float32(c)}
+	}
+	return pts
+}()
+
+func drawCompass(d *core.Drawing, activeRoom string) {
+	const (
+		cx, cy = float32(45), float32(45)
+		sqrt2  = float32(math.Sqrt2)
+	)
+	amb, ivo := amber(), ivory()
+	d.SetFillColor(core.RGB(0x14283f)).BeginPath().RoundRect(0, 0, 90, 90, 45).Fill()
+	// Batch all 48 rim ticks into one path without 48 Save/Rotate/Restore ops.
+	d.SetFillColor(amb).BeginPath()
+	for _, sc := range compassTickSinCos {
+		s, c := sc[0], sc[1]
+		// Local rect (-.55, -44) to (.55, -40) rotated by angle (sin=s, cos=c) around (45, 45).
+		x00, y00 := cx-.55*c+44*s, cy-.55*s-44*c
+		x10, y10 := cx+.55*c+44*s, cy+.55*s-44*c
+		x11, y11 := cx+.55*c+40*s, cy+.55*s-40*c
+		x01, y01 := cx-.55*c+40*s, cy-.55*s-40*c
+		d.MoveTo(x00, y00).LineTo(x10, y10).LineTo(x11, y11).LineTo(x01, y01).ClosePath()
+	}
+	d.Fill()
+	// Batch the 8 amber halves and 8 ivory halves of the compass star.
+	d.SetFillColor(amb).BeginPath()
+	for i, sc := range compassDirSinCos {
+		s, c := sc[0], sc[1]
+		length := float32(28)
+		if i%2 != 0 {
+			length = 18
+		}
+		d.MoveTo(cx+length*s, cy-length*c).LineTo(cx+5*c+5*s, cy+5*s-5*c).LineTo(cx, cy).ClosePath()
+	}
+	d.Fill()
+	d.SetFillColor(ivo).BeginPath()
+	for i, sc := range compassDirSinCos {
+		s, c := sc[0], sc[1]
+		length := float32(28)
+		if i%2 != 0 {
+			length = 18
+		}
+		d.MoveTo(cx+length*s, cy-length*c).LineTo(cx-5*c+5*s, cy-5*s-5*c).LineTo(cx, cy).ClosePath()
+	}
+	d.Fill()
+	// Batch the 8 outer ocean diamonds, then the 7 ivory + 1 amber inner diamonds.
+	const rOut, rIn = float32(5) * sqrt2, float32(3) * sqrt2
+	d.SetFillColor(ocean).BeginPath()
+	for _, sc := range compassDirSinCos {
+		px, py := cx+sc[0]*35, cy-sc[1]*35
+		d.MoveTo(px, py-rOut).LineTo(px+rOut, py).LineTo(px, py+rOut).LineTo(px-rOut, py).ClosePath()
+	}
+	d.Fill()
+	activeIdx := -1
+	d.SetFillColor(ivo).BeginPath()
+	for i, sc := range compassDirSinCos {
+		if activeRoom == campus[i].room {
+			activeIdx = i
+			continue
+		}
+		px, py := cx+sc[0]*35, cy-sc[1]*35
+		d.MoveTo(px, py-rIn).LineTo(px+rIn, py).LineTo(px, py+rIn).LineTo(px-rIn, py).ClosePath()
+	}
+	d.Fill()
+	if activeIdx >= 0 {
+		sc := compassDirSinCos[activeIdx]
+		px, py := cx+sc[0]*35, cy-sc[1]*35
+		d.SetFillColor(amb).BeginPath().MoveTo(px, py-rIn).LineTo(px+rIn, py).LineTo(px, py+rIn).LineTo(px-rIn, py).ClosePath().Fill()
+	}
+	// Center ocean + amber diamond.
+	const cOut, cIn = float32(8) * sqrt2, float32(5) * sqrt2
+	d.SetFillColor(ocean).BeginPath().MoveTo(cx, cy-cOut).LineTo(cx+cOut, cy).LineTo(cx, cy+cOut).LineTo(cx-cOut, cy).ClosePath().Fill()
+	d.SetFillColor(amb).BeginPath().MoveTo(cx, cy-cIn).LineTo(cx+cIn, cy).LineTo(cx, cy+cIn).LineTo(cx-cIn, cy).ClosePath().Fill()
+}
+
 func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visitor, talk func(int)) core.Node {
 	p := j.party
 	wideHUD := core.NewMemo(cx, func() bool { return cx.Env().Window().Width > 900 })
@@ -146,30 +234,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(22), Top: core.Pt(21), Direction: core.Row, Gap: 14, AlignItems: core.AlignCenter}, Children: []core.Node{
 						motion.Button{TestID: "sky-compass", LabelFunc: func() string { return locales.SkyOpen(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(true) }, Style: core.Style{Padding: core.All(5), BorderWidth: 2, BorderColor: ivory(), CornerRadius: 60, Background: veil}, Children: []core.Node{
 							core.Canvas{Style: core.Style{Width: core.Pt(90), Height: core.Pt(90)}, Draw: func(d *core.Drawing, size core.Size) {
-								d.SetFillColor(core.RGB(0x14283f)).BeginPath().RoundRect(0, 0, 90, 90, 45).Fill()
-								for i := 0; i < 48; i++ {
-									d.Save().Translate(45, 45).Rotate(float32(i) * math.Pi / 24)
-									d.SetFillColor(amber()).BeginPath().Rect(-.55, -44, 1.1, 4).Fill().Restore()
-								}
-								for i := 0; i < 8; i++ {
-									length := float32(28)
-									if i%2 != 0 {
-										length = 18
-									}
-									d.Save().Translate(45, 45).Rotate(float32(i) * math.Pi / 4)
-									d.SetFillColor(amber()).BeginPath().MoveTo(0, -length).LineTo(5, -5).LineTo(0, 0).Fill()
-									d.SetFillColor(ivory()).BeginPath().MoveTo(0, -length).LineTo(-5, -5).LineTo(0, 0).Fill().Restore()
-								}
-								for i := 0; i < 8; i++ {
-									a := float64(i) * math.Pi / 4
-									c := ivory()
-									if room().room == campus[i].room {
-										c = amber()
-									}
-									d.Save().Translate(45+float32(math.Sin(a))*35, 45-float32(math.Cos(a))*35).Rotate(.785)
-									d.SetFillColor(ocean).BeginPath().Rect(-5, -5, 10, 10).Fill().SetFillColor(c).BeginPath().Rect(-3, -3, 6, 6).Fill().Restore()
-								}
-								d.Save().Translate(45, 45).Rotate(.785).SetFillColor(ocean).BeginPath().Rect(-8, -8, 16, 16).Fill().SetFillColor(amber()).BeginPath().Rect(-5, -5, 10, 10).Fill().Restore()
+								drawCompass(d, room().room)
 							}},
 						}},
 						core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Padding: core.Symmetric(8, 14), Background: core.RGBA(0x11243a, .75), Gap: 3, CornerRadius: 12}, Children: []core.Node{

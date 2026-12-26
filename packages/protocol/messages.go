@@ -266,9 +266,11 @@ type CreateWorkspaceRequest struct {
 
 type CreateWorkspaceResponse struct {
 	// Host is the connected host that has the workspace and the session; nil for the daemon that answers.
-	Host      *PlacedHost      `json:"host,omitempty"`
-	Workspace Workspace        `json:"workspace"`
-	Session   *SessionSnapshot `json:"session,omitempty"`
+	Host *PlacedHost `json:"host,omitempty"`
+	// PlacedBecause says in one line why placement chose the host over the others; empty when the client chose it.
+	PlacedBecause string           `json:"placedBecause,omitempty"`
+	Workspace     Workspace        `json:"workspace"`
+	Session       *SessionSnapshot `json:"session,omitempty"`
 	// Creation is set when the request carried an idempotencyKey.
 	Creation *CreationSnapshot `json:"creation,omitempty"`
 }

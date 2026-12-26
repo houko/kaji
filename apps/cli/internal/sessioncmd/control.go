@@ -50,7 +50,7 @@ func newControlStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the hosts and the registered tasks",
-		Long:  "Show the hosts and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
+		Long:  "Show the hosts, the sessions that wait for an answer and for how long, and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -68,7 +68,7 @@ func newControlStatusCmd() *cobra.Command {
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks)
+					printControl(hosts, st.Tasks, st.NeedsInput)
 					switch {
 					case !st.Webhook:
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
@@ -91,7 +91,7 @@ func newControlDigestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "digest",
 		Short: "Show the digest as it would be sent now, or send it",
-		Long:  "Show the digest of the tasks and hosts as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets.",
+		Long:  "Show the digest of the tasks and hosts as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -99,7 +99,7 @@ func newControlDigestCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(digest, func() { printControl(digest.Hosts, digest.Tasks) })
+				cmdutil.PrintOutput(digest, func() { printControl(digest.Hosts, digest.Tasks, digest.NeedsInput) })
 				if send {
 					fmt.Fprintln(os.Stderr, "The digest is on its way to the webhook.")
 				}
@@ -269,7 +269,7 @@ func printRegistered(res protocol.ControlTaskRegisterResponse) {
 	fmt.Printf("Task %s has session %s%s (%s).\n", t.Key, t.SessionID, where, controlState(t))
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting []protocol.ControlNeedsInput) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -290,6 +290,18 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 	}
 	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
 	fmt.Println()
+	if len(waiting) > 0 {
+		rows = rows[:0]
+		for _, w := range waiting {
+			host := w.HostName
+			if w.HostOffline {
+				host += " (offline)"
+			}
+			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey)})
+		}
+		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK"}, rows)
+		fmt.Println()
+	}
 	if len(tasks) == 0 {
 		fmt.Println("No tasks are registered.")
 		return
@@ -306,6 +318,18 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		rows = append(rows, []string{t.Key, cmdutil.OrDash(cmdutil.OneLine(t.Title, 40)), controlState(t), cmdutil.OrDash(t.SessionID), cmdutil.OrDash(t.HostName), eta})
 	}
 	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
+}
+
+// waitedFor is how long a session has waited for an answer, in minutes.
+func waitedFor(w protocol.ControlNeedsInput) string {
+	age := "under 1m"
+	if d := (time.Duration(w.AgeSeconds) * time.Second).Truncate(time.Minute); d > 0 {
+		age = strings.TrimSuffix(d.String(), "0s")
+	}
+	if w.Stuck {
+		age += " (stuck)"
+	}
+	return age
 }
 
 func controlState(t protocol.ControlTask) string {

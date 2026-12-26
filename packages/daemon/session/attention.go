@@ -243,7 +243,8 @@ func (m *Manager) ClearWorkspaceAttention(workspaceID string) []string {
 
 // MarkWorkspaceUnread marks the workspace's most recently updated settled, read root session as unread and returns its ID.
 func (m *Manager) MarkWorkspaceUnread(workspaceID string) (string, error) {
-	var candidates []protocol.SessionSnapshot
+	var best protocol.SessionSnapshot
+	found := false
 	for _, a := range m.List(workspaceID, false) {
 		if a.ParentSessionID != "" || a.AttentionRequired || unreadAttentionReason(a.Status) == "" {
 			continue
@@ -251,18 +252,15 @@ func (m *Manager) MarkWorkspaceUnread(workspaceID string) (string, error) {
 		if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
 			continue
 		}
-		candidates = append(candidates, a)
+		if !found || a.UpdatedAt.After(best.UpdatedAt) || (a.UpdatedAt.Equal(best.UpdatedAt) && a.ID < best.ID) {
+			best = a
+			found = true
+		}
 	}
-	if len(candidates) == 0 {
+	if !found {
 		return "", fmt.Errorf("workspace has no read session to mark unread: %s", workspaceID)
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		if !candidates[i].UpdatedAt.Equal(candidates[j].UpdatedAt) {
-			return candidates[i].UpdatedAt.After(candidates[j].UpdatedAt)
-		}
-		return candidates[i].ID < candidates[j].ID
-	})
-	snap, err := m.MarkUnread(candidates[0].ID)
+	snap, err := m.MarkUnread(best.ID)
 	if err != nil {
 		return "", err
 	}

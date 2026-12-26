@@ -881,7 +881,7 @@ var (
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
-	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
+	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway", "argo cd"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionFiles    = []string{"changed files", "written files", "output"}
@@ -1150,8 +1150,8 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label, Keywords: kwRepoPane, Group: panes, Icon: icon})
 	}
 	if app.DeployPaneAvailable() {
-		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
-		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label(), Keywords: kwDeployPane, Group: panes, Icon: icon()})
+		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneDeploy)
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label, Keywords: kwDeployPane, Group: panes, Icon: icon})
 	}
 	if app.CanvasSession() != "" {
 		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneCanvas)
