@@ -47,7 +47,7 @@ func (d *fileDaemon) Write(ctx context.Context, kind websocket.MessageType, data
 
 func connectFileDaemon(t *testing.T, s *AppState, drop string) {
 	t.Helper()
-	d := &fileDaemon{surfaceDaemon: &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}}, drop: drop}
+	d := &fileDaemon{surfaceDaemon: &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, watched: map[string]string{}}, drop: drop}
 	cl := client.New(client.Options{Dialer: func(context.Context) (relay.Transport, error) { return d, nil }}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -241,7 +241,7 @@ func TerminalSplits(t *testing.T) {
 
 	// A program's title names the tab, while the pane keeps showing its directory: only a given title names the pane too.
 	onUI(func() { st.ActiveTerminalID.Set(left) })
-	run(left, `printf '\033]0;storefront dev\007'; cat`) // The shell sets its own title again at the next prompt.
+	run(left, `printf '\033]0;storefront dev\007'; /bin/cat`) // The shell sets its own title again at the next prompt.
 	app.WaitFor("id:terminal-tab-"+left+" >> text:storefront dev", 5*time.Second)
 	for _, info := range terms(first) {
 		if info.ID == left {
