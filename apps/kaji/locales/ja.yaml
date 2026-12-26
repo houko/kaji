@@ -9274,6 +9274,10 @@ explorerAddFiles:
   message: "ファイルを追加…"
 explorerDropHint:
   message: "{folder} に追加"
+explorerMoveTo:
+  message: "{folder} へ移動"
+explorerMoveToTop:
+  message: "最上位へ移動"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:
