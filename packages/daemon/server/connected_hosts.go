@@ -25,6 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/anytls"
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
@@ -96,6 +97,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
 		d.control.hostsChanged()
+		d.tasks.hostsChanged()
 		d.conn.fleet.Wake()
 	})
 	d.conn.fleet = d.newFleet()
@@ -103,6 +105,8 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links.Sync()
 	d.conn.fleet.Start()
 	d.control.start()
+	d.tasks.hostsChanged()
+	d.tasks.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
@@ -552,12 +556,43 @@ func (d *Daemon) listHosts() ([]protocol.ConnectedHost, error) {
 	return d.conn.links.Overlay(list), nil
 }
 
+// hostsFor is list as a session with perms may see it. How this daemon signs in to its hosts is only for sessions with daemon.manage, which routed sessions, the other way to act with it, need too.
+func hostsFor(perms sessionPermissions, list []protocol.ConnectedHost) []protocol.ConnectedHost {
+	if perms.has(protocol.PermDaemonManage) {
+		return list
+	}
+	out := slices.Clone(list)
+	for i := range out {
+		h := &out[i]
+		h.AuthToken, h.URL = "", protocol.URLWithoutPassword(anytls.Redact(h.URL))
+		// The query of a WebSocket address can hold a token of the proxy in front of the host.
+		if at := strings.IndexByte(h.URL, '?'); at >= 0 && strings.HasPrefix(h.URL, "ws") {
+			h.Error = strings.ReplaceAll(h.Error, h.URL[at:], "")
+			h.Name = strings.ReplaceAll(h.Name, h.URL[at:], "")
+			h.URL = h.URL[:at]
+		}
+	}
+	return out
+}
+
+func (d *Daemon) sendHost(client *wsClient, respType, reqID string, h protocol.ConnectedHost, err error) {
+	d.sendSessionReply(client, respType, reqID, hostsFor(client.permissions(), []protocol.ConnectedHost{h})[0], err)
+}
+
+func (d *Daemon) sendHosts(client *wsClient, respType, reqID string, list []protocol.ConnectedHost, err error) {
+	d.sendSessionReply(client, respType, reqID, hostsFor(client.permissions(), list), err)
+}
+
 func (d *Daemon) broadcastHostsChanged() {
 	list, err := d.listHosts()
 	if err != nil {
 		return
 	}
-	d.broadcastSessionEvent(protocol.MsgHubHostsChanged, list)
+	for _, c := range d.clientsSnapshot() {
+		if perms := c.permissions(); perms.allowsOutbound(protocol.MsgHubHostsChanged) {
+			_ = d.sendSessionEvent(c, protocol.MsgHubHostsChanged, hostsFor(perms, list))
+		}
+	}
 }
 
 // --- Routed sessions ---
@@ -780,6 +815,10 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 			d.sendSessionReply(client, protocol.MsgHubUpdateHostResp, sm.RequestID, nil, err)
 			return true
 		}
+		if req.URL != nil && req.AuthToken == nil && !client.permissions().has(protocol.PermDaemonManage) {
+			// A saved sign-in only goes along to an address chosen by a session that may see it.
+			req.AuthToken = new(string)
+		}
 		saved, err := d.hub.UpdateHost(req)
 		if err == nil {
 			d.conn.links.Sync()
@@ -787,7 +826,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 				saved = list[0]
 			}
 		}
-		d.sendSessionReply(client, protocol.MsgHubUpdateHostResp, sm.RequestID, saved, err)
+		d.sendHost(client, protocol.MsgHubUpdateHostResp, sm.RequestID, saved, err)
 		return true
 
 	case protocol.MsgHubFleetSyncReq:

@@ -172,7 +172,10 @@ func (rt *changeRequestRuntime) noteMerged(url string) {
 	rt.applyPRRefStatus(ref.URL, st, nil)
 }
 
-// syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest.
+// lateMergeWindow is how long a change request is followed for the task ledger after its session was archived, or until its merge commit is known.
+const lateMergeWindow = 30 * 24 * time.Hour
+
+// syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest. One that a session opened is followed for lateMergeWindow past the end of the session, because work is often merged after that.
 func (rt *changeRequestRuntime) syncPRRefs() {
 	refs, err := rt.d.store.ListSessionPRRefs("")
 	if err != nil {
@@ -180,11 +183,12 @@ func (rt *changeRequestRuntime) syncPRRefs() {
 	}
 	want := map[string]string{}
 	for _, ref := range refs {
-		if ref.Status != nil && ref.Status.State != "open" {
+		late := ref.Origin == protocol.SessionPRRefCreated && time.Since(ref.FirstSeenAt) < lateMergeWindow
+		if st := ref.Status; st != nil && st.State != "open" && !(late && st.State == protocol.PRChangeMerged && st.MergeCommit == "") {
 			continue
 		}
 		snap, ok := rt.d.sessions.Get(ref.SessionID)
-		if !ok || snap.Archived {
+		if !ok || snap.Archived && !late {
 			continue
 		}
 		if !rt.watches.Watched(ref.URL) {
@@ -226,6 +230,7 @@ func (rt *changeRequestRuntime) broadcastSessionPRRefs(sessionID string) {
 	if err != nil {
 		return
 	}
+	rt.d.tasks.touch(sessionID)
 	rt.d.broadcastSessionEvent(protocol.MsgSessionPRRefsEvent, protocol.SessionPRRefsUpdate{SessionID: sessionID, Refs: refs})
 }
 

@@ -232,7 +232,7 @@ func TestCLISessionRewindForkAndSideChat(t *testing.T) {
 		Status    string `json:"status"`
 	}
 	f.ok(&side, "session", "side-chat", id, "What did it do?")
-	if a := f.session(side.SessionID); side.Status != "idle" || a.SideChatOf != id {
+	if a := f.session(side.SessionID); side.Status != "done" || a.SideChatOf != id {
 		t.Fatalf("side chat = %+v, session = %+v", side, a)
 	}
 	if len(f.prompts(id)) != 1 {
@@ -739,7 +739,7 @@ func TestCLIFailedTurnsExitWithAnError(t *testing.T) {
 		t.Fatalf("the reply to the queued message = %+v", res)
 	}
 	f.ok(&res, "send", id, "overflow context")
-	if res.Status != "idle" || !strings.Contains(res.Message, "overflow context") {
+	if res.Status != "done" || !strings.Contains(res.Message, "overflow context") {
 		t.Fatalf("the reply to a prompt that overflowed = %+v", res)
 	}
 }

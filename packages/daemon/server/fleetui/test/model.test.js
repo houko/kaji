@@ -97,7 +97,7 @@ test("a reading just below the limit never reads as if it were at it", () => {
 });
 
 test("a refusal without numbers that explain it", () => {
-  for (const reason of ["cpu", "memory", "disk", "sessions"]) {
+  for (const reason of ["cpu", "memory", "disk", "sessions", "no_agents", "no_git"]) {
     assert.equal(one(node({ reason, load: null })).placement.detail, words.en.reasons[reason], reason);
     assert.equal(blocked(reason, { caps: undefined }), words.en.reasons[reason], reason);
     assert.equal(blocked(reason, {}), words.en.reasons[reason], `${reason} with room`);

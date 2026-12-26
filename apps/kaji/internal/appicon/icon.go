@@ -2,7 +2,7 @@ package appicon
 
 const Default = "ice"
 
-var Names = [...]string{Default, "mint", "sunset", "iris", "midnight", "classic"}
+var Names = [...]string{Default, "mint", "sunset", "iris", "midnight"}
 
 func Name(value string) string {
 	for _, name := range Names {

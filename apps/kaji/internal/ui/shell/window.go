@@ -38,7 +38,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 
 // windowOptions starts a new window on the active host, with what it takes to connect to it, and knows this computer's daemon for when the user goes back to that.
 func windowOptions(app *state.AppState) state.BootOptions {
-	opts := state.BootOptions{SkipFirstRun: true, Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
+	opts := state.BootOptions{SkipFirstRun: true, LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
 	active := app.ActiveHostID.GetUntracked()
 	for _, h := range app.Hosts.GetUntracked() {
 		if h.IsLocal {

@@ -4083,6 +4083,16 @@ explorerAttached:
   message: "{name} を添付しました"
 explorerDeleted:
   message: "{path} を削除しました"
+explorerTrashed:
+  message: "{path} をゴミ箱に移動しました"
+explorerRestored:
+  message: "{path} を元に戻しました"
+explorerToTrash:
+  message: "ゴミ箱に移動します。"
+explorerToTrashOf:
+  message: "{host} のゴミ箱に移動します。"
+explorerNoTrash:
+  message: "ゴミ箱に移動できません：{reason}"
 explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
@@ -4201,6 +4211,14 @@ schedulesPresetInterval:
   message: "一定間隔"
 schedulesPresetEventOnly:
   message: "イベント時のみ"
+schedulesPresetOnce:
+  message: "指定した時刻に1回だけ"
+schedulesAt:
+  message: "実行時刻"
+schedulesOnceAt:
+  message: "1回 · {time}"
+schedulesTimeLimit:
+  message: "1回あたりの制限時間"
 schedulesInterval:
   message: "間隔"
 schedulesTimezone:
@@ -4273,6 +4291,48 @@ schedulesWebhookSecretShown:
   message: "表示済み。再生成すると置き換わります"
 schedulesWebhookCopied:
   message: "コピーしました"
+schedulesWebhookSenderSecret:
+  message: "{sender} の設定からコピー"
+schedulesWebhookSecretStored:
+  message: "保存済み"
+schedulesDeliveries:
+  message: "受信履歴"
+schedulesDeliveriesNone:
+  message: "過去1週間はありません"
+schedulesDeliveryTest:
+  message: "テスト送信"
+schedulesWebhookTestLost:
+  message: "テストが届きませんでした：{reason}"
+schedulesDeliveryTestPassed:
+  message: "テスト成功"
+schedulesDeliveryStarted:
+  message: "開始"
+schedulesDeliveryDuplicate:
+  message: "重複"
+schedulesDeliveryFiltered:
+  message: "対象外"
+schedulesDeliveryPaused:
+  message: "一時停止中"
+schedulesDeliveryPing:
+  message: "確認"
+schedulesDeliveryRefused:
+  message: "拒否"
+schedulesRefusedNoSecret:
+  message: "シークレットがありません"
+schedulesRefusedUnsigned:
+  message: "署名がありません"
+schedulesRefusedSignature:
+  message: "別のシークレットで署名されています"
+schedulesRefusedStale:
+  message: "署名から5分以上経過しています"
+schedulesRefusedTooLarge:
+  message: "1 MB を超えています"
+schedulesRefusedRate:
+  message: "受信が多すぎます"
+schedulesRefusedFull:
+  message: "待機中のイベントが多すぎます"
+schedulesRefusedFailed:
+  message: "実行を開始できませんでした"
 schedulesPRTrigger:
   message: "プルリクエスト"
 schedulesPRChange:
@@ -4479,6 +4539,20 @@ quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
   message: "デーモンを残して終了"
+daemonHome:
+  message: "Kaji ホーム"
+daemonHomeElsewhere:
+  message: "このコンピューターのデーモンはセッションを {home} に保存しています"
+daemonHomeOwn:
+  message: "独自のホームを使う"
+daemonHomeOwnDetail:
+  message: "このアプリには独自のホーム {home} もあります"
+daemonElsewhereTitle:
+  message: "このアプリは別のデーモンを表示しています"
+daemonElsewhereDetail:
+  message: "ターミナルや他のコンピューターから開始したセッションは、{home} を使うこのコンピューターのデーモンで実行されています。このアプリは {current} を使っています。"
+daemonElsewhereSwitch:
+  message: "切り替える"
 daemonRunAsService:
   message: "ログインサービスとして実行"
 daemonRunAsServiceDetail:
@@ -4801,6 +4875,12 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserLoadFailed:
+  message: "このページを読み込めませんでした"
+browserRecentPages:
+  message: "最近のページ"
+browserForgetPage:
+  message: "このページを履歴から削除"
 browserDownloadsHeld:
   message: "{address} がさらにファイルをダウンロードしようとしています"
 browserDownloadsAllow:
@@ -6000,6 +6080,26 @@ botsSkillContentPlaceholder:
   message: スキル手順 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#チャンネル または org/repo"
+botsTelegramToken:
+  message: "@BotFather のトークン"
+botsDiscordToken:
+  message: "Discord Developer Portal の Bot トークン"
+botsChatOpen:
+  message: "{service} で開く"
+botsChatTarget:
+  message: "チャット ID（1 つのチャットだけで答える場合）"
+botsChatHint:
+  message: "{service} で {name} にメッセージを送るか、グループでメンション"
+botsChatConnecting:
+  message: "{service} に接続中"
+botsConnectorRefused:
+  message: "{name} が質問しようとしています"
+botsConnectorAllow:
+  message: "許可"
+botsChatTokenRefused:
+  message: "{service} がトークンを拒否しました。"
+botsChatTaken:
+  message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 または @ユーザー名"
 botsAccessNamePlaceholder:
@@ -6420,6 +6520,8 @@ remoteDesktopDrag:
   message: "ドラッグ"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopSound:
+  message: "サウンド"
 remoteDesktopSharp:
   message: "回線が遅くても鮮明さを保つ"
 remoteDesktopPrivate:
@@ -6434,6 +6536,22 @@ remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
+remoteDesktopUndo:
+  message: "取り消す"
+remoteDesktopRedo:
+  message: "やり直す"
+remoteDesktopCut:
+  message: "カット"
+remoteDesktopCopy:
+  message: "コピー"
+remoteDesktopPaste:
+  message: "ペースト"
+remoteDesktopSelectAll:
+  message: "すべて選択"
+remoteDesktopSwitchApp:
+  message: "アプリを切り替える"
+remoteDesktopSearch:
+  message: "検索"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
@@ -7406,8 +7524,6 @@ dockIconIris:
   message: "藤色"
 dockIconMidnight:
   message: "夜空"
-dockIconClassic:
-  message: "従来"
 studioTurnCeiling:
   message: "ターン上限"
 studioTurnCeilingHint:
@@ -8767,6 +8883,8 @@ phThreadTokensOf:
   message: "入力 {input}、出力 {output}"
 phThreadCost:
   message: "費用"
+phThreadYourMessages:
+  message: "自分のメッセージ"
 phThreadDetails:
   message: "詳細"
 phThreadSendNow:
@@ -9072,11 +9190,11 @@ placementRestarting:
 placementFull:
   message: "自動タスクなし：すでに {max} 件のセッションが実行中"
 placementCPU:
-  message: "自動タスクなし：CPU が {limit} 超"
+  message: "自動タスクなし：CPU に上限 {limit} までの余裕なし"
 placementMemory:
-  message: "自動タスクなし：メモリが {limit} 超"
+  message: "自動タスクなし：メモリに上限 {limit} までの余裕なし"
 placementDisk:
-  message: "自動タスクなし：ディスクの空きが {size} 未満"
+  message: "自動タスクなし：ディスクの空き不足（{size} を確保）"
 placementTainted:
   message: "テイント {taints} を許容するタスクのみ"
 placementNoLabel:
@@ -9089,6 +9207,10 @@ placementSessions:
   message: "セッション {running} / {max}"
 placementSlots:
   message: "あと {count} 件実行可能"
+placementNoAgents:
+  message: "自動タスクなし：使えるエージェントなし。インストールかログインが必要"
+placementNoGit:
+  message: "自動タスクなし：git が未インストール"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:
@@ -9163,6 +9285,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserEditAddress:
+  message: アドレスを編集
+browserReloadPage:
+  message: ページを再読み込み
 browserReopenTab:
   message: 閉じたブラウザタブを開き直す
 shortcutPromptPrevious:

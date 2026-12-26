@@ -165,7 +165,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	cx.Cleanup(app.DiffReview.BindKeys(runKey))
 	bodyWidth := core.NewSignal(cx, core.Points(0))
+	bodyHeight := core.NewSignal(cx, core.Points(0))
 	columnBeside := func() bool { return bodyWidth.Get() >= reviewCommentColumnMinPane }
+	comments := reviewCommentsRoom{app: app, beside: columnBeside, height: bodyHeight.Get}
 
 	runGitOp := diffGitOp(app)
 
@@ -282,7 +284,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
 			core.View{
 				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-				OnLayout: func(b core.Bounds) { bodyWidth.Set(b.Size.Width) },
+				OnLayout: func(b core.Bounds) { bodyWidth.Set(b.Size.Width); bodyHeight.Set(b.Size.Height) },
 				StyleFunc: func() core.Style {
 					if columnBeside() {
 						return core.Style{Direction: core.Row}
@@ -380,9 +382,13 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 							if columnBeside() {
 								return core.Style{Width: core.Pt(reviewCommentColumnWidth), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: colors.Line()}}
 							}
-							return core.Style{Height: core.Pct(40), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
+							under := core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
+							if comments.lists() {
+								under.Height, under.MinHeight = core.Pct(reviewCommentsShare*100), core.Pt(reviewCommentsMinHeight)
+							}
+							return under
 						},
-						Children: []core.Node{reviewCommentColumn(cx, app, revealNoteFile.Set)},
+						Children: []core.Node{reviewCommentColumn(cx, app, comments, revealNoteFile.Set)},
 					},
 				},
 			},

@@ -110,6 +110,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgScheduleHooksReq,
 		protocol.MsgScheduleHookSecretReq,
+		protocol.MsgScheduleHookLogReq,
+		protocol.MsgScheduleHookTestReq,
 	)
 
 	// Lifecycle / Update gate / Cluster / Keep-awake
@@ -626,8 +628,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlStatusReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
+		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleTaskRPC(ctx, c, sm)
+	},
+		protocol.MsgTaskListReq,
+		protocol.MsgTaskGetReq,
+		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)
