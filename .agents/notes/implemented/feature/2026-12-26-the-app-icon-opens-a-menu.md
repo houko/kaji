@@ -8,7 +8,7 @@ To give an agent something new, the user had to open Kaji, wait for the page it 
 
 ## Decision
 
-- The menu holds a new conversation, one that is dictated, and up to two sessions that press most, in the order of the Live Activity.
+- The menu holds a new conversation, one that is dictated where the system recognizes speech, which Android does not offer yet, and up to two sessions that press most, in the order of the Live Activity.
 - Every entry is a link. `kaji://compose` opens the page of a new conversation and `kaji://compose?dictate=1` also starts listening, so Shortcuts, widgets and other apps can use the same two.
 - The menu is set while the app runs (`core.SetShortcuts`) and not in `nsgo.yaml`: its words follow the language of the app and it names sessions.
 - It names no state of a session. The system keeps the menu while Kaji does not run, and "working" would soon be wrong.

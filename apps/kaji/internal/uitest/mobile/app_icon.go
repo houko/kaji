@@ -17,7 +17,7 @@ import (
 // MobileAppIconMenu starts from the menu of the app's icon: a new conversation, one that listens at once, and the session that waits for the user.
 func MobileAppIconMenu(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Widgets(true), nsgotest.AppShortcuts())
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en", Speech: true}), nsgotest.Idiom(core.IdiomPhone), nsgotest.Widgets(true), nsgotest.AppShortcuts())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	const title = "Check the build"

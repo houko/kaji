@@ -39,16 +39,17 @@ func (s *AppState) OpenComposeLink(dictate bool) {
 	s.Home.FocusDispatch.Set(true)
 }
 
-// publishShortcuts keeps the menu the app icon opens on a long press: a new conversation, one that is dictated, and the sessions that press most. The system keeps it while the app does not run, so it names no state, which would soon be wrong.
+// publishShortcuts keeps the menu the app icon opens on a long press: a new conversation, one that is dictated where the system recognizes speech, and the sessions that press most. The system keeps it while the app does not run, so it names no state, which would soon be wrong.
 func (l *LiveState) publishShortcuts(v liveView) {
 	if !l.app.Scope.Env().CanSetShortcuts() || !v.none && !v.ready {
 		return
 	}
 	var menu []core.Shortcut
 	if !v.none {
-		menu = append(menu,
-			core.Shortcut{ID: "compose", Title: v.words.PhoneNewConversation(), Icon: l.shortcutIcon("square.and.pencil"), Link: composeLink},
-			core.Shortcut{ID: "dictate", Title: v.words.ComposerVoice(), Icon: l.shortcutIcon("mic"), Link: dictateLink})
+		menu = append(menu, core.Shortcut{ID: "compose", Title: v.words.PhoneNewConversation(), Icon: l.shortcutIcon("square.and.pencil"), Link: composeLink})
+		if l.app.Scope.Env().CanRecognizeSpeech() {
+			menu = append(menu, core.Shortcut{ID: "dictate", Title: v.words.ComposerVoice(), Icon: l.shortcutIcon("mic"), Link: dictateLink})
+		}
 		for _, a := range v.sessions[:min(len(v.sessions), appShortcutSessions)] {
 			if strings.TrimSpace(a.Title) != "" {
 				menu = append(menu, core.Shortcut{ID: "session:" + a.key(), Title: a.Title, Icon: l.shortcutIcon("bubble.left"), Link: BuildSessionDeepLink(a.ServerID, a.ID)})
