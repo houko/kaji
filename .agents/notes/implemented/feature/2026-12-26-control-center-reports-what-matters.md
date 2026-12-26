@@ -31,7 +31,7 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 - A quiet night has no digest, so its absence no longer says that the center is down; `digest_unchanged` gives that back.
 - What was sent is kept over a restart of the center ([delivery](../bug-fix/2026-12-26-webhook-events-survive-restarts.md)).
 - `session.stuck` waits while its host is offline, which `host.offline` reports, and is up to 5 seconds late.
-- A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is not reported.
+- A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is reported within 30 days of its first mention, for which the [task ledger](../architecture/2026-12-26-task-ledger.md) keeps it polled.
 - A session that never had a message is `waiting_input`, not done.
 
 ## Verification

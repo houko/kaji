@@ -7538,8 +7538,6 @@ dockIconIris:
   message: "紫藤"
 dockIconMidnight:
   message: "午夜"
-dockIconClassic:
-  message: "原版"
 studioTurnCeiling:
   message: "轮次上限"
 studioTurnCeilingHint:
@@ -8899,6 +8897,8 @@ phThreadTokensOf:
   message: "输入 {input}，输出 {output}"
 phThreadCost:
   message: "费用"
+phThreadYourMessages:
+  message: "我的消息"
 phThreadDetails:
   message: "详情"
 phThreadSendNow:

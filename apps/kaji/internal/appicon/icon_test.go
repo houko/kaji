@@ -7,7 +7,7 @@ import (
 )
 
 func TestChoices(t *testing.T) {
-	if Name("../bad") != Default || Name("") != Default {
+	if Name("../bad") != Default || Name("") != Default || Name("classic") != Default {
 		t.Fatal("invalid preference")
 	}
 	if !Supported {

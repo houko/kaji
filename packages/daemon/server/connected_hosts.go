@@ -97,6 +97,7 @@ func (d *Daemon) startConnectedHosts() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
 		d.control.hostsChanged()
+		d.tasks.hostsChanged()
 		d.conn.fleet.Wake()
 	})
 	d.conn.fleet = d.newFleet()
@@ -104,6 +105,8 @@ func (d *Daemon) startConnectedHosts() {
 	d.conn.links.Sync()
 	d.conn.fleet.Start()
 	d.control.start()
+	d.tasks.hostsChanged()
+	d.tasks.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
