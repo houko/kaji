@@ -79,8 +79,13 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 		}
 		return def
 	}
-	c.SessionCores = estimate(c.SessionCores, DefaultPlacementSessionCores)
-	c.SessionMemoryGB = estimate(c.SessionMemoryGB, DefaultPlacementSessionMemoryGB)
+	// By default a session takes at most half of what the caps of a small machine leave to use, or an idle one would show no slot.
+	c.SessionCores = estimate(c.SessionCores, min(DefaultPlacementSessionCores, float64(max(cores, 1))*float64(c.MaxCPUPercent)/100/2))
+	memory := DefaultPlacementSessionMemoryGB
+	if memoryTotal > 0 {
+		memory = min(memory, float64(memoryTotal)/(1<<30)*float64(c.MaxMemoryPercent)/100/2)
+	}
+	c.SessionMemoryGB = estimate(c.SessionMemoryGB, memory)
 	c.SessionDiskGB = estimate(c.SessionDiskGB, DefaultPlacementSessionDiskGB)
 	return c
 }

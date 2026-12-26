@@ -79,6 +79,7 @@ func newControlStatusCmd() *cobra.Command {
 						fmt.Println("\nFinished sessions that are kept:")
 						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
 					}
+					printRepositories(st.Repositories)
 					switch {
 					case !st.Webhook:
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
@@ -109,7 +110,10 @@ func newControlDigestCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(digest, func() { printControl(digest.Hosts, digest.Tasks, digest.NeedsInput) })
+				cmdutil.PrintOutput(digest, func() {
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput)
+					printPullRequestEvents(digest.PullRequests)
+				})
 				if send {
 					fmt.Fprintln(os.Stderr, "The digest is on its way to the webhook.")
 				}
@@ -363,4 +367,39 @@ func controlState(t protocol.ControlTask) string {
 		return state + " (host offline)"
 	}
 	return state
+}
+
+// printRepositories lists the repositories whose pull requests are watched.
+func printRepositories(repos []protocol.WatchedRepository) {
+	if len(repos) == 0 {
+		return
+	}
+	rows := make([][]string, 0, len(repos))
+	for _, r := range repos {
+		read := "-"
+		if r.ReadAt != nil {
+			read = r.ReadAt.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{r.Repository, read, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
+	}
+	fmt.Println()
+	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "ERROR"}, rows)
+}
+
+// printPullRequestEvents lists what happened to pull requests since the last periodic digest.
+func printPullRequestEvents(events []protocol.ControlPullRequestEvent) {
+	if len(events) == 0 {
+		return
+	}
+	rows := make([][]string, 0, len(events))
+	for _, ev := range events {
+		pr, session := ev.PullRequest, ""
+		if ev.Session != nil {
+			session = ev.Session.ID
+		}
+		what := strings.ReplaceAll(strings.TrimPrefix(ev.Type, "pr."), "_", " ")
+		rows = append(rows, []string{ev.Time.Local().Format("2006-01-02 15:04"), what, fmt.Sprintf("%s#%d", pr.ProjectPath, pr.Number), cmdutil.OneLine(pr.Title, 50), cmdutil.OrDash(session), pr.URL})
+	}
+	fmt.Println()
+	cmdutil.PrintTable([]string{"TIME", "PULL REQUEST", "NUMBER", "TITLE", "SESSION", "URL"}, rows)
 }

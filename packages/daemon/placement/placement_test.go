@@ -295,6 +295,7 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"over a cap", machine(20, 128, 99, 40, 47, 1), protocol.PlacementConfig{}, 0},
 		{"the cap of sessions is only a limit", machine(20, 128, 5, 10, 1, 1), protocol.PlacementConfig{MaxSessions: 4}, 3},
 		{"turned off", machine(20, 128, 5, 10, 1, 0), protocol.PlacementConfig{Disabled: true}, 0},
+		{"a small idle machine", machine(1, 1, 5, 30, .1, 0), protocol.PlacementConfig{}, 1},
 		{"heavier sessions by the config", machine(8, 32, 5, 20, .2, 0), protocol.PlacementConfig{SessionMemoryGB: 10}, 2},
 		{"lighter sessions by the config", machine(4, 24, 0, 17, .2, 0), protocol.PlacementConfig{SessionCores: .5, MaxSessions: 9}, 6},
 		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 3},

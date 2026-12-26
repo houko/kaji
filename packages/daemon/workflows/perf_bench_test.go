@@ -3,6 +3,7 @@
 package workflows
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -319,6 +320,87 @@ func TestMachineContextLazyLookupAndExprLitParity(t *testing.T) {
 		ok, err := evalCondition(tc.expr, c)
 		if err != nil || ok != tc.want {
 			t.Fatalf("evalCondition(%q) = (%v, %v), want (%v, nil)", tc.expr, ok, err, tc.want)
+		}
+	}
+}
+
+func BenchmarkNormalizeMachine_20States(b *testing.B) {
+	makeSpec := func() protocol.WorkflowSpec {
+		states := make(map[string]protocol.WorkflowStep, 20)
+		for i := range 20 {
+			id := fmt.Sprintf("state_%02d", i)
+			st := protocol.WorkflowStep{
+				Command: fmt.Sprintf("echo step %d", i),
+				On:      map[string]protocol.WorkflowTransition{},
+			}
+			if i+1 < 20 {
+				st.On["ok"] = protocol.WorkflowTransition{Next: fmt.Sprintf("state_%02d", i+1)}
+			} else {
+				st.On["ok"] = protocol.WorkflowTransition{Terminal: protocol.WorkflowTerminalDone}
+			}
+			st.On["error"] = protocol.WorkflowTransition{Terminal: protocol.WorkflowTerminalFailed}
+			if i == 10 {
+				st.MaxLoops = 3
+				st.On["retry"] = protocol.WorkflowTransition{Next: "state_05"}
+				st.On[protocol.WorkflowOutcomeMaxLoopsExceeded] = protocol.WorkflowTransition{Terminal: protocol.WorkflowTerminalFailed}
+			}
+			states[id] = st
+		}
+		return protocol.WorkflowSpec{
+			ID:      "wf-bench",
+			Name:    "Bench",
+			Initial: "state_00",
+			States:  states,
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		wf := makeSpec()
+		if err := normalizeMachine(&wf); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkResolveInputs(b *testing.B) {
+	emptyWF := protocol.WorkflowSpec{ID: "wf-empty"}
+	typedWF := protocol.WorkflowSpec{
+		ID: "wf-typed",
+		Inputs: map[string]protocol.WorkflowInputSpec{
+			"env":    {Type: "string", Required: true, Choices: []any{"dev", "staging", "prod"}},
+			"count":  {Type: "number", Default: 3},
+			"dryRun": {Type: "boolean", Default: false},
+		},
+	}
+	b.Run("empty", func(b *testing.B) {
+		vars := map[string]string{"env": "prod"}
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := resolveInputs(emptyWF, vars); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("typed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			vars := map[string]string{"env": "prod", "count": "5", "dryRun": "true"}
+			if err := resolveInputs(typedWF, vars); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func BenchmarkWaitRestartHold_Unheld(b *testing.B) {
+	e := &Engine{parked: make(map[string]bool)}
+	ctx := context.Background()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if !e.waitRestartHold(ctx, "wfrun-12345678") {
+			b.Fatal("expected true")
 		}
 	}
 }

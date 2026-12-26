@@ -93,6 +93,9 @@ type journey struct {
 	visited      *core.Persisted[[]string]
 	// fromControlRoom marks the return from the control room a narrow window showed in place of the world.
 	fromControlRoom bool
+	guideWMemo      *core.Memo[core.Points]
+	hasGuideMemo    *core.Memo[bool]
+	bannerHMemo     *core.Memo[core.Points]
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
@@ -165,6 +168,9 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 			cx.Untrack(func() { j.setJournal(true) })
 		}
 	})
+	j.guideWMemo = core.NewMemo(cx, j.computeGuideWidth)
+	j.hasGuideMemo = core.NewMemo(cx, func() bool { return j.guideWMemo.Get() > 0 })
+	j.bannerHMemo = core.NewMemo(cx, j.computeBannerHeight)
 	return j
 }
 
@@ -502,7 +508,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			}
 			artKey := core.NewMemo(cx, func() guideArtKey {
 				d := room()
-				if j.guideWidth() == 0 {
+				if !j.hasGuide() {
 					return guideArtKey{guide: d.guide, compact: true, portraitSize: min(108, j.bannerHeight()*.75)}
 				}
 				return guideArtKey{guide: d.guide}

@@ -575,6 +575,8 @@ func PaneIconAndLabel(cx *core.Scope, k state.PaneKind) (*core.SVG, string) {
 		return lucide.PencilRuler(), locales.PaneDesign(cx)
 	case state.PaneRepository:
 		return lucide.GitGraph(), locales.PaneRepository(cx)
+	case state.PaneDeploy:
+		return lucide.CloudUpload(), locales.PaneDeploy(cx)
 	case state.PaneCanvas:
 		return lucide.Palette(), locales.PaneCanvas(cx)
 	case state.PaneSideChat:

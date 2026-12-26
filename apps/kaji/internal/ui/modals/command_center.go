@@ -1150,8 +1150,8 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label, Keywords: kwRepoPane, Group: panes, Icon: icon})
 	}
 	if app.DeployPaneAvailable() {
-		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
-		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label(), Keywords: kwDeployPane, Group: panes, Icon: icon()})
+		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneDeploy)
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label, Keywords: kwDeployPane, Group: panes, Icon: icon})
 	}
 	if app.CanvasSession() != "" {
 		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneCanvas)

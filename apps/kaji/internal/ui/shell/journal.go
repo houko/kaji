@@ -110,7 +110,7 @@ func botGroupTabLabel(tab state.BotGroupTab) func(*core.Scope) string {
 }
 
 // Reserve space for the equipped tool before framing the live guide.
-func (j *journey) guideWidth() core.Points {
+func (j *journey) computeGuideWidth() core.Points {
 	win := j.cx.Env().Window()
 	if win.Height < 650 || j.app.Shell.FocusMode.Get() {
 		return 0
@@ -132,6 +132,20 @@ func (j *journey) guideWidth() core.Points {
 		return 0
 	}
 	return min(400, win.Width*.28, win.Width-needed)
+}
+
+func (j *journey) guideWidth() core.Points {
+	if j.guideWMemo != nil {
+		return j.guideWMemo.Get()
+	}
+	return j.computeGuideWidth()
+}
+
+func (j *journey) hasGuide() bool {
+	if j.hasGuideMemo != nil {
+		return j.hasGuideMemo.Get()
+	}
+	return j.guideWidth() > 0
 }
 
 // The tool belt is outside the document. Switching tools keeps the live workspace and its unsent drafts mounted.
@@ -185,9 +199,9 @@ func panelSwitch(id string, icon func() *core.SVG, name func() string, on bool, 
 	}, Children: []core.Node{theme.Icon(icon, 15, color)}}
 }
 
-func (j *journey) bannerHeight() core.Points {
+func (j *journey) computeBannerHeight() core.Points {
 	h := j.cx.Env().Window().Height
-	if j.guideWidth() > 0 {
+	if j.hasGuide() {
 		if n := j.current().nav; n != state.NavWorkspace && n != state.NavFleet {
 			return 62
 		}
@@ -200,6 +214,13 @@ func (j *journey) bannerHeight() core.Points {
 		return 56
 	}
 	return min(160, max(100, h*.16))
+}
+
+func (j *journey) bannerHeight() core.Points {
+	if j.bannerHMemo != nil {
+		return j.bannerHMemo.Get()
+	}
+	return j.computeBannerHeight()
 }
 
 func (j *journey) orders(d location) []choice {
@@ -314,7 +335,7 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 			j.setJournal(false)
 			j.speaking.Set(0)
 		}, Children: []core.Node{
-			core.Show{When: func() bool { return j.bannerHeight() >= 110 || j.guideWidth() > 0 }, Then: func(*core.Scope) core.Node {
+			core.Show{When: func() bool { return j.bannerHeight() >= 110 || j.hasGuide() }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Background: veil, CornerRadius: 13, Padding: core.Symmetric(4, 10), Margin: core.Edges{Bottom: 6}, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 14, amber), line(func() string { return locales.CampusTalk(cx) }, ivory(), 12)}}
 			}},
 		}},
@@ -336,7 +357,7 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 }
 
 func (j *journey) companion(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: j.hasGuide, Then: func(cx *core.Scope) core.Node {
 		d := func() location { return j.current() }
 		return motion.Button{TestID: "gear-guide", LabelFunc: func() string { return d().guide + " · " + locales.CampusTalk(cx) },
 			Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyEnd, Padding: core.All(12), Hover: &core.Style{Opacity: core.Alpha(.9)}},

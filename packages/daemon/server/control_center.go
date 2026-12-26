@@ -10,13 +10,13 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
+	"github.com/yldm-ai/kaji/packages/daemon/repowatch"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,6 +61,8 @@ type controlCenter struct {
 	nextDigest time.Time
 	// lastDigest is what the last sent digest said (digestKeyLocked).
 	lastDigest string
+	// merges are the merged pull requests that hosts reported and takeMerges has to pass on.
+	merges []repowatch.Event
 }
 
 // controlHost is the last known state of one daemon.
@@ -209,10 +211,14 @@ func (c *controlCenter) tick(now time.Time) {
 	if due {
 		digest := c.digest(c.stopped)
 		c.mu.Lock()
-		news := cfg.DigestUnchanged || len(digest.NeedsInput) > 0 || c.digestKeyLocked(digest) != c.lastDigest
+		news := cfg.DigestUnchanged || len(digest.NeedsInput) > 0 || len(digest.PullRequests) > 0 || c.digestKeyLocked(digest) != c.lastDigest
 		c.mu.Unlock()
 		if news {
 			c.emitDigest(digest)
+		}
+		if n := len(digest.PullRequests); n > 0 {
+			// The next periodic digest has only newer ones.
+			c.d.pulls.watcher.Forget(digest.PullRequests[n-1].ID)
 		}
 	}
 }
@@ -291,9 +297,9 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlDigest, HostName: c.local.name, Digest: &digest})
 }
 
-// digestKeyLocked is what a digest says apart from what changes all the time: the load, of which only a reported pressure counts, the wording of a connection error and how long a session has waited.
+// digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, the wording of a connection error and how long a session has waited.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
-	digest.NeedsInput = nil
+	digest.NeedsInput, digest.PullRequests = nil, nil
 	digest.Hosts = slices.Clone(digest.Hosts)
 	for i := range digest.Hosts {
 		d := &digest.Hosts[i]
@@ -485,6 +491,7 @@ func (c *controlCenter) watch(h *controlHost, cli *client.Client) {
 
 // watching applies the answer to a watch: the missed events when the daemon still has them all, otherwise what its state differs in. The first contact only takes the state over, as nothing is known to have changed.
 func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protocol.ControlWatchResponse) {
+	defer c.takeMerges()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || h.cli != cli {
@@ -546,6 +553,7 @@ func (c *controlCenter) linkEvent(hostID string, data json.RawMessage) {
 	if json.Unmarshal(data, &ce) != nil {
 		return
 	}
+	defer c.takeMerges()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	h := c.hosts[hostID]
@@ -570,12 +578,28 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 	}
 	switch {
 	case ev.Type == protocol.HookHostPressure && ev.Host == nil,
-		ev.Type == protocol.HookPRMerged && ev.PullRequest == nil,
 		ev.Type == protocol.HookCloudBudget && ev.Budget == nil,
-		strings.HasPrefix(ev.Type, "session.") && ev.Session == nil:
+		ev.Type != protocol.HookHostPressure && ev.Type != protocol.HookCloudBudget && ev.Session == nil:
+		return
+	case slices.Contains(protocol.PullRequestEventTypes, ev.Type):
+		// The center watches the repositories itself. A merge may be known to the host first, or be on another forge.
+		if ev.Type == protocol.HookPRMerged && ev.PullRequest != nil {
+			c.merges = append(c.merges, repowatch.Event{PullRequest: *ev.PullRequest, Owner: &repowatch.Owner{ServerID: h.serverID, Session: *ev.Session}})
+		}
 		return
 	}
 	c.emitLocked(h, ev)
+}
+
+// takeMerges hands the merges that hosts reported to the watcher, which takes its lock before c.mu.
+func (c *controlCenter) takeMerges() {
+	c.mu.Lock()
+	merges := c.merges
+	c.merges = nil
+	c.mu.Unlock()
+	for _, m := range merges {
+		c.d.pulls.watcher.Merged(m.PullRequest.ChangeRequestRef, *m.Owner)
+	}
 }
 
 // hostsLocked lists this daemon first and then the others by name.
@@ -601,9 +625,10 @@ func (c *controlCenter) placements(ctx context.Context) func(*controlHost) *prot
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	c.refreshTasks(ctx)
 	placement := c.placements(ctx)
+	repos := c.d.pulls.watcher.Repositories()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos}
 	if next := c.nextDigest; !next.IsZero() {
 		next = next.UTC()
 		st.NextDigest = &next
@@ -638,6 +663,8 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	c.refreshTasks(ctx)
 	placement := c.placements(ctx)
+	// The watcher takes its lock before c.mu.
+	pulls := c.d.pulls.watcher.Recent()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
@@ -649,6 +676,14 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 			}
 		}
 		out.Hosts = append(out.Hosts, sum)
+	}
+	for _, ev := range pulls {
+		h, s := c.pullOwnerLocked(ev)
+		e := protocol.ControlPullRequestEvent{ID: ev.ID, Type: ev.Type, Time: ev.Time, PullRequest: ev.PullRequest, ServerID: h.serverID, HostName: h.name, Session: s}
+		if s != nil {
+			e.TaskKey = c.taskOfLocked(h.serverID, s.ID)
+		}
+		out.PullRequests = append(out.PullRequests, e)
 	}
 	return out
 }

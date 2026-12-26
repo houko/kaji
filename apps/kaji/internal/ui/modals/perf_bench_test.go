@@ -98,7 +98,7 @@ func TestPaneIconAndLabelParity(t *testing.T) {
 		return core.Group{}
 	}, nsgotest.Idiom(core.IdiomDesktop))
 	allPanes := append(slices.Clone(shellkit.WorkspacePanes),
-		state.PaneRepository, state.PaneCanvas, state.PaneSideChat, state.PaneSessionChat, state.PaneKind("unknown"))
+		state.PaneRepository, state.PaneDeploy, state.PaneCanvas, state.PaneSideChat, state.PaneSessionChat, state.PaneKind("unknown"))
 	for _, k := range allPanes {
 		iconFn, labelFn := shellkit.PaneMeta(cx, k)
 		gotIcon, gotLabel := shellkit.PaneIconAndLabel(cx, k)

@@ -152,13 +152,126 @@ func timeOrDay(cx *core.Scope, at, now time.Time) string {
 	return i18n.FormatDate(i18n.WithHourCycle(cx, i18n.Language(cx)), at, i18n.DateOptions{Skeleton: skeleton})
 }
 
+// parseRFC3339Instant parses an RFC 3339 timestamp into its exact instant without layout-string parsing or timezone allocation.
+func parseRFC3339Instant(s string) (time.Time, bool) {
+	n := len(s)
+	if n < 20 {
+		return time.Time{}, false
+	}
+	if s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':' {
+		t, err := time.Parse(time.RFC3339, s)
+		return t, err == nil
+	}
+	d2 := func(i int) (int, bool) {
+		a, b := s[i]-'0', s[i+1]-'0'
+		if a > 9 || b > 9 {
+			return 0, false
+		}
+		return int(a)*10 + int(b), true
+	}
+	yHi, ok1 := d2(0)
+	yLo, ok2 := d2(2)
+	month, ok3 := d2(5)
+	day, ok4 := d2(8)
+	hour, ok5 := d2(11)
+	minute, ok6 := d2(14)
+	sec, ok7 := d2(17)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 {
+		return time.Time{}, false
+	}
+	year := yHi*100 + yLo
+	if month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || sec > 59 {
+		return time.Time{}, false
+	}
+	maxDay := 31
+	switch month {
+	case 4, 6, 9, 11:
+		maxDay = 30
+	case 2:
+		if (year%4 == 0 && year%100 != 0) || year%400 == 0 {
+			maxDay = 29
+		} else {
+			maxDay = 28
+		}
+	}
+	if day > maxDay {
+		return time.Time{}, false
+	}
+	pos := 19
+	var nsec int64
+	if pos < n && s[pos] == '.' {
+		pos++
+		start := pos
+		scale := int64(100_000_000)
+		for pos < n && s[pos] >= '0' && s[pos] <= '9' {
+			if scale > 0 {
+				nsec += int64(s[pos]-'0') * scale
+				scale /= 10
+			}
+			pos++
+		}
+		if pos == start || pos-start > 9 {
+			t, err := time.Parse(time.RFC3339, s)
+			return t, err == nil
+		}
+	}
+	if pos >= n {
+		return time.Time{}, false
+	}
+	var offsetSec int64
+	switch s[pos] {
+	case 'Z':
+		if pos+1 != n {
+			return time.Time{}, false
+		}
+	case '+', '-':
+		if pos+6 != n || s[pos+3] != ':' {
+			t, err := time.Parse(time.RFC3339, s)
+			return t, err == nil
+		}
+		oh, okH := d2(pos + 1)
+		om, okM := d2(pos + 4)
+		if !okH || !okM || oh > 23 || om > 59 {
+			t, err := time.Parse(time.RFC3339, s)
+			return t, err == nil
+		}
+		offsetSec = int64(oh*3600 + om*60)
+		if s[pos] == '-' {
+			offsetSec = -offsetSec
+		}
+	default:
+		t, err := time.Parse(time.RFC3339, s)
+		return t, err == nil
+	}
+	// Howard Hinnant's civil-to-days formula (exact for all proleptic Gregorian dates).
+	y := int64(year)
+	m := int64(month)
+	if m <= 2 {
+		y--
+	}
+	era := y / 400
+	if y < 0 && y%400 != 0 {
+		era--
+	}
+	yoe := y - era*400
+	mp := m - 3
+	if m <= 2 {
+		mp = m + 9
+	}
+	doy := (153*mp+2)/5 + int64(day) - 1
+	doe := yoe*365 + yoe/4 - yoe/100 + doy
+	days := era*146097 + doe - 719468
+	unixSec := days*86400 + int64(hour*3600+minute*60+sec) - offsetSec
+	return time.Unix(unixSec, nsec).UTC(), true
+}
+
 // ResetLabel is the countdown to a window's reset, empty when it has none or it is over.
 func ResetLabel(cx *core.Scope, resetAt string, now time.Time) string {
 	if resetAt == "" {
 		return ""
 	}
-	reset, err := time.Parse(time.RFC3339, resetAt)
-	if err != nil || !reset.After(now) {
+	reset, ok := parseRFC3339Instant(resetAt)
+	if !ok || !reset.After(now) {
 		return ""
 	}
 	return locales.UsageResetsIn(cx, formatDuration(cx, reset.Sub(now)))
@@ -397,6 +510,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 			}
 			n := now.Get()
 			var b strings.Builder
+			b.Grow(len(gs) * 48)
 			b.WriteString(locales.NavUsage(cx))
 			for _, g := range gs {
 				for _, w := range g.windows {
