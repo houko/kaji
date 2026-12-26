@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A click, key press or other browser action that got no answer in time is no longer offered to a session as safe to try again, Claude Code in a terminal shows "needs input" while it waits for a permission, terminal activity also works where the program is called `kaji-cli`, and `kaji --host ssh://user@server` connects.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
 - Going back to a message first shows which files change and which stay, and offers the files only when there is a checkpoint to go back to; `kaji session rewind --dry-run` lists them too.

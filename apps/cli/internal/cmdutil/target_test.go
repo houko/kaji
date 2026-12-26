@@ -88,3 +88,21 @@ func TestTailnetOfferCannotFallBackToOrdinaryCLITransport(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetOverSSH(t *testing.T) {
+	const host = "ssh://dev@build-box:2222?daemonPort=7000"
+	tgt, err := targetFromHost(" "+host+" ", "token")
+	if err != nil || tgt.URL != host || tgt.AuthToken != "token" {
+		t.Fatalf("target = %+v, %v", tgt, err)
+	}
+	if _, err := targetFromHost("ssh://dev:secret@build-box", ""); err == nil {
+		t.Fatal("accepted an address that ssh cannot use")
+	}
+	t.Setenv("KAJI_HOME", "")
+	for host, remote := range map[string]bool{host: true, "ssh://dev@localhost:2222": true, "127.0.0.1:6767": false} {
+		t.Setenv("KAJI_HOST", host)
+		if got := targetsRemoteHost(); got != remote {
+			t.Errorf("targetsRemoteHost with %s = %v", host, got)
+		}
+	}
+}

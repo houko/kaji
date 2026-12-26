@@ -207,7 +207,11 @@ func TestInstallAllOnMissingConfigsAndBrokenJSON(t *testing.T) {
 
 func TestResolveActivity(t *testing.T) {
 	idle := func() string { return `{"notification_type":"idle_prompt"}` }
-	other := func() string { return `{"notification_type":"permission_prompt"}` }
+	notice := func(kind string) func() string {
+		return func() string { return `{"notification_type":"` + kind + `"}` }
+	}
+	tool := func() string { return `{"tool_name":"Bash","tool_response":{"stdout":"ok"}}` }
+	subagentTool := func() string { return `{"agent_id":"a1","agent_type":"Explore","tool_name":"Bash"}` }
 	cases := []struct {
 		provider, event string
 		input           func() string
@@ -217,7 +221,15 @@ func TestResolveActivity(t *testing.T) {
 		{"Claude", "Stop", nil, protocol.HookActivityIdle},
 		{"claude", "SessionEnd", nil, protocol.HookActivityIdle},
 		{"claude", "Notification", idle, protocol.HookActivityNeedsInput},
-		{"claude", "Notification", other, ""},
+		{"claude", "Notification", notice("permission_prompt"), protocol.HookActivityNeedsInput},
+		{"claude", "Notification", notice("elicitation_dialog"), protocol.HookActivityNeedsInput},
+		{"claude", "Notification", notice("elicitation_url_dialog"), protocol.HookActivityNeedsInput},
+		{"claude", "Notification", notice("auth_success"), ""},
+		{"claude", "PostToolUse", tool, protocol.HookActivityRunning},
+		{"claude", "PostToolUseFailure", tool, protocol.HookActivityRunning},
+		{"claude", "PostToolUse", subagentTool, ""},
+		{"claude", "PostToolUseFailure", func() string { return `{"tool_name":"Bash","is_interrupt":true}` }, ""},
+		{"claude", "PostToolUse", nil, ""},
 		{"claude", "Notification", nil, ""},
 		{"codex", "PreToolUse", nil, protocol.HookActivityRunning},
 		{"codex", "PermissionRequest", nil, protocol.HookActivityNeedsInput},

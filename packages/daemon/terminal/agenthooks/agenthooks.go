@@ -446,7 +446,7 @@ func hookStates(states map[string]string) func(string, func() string) string {
 
 var claudeProvider = &Provider{
 	ID:           "claude",
-	Events:       []string{"UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification"},
+	Events:       []string{"UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "StopFailure", "SessionEnd", "Notification"},
 	configDir:    ".claude",
 	configDirEnv: "CLAUDE_CONFIG_DIR",
 	configFile:   "settings.json",
@@ -457,12 +457,25 @@ var claudeProvider = &Provider{
 		case "Stop", "StopFailure", "SessionEnd":
 			return protocol.HookActivityIdle
 		case "Notification":
-			// Only the idle prompt notification means the agent waits on the user.
+			// The other notifications, such as a finished sign-in, ask nothing of the user. permission_prompt comes once a prompt has waited about six seconds; the PermissionRequest hook would come at once, but also for calls that another hook answers or that are refused without a prompt.
 			var n struct {
 				NotificationType string `json:"notification_type"`
 			}
-			if input != nil && json.Unmarshal([]byte(input()), &n) == nil && n.NotificationType == "idle_prompt" {
+			if input == nil || json.Unmarshal([]byte(input()), &n) != nil {
+				return ""
+			}
+			switch n.NotificationType {
+			case "idle_prompt", "permission_prompt", "elicitation_dialog", "elicitation_url_dialog":
 				return protocol.HookActivityNeedsInput
+			}
+		case "PostToolUse", "PostToolUseFailure":
+			// No hook reports the answer to a prompt, so the turn counts as running again once a tool has finished. A tool of a subagent says nothing: it may finish while the main conversation waits for the user, or after its Stop, which no other Stop would follow. Neither does a tool that the user interrupted, because no Stop follows then.
+			var tool struct {
+				AgentID     string `json:"agent_id"`
+				IsInterrupt bool   `json:"is_interrupt"`
+			}
+			if input != nil && json.Unmarshal([]byte(input()), &tool) == nil && tool.AgentID == "" && !tool.IsInterrupt {
+				return protocol.HookActivityRunning
 			}
 		}
 		return ""

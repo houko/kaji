@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 
@@ -26,7 +26,7 @@ const terminalActivityPath = "/api/terminal-activity"
 func (d *Daemon) setupTerminalActivity() {
 	_, port, err := net.SplitHostPort(d.listenAddr)
 	if err == nil {
-		d.terminals.SetActivityEndpoint("http://"+net.JoinHostPort("127.0.0.1", port)+terminalActivityPath, resolveKajiHookCLI())
+		d.terminals.SetActivityEndpoint("http://"+net.JoinHostPort("127.0.0.1", port)+terminalActivityPath, d.hookCLI())
 	}
 	d.terminals.SetActivityListener(d.onTerminalActivity)
 	if d.cfgMgr.Config().EnableTerminalAgentHooks {
@@ -34,19 +34,18 @@ func (d *Daemon) setupTerminalActivity() {
 	}
 }
 
-// resolveKajiHookCLI returns the kaji CLI agent hooks run: this executable when it is the CLI, else kaji on PATH.
-func resolveKajiHookCLI() string {
-	if exe, err := os.Executable(); err == nil {
-		base := filepath.Base(exe)
-		if base == "kaji" || base == "kaji.exe" {
-			return exe
-		}
+// hookCLI returns the kaji CLI agent hooks run: the one that started this daemon, whatever its file is called (releases call it kaji-cli), else the one on PATH.
+func (d *Daemon) hookCLI() string {
+	if exe := cmp.Or(d.opts.WorkerBinary, resolvePTYWorkerBinary()); exe != "" {
+		return exe
 	}
-	if p, err := exec.LookPath("kaji"); err == nil {
-		if abs, err := filepath.Abs(p); err == nil {
-			return abs
+	for _, name := range []string{"kaji", "kaji-cli"} {
+		if p, err := exec.LookPath(name); err == nil {
+			if abs, err := filepath.Abs(p); err == nil {
+				return abs
+			}
+			return p
 		}
-		return p
 	}
 	return ""
 }

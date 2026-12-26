@@ -285,6 +285,53 @@ func TestTimeoutAndDisconnectClearPending(t *testing.T) {
 	}
 }
 
+// A command that got no answer may have run, so only one that reads may be offered for another try: a second click can submit a form twice.
+func TestUnansweredActionIsNotRetryable(t *testing.T) {
+	const url = "https://example.com/"
+	commands := []struct {
+		cmd       protocol.BrowserAutomationCommand
+		retryable bool
+	}{
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdListTabs}, true},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdScreenshot, BrowserID: tabA}, true},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdLogs, BrowserID: tabA}, true},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdClick, BrowserID: tabA, Ref: "@e1"}, false},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdKeypress, BrowserID: tabA, Key: "Enter"}, false},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdReload, BrowserID: tabA}, false},
+		{protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: url}, false},
+	}
+	for _, how := range []struct {
+		name, code string
+		timeout    time.Duration
+		end        func(b *Broker, cancel context.CancelFunc)
+	}{
+		{"timeout", protocol.BrowserErrTimeout, time.Millisecond, func(*Broker, context.CancelFunc) {}},
+		{"cancelled", protocol.BrowserErrTimeout, time.Minute, func(_ *Broker, cancel context.CancelFunc) { cancel() }},
+		{"disconnected", protocol.BrowserErrNoHost, time.Minute, func(b *Broker, _ context.CancelFunc) { b.UnregisterConnection("c1") }},
+	} {
+		for _, tc := range commands {
+			t.Run(how.name+"/"+tc.cmd.Command, func(t *testing.T) {
+				b := NewBroker(how.timeout)
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				c := (&fakeHost{conn: "c1", broker: b}).client("Kaji")
+				c.Send = func(protocol.BrowserAutomationRequest) error {
+					how.end(b, cancel)
+					return nil
+				}
+				b.Register(c)
+				resp := b.Execute(ctx, ExecuteInput{Command: tc.cmd})
+				if resp.OK || resp.Error.Code != how.code || resp.Error.Retryable != tc.retryable {
+					t.Fatalf("got %+v, want %s with retryable %v", resp.Error, how.code, tc.retryable)
+				}
+				if again := strings.Contains(resp.Error.Message, "Try again"); again != tc.retryable {
+					t.Fatalf("the message contradicts retryable: %s", resp.Error.Message)
+				}
+			})
+		}
+	}
+}
+
 func TestSendFailureAndForeignResponses(t *testing.T) {
 	b := NewBroker(200 * time.Millisecond)
 	c := HostClient{ConnectionID: "c1", HostKind: "Kaji", SupportedCommands: protocol.BrowserAutomationCommandNames, Send: func(protocol.BrowserAutomationRequest) error {

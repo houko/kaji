@@ -113,6 +113,10 @@ func targetsRemoteHost() bool {
 	if err != nil {
 		return false
 	}
+	if isSSHURI(target.URL) {
+		// Also through localhost, where a forwarded port leads to a virtual machine or a container.
+		return true
+	}
 	u, err := url.Parse(target.URL)
 	if err != nil || u.Hostname() == "" || strings.EqualFold(u.Hostname(), "localhost") {
 		return false
