@@ -4,6 +4,8 @@ package acceptance
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -420,6 +422,15 @@ func AcceptSettings(t *testing.T) {
 	app.Type("id:settings-proxy-bypass", "example.com")
 	app.Submit("id:settings-proxy-bypass")
 	waitCfg("hosts reached directly", func(c protocol.DaemonConfig) bool { return c.Proxy.Bypass == "example.com" })
+	// A test of the proxy says what is wrong with it. This one turns everybody away.
+	strict := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusProxyAuthRequired) }))
+	t.Cleanup(strict.Close)
+	app.Clear("id:settings-proxy")
+	app.Type("id:settings-proxy", strict.URL)
+	app.Submit("id:settings-proxy")
+	waitCfg("another proxy", func(c protocol.DaemonConfig) bool { return c.Proxy.URL == strict.URL })
+	app.Press("id:settings-proxy-test")
+	app.WaitFor("text:Proxy Authentication Required", 10*time.Second)
 	shot("33b-proxy")
 	app.Clear("id:settings-proxy")
 	app.Submit("id:settings-proxy")

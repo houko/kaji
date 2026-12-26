@@ -88,6 +88,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonUpgradeCmd(),
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
+		newDaemonProxyTestCmd(),
 		newDaemonConfigCmd(),
 		newDaemonAwakeCmd(),
 		newDaemonBusyCmd(),
@@ -675,6 +676,35 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(protocol.DiagnosticsResponse{Diagnostic: report}, func() { fmt.Println(report) })
 			return nil
+		},
+	}
+}
+
+func newDaemonProxyTestCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "proxy-test",
+		Short: "Check that the daemon reaches the internet through the proxy in its config, and how long an answer takes",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout+15*time.Second, func(ctx context.Context, cl *client.Client) error {
+				if !cl.ServerInfo().Features.ProxyTest {
+					return errors.New("this daemon is too old to test its proxy: update it first")
+				}
+				res, err := cl.TestProxy(ctx)
+				if err != nil {
+					return err
+				}
+				if res.Error != "" {
+					return fmt.Errorf("%s does not work: %s", res.Proxy, res.Error)
+				}
+				cmdutil.PrintOutput(res, func() {
+					fmt.Printf("%s works: %s answered in %d ms\n", res.Proxy, res.Host, res.Milliseconds)
+					if res.ExitAddress != "" {
+						fmt.Printf("exit address: %s\n", strings.TrimSpace(res.ExitAddress+" "+res.ExitCountry))
+					}
+				})
+				return nil
+			})
 		},
 	}
 }

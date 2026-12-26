@@ -3,6 +3,9 @@
 package server
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"net/url"
 
@@ -106,4 +109,41 @@ func proxyHost(cfg protocol.ProxyConfig) string {
 		return "as in the environment"
 	}
 	return u.Scheme + "://" + u.Host
+}
+
+// proxyTestPages are asked through the proxy by who uses the provider, which talks to that host anyway. Both hosts tell a client its own address, so nobody else has to be asked for it.
+var proxyTestPages = map[string]string{
+	"claude": "https://api.anthropic.com/cdn-cgi/trace",
+	"codex":  "https://chatgpt.com/cdn-cgi/trace",
+}
+
+// testProxy asks a host through the configured proxy.
+func (d *Daemon) testProxy(ctx context.Context) (protocol.ProxyTestResponse, error) {
+	cfg := d.cfgMgr.Config().Proxy
+	proxy, err := d.keptProxy(cfg)
+	if err != nil {
+		return protocol.ProxyTestResponse{}, err
+	}
+	if proxy == nil {
+		return protocol.ProxyTestResponse{}, errors.New("no proxy is set")
+	}
+	page := ""
+	for _, p := range d.providers.Snapshots(ctx) {
+		if p.Enabled && p.Status == protocol.ProviderStatusReady {
+			page = cmp.Or(page, proxyTestPages[p.Provider])
+		}
+	}
+	page = cmp.Or(page, "https://api.github.com/")
+	target, err := url.Parse(page)
+	if err != nil {
+		return protocol.ProxyTestResponse{}, err
+	}
+	res := protocol.ProxyTestResponse{Proxy: protocol.WithoutPassword(proxy).String(), Host: target.Host}
+	took, exit, err := proxyenv.Test(ctx, proxy, page)
+	if err != nil {
+		res.Error = d.secretRedactor("").Redact(err.Error())
+		return res, nil
+	}
+	res.Milliseconds, res.ExitAddress, res.ExitCountry = took.Milliseconds(), exit.Address, exit.Country
+	return res, nil
 }

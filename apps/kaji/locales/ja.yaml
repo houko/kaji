@@ -4447,6 +4447,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsProxyConnection:
+  message: "接続"
+settingsProxyWorks:
+  message: "{host} が {ms} ミリ秒で応答"
+settingsProxyWorksFrom:
+  message: "{host} が {ms} ミリ秒で応答。送信元は {exit}"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
