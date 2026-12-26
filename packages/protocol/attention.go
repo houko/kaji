@@ -1405,6 +1405,33 @@ func SessionNeedsInput(a SessionSnapshot) bool {
 	return a.AttentionRequired && AttentionKind(a.AttentionReason) == AttentionPermission
 }
 
+// SessionNeedsInputSince is when the oldest request a session still waits for was made; nil when it waits for none or the time is not known.
+func SessionNeedsInputSince(a SessionSnapshot) *time.Time {
+	if !SessionNeedsInput(a) {
+		return nil
+	}
+	var since time.Time
+	older := func(t time.Time) {
+		if !t.IsZero() && (since.IsZero() || t.Before(since)) {
+			since = t
+		}
+	}
+	for _, p := range a.PendingPermissions {
+		older(p.CreatedAt)
+	}
+	for _, q := range a.PendingQuestions {
+		older(q.CreatedAt)
+	}
+	if since.IsZero() && a.AttentionTimestamp != nil {
+		since = *a.AttentionTimestamp
+	}
+	if since.IsZero() {
+		return nil
+	}
+	since = since.UTC()
+	return &since
+}
+
 // SessionWorking reports whether a session is at work: it runs a turn, its provider's own subagents outlived the turn, or it waits for what starts its next one.
 func SessionWorking(a SessionSnapshot) bool {
 	return inTurn(a) || a.WaitingOn != nil || hasRunningSubagent(a)
