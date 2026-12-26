@@ -28,6 +28,7 @@ type Service struct {
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
 
 	walkCache workspaceWalkCache
+	trashed   trashedEntries
 }
 
 func NewService() *Service { return &Service{} }
@@ -358,20 +359,27 @@ func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte
 	return data[:n], info.Size(), nil
 }
 
-// Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
+// Delete removes a file, or a folder with everything in it, for good. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
 func (s *Service) Delete(root, rel string) error {
 	defer s.InvalidateGitStatus(root)
-	full, err := resolveSafe(root, rel)
+	full, err := deletable(root, rel)
 	if err != nil {
 		return err
 	}
-	if absRoot, _ := filepath.Abs(root); full == absRoot {
-		return errors.New("cannot delete the workspace root")
-	}
-	if _, err := os.Lstat(full); err != nil {
-		return err
-	}
 	return os.RemoveAll(full)
+}
+
+// deletable finds the entry rel of root that is to be removed.
+func deletable(root, rel string) (string, error) {
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return "", err
+	}
+	if absRoot, _ := filepath.Abs(root); full == absRoot {
+		return "", errors.New("cannot delete the workspace root")
+	}
+	_, err = os.Lstat(full)
+	return full, err
 }
 
 // Rename moves oldRel to newRel. It never replaces an existing entry, not even another link to the same file; a change of case alone is allowed, though a case-insensitive disk already finds the new name.

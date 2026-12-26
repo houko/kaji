@@ -25,26 +25,28 @@ const (
 	DefaultPlacementMaxCPUPercent    = 80
 	DefaultPlacementMaxMemoryPercent = 85
 	DefaultPlacementMinFreeDiskGB    = 10
-)
-
-// What one more session is expected to use, by which the room that a machine has left is counted.
-const (
-	SessionCores    = 1.0
-	SessionMemoryGB = 2.0
-	SessionDiskGB   = 2.0
+	// What one more session is expected to use, by which the room that a machine has left is counted.
+	DefaultPlacementSessionCores    = 1.0
+	DefaultPlacementSessionMemoryGB = 2.0
+	DefaultPlacementSessionDiskGB   = 2.0
 )
 
 // PlacementConfig caps what automatic placement may start on this machine, so that the other work on it keeps its share. It does not limit what a user starts on this host by choosing it. A zero cap means its default.
 type PlacementConfig struct {
 	// Disabled keeps automatically placed work off this machine.
 	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
-	// MaxSessions is how many sessions may run at once; 0 allows one per core, and at most one per 2 GB of memory.
+	// MaxSessions is how many sessions may run at once, however idle the machine is; 0 allows one per core, and at most one per 2 GB of memory. How many can start now depends on what else runs on the machine, see HostLoad.Slots.
 	MaxSessions int `json:"maxSessions,omitempty" yaml:"max_sessions,omitempty"`
 	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
 	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
 	MaxMemoryPercent int `json:"maxMemoryPercent,omitempty" yaml:"max_memory_percent,omitempty"`
 	// MinFreeDiskGB is the free space that must be left on every volume with workspaces and on the one new worktrees go to.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
+	// SessionCores, SessionMemoryGB and SessionDiskGB are what one more session is expected to take. Divided into the room that is left below the caps, they give the number of sessions that can start now.
+	// They are sent when they are 0 too, for the reason that Labels are.
+	SessionCores    float64 `json:"sessionCores" yaml:"session_cores,omitempty"`
+	SessionMemoryGB float64 `json:"sessionMemoryGb" yaml:"session_memory_gb,omitempty"`
+	SessionDiskGB   float64 `json:"sessionDiskGb" yaml:"session_disk_gb,omitempty"`
 	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them.
 	// Labels and Taints are sent when they are empty too: a config that leaves them out comes from a client that does not know them and must not clear them.
 	Labels map[string]string `json:"labels" yaml:"labels,omitempty"`
@@ -57,7 +59,7 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 	if c.MaxSessions <= 0 {
 		c.MaxSessions = max(cores, 1)
 		if memoryTotal > 0 {
-			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(SessionMemoryGB*(1<<30)))), 1)
+			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(DefaultPlacementSessionMemoryGB*(1<<30)))), 1)
 		}
 	}
 	percent := func(v, def int) int {
@@ -71,6 +73,15 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 	if c.MinFreeDiskGB <= 0 {
 		c.MinFreeDiskGB = DefaultPlacementMinFreeDiskGB
 	}
+	estimate := func(v, def float64) float64 {
+		if v > 0 {
+			return v
+		}
+		return def
+	}
+	c.SessionCores = estimate(c.SessionCores, DefaultPlacementSessionCores)
+	c.SessionMemoryGB = estimate(c.SessionMemoryGB, DefaultPlacementSessionMemoryGB)
+	c.SessionDiskGB = estimate(c.SessionDiskGB, DefaultPlacementSessionDiskGB)
 	return c
 }
 
@@ -159,6 +170,8 @@ const (
 	PlacementOffline  = "offline"
 	PlacementOutdated = "outdated" // the daemon predates placement
 	PlacementNoAnswer = "no_answer"
+	PlacementNoAgents = "no_agents" // no provider is ready
+	PlacementNoGit    = "no_git"    // without git the host can neither clone a project nor make a worktree
 	// These depend on the work, so no host has them for all of it.
 	PlacementNoProject  = "no_project"
 	PlacementNoProvider = "no_provider"
@@ -271,4 +284,77 @@ type PlacementDecision struct {
 	Host string    `json:"host"`
 	// Why names the hosts that were passed over too, in one line.
 	Why string `json:"why"`
+}
+
+// PlacementReasonText says in plain words why a host gets no work, with the numbers behind it as far as load has them. rules are those of the work, or none.
+func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string {
+	var l HostLoad
+	if load != nil {
+		l = *load
+	}
+	caps := l.Caps
+	_, detail := rules.Mismatch(caps.Labels, caps.Taints)
+	switch reason {
+	case PlacementLabels:
+		return "lacks the label " + detail
+	case PlacementTaint:
+		return "has the taint " + detail + ", which the work does not tolerate"
+	case PlacementOff:
+		return "takes no automatic work (placement.disabled)"
+	case PlacementDraining:
+		return "its daemon is being replaced"
+	case PlacementSessions:
+		return fmt.Sprintf("runs %d sessions, its cap", caps.MaxSessions)
+	case PlacementCPU:
+		return overCap("CPU", l.CPUPercent, caps.MaxCPUPercent)
+	case PlacementMemory:
+		return overCap("memory", l.MemoryPercent, caps.MaxMemoryPercent)
+	case PlacementDisk:
+		if l.DiskFree == nil {
+			return "too little disk space is free"
+		}
+		return fmt.Sprintf("%d GB of disk space is free, and %d GB must stay free", *l.DiskFree>>30, caps.MinFreeDiskGB)
+	case PlacementOffline:
+		return "offline"
+	case PlacementOutdated:
+		return "its daemon is too old; update it"
+	case PlacementNoProject:
+		return "does not have the project"
+	case PlacementNoGit:
+		return "git is not installed, so it cannot get a project"
+	case PlacementNoProvider:
+		return "the agent this work needs is not ready there; install it or sign in"
+	case PlacementNoAgents:
+		return "no agent is ready; install one or sign in"
+	case PlacementOtherBase:
+		return "the base branch is at another commit there, for example because commits were not pushed"
+	}
+	return "did not answer"
+}
+
+// overCap names a reading that reached its cap. The host stays closed until the reading is clearly below it, so it may be under the cap again.
+func overCap(what string, used *float64, limit int) string {
+	if used == nil {
+		return fmt.Sprintf("%s reached its cap of %d%%", what, limit)
+	}
+	words := fmt.Sprintf("%s is %.0f%% used and its cap is %d%%", what, *used, limit)
+	if *used < float64(limit) {
+		words += ", which it reached a moment ago"
+	}
+	return words
+}
+
+// PlacementCapacity adds up what the hosts can do: the sessions that run, those that can start now, and the caps, which only an idle fleet would reach.
+func PlacementCapacity(hosts []PlacementHost) (running, slots, limit int) {
+	for _, h := range hosts {
+		if h.Load == nil {
+			continue
+		}
+		running += h.Load.Running + h.Load.Reserved
+		limit += h.Load.Caps.MaxSessions
+		if h.Reason == "" && h.Load.Slots != nil {
+			slots += *h.Load.Slots
+		}
+	}
+	return running, slots, limit
 }

@@ -109,10 +109,10 @@ func newFileRenameCmd(root func() string, withClient fileClientRunner) *cobra.Co
 }
 
 func newFileDeleteCmd(root func() string, withClient fileClientRunner) *cobra.Command {
-	var recursive bool
+	var recursive, permanent bool
 	cmd := &cobra.Command{
 		Use:   "delete <path>",
-		Short: "Delete a file for good, or with --recursive a folder and everything in it",
+		Short: "Move a file to the trash of its computer, or with --recursive a folder and everything in it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
@@ -122,15 +122,30 @@ func newFileDeleteCmd(root func() string, withClient fileClientRunner) *cobra.Co
 						return fmt.Errorf("%s is a folder; pass --recursive to delete it and everything in it", args[0])
 					}
 				}
-				if err := cl.DeleteFile(ctx, root(), args[0]); err != nil {
-					return err
+				if permanent {
+					if err := cl.DeleteFile(ctx, root(), args[0]); err != nil {
+						return err
+					}
+					cmdutil.PrintDone("deleted", args[0], "Deleted "+args[0])
+					return nil
 				}
-				cmdutil.PrintDone("deleted", args[0], "Deleted "+args[0])
+				res, err := cl.TrashFile(ctx, root(), args[0])
+				if err != nil || !res.Deleted {
+					if err != nil && !errors.Is(err, client.ErrTrashUnsupported) {
+						return err
+					}
+					if err == nil {
+						err = errors.New(res.NoTrash)
+					}
+					return fmt.Errorf("%s was not deleted: %w; pass --permanent to delete it for good", args[0], err)
+				}
+				cmdutil.PrintDone("trashed", args[0], "Moved "+args[0]+" to the trash")
 				return nil
 			})
 		},
 	}
 	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Delete a folder and everything in it")
+	cmd.Flags().BoolVar(&permanent, "permanent", false, "Delete it for good instead of moving it to the trash")
 	return cmd
 }
 

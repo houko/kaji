@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +33,7 @@ const (
 	requestTimeout = 5 * time.Minute
 	bootTimeout    = 15 * time.Minute
 	setupTimeout   = 20 * time.Minute
+	tokenTimeout   = 5 * time.Minute
 	installTimeout = 10 * time.Minute
 	linkTimeout    = 3 * time.Minute
 	cloneTimeout   = 10 * time.Minute
@@ -75,7 +75,7 @@ type Hosts interface {
 	Call(ctx context.Context, id, msgType string, req, out any) error
 }
 
-// Options are what the manager works with; every field is needed.
+// Options are what the manager works with; every field but Tokens and DeployKeys is needed.
 type Options struct {
 	Store   Store
 	Secrets Secrets
@@ -90,7 +90,15 @@ type Options struct {
 	// Install puts kaji on a node and starts its daemon as a service.
 	Install func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	// Run runs a shell script on a node.
-	Run      func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
+	Run func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
+	// Tokens gives each node an EveryAPI token of its own; without it nodes get none.
+	Tokens Tokens
+	// DeployKeys gives each node access to its GitHub repositories; without it nodes get none.
+	DeployKeys DeployKeys
+	// Pool returns what every node gets.
+	Pool func() protocol.CloudPool
+	// Project returns the folder of the daemon's project that a node is for: the one that project names, or else the one of a repository. It is "" when there is none for the repository.
+	Project  func(project, repo string) (string, error)
 	OnChange func()
 	Logger   *slog.Logger
 }
@@ -102,7 +110,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	closed bool
 	quotes map[string]quote
 	nodes  map[string]*node
@@ -113,8 +121,9 @@ type Manager struct {
 
 type quote struct {
 	protocol.CloudQuote
-	image string
-	setup string
+	image     string
+	provision string
+	setup     string
 }
 
 type node struct {
@@ -124,6 +133,8 @@ type node struct {
 	stop context.CancelFunc
 	// quiet serializes the checks that end in a destruction, since each of them holds and releases the node's work.
 	quiet sync.Mutex
+	// prepare serializes what is installed for the work of other projects.
+	prepare sync.Mutex
 }
 
 var errDestroying = errors.New("the node is being destroyed")
@@ -201,29 +212,35 @@ func (m *Manager) provider(id string) (Provider, error) {
 
 // Status lists the providers and nodes.
 func (m *Manager) Status() (protocol.CloudStatus, error) {
-	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, 0, len(catalog))}
+	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, len(catalog))}
 	now := time.Now()
-	for _, e := range catalog {
+	for i, e := range catalog {
 		e, c := m.configured(e)
-		_, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.ID))
+		_, ok, err := m.o.Secrets.GetInternal(e.credKey)
 		if err != nil {
 			return out, err
 		}
 		p := e.CloudProvider
 		p.Configured = ok
-		p.Images = append(slices.Sorted(maps.Keys(c.Images)), protocol.CloudStockImage)
-		p.Image = cmp.Or(c.Image, protocol.CloudStockImage)
+		p.Images = e.layers(c)
+		p.Image = c.Image
+		if p.Image == "" {
+			p.Image = protocol.CloudStockImage
+			if e.images {
+				p.Image = autoImage
+			}
+		}
 		m.mu.Lock()
 		p.Budget = m.budget(e.ID, c, now)
 		m.mu.Unlock()
-		out.Providers = append(out.Providers, p)
+		out.Providers[i] = p
 	}
-	m.mu.Lock()
+	m.mu.RLock()
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)
 	}
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	slices.SortFunc(out.Nodes, func(a, b protocol.CloudNode) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
@@ -327,8 +344,19 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if spec.Name != "" && !validNodeName(spec.Name) {
 		return protocol.CloudQuote{}, errors.New("a node name has up to 60 letters, digits, spaces, dashes and underscores and starts with a letter or digit")
 	}
+	if pool := m.o.Pool(); req.Setup == "" && pool.SetupFile != "" {
+		b, err := os.ReadFile(pool.SetupFile)
+		if err != nil {
+			return protocol.CloudQuote{}, fmt.Errorf("cloud_pool.setup_file: %w", err)
+		}
+		req.Setup = string(b)
+	}
 	if len(req.Setup) > maxSetup {
 		return protocol.CloudQuote{}, fmt.Errorf("the setup script is larger than %d KB", maxSetup>>10)
+	}
+	dir, err := m.o.Project(spec.Project, spec.Repo)
+	if err != nil {
+		return protocol.CloudQuote{}, err
 	}
 	p, err := m.provider(e.ID)
 	if err != nil {
@@ -338,8 +366,15 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err != nil {
 		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.Name, err)
 	}
-	if offer, err = e.image(ctx, p, c, offer); err != nil {
+	chosen, err := e.image(ctx, p, c, offer, dir)
+	if err != nil {
 		return protocol.CloudQuote{}, err
+	}
+	offer = chosen.offer
+	// Whoever wants plain Ubuntu gets it without agents, which would be all that a token is for.
+	quota := 0.0
+	if m.o.Tokens != nil && offer.Spec.Image != protocol.CloudStockImage {
+		quota = c.EveryAPIQuota()
 	}
 	if err := m.o.Installable(offer.Arch); err != nil {
 		return protocol.CloudQuote{}, err
@@ -347,7 +382,7 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	var id [6]byte
 	_, _ = rand.Read(id[:])
 	now := time.Now().UTC()
-	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ExpiresAt: now.Add(quoteTTL)}, offer.Image, req.Setup}
+	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ImageNote: chosen.note, EveryAPIQuotaUSD: quota, ExpiresAt: now.Add(quoteTTL)}, offer.Image, chosen.provision, req.Setup}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, old := range m.quotes {
@@ -381,7 +416,7 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 		return protocol.CloudNode{}, cmp.Or(err, errors.New("the credentials for the provider are gone"))
 	}
 	now := time.Now().UTC()
-	rec := store.CloudNodeRecord{Image: q.image, SetupDone: q.setup == "", Node: protocol.CloudNode{
+	rec := store.CloudNodeRecord{Image: q.image, Provision: q.provision, TokenQuotaUSD: q.EveryAPIQuotaUSD, SetupDone: q.setup == "", Node: protocol.CloudNode{
 		ID: q.ID, Spec: q.Spec, Arch: q.Arch, Price: q.Price, Phase: protocol.CloudNodeCreating, CreatedAt: now, HostID: hostID(q.ID),
 	}}
 	e, err := lookup(q.Spec.Provider)
@@ -434,9 +469,9 @@ func (m *Manager) OwnsHost(host string) bool {
 	if !ok {
 		return false
 	}
-	m.mu.Lock()
+	m.mu.RLock()
 	_, owned := m.nodes[id]
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	return owned
 }
 
@@ -689,6 +724,25 @@ func (m *Manager) bringUp(n *node) error {
 	if err != nil {
 		return err
 	}
+	if rec.Provision != "" && !rec.ProvisionDone {
+		if err := m.provision(ctx, n, target); err != nil {
+			return fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err)
+		}
+	}
+	// A node without the token still runs what needs no EveryAPI, so this does not end it.
+	var notes []string
+	if rec.TokenQuotaUSD > 0 && !rec.TokenDone {
+		if err := m.signIn(ctx, n, target); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			m.o.Logger.Warn("cloud node without EveryAPI", "node", id, "error", err)
+			notes = append(notes, "The node is not signed in to EveryAPI: "+err.Error()+".")
+		}
+	}
+	pool := m.o.Pool()
+	repos := nodeRepos(rec.Node.Spec, pool)
+	notes = append(notes, m.openRepos(ctx, n, target, pool, repos)...)
 	if !rec.SetupDone {
 		if err := m.setup(ctx, n, target); err != nil {
 			return fmt.Errorf("the setup script failed: %w", err)
@@ -706,21 +760,22 @@ func (m *Manager) bringUp(n *node) error {
 	if err := m.link(ctx, id); err != nil {
 		return fmt.Errorf("the node's daemon does not answer: %w", err)
 	}
-	note := ""
-	if repo := rec.Node.Spec.Repo; repo != "" {
-		m.detail(n, "Cloning "+repo)
-		cloneCtx, cancel := context.WithTimeout(ctx, cloneTimeout)
-		defer cancel()
-		if err := m.o.Hosts.Call(cloneCtx, hostID(id), protocol.MsgGitCloneReq, map[string]string{"repo": repo}, nil); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			note = "The repository could not be cloned: " + err.Error()
-		}
+	notes = append(notes, m.cloneRepos(ctx, n, repos)...)
+	missing, err := m.checkProviders(ctx, n, wantedProviders(rec, pool))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		// Why there is no sign-in explains why no provider works.
+		return errors.New(strings.Join(append([]string{err.Error() + "."}, notes...), " "))
+	}
+	if len(missing) > 0 {
+		notes = append(notes, "Not ready: "+strings.Join(missing, "; ")+".")
 	}
 	return m.change(n, func(rec *store.CloudNodeRecord) {
 		now := time.Now().UTC()
-		rec.Node.Phase, rec.Node.Detail, rec.Node.ReadyAt, rec.Node.IdleSince, rec.CheckedAt = protocol.CloudNodeReady, note, &now, &now, now
+		rec.Node.Missing = strings.Join(notes, " ")
+		rec.Node.Phase, rec.Node.Detail, rec.Node.ReadyAt, rec.Node.IdleSince, rec.CheckedAt = protocol.CloudNodeReady, "", &now, &now, now
 	})
 }
 
@@ -842,7 +897,80 @@ func (m *Manager) boot(ctx context.Context, n *node, p Provider) error {
 	})
 }
 
-// setup runs the user's script from a file, so that a command in it that reads its input does not swallow the rest of the script.
+// fileScript returns a script that writes content to a file and runs command with it as $f, so that a command in it that reads its input does not swallow the rest. The content is a here-document, because an argument could not hold a script of this size.
+func fileScript(content, command string) string {
+	return "umask 077\nf=$(mktemp) || exit 1\ntrap 'rm -f \"$f\"' EXIT\nbase64 -d >\"$f\" <<'KAJI_SETUP'\n" + wrap(base64.StdEncoding.EncodeToString([]byte(content))) + "KAJI_SETUP\n" + command + " </dev/null\n"
+}
+
+// provision installs the tools that an image would have had.
+func (m *Manager) provision(ctx context.Context, n *node, target sshtunnel.Target) error {
+	layer := m.record(n).Provision
+	m.detail(n, "Installing the tools of the image "+layer)
+	if err := m.install(ctx, target, provisionLayers(layer)...); err != nil {
+		return err
+	}
+	return m.change(n, func(rec *store.CloudNodeRecord) { rec.ProvisionDone = true })
+}
+
+// install puts the tools of image layers on a node.
+func (m *Manager) install(ctx context.Context, target sshtunnel.Target, layers ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
+	// The account exists already, so what belongs to a user goes into its home folder.
+	_, err := m.o.Run(ctx, target, fileScript(provisionScript, `sudo KAJI_SEED="$HOME" bash "$f" install `+strings.Join(layers, " ")))
+	return err
+}
+
+// tokenName names the EveryAPI token and the deploy keys of a node.
+func tokenName(id string) string { return "kaji-node-" + id }
+
+// signIn gives a new node its own EveryAPI token, once. It goes over SSH, because programs on the machine can read the user data at any time, and it is stored on the node only.
+func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) error {
+	rec := m.record(n)
+	m.detail(n, "Signing in to EveryAPI")
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
+	defer cancel()
+	// Ends the token of an attempt that was interrupted, and shows that the account can be used: from here on, the node stays listed until its token is revoked.
+	if err := m.o.Tokens.Revoke(ctx, tokenName(rec.Node.ID)); err != nil {
+		return err
+	}
+	// Saved first, so that a token from a request whose answer is lost is revoked with the node.
+	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenRequested = true }); err != nil {
+		return err
+	}
+	token, err := m.o.Tokens.Issue(ctx, tokenName(rec.Node.ID), rec.Node.Address, rec.TokenQuotaUSD)
+	if err != nil {
+		return err
+	}
+	script, err := tokenScript(token)
+	if err != nil {
+		return err
+	}
+	if _, err := m.o.Run(ctx, target, script); err != nil {
+		// What a tool prints about a key could contain it.
+		return errors.New(strings.ReplaceAll(err.Error(), token.Key, "[key]"))
+	}
+	return m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenDone = true })
+}
+
+// revokeToken ends the EveryAPI token of a node that is to be destroyed.
+func (m *Manager) revokeToken(n *node) error {
+	rec := m.record(n)
+	if !rec.TokenRequested || m.o.Tokens == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, callTimeout)
+	defer cancel()
+	if err := m.o.Tokens.Revoke(ctx, tokenName(rec.Node.ID)); err != nil {
+		return fmt.Errorf("the EveryAPI token %s could not be revoked: %w", tokenName(rec.Node.ID), err)
+	}
+	return m.save(n, func(rec *store.CloudNodeRecord) error {
+		rec.TokenRequested = false
+		return nil
+	})
+}
+
+// setup runs the user's script.
 func (m *Manager) setup(ctx context.Context, n *node, target sshtunnel.Target) error {
 	id := m.record(n).Node.ID
 	script, ok, err := m.o.Secrets.GetInternal(setupKey(id))
@@ -855,8 +983,7 @@ func (m *Manager) setup(ctx context.Context, n *node, target sshtunnel.Target) e
 	m.detail(n, "Running the setup script")
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
-	// A here-document, because an argument could not hold a script of this size.
-	if _, err := m.o.Run(ctx, target, "umask 077\nf=$(mktemp) || exit 1\ntrap 'rm -f \"$f\"' EXIT\nbase64 -d >\"$f\" <<'KAJI_SETUP'\n"+wrap(base64.StdEncoding.EncodeToString([]byte(script)))+"KAJI_SETUP\nbash \"$f\" </dev/null\n"); err != nil {
+	if _, err := m.o.Run(ctx, target, fileScript(script, `bash "$f"`)); err != nil {
 		return err
 	}
 	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.SetupDone = true }); err != nil {
@@ -999,22 +1126,28 @@ func (m *Manager) destroy(n *node) {
 		m.o.Logger.Warn("remove cloud node host", "node", id, "error", err)
 	}
 	for delay := destroyRetry; ; delay = min(delay*2, destroyRetryMax) {
+		// Before the machine, but a token or key that cannot be revoked does not keep the machine and its cost.
+		tokenErr := errors.Join(m.revokeToken(n), m.removeDeployKeys(n))
 		gone, err := m.destroyOnce(rec)
 		if m.ctx.Err() != nil {
 			return
 		}
+		waiting := "Waiting for the provider to delete the machine"
 		if err == nil && gone {
-			if err = m.finish(n); err == nil {
+			if waiting = "The machine is gone"; tokenErr != nil {
+				err = m.endCharge(id)
+			} else if err = m.finish(n); err == nil {
 				return
 			}
 		}
+		err = errors.Join(err, tokenErr)
 		message := ""
 		if err != nil {
 			message = err.Error()
 			m.o.Logger.Warn("destroy cloud node", "node", id, "error", err)
 		}
 		if err := m.save(n, func(rec *store.CloudNodeRecord) error {
-			rec.Node.Error, rec.Node.Detail = message, "Waiting for the provider to delete the machine"
+			rec.Node.Error, rec.Node.Detail = message, waiting
 			return nil
 		}); err != nil {
 			m.o.Logger.Warn("save cloud node", "node", id, "error", err)

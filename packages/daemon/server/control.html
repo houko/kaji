@@ -18,7 +18,7 @@ article.urgent { border-color: var(--warn); }
 .name { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .sub { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .sub.bad { color: var(--bad); }
-.running { color: var(--ok); } .needs_input, .waiting_reset, .sub.warning { color: var(--warn); } .failed, .sub.severe { color: var(--bad); } .waiting { color: var(--bar); } .done, .closed, .archived, .unknown, .offline { color: var(--muted); }
+.running { color: var(--ok); } .needs_input, .waiting_reset, .sub.warning { color: var(--warn); } .failed, .sub.severe { color: var(--bad); } .queued, .waiting, .waiting_input { color: var(--bar); } .done, .closed, .archived, .unknown, .offline { color: var(--muted); }
 .state { font-size: 14px; }
 .problem { color: var(--text); }
 .row > .warning, .row > .severe { font-weight: 600; }
@@ -38,35 +38,47 @@ summary { min-height: 44px; padding: 10px 14px; cursor: pointer; color: var(--mu
 /*page.js*/
 const words = {
   en: {
-    title: "Kaji control center", other: "All daemons ›", summary: (n, r) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running`,
+    title: "Kaji control center", other: "All daemons ›", summary: (n, r, c) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running · ${c} can start now`,
     attention: "Needs you", tasks: "Tasks", quiet: n => `${n} done`, waited: v => `waiting for ${v}`, stuck: v => `stuck: no answer for ${v}`, none: "No sessions", untitled: "Untitled session", eta: v => `due ${v}`, overdue: "overdue", pending: "Start unfinished", stale: "last known",
     off: "This daemon is not a control center. To make it one, run “kaji daemon config set control_center.enabled true” on its computer.",
-    states: { running: "Running", needs_input: "Needs an answer", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", done: "Done", closed: "Closed", archived: "Archived", unknown: "Unknown" },
+    ledger: "Task ledger", older: n => `${n} finished`, needs: v => `asked ${v} ago`, accepted: "accepted", rejected: "rejected", merged: "merged", open: "open", closed: "closed", carried: v => `in ${v}`,
+    states: { queued: "Queued", running: "Running", needs_input: "Needs an answer", waiting_input: "Waiting for you", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", done: "Done", closed: "Closed", archived: "Archived", unknown: "Unknown" },
+    kept: { uncommitted: () => "kept: uncommitted changes", unpushed: k => `kept: ${k.commits} ${k.commits === 1 ? "commit" : "commits"} on no remote`, open_pr: k => `kept: pull request #${k.pullRequest} is open`, unmerged: k => `kept: branch ${k.branch} is not merged`, git_unknown: () => "kept: git could not be read" },
     online: "Online", offline: "Offline", last: "last known", fine: "No shortage reported", unreachable: "Kaji cannot reach this computer. Check that it is switched on and has a network, and that its daemon runs.",
     pressure: { warning: v => `Short of ${v}`, severe: v => `Very short of ${v}` }, resource: { cpu: "CPU", memory: "memory", disk: "disk space", other: "resources" },
     relief: { cpu: "Stop a session there, or wait until it drops.", memory: "Stop a session there, or close other programs.", disk: "Free disk space there. “kaji workspace cleanup preview” lists what can go." },
+    room: (r, c) => `${r} running · ${c} can start now`, noRoom: "0 can start now: ", of: (v, l) => `${v}% of ${l}%`,
+    reasons: { off: "turned off", draining: "restarting", sessions: "session limit reached", cpu: "CPU", memory: "memory", disk: "too little disk space", taint: "only for tasks that tolerate its taints", outdated: "its daemon needs an update", no_answer: "no answer", offline: "offline", no_agents: "no agent is ready: install one or sign in", no_git: "git is not installed" },
   },
   zh: {
-    title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中`,
+    title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r, c) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中 · 现在可再启动 ${c} 个`,
     attention: "需要你处理", tasks: "任务", quiet: n => `${n} 个已完成`, waited: v => `已等待 ${v}`, stuck: v => `卡住：${v}无人答复`, none: "没有会话", untitled: "未命名会话", eta: v => `预计 ${v} 完成`, overdue: "已逾期", pending: "启动未完成", stale: "最后已知状态",
     off: "此守护进程不是控制中心。要启用，请在其电脑上运行 “kaji daemon config set control_center.enabled true”。",
-    states: { running: "运行中", needs_input: "等待答复", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", done: "已完成", closed: "已关闭", archived: "已归档", unknown: "未知" },
+    ledger: "任务台账", older: n => `${n} 个已结束`, needs: v => `${v}前提问`, accepted: "已验收", rejected: "验收未通过", merged: "已合并", open: "未合并", closed: "已关闭", carried: v => `已随 ${v} 发布`,
+    states: { queued: "排队中", running: "运行中", needs_input: "等待答复", waiting_input: "等待你的消息", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", done: "已完成", closed: "已关闭", archived: "已归档", unknown: "未知" },
+    kept: { uncommitted: () => "保留：有未提交的更改", unpushed: k => `保留：${k.commits} 个提交不在任何远程仓库`, open_pr: k => `保留：拉取请求 #${k.pullRequest} 未关闭`, unmerged: k => `保留：分支 ${k.branch} 未合并`, git_unknown: () => "保留：无法读取 git" },
     online: "在线", offline: "离线", last: "最后已知", fine: "未报告资源不足", unreachable: "Kaji 无法连接这台电脑。请检查它是否已开机并联网，以及守护进程是否正在运行。",
     pressure: { warning: v => `${v}紧张`, severe: v => `${v}严重不足` }, resource: { cpu: "CPU ", memory: "内存", disk: "磁盘空间", other: "资源" },
     relief: { cpu: "停止其上的一个会话，或等待负载下降。", memory: "停止其上的一个会话，或关闭其他程序。", disk: "请在其上清理磁盘空间。“kaji workspace cleanup preview” 会列出可清理的内容。" },
+    room: (r, c) => `${r} 个运行中 · 现在可再启动 ${c} 个`, noRoom: "现在无法启动新会话：", of: (v, l) => `${v}%，上限 ${l}%`,
+    reasons: { off: "已关闭", draining: "正在重启", sessions: "会话数已达上限", cpu: "CPU", memory: "内存", disk: "磁盘空间不足", taint: "仅接收容忍其污点的任务", outdated: "守护进程需要更新", no_answer: "没有响应", offline: "离线", no_agents: "没有可用的智能体：请安装或登录", no_git: "未安装 git" },
   },
   ja: {
-    title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r}`,
+    title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r, c) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r} · いま ${c} 件開始可能`,
     attention: "対応が必要", tasks: "タスク", quiet: n => `完了 ${n}`, waited: v => `${v}待機中`, stuck: v => `停滞: ${v}回答なし`, none: "セッションなし", untitled: "無題のセッション", eta: v => `期限 ${v}`, overdue: "期限超過", pending: "開始が未完了", stale: "最後に確認した状態",
     off: "このデーモンはコントロールセンターではありません。有効にするには、そのコンピュータで「kaji daemon config set control_center.enabled true」を実行してください。",
-    states: { running: "実行中", needs_input: "回答待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", done: "完了", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
+    ledger: "タスク台帳", older: n => `終了 ${n}`, needs: v => `${v}前に質問`, accepted: "検収済み", rejected: "検収不合格", merged: "マージ済み", open: "オープン", closed: "クローズ", carried: v => `${v} に収録`,
+    states: { queued: "待ち行列", running: "実行中", needs_input: "回答待ち", waiting_input: "メッセージ待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", done: "完了", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
+    kept: { uncommitted: () => "保持：未コミットの変更", unpushed: k => `保持：どのリモートにもないコミット ${k.commits} 件`, open_pr: k => `保持：プルリクエスト #${k.pullRequest} がオープン`, unmerged: k => `保持：ブランチ ${k.branch} が未マージ`, git_unknown: () => "保持：git を読み取れません" },
     online: "オンライン", offline: "オフライン", last: "最後の状態", fine: "リソース不足の報告なし", unreachable: "Kaji はこのコンピュータに接続できません。電源とネットワーク、デーモンが動いているかを確認してください。",
     pressure: { warning: v => `${v}不足`, severe: v => `深刻な${v}不足` }, resource: { cpu: " CPU ", memory: "メモリ", disk: "ディスク", other: "リソース" },
     relief: { cpu: "そこのセッションを停止するか、負荷が下がるのを待ってください。", memory: "そこのセッションを停止するか、ほかのアプリを終了してください。", disk: "ディスクの空きを増やしてください。「kaji workspace cleanup preview」で削除できるものを確認できます。" },
+    room: (r, c) => `実行中 ${r} · いま ${c} 件開始可能`, noRoom: "いまは開始できません：", of: (v, l) => `${v}%（上限 ${l}%）`,
+    reasons: { off: "オフ", draining: "再起動中", sessions: "セッション数が上限に到達", cpu: "CPU", memory: "メモリ", disk: "ディスクの空き不足", taint: "テイントを許容するタスクのみ", outdated: "デーモンの更新が必要", no_answer: "応答なし", offline: "オフライン", no_agents: "使えるエージェントがありません：インストールかログインが必要", no_git: "git が未インストール" },
   },
 };
 const t = start(words);
-const order = ["needs_input", "failed", "running", "waiting", "waiting_reset", "done", "closed"];
+const order = ["needs_input", "failed", "waiting_input", "running", "waiting", "waiting_reset", "done", "closed"];
 const urgent = s => s.state === "needs_input" || s.state === "failed";
 const quiet = s => s.state === "done" || s.state === "closed";
 const rank = s => (order.indexOf(s.state) + order.length + 1) % (order.length + 1);
@@ -82,32 +94,49 @@ function duration(seconds) {
   return hours ? unit(hours, "hour") + (minutes % 60 ? " " + unit(minutes % 60, "minute") : "") : unit(minutes, "minute");
 }
 
+const when = at => new Date(at).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+
 function sessionRow(s, host) {
   // What an offline computer last said must not look like what happens now.
   const wait = s.wait && duration(s.wait.ageSeconds), stuck = wait && s.wait.stuck && !s.old;
-  const r = row(s.title || t.untitled, badge(s.old ? "unknown" : s.state, t.states[s.state] || s.state), join(host, s.old && t.last, s.task, s.provider, s.model, wait && !stuck && t.waited(wait)));
+  const r = row(s.title || t.untitled, badge(s.old ? "unknown" : s.state, t.states[s.state] || s.state), join(host, s.old && t.last, s.task, s.provider, s.model, wait && !stuck && t.waited(wait), s.kept && t.kept[s.kept.cause]?.(s.kept)));
   if (stuck) r.append(el("div", "sub bad", t.stuck(wait)));
   return r;
 }
 function taskRow(k) {
   const state = k.pending ? "needs_input" : k.state || "unknown";
-  const eta = k.eta && t.eta(new Date(k.eta).toLocaleString([], { dateStyle: "short", timeStyle: "short" }));
+  const eta = k.eta && t.eta(when(k.eta));
   const r = row(join(k.key, k.title), badge(k.hostOffline ? "unknown" : state, k.pending ? t.pending : t.states[state] || state), join(k.hostName, k.hostOffline && t.stale, eta));
   if (k.overdue) r.append(el("div", "sub bad", t.overdue));
   return r;
 }
-// The hosts whose quiet sessions are unfolded, so that an update does not fold them again.
+const ended = k => k.status === "done" || k.status === "archived";
+function ledgerRow(k) {
+  const state = k.status.replace("-", "_"), known = t.states[state] || k.status, pr = (k.pullRequests || []).at(-1), done = !ended(k) && k.progress?.total && `${k.progress.done}/${k.progress.total}`;
+  const label = k.status === "archived" && k.outcome ? join(known, t.states[k.outcome]) : known;
+  return row(join(k.key, k.title || t.untitled), badge(k.hostOffline && !ended(k) ? "unknown" : state, label), join(k.hostName, k.hostOffline && t.stale, k.needs?.length && t.needs(duration(k.needs[0].ageSeconds || 0)), done, k.branch, pr && join(`#${pr.number} ${t[pr.state] || ""}`.trim(), pr.rollout && t.carried(pr.rollout.version)), k.acceptance && t[k.acceptance.status], when(k.updatedAt)));
+}
+// What is unfolded, by the host or "ledger", so that an update does not fold it again.
 const unfolded = new Set();
+// roomOf says how many sessions can start on a host now, or why none can.
+function roomOf(p) {
+  const l = p?.load, caps = l?.caps || {}, running = (l?.running || 0) + (l?.reserved || 0);
+  if (!p?.reason && l) return t.room(running, l.slots ?? "?");
+  const reason = p?.reason || "no_answer", used = { cpu: [l?.cpuPercent, caps.maxCpuPercent], memory: [l?.memoryPercent, caps.maxMemoryPercent] }[reason];
+  return t.noRoom + (t.reasons[reason] || reason) + (used && Number.isFinite(used[0]) ? " " + t.of(Math.round(used[0]), used[1]) : "");
+}
+function fold(id, label, rows) {
+  const more = el("details", "", el("summary", "", label), ...rows);
+  more.open = unfolded.has(id);
+  more.addEventListener("toggle", () => more.open ? unfolded.add(id) : unfolded.delete(id));
+  return more;
+}
 function hostSection(h) {
   const id = h.hostId || "", busy = h.sessions.filter(s => !quiet(s)), rest = h.sessions.filter(quiet);
   const card = el("article", "", ...busy.map(s => sessionRow(s, "")));
-  if (rest.length) {
-    const more = el("details", "", el("summary", "", t.quiet(rest.length)), ...rest.map(s => sessionRow(s, "")));
-    more.open = unfolded.has(id);
-    more.addEventListener("toggle", () => more.open ? unfolded.add(id) : unfolded.delete(id));
-    card.append(more);
-  }
+  if (rest.length) card.append(fold(id, t.quiet(rest.length), rest.map(s => sessionRow(s, ""))));
   if (!h.sessions.length) card.append(el("div", "empty", t.none));
+  if (h.online) card.prepend(el("div", "row sub", roomOf(h.placement)));
   if (h.error) card.prepend(el("div", "row sub", h.online ? "" : el("div", "problem", t.unreachable), h.error));
   // Which resource is short is unknown for a daemon that reports only how short it is.
   const level = h.online && h.load && t.pressure[h.load.level], kind = h.load?.pressure?.kind;
@@ -129,8 +158,14 @@ poll("control.json", data => {
   const parts = [];
   if (waiting.length) parts.push(section(t.attention, "", el("article", "urgent", ...waiting.map(([s, host]) => sessionRow(s, host)))));
   if (tasks.length) parts.push(section(t.tasks, "", el("article", "", ...tasks.map(taskRow))));
-  $("content").replaceChildren(...parts, ...hosts.map(hostSection));
-  $("summary").textContent = t.summary(waiting.length, hosts.flatMap(h => h.sessions).filter(s => !s.old && s.state === "running").length);
+  const records = data.ledger || [], past = records.filter(ended), ledger = [];
+  if (records.length) {
+    const card = el("article", "", ...records.filter(k => !ended(k)).map(ledgerRow));
+    if (past.length) card.append(fold("ledger", t.older(past.length), past.map(ledgerRow)));
+    ledger.push(section(t.ledger, "", card));
+  }
+  $("content").replaceChildren(...parts, ...hosts.map(hostSection), ...ledger);
+  $("summary").textContent = t.summary(waiting.length, hosts.flatMap(h => h.sessions).filter(s => !s.old && s.state === "running").length, hosts.reduce((n, h) => n + (h.online && !h.placement?.reason && h.placement?.load?.slots || 0), 0));
 }, () => $("content").replaceChildren());
 </script>
 </body>

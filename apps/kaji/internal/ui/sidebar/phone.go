@@ -380,16 +380,18 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 	})
 	idx := newSidebarIndex(cx, app, order.Get, cursor.Get)
 	l := phoneList{order: order.Get, cursor: cursor.Get, selecting: selecting, swipes: &ui.SwipeActionsGroup{}, leave: func() { app.SidebarOpen.Set(false) }, idx: idx}
-	// A phone's keyboard or a narrow desktop window holds the list still as the sidebar does.
-	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus, false) })
+	// A finger, a phone's keyboard or a narrow desktop window holds the list still as the sidebar does.
+	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus|state.FreezeTouch, false) })
+	hand := phone.NewListHold(cx, func(held bool) { sh.FreezeSidebar(state.FreezeTouch, held) })
 	isEmpty := func() bool {
 		return !slices.ContainsFunc(sections.Get(), func(sec state.SidebarSection) bool { return len(sec.Workspaces) > 0 })
 	}
 	list := core.View{
 		TestID: "sidebar-list", Focusable: func() bool { return true }, LabelFunc: func() string { return locales.NavWorkspaces(cx) },
-		StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(-2)} },
-		OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
-		OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
+		StyleFunc:      func() core.Style { return core.Style{FocusVisible: ui.FocusRing(-2)} },
+		OnTouchCapture: hand.OnTouch,
+		OnMouseEnter:   func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
+		OnMouseLeave:   func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
 		OnFocusIn: func() {
 			listFocused.Set(true)
 			sh.FreezeSidebar(state.FreezeFocus, true)
@@ -418,6 +420,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 		// The host pushes its changes one by one, so there is no single answer to wait for.
 		cx.AfterFunc(800*time.Millisecond, func() { refreshing.Set(false) })
 	}
+	page = hand.Scrolls(page)
 	return core.Group{
 		phoneLabelFilter(cx, app),
 		page,

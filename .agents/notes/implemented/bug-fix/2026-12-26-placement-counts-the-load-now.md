@@ -15,8 +15,9 @@ Two more things were wrong with what placement knew and showed:
 
 - **git clones when `gh` has no API quota left.** It uses gh's account through `gh auth git-credential` and needs no API. Only a rate limit leads there; every other failure of `gh` stands.
 - **One order decides both what is next and where work goes** (`placement.Compare`): a host with a free slot before one without, then the lower share of its limits in whole percent, then more free slots, then fewer sessions, then the order of the list, which begins with the daemon that places. No host is preferred for having the project or for being the user's own.
-- **`HostLoad.slots` counts the room that is left now.** What the machine has free below its CPU, memory and disk limits, whoever uses the rest, is divided by what a session is expected to take: one core, 2 GB of memory and 2 GB of disk (`protocol.SessionCores` and the constants beside it). Reservations are taken off, as the readings do not show them yet. The limit of sessions only caps the result. The daemon counts, so placement, the command line, the app and [the status page](../feature/2026-12-26-status-page-explains-the-fleet.md) name the same number.
+- **`HostLoad.slots` counts the room that is left now.** What the machine has free below its CPU, memory and disk limits, whoever uses the rest, is divided by what a session is expected to take: one core, 2 GB of memory and 2 GB of disk. `placement.session_cores`, `session_memory_gb` and `session_disk_gb` change that for a host whose projects need more or less. Reservations are taken off, as the readings do not show them yet. The limit of sessions only caps the result. The daemon counts, so placement, the command line, the app and [the status page](../feature/2026-12-26-status-page-explains-the-fleet.md) name the same number.
 - **A load average above the number of cores puts a host last but never closes it.** It raises the score and leaves no slot. This keeps [the rule that an idle host takes work](2026-12-26-an-idle-host-takes-placed-work.md) after a burst, when no other host is better.
+- **A host without Git or without a ready agent takes no work**, whatever its load, and says so. No session could start there.
 - **Each decision is one line with every host in it**, including those that were passed over and their own words for it. It is in the daemon's log, in `CreateWorkspaceResponse.placedBecause`, with the receipt of a keyed request, and as `why` and `last` in the placement status that `kaji cluster load` prints.
 
 ## Alternatives considered
@@ -37,4 +38,4 @@ Two more things were wrong with what placement knew and showed:
 
 ## Verification
 
-`TestIdleHostWinsOverBusyLaptops` and `TestWhyPlaced` rebuild the hosts of that evening, and `TestFreeSlotsComeFromTheLoadNow` covers the slots. `TestCloneGoesOnWithoutAPIQuota` uses a fake `gh` that has no quota left. `model.test.js` checks that the page shows the number of the daemon.
+`TestIdleHostWinsOverBusyLaptops` and `TestWhyPlaced` rebuild the hosts of that evening, and `TestFreeSlotsComeFromTheLoadNow` covers the slots and the settings behind them, and `TestGaugeNeedsGitAndAnAgent` the hosts on which nothing can start. `TestCloneGoesOnWithoutAPIQuota` uses a fake `gh` that has no quota left. `model.test.js` checks that the page shows the number of the daemon.

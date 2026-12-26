@@ -212,6 +212,9 @@ type ChangeRequestStatus struct {
 	// MergeStateStatus is the forge's merge readiness: GitHub's mergeStateStatus (CLEAN, BEHIND, BLOCKED, DIRTY, UNSTABLE, ...) or GitLab's detailed_merge_status (mergeable, need_rebase, conflict, ...).
 	MergeStateStatus  string `json:"mergeStateStatus,omitempty"`
 	UnresolvedThreads int    `json:"unresolvedThreads,omitempty"`
+	Title             string `json:"title,omitempty"`
+	// MergeCommit is the commit a merged change request ended in on its base branch.
+	MergeCommit string `json:"mergeCommit,omitempty"`
 }
 
 // ChangeRequestActivity is a comment, inline comment, review or approval seen on a watched change request.

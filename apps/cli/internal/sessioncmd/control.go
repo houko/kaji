@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlLinkCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlTestCmd(), newControlLinkCmd())
 	return cmd
 }
 
@@ -61,15 +61,26 @@ func newControlStatusCmd() *cobra.Command {
 				pages := cmdutil.ControlPages(ctx, cl)
 				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
+					var kept [][]string
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
-							sum.Sessions[s.State]++
+							if !protocol.SessionStateFinished(s.State) {
+								sum.Sessions[s.State]++
+							}
+							if s.Kept != nil {
+								kept = append(kept, []string{s.ID, cmdutil.OrDash(cmdutil.OneLine(s.Title, 40)), h.Name, s.Kept.Text()})
+							}
 						}
 						hosts = append(hosts, sum)
 					}
 					printControl(hosts, st.Tasks, st.NeedsInput)
-					printRepositories(st.Repositories)
+					if len(kept) > 0 {
+						fmt.Println("\nFinished sessions that are kept:")
+						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
+					}
+					printRepositories(st.Repositories, st.GitHubHook)
+					printDelivery(st.Delivery)
 					switch {
 					case !st.Webhook:
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
@@ -112,6 +123,41 @@ func newControlDigestCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&send, "send", false, "Also send the digest to the webhook")
+	return cmd
+}
+
+func newControlTestCmd() *cobra.Command {
+	var event string
+	cmd := &cobra.Command{
+		Use:   "test",
+		Short: "Send a sample event to the webhook and show what the receiver answers",
+		Long:  "Send a sample event to the webhook of the control center, signed like every other, and show what the receiver answers. The event has \"test\": true and made-up content. It is sent once, at once and also when control_center.events leaves its type out. The command fails when the receiver does not accept it.",
+		Example: "  kaji control test\n" +
+			"  kaji control test --event pr.merged",
+		Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.TestControlWebhook(ctx, event)
+				if protocol.IsUnsupportedRPCError(err) {
+					return fmt.Errorf("the daemon %s is too old for kaji control test; update it first", cl.ServerInfo().Version)
+				}
+				if err != nil {
+					return err
+				}
+				if res.LeftOut {
+					fmt.Fprintf(os.Stderr, "control_center.events leaves %s out, so real events of this type are not sent.\n", res.Event.Type)
+				}
+				if res.Error != "" {
+					return fmt.Errorf("the sample %s was not delivered: %s", res.Event.Type, res.Error)
+				}
+				cmdutil.PrintOutputIDs(res, []string{res.Event.ID}, func() {
+					fmt.Printf("The receiver accepted the sample %s with status %d in %d ms (id %s).\n", res.Event.Type, res.Status, res.DurationMillis, res.Event.ID)
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&event, "event", "", "Type of the event: "+strings.Join(protocol.ControlTestTypes, ", ")+" (default "+protocol.HookControlTest+")")
 	return cmd
 }
 
@@ -283,16 +329,28 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		if h.Error != "" {
 			state += ": " + cmdutil.OneLine(h.Error, 60)
 		}
-		if h.Load != nil {
-			load = h.Load.Level
+		room := "-"
+		if h.Online {
+			load = protocol.PressureNone
+			if h.Load != nil {
+				load = h.Load.Level
+			}
+			switch p := h.Placement; {
+			case p == nil:
+				room = "unknown"
+			case p.Reason != "":
+				room = "0: " + protocol.PlacementReasonText(p.Reason, p.Load, protocol.HostRules{})
+			case p.Load != nil && p.Load.Slots != nil:
+				room = fmt.Sprintf("%d (cap %d)", *p.Load.Slots, p.Load.Caps.MaxSessions)
+			}
 		}
 		var counts []string
 		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
 			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
 		}
-		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load})
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), room, load})
 	}
-	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "CAN START NOW", "PRESSURE"}, rows)
 	fmt.Println()
 	if len(waiting) > 0 {
 		rows = rows[:0]
@@ -347,8 +405,15 @@ func controlState(t protocol.ControlTask) string {
 	return state
 }
 
-// printRepositories lists the repositories whose pull requests are watched.
-func printRepositories(repos []protocol.WatchedRepository) {
+// printRepositories lists the repositories whose pull requests are watched, and whether GitHub's webhooks can arrive.
+func printRepositories(repos []protocol.WatchedRepository, hook *protocol.GitHubHookStatus) {
+	if hook != nil {
+		state := "open"
+		if hook.Error != "" {
+			state = "not open (" + hook.Error + ")"
+		}
+		fmt.Printf("\nGitHub webhook: %s%s, %s\n", hook.Listen, protocol.GitHubHookPath, state)
+	}
 	if len(repos) == 0 {
 		return
 	}
@@ -358,10 +423,29 @@ func printRepositories(repos []protocol.WatchedRepository) {
 		if r.ReadAt != nil {
 			read = r.ReadAt.Local().Format("2006-01-02 15:04:05")
 		}
-		rows = append(rows, []string{r.Repository, read, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
+		delivered := "-"
+		if r.DeliveredAt != nil {
+			delivered = r.DeliveredAt.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{r.Repository, read, delivered, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
 	}
 	fmt.Println()
-	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "ERROR"}, rows)
+	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "LAST DELIVERY", "ERROR"}, rows)
+}
+
+// printDelivery says how the deliveries to the webhook go.
+func printDelivery(d *protocol.WebhookDelivery) {
+	if d == nil {
+		return
+	}
+	last := "nothing delivered since the daemon started"
+	if d.DeliveredAt != nil {
+		last = "last delivery " + d.DeliveredAt.Local().Format("2006-01-02 15:04:05")
+	}
+	fmt.Printf("\nWebhook: %s, %d waiting\n", last, d.Waiting)
+	if d.Error != "" {
+		fmt.Printf("The last attempt failed: %s\n", cmdutil.OneLine(d.Error, 200))
+	}
 }
 
 // printPullRequestEvents lists what happened to pull requests since the last periodic digest.

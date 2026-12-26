@@ -61,7 +61,7 @@ func TestBareKajiGivesUpOnADaemonThatIsStuck(t *testing.T) {
 func TestBareKajiShowsTheHosts(t *testing.T) {
 	d := startCLIDaemon(t)
 	out, err := runCLI(t, "--host", d.Addr())
-	if err != nil || !strings.Contains(out, "Daemon running at "+d.Addr()) || !strings.Contains(out, "1 online") {
+	if err != nil || !strings.Contains(out, "running at "+d.Addr()) || !strings.Contains(out, "1 online") || !strings.Contains(out, "Providers") || strings.Contains(out, "no answer yet") {
 		t.Fatalf("kaji = %q, %v", out, err)
 	}
 }

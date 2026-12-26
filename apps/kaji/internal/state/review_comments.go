@@ -390,6 +390,7 @@ func (r *ReviewNotesState) QuoteToComposer(c ReviewComment) {
 // ShowThreads opens the Review pane's comment column on the pull request threads.
 func (r *ReviewNotesState) ShowThreads() {
 	r.Filter.Set(ReviewCommentsPR)
+	r.Fold.Set(ReviewCommentsOpen)
 	r.app.ShowReviewPane()
 }
 

@@ -341,8 +341,10 @@ func TestCompactionRunsInTheWorker(t *testing.T) {
 				if err != nil || !idle(a) {
 					return false
 				}
-				detail = page.Rows[len(page.Rows)-1].Item.Compaction
-				return detail != nil
+				// The session is idle a moment before the row has the result, and until then the row is streaming.
+				item := page.Rows[len(page.Rows)-1].Item
+				detail = item.Compaction
+				return detail != nil && !item.Streaming
 			})
 			if provider == "pi" && detail.BeforeTokens != 182000 {
 				t.Fatalf("the reported context must reach the timeline: %+v", detail)
