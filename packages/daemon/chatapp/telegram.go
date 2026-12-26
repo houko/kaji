@@ -16,6 +16,9 @@ import (
 // telegramLimit is the longest message Telegram takes.
 const telegramLimit = 4096
 
+// telegramOf stands between the ID of the bot and the number of a message. Every bot counts the messages of its conversations from 1, so the number alone would name an old message once another bot takes over.
+const telegramOf = "/"
+
 type telegram struct {
 	token  string
 	server string
@@ -91,7 +94,7 @@ func telegramMessage(m *models.Message, me *models.BotFullInfo) (Message, bool) 
 		return Message{}, false
 	}
 	out := Message{
-		Address: Address{Chat: strconv.FormatInt(m.Chat.ID, 10), Message: strconv.Itoa(m.ID)},
+		Address: Address{Chat: strconv.FormatInt(m.Chat.ID, 10), Message: strconv.FormatInt(me.ID, 10) + telegramOf + strconv.Itoa(m.ID)},
 		From:    Person{ID: strconv.FormatInt(m.From.ID, 10), Username: m.From.Username, Name: strings.TrimSpace(m.From.FirstName + " " + m.From.LastName)},
 		Text:    strings.TrimSpace(m.Text + m.Caption),
 	}
@@ -151,6 +154,6 @@ func (t *telegram) Typing(ctx context.Context, to Address) error {
 func telegramAddress(to Address) (chat int64, thread, message int) {
 	chat, _ = strconv.ParseInt(to.Chat, 10, 64)
 	thread, _ = strconv.Atoi(to.Thread)
-	message, _ = strconv.Atoi(to.Message)
+	message, _ = strconv.Atoi(to.Message[strings.LastIndex(to.Message, telegramOf)+1:])
 	return chat, thread, message
 }

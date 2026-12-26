@@ -32,6 +32,7 @@ const (
 	typingEvery      = 4 * time.Second
 	typingLongest    = 30 * time.Minute
 	refusedPerChat   = 5
+	outsideNameLimit = 64
 )
 
 // chats receives and answers what people write to the bots in chat services.
@@ -57,9 +58,14 @@ type chatRun struct {
 	url string
 	// typing stops showing, per message, that an answer is being written.
 	typing map[string]context.CancelFunc
+	// asked is who wrote each message that is not answered yet. After a restart nobody is known.
+	asked map[string]chatapp.Person
 }
 
-type chatLogin struct{ app, secret string }
+type chatLogin struct {
+	kind        protocol.BotConnectorKind
+	app, secret string
+}
 
 func (s *Service) newChatApp(kind protocol.BotConnectorKind, login chatLogin) chatapp.App {
 	switch kind {
@@ -104,7 +110,7 @@ func (s *Service) syncChats() {
 					continue
 				}
 				if _, token, ok, err := s.deps.Store.GetBotConnector(c.ID); err == nil && ok && token != "" {
-					want[c.ID], logins[c.ID] = c, chatLogin{c.AppID, token}
+					want[c.ID], logins[c.ID] = c, chatLogin{c.Kind, c.AppID, token}
 				}
 			}
 		}
@@ -121,7 +127,7 @@ func (s *Service) syncChats() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &chatRun{app: s.newChatApp(c.Kind, logins[id]), login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}}
+		run := &chatRun{app: s.newChatApp(c.Kind, logins[id]), login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}, asked: map[string]chatapp.Person{}}
 		s.chats.runs[id] = run
 		s.chats.done.Go(func() { s.listen(run, id) })
 	}
@@ -274,6 +280,9 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			where = " in " + m.Place
 		}
 		service := connectorService(conn.Kind)
+		s.chats.mu.Lock()
+		run.asked[ref] = m.From
+		s.chats.mu.Unlock()
 		s.showTyping(run, ref, m.Address)
 		_, err := s.chat(run.ctx, protocol.BotChatRequest{
 			BotID:          conn.BotID,
@@ -285,6 +294,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			s.stopTyping(run, ref)
+			s.askedBy(run, ref)
 			say("This cannot be answered right now.")
 		}
 	}
@@ -315,7 +325,12 @@ func (s *Service) chatCallerAllowed(conn protocol.BotConnector, from chatapp.Per
 			return false
 		}
 		who := strings.TrimSpace(r.Principal)
-		return who == "*" && conn.ChannelOrRepo != "" || who == from.ID || from.Username != "" && strings.EqualFold(strings.TrimPrefix(who, "@"), from.Username)
+		if who == "*" && conn.ChannelOrRepo != "" || who == from.ID {
+			return true
+		}
+		// A number alone is an ID. Discord lets people take the number of somebody else as their name.
+		name, named := strings.CutPrefix(who, "@")
+		return from.Username != "" && strings.EqualFold(name, from.Username) && (named || strings.Trim(name, "0123456789") != "")
 	}), nil
 }
 
@@ -463,10 +478,32 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	}
 	if run != nil {
 		s.stopTyping(run, ref)
+		if who, known := s.askedBy(run, ref); known && !s.mayStillAsk(connID, who) {
+			return
+		}
 		if text != "" {
 			s.sendChat(run, connID, to, text)
 		}
 	}
+}
+
+// askedBy takes out who wrote a message that is answered now.
+func (s *Service) askedBy(run *chatRun, ref string) (chatapp.Person, bool) {
+	s.chats.mu.Lock()
+	defer s.chats.mu.Unlock()
+	who, ok := run.asked[ref]
+	delete(run.asked, ref)
+	return who, ok
+}
+
+// mayStillAsk reports whether an answer may go to a person who could ask when the work began.
+func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
+	conn, _, ok, err := s.deps.Store.GetBotConnector(connID)
+	if err != nil || !ok {
+		return false
+	}
+	allowed, err := s.chatCallerAllowed(conn, who)
+	return err == nil && allowed
 }
 
 // askInKaji tells the person who asked that the work waits for the owner.
