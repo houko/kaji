@@ -582,7 +582,8 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 	switch {
 	case ev.Type == protocol.HookHostPressure && ev.Host == nil,
 		ev.Type == protocol.HookHostGC && ev.GC == nil,
-		ev.Type != protocol.HookHostPressure && ev.Type != protocol.HookHostGC && ev.Session == nil:
+		ev.Type == protocol.HookWorktreeCleanup && ev.Cleanup == nil,
+		!slices.Contains([]string{protocol.HookHostPressure, protocol.HookHostGC, protocol.HookWorktreeCleanup}, ev.Type) && ev.Session == nil:
 		return
 	case slices.Contains(protocol.PullRequestEventTypes, ev.Type):
 		// The center watches the repositories itself. A merge may be known to the host first, or be on another forge.

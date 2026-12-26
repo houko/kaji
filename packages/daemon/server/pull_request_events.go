@@ -193,6 +193,7 @@ func (p *pullRequestEvents) owners() []repowatch.Owner {
 func (p *pullRequestEvents) sessionMerged(snap protocol.SessionSnapshot, ref protocol.ChangeRequestRef) {
 	s := p.d.hookSession(snap)
 	p.d.eventHooks.record(protocol.HookEvent{Type: protocol.HookPRMerged, Session: &s, PullRequest: &protocol.HookPullRequest{ChangeRequestRef: ref, State: protocol.PRChangeMerged}}, false)
+	p.d.pullRequestMerged(protocol.HookPullRequest{ChangeRequestRef: ref}, s.WorkspaceID)
 	p.watcher.Merged(ref, repowatch.Owner{ServerID: p.d.cfgMgr.ServerID(), Session: s})
 }
 
@@ -208,6 +209,13 @@ func (p *pullRequestEvents) emit(ev repowatch.Event) {
 	}
 	local := h == c.local
 	c.mu.Unlock()
+	if ev.Type == protocol.HookPRMerged {
+		workspace := ""
+		if local && s != nil {
+			workspace = s.WorkspaceID
+		}
+		p.d.pullRequestMerged(ev.PullRequest, workspace)
+	}
 	if local {
 		// The event webhook reports on this daemon only.
 		p.d.eventHooks.sender.Emit(out)

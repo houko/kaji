@@ -2551,6 +2551,8 @@ cleanupKeepOpenPR:
   message: Pull request open
 cleanupKeepUnpushed:
   message: Unpushed commits
+cleanupKeepUnmerged:
+  message: Commits that were not merged
 cleanupKeepLocalFiles:
   message: Local files not in the main checkout
 cleanupKeepNestedRepository:

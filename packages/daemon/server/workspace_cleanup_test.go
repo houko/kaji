@@ -236,8 +236,11 @@ func TestWorkspaceCleanupProjectOverrideAndMergedLatch(t *testing.T) {
 	}
 	waitSetupDone(t, d, resp.Workspace.ID)
 	ws := backdateWorkspace(t, d, resp.Workspace.ID, 10)
-	if d.mergedCleanupRuleOn() {
-		t.Fatal("merged rule on by default")
+	if !d.mergedCleanupRuleOn() {
+		t.Fatal("merged rule off by default")
+	}
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = false }); err != nil {
+		t.Fatal(err)
 	}
 
 	// A project's custom merged rule alone keeps the auto-archive latch watching.

@@ -20,6 +20,7 @@ const (
 	HookSessionState    = "session.state"    // the session's state changed, to done too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
 	HookHostGC          = "host.gc"          // garbage collection freed disk space
+	HookWorktreeCleanup = "worktree.cleanup" // the worktree of a merged pull request was removed, or stays and why
 
 	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
 	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
@@ -32,7 +33,7 @@ const (
 var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = append([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC}, PullRequestEventTypes...)
+var EventWebhookTypes = append([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes...)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -213,12 +214,31 @@ type HookEvent struct {
 	Host *HookHost `json:"host,omitempty"`
 	// GC is set on host.gc.
 	GC *GCSummary `json:"gc,omitempty"`
+	// Cleanup is set on worktree.cleanup.
+	Cleanup *HookCleanup `json:"cleanup,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Error says why a host is offline, when known.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
+}
+
+// HookCleanup is what became of the worktree of a merged pull request.
+type HookCleanup struct {
+	WorkspaceID string `json:"workspaceId"`
+	Title       string `json:"title,omitempty"`
+	Path        string `json:"path"`
+	Branch      string `json:"branch,omitempty"`
+	// PullRequest is the URL of the pull request.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// Outcome is removed, kept or failed. Keep is the cause of kept, and Why says it, or the error, in plain words.
+	Outcome WorkspaceCleanupOutcome   `json:"outcome"`
+	Keep    WorkspaceCleanupKeepCause `json:"keep,omitempty"`
+	Why     string                    `json:"why,omitempty"`
+	// BranchKept is set when the branch stays although the worktree is gone.
+	BranchKept string `json:"branchKept,omitempty"`
+	FreedBytes int64  `json:"freedBytes,omitempty"`
 }
 
 // HookSession identifies the session of an event. It carries no conversation text.

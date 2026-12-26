@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- When a pull request is merged, Kaji removes its worktree and branch and archives its sessions by itself, also if this was switched off before; it keeps a worktree with unsaved work and says why, and Settings can switch it off.
 - Kaji frees disk space by itself, every few hours and when the disk runs low: old versions of its daemon, worktrees of workspaces archived a week ago without unsaved work, build caches over 20 GB and leftover temporary files; `kaji gc --dry-run` shows what would go.
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.

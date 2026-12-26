@@ -8,18 +8,18 @@ With the cleanup rule for merged pull requests on, a merge seen on the forge arc
 
 ## Decision
 
-`autoArchiveIfSafe` asks `evaluateWorkspace`, the decision that the preview, the daily run and a cleanup by hand share. It keeps its own checks that the merged head is the local one and that the tree is clean and in sync. The only difference is `cleanupMode.merged`, which leaves out the hour of grace after the last activity: at merge time something almost always just happened, and the rule would never act.
+The cleanup after a merge asks `evaluateWorkspace`, the decision that the preview, the daily run and a cleanup by hand share. The only difference is `cleanupMode.merged`, which leaves out the hour of grace after the last activity: at merge time something almost always just happened, and the rule would never act.
 
-A workspace that is kept is logged with the reason and nothing else happens. No error is shown, and the workspace does not count as archived for this pull request. The daily run takes it once nothing works there and an hour has passed.
+A workspace that is kept does not count as archived for this pull request. It is looked at again every 10 minutes and goes once nothing works there and an hour has passed. [A merge removes the worktree](../feature/2026-12-27-a-merge-removes-the-worktree.md) owns the rest: what counts as merged, the branch and the report.
 
 ## Alternatives considered
 
 - **Copy the missing checks**: the two lists had already drifted apart once.
-- **Archive as soon as the session finishes**: the user may be about to read its answer or write to it again, and one more trigger would need its own rules for that. The daily run already waits an hour.
+- **Archive as soon as the session finishes**: the user may be about to read its answer or write to it again, and one more trigger would need its own rules for that. The hour covers both.
 
 ## Consequences
 
-- A workspace can stay up to a day longer than before when something worked in it at the moment of the merge.
+- A workspace can stay about an hour longer than before when something worked in it at the moment of the merge.
 - A terminal in which a development server runs keeps the workspace, as in the daily run.
 - Two workspaces that share one worktree both stay, as in the daily run. Before, the merge archived both.
 

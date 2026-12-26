@@ -2569,6 +2569,7 @@ const (
 	textCleanupKeepSharedWorktree
 	textCleanupKeepOpenPR
 	textCleanupKeepUnpushed
+	textCleanupKeepUnmerged
 	textCleanupKeepLocalFiles
 	textCleanupKeepNestedRepository
 	textCleanupKeepNestedUnknown
@@ -6545,6 +6546,7 @@ var keyOfText = [numTexts]string{
 	"cleanupKeepSharedWorktree",
 	"cleanupKeepOpenPR",
 	"cleanupKeepUnpushed",
+	"cleanupKeepUnmerged",
 	"cleanupKeepLocalFiles",
 	"cleanupKeepNestedRepository",
 	"cleanupKeepNestedUnknown",
@@ -10519,6 +10521,7 @@ Schedule run in progress
 Another workspace uses this folder
 Pull request open
 Unpushed commits
+Commits that were not merged
 Local files not in the main checkout
 Unsaved work in another repository inside it
 Could not be searched for other repositories
@@ -14493,6 +14496,7 @@ PR がマージ済み
 別のワークスペースがこのフォルダを使用中
 プルリクエストがオープン
 未プッシュのコミットあり
+マージされていないコミットあり
 メインのチェックアウトにないローカルファイルあり
 中にある別のリポジトリに未保存の作業あり
 別のリポジトリの有無を確認できませんでした
@@ -18467,6 +18471,7 @@ PR 已合并
 另一个工作区正在使用此目录
 PR 尚未合并
 有未推送的提交
+有未合并的提交
 有主检出目录中没有的本地文件
 其中另一个仓库有未保存的工作
 未能查完其中是否有其他仓库
@@ -40594,6 +40599,13 @@ func CleanupKeepUnpushed(cx *core.Scope) string { return textFor(cx, textCleanup
 
 // CleanupKeepUnpushed is the package's CleanupKeepUnpushed in the language of msgs.
 func (msgs Messages) CleanupKeepUnpushed() string { return msgs.text(textCleanupKeepUnpushed) }
+
+// CleanupKeepUnmerged says "Commits that were not merged"
+// in the language the app shows under cx.
+func CleanupKeepUnmerged(cx *core.Scope) string { return textFor(cx, textCleanupKeepUnmerged) }
+
+// CleanupKeepUnmerged is the package's CleanupKeepUnmerged in the language of msgs.
+func (msgs Messages) CleanupKeepUnmerged() string { return msgs.text(textCleanupKeepUnmerged) }
 
 // CleanupKeepLocalFiles says "Local files not in the main checkout"
 // in the language the app shows under cx.

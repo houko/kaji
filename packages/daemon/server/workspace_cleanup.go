@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,6 +343,9 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	in.git.Additions, in.git.Deletions = st.Status.Additions, st.Status.Deletions
 	in.git.Unpushed = st.Unpushed
 	in.git.UpstreamGone = st.UpstreamGone
+	if pr := cleanupStoredPR(ws); in.git.PRState == "merged" && pr.HeadSHA != "" && st.Known {
+		in.unlanded = !d.inPullRequest(ctx, ws.Cwd, st.Status.HeadSHA, pr) && !d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, cmp.Or(pr.BaseBranch, ws.BaseBranch))
+	}
 	if rules, _ := cc.rules(ws); rules.FinishedSwarmWorkers && st.Known {
 		in.swarmTaken = d.swarmWorkTaken(ctx, ws, st.Status)
 	}
@@ -360,6 +364,11 @@ func (d *Daemon) cleanupGitState(ctx context.Context, cwd, base string, pr *prot
 		st.Unpushed = 0
 	}
 	return st
+}
+
+// inPullRequest reports whether the pull request pr has commit, going by its head as the forge has it.
+func (d *Daemon) inPullRequest(ctx context.Context, cwd, commit string, pr *protocol.PullRequestInfo) bool {
+	return pr != nil && commit != "" && pr.HeadSHA != "" && (commit == pr.HeadSHA || d.git.IsAncestor(ctx, cwd, commit, pr.HeadSHA))
 }
 
 func cleanupStoredPR(ws protocol.Workspace) *protocol.PullRequestInfo {
@@ -529,7 +538,7 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 	}
 	manual := mode.manual
 	var targets []protocol.Workspace
-	if manual {
+	if len(ids) > 0 {
 		for _, id := range ids {
 			ws, ok, err := d.store.GetWorkspace(id)
 			if err != nil || !ok {
@@ -540,20 +549,31 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		}
 	} else {
 		list := func() ([]protocol.Workspace, error) { return d.cleanupTargets("") }
-		if mode.archivedDays > 0 {
-			list = d.archivedTargets
+		if mode.gc {
+			list = d.gcTargets
 		}
 		if targets, err = list(); err != nil {
 			return run, err
 		}
 	}
+	merged := d.newMergedReader()
 	for _, ws := range targets {
 		if ctx.Err() != nil {
 			break
 		}
+		if !manual && ws.Archived && !isDir(ws.Cwd) {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		if mode.gc {
+			ws = merged.read(ctx, ws, true)
+		}
 		_, v, rules := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
 		row := protocol.WorkspaceCleanupRunRow{WorkspaceID: ws.ID, ProjectID: ws.ProjectID, Title: ws.Title, Branch: ws.Branch, Path: ws.Cwd, Reason: v.reason}
+		if pr := cleanupStoredPR(ws); pr != nil && v.reason == protocol.CleanupReasonMerged {
+			// It is recorded with the archive, so that the workspace stays when the user brings it back.
+			row.PullRequest, ws.AutoArchivedPRURL = pr.URL, pr.URL
+		}
 		switch v.action {
 		case protocol.CleanupKeep:
 			row.Outcome, row.Keep, row.DaysLeft = protocol.CleanupKept, v.keep, v.daysLeft
@@ -576,7 +596,8 @@ func (d *Daemon) cleanUpWorkspaces(ctx context.Context, trigger string, ids []st
 		}
 	}
 	finishCleanupRun(&run)
-	if trigger == protocol.CleanupTriggerGC && run.Removed == 0 && run.Failed == 0 {
+	d.noteMergedWorktrees(run, ids, ctx.Err() == nil)
+	if (trigger == protocol.CleanupTriggerGC || trigger == protocol.CleanupTriggerMerged) && run.Removed == 0 && run.Failed == 0 {
 		// It runs often, and a receipt that says nothing would push out one that does.
 		return run, nil
 	}
@@ -674,8 +695,13 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	row.Outcome = protocol.CleanupRemoved
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
-		dir := d.worktreeSourceCheckout(ws)
-		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch); err != nil {
+		dir, pr := d.worktreeSourceCheckout(ws), cleanupStoredPR(ws)
+		del := func() error { return d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch) }
+		if row.Reason == protocol.CleanupReasonMerged && d.inPullRequest(ctx, dir, d.git.BranchCommit(ctx, dir, branch), pr) {
+			// The forge merged these commits, whatever git knows of it here.
+			del = func() error { return d.git.ForceDeleteBranch(ctx, dir, branch) }
+		}
+		if err := del(); err != nil {
 			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}

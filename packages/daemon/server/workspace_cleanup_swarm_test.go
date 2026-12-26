@@ -162,7 +162,7 @@ func TestWorkspaceCleanupFinishedSwarmWorkers(t *testing.T) {
 		_, v, _ := d.evaluateWorkspace(ctx, cc, ws, cleanupMode{}, time.Now().Add(2*cleanupGrace))
 		return v
 	}
-	if v := verdict(merged); v.action != protocol.CleanupKeep || v.keep != protocol.KeepRulesOff {
+	if v := verdict(merged); v.action != protocol.CleanupKeep || v.keep != protocol.KeepNoRule {
 		t.Fatalf("with the default rules = %+v", v)
 	}
 	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.WorkspaceCleanup.FinishedSwarmWorkers = true }); err != nil {

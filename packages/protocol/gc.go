@@ -73,7 +73,7 @@ type GCKind string
 const (
 	GCDaemonBuild GCKind = "daemon_build" // an installed daemon version
 	GCDownload    GCKind = "download"     // a downloaded one
-	GCWorktree    GCKind = "worktree"     // the worktree of an archived workspace
+	GCWorktree    GCKind = "worktree"     // the worktree of a merged pull request or an archived workspace
 	GCBuildCache  GCKind = "build_cache"  // the entries of a build or test cache that were not used for the longest time
 	GCTemp        GCKind = "temp"         // temporary files of something that ended without removing them
 )
@@ -103,13 +103,25 @@ type GCItem struct {
 	Title       string `json:"title,omitempty"`
 }
 
-// GCKept is the worktree of an archived workspace that stays.
+// GCKept is the worktree of an archived workspace or of a merged pull request that stays.
 type GCKept struct {
 	Path        string                    `json:"path"`
 	WorkspaceID string                    `json:"workspaceId"`
 	Title       string                    `json:"title,omitempty"`
 	Keep        WorkspaceCleanupKeepCause `json:"keep"`
 	DaysLeft    int                       `json:"daysLeft,omitempty"`
+	// PullRequest is the URL of the merged pull request, empty when the workspace was only archived.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// Error is set instead of Keep when the worktree could not be removed.
+	Error string `json:"error,omitempty"`
+}
+
+// Why says in plain words why the worktree stays.
+func (k GCKept) Why() string {
+	if k.Error != "" {
+		return k.Error
+	}
+	return k.Keep.Text()
 }
 
 // GCRunRequest starts a collection.
@@ -163,4 +175,6 @@ type GCStatus struct {
 	// LastFreed is the last collection that freed space.
 	LastFreed       *GCSummary `json:"lastFreed,omitempty"`
 	TotalFreedBytes int64      `json:"totalFreedBytes"`
+	// MergedKept are the worktrees of merged pull requests that are still there.
+	MergedKept []GCKept `json:"mergedKept,omitempty"`
 }

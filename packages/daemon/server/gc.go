@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,8 @@ type gcRecord struct {
 	Errors          []string            `json:"errors,omitempty"`
 	LastFreed       *protocol.GCSummary `json:"lastFreed,omitempty"`
 	TotalFreedBytes int64               `json:"totalFreedBytes"`
+	// Merged are the worktrees of merged pull requests that are still there, by workspace.
+	Merged map[string]mergedKept `json:"merged,omitempty"`
 }
 
 func newCollector(home string) *collector {
@@ -82,6 +85,10 @@ func (d *Daemon) gcStatus() protocol.GCStatus {
 		next := g.dueLocked(cfg).UTC()
 		st.NextRunAt = &next
 	}
+	for _, k := range g.record.Merged {
+		st.MergedKept = append(st.MergedKept, k.GCKept)
+	}
+	slices.SortFunc(st.MergedKept, func(a, b protocol.GCKept) int { return cmp.Compare(a.Path, b.Path) })
 	return st
 }
 
@@ -92,7 +99,7 @@ func (d *Daemon) StartGC(ctx context.Context) {
 	d.gc.started = started
 	d.gc.mu.Unlock()
 	go func() {
-		var lastLow time.Time
+		var lastLow, lastMerged time.Time
 		tick := time.NewTicker(gcTick)
 		defer tick.Stop()
 		for {
@@ -104,7 +111,14 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			case <-tick.C:
 			}
 			now, cfg := time.Now(), d.cfgMgr.Config().GC
-			if !cfg.Auto || now.Sub(started) < gcStartupDelay {
+			if now.Sub(started) < gcStartupDelay {
+				continue
+			}
+			if now.Sub(lastMerged) >= mergedRetry {
+				lastMerged = now
+				d.retryMergedWorktrees(ctx)
+			}
+			if !cfg.Auto {
 				continue
 			}
 			trigger := ""
@@ -202,7 +216,7 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 		}
 	}
 	add(collectFiles(ctx, home, cfg, dryRun))
-	if cfg.ArchivedWorktreeDays > 0 && ctx.Err() == nil {
+	if ctx.Err() == nil {
 		items, kept, err := d.collectWorktrees(ctx, cfg.ArchivedWorktreeDays, dryRun)
 		rep.Kept = kept
 		add(items, err)
@@ -235,6 +249,14 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 	return rep, nil
 }
 
+func (g *collector) saveLocked() error {
+	data, err := json.Marshal(g.record)
+	if err != nil {
+		return err
+	}
+	return config.WriteFileAtomic(g.path, data, 0o600)
+}
+
 // gcDone records a collection, logs it and reports freed space as an event.
 func (d *Daemon) gcDone(rep protocol.GCReport) {
 	g := d.gc
@@ -247,10 +269,7 @@ func (d *Daemon) gcDone(rep protocol.GCReport) {
 		g.record.LastFreed = freed
 		g.record.TotalFreedBytes += rep.FreedBytes
 	}
-	data, err := json.Marshal(g.record)
-	if err == nil {
-		err = config.WriteFileAtomic(g.path, data, 0o600)
-	}
+	err := g.saveLocked()
 	g.mu.Unlock()
 	if err != nil {
 		d.logger().Warn("remember the garbage collection", "err", err)
@@ -264,9 +283,9 @@ func (d *Daemon) gcDone(rep protocol.GCReport) {
 	}
 }
 
-// collectWorktrees removes the worktrees of workspaces that were archived days ago, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
+// collectWorktrees removes the worktrees of merged pull requests and of workspaces that were archived days ago, 0 for none, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
 func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (items []protocol.GCItem, kept []protocol.GCKept, err error) {
-	mode := cleanupMode{archivedDays: days}
+	mode := cleanupMode{gc: true, archivedDays: days}
 	if !dryRun {
 		run, err := d.cleanUpWorkspaces(ctx, protocol.CleanupTriggerGC, nil, mode)
 		var errs []error
@@ -278,7 +297,7 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 			case protocol.CleanupRemoved:
 				items = append(items, protocol.GCItem{Kind: protocol.GCWorktree, Path: row.Path, Bytes: row.SizeBytes, WorkspaceID: row.WorkspaceID, Title: row.Title})
 			case protocol.CleanupKept:
-				kept = append(kept, protocol.GCKept{Path: row.Path, WorkspaceID: row.WorkspaceID, Title: row.Title, Keep: row.Keep, DaysLeft: row.DaysLeft})
+				kept = append(kept, protocol.GCKept{Path: row.Path, WorkspaceID: row.WorkspaceID, Title: row.Title, Keep: row.Keep, DaysLeft: row.DaysLeft, PullRequest: row.PullRequest})
 			case protocol.CleanupFailed:
 				errs = append(errs, errors.New(row.Title+": "+row.Error))
 			}
@@ -289,7 +308,8 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 	if err != nil {
 		return nil, nil, err
 	}
-	targets, err := d.archivedTargets()
+	targets, err := d.gcTargets()
+	merged := d.newMergedReader()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -297,9 +317,16 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 		if ctx.Err() != nil {
 			break
 		}
+		ws = merged.read(ctx, ws, false)
 		_, v, _ := d.evaluateWorkspace(ctx, cc, ws, mode, time.Now().UTC())
 		if v.action != protocol.CleanupDelete {
-			kept = append(kept, protocol.GCKept{Path: ws.Cwd, WorkspaceID: ws.ID, Title: ws.Title, Keep: v.keep, DaysLeft: v.daysLeft})
+			if !cleanupUnwatched(v.keep) {
+				k := protocol.GCKept{Path: ws.Cwd, WorkspaceID: ws.ID, Title: ws.Title, Keep: v.keep, DaysLeft: v.daysLeft}
+				if v.reason == protocol.CleanupReasonMerged {
+					k.PullRequest = cleanupStoredPR(ws).URL
+				}
+				kept = append(kept, k)
+			}
 			continue
 		}
 		size := worktree.MeasureSpace(ctx, ws.Cwd, cleanupSizeBudget).TotalBytes
@@ -308,10 +335,10 @@ func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (i
 	return items, kept, nil
 }
 
-// archivedTargets lists the archived workspaces whose worktree is still on the disk.
-func (d *Daemon) archivedTargets() ([]protocol.Workspace, error) {
+// gcTargets lists the workspaces with a worktree on the disk that are archived or under the merged rule.
+func (d *Daemon) gcTargets() ([]protocol.Workspace, error) {
 	targets, err := d.cleanupTargets("")
-	return slices.DeleteFunc(targets, func(ws protocol.Workspace) bool { return !ws.Archived }), err
+	return slices.DeleteFunc(targets, func(ws protocol.Workspace) bool { return !ws.Archived && !d.workspaceMergedRuleOn(ws) }), err
 }
 
 // handleGCRPC serves gc.run.

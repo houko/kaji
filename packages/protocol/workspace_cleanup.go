@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -70,6 +71,18 @@ type WorkspaceCleanupRules struct {
 	// Merged deletes worktrees whose pull request merged.
 	Merged                 bool `json:"merged" yaml:"merged"`
 	WorkspaceCleanupConfig `yaml:",inline"`
+}
+
+// mergedCleanupVersion is the version of the merged rule's default, on since 1.
+const mergedCleanupVersion = 1
+
+// MigrateMergedCleanup switches the merged rule on, once, and reports whether the config changed. Every config was saved with the rule's old default, off, so nothing tells who chose that; switching it off afterwards lasts.
+func MigrateMergedCleanup(c *DaemonConfig) bool {
+	if c.MergedCleanupVersion >= mergedCleanupVersion {
+		return false
+	}
+	c.AutoArchiveMerge, c.MergedCleanupVersion = true, mergedCleanupVersion
+	return true
 }
 
 // AnyEnabled reports whether some rule can clean up a workspace.
@@ -213,7 +226,7 @@ const (
 	KeepOpenPR          WorkspaceCleanupKeepCause = "open_pr"
 	KeepUncommitted     WorkspaceCleanupKeepCause = "uncommitted"
 	KeepUnpushed        WorkspaceCleanupKeepCause = "unpushed"
-	// KeepUnmerged is a branch whose work is on a remote but not in its base branch. It keeps a finished session, not a workspace.
+	// KeepUnmerged is a branch whose work is on a remote but not in its base branch. It keeps a finished session, and the worktree of a merged pull request that has commits from after the merge.
 	KeepUnmerged   WorkspaceCleanupKeepCause = "unmerged"
 	KeepLocalFiles WorkspaceCleanupKeepCause = "local_files"
 	// KeepNestedRepository is a repository in a gitignored folder of the worktree with work that is nowhere else, or that could not be checked. It counts at every KeepWhen level.
@@ -222,6 +235,42 @@ const (
 	KeepAlreadyArchived  WorkspaceCleanupKeepCause = "already_archived"
 	KeepWorkspaceMissing WorkspaceCleanupKeepCause = "workspace_missing"
 )
+
+// Text says in plain words why a worktree stays.
+func (k WorkspaceCleanupKeepCause) Text() string {
+	switch k {
+	case KeepUncommitted:
+		return "uncommitted changes"
+	case KeepUnpushed:
+		return "commits that are on no remote"
+	case KeepUnmerged:
+		return "commits that the merged pull request does not have"
+	case KeepLocalFiles:
+		return "ignored files that are only there"
+	case KeepNestedRepository:
+		return "another repository inside it with work of its own"
+	case KeepGitUnknown:
+		return "git could not read it"
+	case KeepRecentlyActive:
+		return "used within the last hour"
+	case KeepSessionRunning:
+		return "a session is at work"
+	case KeepTerminalRunning:
+		return "a terminal runs a command"
+	case KeepSharedWorktree:
+		return "another workspace uses it"
+	}
+	return strings.ReplaceAll(string(k), "_", " ")
+}
+
+// Passing reports whether the cause goes away by itself, so that nobody has to do anything about it.
+func (k WorkspaceCleanupKeepCause) Passing() bool {
+	switch k {
+	case KeepWaiting, KeepRecentlyActive, KeepSessionRunning, KeepTerminalRunning, KeepSetupRunning, KeepScheduleRunning:
+		return true
+	}
+	return false
+}
 
 // Forceable reports whether a user may override the cause with "delete anyway": it only guards local work, which the confirmation names.
 func (k WorkspaceCleanupKeepCause) Forceable() bool {
@@ -319,15 +368,19 @@ type WorkspaceCleanupRunRow struct {
 	// BranchCommit is where BranchKept pointed then, so a branch that has moved since is not deleted for it.
 	BranchCommit string `json:"branchCommit,omitempty"`
 	SizeBytes    int64  `json:"sizeBytes,omitempty"`
-	Error        string `json:"error,omitempty"`
+	// PullRequest is the URL of the merged pull request, set when Reason is merged.
+	PullRequest string `json:"pullRequest,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // Workspace cleanup run triggers.
 const (
 	CleanupTriggerScheduled = "scheduled"
 	CleanupTriggerManual    = "manual"
-	// CleanupTriggerGC is garbage collection, which removes the worktrees of archived workspaces.
+	// CleanupTriggerGC is garbage collection, which removes the worktrees of merged pull requests and of archived workspaces.
 	CleanupTriggerGC = "gc"
+	// CleanupTriggerMerged is the merge of a pull request.
+	CleanupTriggerMerged = "merged"
 )
 
 // WorkspaceCleanupRun is the receipt of one cleanup run.

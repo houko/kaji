@@ -11,7 +11,7 @@ A Mac that ran sessions around the clock was down to 1.8 GB of free disk space. 
 The daemon that serves a home collects every 6 hours, at once when a disk it uses has less than 15 GB free, and when `kaji gc` asks. `server/gc.go` holds the schedule, the report and the record in `gc.json`; package `gc` handles caches and temporary files. The `gc` section of `config.yaml` has the thresholds.
 
 - **Daemon builds**: `devrelease.PruneVersions` keeps the selected build and the one before it (the newest two when none is selected), what the `kaji` link names and what a process runs from. A build is safe for an hour after its installation. Only the newest is safe for a day, because a busy daemon may still have to switch to it.
-- **Worktrees**: the evaluation of workspace cleanup decides, in a mode of its own (`cleanupMode.archivedDays`) that matches archived workspaces only. Every protection applies: uncommitted and unpushed work, files that exist only there, nested repositories, running sessions, pins and projects with cleanup off. Garbage collection never forces.
+- **Worktrees**: the evaluation of workspace cleanup decides, in a mode of its own (`cleanupMode.gc`) that matches archived workspaces and those whose pull request was merged, which [another note](2026-12-27-a-merge-removes-the-worktree.md) covers. Every protection applies: uncommitted and unpushed work, files that exist only there, nested repositories, running sessions, pins and projects with cleanup off. Garbage collection never forces.
 - **Build caches**: `gc.PruneCache` removes the least recently used entries of the Go cache and of golangci-lint's, which has the same layout. It only touches files named like cache entries. Entries used within 2 hours stay, because Go refreshes the time of an entry at most hourly and a build may be reading it. A grace of four hours was tried first and left 47 of 86 GB in the cache of a busy Mac, whose limit was 20.
 - **Temporary files**: a list of names that one operation creates and removes itself, so an old one was left by a killed process. Files that a session, a worker or a user may still need, such as `kaji-mcp-*` and `kaji-demo-*`, are deliberately not on it.
 - **Low disk**: the threshold is above the one of placement, so that space is freed before the host loses work. Caches come last and give up only what is missing to one and a half times the threshold. A disk that stays low is tried again every 30 minutes.
@@ -31,7 +31,7 @@ The daemon that serves a home collects every 6 hours, at once when a disk it use
 ## Consequences
 
 - A host settles at two builds, plus one that waits, and about 20 GB per cache, without anyone looking.
-- A worktree that nobody archived stays, however old; for those there is the inactivity rule of workspace cleanup.
+- A worktree that nobody archived and whose work was not merged stays, however old; for those there is the inactivity rule of workspace cleanup.
 - After a low disk the first builds are slower.
 - A cache stays above its limit when more than that was used within two hours. The report says by how much.
 - A build that runs for more than an hour can lose an entry it still needs and fail; running it again builds the entry anew.
