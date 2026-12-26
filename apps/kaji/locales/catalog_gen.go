@@ -463,6 +463,9 @@ var Parameters = map[string][]string{
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
 	"SettingsCleanupInactiveDays":       {"days"},
+	"SchedulesOnceAt":                   {"time_"},
+	"SchedulesWebhookSenderSecret":      {"sender"},
+	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
 	"SchedulesRunsProgress":             {"progress"},
@@ -1128,6 +1131,9 @@ type Translation struct {
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
 	SettingsCleanupInactiveDays       func(days int) string
+	SchedulesOnceAt                   func(time_ string) string
+	SchedulesWebhookSenderSecret      func(sender string) string
+	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
 	SchedulesRunsProgress             func(progress string) string
@@ -3328,6 +3334,9 @@ const (
 	textSchedulesPresetCustomCron
 	textSchedulesPresetInterval
 	textSchedulesPresetEventOnly
+	textSchedulesPresetOnce
+	textSchedulesAt
+	textSchedulesTimeLimit
 	textSchedulesInterval
 	textSchedulesTimezone
 	textSchedulesTarget
@@ -3364,6 +3373,25 @@ const (
 	textSchedulesWebhookSecretOnce
 	textSchedulesWebhookSecretShown
 	textSchedulesWebhookCopied
+	textSchedulesWebhookSecretStored
+	textSchedulesDeliveries
+	textSchedulesDeliveriesNone
+	textSchedulesDeliveryTest
+	textSchedulesDeliveryTestPassed
+	textSchedulesDeliveryStarted
+	textSchedulesDeliveryDuplicate
+	textSchedulesDeliveryFiltered
+	textSchedulesDeliveryPaused
+	textSchedulesDeliveryPing
+	textSchedulesDeliveryRefused
+	textSchedulesRefusedNoSecret
+	textSchedulesRefusedUnsigned
+	textSchedulesRefusedSignature
+	textSchedulesRefusedStale
+	textSchedulesRefusedTooLarge
+	textSchedulesRefusedRate
+	textSchedulesRefusedFull
+	textSchedulesRefusedFailed
 	textSchedulesPRTrigger
 	textSchedulesPRChange
 	textSchedulesPRChangeAny
@@ -3565,6 +3593,9 @@ const (
 	textLinkOpenInKaji
 	textLinkOpenInSystem
 	textBrowserDownloadPageClosed
+	textBrowserLoadFailed
+	textBrowserRecentPages
+	textBrowserForgetPage
 	textBrowserDownloadsAllow
 	textBrowserDownloading
 	textBrowserDownloadEnded
@@ -5479,6 +5510,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textBrowserEditAddress
+	textBrowserReloadPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -7329,6 +7362,9 @@ var keyOfText = [numTexts]string{
 	"schedulesPresetCustomCron",
 	"schedulesPresetInterval",
 	"schedulesPresetEventOnly",
+	"schedulesPresetOnce",
+	"schedulesAt",
+	"schedulesTimeLimit",
 	"schedulesInterval",
 	"schedulesTimezone",
 	"schedulesTarget",
@@ -7365,6 +7401,25 @@ var keyOfText = [numTexts]string{
 	"schedulesWebhookSecretOnce",
 	"schedulesWebhookSecretShown",
 	"schedulesWebhookCopied",
+	"schedulesWebhookSecretStored",
+	"schedulesDeliveries",
+	"schedulesDeliveriesNone",
+	"schedulesDeliveryTest",
+	"schedulesDeliveryTestPassed",
+	"schedulesDeliveryStarted",
+	"schedulesDeliveryDuplicate",
+	"schedulesDeliveryFiltered",
+	"schedulesDeliveryPaused",
+	"schedulesDeliveryPing",
+	"schedulesDeliveryRefused",
+	"schedulesRefusedNoSecret",
+	"schedulesRefusedUnsigned",
+	"schedulesRefusedSignature",
+	"schedulesRefusedStale",
+	"schedulesRefusedTooLarge",
+	"schedulesRefusedRate",
+	"schedulesRefusedFull",
+	"schedulesRefusedFailed",
 	"schedulesPRTrigger",
 	"schedulesPRChange",
 	"schedulesPRChangeAny",
@@ -7566,6 +7621,9 @@ var keyOfText = [numTexts]string{
 	"linkOpenInKaji",
 	"linkOpenInSystem",
 	"browserDownloadPageClosed",
+	"browserLoadFailed",
+	"browserRecentPages",
+	"browserForgetPage",
 	"browserDownloadsAllow",
 	"browserDownloading",
 	"browserDownloadEnded",
@@ -9480,6 +9538,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"browserEditAddress",
+	"browserReloadPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -11328,6 +11388,9 @@ Last day of each month 9:00
 Custom cron
 Fixed interval
 Only on events
+Once, at a set time
+Run at
+Time limit per run
 Interval
 Time zone
 Target
@@ -11364,6 +11427,25 @@ Rotate
 Copy it now; it is not shown again
 Already shown; rotating replaces it
 Copied
+Stored
+Deliveries
+None in the last week
+Send a test
+Test passed
+Started
+Repeated
+Other event
+Paused
+Checked
+Refused
+The secret is missing
+No signature
+Signed with another secret
+Signed more than 5 minutes ago
+Larger than 1 MB
+Too many deliveries
+Too many events are waiting
+The run could not start
 Pull request
 Run when it
 Changes
@@ -11565,6 +11647,9 @@ Reset viewport
 Open in Kaji's browser
 Open in the system browser
 its page was closed
+This page could not be loaded
+Recent pages
+Forget this page
 Allow
 Downloading…
 Not downloaded
@@ -13479,6 +13564,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Edit Address
+Reload Page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -15327,6 +15414,9 @@ worktree を削除
 カスタム cron
 一定間隔
 イベント時のみ
+指定した時刻に1回だけ
+実行時刻
+1回あたりの制限時間
 間隔
 タイムゾーン
 対象
@@ -15363,6 +15453,25 @@ URL
 今すぐコピーしてください。再表示されません
 表示済み。再生成すると置き換わります
 コピーしました
+保存済み
+受信履歴
+過去1週間はありません
+テスト送信
+テスト成功
+開始
+重複
+対象外
+一時停止中
+確認
+拒否
+シークレットがありません
+署名がありません
+別のシークレットで署名されています
+署名から5分以上経過しています
+1 MB を超えています
+受信が多すぎます
+待機中のイベントが多すぎます
+実行を開始できませんでした
 プルリクエスト
 実行する条件
 変更があったとき
@@ -15564,6 +15673,9 @@ Kaji のセットアップに失敗しました
 Kaji のブラウザーで開く
 システムのブラウザーで開く
 ページが閉じられました
+このページを読み込めませんでした
+最近のページ
+このページを履歴から削除
 許可
 ダウンロード中…
 ダウンロードできませんでした
@@ -17478,6 +17590,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+アドレスを編集
+ページを再読み込み
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -19326,6 +19440,9 @@ PR 合并后立即删除对应的 worktree
 自定义 Cron
 固定间隔
 仅由事件触发
+在指定时间运行一次
+运行时间
+每次运行的时限
 间隔
 时区
 目标
@@ -19362,6 +19479,25 @@ Webhook 运行上限
 请立即复制，之后不会再显示
 已显示过；重新生成会替换它
 已复制
+已保存
+接收记录
+最近一周没有
+发送测试
+测试通过
+已启动
+重复
+其他事件
+已暂停
+已验证
+已拒绝
+缺少密钥
+没有签名
+用其他密钥签名
+签名已超过 5 分钟
+超过 1 MB
+接收过于频繁
+等待处理的事件过多
+无法启动运行
 Pull Request
 触发条件
 有任何变化
@@ -19563,6 +19699,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 在 Kaji 浏览器中打开
 在系统浏览器中打开
 网页已关闭
+无法打开此网页
+最近访问的网页
+从记录中移除此网页
 允许
 正在下载…
 未下载
@@ -21477,6 +21616,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+编辑地址
+重新加载页面
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -21860,6 +22001,9 @@ func init() {
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesWebhookSenderSecret", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
@@ -23127,6 +23271,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsCleanupInactiveDays != nil {
 		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
+	}
+	if t.SchedulesOnceAt != nil {
+		s.SchedulesOnceAt = t.SchedulesOnceAt
+	}
+	if t.SchedulesWebhookSenderSecret != nil {
+		s.SchedulesWebhookSenderSecret = t.SchedulesWebhookSenderSecret
+	}
+	if t.SchedulesWebhookTestLost != nil {
+		s.SchedulesWebhookTestLost = t.SchedulesWebhookTestLost
 	}
 	if t.SchedulesTriggerWebhook != nil {
 		s.SchedulesTriggerWebhook = t.SchedulesTriggerWebhook
@@ -52507,6 +52660,72 @@ func (msgs Messages) SchedulesPresetEventOnly() string {
 	return msgs.text(textSchedulesPresetEventOnly)
 }
 
+// SchedulesPresetOnce says "Once, at a set time"
+// in the language the app shows under cx.
+func SchedulesPresetOnce(cx *core.Scope) string { return textFor(cx, textSchedulesPresetOnce) }
+
+// SchedulesPresetOnce is the package's SchedulesPresetOnce in the language of msgs.
+func (msgs Messages) SchedulesPresetOnce() string { return msgs.text(textSchedulesPresetOnce) }
+
+// SchedulesAt says "Run at"
+// in the language the app shows under cx.
+func SchedulesAt(cx *core.Scope) string { return textFor(cx, textSchedulesAt) }
+
+// SchedulesAt is the package's SchedulesAt in the language of msgs.
+func (msgs Messages) SchedulesAt() string { return msgs.text(textSchedulesAt) }
+
+// SchedulesOnceAt says "Once · {time}"
+// in the language the app shows under cx.
+func SchedulesOnceAt(cx *core.Scope, time_ string) string { return For(cx).SchedulesOnceAt(time_) }
+
+// SchedulesOnceAt is the package's SchedulesOnceAt in the language of msgs.
+func (msgs Messages) SchedulesOnceAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesOnceAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Once · " + msgs.arg(time_)
+		case "ja":
+			return "1回 · " + time_
+		case "zh-Hans":
+			return "一次 · " + time_
+		}
+	}
+}
+
+// SchedulesTimeLimit says "Time limit per run"
+// in the language the app shows under cx.
+func SchedulesTimeLimit(cx *core.Scope) string { return textFor(cx, textSchedulesTimeLimit) }
+
+// SchedulesTimeLimit is the package's SchedulesTimeLimit in the language of msgs.
+func (msgs Messages) SchedulesTimeLimit() string { return msgs.text(textSchedulesTimeLimit) }
+
 // SchedulesInterval says "Interval"
 // in the language the app shows under cx.
 func SchedulesInterval(cx *core.Scope) string { return textFor(cx, textSchedulesInterval) }
@@ -52798,6 +53017,273 @@ func SchedulesWebhookCopied(cx *core.Scope) string { return textFor(cx, textSche
 
 // SchedulesWebhookCopied is the package's SchedulesWebhookCopied in the language of msgs.
 func (msgs Messages) SchedulesWebhookCopied() string { return msgs.text(textSchedulesWebhookCopied) }
+
+// SchedulesWebhookSenderSecret says "From {sender}'s settings"
+// in the language the app shows under cx.
+func SchedulesWebhookSenderSecret(cx *core.Scope, sender string) string {
+	return For(cx).SchedulesWebhookSenderSecret(sender)
+}
+
+// SchedulesWebhookSenderSecret is the package's SchedulesWebhookSenderSecret in the language of msgs.
+func (msgs Messages) SchedulesWebhookSenderSecret(sender string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesWebhookSenderSecret(sender))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesWebhookSenderSecret", sender); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesWebhookSenderSecret; f != nil {
+					return f(sender)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesWebhookSenderSecret", sender); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesWebhookSenderSecret; f != nil {
+					return f(sender)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "From " + msgs.arg(sender) + "'s settings"
+		case "ja":
+			return sender + " の設定からコピー"
+		case "zh-Hans":
+			return "从 " + sender + " 的设置中复制"
+		}
+	}
+}
+
+// SchedulesWebhookSecretStored says "Stored"
+// in the language the app shows under cx.
+func SchedulesWebhookSecretStored(cx *core.Scope) string {
+	return textFor(cx, textSchedulesWebhookSecretStored)
+}
+
+// SchedulesWebhookSecretStored is the package's SchedulesWebhookSecretStored in the language of msgs.
+func (msgs Messages) SchedulesWebhookSecretStored() string {
+	return msgs.text(textSchedulesWebhookSecretStored)
+}
+
+// SchedulesDeliveries says "Deliveries"
+// in the language the app shows under cx.
+func SchedulesDeliveries(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveries) }
+
+// SchedulesDeliveries is the package's SchedulesDeliveries in the language of msgs.
+func (msgs Messages) SchedulesDeliveries() string { return msgs.text(textSchedulesDeliveries) }
+
+// SchedulesDeliveriesNone says "None in the last week"
+// in the language the app shows under cx.
+func SchedulesDeliveriesNone(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveriesNone) }
+
+// SchedulesDeliveriesNone is the package's SchedulesDeliveriesNone in the language of msgs.
+func (msgs Messages) SchedulesDeliveriesNone() string { return msgs.text(textSchedulesDeliveriesNone) }
+
+// SchedulesDeliveryTest says "Send a test"
+// in the language the app shows under cx.
+func SchedulesDeliveryTest(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryTest) }
+
+// SchedulesDeliveryTest is the package's SchedulesDeliveryTest in the language of msgs.
+func (msgs Messages) SchedulesDeliveryTest() string { return msgs.text(textSchedulesDeliveryTest) }
+
+// SchedulesWebhookTestLost says "The test did not arrive: {reason}"
+// in the language the app shows under cx.
+func SchedulesWebhookTestLost(cx *core.Scope, reason string) string {
+	return For(cx).SchedulesWebhookTestLost(reason)
+}
+
+// SchedulesWebhookTestLost is the package's SchedulesWebhookTestLost in the language of msgs.
+func (msgs Messages) SchedulesWebhookTestLost(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesWebhookTestLost(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesWebhookTestLost", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesWebhookTestLost; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesWebhookTestLost", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesWebhookTestLost; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The test did not arrive: " + msgs.arg(reason)
+		case "ja":
+			return "テストが届きませんでした：" + reason
+		case "zh-Hans":
+			return "测试没有送达：" + reason
+		}
+	}
+}
+
+// SchedulesDeliveryTestPassed says "Test passed"
+// in the language the app shows under cx.
+func SchedulesDeliveryTestPassed(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryTestPassed)
+}
+
+// SchedulesDeliveryTestPassed is the package's SchedulesDeliveryTestPassed in the language of msgs.
+func (msgs Messages) SchedulesDeliveryTestPassed() string {
+	return msgs.text(textSchedulesDeliveryTestPassed)
+}
+
+// SchedulesDeliveryStarted says "Started"
+// in the language the app shows under cx.
+func SchedulesDeliveryStarted(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryStarted)
+}
+
+// SchedulesDeliveryStarted is the package's SchedulesDeliveryStarted in the language of msgs.
+func (msgs Messages) SchedulesDeliveryStarted() string {
+	return msgs.text(textSchedulesDeliveryStarted)
+}
+
+// SchedulesDeliveryDuplicate says "Repeated"
+// in the language the app shows under cx.
+func SchedulesDeliveryDuplicate(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryDuplicate)
+}
+
+// SchedulesDeliveryDuplicate is the package's SchedulesDeliveryDuplicate in the language of msgs.
+func (msgs Messages) SchedulesDeliveryDuplicate() string {
+	return msgs.text(textSchedulesDeliveryDuplicate)
+}
+
+// SchedulesDeliveryFiltered says "Other event"
+// in the language the app shows under cx.
+func SchedulesDeliveryFiltered(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryFiltered)
+}
+
+// SchedulesDeliveryFiltered is the package's SchedulesDeliveryFiltered in the language of msgs.
+func (msgs Messages) SchedulesDeliveryFiltered() string {
+	return msgs.text(textSchedulesDeliveryFiltered)
+}
+
+// SchedulesDeliveryPaused says "Paused"
+// in the language the app shows under cx.
+func SchedulesDeliveryPaused(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryPaused) }
+
+// SchedulesDeliveryPaused is the package's SchedulesDeliveryPaused in the language of msgs.
+func (msgs Messages) SchedulesDeliveryPaused() string { return msgs.text(textSchedulesDeliveryPaused) }
+
+// SchedulesDeliveryPing says "Checked"
+// in the language the app shows under cx.
+func SchedulesDeliveryPing(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryPing) }
+
+// SchedulesDeliveryPing is the package's SchedulesDeliveryPing in the language of msgs.
+func (msgs Messages) SchedulesDeliveryPing() string { return msgs.text(textSchedulesDeliveryPing) }
+
+// SchedulesDeliveryRefused says "Refused"
+// in the language the app shows under cx.
+func SchedulesDeliveryRefused(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryRefused)
+}
+
+// SchedulesDeliveryRefused is the package's SchedulesDeliveryRefused in the language of msgs.
+func (msgs Messages) SchedulesDeliveryRefused() string {
+	return msgs.text(textSchedulesDeliveryRefused)
+}
+
+// SchedulesRefusedNoSecret says "The secret is missing"
+// in the language the app shows under cx.
+func SchedulesRefusedNoSecret(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedNoSecret)
+}
+
+// SchedulesRefusedNoSecret is the package's SchedulesRefusedNoSecret in the language of msgs.
+func (msgs Messages) SchedulesRefusedNoSecret() string {
+	return msgs.text(textSchedulesRefusedNoSecret)
+}
+
+// SchedulesRefusedUnsigned says "No signature"
+// in the language the app shows under cx.
+func SchedulesRefusedUnsigned(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedUnsigned)
+}
+
+// SchedulesRefusedUnsigned is the package's SchedulesRefusedUnsigned in the language of msgs.
+func (msgs Messages) SchedulesRefusedUnsigned() string {
+	return msgs.text(textSchedulesRefusedUnsigned)
+}
+
+// SchedulesRefusedSignature says "Signed with another secret"
+// in the language the app shows under cx.
+func SchedulesRefusedSignature(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedSignature)
+}
+
+// SchedulesRefusedSignature is the package's SchedulesRefusedSignature in the language of msgs.
+func (msgs Messages) SchedulesRefusedSignature() string {
+	return msgs.text(textSchedulesRefusedSignature)
+}
+
+// SchedulesRefusedStale says "Signed more than 5 minutes ago"
+// in the language the app shows under cx.
+func SchedulesRefusedStale(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedStale) }
+
+// SchedulesRefusedStale is the package's SchedulesRefusedStale in the language of msgs.
+func (msgs Messages) SchedulesRefusedStale() string { return msgs.text(textSchedulesRefusedStale) }
+
+// SchedulesRefusedTooLarge says "Larger than 1 MB"
+// in the language the app shows under cx.
+func SchedulesRefusedTooLarge(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedTooLarge)
+}
+
+// SchedulesRefusedTooLarge is the package's SchedulesRefusedTooLarge in the language of msgs.
+func (msgs Messages) SchedulesRefusedTooLarge() string {
+	return msgs.text(textSchedulesRefusedTooLarge)
+}
+
+// SchedulesRefusedRate says "Too many deliveries"
+// in the language the app shows under cx.
+func SchedulesRefusedRate(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedRate) }
+
+// SchedulesRefusedRate is the package's SchedulesRefusedRate in the language of msgs.
+func (msgs Messages) SchedulesRefusedRate() string { return msgs.text(textSchedulesRefusedRate) }
+
+// SchedulesRefusedFull says "Too many events are waiting"
+// in the language the app shows under cx.
+func SchedulesRefusedFull(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedFull) }
+
+// SchedulesRefusedFull is the package's SchedulesRefusedFull in the language of msgs.
+func (msgs Messages) SchedulesRefusedFull() string { return msgs.text(textSchedulesRefusedFull) }
+
+// SchedulesRefusedFailed says "The run could not start"
+// in the language the app shows under cx.
+func SchedulesRefusedFailed(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedFailed) }
+
+// SchedulesRefusedFailed is the package's SchedulesRefusedFailed in the language of msgs.
+func (msgs Messages) SchedulesRefusedFailed() string { return msgs.text(textSchedulesRefusedFailed) }
 
 // SchedulesPRTrigger says "Pull request"
 // in the language the app shows under cx.
@@ -57671,6 +58157,33 @@ func BrowserDownloadPageClosed(cx *core.Scope) string {
 func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
+
+// BrowserLoadFailed says "This page could not be loaded"
+// in the language the app shows under cx.
+//
+// Title in place of a page; its address and the system's reason follow.
+func BrowserLoadFailed(cx *core.Scope) string { return textFor(cx, textBrowserLoadFailed) }
+
+// BrowserLoadFailed is the package's BrowserLoadFailed in the language of msgs.
+func (msgs Messages) BrowserLoadFailed() string { return msgs.text(textBrowserLoadFailed) }
+
+// BrowserRecentPages says "Recent pages"
+// in the language the app shows under cx.
+//
+// Names the list under the address of the browser.
+func BrowserRecentPages(cx *core.Scope) string { return textFor(cx, textBrowserRecentPages) }
+
+// BrowserRecentPages is the package's BrowserRecentPages in the language of msgs.
+func (msgs Messages) BrowserRecentPages() string { return msgs.text(textBrowserRecentPages) }
+
+// BrowserForgetPage says "Forget this page"
+// in the language the app shows under cx.
+//
+// Takes a page off the list of recent ones.
+func BrowserForgetPage(cx *core.Scope) string { return textFor(cx, textBrowserForgetPage) }
+
+// BrowserForgetPage is the package's BrowserForgetPage in the language of msgs.
+func (msgs Messages) BrowserForgetPage() string { return msgs.text(textBrowserForgetPage) }
 
 // BrowserDownloadsHeld says "{address} wants to download more files"
 // in the language the app shows under cx.
@@ -86822,6 +87335,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// BrowserEditAddress says "Edit Address"
+// in the language the app shows under cx.
+func BrowserEditAddress(cx *core.Scope) string { return textFor(cx, textBrowserEditAddress) }
+
+// BrowserEditAddress is the package's BrowserEditAddress in the language of msgs.
+func (msgs Messages) BrowserEditAddress() string { return msgs.text(textBrowserEditAddress) }
+
+// BrowserReloadPage says "Reload Page"
+// in the language the app shows under cx.
+func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserReloadPage) }
+
+// BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
+func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
 
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.

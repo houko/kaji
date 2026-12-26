@@ -30,6 +30,8 @@ var paneShortcuts = []ShortcutAction{
 		return ok
 	}},
 
+	{ID: "browser.address", Default: "mod+l", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) }, Run: func(app *AppState) bool { return app.Browser.EditAddress() }},
+	{ID: "browser.reload", Default: "mod+r", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) }, Run: func(app *AppState) bool { return app.Browser.ReloadShown() }},
 	{ID: "browser.tab.reopen", Default: "mod+alt+shift+t", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) && app.Browser.CanReopenTab() }, Run: func(app *AppState) bool { return app.Browser.ReopenTab() }},
 
 	{ID: "split.review", Default: "mod+\\", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.ToggleReviewSplit() }},
