@@ -44,3 +44,38 @@ type MetadataPullRequestResponse struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 }
+
+// Improving a prompt: the metadata model writes the draft of a message anew, clearer and in the same language. The client puts the answer into its composer; nothing is sent to a session.
+const (
+	MsgMetadataImprovePromptReq  = "session.metadata.improve_prompt.request"
+	MsgMetadataImprovePromptResp = "session.metadata.improve_prompt.response"
+)
+
+// MetadataImprovePromptRequest asks for a better wording of Prompt, a draft for a session in Cwd. ServerFeatures.ImprovePrompts says that a daemon knows it.
+type MetadataImprovePromptRequest struct {
+	Cwd    string `json:"cwd"`
+	Prompt string `json:"prompt"`
+}
+
+// MetadataImprovePromptResponse carries the new wording. The draft's code, mentions, addresses, file paths and leading slash command are in it as they were.
+type MetadataImprovePromptResponse struct {
+	Prompt string `json:"prompt"`
+}
+
+// Translating a reply: the metadata model gives one reply of a session in another language, for its reader only. The timeline keeps the original and no agent sees the translation.
+const (
+	MsgMetadataTranslateReq  = "session.metadata.translate.request"
+	MsgMetadataTranslateResp = "session.metadata.translate.response"
+)
+
+// MetadataTranslateRequest asks for Text, a reply of SessionID in Markdown, in Language (a BCP 47 tag). ServerFeatures.TranslateReplies says that a daemon knows it.
+type MetadataTranslateRequest struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
+	Language  string `json:"language"`
+}
+
+// MetadataTranslateResponse carries the translation. Its code blocks, inline code, link addresses and file paths are those of the original.
+type MetadataTranslateResponse struct {
+	Text string `json:"text"`
+}

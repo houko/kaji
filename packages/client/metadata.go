@@ -22,6 +22,13 @@ func (c *Client) GeneratePullRequestText(ctx context.Context, cwd, baseRef strin
 	return out, err
 }
 
+// ImprovePrompt asks the daemon's metadata model for a clearer wording of prompt, a draft for a session in cwd. Its code, mentions, addresses and file paths stay as they are.
+func (c *Client) ImprovePrompt(ctx context.Context, cwd, prompt string) (string, error) {
+	var out protocol.MetadataImprovePromptResponse
+	err := c.Call(ctx, protocol.MsgMetadataImprovePromptReq, protocol.MetadataImprovePromptRequest{Cwd: cwd, Prompt: prompt}, &out)
+	return out.Prompt, err
+}
+
 // RegenerateSessionTitle asks the daemon's metadata model for a new session title from its first prompt and reply. A user-set title is replaced only with force.
 func (c *Client) RegenerateSessionTitle(ctx context.Context, sessionID string, force bool) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
@@ -34,4 +41,11 @@ func (c *Client) RegenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 	var out protocol.Workspace
 	err := c.Call(ctx, protocol.MsgWorkspaceTitleRegenerateReq, protocol.WorkspaceTitleRegenerateRequest{WorkspaceID: workspaceID, Force: force}, &out)
 	return out, err
+}
+
+// TranslateReply asks the daemon's metadata model for a session's reply, Markdown, in language (a BCP 47 tag). Code, links and file paths stay as they are.
+func (c *Client) TranslateReply(ctx context.Context, sessionID, text, language string) (string, error) {
+	var out protocol.MetadataTranslateResponse
+	err := c.Call(ctx, protocol.MsgMetadataTranslateReq, protocol.MetadataTranslateRequest{SessionID: sessionID, Text: text, Language: language}, &out)
+	return out.Text, err
 }

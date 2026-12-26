@@ -458,6 +458,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "composer:stash":
 			app.Chat.StashComposer()
+		case id == "composer:improve":
+			app.Improver.Improve()
+			app.Shell.FocusComposer.Set(true)
 		case id == "composer:copy-prompt-link":
 			if link := app.ComposerPromptLink(); link != "" {
 				cx.SetClipboard(link)

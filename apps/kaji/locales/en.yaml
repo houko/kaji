@@ -4900,6 +4900,20 @@ composerStashAttachments:
   message: "{count, plural, one {# attachment} other {# attachments}}"
 composerStashDelete:
   message: Delete stashed prompt
+improvePrompt:
+  message: "Improve prompt"
+improvePromptRunning:
+  message: "Improving the prompt…"
+improvePromptDone:
+  message: "Prompt improved"
+improvePromptStop:
+  message: "Stop"
+improvePromptUndo:
+  message: "Undo"
+improvePromptFailed:
+  message: "The prompt could not be improved: {error}"
+improvePromptNothing:
+  message: "The model would leave this prompt as it is."
 composerReplaceDraftTitle:
   message: Replace your draft?
 composerReplaceDraftDescription:
@@ -6126,6 +6140,20 @@ chatCopiedResponse:
   message: Copied response
 chatReadAloud:
   message: Read aloud
+translateReply:
+  message: "Translate"
+translateShowOriginal:
+  message: "Show original"
+translateStop:
+  message: "Stop translating"
+translateRunning:
+  message: "Translating…"
+translateShown:
+  message: "Translated"
+translateFailed:
+  message: "This reply could not be translated: {error}"
+translateNothing:
+  message: "This reply is in your language already."
 chatForkFromHere:
   message: Fork from here
 chatRewindToHere:
