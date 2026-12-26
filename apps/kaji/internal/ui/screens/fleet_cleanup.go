@@ -457,7 +457,7 @@ func cleanupReasonText(cx *core.Scope, r protocol.WorkspaceCleanupReason) string
 }
 
 // cleanupKeepText names why cleanup keeps a workspace.
-func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysLeft int, files *protocol.AtRiskLocalFiles) string {
+func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysLeft int, files *protocol.AtRiskLocalFiles, nested *protocol.NestedRepositories) string {
 	switch k {
 	case protocol.KeepNotRemovable:
 		return locales.CleanupKeepNotRemovable(cx)
@@ -492,6 +492,16 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 			return locales.ShellLocalFilesAtRisk(cx, files.Total, strings.Join(files.Sample(3), ", "))
 		}
 		return locales.CleanupKeepLocalFiles(cx)
+	case protocol.KeepNestedRepository:
+		switch {
+		case nested != nil && len(nested.Unsaved) > 0:
+			return locales.CleanupKeepNestedRepositoryAt(cx, strings.Join(nested.Unsaved, ", "))
+		case nested != nil && len(nested.Unreadable) > 0:
+			return locales.CleanupKeepNestedUnreadable(cx, strings.Join(nested.Unreadable, ", "))
+		case nested != nil && nested.Unknown:
+			return locales.CleanupKeepNestedUnknown(cx)
+		}
+		return locales.CleanupKeepNestedRepository(cx)
 	case protocol.KeepGitUnknown:
 		return locales.CleanupKeepGitUnknown(cx)
 	case protocol.KeepAlreadyArchived:
@@ -507,7 +517,7 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 // cleanupReasonLabel is the rule that matched and, when the workspace stays, what keeps it.
 func cleanupReasonLabel(cx *core.Scope, c protocol.WorkspaceCleanupCandidate) string {
 	reason := cleanupReasonText(cx, c.Reason)
-	keep := cleanupKeepText(cx, c.Keep, c.DaysLeft, c.LocalFiles)
+	keep := cleanupKeepText(cx, c.Keep, c.DaysLeft, c.LocalFiles, c.NestedRepositories)
 	switch {
 	case reason != "" && keep != "":
 		return reason + " · " + keep
@@ -522,5 +532,5 @@ func cleanupOutcomeLabel(cx *core.Scope, row protocol.WorkspaceCleanupRunRow) st
 	if row.Outcome == protocol.CleanupFailed {
 		return locales.CleanupFailed(cx, row.Error)
 	}
-	return locales.CleanupKeptOnRun(cx, cleanupKeepText(cx, row.Keep, 0, nil))
+	return locales.CleanupKeptOnRun(cx, cleanupKeepText(cx, row.Keep, 0, nil, nil))
 }

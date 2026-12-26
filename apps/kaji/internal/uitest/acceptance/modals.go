@@ -247,6 +247,7 @@ func AcceptModals(t *testing.T) {
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
 	app.WaitFor("id:add-host-ssh-port", 3*time.Second)
+	app.Press("id:add-host-ssh-advanced")
 	app.WaitFor("id:add-host-daemon-port", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-modals/13-add-host-ssh")

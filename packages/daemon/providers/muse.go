@@ -216,7 +216,7 @@ func museActionableError(err error) error {
 	case me.Reason == "compaction_unavailable":
 		return errors.New("Muse cannot compact this session with its current model configuration. Ensure Muse has a context limit for the selected model (context_compaction.provider_context_limit_tokens).")
 	case me.Kind == "sessionNotFound":
-		return errors.New("This Muse session no longer exists. Create a new session.")
+		return &SessionLostError{Message: "This Muse session no longer exists."}
 	case me.Kind == "authRequired" || me.Kind == "credentials":
 		return errors.New("Run `muse login` or set META_API_KEY.")
 	case me.Kind == "internal" && strings.Contains(me.Message, "UnsafePath"):
@@ -508,8 +508,8 @@ func (t *museTurn) turnInput(ctx context.Context, prompt string, attachments []p
 		var other []protocol.SessionAttachment
 		images := false
 		for _, a := range attachments {
-			if a.Type == "image" && a.Data != "" {
-				input = append(input, map[string]any{"type": "image", "base64Data": a.Data, "mediaType": a.MimeType})
+			if pic, ok := openPicture(t.req.Cwd, a); ok {
+				input = append(input, map[string]any{"type": "image", "base64Data": pic.base64(), "mediaType": pic.MimeType})
 				images = true
 				continue
 			}

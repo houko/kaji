@@ -275,9 +275,13 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 	} else {
 		rootExists = make([]bool, len(roots))
 	}
+	activeRoots := 0
 	for ri, root := range roots {
 		st := statFast(root)
-		rootExists[ri] = st.exists && st.isDir
+		if st.exists && st.isDir {
+			rootExists[ri] = true
+			activeRoots++
+		}
 	}
 
 	snap := protocol.AgentSkillsSnapshot{
@@ -288,27 +292,130 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 		InstallDirs: roots,
 		Selection:   sel,
 	}
-	anyInstalled := false
-	for _, name := range available {
+	if activeRoots == 0 {
+		for _, name := range available {
+			if selectAll || desired[name] {
+				snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpAdd, Name: name})
+			}
+		}
+		snap.State = protocol.SkillsStateNotInstalled
+		return snap, nil
+	}
+	snap.Installed = make([]string, 0, len(available))
+
+	// Precompute skill dirs under m.mu (already held) and bundle hashes once per skill.
+	nSkills := len(available)
+	nRoots := len(roots)
+	var wantBuf [16]skillFiles
+	var wants []skillFiles
+	if nSkills <= len(wantBuf) {
+		wants = wantBuf[:nSkills]
+	} else {
+		wants = make([]skillFiles, nSkills)
+	}
+	for si, name := range available {
 		want, err := hashBundleSkill(m.bundle, name)
 		if err != nil {
 			return snap, err
 		}
-		present, changed := 0, false
-		for ri, root := range roots {
-			if !rootExists[ri] {
-				continue
-			}
-			dir := m.skillDir(root, name)
+		wants[si] = want
+	}
+
+	// Check each existing root in parallel when multiple roots exist (typically 3 provider skill roots),
+	// overlapping independent lstat syscalls across cores.
+	type skillRootResult struct {
+		present bool
+		changed bool
+		err     error
+	}
+	totalChecks := nRoots * nSkills
+	var resBuf [48]skillRootResult
+	var results []skillRootResult
+	if totalChecks <= len(resBuf) {
+		results = resBuf[:totalChecks]
+	} else {
+		results = make([]skillRootResult, totalChecks)
+	}
+	var dirBuf [48]string
+	var dirs []string
+	if totalChecks <= len(dirBuf) {
+		dirs = dirBuf[:totalChecks]
+	} else {
+		dirs = make([]string, totalChecks)
+	}
+	for ri, root := range roots {
+		if !rootExists[ri] {
+			continue
+		}
+		base := ri * nSkills
+		for si, name := range available {
+			dirs[base+si] = m.skillDir(root, name)
+		}
+	}
+
+	checkRoot := func(ri int) {
+		base := ri * nSkills
+		for si := 0; si < nSkills; si++ {
+			dir := dirs[base+si]
 			disk, err := hashInstalledSkill(dir)
 			if err != nil {
-				return snap, err
+				results[base+si].err = err
+				return
 			}
 			if disk == nil {
 				continue
 			}
+			want := wants[si]
+			changed := !bundleMatches(want, disk) || (len(disk) > len(want) && hasRetiredFiles(dir, want, disk))
+			results[base+si] = skillRootResult{present: true, changed: changed}
+		}
+	}
+
+	if activeRoots > 1 {
+		var wg sync.WaitGroup
+		firstRoot := -1
+		for ri := range roots {
+			if !rootExists[ri] {
+				continue
+			}
+			if firstRoot < 0 {
+				firstRoot = ri
+				continue
+			}
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				checkRoot(idx)
+			}(ri)
+		}
+		if firstRoot >= 0 {
+			checkRoot(firstRoot)
+		}
+		wg.Wait()
+	} else {
+		for ri := range roots {
+			if rootExists[ri] {
+				checkRoot(ri)
+			}
+		}
+	}
+
+	anyInstalled := false
+	for si, name := range available {
+		present, changed := 0, false
+		for ri := range roots {
+			if !rootExists[ri] {
+				continue
+			}
+			r := results[ri*nSkills+si]
+			if r.err != nil {
+				return snap, r.err
+			}
+			if !r.present {
+				continue
+			}
 			present++
-			if !bundleMatches(want, disk) || (len(disk) > len(want) && hasRetiredFiles(dir, want, disk)) {
+			if r.changed {
 				changed = true
 			}
 		}

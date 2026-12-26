@@ -607,7 +607,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		if instructions != "" {
 			resumeParams["developerInstructions"] = instructions
 		}
-		threadRaw, err = callRPC(ctx, "thread/resume", resumeParams)
+		if threadRaw, err = callRPC(ctx, "thread/resume", resumeParams); codexLostThread(err) {
+			err = &SessionLostError{Message: err.Error()}
+		}
 	} else {
 		params := map[string]any{
 			"cwd":            req.Cwd,
@@ -652,9 +654,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// 3. Build turn input (text + localImage attachments) and start turn.
+	input, removePictures := codexTurnInput(req)
+	defer removePictures()
 	turnParams := map[string]any{
 		"threadId": threadID,
-		"input":    codexTurnInput(req),
+		"input":    input,
 	}
 	if req.ThinkingOption != "" {
 		turnParams["effort"] = req.ThinkingOption
@@ -770,22 +774,16 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 }
 
-// codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one.
-func codexTurnInput(req TurnRequest) []map[string]any {
-	var nonImage []protocol.SessionAttachment
-	var images []map[string]any
-	for _, a := range req.Attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			images = append(images, map[string]any{"type": "localImage", "path": a.Path})
-		} else {
-			nonImage = append(nonImage, a)
-		}
+// codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one. Call remove once the turn is over: Codex reads the pictures from their files.
+func codexTurnInput(req TurnRequest) (input []map[string]any, remove func()) {
+	files, rest, remove := pictureFiles(req.Cwd, req.Attachments)
+	if text := appendAttachmentsToPrompt(req.Prompt, rest); text != "" || len(files) == 0 {
+		input = append(input, map[string]any{"type": "text", "text": text})
 	}
-	text := appendAttachmentsToPrompt(req.Prompt, nonImage)
-	if text == "" && len(images) > 0 {
-		return images
+	for _, f := range files {
+		input = append(input, map[string]any{"type": "localImage", "path": f})
 	}
-	return append([]map[string]any{{"type": "text", "text": text}}, images...)
+	return input, remove
 }
 
 // codexDeveloperInstructions returns what a thread is told besides Codex's own instructions, or "" to leave the thread as configured. Kaji's instructions go here and not into baseInstructions, which would replace the ones Codex works by. The parameter replaces developer_instructions from the user's config.toml, so those come first. A resumed thread needs them too: Codex writes them into the conversation again after it compacts it.
@@ -887,11 +885,10 @@ func fastExtractCodexDelta(raw []byte) (string, bool) {
 	return "", true
 }
 
+// codexPermissionDecision is Codex's word for a decision. "Always" is sent as a single approval, since Kaji itself remembers it for the session and the user can take it back there.
 func codexPermissionDecision(decision protocol.PermissionDecision) string {
 	switch decision {
-	case protocol.PermissionAllowAlways:
-		return "acceptForSession"
-	case protocol.PermissionAllowOnce:
+	case protocol.PermissionAllowOnce, protocol.PermissionAllowAlways:
 		return "accept"
 	default:
 		return "decline"
@@ -914,13 +911,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	case "full-access":
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	var nonImageAttachments []protocol.SessionAttachment
-	for _, a := range req.Attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			args = append(args, "-i", a.Path)
-		} else {
-			nonImageAttachments = append(nonImageAttachments, a)
-		}
+	files, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Attachments)
+	defer removePictures()
+	for _, f := range files {
+		args = append(args, "-i", f)
 	}
 	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
 	if prompt == "" {
