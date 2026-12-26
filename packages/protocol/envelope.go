@@ -159,6 +159,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// FleetSync advertises hub.fleet.sync.request.
+	FleetSync bool `json:"fleetSync,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

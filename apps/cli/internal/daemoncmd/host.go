@@ -155,7 +155,7 @@ func NewHostCmd() *cobra.Command {
 
 	rmCmd := &cobra.Command{
 		Use:   "rm <host-id>",
-		Short: "Remove a registered host",
+		Short: "Remove a registered host, here and on every host that shares its list with this one",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
