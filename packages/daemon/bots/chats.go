@@ -48,8 +48,9 @@ type chats struct {
 }
 
 type chatRun struct {
-	app    chatapp.App
-	token  string
+	app chatapp.App
+	// login is what the run signed in with. Another one starts a new run.
+	login  chatLogin
 	ctx    context.Context
 	cancel context.CancelFunc
 	// url is the page of the bot in the service, once it is connected.
@@ -58,11 +59,20 @@ type chatRun struct {
 	typing map[string]context.CancelFunc
 }
 
-func (s *Service) newChatApp(kind protocol.BotConnectorKind, token string) chatapp.App {
-	if kind == protocol.BotConnectorDiscord {
-		return chatapp.NewDiscord(token, s.deps.ChatServer)
+type chatLogin struct{ app, secret string }
+
+func (s *Service) newChatApp(kind protocol.BotConnectorKind, login chatLogin) chatapp.App {
+	switch kind {
+	case protocol.BotConnectorDiscord:
+		return chatapp.NewDiscord(login.secret, s.deps.ChatServer)
+	case protocol.BotConnectorFeishu:
+		return chatapp.NewFeishu(login.app, login.secret, s.deps.ChatServer)
+	case protocol.BotConnectorLark:
+		return chatapp.NewLark(login.app, login.secret, s.deps.ChatServer)
+	case protocol.BotConnectorDingTalk:
+		return chatapp.NewDingTalk(login.app, login.secret, s.deps.ChatServer)
 	}
-	return chatapp.NewTelegram(token, s.deps.ChatServer)
+	return chatapp.NewTelegram(login.secret, s.deps.ChatServer)
 }
 
 // syncChats connects the bots that have a chat connector switched on, and disconnects the others.
@@ -75,7 +85,7 @@ func (s *Service) syncChats() {
 	default:
 	}
 	want := map[string]protocol.BotConnector{}
-	tokens := map[string]string{}
+	logins := map[string]chatLogin{}
 	if s.botsEnabled() && s.deps.Sessions != nil {
 		list, err := s.deps.Store.ListBots()
 		if err != nil {
@@ -94,13 +104,13 @@ func (s *Service) syncChats() {
 					continue
 				}
 				if _, token, ok, err := s.deps.Store.GetBotConnector(c.ID); err == nil && ok && token != "" {
-					want[c.ID], tokens[c.ID] = c, token
+					want[c.ID], logins[c.ID] = c, chatLogin{c.AppID, token}
 				}
 			}
 		}
 	}
 	for id, run := range s.chats.runs {
-		if _, ok := want[id]; !ok || run.token != tokens[id] {
+		if _, ok := want[id]; !ok || run.login != logins[id] {
 			run.cancel()
 			delete(s.chats.runs, id)
 			delete(s.chats.problems, id)
@@ -111,7 +121,7 @@ func (s *Service) syncChats() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		run := &chatRun{app: s.newChatApp(c.Kind, tokens[id]), token: tokens[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}}
+		run := &chatRun{app: s.newChatApp(c.Kind, logins[id]), login: logins[id], ctx: ctx, cancel: cancel, typing: map[string]context.CancelFunc{}}
 		s.chats.runs[id] = run
 		s.chats.done.Go(func() { s.listen(run, id) })
 	}
@@ -190,8 +200,16 @@ func (s *Service) nameChatAccount(run *chatRun, connID string, a chatapp.Account
 	if err != nil || !ok {
 		return
 	}
-	if conn.AccountLabel != "@"+a.Name {
-		conn.AccountLabel = "@" + a.Name
+	name := a.Name
+	if name == "" {
+		b, err := s.GetBot(conn.BotID)
+		if err != nil {
+			return
+		}
+		name = b.Name
+	}
+	if conn.AccountLabel != name {
+		conn.AccountLabel = name
 		if _, err := s.deps.Store.SaveBotConnector(conn, token); err != nil {
 			return
 		}
@@ -273,8 +291,15 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 }
 
 func connectorService(kind protocol.BotConnectorKind) string {
-	if kind == protocol.BotConnectorDiscord {
+	switch kind {
+	case protocol.BotConnectorDiscord:
 		return "Discord"
+	case protocol.BotConnectorFeishu:
+		return "Feishu"
+	case protocol.BotConnectorLark:
+		return "Lark"
+	case protocol.BotConnectorDingTalk:
+		return "DingTalk"
 	}
 	return "Telegram"
 }

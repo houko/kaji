@@ -2267,7 +2267,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	connKind := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	connTarget := core.NewSignal(cx, "")
-	connToken := core.NewSignal(cx, "")
+	login := newChatLogin(cx)
 	accessSource := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	accessPrincipal := core.NewSignal(cx, "")
 	accessName := core.NewSignal(cx, "")
@@ -2292,7 +2292,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: connKind.Set,
 								Options:  connectorKindsOf(cx, app),
 							},
-							chatToken(connKind, connToken, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
+							chatLoginFields(connKind, login, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
@@ -2304,23 +2304,23 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.BotsConnectorAdd(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								Disabled: func() bool { return tokenMissing(connKind.Get(), connToken.Get()) },
+								Disabled: func() bool { return login.missing(connKind.Get()) },
 								OnPress: func() {
 									if b := app.Bots.SelectedBot(); b != nil {
-										app.Bots.UpsertConnector(protocol.BotConnector{
+										app.Bots.UpsertConnector(login.fill(protocol.BotConnector{
 											BotID:         b.ID,
 											Kind:          protocol.BotConnectorKind(connKind.GetUntracked()),
 											Enabled:       true,
 											ChannelOrRepo: strings.TrimSpace(connTarget.GetUntracked()),
-											SigningSecret: connectorToken(connKind.GetUntracked(), connToken.GetUntracked()),
-										}, nil)
+										}), nil)
 										connTarget.Set("")
-										connToken.Set("")
+										login.clear()
 									}
 								},
 							},
 						},
 					},
+					chatAppNeeds(cx, connKind, theme.Colored(colors.Muted)),
 					core.Show{
 						When: func() bool { return app.Bots.RotatedWebhookSecret.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {

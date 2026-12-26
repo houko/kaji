@@ -159,18 +159,12 @@ var connectorKinds = []ui.Option[string]{
 
 // connectorKindsOf adds the services only newer daemons connect to.
 func connectorKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
-	if core.Untracked(cx, app.Bots.HasChatServices) {
-		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds...)
-	}
-	return connectorKinds
+	return append(chatKindsOf(cx, app), connectorKinds...)
 }
 
 // accessSourcesOf are the services in which people have a name that Who can ask can hold.
 func accessSourcesOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
-	if core.Untracked(cx, app.Bots.HasChatServices) {
-		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds[:3]...)
-	}
-	return connectorKinds[:3]
+	return append(chatKindsOf(cx, app), connectorKinds[:3]...)
 }
 
 func connectorName(kind protocol.BotConnectorKind) string {
@@ -188,7 +182,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 	bot := func() *protocol.Bot { return core.Untracked(cx, app.Bots.SelectedBot) }
 	offline := func() bool { return !phone.Online(app) }
 	addConnector, kind, target := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, "")
-	token := core.NewSignal(cx, "")
+	login := newChatLogin(cx)
 	addRule, source, principal, name := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	return phone.Column("bot-access-tab",
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{botProfileSection(cx, app)}},
@@ -251,16 +245,17 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 
 		phone.Sheet{TestID: "bot-connector-sheet", Open: addConnector.Get, OnClose: func() { addConnector.Set(false) }, Title: func() string { return locales.BotsConnectorAdd(cx) }, Children: []core.Node{phone.Pad(10,
 			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: connectorKindsOf(cx, app), Style: phoneSelect},
-			chatToken(kind, token, core.Style{}),
+			chatLoginFields(kind, login, core.Style{}),
+			chatAppNeeds(cx, kind, theme.Colored(colors.Muted)),
 			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return connectorTargetHint(cx, kind.Get()) }},
-			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: func() bool { return offline() || tokenMissing(kind.Get(), token.Get()) }, OnPress: func() {
+			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: func() bool { return offline() || login.missing(kind.Get()) }, OnPress: func() {
 				b := bot()
 				if b == nil {
 					return
 				}
-				app.Bots.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked()), SigningSecret: connectorToken(kind.GetUntracked(), token.GetUntracked())}, nil)
+				app.Bots.UpsertConnector(login.fill(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked())}), nil)
 				target.Set("")
-				token.Set("")
+				login.clear()
 				addConnector.Set(false)
 			}},
 		)}},
