@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "size": {"type": "string"},
+    "sku": {"type": "string"},
+    "zones": {"type": "array"},
+    "diskGB": {"type": "int"},
+    "publicKey": {"type": "string"},
+    "userData": {"type": "secureString"},
+    "tags": {"type": "object"}
+  },
+  "variables": {"location": "[resourceGroup().location]"},
+  "resources": [
+    {
+      "type": "Microsoft.Network/networkSecurityGroups", "apiVersion": "2023-09-01", "name": "kaji", "location": "[variables('location')]", "tags": "[parameters('tags')]",
+      "properties": {"securityRules": [{"name": "ssh", "properties": {"priority": 1000, "direction": "Inbound", "access": "Allow", "protocol": "Tcp", "sourceAddressPrefix": "*", "sourcePortRange": "*", "destinationAddressPrefix": "*", "destinationPortRange": "22"}}]}
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses", "apiVersion": "2023-09-01", "name": "kaji", "location": "[variables('location')]", "tags": "[parameters('tags')]", "zones": "[parameters('zones')]",
+      "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Static"}
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-09-01", "name": "kaji", "location": "[variables('location')]", "tags": "[parameters('tags')]",
+      "dependsOn": ["[resourceId('Microsoft.Network/networkSecurityGroups', 'kaji')]"],
+      "properties": {
+        "addressSpace": {"addressPrefixes": ["10.0.0.0/24"]},
+        "subnets": [{"name": "kaji", "properties": {"addressPrefix": "10.0.0.0/24", "networkSecurityGroup": {"id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'kaji')]"}}}]
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces", "apiVersion": "2023-09-01", "name": "kaji", "location": "[variables('location')]", "tags": "[parameters('tags')]",
+      "dependsOn": ["[resourceId('Microsoft.Network/virtualNetworks', 'kaji')]", "[resourceId('Microsoft.Network/publicIPAddresses', 'kaji')]"],
+      "properties": {"ipConfigurations": [{"name": "kaji", "properties": {
+        "subnet": {"id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'kaji', 'kaji')]"},
+        "publicIPAddress": {"id": "[resourceId('Microsoft.Network/publicIPAddresses', 'kaji')]"}
+      }}]}
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines", "apiVersion": "2023-09-01", "name": "kaji", "location": "[variables('location')]", "tags": "[parameters('tags')]", "zones": "[parameters('zones')]",
+      "dependsOn": ["[resourceId('Microsoft.Network/networkInterfaces', 'kaji')]"],
+      "properties": {
+        "hardwareProfile": {"vmSize": "[parameters('size')]"},
+        "storageProfile": {
+          "imageReference": {"publisher": "Canonical", "offer": "ubuntu-24_04-lts", "sku": "[parameters('sku')]", "version": "latest"},
+          "osDisk": {"createOption": "FromImage", "diskSizeGB": "[parameters('diskGB')]", "deleteOption": "Delete", "managedDisk": {"storageAccountType": "StandardSSD_LRS"}}
+        },
+        "osProfile": {
+          "computerName": "kaji", "adminUsername": "kaji", "customData": "[parameters('userData')]",
+          "linuxConfiguration": {"disablePasswordAuthentication": true, "ssh": {"publicKeys": [{"path": "/home/kaji/.ssh/authorized_keys", "keyData": "[parameters('publicKey')]"}]}}
+        },
+        "networkProfile": {"networkInterfaces": [{"id": "[resourceId('Microsoft.Network/networkInterfaces', 'kaji')]"}]}
+      }
+    }
+  ],
+  "outputs": {"address": {"type": "string", "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', 'kaji')).ipAddress]"}}
+}

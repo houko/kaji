@@ -416,6 +416,8 @@ type SessionSnapshot struct {
 	// ProfileID and ProfileName are the session profile the session was created from, as it was called then. Later edits of the profile do not reach the session.
 	ProfileID   string `json:"profileId,omitempty"`
 	ProfileName string `json:"profileName,omitempty"`
+	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
+	WorkFolder string `json:"workFolder,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

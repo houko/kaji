@@ -65,6 +65,38 @@ func Probe(ctx context.Context, t Target) (ProbeResult, error) {
 	return ParseProbeOutput(out.String())
 }
 
+// ScriptError is a script that ran on the host and failed there, as opposed to a host that could not be reached.
+type ScriptError struct {
+	ExitCode int
+	Output   string
+}
+
+func (e *ScriptError) Error() string {
+	return fmt.Sprintf("the script exited with status %d: %s", e.ExitCode, lastLine(e.Output))
+}
+
+// Run runs a shell script on a host, passing it on stdin so that its text appears in no argument list, and returns the end of what it printed. A script that fails is an error with its exit status; the output stays bounded.
+func Run(ctx context.Context, t Target, script string) (output string, err error) {
+	args, err := t.sshArgs("sh -s")
+	if err != nil {
+		return "", err
+	}
+	var out limitedBuffer
+	stderr, err := runSSH(ctx, args, strings.NewReader(script), &out)
+	output = strings.TrimSpace(out.String() + "\n" + withoutKnownHostsNotices(stderr))
+	if err == nil {
+		return output, nil
+	}
+	if ctx.Err() != nil {
+		return output, ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() != 255 {
+		return output, &ScriptError{ExitCode: exit.ExitCode(), Output: output}
+	}
+	return output, sshError(stderr, err)
+}
+
 // LocalCLI describes the kaji binary at path for streaming to hosts of this machine's platform.
 func LocalCLI(path, version string) (*LocalBinary, error) {
 	f, err := os.Open(path)

@@ -3307,6 +3307,12 @@ subagentDetachTitle:
   message: "Detach subagent?"
 subagentDetachMessage:
   message: "{title} will leave this track and continue as a standalone session."
+sessionFolder:
+  message: "This session works in {folder}"
+sessionFolderGo:
+  message: "Go to workspace"
+sessionFolderOpen:
+  message: "Open as workspace"
 subagentParent:
   message: "Parent session"
 subagentStatusRunning:
@@ -8135,6 +8141,12 @@ phoneAlwaysAllowAsk:
   message: "Always allow {tool}?"
 phoneAlwaysAllowScope:
   message: "This session will not ask again before it uses {tool}, whatever it runs with it."
+phoneAlwaysAllowCommandScope:
+  message: "This session will not ask again before it runs {command}, also with other arguments."
+phoneAlwaysAllowExactAsk:
+  message: "Always allow this command?"
+phoneAlwaysAllowExactScope:
+  message: "This session will not ask again before it runs exactly this command. It still asks before every other one."
 phoneAlwaysAllowed:
   message: "Always allowed"
 phoneApproved:

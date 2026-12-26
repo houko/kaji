@@ -147,7 +147,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 53
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 54
 	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 )
 
@@ -443,6 +443,16 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 	if resp.HasNewer {
 		dst = append(dst, `,"hasNewer":true`...)
 	}
+	if len(resp.RetiredSequences) > 0 {
+		dst = append(dst, `,"retiredSequences":[`...)
+		for i, seq := range resp.RetiredSequences {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = strconv.AppendInt(dst, seq, 10)
+		}
+		dst = append(dst, ']')
+	}
 	return append(dst, '}'), true
 }
 
@@ -590,6 +600,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.ProfileName != "" {
 		dst = append(dst, `,"profileName":`...)
 		dst = appendJSONString(dst, a.ProfileName)
+	}
+	if a.WorkFolder != "" {
+		dst = append(dst, `,"workFolder":`...)
+		dst = appendJSONString(dst, a.WorkFolder)
 	}
 	return append(dst, '}'), true
 }
