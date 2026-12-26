@@ -132,7 +132,7 @@ func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Sign
 		}
 		files := app.DiffFiles.Get()
 		scope := app.DiffReview.RankScope()
-		ws := app.SelectedWorkspace()
+		ws := app.GitWorkspace()
 		rank := state.DiffRankFiles(files)
 		if scope == "" || ws == nil || len(rank) < protocol.DiffRankMinFiles || len(rank) > protocol.DiffRankMaxFiles {
 			return
@@ -212,7 +212,7 @@ func (g *generatedLoads) isLoading(app *state.AppState, f protocol.CheckoutDiffF
 // load asks the daemon for one deferred file's full diff in the pane's scope.
 func (g *generatedLoads) load(app *state.AppState, f protocol.CheckoutDiffFile) {
 	cl := app.Client()
-	ws := app.SelectedWorkspace()
+	ws := app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}

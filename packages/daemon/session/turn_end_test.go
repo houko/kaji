@@ -183,6 +183,9 @@ func TestCrashStaysQuietWhereSomethingElseTells(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
+			if _, err := st.SaveSchedule(protocol.Schedule{ID: "s"}); err != nil {
+				t.Fatal(err)
+			}
 			for id, status := range map[string]string{"run-0": protocol.ScheduleRunCompleted, "run-1": protocol.ScheduleRunRunning} {
 				if err := st.SaveScheduleRun(protocol.ScheduleRun{ID: id, ScheduleID: "s", Status: status}); err != nil {
 					t.Fatal(err)

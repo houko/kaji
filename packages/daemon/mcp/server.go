@@ -39,6 +39,8 @@ type ExtendedDeps struct {
 	Ops DaemonOps
 	// MachineStatus reads this host's live load for placing swarm workers; nil counts as idle.
 	MachineStatus func(ctx context.Context) protocol.MachineStatus
+	// HostLoad reads this host's labels and taints for the same purpose; nil means it has none.
+	HostLoad func(ctx context.Context) protocol.HostLoad
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.

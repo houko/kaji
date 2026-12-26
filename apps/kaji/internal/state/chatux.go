@@ -48,6 +48,8 @@ type ChatUXState struct {
 
 	// Display is the chat display (chatview.Display): full, collapseToolCalls or collapseTurns.
 	Display *core.Persisted[string]
+	// Width is how wide a conversation and its composer grow, one of the ChatWidth values.
+	Width *core.Persisted[string]
 	// OutlineEnabled shows the prompt outline rail beside the conversation.
 	OutlineEnabled *core.Persisted[bool]
 	// Preferences are the create-session preferences.
@@ -94,6 +96,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 	u := &ChatUXState{
 		app:                s,
 		Display:            core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
+		Width:              core.NewPersisted(cx, "kaji.chatWidth", ChatWidthStandard, core.PersistOptions{}),
 		OutlineEnabled:     core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
 		Preferences:        core.NewSignalFunc(cx, ComposerPreferences{}, nil),
 		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),

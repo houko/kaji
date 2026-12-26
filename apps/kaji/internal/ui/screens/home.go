@@ -279,7 +279,11 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus b
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-									return workspace.ComposerAttachmentChip(cx, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
+									cwd := ""
+									if p := core.Untracked(cx, h.Project); p != nil {
+										cwd = p.Path
+									}
+									return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
 								}),
 								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
 							}}
@@ -534,6 +538,19 @@ func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 					return core.Group{}
 				}
 				var models, modes []core.Node
+				for _, f := range app.FavoriteModels() {
+					provider, id := f.Provider.Provider, f.Model.ID
+					models = append(models, motion.MenuItem{
+						TestID:   "home-favorite-" + id,
+						Icon:     theme.ProviderIcon(cx, provider, f.Provider.Extends),
+						Text:     nonEmptyStr(f.Model.Label, id),
+						Checked:  func() bool { return h.Config.Get().Provider == provider && h.Config.Get().Model == id },
+						OnSelect: func() { h.SetProviderModel(provider, id) },
+					})
+				}
+				if len(models) > 0 {
+					models = append([]core.Node{ui.MenuLabel{Text: locales.ModelFavorites(cx)}}, append(models, ui.MenuSeparator{})...)
+				}
 				for _, m := range p.Models {
 					id := m.ID
 					models = append(models, motion.MenuItem{
@@ -553,7 +570,7 @@ func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 					})
 				}
 				var out core.Group
-				if len(models) > 0 {
+				if len(p.Models) > 0 {
 					out = append(out, motion.Submenu{TestID: "home-model", Text: locales.BoardModel(cx), Icon: lucide.Sparkles, Back: locales.ShellBack(cx), Children: models})
 				}
 				if len(modes) > 0 {

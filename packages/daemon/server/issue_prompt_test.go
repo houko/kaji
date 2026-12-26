@@ -87,3 +87,40 @@ func TestStartWorkspaceFromIssueUsesRepoIssuePrompt(t *testing.T) {
 		t.Fatalf("local override prompt = %q", prompt)
 	}
 }
+
+// A card made from an issue asks its session what a workspace started from the issue would ask.
+func TestIssueCardUsesRepoIssuePrompt(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := connectTestClient(t, ctx, d, client.EventHandlers{})
+	repo := filepath.Join(t.TempDir(), "shop")
+	writeTestFile(t, filepath.Join(repo, "kaji.yaml"), "worktree:\n  issuePrompt: |\n    Fix {{ref}} ({{url}}): {{title}}\n")
+	lifecycleGit(t, repo, "init", "-b", "main")
+	lifecycleGit(t, repo, "add", ".")
+	lifecycleGit(t, repo, "commit", "-m", "initial")
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo, Name: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := cl.ListBoards(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := protocol.ForgeIssue{Provider: "github", Number: 12, Title: "Checkout crashes", Body: "Open an empty cart.", URL: "https://github.com/acme/shop/issues/12"}
+	card, err := cl.AddIssueCard(ctx, protocol.BoardCard{BoardID: list[0].ID}, issue)
+	if err != nil || card.Prompt != "Fix #12 (https://github.com/acme/shop/issues/12): Checkout crashes" {
+		t.Fatalf("card: %+v %v", card, err)
+	}
+	if again, err := cl.AddIssueCard(ctx, protocol.BoardCard{BoardID: list[0].ID}, issue); err != nil || again.ID != card.ID {
+		t.Fatalf("added again: %+v %v", again, err)
+	}
+	res, err := cl.ListBoardCards(ctx, list[0].ID)
+	if err != nil || len(res.Cards) != 1 || res.Cards[0].Issue == nil || res.Cards[0].Issue.URL != issue.URL {
+		t.Fatalf("cards: %+v %v", res.Cards, err)
+	}
+}

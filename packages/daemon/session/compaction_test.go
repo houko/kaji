@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +79,36 @@ func (p *plainProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	p.prompts = append(p.prompts, req.Prompt)
 	p.mu.Unlock()
 	return p.Provider.RunTurn(ctx, req, sink)
+}
+
+// longTurnProvider is the demo agent with a turn that makes more tool calls than one page of the timeline holds and then ends with err. Later turns, and the same prompt sent again, just answer.
+type longTurnProvider struct {
+	*providers.MockProvider
+	err  error
+	once sync.Once
+}
+
+func (p *longTurnProvider) ID() string { return "long-test" }
+
+func (p *longTurnProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	s := p.MockProvider.Snapshot(ctx)
+	s.Provider = "long-test"
+	return s
+}
+
+func (p *longTurnProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (res providers.TurnResult, err error) {
+	if strings.Contains(req.Prompt, "long") {
+		p.once.Do(func() { err = p.err })
+	}
+	if err == nil {
+		return p.MockProvider.RunTurn(ctx, req, sink)
+	}
+	for i := range 600 {
+		id := fmt.Sprintf("call-%d", i)
+		sink.OnToolCallStart(id, "Read", &protocol.ToolCallDetail{Command: id})
+		sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, &protocol.ToolCallDetail{Command: id, Output: "ok"})
+	}
+	return providers.TurnResult{}, err
 }
 
 func newCompactionManager(t *testing.T, extra ...providers.Provider) *Manager {
@@ -263,6 +294,23 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 	compactions := compactionRows(rows)
 	if len(compactions) != 1 || compactions[0].Compaction.Trigger != protocol.CompactionOverflow {
 		t.Fatalf("compactions = %+v", compactions)
+	}
+}
+
+// An overflow after hours of work is the usual one, so the prompt is found however many rows the turn has.
+func TestOverflowOfALongTurnCompactsAndSendsThePromptAgain(t *testing.T) {
+	p := &longTurnProvider{MockProvider: fastMock(), err: &providers.ContextWindowExceededError{Message: "ran out of room"}}
+	mgr := newCompactionManager(t, p)
+	ag := createSession(t, mgr, "long-test", "hello")
+	waitSession(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "a long migration"}); err != nil {
+		t.Fatal(err)
+	}
+	snap := waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return s.Status == protocol.SessionStatusError || idleAfter(1)(s) && strings.Contains(s.LastAssistantText, "a long migration")
+	})
+	if snap.Status == protocol.SessionStatusError {
+		t.Fatalf("the session stopped with %q after %d compactions", snap.LastError, snap.CompactionCount)
 	}
 }
 

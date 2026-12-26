@@ -50,15 +50,18 @@ func (a replyAction) whenShown(node core.Node) core.Node {
 // replyNode is one reply of session sessionID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
 func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
 	row := core.Untracked(cx, itemFn)
+	translation := translationOf(app, sessionID, itemFn, nil)
+	replyText := core.NewMemo(cx, translation.text)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
 	actions := []replyAction{
 		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, run: func() {
-			cx.SetClipboard(itemFn().Item.Text)
+			cx.SetClipboard(replyText.GetUntracked())
 			app.NotifyInfo(locales.ChatCopiedResponse(cx))
 		}},
+		{id: "translate", icon: lucide.Languages, label: translation.label, shown: translation.offered, run: func() { translation.toggle(cx) }},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
-		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(itemFn().Item.Text) }},
+		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(replyText.GetUntracked()) }},
 		{id: "fork", icon: lucide.GitFork, label: locales.ChatForkFromHere, run: func() {
 			if id := core.Untracked(cx, sessionID); id != "" {
 				app.ForkSession(id, itemFn().Sequence)
@@ -76,8 +79,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	}
 	firstMemo := core.NewMemo(cx, first).Get
 	lastMemo := core.NewMemo(cx, last).Get
-	replyText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
-	fileLinks := core.NewMemoFunc(cx, func() []string { return extractFileLinkTokens(replyText.Get()) }, slices.Equal)
+	fileLinks := core.NewMemoFunc(cx, func() []string { return extractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
 	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	return core.Group{
@@ -94,7 +96,8 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Selectable:      true,
 						OnTextSelection: selection.Set,
 						Plugins:         rich.Plugins(),
-						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+						StyleOf:         theme.CodeText(app),
+						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
 						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, workspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 						Extensions:      []textview.Extension{redactedExtension},
@@ -105,6 +108,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 					}),
 				},
 			},
+			translation.line(cx),
 			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)
 			core.Show{
 				When: func() bool { return len(fileLinks.Get()) > 0 },

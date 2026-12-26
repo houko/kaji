@@ -389,15 +389,19 @@ func (s *Server) registerSessionTools(c *catalog) {
 		return jsonTextResult(receiptResult(receipt)), nil, nil
 	})
 
+	messageDesc := "Send a follow-up task message to an existing session (queued while it is running). Prefer send_session_prompt"
+	if c.caller != "" {
+		messageDesc += ". You get a message when a child you sent work to finishes it"
+	}
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "send_session_message",
-		Description: "Send a follow-up task message to an existing session (queued while it is running). Prefer send_session_prompt",
+		Description: messageDesc,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in sendMessageInput) (*sdkmcp.CallToolResult, any, error) {
 		if session.IsGroupAddress(in.SessionID) {
 			if !s.remote.isLocal(in.ServerID) {
 				return nil, nil, errors.New("group addresses resolve among your children on this daemon; omit server_id")
 			}
-			return deliverGroup(am, c.caller, in.SessionID, protocol.SendSessionMessageRequest{Text: in.Text, SourceSessionID: c.caller})
+			return deliverGroup(am, c.caller, in.SessionID, protocol.SendSessionMessageRequest{Text: in.Text, SourceSessionID: c.caller, NotifyOnFinish: true})
 		}
 		if res, ok, err := s.remote.forward(ctx, in.ServerID, protocol.MsgSendSessionMsgReq, protocol.SendSessionMessageRequest{SessionID: in.SessionID, Text: in.Text}); ok {
 			return res, nil, err
@@ -405,10 +409,13 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if err := c.checkSessionMode(am, in.SessionID); err != nil {
 			return nil, nil, err
 		}
+		// Only work for a child is followed: a child that reports to its parent waits for nothing, and the parent's next end would wake it.
+		target, _ := am.Get(in.SessionID)
 		receipt, err := am.Deliver(protocol.SendSessionMessageRequest{
 			SessionID:       in.SessionID,
 			Text:            in.Text,
 			SourceSessionID: c.caller,
+			NotifyOnFinish:  c.caller != "" && target.ParentSessionID == c.caller,
 		})
 		if err != nil {
 			return nil, nil, err

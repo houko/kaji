@@ -195,6 +195,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
+		cutTurnID := ""
 		// A turn that goes on reports its calls again.
 		a.Activity = ""
 		if a.WorkFolder != "" {
@@ -208,6 +209,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+			cutTurnID = a.ActiveTurnID
 			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
 		}
@@ -218,8 +220,16 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
+		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
+		if n := len(a.QueuedMessages); n > 0 {
+			a.QueuedMessages = slices.DeleteFunc(a.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.Source != nil && q.Source.RequestID != "" })
+			if len(a.QueuedMessages) < n {
+				a, _ = st.SaveSession(a)
+			}
+		}
 		la := &liveSession{
 			snap:            a,
+			cutTurnID:       cutTurnID,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
@@ -599,12 +609,21 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
+	if m.swarmGoOnStale(req.SessionID, userMessageID, src) {
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
 	if src != nil && src.Kind == protocol.SessionMessageKindPlugin {
 		// The session may have taken other work since the plugin asked to continue it.
 		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
 			la.mu.Unlock()
 			return protocol.SessionSnapshot{}, fmt.Errorf("plugin %s cannot continue the session: %s", src.Title, reason)
 		}
+	}
+	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
@@ -708,6 +727,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
 	snap := la.snap
+	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
 
 	cpRef := m.beginTurnCheckpoint(la, snap.ID, snap.Cwd, turnID)
@@ -1351,6 +1371,7 @@ func (m *Manager) clearPendingPermission(la *liveSession, permID, decision strin
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
+	m.withdrawPermissionNotice(saved.ID, permID)
 }
 
 // ResolvePermission delivers the user's permission decision to a paused turn.
@@ -1391,6 +1412,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 
 func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
+	// queue is the queue nextQueued was taken from.
+	var queue []protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
 	limitCfg := m.limitConfig()
 	compactIn := m.compactionInputs()
@@ -1473,9 +1496,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
 		la.dispatchAfterCancel = false
@@ -1502,17 +1524,16 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
-		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
-		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
+		la.snap.QueuedMessages = queue
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
@@ -1672,12 +1693,15 @@ func (m *Manager) Abort(sessionID string) error {
 	cancel := la.cancelTurn
 	if cancel != nil {
 		la.stoppedTurnID = la.snap.ActiveTurnID
+		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
+		m.keepSwarmWorker(sessionID)
 	}
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
 		return nil
 	}
+	m.cancelWaitingWorker(sessionID)
 	// Stopping a session that waits for its usage limit to reset cancels the continuation, and stopping a session pauses its goal.
 	m.cancelUsageResume(la)
 	m.pauseGoal(la)
@@ -2025,6 +2049,9 @@ func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.Fet
 		return protocol.FetchTimelineResponse{}, err
 	}
 	boundTimelineRows(rows)
+	if n := rowsInPage(rows, false); n < len(rows) {
+		rows, hasMore = rows[:n], true
+	}
 	epoch := 1
 	if snap, ok := m.Get(req.SessionID); ok {
 		epoch = snap.Epoch

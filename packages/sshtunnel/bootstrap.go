@@ -160,6 +160,7 @@ const (
 	probeSHA     = "__KAJI_PROBE_SHA256__"
 	probeStatus  = "__KAJI_PROBE_STATUS__"
 	probeBusy    = "__KAJI_PROBE_BUSY__"
+	probeHome    = "__KAJI_PROBE_HOME__"
 	probeEnd     = "__KAJI_PROBE_END__"
 )
 
@@ -192,6 +193,8 @@ type ProbeResult struct {
 	Installed bool     `json:"installed"`
 	Version   string   `json:"version,omitempty"`
 	SHA256    string   `json:"sha256,omitempty"`
+	// Home is the Kaji home of the kaji that ProbeDaemon found. Probe leaves it empty.
+	Home string `json:"home,omitempty"`
 	// Daemon state from `kaji daemon status --json` on the host.
 	DaemonRunning   bool   `json:"daemonRunning"`
 	DaemonHealthy   bool   `json:"daemonHealthy"`
@@ -232,6 +235,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		secSHA
 		secStatus
 		secBusy
+		secHome
 	)
 	cur := secNone
 	ended := false
@@ -240,6 +244,8 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		hasUname   bool
 		shaLine    string
 		hasSHA     bool
+		homeLine   string
+		hasHome    bool
 		verSingle  string
 		verBuf     strings.Builder
 		statSingle string
@@ -297,6 +303,9 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			case probeBusy:
 				cur = secBusy
 				continue
+			case probeHome:
+				cur = secHome
+				continue
 			case probeEnd:
 				ended = true
 				cur = secNone
@@ -323,6 +332,11 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			appendSection(&statSingle, &statBuf, line)
 		case secBusy:
 			appendSection(&busySingle, &busyBuf, line)
+		case secHome:
+			if !hasHome {
+				homeLine = line
+				hasHome = true
+			}
 		}
 	}
 	if !ended || !hasUname {
@@ -342,6 +356,9 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		if json.Unmarshal([]byte(v), &info) == nil && info.Version != "" {
 			r.Installed, r.Version = true, info.Version
 		}
+	}
+	if hasHome {
+		r.Home = homeLine
 	}
 	if hasSHA {
 		r.SHA256 = strings.ToLower(strings.TrimSpace(shaLine))

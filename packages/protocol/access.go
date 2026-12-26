@@ -163,7 +163,7 @@ type AccessPrincipal struct {
 	InvitedBy   string             `json:"invitedBy,omitempty"`
 	ClientType  ClientType         `json:"clientType,omitempty"`
 	Online      bool               `json:"online,omitempty"`
-	// Kind is PrincipalKindMCPClient for an outside MCP client, empty for a paired device.
+	// Kind is PrincipalKindMCPClient for an outside MCP client, PrincipalKindWebLink for a link to the control pages, empty for a paired device.
 	Kind string `json:"kind,omitempty"`
 	// MaxSessionMode caps the generic mode (plan, default or full-access) of sessions the principal starts over MCP; see SessionModeCeiling.
 	MaxSessionMode string     `json:"maxSessionMode,omitempty"`

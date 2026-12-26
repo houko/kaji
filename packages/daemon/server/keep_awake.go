@@ -92,5 +92,10 @@ func (d *Daemon) diagKeepAwakeSection() string {
 	if st.Error != "" {
 		rows = append(rows, [2]string{"Error", st.Error})
 	}
+	screen := d.screenOn.Status()
+	rows = append(rows, [2]string{"Screen kept on", fmt.Sprint(screen.Active)})
+	if screen.Error != "" {
+		rows = append(rows, [2]string{"Screen error", screen.Error})
+	}
 	return formatDiagSection("Keep awake", rows)
 }

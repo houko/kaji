@@ -192,7 +192,7 @@ export const zhHans: Messages = {
     help: "任何命令加上 --help 都能查看全部选项，加上 --json 则输出便于脚本读取的结果。",
     groups: {
       sessions: "会话",
-      review: "让另一个会话审查这个会话的改动。",
+      review: "审查与 Git",
       workspaces: "项目与工作区",
       automation: "自动化与机器人",
       hosts: "其他电脑",
@@ -266,7 +266,7 @@ export const zhHans: Messages = {
     },
     formats: { dmg: "磁盘映像", exe: "安装程序", x64: "64 位 x86", arm64: "64 位 ARM" },
     terminal: "从终端安装",
-    terminalLinux: "Linux（64 位 x86）",
+    terminalLinux: "Linux",
     terminalWindows: "Windows PowerShell",
     cli: "只要命令行工具",
     cliText: "单个文件，适合服务器和脚本。桌面应用已经自带。",

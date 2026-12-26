@@ -1661,6 +1661,9 @@ func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
 	if c.FinishedAt != nil {
 		c.FinishedAt = cloneTimePtr(c.FinishedAt)
 	}
+	if c.Issue != nil {
+		c.Issue = new(*c.Issue)
+	}
 	return c
 }
 
@@ -2407,15 +2410,15 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.sessionFilesByPrefix, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE path >= ? AND path < ? ORDER BY ts DESC, turn_seq DESC`)
 	prep(r, &ps.sessionFilesBySession, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE session_id = ? ORDER BY ts DESC, turn_seq DESC`)
 	prep(r, &ps.getSchedule, `SELECT data FROM schedules WHERE id = ?`)
-	prep(r, &ps.listSchedules, `SELECT data FROM schedules ORDER BY updated_at DESC`)
+	prep(r, &ps.listSchedules, `SELECT id, data FROM schedules ORDER BY updated_at DESC`)
 	prep(r, &ps.getWorkflow, `SELECT data FROM workflows WHERE id = ?`)
 	prep(r, &ps.listWorkflows, `SELECT id, data FROM workflows ORDER BY updated_at DESC`)
 	prep(r, &ps.getBoard, `SELECT data FROM boards WHERE id = ?`)
-	prep(r, &ps.listBoardsAll, `SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`)
-	prep(r, &ps.listBoardsByProject, `SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardsAll, `SELECT id, data FROM boards ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardsByProject, `SELECT id, data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBoardCard, `SELECT data FROM board_cards WHERE id = ?`)
-	prep(r, &ps.listBoardCards, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
-	prep(r, &ps.boardCardsForSession, `SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardCards, `SELECT id, data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.boardCardsForSession, `SELECT id, data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBot, `SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`)
 	prep(r, &ps.listBots, `SELECT data FROM bots ORDER BY updated_at DESC`)
 	prep(r, &ps.botItemCountsByBot, `SELECT COALESCE(SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != 'closed'`)

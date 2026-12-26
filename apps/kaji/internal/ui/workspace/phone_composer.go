@@ -188,6 +188,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 			}},
+			promptImprovement{app, state.ChatPaneMain}.phoneLine(cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
 					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
@@ -683,6 +684,9 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.Actions(cx,
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
+				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}
+				}},
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -722,18 +726,29 @@ func pictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 // HostImage is a picture an attachment carries, or keeps in the workspace.
 func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
 	colors := phone.ColorsOf(cx)
+	cwd := ""
+	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+		cwd = ws.Cwd
+	}
+	data := pictureData(cx, app, cwd, att)
+	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return pictureName(cx, att) }}
+	}, Else: func(*core.Scope) core.Node {
+		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
+	}}
+}
+
+// pictureData is the picture att carries, or keeps in the directory cwd. It is empty until the picture is read, and stays so when that fails.
+func pictureData(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment) *core.Signal[[]byte] {
 	data := core.NewSignalFunc(cx, []byte(nil), nil)
 	if att.Data != "" {
 		if b, err := base64.StdEncoding.DecodeString(att.Data); err == nil {
 			data.Set(b)
 		}
 	}
-	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil && att.Path != "" && len(data.GetUntracked()) == 0 {
-		hostImageData(cx, app, ws.Cwd, att.Path, data.Set)
+	if cwd != "" && att.Path != "" && len(data.GetUntracked()) == 0 {
+		// A task started from Home names its files by their full path.
+		hostImageData(cx, app, cwd, strings.TrimPrefix(att.Path, cwd), data.Set)
 	}
-	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return pictureName(cx, att) }}
-	}, Else: func(*core.Scope) core.Node {
-		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
-	}}
+	return data
 }

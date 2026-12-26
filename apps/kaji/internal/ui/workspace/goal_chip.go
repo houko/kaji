@@ -63,7 +63,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 				TestID: "goal-chip",
 				Style: core.Style{
 					Width:        core.Pct(100),
-					MaxWidth:     core.Pt(760),
+					MaxWidth:     app.Chat.MaxWidth(760),
 					Direction:    core.Row,
 					AlignItems:   core.AlignCenter,
 					Gap:          10,
