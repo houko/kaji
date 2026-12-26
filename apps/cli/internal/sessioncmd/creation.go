@@ -33,7 +33,9 @@ func NewCreationCmd() *cobra.Command {
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
 			settled := make(chan protocol.CreationSnapshot, 1)
+			lost, onDisconnect := cmdutil.ConnectionLost()
 			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{
+				OnDisconnect: onDisconnect,
 				OnCreationUpdate: func(snap protocol.CreationSnapshot) {
 					if snap.Kind != kind || snap.IdempotencyKey != args[1] {
 						return
@@ -69,6 +71,8 @@ func NewCreationCmd() *cobra.Command {
 				case final := <-settled:
 					snap = &final
 					fromEvent = true
+				case err := <-lost:
+					return err
 				case <-ctx.Done():
 					return ctx.Err()
 				}
@@ -78,6 +82,9 @@ func NewCreationCmd() *cobra.Command {
 					printCreationProgress(*snap)
 				}
 			})
+			if follow && snap.Phase == protocol.CreationFailed {
+				return fmt.Errorf("the %s creation failed: %s", kind, snap.Error)
+			}
 			return nil
 		},
 	}
