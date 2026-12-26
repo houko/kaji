@@ -118,6 +118,8 @@ type Options struct {
 	Providers []providers.Provider
 	// DeployTarget replaces the platforms that the targets of a workspace's project file name (tests). The file is still read, and no credential for a platform is needed.
 	DeployTarget func(workspaceID, target string) deployer.Target
+	// GitHub replaces the GitHub that the daemon signs in to (tests).
+	GitHub *GitHubOptions
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -228,6 +230,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	imports    *projectImports
 
 	dirSyncOnce sync.Once
 	dirSync     *directorySync
@@ -410,6 +413,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.openLog()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
+	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
@@ -785,6 +789,7 @@ func (d *Daemon) Close() {
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
+	d.imports.close()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -1264,6 +1269,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,
+			ProjectImport:            true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			SessionBrief:             true,
@@ -2848,9 +2854,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -2920,7 +2926,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

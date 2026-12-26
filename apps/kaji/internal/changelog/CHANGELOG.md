@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
+- Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - Settings > Models & permissions > Backup models lists models that go on with a turn when its own model stops, such as with a used-up quota or a refused login, and the conversation says which one took over and why.
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
@@ -23,6 +24,8 @@ Agents you manage are now called sessions.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - After the daemon updates itself, the installed `kaji` command runs as the same version, and `kaji daemon status` shows one version instead of two.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
+- The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
+- A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.

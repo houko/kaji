@@ -207,7 +207,11 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 		b.OAuthFlows++
 		b.Work = append(b.Work, w)
 	}
-	for _, w := range d.gitHost.ActiveWork() {
+	if d.imports.github.Pending() {
+		b.OAuthFlows++
+		b.Work = append(b.Work, protocol.DaemonBusyWork{Kind: protocol.BusyWorkOAuth, ID: "github", Title: "GitHub sign-in"})
+	}
+	for _, w := range append(d.gitHost.ActiveWork(), d.imports.activeWork()...) {
 		b.GitCommands++
 		b.Work = append(b.Work, w)
 	}

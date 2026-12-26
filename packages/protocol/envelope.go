@@ -111,6 +111,8 @@ type ServerFeatures struct {
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
 	GoogleWork bool `json:"googleWork,omitempty"`
+	// ProjectImport advertises project.import, project.sync and the github.* sign-in requests.
+	ProjectImport bool `json:"projectImport,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.

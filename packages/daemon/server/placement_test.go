@@ -27,8 +27,13 @@ type placedHost struct {
 }
 
 func (h *placedHost) load() protocol.MachineStatus {
-	cpu, total, free := float64(h.cpu.Load()), uint64(32<<30), uint64(28<<30)
-	return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, MemoryTotal: &total, MemoryAvailable: &free}
+	total, free := uint64(32<<30), uint64(28<<30)
+	st := protocol.MachineStatus{Cores: 8, MemoryTotal: &total, MemoryAvailable: &free}
+	// Unknown until the test sets it. The daemon measures itself while the test prepares, and smoothing would hold the set value back.
+	if cpu := float64(h.cpu.Load()); cpu != 0 {
+		st.CPUBusyPercent = &cpu
+	}
+	return st
 }
 
 // newPlacedHosts starts two daemons with a checkout of one origin, the first linked to the second. link is the second's ID there.
