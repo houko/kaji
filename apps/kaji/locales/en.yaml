@@ -6579,6 +6579,8 @@ remoteDesktopDrag:
   message: "Drag"
 remoteDesktopOptions:
   message: "Picture options"
+remoteDesktopSound:
+  message: "Sound"
 remoteDesktopSharp:
   message: "Stay sharp on a slow connection"
 remoteDesktopPrivate:
@@ -6593,6 +6595,22 @@ remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
   message: "Keyboard"
+remoteDesktopUndo:
+  message: "Undo"
+remoteDesktopRedo:
+  message: "Redo"
+remoteDesktopCut:
+  message: "Cut"
+remoteDesktopCopy:
+  message: "Copy"
+remoteDesktopPaste:
+  message: "Paste"
+remoteDesktopSelectAll:
+  message: "Select all"
+remoteDesktopSwitchApp:
+  message: "Switch app"
+remoteDesktopSearch:
+  message: "Search"
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:

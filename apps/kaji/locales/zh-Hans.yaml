@@ -6454,6 +6454,8 @@ remoteDesktopDrag:
   message: "拖拽"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopSound:
+  message: "声音"
 remoteDesktopSharp:
   message: "网络慢时保持清晰"
 remoteDesktopPrivate:
@@ -6468,6 +6470,22 @@ remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
+remoteDesktopUndo:
+  message: "撤销"
+remoteDesktopRedo:
+  message: "重做"
+remoteDesktopCut:
+  message: "剪切"
+remoteDesktopCopy:
+  message: "拷贝"
+remoteDesktopPaste:
+  message: "粘贴"
+remoteDesktopSelectAll:
+  message: "全选"
+remoteDesktopSwitchApp:
+  message: "切换应用"
+remoteDesktopSearch:
+  message: "搜索"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
