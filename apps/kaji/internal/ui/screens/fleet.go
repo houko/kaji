@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type arenaGroupView struct {
+type ArenaGroupView struct {
 	GroupID string
 	Prompt  string
 	Lanes   []protocol.Workspace
@@ -103,7 +103,7 @@ func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.Sess
 	flush()
 }
 
-func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
+func BuildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
 	out := make(map[string]fleetWSStats, len(sessions)/2+1)
 	fillFleetSessionStats(out, sessions)
 	return out
@@ -128,8 +128,8 @@ func effectiveBoardStatusFromStat(app *state.AppState, ws protocol.Workspace, st
 	return protocol.BoardTodo
 }
 
-// effectiveBoardStatusWith matches app.EffectiveBoardStatus using pre-aggregated per-workspace session stats in O(1).
-func effectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats map[string]fleetWSStats) protocol.WorkspaceBoardStatus {
+// EffectiveBoardStatusWith matches app.EffectiveBoardStatus using pre-aggregated per-workspace session stats in O(1).
+func EffectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats map[string]fleetWSStats) protocol.WorkspaceBoardStatus {
 	return effectiveBoardStatusFromStat(app, ws, stats[ws.ID])
 }
 
@@ -164,7 +164,7 @@ func fleetWorkspacesEqual(a, b []protocol.Workspace) bool {
 	return slices.EqualFunc(a, b, fleetWorkspaceEqual)
 }
 
-func arenaGroupsEqual(a, b []arenaGroupView) bool {
+func arenaGroupsEqual(a, b []ArenaGroupView) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -224,7 +224,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
 		sessions := app.Sessions.Get()
 		if prevSnap.byWS == nil {
-			prevSnap = fleetStatsSnapshot{rev: 1, byWS: buildFleetSessionStats(sessions)}
+			prevSnap = fleetStatsSnapshot{rev: 1, byWS: BuildFleetSessionStats(sessions)}
 			return prevSnap
 		}
 		scratch := fleetStatsScratchPool.Get().(map[string]fleetWSStats)
@@ -323,8 +323,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, fleetWorkspacesEqual)
 
-	arenaGroups := core.NewMemoFunc(cx, func() []arenaGroupView {
-		byGroup := make(map[string]*arenaGroupView)
+	arenaGroups := core.NewMemoFunc(cx, func() []ArenaGroupView {
+		byGroup := make(map[string]*ArenaGroupView)
 		order := make([]string, 0)
 		for _, w := range activeWorkspaces.Get() {
 			if w.ArenaGroupID == "" {
@@ -332,13 +332,13 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			g, ok := byGroup[w.ArenaGroupID]
 			if !ok {
-				g = &arenaGroupView{GroupID: w.ArenaGroupID, Prompt: w.ArenaPrompt}
+				g = &ArenaGroupView{GroupID: w.ArenaGroupID, Prompt: w.ArenaPrompt}
 				byGroup[w.ArenaGroupID] = g
 				order = append(order, w.ArenaGroupID)
 			}
 			g.Lanes = append(g.Lanes, w)
 		}
-		res := make([]arenaGroupView, 0, len(order))
+		res := make([]ArenaGroupView, 0, len(order))
 		for _, gid := range order {
 			res = append(res, *byGroup[gid])
 		}
@@ -353,7 +353,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			k.running += st.running
 		}
 		for _, w := range activeWorkspaces.Get() {
-			switch effectiveBoardStatusWith(app, w, stats) {
+			switch EffectiveBoardStatusWith(app, w, stats) {
 			case protocol.BoardInReview:
 				k.review++
 			case protocol.BoardDone:
@@ -450,7 +450,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Telescope, func() string { return locales.NavFleet(cx) },
+			ScreenHeader(cx, app, lucide.Telescope, func() string { return locales.NavFleet(cx) },
 				core.Show{
 					When: isCompact.Get,
 					Then: func(cx *core.Scope) core.Node {
@@ -566,8 +566,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 													theme.Textf(func() string { return locales.FleetArenaGroups(cx) }, 14, ui.Semibold, colors.Text),
 												},
 											},
-											core.EachFunc(arenaGroups.Get, func(g arenaGroupView) string { return g.GroupID }, equalArenaGroupView,
-												func(cx *core.Scope, item func() arenaGroupView, _ func() int) core.Node {
+											core.EachFunc(arenaGroups.Get, func(g ArenaGroupView) string { return g.GroupID }, EqualArenaGroupView,
+												func(cx *core.Scope, item func() ArenaGroupView, _ func() int) core.Node {
 													g := item()
 													return core.View{
 														TestID: "arena-group-" + g.GroupID,
@@ -594,7 +594,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 																Children: []core.Node{
-																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
 																			return arenaLaneCard(cx, app, wItem, isCompact.Get)
 																		}),
@@ -684,8 +684,8 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 	}
 }
 
-// arenaCheckBadge labels the state of a lane's check; one that waits for the lane's session has none.
-func arenaCheckBadge(cx *core.Scope, check *protocol.ArenaCheck) (string, ui.BadgeVariant) {
+// ArenaCheckBadge labels a lane's check once the session has started.
+func ArenaCheckBadge(cx *core.Scope, check *protocol.ArenaCheck) (string, ui.BadgeVariant) {
 	if check == nil {
 		return "", ui.BadgeNeutral
 	}
@@ -717,11 +717,11 @@ func arenaLaneCheck(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { text, _ := arenaCheckBadge(cx, item().ArenaCheck); return text != "" },
+						When: func() bool { text, _ := ArenaCheckBadge(cx, item().ArenaCheck); return text != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Badge{
-								TextFunc:    func() string { text, _ := arenaCheckBadge(cx, item().ArenaCheck); return text },
-								VariantFunc: func() ui.BadgeVariant { _, v := arenaCheckBadge(cx, item().ArenaCheck); return v },
+								TextFunc:    func() string { text, _ := ArenaCheckBadge(cx, item().ArenaCheck); return text },
+								VariantFunc: func() ui.BadgeVariant { _, v := ArenaCheckBadge(cx, item().ArenaCheck); return v },
 							}
 						},
 					},
@@ -812,7 +812,7 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					return core.Style{Gap: 8}
 				},
 				Children: []core.Node{
-					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 						func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 							return fleetWorkspaceRow(cx, app, item, rowStatsFor, compact)
 						}),
@@ -968,13 +968,4 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			},
 		},
 	}
-}
-
-func nonEmptyStr(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
