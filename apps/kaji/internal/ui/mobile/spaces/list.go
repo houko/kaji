@@ -973,7 +973,7 @@ func phoneHintShown(app *state.AppState) bool {
 // phoneNotices are what the computer has to say over the list: it runs short of memory, disk or CPU, its daemon has an update pending, or the list can be grouped by project as it was.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
+		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressure(cx, app) }},
 		core.Show{When: func() bool { return sidebar.UpdateShown(app) }, Then: func(cx *core.Scope) core.Node { return phoneUpdate(cx, app) }},
 		core.Show{When: func() bool { return phoneHintShown(app) }, Then: func(cx *core.Scope) core.Node {
 			sh := app.Shell

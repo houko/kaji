@@ -219,7 +219,7 @@ func (g *phoneGit) activity(cx *core.Scope) core.Node {
 				return core.Group{core.View{TestID: "pr-entry-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 4, Bottom: 10}}, Children: []core.Node{
 					core.View{Style: phone.Grow.Merge(core.Style{Gap: 2, Padding: core.Edges{Top: 8}}), Children: []core.Node{
 						phone.Label(func() string {
-							return strings.Join(slices.DeleteFunc([]string{it().Author, verdict(it()), workspace.PhoneWhen(cx, it().CreatedAt)}, func(s string) bool { return s == "" }), " · ")
+							return strings.Join(slices.DeleteFunc([]string{it().Author, verdict(it()), workspace.MessageWhen(cx, it().CreatedAt)}, func(s string) bool { return s == "" }), " · ")
 						}, phone.TypeMeta, colors.Muted, 2),
 						core.Show{When: func() bool { return strings.TrimSpace(it().Body) != "" }, Then: func(cx *core.Scope) core.Node {
 							return reviewui.PhoneText(cx, app, func() string { return strings.TrimSpace(it().Body) }, false, false, nil)
@@ -269,7 +269,7 @@ func (g *phoneGit) commits(cx *core.Scope) core.Node {
 				}, Style: core.Style{Gap: 2, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(9, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					phone.Label(func() string { return c().Subject }, phone.TypeLabel, colors.Text, 2),
 					phone.Label(func() string {
-						return c().ShortHash + " · " + c().Author + " · " + workspace.PhoneWhen(cx, c().Timestamp)
+						return c().ShortHash + " · " + c().Author + " · " + workspace.MessageWhen(cx, c().Timestamp)
 					}, phone.TypeMeta, colors.Faint, 1),
 					core.Show{When: func() bool { return refs() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(refs, phone.TypeMonoLine, colors.Muted, 1) }},
 				}}, phone.Hairline(cx, phone.Inset)}

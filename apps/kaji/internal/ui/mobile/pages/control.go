@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
@@ -532,7 +531,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
 		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, screens.EqualControlRequest, c.card),
-		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
+		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return PhonePressure(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
 			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, screens.EqualControlRow, c.thread),

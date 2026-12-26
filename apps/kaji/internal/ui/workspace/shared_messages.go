@@ -17,18 +17,18 @@ func EverySecond(cx *core.Scope) func() time.Time {
 	return now.Get
 }
 
-func PhoneClock(at time.Time) string { return at.Local().Format("15:04") }
+func MessageClock(at time.Time) string { return at.Local().Format("15:04") }
 
-// PhoneWhen is a day and a time, by name for today and yesterday.
-func PhoneWhen(cx *core.Scope, at time.Time) string {
+// MessageWhen is a day and a time, by name for today and yesterday.
+func MessageWhen(cx *core.Scope, at time.Time) string {
 	switch DaysAgo(cx.WallTime(), at) {
 	case 0:
-		return locales.PhThreadToday(cx, PhoneClock(at))
+		return locales.PhThreadToday(cx, MessageClock(at))
 	case 1:
-		return locales.PhThreadYesterday(cx, PhoneClock(at))
+		return locales.PhThreadYesterday(cx, MessageClock(at))
 	}
 	at = at.Local()
-	return locales.InboxWakeDate(cx, strconv.Itoa(int(at.Month())), strconv.Itoa(at.Day()), PhoneClock(at))
+	return locales.InboxWakeDate(cx, strconv.Itoa(int(at.Month())), strconv.Itoa(at.Day()), MessageClock(at))
 }
 
 // DaysAgo counts the midnights between at and now.

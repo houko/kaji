@@ -51,7 +51,7 @@ func sentHead(cx *core.Scope, itemFn func() protocol.TimelineRow, actions []repl
 			}
 			return core.View{TestID: "sent-actions", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append([]core.Node{
 				core.Show{When: func() bool { return !itemFn().Timestamp.IsZero() }, Then: func(cx *core.Scope) core.Node {
-					return core.Text{TestID: "sent-time", ContentFunc: func() string { return PhoneWhen(cx, itemFn().Timestamp) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+					return core.Text{TestID: "sent-time", ContentFunc: func() string { return MessageWhen(cx, itemFn().Timestamp) }, MaxLines: 1, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Margin: core.Edges{Right: 4}}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
 				}},
 			}, buttons...)}
 		}},

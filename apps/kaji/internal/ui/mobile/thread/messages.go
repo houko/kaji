@@ -247,7 +247,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	first := core.Untracked(cx, item)
 	switch first.Kind {
 	case chatview.PhoneTime:
-		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.PhoneWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
 	case chatview.PhoneWork:
 		return t.work(cx, item)
 	case chatview.PhoneFiles:
@@ -606,7 +606,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-answered", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11}, Children: []core.Node{
 			theme.Icon(lucide.Check, 18, t.colors.Up),
 			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phone.Grow), t.colors.Muted, 1),
-			phone.Label(func() string { return workspace.PhoneClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
+			phone.Label(func() string { return workspace.MessageClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
 		}}
 	}}
 }
