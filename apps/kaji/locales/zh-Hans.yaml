@@ -5906,6 +5906,8 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+chatUnreadLine:
+  message: 以下为新内容
 messageCopied:
   message: "已复制消息"
 messageEdit:
@@ -8601,3 +8603,5 @@ shortcutPromptPrevious:
   message: 上一条自己发送的消息
 shortcutPromptNext:
   message: 下一条自己发送的消息
+referenceCopy:
+  message: "复制为引用"

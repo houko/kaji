@@ -129,8 +129,10 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
+func TestKajiUnreadLine(t *testing.T)             { chat.UnreadLine(t) }
 func TestKajiMessageActions(t *testing.T)         { chat.MessageActions(t) }
 func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
+func TestKajiFileReferences(t *testing.T)         { chat.FileReferences(t) }
 func TestKajiClaudeLiveReply(t *testing.T)        { chat.ClaudeLiveReply(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }

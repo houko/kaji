@@ -5906,6 +5906,8 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+chatUnreadLine:
+  message: ここから未読
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:
@@ -8601,6 +8603,8 @@ shortcutPromptPrevious:
   message: 前の自分のメッセージへ
 shortcutPromptNext:
   message: 次の自分のメッセージへ
+referenceCopy:
+  message: "参照としてコピー"
 # The deploy panel ships without Japanese.
 github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   absent: "未デプロイ"

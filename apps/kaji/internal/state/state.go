@@ -405,6 +405,7 @@ type AppState struct {
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
+	sourceViews               *core.Signal[map[string]bool] // open files showing their source for a place in them, whatever their kind usually opens as
 	OpenWorkspaceTabs         *core.Signal[[]string]
 	LabelManagerOpen          *core.Signal[bool]
 	ActiveBrowserCmd          *core.Signal[*protocol.BrowserCommand]
@@ -729,6 +730,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
+		sourceViews:          core.NewSignalFunc(cx, map[string]bool{}, nil),
 		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:     core.NewSignal(cx, false),
 		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
@@ -2835,6 +2837,7 @@ func (s *AppState) WorkspacePath(file string) string {
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
 	s.EditorReveal.Set(EditorReveal{})
+	s.setSourceView(relPath, false)
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if ws == nil || relPath == "" {
@@ -2864,6 +2867,10 @@ func (s *AppState) OpenFile(relPath string) {
 			s.Scope.Post(func() {
 				if outboxRetryable(err) {
 					s.openOfflineCopy(host, cwd, relPath, err)
+					return
+				}
+				if outsideWorkspace(err) {
+					s.NotifyError(locales.RepositoryOutsideWorkspace(s.Scope, relPath))
 					return
 				}
 				s.NotifyError(err.Error())
@@ -3527,6 +3534,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
+	s.Chat.Read.forget(id)
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
