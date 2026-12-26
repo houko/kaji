@@ -93,6 +93,16 @@ func (noopComputerTools) Input(remotedesktop.Controller, int, protocol.RemoteDes
 	return nil
 }
 
+func (noopComputerTools) CanReadControls() bool { return false }
+
+func (noopComputerTools) Controls(remotedesktop.Controller, string, string, bool) (remotedesktop.ControlList, error) {
+	return remotedesktop.ControlList{}, nil
+}
+
+func (noopComputerTools) ControlDo(remotedesktop.Controller, int, string) error { return nil }
+
+func (noopComputerTools) ControlText(remotedesktop.Controller, int, string) error { return nil }
+
 func BenchmarkComputerTools(b *testing.B) {
 	st, err := store.Open(b.TempDir())
 	if err != nil {

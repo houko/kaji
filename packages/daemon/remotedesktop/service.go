@@ -80,6 +80,8 @@ type Service struct {
 	// sessions are the sessions operating the computer now, by session ID; blocked are the owners (Session.Owner) the user stopped, until computer use is turned off.
 	controllers map[string]*controlState
 	blocked     map[string]bool
+	// controls are what each session read last, by session ID, guarded by sessionMu.
+	controls map[string]*controlSet
 }
 
 type streamKey struct {
@@ -123,7 +125,7 @@ func New(opts Options) *Service {
 	if opts.SessionIdle <= 0 {
 		opts.SessionIdle = defaultSessionIdle
 	}
-	return &Service{opts: opts, streams: map[streamKey]*stream{}, controllers: map[string]*controlState{}, blocked: map[string]bool{}}
+	return &Service{opts: opts, streams: map[streamKey]*stream{}, controllers: map[string]*controlState{}, blocked: map[string]bool{}, controls: map[string]*controlSet{}}
 }
 
 // RequestGrant has the OS ask its user for a missing grant, or for every missing one when grant is empty.
@@ -431,6 +433,23 @@ func releases(held []protocol.RemoteDesktopInput, in protocol.RemoteDesktopInput
 	return held
 }
 
+// inputGranted checks that the OS lets this program control the computer.
+func (s *Service) inputGranted() error {
+	s.inputMu.Lock()
+	defer s.inputMu.Unlock()
+	return s.inputGrantedLocked()
+}
+
+func (s *Service) inputGrantedLocked() error {
+	if time.Since(s.grantedAt) > inputGrantTTL {
+		if _, input := s.opts.Backend.Permissions(); input == protocol.RemoteDesktopPermDenied {
+			return ErrNoInputGrant
+		}
+		s.grantedAt = time.Now()
+	}
+	return nil
+}
+
 // apply posts one input on display d.
 func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) error {
 	if d.IsDevice() {
@@ -442,11 +461,8 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
 	b := s.opts.Backend
-	if time.Since(s.grantedAt) > inputGrantTTL {
-		if _, input := b.Permissions(); input == protocol.RemoteDesktopPermDenied {
-			return ErrNoInputGrant
-		}
-		s.grantedAt = time.Now()
+	if err := s.inputGrantedLocked(); err != nil {
+		return err
 	}
 	x := d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5)
 	y := d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)

@@ -302,6 +302,7 @@ Agents you manage are now called sessions.
 - Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
+- Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 
 ## 0.1.1 - 2026-12-25
 

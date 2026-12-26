@@ -69,6 +69,22 @@ func (c daemonComputerTools) Input(a remotedesktop.Controller, displayID int, in
 	return c.d.remoteDesktop.SessionInput(a, displayID, in)
 }
 
+func (c daemonComputerTools) CanReadControls() bool {
+	return c.d.remoteDesktop != nil && c.d.remoteDesktop.CanReadControls()
+}
+
+func (c daemonComputerTools) Controls(a remotedesktop.Controller, app, search string, menus bool) (remotedesktop.ControlList, error) {
+	return c.d.remoteDesktop.SessionControls(a, app, search, menus)
+}
+
+func (c daemonComputerTools) ControlDo(a remotedesktop.Controller, number int, action string) error {
+	return c.d.remoteDesktop.SessionControlDo(a, number, action)
+}
+
+func (c daemonComputerTools) ControlText(a remotedesktop.Controller, number int, text string) error {
+	return c.d.remoteDesktop.SessionControlText(a, number, text)
+}
+
 // handleRemoteDesktopSessionRPC serves the remote_desktop.* requests.
 func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {

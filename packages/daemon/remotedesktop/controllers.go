@@ -138,6 +138,9 @@ func (s *Service) endSessions(block bool) bool {
 	// Waits for a session's step in progress, which cannot start again once the owner is blocked.
 	s.sessionMu.Lock()
 	defer s.sessionMu.Unlock()
+	for id := range s.controls {
+		s.dropControls(id)
+	}
 	s.mu.Lock()
 	ended := len(s.controllers) > 0
 	for _, sess := range s.controllers {
