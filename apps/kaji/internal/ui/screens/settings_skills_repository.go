@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -58,6 +59,7 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		busy.Set(true)
+		host := app.ActiveHostID.GetUntracked()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), protocol.RepositorySkillTimeout+10*time.Second)
 			defer cancel()
@@ -68,24 +70,20 @@ func settingsRepositorySkills(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
-				done()
-			})
-		}()
-	}
-	if cl := app.Client(); cl != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			list, err := cl.RepositorySkills(ctx)
-			app.Scope.Post(func() {
-				if err != nil {
-					app.NotifyError(err.Error())
-					return
+				if app.ActiveHostID.GetUntracked() == host {
+					done()
 				}
-				installed.Set(list)
 			})
 		}()
 	}
+	hostLoad(cx, app, func() {
+		source.Set("")
+		installed.Set(nil)
+		review.Set(nil)
+		removing.Set("")
+	}, func(ctx context.Context, cl *client.Client) ([]protocol.RepositorySkill, error) {
+		return cl.RepositorySkills(ctx)
+	}, installed.Set)
 	// look shows the skills of a repository. The one named is picked, or the only one there is.
 	look := func(source, ref, name string) {
 		if source = strings.TrimSpace(source); source == "" {

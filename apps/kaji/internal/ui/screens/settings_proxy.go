@@ -1,8 +1,6 @@
 package screens
 
 import (
-	"strings"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -13,21 +11,14 @@ import (
 // proxySection is the proxy of the active host, and the hosts reached without it once there is one.
 func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 	field := func(cx *core.Scope, id string, of func(*protocol.ProxyConfig) *string, label func(*core.Scope) string, placeholder string) core.Node {
-		saved := func(c protocol.DaemonConfig) string { return *of(&c.Proxy) }
-		last := saved(app.DaemonConfig.GetUntracked())
-		text := core.NewSignal(cx, last)
-		// What the host saved replaces the field, also when it refused the address or took a password out of it; a change to anything else keeps what is being typed.
-		cx.Effect(func() {
-			if v := saved(app.DaemonConfig.Get()); v != last {
-				last = v
-				cx.Untrack(func() { text.Set(v) })
-			}
+		text := newHostField(cx, app, func() string {
+			p := app.DaemonConfig.Get().Proxy
+			return *of(&p)
 		})
 		save := func() {
-			v := strings.TrimSpace(text.GetUntracked())
-			text.Set(v)
-			if v != saved(app.DaemonConfig.GetUntracked()) {
-				app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { *of(&c.Proxy) = v }, nil)
+			if v, changed := text.Edit(); changed {
+				// The host may take a password out of the address, so what it saved shows from then on.
+				app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { *of(&c.Proxy) = v }, func(protocol.DaemonConfig) { text.Saved(v) })
 			}
 		}
 		return motion.Input{
@@ -44,7 +35,7 @@ func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.ServerInfo.Get().Features.Proxy },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.FormSection{Children: []core.Node{
+			return hostValues{app, []core.Node{motion.FormSection{Children: []core.Node{
 				settingItem(cx, app, "daemon.proxy", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsProxy(cx) },
 					DetailFunc: func() string {
@@ -64,7 +55,7 @@ func proxySection(cx *core.Scope, app *state.AppState) core.Node {
 						})
 					},
 				},
-			}}
+			}}}}
 		},
 	}
 }
