@@ -173,6 +173,15 @@ func (f *fakeHostScreen) all() []string {
 	return append([]string(nil), f.input...)
 }
 
+// quiet waits until no more inputs arrive: they come after the gesture that sent them.
+func (f *fakeHostScreen) quiet() {
+	for n, since := len(f.all()), time.Now(); time.Since(since) < 200*time.Millisecond; time.Sleep(10 * time.Millisecond) {
+		if now := len(f.all()); now != n {
+			n, since = now, time.Now()
+		}
+	}
+}
+
 func (f *fakeHostScreen) reset() {
 	f.mu.Lock()
 	f.input = nil
@@ -516,6 +525,7 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	wide := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Size.Width }
 	left := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Origin.X }
 	fits := wide()
+	screen.quiet()
 	screen.reset()
 	slide(mid, 80, core.Point{X: -80, Y: -30}, core.Point{X: 80, Y: -30})
 	zoomed := wide()

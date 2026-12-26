@@ -55,6 +55,9 @@ type RemoteDesktopState struct {
 	ViewSize *core.Signal[core.Size]
 	// Drag makes a one-finger drag hold the left button rather than scroll.
 	Drag *core.Signal[bool]
+	// Resuming says that the stream broke off and the view connects again by itself, and Still is the last picture before that, until there is a new one.
+	Resuming *core.Signal[bool]
+	Still    *core.Signal[core.ImageSource]
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -84,6 +87,11 @@ type RemoteDesktopState struct {
 	unlockStill bool
 	// videoInput takes inputs while a video session is live.
 	videoInput func(protocol.RemoteDesktopInput)
+	// videoPicture returns a video session's last picture, nil without one.
+	videoPicture func() *image.RGBA
+	// streamHost is the host the last stream was started on.
+	streamHost string
+	resume     *remoteResume
 
 	videoClient *client.Client
 	// videoFailed is the connection whose last video session did not start.
@@ -115,6 +123,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Fit:        core.NewSignal(cx, false),
 		ViewSize:   core.NewSignal(cx, core.Size{}),
 		Drag:       core.NewSignal(cx, false),
+		Resuming:   core.NewSignal(cx, false),
+		Still:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
 		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
 
 		Video:         core.NewSignal(cx, 0),
@@ -304,12 +314,18 @@ func (r *RemoteDesktopState) ShowDisplay(id int) {
 
 // Start starts streaming DisplayID of the active host, replacing a running stream.
 func (r *RemoteDesktopState) Start() {
-	r.Stop()
+	r.endResume()
+	r.start()
+}
+
+func (r *RemoteDesktopState) start() {
+	r.stop()
 	cl := r.app.Client()
 	if cl == nil {
 		r.fail(errors.New("not connected to a computer"))
 		return
 	}
+	r.streamHost = r.app.ActiveHostID.GetUntracked()
 	r.Phase.Set(RemoteDesktopStarting)
 	r.EndReason.Set("")
 	r.InputError.Set("")
@@ -351,6 +367,7 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 					r.app.NotifyError(err.Error())
 					r.SetFit(false)
 				default:
+					r.cancel = nil
 					r.fail(err)
 				}
 			})
@@ -375,13 +392,15 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 // remoteFrameMaxSide caps frames to a size phones decode and draw at the daemon's pace.
 const remoteFrameMaxSide = 1920
 
-func (r *RemoteDesktopState) fail(err error) {
-	r.Phase.Set(RemoteDesktopEnded)
-	r.EndReason.Set(err.Error())
-}
+func (r *RemoteDesktopState) fail(err error) { r.streamEnded(err.Error(), true) }
 
 // Stop ends the running stream, if any.
 func (r *RemoteDesktopState) Stop() {
+	r.endResume()
+	r.stop()
+}
+
+func (r *RemoteDesktopState) stop() {
 	r.stopVideo()
 	if r.cancel != nil {
 		r.cancel()
@@ -500,6 +519,7 @@ func (r *RemoteDesktopState) readFrames(ctx context.Context, stream *client.Remo
 		inputErr := f.Header.InputError
 		r.app.Scope.Post(func() {
 			if ctx.Err() == nil {
+				r.endResume()
 				r.Frame.Set(src)
 				r.FrameSize.Set(src.Size)
 				r.Cursor.Set(cursor)
@@ -524,8 +544,10 @@ func (r *RemoteDesktopState) readFrames(ctx context.Context, stream *client.Remo
 		r.stream = nil
 		r.cancel = nil
 		r.inputs = nil
-		r.Phase.Set(RemoteDesktopEnded)
-		r.EndReason.Set(reason)
+		if lostStream(reason) {
+			r.beginResume()
+		}
+		r.streamEnded(reason, false)
 	})
 }
 

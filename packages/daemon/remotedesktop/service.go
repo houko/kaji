@@ -543,7 +543,7 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 			case a := <-st.acks:
 				acked = max(acked, min(a, seq))
 			case <-timer.C:
-				end("the viewer stopped answering")
+				end(protocol.RemoteDesktopViewerSilent)
 				return
 			}
 		}

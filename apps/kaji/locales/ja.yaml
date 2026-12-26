@@ -6500,6 +6500,8 @@ remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopReconnecting:
+  message: "再接続中…"
 remoteDesktopLocked:
   message: "{host}はロックされています"
 remoteDesktopUnlockHint:

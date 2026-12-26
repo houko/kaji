@@ -105,7 +105,11 @@ func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context
 	host := videoHost{screen}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen,
 		RemoteDesktopVideo: func(ctx context.Context, stream io.ReadWriteCloser) error {
-			return serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
+			err := serve(ctx, stream, remote.Config{Capturer: host, Encoders: host, Injector: host, Display: host})
+			if ctx.Err() != nil {
+				return nil // the daemon ended it and says why, as with a worker process
+			}
+			return err
 		}})
 	if err != nil {
 		t.Fatal(err)

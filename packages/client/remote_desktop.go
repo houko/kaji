@@ -55,6 +55,9 @@ func (c *Client) StartRemoteDesktop(ctx context.Context, req protocol.RemoteDesk
 // Frames delivers the stream's frames in order and closes when the stream ends; Reason then says why.
 func (s *RemoteDesktopStream) Frames() <-chan protocol.RemoteDesktopFrame { return s.frames }
 
+// RemoteDesktopConnectionLost is the reason of a stream whose connection went, rather than one that was ended.
+const RemoteDesktopConnectionLost = "the connection to the computer was lost"
+
 // Reason is why the stream ended, empty while it runs or when this side stopped it.
 func (s *RemoteDesktopStream) Reason() string {
 	s.mu.Lock()
