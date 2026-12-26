@@ -149,30 +149,56 @@ func MatchWorkspace(processCwd string, hints []WorkspaceHint) string {
 
 // SortAndDedupe normalizes discovered ports in ascending port order.
 func SortAndDedupe(in []protocol.ListeningPort) []protocol.ListeningPort {
-	out := make([]protocol.ListeningPort, 0, len(in))
-	for _, p := range in {
-		if p.Port > 0 {
-			out = append(out, p)
+	if len(in) == 0 {
+		return make([]protocol.ListeningPort, 0)
+	}
+	type portKey struct {
+		port int
+		pid  int
+		idx  int
+	}
+	var stackKeys [64]portKey
+	var keys []portKey
+	if len(in) <= len(stackKeys) {
+		keys = stackKeys[:0]
+	} else {
+		keys = make([]portKey, 0, len(in))
+	}
+	for i := range in {
+		if in[i].Port > 0 {
+			keys = append(keys, portKey{port: in[i].Port, pid: in[i].PID, idx: i})
 		}
 	}
-	if len(out) <= 1 {
+	if len(keys) <= 1 {
+		out := make([]protocol.ListeningPort, len(keys))
+		if len(keys) == 1 {
+			out[0] = in[keys[0].idx]
+		}
 		return out
 	}
-	slices.SortStableFunc(out, func(a, b protocol.ListeningPort) int {
-		if c := cmp.Compare(a.Port, b.Port); c != 0 {
+	// Sort lightweight 24-byte keys (with original index tiebreaker for stability) instead of swapping full ListeningPort structs.
+	slices.SortFunc(keys, func(a, b portKey) int {
+		if c := cmp.Compare(a.port, b.port); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.PID, b.PID)
+		if c := cmp.Compare(a.pid, b.pid); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.idx, b.idx)
 	})
 	w := 1
-	for i := 1; i < len(out); i++ {
-		if out[i].Port == out[w-1].Port && out[i].PID == out[w-1].PID {
+	for i := 1; i < len(keys); i++ {
+		if keys[i].port == keys[w-1].port && keys[i].pid == keys[w-1].pid {
 			continue
 		}
-		out[w] = out[i]
+		keys[w] = keys[i]
 		w++
 	}
-	return out[:w]
+	out := make([]protocol.ListeningPort, w)
+	for i := range w {
+		out[i] = in[keys[i].idx]
+	}
+	return out
 }
 
 // Scan discovers active local TCP listening ports and tags any that belong to known workspaces.

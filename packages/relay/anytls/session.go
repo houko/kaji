@@ -198,9 +198,30 @@ func (s *session) fail(err error) {
 	}
 }
 
+var (
+	sessionReaderPool = sync.Pool{
+		New: func() any {
+			return bufio.NewReaderSize(nil, 32<<10)
+		},
+	}
+	sessionFrameBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, maxPayload)
+			return &b
+		},
+	}
+)
+
 func (s *session) read() {
-	r := bufio.NewReaderSize(s.conn, 32<<10)
-	buf := make([]byte, maxPayload)
+	r := sessionReaderPool.Get().(*bufio.Reader)
+	r.Reset(s.conn)
+	bufPtr := sessionFrameBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	defer func() {
+		r.Reset(nil)
+		sessionReaderPool.Put(r)
+		sessionFrameBufPool.Put(bufPtr)
+	}()
 	var header [headerSize]byte
 	for {
 		if _, err := io.ReadFull(r, header[:]); err != nil {
@@ -240,7 +261,12 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 	case cmdPSH:
 		// Frames of a stream closed on this side can still arrive.
 		if st := s.current(id); st != nil {
-			st.openOnce.Do(func() { close(st.opened) })
+			if !st.openedFlag.Load() {
+				st.openOnce.Do(func() {
+					st.openedFlag.Store(true)
+					close(st.opened)
+				})
+			}
 			_, _ = st.feed.Write(data)
 		}
 	case cmdFIN:
@@ -259,7 +285,12 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 		s.mu.Lock()
 		s.confirmed = true
 		s.mu.Unlock()
-		st.openOnce.Do(func() { close(st.opened) })
+		if !st.openedFlag.Load() {
+			st.openOnce.Do(func() {
+				st.openedFlag.Store(true)
+				close(st.opened)
+			})
+		}
 	case cmdHeartRequest:
 		var frame [headerSize]byte
 		frame[0] = cmdHeartResponse
@@ -418,13 +449,14 @@ type stream struct {
 	id       uint32
 	s        *session
 
-	opened    chan struct{}
-	openOnce  sync.Once
-	ended     chan struct{}
-	endedFlag atomic.Bool
-	endOnce   sync.Once
-	err       error // set before ended is closed
-	once      sync.Once
+	opened     chan struct{}
+	openedFlag atomic.Bool
+	openOnce   sync.Once
+	ended      chan struct{}
+	endedFlag  atomic.Bool
+	endOnce    sync.Once
+	err        error // set before ended is closed
+	once       sync.Once
 }
 
 // end stops the reading side: what has arrived was read already, as the pipe holds nothing back.
