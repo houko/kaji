@@ -25,6 +25,84 @@ var errNoConfig = errors.New("config.yaml does not exist")
 
 var agentKeys = []string{"default_provider", "default_model", "providers", "custom_acp", "terminal_profiles"}
 
+func isAgentKey(key string) bool {
+	switch key {
+	case "default_provider", "default_model", "providers", "custom_acp", "terminal_profiles":
+		return true
+	}
+	return false
+}
+
+// loadSealedAgentYAML returns the decrypted YAML for ref, reusing the in-memory cached YAML when
+// ref matches m.agentRef and neither secrets.key nor kaji.db/wal changed on disk.
+func (m *Manager) loadSealedAgentYAML(ref string) (string, agentStorageSigs, error) {
+	if m.agentRef != "" && ref == m.agentRef && m.lastAgentYAML != "" {
+		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs.dbSig.exists && curSigs == m.lastAgentSigs {
+			return m.lastAgentYAML, curSigs, nil
+		}
+	}
+	if _, err := os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
+		return "", agentStorageSigs{}, fmt.Errorf("agent settings require the original host key: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.homeDir, "kaji.db")); err != nil {
+		return "", agentStorageSigs{}, fmt.Errorf("agent settings require the original database: %w", err)
+	}
+	st, err := store.OpenSecrets(m.homeDir)
+	if err != nil {
+		return "", agentStorageSigs{}, err
+	}
+	data, found, err := secrets.NewService(st, m.homeDir).GetInternal("agents/" + ref)
+	_ = st.Close()
+	if err != nil {
+		return "", agentStorageSigs{}, fmt.Errorf("open agent settings: %w", err)
+	}
+	if !found {
+		return "", agentStorageSigs{}, errors.New("agent settings missing from kaji.db")
+	}
+	return data, m.statAgentStorage(), nil
+}
+
+// decodeAgentSettingsInto decodes only the 5 agent settings fields from raw YAML into cfg,
+// preserving existing defaults for fields absent from raw.
+func decodeAgentSettingsInto(cfg *protocol.DaemonConfig, raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return errors.New("invalid sealed agent settings")
+	}
+	if doc.Kind == 0 {
+		return nil
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return errors.New("invalid sealed agent settings")
+	}
+	root := doc.Content[0]
+	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
+		return nil
+	}
+	if root.Kind != yaml.MappingNode {
+		return errors.New("invalid sealed agent settings")
+	}
+	s := daemonAgentSettings{
+		DefaultProvider:  cfg.DefaultProvider,
+		DefaultModel:     cfg.DefaultModel,
+		Providers:        cfg.Providers,
+		TerminalProfiles: cfg.TerminalProfiles,
+		CustomACP:        cfg.CustomACP,
+	}
+	if err := doc.Decode(&s); err != nil {
+		return errors.New("invalid sealed agent settings")
+	}
+	cfg.DefaultProvider = s.DefaultProvider
+	cfg.DefaultModel = s.DefaultModel
+	cfg.Providers = s.Providers
+	cfg.TerminalProfiles = s.TerminalProfiles
+	cfg.CustomACP = s.CustomACP
+	return nil
+}
+
 type fileSig struct {
 	exists  bool
 	mode    uint32
@@ -88,23 +166,9 @@ func (m *Manager) readConfigTree() (map[string]any, string, string, agentStorage
 	if !ok || uuid.Validate(ref) != nil {
 		return nil, "", "", agentStorageSigs{}, errors.New("invalid agent settings reference")
 	}
-	if _, err = os.Stat(filepath.Join(m.homeDir, secrets.KeyFileName)); err != nil {
-		return nil, "", "", agentStorageSigs{}, fmt.Errorf("agent settings require the original host key: %w", err)
-	}
-	if _, err = os.Stat(filepath.Join(m.homeDir, "kaji.db")); err != nil {
-		return nil, "", "", agentStorageSigs{}, fmt.Errorf("agent settings require the original database: %w", err)
-	}
-	st, err := store.OpenSecrets(m.homeDir)
+	data, sigs, err := m.loadSealedAgentYAML(ref)
 	if err != nil {
 		return nil, "", "", agentStorageSigs{}, err
-	}
-	data, found, err := secrets.NewService(st, m.homeDir).GetInternal("agents/" + ref)
-	_ = st.Close()
-	if err != nil {
-		return nil, "", "", agentStorageSigs{}, fmt.Errorf("open agent settings: %w", err)
-	}
-	if !found {
-		return nil, "", "", agentStorageSigs{}, errors.New("agent settings missing from kaji.db")
 	}
 	var settings map[string]any
 	if err = yaml.Unmarshal([]byte(data), &settings); err != nil {
@@ -119,7 +183,7 @@ func (m *Manager) readConfigTree() (map[string]any, string, string, agentStorage
 			tree[key] = value
 		}
 	}
-	return tree, ref, data, m.statAgentStorage(), nil
+	return tree, ref, data, sigs, nil
 }
 
 // readConfig reconstructs the logical YAML for the daemon and the offline CLI. A broken reference must never become an empty provider list.
@@ -440,6 +504,28 @@ func (m *Manager) writeConfig(raw []byte) error {
 	var tree map[string]any
 	if err := yaml.Unmarshal(raw, &tree); err != nil {
 		return err
+	}
+	return m.writeConfigTree(tree, false)
+}
+
+func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) error {
+	if agentUnchanged && m.agentRef != "" && m.lastAgentYAML != "" {
+		if curSigs := m.statAgentStorage(); curSigs.keySig.exists && curSigs.dbSig.exists && curSigs == m.lastAgentSigs {
+			for _, key := range agentKeys {
+				delete(tree, key)
+			}
+			tree[agentRefKey] = m.agentRef
+			b, err := yaml.Marshal(tree)
+			if err != nil {
+				return err
+			}
+			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+				return err
+			}
+			m.configSig = statFile(m.configPath())
+			m.invalidateTreeCache()
+			return nil
+		}
 	}
 	settings := make(map[string]any)
 	for _, key := range agentKeys {

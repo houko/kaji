@@ -5332,6 +5332,12 @@ const (
 	textNsgoBotAddress
 	textNsgoBotAccess
 	textNsgoBotAccessKept
+	textAgentAccount
+	textAgentAccountAnother
+	textAgentAccountName
+	textAgentAccountHint
+	textAgentAccountAdd
+	textAgentAccountFolder
 	textShellAgentNoBot
 	textForgeSignInTerminal
 	textForgeAccountSignedIn
@@ -9280,6 +9286,12 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAddress",
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
+	"agentAccount",
+	"agentAccountAnother",
+	"agentAccountName",
+	"agentAccountHint",
+	"agentAccountAdd",
+	"agentAccountFolder",
 	"shellAgentNoBot",
 	"forgeSignInTerminal",
 	"forgeAccountSignedIn",
@@ -13226,6 +13238,12 @@ Connection
 Address
 Access code
 Leave empty to keep the saved code
+Account
+Add another account
+Name
+It signs in on its own, with its own settings and conversations.
+Add
+Folder
 Set up the connection to your NSGo Bot in Provider settings, then refresh.
 Sign in in a terminal
 Signed in
@@ -17172,6 +17190,12 @@ API キー
 アドレス
 アクセスコード
 空欄なら保存済みのコードを使います
+アカウント
+別のアカウントを追加
+名前
+別にサインインし、設定と会話も別になります。
+追加
+フォルダ
 プロバイダー設定で NSGo Bot への接続を設定してから更新してください。
 ターミナルでサインイン
 サインイン済み
@@ -21118,6 +21142,12 @@ API key
 地址
 访问码
 留空则沿用已保存的访问码
+账号
+再添加一个账号
+名称
+单独登录，设置和对话也各自分开。
+添加
+文件夹
 请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。
 在终端里登录
 已登录
@@ -83499,6 +83529,48 @@ func NsgoBotAccessKept(cx *core.Scope) string { return textFor(cx, textNsgoBotAc
 
 // NsgoBotAccessKept is the package's NsgoBotAccessKept in the language of msgs.
 func (msgs Messages) NsgoBotAccessKept() string { return msgs.text(textNsgoBotAccessKept) }
+
+// AgentAccount says "Account"
+// in the language the app shows under cx.
+func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) }
+
+// AgentAccount is the package's AgentAccount in the language of msgs.
+func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
+
+// AgentAccountAnother says "Add another account"
+// in the language the app shows under cx.
+func AgentAccountAnother(cx *core.Scope) string { return textFor(cx, textAgentAccountAnother) }
+
+// AgentAccountAnother is the package's AgentAccountAnother in the language of msgs.
+func (msgs Messages) AgentAccountAnother() string { return msgs.text(textAgentAccountAnother) }
+
+// AgentAccountName says "Name"
+// in the language the app shows under cx.
+func AgentAccountName(cx *core.Scope) string { return textFor(cx, textAgentAccountName) }
+
+// AgentAccountName is the package's AgentAccountName in the language of msgs.
+func (msgs Messages) AgentAccountName() string { return msgs.text(textAgentAccountName) }
+
+// AgentAccountHint says "It signs in on its own, with its own settings and conversations."
+// in the language the app shows under cx.
+func AgentAccountHint(cx *core.Scope) string { return textFor(cx, textAgentAccountHint) }
+
+// AgentAccountHint is the package's AgentAccountHint in the language of msgs.
+func (msgs Messages) AgentAccountHint() string { return msgs.text(textAgentAccountHint) }
+
+// AgentAccountAdd says "Add"
+// in the language the app shows under cx.
+func AgentAccountAdd(cx *core.Scope) string { return textFor(cx, textAgentAccountAdd) }
+
+// AgentAccountAdd is the package's AgentAccountAdd in the language of msgs.
+func (msgs Messages) AgentAccountAdd() string { return msgs.text(textAgentAccountAdd) }
+
+// AgentAccountFolder says "Folder"
+// in the language the app shows under cx.
+func AgentAccountFolder(cx *core.Scope) string { return textFor(cx, textAgentAccountFolder) }
+
+// AgentAccountFolder is the package's AgentAccountFolder in the language of msgs.
+func (msgs Messages) AgentAccountFolder() string { return msgs.text(textAgentAccountFolder) }
 
 // ShellAgentNoBot says "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 // in the language the app shows under cx.
