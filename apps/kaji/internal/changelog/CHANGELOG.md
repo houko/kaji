@@ -139,6 +139,7 @@ Agents you manage are now called sessions.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
+- Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.

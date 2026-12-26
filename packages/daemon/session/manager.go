@@ -1412,6 +1412,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 
 func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
+	// queue is the queue nextQueued was taken from.
+	var queue []protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
 	limitCfg := m.limitConfig()
 	compactIn := m.compactionInputs()
@@ -1494,9 +1496,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
 		la.dispatchAfterCancel = false
@@ -1523,17 +1524,16 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
-		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
-		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
+		la.snap.QueuedMessages = queue
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)

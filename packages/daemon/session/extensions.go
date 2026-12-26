@@ -107,9 +107,9 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		return protocol.SessionSnapshot{}, fmt.Errorf("queued message %q not found", messageID)
 	}
 	// Put promoted message at the front so aborting the current turn dispatches it next if running.
+	la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)
 	cancel := la.cancelTurn
 	if cancel != nil {
-		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)
 		la.dispatchAfterCancel = true
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
@@ -118,17 +118,17 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		cancel()
 		return saved, nil
 	}
-	la.snap.QueuedMessages = next
+	sent := la.takeQueuedLocked()
 	saved, _ := m.store.SaveSession(la.snap)
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
 	return m.deliverPrompt(protocol.SendSessionMessageRequest{
 		SessionID:        sessionID,
-		Text:             target.Text,
-		Attachments:      target.Attachments,
-		TurnStallMinutes: target.TurnStallMinutes,
-	}, target.ClientMessageID, target.Source, true)
+		Text:             sent.Text,
+		Attachments:      sent.Attachments,
+		TurnStallMinutes: sent.TurnStallMinutes,
+	}, sent.ClientMessageID, sent.Source, true)
 }
 
 // CaptureRunningForRestart tags active running sessions so they can be resumed on next daemon startup.
