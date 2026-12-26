@@ -236,6 +236,19 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgUsageSnapshotResp, sm.RequestID, snaps, nil)
 		return true
 
+	case protocol.MsgUsageHistoryReq:
+		var req protocol.UsageHistoryRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			err = req.Validate()
+		}
+		var out protocol.UsageHistory
+		if err == nil {
+			out, err = d.store.UsageHistory(req.Starts)
+		}
+		d.sendSessionReply(client, protocol.MsgUsageHistoryResp, sm.RequestID, out, err)
+		return true
+
 	// --- Plugin Settings & RPC ---
 	case protocol.MsgPluginSettingsGetReq:
 		var req struct {

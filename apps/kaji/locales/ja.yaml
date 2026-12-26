@@ -384,6 +384,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+turnRetrySeconds:
+  message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
+turnRetryMinutes:
+  message: "モデルに接続できませんでした。{minutes} 分後に再試行します（{attempt}/{limit} 回目）"
 turnLimitTimeNotice:
   message: "ターンの時間上限：残り {left} 分（上限 {limit} 分）"
 turnLimitCostNotice:
@@ -424,6 +428,12 @@ sessionNoMessagesHint:
   message: タスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。
 composerPlaceholder:
   message: このワークスペースでセッションに依頼する...
+composerQueues:
+  message: "{enter}でこのターンの後に送信"
+composerQueuesOrSteers:
+  message: "{enter}でキューに追加、{steer}で実行中のターンに指示"
+composerSteers:
+  message: "{steer}で実行中のターンに指示"
 composerProvider:
   message: プロバイダー
 composerModel:
@@ -452,6 +462,18 @@ permissionAllowOnce:
   message: 今回のみ許可
 permissionAllowAlways:
   message: 常に許可
+permissionAllowAlwaysCommand:
+  message: "{command} を常に許可"
+permissionAllowAlwaysExact:
+  message: "このコマンドを常に許可"
+permissionAllowAlwaysAny:
+  message: "{tool} をすべて常に許可"
+permissionRuleAny:
+  message: "{tool} すべて"
+composerAllowed:
+  message: "常に許可: {what}"
+composerAllowedRevoke:
+  message: "再び確認する"
 permissionDeny:
   message: 拒否
 attentionFocus:
@@ -1064,6 +1086,34 @@ usageNoSources:
   message: 使用量ソースが有効になっていません。プラグイン画面で有効にしてください。
 usageTabQuotas:
   message: "クォータ"
+usageTabHistory:
+  message: "履歴"
+usageHistoryTokens:
+  message: "トークン"
+usageHistoryCached:
+  message: "キャッシュ入力"
+usageHistoryOutput:
+  message: "出力"
+usageHistoryTurns:
+  message: "ターン"
+usageHistorySpend:
+  message: "費用"
+usageHistoryModels:
+  message: "モデル"
+usageHistoryProjects:
+  message: "プロジェクト"
+usageHistoryDays:
+  message: "{count}日"
+usageHistoryEmpty:
+  message: "この期間に終わったターンはありません。"
+usageHistoryNoProject:
+  message: "プロジェクトなし"
+usageHistoryDefaultModel:
+  message: "既定のモデル"
+usageHistoryNeedsUpdate:
+  message: "使用履歴を見るには、このホストを更新してください。"
+usageHistorySince:
+  message: "{date}から記録"
 usageTabResources:
   message: "リソース"
 resourcesEmpty:
@@ -1448,6 +1498,28 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+markupTitle:
+  message: 画像に書き込む
+markupBox:
+  message: 四角
+markupArrow:
+  message: 矢印
+markupPen:
+  message: ペン
+markupNote:
+  message: 番号付きメモ
+markupUndo:
+  message: 元に戻す
+markupRedo:
+  message: やり直す
+markupNoteText:
+  message: "メモ {number}"
+markupNoteRemove:
+  message: "メモ {number} を削除"
+markupSave:
+  message: メッセージに追加
+markupUnreadable:
+  message: 画像を開けませんでした。
 browserDevtoolsTitle:
   message: DevTools コンソール
 browserInspectDom:
@@ -1458,6 +1530,16 @@ browserClearLogs:
   message: クリア
 browserEvalBtn:
   message: 実行
+browserConsoleOf:
+  message: "{page} のコンソール"
+browserConsoleAdded:
+  message: "メッセージに追加しました"
+browserConsoleErrors:
+  message: "{count, plural, other {コンソール、ページのエラー # 件}}"
+browserConsoleQuote:
+  message: "メッセージに追加"
+browserConsoleSendErrors:
+  message: "エラーをメッセージに追加"
 browserDevtoolsHint:
   message: アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
 dirSyncTitle:
@@ -1572,6 +1654,8 @@ compactionCanceled:
   message: 圧縮をキャンセルしました
 compactionHandoff:
   message: 会話履歴で新しいセッションを開始しました
+compactionSessionLost:
+  message: エージェント側にこの会話の記録が残っていませんでした。
 compactUnsupportedTitle:
   message: このプロバイダーはネイティブの圧縮に対応していません
 compactUnsupportedMessage:
@@ -2323,6 +2407,14 @@ cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
+cleanupKeepNestedRepository:
+  message: "中にある別のリポジトリに未保存の作業あり"
+cleanupKeepNestedRepositoryAt:
+  message: "別のリポジトリに未保存の作業あり: {paths}"
+cleanupKeepNestedUnreadable:
+  message: "Git で読み取れない別のリポジトリあり: {paths}"
+cleanupKeepNestedUnknown:
+  message: "別のリポジトリの有無を確認できませんでした"
 cleanupKeepGitUnknown:
   message: Git の状態が不明
 cleanupKeepAlreadyArchived:
@@ -2497,6 +2589,38 @@ wsEnvValPlaceholder:
   message: 値
 wsEnvSyncDisk:
   message: .env ファイルに同期
+mcpTitle:
+  message: "MCP サーバー"
+mcpSubtitle:
+  message: "エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。$'{NAME}' は同じ名前のシークレットに置き換わります。"
+mcpProjectSubtitle:
+  message: "このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。"
+mcpEmpty:
+  message: "MCP サーバーはありません"
+mcpAdd:
+  message: "MCP サーバーを追加"
+mcpEdit:
+  message: "MCP サーバーを編集"
+mcpName:
+  message: "名前"
+mcpTarget:
+  message: "コマンドまたは URL"
+mcpVariables:
+  message: "環境変数（1 行に 1 つ）"
+mcpHeaders:
+  message: "ヘッダー（1 行に 1 つ）"
+mcpNameHint:
+  message: "英数字、-、_ のみ。kaji という名前は使えません"
+mcpTargetHint:
+  message: "コマンド、または http:// か https:// で始まる URL を入力してください"
+mcpValuesHint:
+  message: "各行に名前と値が必要です"
+mcpTest:
+  message: "テスト"
+mcpTesting:
+  message: "テスト中…"
+mcpWorks:
+  message: "動作しています。ツール {count} 個"
 secretsTitle:
   message: シークレット
 secretsSubtitle:
@@ -3093,6 +3217,10 @@ subagentStatusAwaitingApproval:
   message: "承認待ち"
 subagentTranscriptEmpty:
   message: "まだアクティビティはありません"
+toolStatusWaiting:
+  message: 待機中
+toolStatusFailedExit:
+  message: "失敗、終了コード {code}"
 toolOpenSubagent:
   message: "サブエージェントの記録を開く"
 sideChatTitle:
@@ -3639,6 +3767,18 @@ settingsLimitsChildTokens:
   message: サブエージェントのトークン予算
 settingsLimitsChildCost:
   message: サブエージェントの費用予算
+settingsLimitsSwarmTasks:
+  message: "スウォームのタスク数"
+settingsLimitsSwarmTasksDetail:
+  message: "エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。"
+settingsLimitsSwarmWorkers:
+  message: "スウォームの同時ワーカー数"
+settingsLimitsSwarmWorkersDetail:
+  message: "1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。"
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, other {# 件}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, other {# ワーカー}}"
 settingsLimitsOff:
   message: オフ
 settingsLimitsMinutes:
@@ -3673,6 +3813,8 @@ editorRevealInFiles:
   message: ファイルで表示
 editorBinaryFile:
   message: バイナリファイルのため表示できません。
+editorTableEmpty:
+  message: このファイルは空です。
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
 editorOfflineCopy:
@@ -4225,6 +4367,14 @@ hostHidePassword:
   message: "パスワードを隠す"
 hostSSHConfigHost:
   message: "SSH 設定のホスト"
+hostSSHAdvanced:
+  message: "詳細設定"
+hostSSHPasswordRefused:
+  message: "デーモンのパスワードがないか、間違っています"
+hostSSHInstallKey:
+  message: "または、公開鍵をホストに登録します:"
+hostSSHNoPublicKey:
+  message: "このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:"
 hostSetupInstall:
   message: "Kaji をインストール / 起動"
 hostSetupRunning:
@@ -4507,6 +4657,10 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerAttachmentMissing:
+  message: "{name} は添付されていません。再試行するか、削除してください。"
+composerAttachmentRetry:
+  message: "再試行"
 composerAttachmentFailed:
   message: "{name} を添付できませんでした: {error}"
 composerStash:
@@ -4551,6 +4705,8 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "{location} をメッセージに追加しました"
 composerQuoteClipped:
   message: "引用を {limit} 文字に短縮しました"
 composerReferenceSession:
@@ -4675,6 +4831,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+quickTask:
+  message: "クイックタスク"
+shortcutScopeSystem:
+  message: "すべてのアプリ"
+shortcutSystemTaken:
+  message: "{key} は別のアプリが使用中です"
+shortcutSystemUnsupported:
+  message: "このコンピュータでは {key} をすべてのアプリで使えません"
 shortcutListDown:
   message: "次の行"
 shortcutListUp:
@@ -4721,8 +4885,14 @@ toolGroupSearches:
   message: "{count}回検索"
 toolGroupOtherTools:
   message: "その他のツールを{count}回使用"
+toolGroupFailed:
+  message: "{count}件失敗"
 toolGroupAnd:
   message: および
+turnStoppedAfter:
+  message: "{time}で停止しました"
+turnCutByExit:
+  message: "Kaji が予期せず終了したため、このターンは完了していません"
 turnSummaryDetails:
   message: ターンの詳細を表示
 usageResetsIn:
@@ -5698,6 +5868,24 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+messageCopied:
+  message: "メッセージをコピーしました"
+messageEdit:
+  message: "編集して再送信"
+messageResend:
+  message: "もう一度送信"
+messageEditing:
+  message: "送信済みのメッセージを編集中です。送信すると、それより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageResendTitle:
+  message: "このメッセージをもう一度送信しますか？"
+messageResendDescription:
+  message: "それより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageResendRunning:
+  message: "実行中の作業は停止します。メッセージより後の内容は会話から消えます。ファイルはそのまま残ります。"
+messageGone:
+  message: "そのメッセージはもう会話にありません。もう一度送信すると、新しいメッセージとして送られます。"
+messageBehindQueue:
+  message: "このセッションには待機中のメッセージがあります。先に送信するか削除してください。"
 composerViewDiff:
   message: 差分を表示
 workspaceResizePanes:
@@ -5948,6 +6136,10 @@ searchScopeAll:
   message: "すべて"
 searchEverywhere:
   message: "どこでも検索"
+ruleProposalTitle:
+  message: "このプロジェクトの今後のセッション用のルールにしますか？"
+ruleProposalDecline:
+  message: "不要"
 taskRuleReview:
   message: "ルールとして確認"
 taskRuleBasis:
@@ -8365,3 +8557,9 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserReopenTab:
+  message: 閉じたブラウザタブを開き直す
+shortcutPromptPrevious:
+  message: 前の自分のメッセージへ
+shortcutPromptNext:
+  message: 次の自分のメッセージへ

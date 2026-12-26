@@ -68,9 +68,6 @@ func (s *Service) sessionCheck(a Controller) error {
 	if !s.opts.SessionsEnabled() {
 		return ErrSessionsDisabled
 	}
-	if ok, reason := s.opts.Backend.Supported(); !ok {
-		return errUnsupported(reason)
-	}
 	s.mu.Lock()
 	blocked := s.blocked[a.owner()]
 	s.mu.Unlock()
@@ -142,7 +139,12 @@ func (s *Service) SessionDisplays(a Controller) ([]protocol.RemoteDisplay, error
 	if err := s.sessionCheck(a); err != nil {
 		return nil, err
 	}
-	return s.opts.Backend.Displays(), nil
+	ds := s.displays()
+	if len(ds) == 0 {
+		_, err := s.admit(0)
+		return nil, err
+	}
+	return ds, nil
 }
 
 // SessionScreenshot captures display displayID (0 for the primary) for a session.
@@ -151,7 +153,7 @@ func (s *Service) SessionScreenshot(a Controller, displayID int) (SessionShot, e
 	if err != nil {
 		return SessionShot{}, err
 	}
-	capture, err := s.opts.Backend.Capture(d)
+	capture, d, err := s.capture(d)
 	if err != nil {
 		return SessionShot{}, err
 	}
@@ -183,12 +185,9 @@ func (s *Service) admitShot(a Controller, displayID int) (protocol.RemoteDisplay
 	if err := s.sessionCheck(a); err != nil {
 		return protocol.RemoteDisplay{}, err
 	}
-	if screen, _ := s.opts.Backend.Permissions(); screen == protocol.RemoteDesktopPermDenied {
-		return protocol.RemoteDisplay{}, ErrNoScreenGrant
-	}
-	d, ok := pickDisplay(s.opts.Backend.Displays(), displayID)
-	if !ok {
-		return protocol.RemoteDisplay{}, fmt.Errorf("display %d is not connected; computer_displays lists the displays", displayID)
+	d, err := s.admit(displayID)
+	if err != nil {
+		return d, listHint(err)
 	}
 	s.touchSession(a)
 	return d, nil
@@ -201,9 +200,10 @@ func (s *Service) SessionInput(a Controller, displayID int, in protocol.RemoteDe
 	if err := s.sessionCheck(a); err != nil {
 		return err
 	}
-	d, ok := pickDisplay(s.opts.Backend.Displays(), displayID)
+	d, ok := pickDisplay(s.displays(), displayID)
 	if !ok {
-		return fmt.Errorf("display %d is not connected; computer_displays lists the displays", displayID)
+		_, err := s.admit(displayID)
+		return listHint(err)
 	}
 	if in.Kind != protocol.RemoteInputKey && in.Kind != protocol.RemoteInputText {
 		w, h := sessionShotSize(d)
@@ -214,6 +214,14 @@ func (s *Service) SessionInput(a Controller, displayID int, in protocol.RemoteDe
 	}
 	s.touchSession(a)
 	return s.apply(d, in)
+}
+
+// listHint adds how to find the displays to a refusal of one that is not there.
+func listHint(err error) error {
+	if errors.Is(err, ErrNoScreenGrant) {
+		return err
+	}
+	return fmt.Errorf("%w; computer_displays lists the displays", err)
 }
 
 // pixelFraction turns pixel v of a side of n pixels into the 0..1 fraction apply maps onto the display.

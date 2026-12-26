@@ -29,7 +29,19 @@ type DiffTreeNode struct {
 
 // BuildDiffTree arranges changed files into a folder tree: generated entries after the others, then folders before files, each sorted by name, and a chain of folders that each hold only one folder compacted into one row ("internal/ui/workspace"), as t3code's diff file tree shows them.
 func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
-	root := &DiffTreeNode{Dir: true}
+	if len(files) == 0 {
+		return nil
+	}
+	// Allocate nodes in chunks instead of one heap allocation per file and directory.
+	nodeSlab := make([]DiffTreeNode, 0, len(files)+len(files)/2+2)
+	allocNode := func(n DiffTreeNode) *DiffTreeNode {
+		if len(nodeSlab) == cap(nodeSlab) {
+			nodeSlab = make([]DiffTreeNode, 0, cap(nodeSlab))
+		}
+		nodeSlab = append(nodeSlab, n)
+		return &nodeSlab[len(nodeSlab)-1]
+	}
+	root := allocNode(DiffTreeNode{Dir: true})
 	dirs := make(map[string]*DiffTreeNode, len(files)/2+2)
 	dirs[""] = root
 	var dirOf func(p string) *DiffTreeNode
@@ -38,7 +50,7 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 			return d
 		}
 		parent, name := path.Split(p)
-		d := &DiffTreeNode{Key: "d:" + p, Name: name, Path: p, Dir: true}
+		d := allocNode(DiffTreeNode{Key: "d:" + p, Name: name, Path: p, Dir: true})
 		dirs[p] = d
 		up := dirOf(strings.TrimSuffix(parent, "/"))
 		up.Children = append(up.Children, d)
@@ -57,7 +69,7 @@ func BuildDiffTree(files []protocol.CheckoutDiffFile) []*DiffTreeNode {
 		seen[p] = struct{}{}
 		parent, name := path.Split(p)
 		dir := dirOf(strings.TrimSuffix(parent, "/"))
-		dir.Children = append(dir.Children, &DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated})
+		dir.Children = append(dir.Children, allocNode(DiffTreeNode{Key: "f:" + p, Name: name, Path: p, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions, Generated: f.Generated}))
 	}
 	var finish func(n *DiffTreeNode)
 	finish = func(n *DiffTreeNode) {

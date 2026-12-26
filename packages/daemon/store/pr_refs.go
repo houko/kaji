@@ -56,7 +56,7 @@ func (s *Store) ListSessionPRRefsByURL(url string) ([]protocol.SessionPRRef, err
 }
 
 func (s *Store) scanSessionPRRefs(query string, args ...any) ([]protocol.SessionPRRef, error) {
-	rows, err := s.db.Query(query, args...)
+	rows, err := s.roDB().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

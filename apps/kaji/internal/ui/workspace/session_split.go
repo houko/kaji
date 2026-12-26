@@ -23,7 +23,10 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	convState := chat.NewConversationState(cx)
 	sessionID := app.SplitSessionID.Get
 	conversation := newSessionConversation(cx, app, sessionID, convState)
+	conversation.followPromptKeys(cx, state.ChatPaneSplit)
 	composerFocused := core.NewSignal(cx, false)
+	editor := &core.Ref{}
+	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
 
 	title := func() string {
 		if a := conversation.Session(); a != nil {
@@ -46,6 +49,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
+	placeholder := func() string {
+		if conversation.Running() {
+			return runningPlaceholder(cx, app, conversation.Session().Provider)
+		}
+		return locales.SessionSplitPlaceholder(cx)
+	}
 
 	return core.View{
 		TestID: "pane-session-split",
@@ -142,6 +151,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							queueRecovery(cx, app, sessionID),
+							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
 							core.Show{
 								When: composerFocused.Get,
@@ -151,6 +161,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							chat.Composer{
 								TestID:             "session-split-composer",
+								Ref:                editor,
 								OnFocus:            func() { composerFocused.Set(true) },
 								OnBlur:             func() { composerFocused.Set(false) },
 								OnPaste:            app.AttachSplitPasted,
@@ -159,7 +170,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnDraftChange:      app.SplitDraft.Set,
 								SubmitBehaviorFunc: ReturnKey(cx, app),
 								Label:              locales.SessionSplitPlaceholder(cx),
-								PlaceholderFunc:    func() string { return locales.SessionSplitPlaceholder(cx) },
+								PlaceholderFunc:    placeholder,
 								SendLabel:          locales.SessionSend(cx),
 								StopLabel:          locales.SessionStop(cx),
 								Running:            conversation.Running,
@@ -173,7 +184,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
 												func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-													return ComposerAttachmentChip(cx, item(), func() { app.RemoveSplitAttachment(item()) })
+													return ComposerAttachmentChip(cx, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
 												}),
 											uploadChips(app, uploads),
 										},

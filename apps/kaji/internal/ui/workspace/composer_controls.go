@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -11,12 +12,33 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/agent-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
+// runningPlaceholder says what the keys do with a message while a session of providerID runs its turn: Return queues it, unless the "Press Enter to send" setting makes it start a line, and another key steers the turn where the provider can take a message into it.
+func runningPlaceholder(cx *core.Scope, app *state.AppState, providerID string) string {
+	enter, alternate := cx.KeyLabel("enter"), shortcuts.Display(cx, app.Shell.ShortcutCombo("composer.send.alternate"))
+	p := app.ProviderByID(providerID)
+	steers := p != nil && p.Steers
+	if !app.EnterToSend.Get() {
+		switch {
+		case alternate == "":
+			return locales.ComposerPlaceholder(cx)
+		case steers:
+			return locales.ComposerSteers(cx, alternate)
+		}
+		return locales.ComposerQueues(cx, alternate)
+	}
+	if !steers || alternate == "" {
+		return locales.ComposerQueues(cx, enter)
+	}
+	return locales.ComposerQueuesOrSteers(cx, enter, alternate)
+}
+
+// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
 func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
@@ -112,8 +134,15 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 		}
 		return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel())
 	})
+	// The chip cuts its end first where it is narrow: the mode goes before the thinking effort, and the model stays longest.
 	summary := func() string {
 		parts := []string{providerLabel(), modelLabel()}
+		if options := thinking(); len(options) > 1 {
+			cur := app.ComposerThinking.Get()
+			if i := slices.IndexFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == cur }); i >= 0 {
+				parts = append(parts, options[i].Label)
+			}
+		}
 		if len(modes()) > 0 {
 			parts = append(parts, modeLabel())
 		}
@@ -250,6 +279,8 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					},
 				}
 			}),
+
+			allowedMenu(cx, app, choose),
 
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				text := thinkingText.Get()
@@ -503,4 +534,59 @@ func controlIcon(name string) func() *core.SVG {
 	default:
 		return lucide.SlidersHorizontal
 	}
+}
+
+// allowedMenu lists what the user allowed for the rest of the session on show; picking an entry takes it back. It is absent while nothing is allowed.
+func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	rules := func() []protocol.PermissionRule {
+		if ag := app.SelectedSession(); ag != nil {
+			return ag.PermissionRules
+		}
+		return nil
+	}
+	name := func(cx *core.Scope, r protocol.PermissionRule) string {
+		if r.Command == "" {
+			return locales.PermissionRuleAny(cx, r.Tool)
+		}
+		return strings.Join(strings.Fields(r.Command), " ")
+	}
+	// The name is a memo for the same reason as those of the submenus above.
+	text := core.NewMemo(cx, func() string {
+		var names []string
+		for _, r := range rules() {
+			names = append(names, name(cx, r))
+		}
+		return strings.Join(names, ", ")
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if text.Get() == "" {
+			return core.Group{}
+		}
+		return motion.Submenu{
+			TestID: "composer-allowed",
+			Text:   locales.ComposerAllowed(cx, clipLabel(text.Get(), 40)),
+			Icon:   lucide.ShieldCheck,
+			Back:   locales.ShellBack(cx),
+			Children: []core.Node{
+				core.Each(rules, func(r protocol.PermissionRule) string { return r.ID },
+					func(cx *core.Scope, item func() protocol.PermissionRule, _ func() int) core.Node {
+						return motion.MenuItem{
+							TestID:   "composer-allowed-" + item().ID,
+							TextFunc: func() string { return clipLabel(name(cx, item()), 60) },
+							Trailing: core.Text{ContentFunc: func() string { return locales.ComposerAllowedRevoke(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
+							OnSelect: choose(func() { app.RemovePermissionRule(app.SelectedSessionID.GetUntracked(), item().ID) }),
+						}
+					}),
+			},
+		}
+	})
+}
+
+// clipLabel shortens a command or name of any length to n characters for a button or menu row.
+func clipLabel(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }

@@ -307,11 +307,11 @@ func tierOfSplit(generated bool, dir, base string) int {
 }
 
 type rankedFile struct {
-	path  string
-	dir   string
-	base  string
-	lines int
-	tier  uint8
+	path    string
+	dir     string
+	base    string
+	lines   int32
+	origIdx int32
 }
 
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
@@ -320,36 +320,63 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	if n == 0 {
 		return []string{}
 	}
-	ranked := make([]rankedFile, n)
-	sourceCount := 0
-	testCount := 0
+	const numTiers = tierGenerated + 1
+	var tiersBuf [256]uint8
+	var tiers []uint8
+	if n <= len(tiersBuf) {
+		tiers = tiersBuf[:n]
+	} else {
+		tiers = make([]uint8, n)
+	}
+	var tierCounts [numTiers]int
 	for i, f := range files {
 		dir, base := splitDirBase(f.Path)
-		tier := tierOfSplit(f.Generated, dir, base)
-		switch tier {
-		case tierEntry, tierSource, tierInterface:
-			sourceCount++
-		case tierTest:
-			testCount++
-		}
-		ranked[i] = rankedFile{
-			path:  f.Path,
-			dir:   dir,
-			base:  base,
-			lines: f.Additions + f.Deletions,
-			tier:  uint8(tier),
+		t := uint8(tierOfSplit(f.Generated, dir, base))
+		tiers[i] = t
+		tierCounts[t]++
+	}
+	var tierStart [numTiers]int
+	var tierWrite [numTiers]int
+	off := 0
+	for t := range numTiers {
+		tierStart[t] = off
+		tierWrite[t] = off
+		off += tierCounts[t]
+	}
+
+	ranked := make([]rankedFile, n)
+	for i, f := range files {
+		t := tiers[i]
+		dir, base := splitDirBase(f.Path)
+		pos := tierWrite[t]
+		tierWrite[t] = pos + 1
+		ranked[pos] = rankedFile{
+			path:    f.Path,
+			dir:     dir,
+			base:    base,
+			lines:   int32(f.Additions + f.Deletions),
+			origIdx: int32(i),
 		}
 	}
-	slices.SortStableFunc(ranked, func(a, b rankedFile) int {
-		if a.tier != b.tier {
-			return cmp.Compare(a.tier, b.tier)
-		}
+	// Sort each tier bucket independently using total order (lines desc, path asc, origIdx asc).
+	cmpBucket := func(a, b rankedFile) int {
 		if a.lines != b.lines {
 			return cmp.Compare(b.lines, a.lines)
 		}
-		return cmp.Compare(a.path, b.path)
-	})
+		if a.path != b.path {
+			return cmp.Compare(a.path, b.path)
+		}
+		return cmp.Compare(a.origIdx, b.origIdx)
+	}
+	for t := range numTiers {
+		if tierCounts[t] > 1 {
+			s := tierStart[t]
+			slices.SortFunc(ranked[s:s+tierCounts[t]], cmpBucket)
+		}
+	}
 
+	sourceCount := tierCounts[tierEntry] + tierCounts[tierSource] + tierCounts[tierInterface]
+	testCount := tierCounts[tierTest]
 	if testCount == 0 || sourceCount == 0 {
 		out := make([]string, n)
 		for i := range ranked {
@@ -363,35 +390,33 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	//   [sourceCount, sourceCount+testCount)  = tierTest
 	//   [sourceCount+testCount, n)            = tierDocs, tierGenerated
 	// Pair each test with a changed source of the same name, preferring one in the same folder.
-	type dirBaseKey struct {
-		dir  string
-		base string
-	}
-	firstByBase := make(map[string]int, sourceCount)
-	firstByDirBase := make(map[dirBaseKey]int, sourceCount)
-	for i := 0; i < sourceCount; i++ {
+	// A single map byBase + compact int32 linked list eliminates the second 32-byte-key dirBase map.
+	links := make([]int32, 4*sourceCount+testCount)
+	baseTail := links[:sourceCount]
+	sameBaseNext := links[sourceCount : 2*sourceCount]
+	head := links[2*sourceCount : 3*sourceCount]
+	tail := links[3*sourceCount : 4*sourceCount]
+	next := links[4*sourceCount:]
+
+	byBase := make(map[string]int32, sourceCount)
+	for i := range sourceCount {
 		f := &ranked[i]
 		b := f.base
-		d := f.dir
 		if b == "" {
 			b = path.Base(f.path)
-			d = path.Dir(f.path)
+			f.base = b
+			f.dir = path.Dir(f.path)
 		}
-		if _, exists := firstByBase[b]; !exists {
-			firstByBase[b] = i
-		}
-		k := dirBaseKey{dir: d, base: b}
-		if _, exists := firstByDirBase[k]; !exists {
-			firstByDirBase[k] = i
+		if first, exists := byBase[b]; !exists {
+			byBase[b] = int32(i)
+			baseTail[i] = int32(i)
+		} else {
+			prevTail := baseTail[first]
+			sameBaseNext[prevTail] = int32(i + 1)
+			baseTail[first] = int32(i)
 		}
 	}
 
-	// Flat singly-linked lists attach paired tests to their source index without per-source slice allocations.
-	// Stored indices are 1-based so 0 means empty.
-	links := make([]int, 2*sourceCount+testCount)
-	head := links[:sourceCount]
-	tail := links[sourceCount : 2*sourceCount]
-	next := links[2*sourceCount:]
 	paired := make([]bool, testCount)
 	testEnd := sourceCount + testCount
 	anyPaired := false
@@ -399,22 +424,29 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	for i := sourceCount; i < testEnd; i++ {
 		f := &ranked[i]
 		subj := testSubjectBuf(f.base, &subjBuf)
-		srcIdx, ok := firstByDirBase[dirBaseKey{dir: f.dir, base: subj}]
-		if !ok {
-			srcIdx, ok = firstByBase[subj]
-		}
+		first, ok := byBase[subj]
 		if !ok {
 			continue
+		}
+		srcIdx := int(first)
+		if ranked[srcIdx].dir != f.dir {
+			for cur := sameBaseNext[srcIdx]; cur != 0; cur = sameBaseNext[cur-1] {
+				cand := int(cur - 1)
+				if ranked[cand].dir == f.dir {
+					srcIdx = cand
+					break
+				}
+			}
 		}
 		anyPaired = true
 		ti := i - sourceCount
 		paired[ti] = true
 		if head[srcIdx] == 0 {
-			head[srcIdx] = i + 1
-			tail[srcIdx] = i + 1
+			head[srcIdx] = int32(i + 1)
+			tail[srcIdx] = int32(i + 1)
 		} else {
-			next[tail[srcIdx]-1-sourceCount] = i + 1
-			tail[srcIdx] = i + 1
+			next[int(tail[srcIdx])-1-sourceCount] = int32(i + 1)
+			tail[srcIdx] = int32(i + 1)
 		}
 	}
 
@@ -427,9 +459,9 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	}
 
 	out := make([]string, 0, n)
-	for i := 0; i < sourceCount; i++ {
+	for i := range sourceCount {
 		out = append(out, ranked[i].path)
-		for cur := head[i]; cur != 0; cur = next[cur-1-sourceCount] {
+		for cur := head[i]; cur != 0; cur = next[int(cur)-1-sourceCount] {
 			out = append(out, ranked[cur-1].path)
 		}
 	}

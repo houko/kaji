@@ -23,11 +23,13 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewPushCmd(),
 		daemoncmd.NewClusterCmd(),
 		daemoncmd.NewCloudCmd(),
+		daemoncmd.NewRolloutCmd(),
 		daemoncmd.NewOnboardCmd(),
 		projectcmd.NewOpenCmd(),
 		projectcmd.NewScriptCmd(),
 		toolcmd.NewSpeechCmd(),
 		sessioncmd.NewUsageCmd(),
+		sessioncmd.NewControlCmd(),
 		gitcmd.NewWorktreeCmd(),
 		automationcmd.NewWorkflowCmd(),
 		daemoncmd.NewTunnelCmd(),
@@ -40,6 +42,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		toolcmd.NewAgentWorkerCmd(),
 		toolcmd.NewEveryAPIShimCmd(),
 		toolcmd.NewRemoteVideoCmd(),
+		toolcmd.NewIOSSimulatorCmd(),
 		gitcmd.NewCheckoutCmd(),
 		gitcmd.NewPRCmd(),
 		automationcmd.NewArenaCmd(),
@@ -49,5 +52,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewForwardCmd(),
 		projectcmd.NewMirrorCmd(),
 		toolcmd.NewSecretCmd(),
+		toolcmd.NewMcpCmd(),
 	)
 }

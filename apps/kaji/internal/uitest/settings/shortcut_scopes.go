@@ -46,7 +46,7 @@ func ShortcutScopes(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.Press("id:settings-nav-shortcuts")
 	app.WaitFor("id:settings-shortcuts", 3*time.Second)
-	for _, scope := range []string{"global", "not-editing", "list", "slot", "composer", "dispatch", "review"} {
+	for _, scope := range []string{"global", "not-editing", "list", "slot", "composer", "dispatch", "review", "system"} {
 		app.WaitFor("id:shortcut-scope-"+scope, 3*time.Second)
 	}
 	app.WaitFor("id:shortcut-scope-global >> id:shortcut-key-search.chats", 3*time.Second)

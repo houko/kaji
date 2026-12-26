@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -194,6 +195,8 @@ func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused
 		return sessionMoveProposalCard(cx, app, c.Session.ID)
 	case state.SlotMoved:
 		return sessionMovedCard(cx, app, c.Session.ID)
+	case state.SlotRuleProposal:
+		return ruleProposalCard(cx, app, c.Session.ID, strings.TrimPrefix(c.Key, "rule:"))
 	}
 	return core.Group{}
 }
@@ -218,6 +221,17 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 	colors := ui.ColorsOf(cx)
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() { app.DecidePermission(c, dec, "") }
+	}
+	// An agent that puts the command into the tool's name has no tool-wide answer worth offering beside the command's.
+	toolWide := core.Node(core.Group{})
+	if len(p.AlwaysRules) > 0 && p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
+		toolWide = motion.Action{
+			TestID:   "perm-allow-always-tool",
+			TextFunc: func() string { return locales.PermissionAllowAlwaysAny(cx, clipLabel(p.ToolName, 40)) },
+			Variant:  ui.ButtonSecondary,
+			Size:     ui.SizeSmall,
+			OnPress:  decide(protocol.PermissionAllowAlways),
+		}
 	}
 	return core.View{
 		TestID: "permission-card",
@@ -248,11 +262,12 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 					}),
 					slotKeyed(cx, app, focused, "attention.approve_always", motion.Action{
 						TestID:   "perm-allow-always",
-						TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
+						TextFunc: func() string { return alwaysAllowText(cx, p) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
-						OnPress:  decide(protocol.PermissionAllowAlways),
+						OnPress:  func() { app.AlwaysAllowCard(c) },
 					}),
+					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",
 						TextFunc: func() string { return locales.PermissionDeny(cx) },
@@ -264,6 +279,17 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 			},
 		},
 	}
+}
+
+// alwaysAllowText names what "always allow" covers from then on, so the user sees it before pressing.
+func alwaysAllowText(cx *core.Scope, p protocol.SessionPermissionRequest) string {
+	switch {
+	case len(p.AlwaysRules) == 0:
+		return locales.PermissionAllowAlways(cx)
+	case p.AlwaysRules[0].Exact:
+		return locales.PermissionAllowAlwaysExact(cx)
+	}
+	return locales.PermissionAllowAlwaysCommand(cx, clipLabel(protocol.PermissionRulesText(p.AlwaysRules), 48))
 }
 
 // slotNextLine is what the emptied slot shows for a few seconds: the next workspace that needs the user, which Enter or Open opens where it waits.

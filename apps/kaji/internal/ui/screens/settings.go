@@ -46,6 +46,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsProfiles:      {lucide.UserCheck, locales.SettingsProfiles, settingsProfilesAndSkills},
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
+	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
@@ -194,7 +195,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsSessionTools, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
@@ -1486,8 +1487,16 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 	sh := app.Shell
 	recording := func() bool { return sh.ShortcutCapture.Get() == id }
 	recorder := &core.Ref{}
+	var below core.Node
+	if a, _ := state.ShortcutActionByID(id); a.Scope == state.ScopeSystem {
+		problem := func() string { return systemShortcutProblem(cx, app, id) }
+		below = core.Show{When: func() bool { return problem() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "shortcut-problem-" + id, Children: []core.Node{theme.Textf(problem, 12, ui.Regular, colors.Danger)}}
+		}}
+	}
 	return motion.FormRow{
 		TitleFunc: func() string { return shortcuts.Label(cx, id) },
+		Below:     below,
 		Control: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 			Children: []core.Node{

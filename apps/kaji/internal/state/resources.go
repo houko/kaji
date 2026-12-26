@@ -13,6 +13,7 @@ import (
 // Usage screen tabs.
 const (
 	UsageTabQuotas    = "quotas"
+	UsageTabHistory   = "history"
 	UsageTabResources = "resources"
 )
 
@@ -52,7 +53,9 @@ type ResourcesState struct {
 	Pressure  *core.Signal[*protocol.HostPressure]
 	Dismissal *core.Persisted[PressureDismissal]
 
-	UsageTab    *core.Signal[string]
+	UsageTab *core.Signal[string]
+	// History is the Usage screen's History tab.
+	History     *UsageHistoryState
 	Snapshot    *core.Signal[*protocol.ResourcesSnapshot]
 	SnapshotErr *core.Signal[string]
 	Sort        *core.Signal[string]
@@ -68,6 +71,7 @@ func newResourcesState(cx *core.Scope, app *AppState) *ResourcesState {
 		Pressure:    core.NewSignal(cx, (*protocol.HostPressure)(nil)),
 		Dismissal:   core.NewPersisted(cx, "kaji.hostPressureDismissal", PressureDismissal{}, core.PersistOptions{}),
 		UsageTab:    core.NewSignal(cx, UsageTabQuotas),
+		History:     newUsageHistoryState(cx, app),
 		Snapshot:    core.NewSignal(cx, (*protocol.ResourcesSnapshot)(nil)),
 		SnapshotErr: core.NewSignal(cx, ""),
 		Sort:        core.NewSignal(cx, ResourceSortMemory),
