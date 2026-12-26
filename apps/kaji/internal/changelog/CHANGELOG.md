@@ -20,6 +20,7 @@ Agents you manage are now called sessions.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
+- `kaji session move`, `kaji mirror`, `kaji creation status --follow` and `kaji file watch` end with an error when they lose the daemon, and `kaji permit` answers a request only when the ID you give names exactly one.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
