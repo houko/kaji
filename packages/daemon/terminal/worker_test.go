@@ -3,10 +3,12 @@
 package terminal
 
 import (
+	"bytes"
 	"flag"
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,4 +135,55 @@ func waitForCapture(t *testing.T, mgr *Manager, id, substr string, timeout time.
 	}
 	out, _ := mgr.Capture(id)
 	t.Fatalf("timed out waiting for %q in terminal capture; got:\n%s", substr, out)
+}
+
+// TestKillEndsATerminalWhoseProgramReadsNoInput closes a terminal after a paste that its program never reads, which fills every buffer on the way to it.
+func TestKillEndsATerminalWhoseProgramReadsNoInput(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KAJI_PTY_WORKER_TEST_HELPER", "1")
+	mgr := NewManager(nil)
+	mgr.SetWorkerLauncher(exe, []string{"-test.run=TestPTYWorkerHelperProcess", "--"}, t.TempDir())
+	info, err := mgr.Create(protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80}, &protocol.TerminalProfile{Shell: "/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	procs := mgr.Processes()
+	if len(procs) != 1 || procs[0].PID <= 0 {
+		t.Fatalf("processes = %+v", procs)
+	}
+	pid := procs[0].PID
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if err := mgr.WriteInput(info.ID, []byte("echo SLE''EPS; exec sleep 300\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitForCapture(t, mgr, info.ID, "SLEEPS", 5*time.Second)
+
+	pasted := make(chan struct{})
+	go func() {
+		defer close(pasted)
+		_ = mgr.WriteInput(info.ID, bytes.Repeat([]byte("a pasted line\n"), 200_000))
+	}()
+	select {
+	case <-pasted:
+	case <-time.After(time.Second):
+		// Without a reader the paste may wait; the terminal must close all the same.
+	}
+	killed := make(chan error, 1)
+	go func() { killed <- mgr.Kill(info.ID) }()
+	select {
+	case err := <-killed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("closing the terminal hangs")
+	}
+	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the program goes on running after its terminal was closed")
+		}
+	}
 }
