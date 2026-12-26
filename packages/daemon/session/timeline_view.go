@@ -279,16 +279,19 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 					return nil, ferr
 				}
 				delta = append(delta, rows...)
+				if len(rows) > 0 {
+					after = rows[len(rows)-1].Sequence
+				}
 				if !more || len(rows) == 0 {
 					break
 				}
-				after = rows[len(rows)-1].Sequence
 			}
 			v.mu.Lock()
 			if v.epoch == epoch && v.headSeq == vHead {
 				oldLen := len(v.readEntries)
 				v.readEntries, v.baseEntries, v.actLines, v.bytes = appendRowsToView(delta, v.hasLower, v.readEntries, v.baseEntries, v.actLines, v.bytes)
-				v.headSeq = headSeq
+				// Rows appended since the head was read are in the delta too.
+				v.headSeq = max(headSeq, after)
 				if len(v.termPostings) > 0 && len(v.readEntries) > oldLen {
 					// Keep cached postings coherent by scanning only the newly appended entries.
 					for term, hits := range v.termPostings {
@@ -350,6 +353,8 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 			break
 		}
 	}
+	// Rows appended since the head was read are in the view too.
+	v.headSeq = max(headSeq, after)
 	m.timelineViews.put(v)
 	return v, nil
 }
