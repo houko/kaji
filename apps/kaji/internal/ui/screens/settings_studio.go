@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -38,9 +39,9 @@ func studioStageName(cx *core.Scope, p protocol.StudioProfile, stage int) string
 		return locales.StudioFinance(cx)
 	}
 	id := protocol.StudioCycle[stage].Room
-	for _, r := range rooms {
-		if r.id == id {
-			return studioFloorRoom(p.Kind, r, p.StageLevel(stage)).title(cx)
+	for _, r := range companydata.Rooms {
+		if r.ID == id {
+			return companydata.StudioFloorRoom(p.Kind, r, p.StageLevel(stage)).Title(cx)
 		}
 	}
 	return id

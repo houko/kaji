@@ -11,8 +11,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// forgeSignInHint says why change requests are out of reach before the user tries one: the forge's CLI is missing on the host or has no account for it. refresh reads the checkout again, as signing in changes no file.
-func forgeSignInHint(cx *core.Scope, app *state.AppState, refresh func(), style core.Style) core.Node {
+// ForgeSignInHint says why change requests are out of reach before the user tries one: the forge's CLI is missing on the host or has no account for it. refresh reads the checkout again, as signing in changes no file.
+func ForgeSignInHint(cx *core.Scope, app *state.AppState, refresh func(), style core.Style) core.Node {
 	forge := func() protocol.ForgeInfo {
 		if f := app.CurrentForge(); f != nil {
 			return *f

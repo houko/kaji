@@ -8,19 +8,20 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Decision
 
-`internal/ui/mobile` is the phone's shell. It owns the navigation, the Hosts tab, the page of a host and the notifications page. The desktop keeps every tool it has. The app that mounts the shell is [a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md).
+`internal/ui/mobile` is the phone's shell and `internal/ui/shell` the desktop's. Each is mounted by [a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md), and both use the same app state.
 
 - **The phone has four tabs**: Control, Spaces, Hosts and Team. Control opens notifications from its bell, and says above the sessions when a host runs short of something.
-- **`ui/hostview` holds what both layouts say about a host** and imports neither shell. `TestImportBoundaries` in `ui/mobile` enforces it.
+- **Each shell routes to its own presentation.** The phone's opens `ui/mobile/pages`, `ui/mobile/spaces` and `ui/mobile/thread`. The desktop's opens `ui/desktop/screens`, `ui/desktop/sidebar` and `ui/desktop/workspace`. Only tests can exercise both.
 - **State goes to `internal/state`, words and thresholds to `ui/hostview`, phone controls to `ui/phone`.** A screen never decides itself when a reading is high: `hostview.Reading.Level` does.
-- **The older `phone_*.go` screens stay in `ui/screens`, `ui/sidebar` and `ui/workspace`.** They share private code with their desktop counterparts. `ui/mobile` puts them together.
+- **Keep a single owner for each form and action.** The feature packages in `ui/screens`, `ui/sidebar`, `ui/workspace` and `ui/modals` expose shared controllers, views and data. Phone-specific presenters in `ui/phone/orders`, `ui/phone/preferences`, `ui/phone/review` and `ui/phone/sheets` consume those models. A dialog asks for the sheets its root provides and never for the device.
 - **Whoever shows readings calls `Nodes.Watch`.** Hosts are asked while a watcher is shown and the app is in front. Tabs stay mounted when they are hidden, so mounting must never start the polling. After a pause of more than 5 seconds the charts start again, because a line across the gap would show readings nobody took.
 - **A webhook added on the phone gets the events chosen on that phone**, with notifications on. Its token is a whole UUID, made once per opened form, so that a retry replaces the entry instead of adding a second one.
 - **A list that could not be read says so.** It never shows as empty.
 
 ## Alternatives considered
 
-- **Move all `phone_*.go` files into `ui/mobile`**: one place for everything on the phone. The composer, the conversation and the diff would have to export most of what they share with the desktop, which widens the API without changing what anybody sees.
+- **Keep the phone's pages in the shared packages**: fewer exported names. The desktop and phone versions of a screen then share private helpers, and no import test can keep them apart.
+- **Copy private helpers into each layout** would let the same edit, submission or host check produce different results depending on which layout was open.
 - **Hosts inside Control**: three tabs. Load is what people look at between approvals, and the session list pushes it off the screen.
 - **Remote push to the device itself**: the right end state. NSGo has no APNs or FCM registration yet, so a token could not be obtained. The host's push to webhook addresses exists and works while Kaji is closed.
 
@@ -29,9 +30,9 @@ People use a phone to look at sessions, answer them, start one and hear from the
 - A new phone screen has one home, and a word about a host changes in both layouts at once.
 - A phone gets notifications of its own only while Kaji runs on it. The page says that webhook addresses also get events when it is closed.
 - Settings > Hosts on the desktop stops asking hosts while the window is in the background, and its charts start again afterwards.
-- Phone screens still live in four packages. The import test keeps the shell apart, not every screen.
+- The package split exposes more Go names inside the app. A change to a shared form or controller needs tests for both consumers. `TestImportBoundaries` checks all platform files, including files excluded from the current build.
 - `kaji push` makes webhook tokens of eight characters as before.
 
 ## Verification
 
-`TestKajiMobileHostsTab`, `TestKajiMobileHostSwitch` and `TestKajiMobileNotify` drive the screens against a real daemon. The web build was compared with the previous one at 1440 × 900 and looked at on 390 and 320 points in both appearances and in English, Japanese and Chinese. It was not run on an iOS or Android device.
+`TestPhoneRoutesWithAndWithoutAHost` checks the phone's root on its side, and `TestNarrowWindowStaysTheDesktop` and `TestOfficeSurvivesANarrowWindow` the desktop's in a narrow window. `TestKajiMobileHostsTab`, `TestKajiMobileHostSwitch` and `TestKajiMobileNotify` drive the screens against a real daemon.

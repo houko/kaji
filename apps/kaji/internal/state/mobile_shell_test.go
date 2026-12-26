@@ -26,7 +26,8 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.Shell = &ShellUIState{
 		app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), StaffID: core.NewSignal(cx, ""), StudioOrder: core.NewSignal(cx, ""),
 		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}),
-		phoneTab: core.NewSignal(cx, MobileTabControl), phoneRoutes: core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]), phoneDetail: core.NewSignal(cx, PhoneRoute{}),
+		PhoneColumns: core.NewSignal(cx, false),
+		phoneTab:     core.NewSignal(cx, MobileTabControl), phoneRoutes: core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]), phoneDetail: core.NewSignal(cx, PhoneRoute{}),
 	}
 	s.Shell.watchPhone(cx)
 	return s

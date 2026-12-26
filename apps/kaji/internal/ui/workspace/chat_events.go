@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// eventText says in words what e, the event of row, is about, or nothing for one this version does not know. Phones say the same.
-func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e chatview.Event) string {
+// EventText says in words what e, the event of row, is about, or nothing for one this version does not know. Phones say the same.
+func EventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e chatview.Event) string {
 	name := e.Source
 	// A source without a title is named by its ID, which its session may have a title for by now.
 	if a := app.EventSource(row); a != nil && a.Title != "" && (name == "" || name == a.ID) {
@@ -52,7 +52,7 @@ func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e 
 	return ""
 }
 
-func eventIcon(name string) func() *core.SVG {
+func EventIcon(name string) func() *core.SVG {
 	switch name {
 	case "session_finished":
 		return lucide.CircleCheck
@@ -113,7 +113,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 					motion.Button{
 						TestID: "event-source-" + id,
 						LabelFunc: func() string {
-							text := eventText(cx, app, itemFn(), event())
+							text := EventText(cx, app, itemFn(), event())
 							if app.EventSource(itemFn()) != nil {
 								text += ". " + locales.ShellOpen(cx)
 							}
@@ -129,8 +129,8 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 6), CornerRadius: 6, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
-							theme.IconOf(func() *core.SVG { return eventIcon(event().Name)() }, 14, tint),
-							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: lines, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
+							theme.IconOf(func() *core.SVG { return EventIcon(event().Name)() }, 14, tint),
+							core.Text{ContentFunc: func() string { return EventText(cx, app, itemFn(), event()) }, MaxLines: lines, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
 								if event().Name == "session_errored" {
 									return theme.StatusDanger(cx.Dark())
 								}
@@ -163,7 +163,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 				return core.View{
 					Style:     core.Style{Padding: core.All(10), Margin: core.Edges{Top: 4}, CornerRadius: 8},
 					StyleFunc: theme.Filled(colors.Inset),
-					Children:  []core.Node{selectableToolLog(cx, app, func() string { return event().Text }, nil, conv)},
+					Children:  []core.Node{SelectableToolLog(cx, app, func() string { return event().Text }, nil, conv)},
 				}
 			}},
 		},

@@ -26,19 +26,19 @@ func TestEqualSidebarSectionAndWorkspace(t *testing.T) {
 	w2 := w1
 	w2.LabelIDs = []string{"l1"}
 	w2.CheckoutStatus = &protocol.CheckoutStatus{Additions: 5, Deletions: 2}
-	if !equalWorkspace(w1, w2) {
+	if !EqualWorkspace(w1, w2) {
 		t.Fatal("expected equal workspaces")
 	}
 
 	w2.CheckoutStatus.Additions = 6
-	if equalWorkspace(w1, w2) {
+	if EqualWorkspace(w1, w2) {
 		t.Fatal("expected CheckoutStatus.Additions change to be detected")
 	}
 
 	// Nil vs non-nil Depth map changes nested rendering mode in sidebarSection.
 	secFlat := state.SidebarSection{Key: "project:p1", Workspaces: []protocol.Workspace{w1}}
 	secNested := state.SidebarSection{Key: "project:p1", Workspaces: []protocol.Workspace{w1}, Depth: map[string]int{}}
-	if equalSidebarSection(secFlat, secNested) {
+	if EqualSidebarSection(secFlat, secNested) {
 		t.Fatal("expected nil vs non-nil Depth map to be treated as unequal")
 	}
 }
@@ -61,7 +61,7 @@ func TestEachFuncWorkspaceRowO1Invalidation(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		sig = core.NewSignalFunc(cx, rows, nil)
 		return core.View{Children: []core.Node{
-			core.EachFunc(sig.Get, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+			core.EachFunc(sig.Get, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 				func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 					return core.Text{ContentFunc: func() string {
 						w := item()

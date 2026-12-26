@@ -33,6 +33,8 @@ type Listener struct {
 	OnAttention func(sig AttentionSignal)
 	// OnTurnSettled hears every turn end, after the matching OnSessionUpdate (see turn_settled.go).
 	OnTurnSettled func(TurnSettled)
+	// OnSwarm hears of every entry of the swarm log, and with stop once of the budget that ends a swarm. The caller can hold the lock of a session, so it must not look at sessions.
+	OnSwarm func(ev protocol.SwarmEvent, stop *protocol.TurnLimit)
 }
 
 type liveSession struct {
@@ -295,6 +297,7 @@ type listenerSnapshot struct {
 	onDeleted     []func(string)
 	onAttention   []func(AttentionSignal)
 	onTurnSettled []func(TurnSettled)
+	onSwarm       []func(protocol.SwarmEvent, *protocol.TurnLimit)
 }
 
 func (m *Manager) rebuildListenerSnapshotLocked() {
@@ -314,6 +317,9 @@ func (m *Manager) rebuildListenerSnapshotLocked() {
 		}
 		if l.OnTurnSettled != nil {
 			snap.onTurnSettled = append(snap.onTurnSettled, l.OnTurnSettled)
+		}
+		if l.OnSwarm != nil {
+			snap.onSwarm = append(snap.onSwarm, l.OnSwarm)
 		}
 	}
 	m.listenerSnap.Store(snap)
@@ -748,6 +754,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.WaitingOn = nil
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
+	la.resumeProgressLocked(src, req.Text)
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
 	}
@@ -852,6 +859,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
+	la.resumeProgressLocked(src, text)
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
 		Text:             text,
@@ -2271,14 +2279,16 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
+	todos = s.redactTodos(todos)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
-		Todos:  s.redactTodos(todos),
+		Todos:  todos,
 	})
 	if err != nil {
 		return
 	}
+	s.mgr.noteTodos(s.la, s.turnID, todos)
 	s.updateLastSeq(row.Sequence)
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamTimeline,

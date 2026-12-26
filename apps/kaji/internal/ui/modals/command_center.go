@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -1805,7 +1806,7 @@ func matchesAllLabelIDsInfo(values, labelIDs []string, labels map[string]filtere
 	for _, v := range values {
 		found := false
 		for _, id := range labelIDs {
-			if info, ok := labels[id]; ok && containsFoldLower(info.name, v) {
+			if info, ok := labels[id]; ok && formdata.ContainsFoldLower(info.name, v) {
 				found = true
 				break
 			}
@@ -1841,7 +1842,7 @@ func filteredWorkspaceItems(cx *core.Scope, app *state.AppState, q paletteQuery)
 			var m uint64
 			if useMask {
 				for j, f := range q.Labels {
-					if containsFoldLower(l.Name, f) {
+					if formdata.ContainsFoldLower(l.Name, f) {
 						m |= uint64(1) << j
 					}
 				}

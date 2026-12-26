@@ -6,25 +6,32 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
+	spaceui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/spaces"
+	threadui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/thread"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/sidebar"
+	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // Shell is the compact layout of the active host: four root tabs, the pages pushed over them (state.PhoneRoute) and what opens over any page. It never mounts the 3D world, whatever the size or orientation. Every page keeps clear of the safe area and the keyboard itself (phone.TabPage, phone.PushPage).
 func Shell(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return hostShell(cx, app) })
-	})
+	return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			app.ActiveHostID.Get()
+			return core.Untracked(cx, func() core.Node { return hostShell(cx, app) })
+		})
+	}}
 }
 
 func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	sh, colors := app.Shell, phone.ColorsOf(cx)
-	company := screens.NewPhoneStudio(cx, app)
+	columns := core.NewMemo(cx, func() bool { return twoColumns(cx.Env()) }).Get
+	sh.PhoneColumns.Set(core.Untracked(cx, columns))
+	cx.Effect(func() { sh.PhoneColumns.Set(columns()) })
+	offsets := map[string]core.Point{}
+	company := mobilepages.NewPhoneStudio(cx, app)
 	// The zero route is the root.
 	routes := func() []state.PhoneRoute { return append([]state.PhoneRoute{{}}, sh.PhoneRoutes()...) }
 	nav := base.NewNav(cx, core.Untracked(cx, routes)...)
@@ -62,78 +69,111 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		}}}}
 	}
 	root := func(cx *core.Scope) core.Node {
+		phone.ProvideOffsets(cx, offsets)
 		return core.View{TestID: "tabbar", Style: phone.Fill, Children: []core.Node{
-			tab(state.MobileTabControl, func(cx *core.Scope) core.Node { return screens.PhoneControl(cx, app, company) }),
-			tab(state.MobileTabSpaces, func(cx *core.Scope) core.Node { return sidebar.PhoneSpaces(cx, app) }),
+			tab(state.MobileTabControl, func(cx *core.Scope) core.Node { return mobilepages.PhoneControl(cx, app, company) }),
+			tab(state.MobileTabSpaces, func(cx *core.Scope) core.Node { return spaceui.PhoneSpaces(cx, app) }),
 			tab(state.MobileTabHosts, func(cx *core.Scope) core.Node { return hostsTab(cx, app) }),
-			tab(state.MobileTabTeam, func(cx *core.Scope) core.Node { return screens.PhoneTeam(cx, app, company) }),
+			tab(state.MobileTabTeam, func(cx *core.Scope) core.Node { return mobilepages.PhoneTeam(cx, app, company) }),
 			core.Show{When: func() bool { return cx.Env().KeyboardHeight() == 0 }, Then: func(cx *core.Scope) core.Node { return tabBar(cx, app) }},
 		}}
 	}
-	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		nav.Stack(phone.Fill, func(cx *core.Scope, r state.PhoneRoute, _ func() int) base.NavPage {
-			p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
-			if r.Page == "" {
-				p.Children = []core.Node{root(cx)}
-				return p
-			}
-			l := phone.ProvideLevels(cx, true)
-			// A page of one of the computer's sections shows a detail in its list's place, which goes first too.
-			held := func() bool { return l.Open() || r.Page == state.PhoneSection && sh.PhonePartOpen() }
-			p.NoPopOnBackFunc, p.NoPopOnSwipeFunc = held, held
-			// The stack asks NoPopOnBackFunc after this has run, so the level closes once the press is over: https://github.com/nsgo-dev/nsgo/issues/5478
-			p.OnBackPress = func() {
-				if core.Untracked(cx, held) {
-					cx.Post(func() {
-						if !l.Back(cx) {
-							sh.MobileBack()
-						}
-					})
-				}
-			}
-			p.OnDismiss = func() { sh.PhonePopped(r) }
-			p.Children = []core.Node{page(cx, app, company, r)}
+	pages := nav.Stack(phone.Fill, func(cx *core.Scope, r state.PhoneRoute, _ func() int) base.NavPage {
+		p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
+		if r.Page == "" {
+			// The tabs are under the pages, or beside them. Going from one to the other builds the tabs anew and leaves every page as it is, with its draft and its place.
+			p.Children = []core.Node{core.Show{When: columns, Then: noPage, Else: root}}
 			return p
-		}),
-		screens.PhoneCompose(cx, app, company), screens.PhoneHosts(cx, app),
+		}
+		l := phone.ProvideLevels(cx, true)
+		phone.ProvideFirst(cx, core.NewMemo(cx, func() bool {
+			over := sh.PhoneRoutes()
+			return columns() && len(over) > 0 && over[0].Same(r)
+		}).Get)
+		// A page of one of the computer's sections shows a detail in its list's place, which goes first too.
+		held := func() bool { return l.Open() || r.Page == state.PhoneSection && sh.PhonePartOpen() }
+		p.NoPopOnBackFunc, p.NoPopOnSwipeFunc = held, held
+		// The stack asks NoPopOnBackFunc after this has run, so the level closes once the press is over: https://github.com/nsgo-dev/nsgo/issues/5478
+		p.OnBackPress = func() {
+			if core.Untracked(cx, held) {
+				cx.Post(func() {
+					if !l.Back(cx) {
+						sh.MobileBack()
+					}
+				})
+			}
+		}
+		p.OnDismiss = func() { sh.PhonePopped(r) }
+		p.Children = []core.Node{page(cx, app, company, r)}
+		return p
+	})
+	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
+		core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
+			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "phone-tabs-column", Style: core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
+					return core.Style{Width: core.Pt(tabsWidth(cx.Env().Window().Width)), BorderColors: core.EdgeColors{Right: colors.Line()}}
+				}, Children: []core.Node{root(cx)}}
+			}},
+			pages,
+		}},
+		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app),
 	}}
 }
 
+// The window from which the tabs stand beside the pages they push: an unfolded phone or a tablet, whichever way it is held. A phone on its side is as wide, and too low for a list and a keyboard.
+const (
+	columnsWidth  core.Points = 670
+	columnsHeight core.Points = 540
+)
+
+func twoColumns(env *core.Env) bool {
+	w, idiom := env.Window(), env.Idiom()
+	return (idiom == core.IdiomPhone || idiom == core.IdiomTablet) && w.Width >= columnsWidth && w.Height >= columnsHeight
+}
+
+// tabsWidth is how much of a window the tabs take beside a page: what a phone gives them, and less than half.
+func tabsWidth(window core.Points) core.Points { return min(max(window*.38, 320), 390) }
+
+// noPage stands beside the tabs until a page is opened.
+func noPage(cx *core.Scope) core.Node {
+	return core.View{TestID: "phone-no-page", Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{theme.Icon(lucide.MessagesSquare, 40, phone.ColorsOf(cx).Faint)}}
+}
+
 // page is the page of route r. Each brings its header and its insets.
-func page(cx *core.Scope, app *state.AppState, company *screens.PhoneStudio, r state.PhoneRoute) core.Node {
+func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r state.PhoneRoute) core.Node {
 	switch r.Page {
 	case state.PhoneThread:
-		return workspace.PhoneView(cx, app)
+		return threadui.PhoneView(cx, app)
 	case state.PhonePane:
-		return workspace.PhonePane(cx, app, state.PaneKind(r.ID))
+		return threadui.PhonePane(cx, app, state.PaneKind(r.ID))
 	case state.PhoneThreadDetail:
-		return workspace.PhoneThreadDetail(cx, app, r.ID)
+		return threadui.PhoneThreadDetail(cx, app, r.ID)
 	case state.PhoneContact:
-		return screens.PhoneContact(cx, app, company, r.ID)
+		return mobilepages.PhoneContact(cx, app, company, r.ID)
 	case state.PhoneOrders:
-		return screens.PhoneOrders(cx, app, company)
+		return mobilepages.PhoneOrders(cx, app, company)
 	case state.PhoneOrder:
-		return screens.PhoneOrder(cx, app, company, r.ID)
+		return mobilepages.PhoneOrder(cx, app, company, r.ID)
 	case state.PhoneBot:
-		return screens.PhoneBot(cx, app, r.ID)
+		return mobilepages.PhoneBot(cx, app, r.ID)
 	case state.PhoneGroup:
-		return screens.PhoneGroup(cx, app, r.ID)
+		return mobilepages.PhoneGroup(cx, app, r.ID)
 	case state.PhoneTeamDetail:
-		return screens.PhoneTeamDetail(cx, app, company, r.ID)
+		return mobilepages.PhoneTeamDetail(cx, app, company, r.ID)
 	case state.PhoneSettings:
-		return screens.PhoneSettings(cx, app)
+		return mobilepages.PhoneSettings(cx, app)
 	case state.PhoneSettingsPage:
-		return screens.PhoneSettingsPage(cx, app, r.ID)
+		return mobilepages.PhoneSettingsPage(cx, app, r.ID)
 	case state.PhoneSection:
-		return screens.PhoneSection(cx, app, state.NavSection(r.ID))
+		return mobilepages.PhoneSection(cx, app, state.NavSection(r.ID))
 	case state.PhoneHost:
 		return hostPage(cx, app, r.ID)
 	case state.PhoneNotifications:
 		return notificationsPage(cx, app)
 	case state.PhoneSettingsDetail:
-		return screens.PhoneSettingsDetail(cx, app, r.ID)
+		return mobilepages.PhoneSettingsDetail(cx, app, r.ID)
 	}
-	return screens.PhoneUsage(cx, app)
+	return mobilepages.PhoneUsage(cx, app)
 }
 
 // tabBar is the root pages and the compose key.

@@ -20,6 +20,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/settingsdata"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -29,13 +31,13 @@ import (
 
 // settingsSectionView is how Settings shows a section of state.SettingsSections: its row in the section list and its page.
 type settingsSectionView struct {
-	icon   func() *core.SVG
-	label  func(cx *core.Scope) string
+	Icon   func() *core.SVG
+	Label  func(cx *core.Scope) string
 	render func(cx *core.Scope, app *state.AppState) core.Node
 }
 
-// settingsSectionViews holds the view of every section of state.SettingsSections.
-var settingsSectionViews = map[string]settingsSectionView{
+// SettingsSectionViews holds the view of every section of state.SettingsSections.
+var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsGeneral:       {lucide.SlidersHorizontal, locales.SettingsGeneral, settingsGeneral},
 	state.SettingsAppearance:    {lucide.Palette, locales.SettingsAppearance, settingsAppearance},
 	state.SettingsNotifications: {lucide.Bell, locales.SettingsNotifications, settingsNotifications},
@@ -76,11 +78,11 @@ func settingsGroupLabel(cx *core.Scope, g state.SettingsGroup) string {
 
 // SettingsSectionInfo is how the command center shows a section of state.SettingsSections: its name, its group's name ("" for Plugins and About, which have none) and its icon.
 func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, group string, icon func() *core.SVG) {
-	v := settingsSectionViews[sec.ID]
+	v := SettingsSectionViews[sec.ID]
 	if sec.Group != "" {
 		group = settingsGroupLabel(cx, sec.Group)
 	}
-	return v.label(cx), group, v.icon
+	return v.Label(cx), group, v.Icon
 }
 
 // settingsDisclosure shares the same full-row button and expansion semantics across the navigation and the General form.
@@ -251,7 +253,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	var previous state.SettingsGroup
 	for _, sec := range state.SettingsSections {
 		g := sec.Group
-		v := settingsSectionViews[sec.ID]
+		v := SettingsSectionViews[sec.ID]
 		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
 		open := func() {
 			app.SettingsSection.Set(sec.ID)
@@ -260,9 +262,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 				pageOpen.Set(true)
 			}
 		}
-		label := func() string { return v.label(cx) }
+		label := func() string { return v.Label(cx) }
 		if g == "" || g == state.SettingsGroupGeneral {
-			btn := settingsStar("settings-nav-"+sec.ID, v.icon, label, selected, open)
+			btn := settingsStar("settings-nav-"+sec.ID, v.Icon, label, selected, open)
 			btn.Selected = selected
 			stars = append(stars, btn)
 			continue
@@ -274,7 +276,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		branches = append(branches, core.Show{When: func() bool { return expanded.Get() == g }, Then: func(cx *core.Scope) core.Node {
 			return motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { open() },
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 8), CornerRadius: 20, Hover: &core.Style{Background: core.RGBA(0x52decc, .15)}},
-				Children: []core.Node{motion.Crest(v.icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
+				Children: []core.Node{motion.Crest(v.Icon, 30, selected), theme.Textf(label, 13, ui.Medium, colors.Text)}}
 		}})
 	}
 	// The phone's app shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
@@ -294,13 +296,13 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	// Suppress the duplicate title in the first section.
 	settingsHeaderKey.Provide(cx, func() string {
 		if !phone.Get() || pushed || pageOpen.Get() {
-			return settingsSectionViews[app.SettingsSection.Get()].label(cx)
+			return SettingsSectionViews[app.SettingsSection.Get()].Label(cx)
 		}
 		return ""
 	})
 	pages := make([]core.Node, 0, len(state.SettingsSections))
 	for _, sec := range state.SettingsSections {
-		id, render := sec.ID, settingsSectionViews[sec.ID].render
+		id, render := sec.ID, SettingsSectionViews[sec.ID].render
 		pages = append(pages, core.Show{
 			When: func() bool { return app.SettingsSection.Get() == id },
 			Then: func(cx *core.Scope) core.Node {
@@ -328,9 +330,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Settings, func() string {
+			ScreenHeader(cx, app, lucide.Settings, func() string {
 				if phone.Get() && (pushed || pageOpen.Get()) {
-					return settingsSectionViews[app.SettingsSection.Get()].label(cx)
+					return SettingsSectionViews[app.SettingsSection.Get()].Label(cx)
 				}
 				return locales.NavSettings(cx)
 			}, core.Show{
@@ -340,7 +342,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			}),
 			motion.Reveal{
 				When: listShown,
-				Then: func(cx *core.Scope) core.Node { return settingsList(cx, app) },
+				Then: func(cx *core.Scope) core.Node { return prefsui.SettingsList(cx, app, SettingsSectionInfo) },
 			},
 			core.Show{
 				When: func() bool { return !phone.Get() },
@@ -907,15 +909,15 @@ func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	return node
 }
 
-// settingsOnTouch reports whether the app runs on a phone or tablet (tracked).
-func settingsOnTouch(cx *core.Scope) bool {
+// SettingsOnTouch reports whether the app runs on a phone or tablet (tracked).
+func SettingsOnTouch(cx *core.Scope) bool {
 	idiom := cx.Env().Idiom()
 	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 }
 
 // settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, and Return on a touch keyboard always starts a new line.
 func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
-	if settingsOnTouch(cx) {
+	if SettingsOnTouch(cx) {
 		return nil
 	}
 	return node
@@ -964,9 +966,9 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	var hostIdx *hostListIndex
+	var hostIdx *settingsdata.HostListIndex
 	if motion.Look.Use(cx) != nil {
-		hostIdx = newHostListIndex(cx, app)
+		hostIdx = settingsdata.NewHostListIndex(cx, app)
 	}
 	return core.Group{
 		settingItem(cx, app, "hosts.nodes", settingsNodes(cx, app)),
@@ -978,7 +980,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 						h := item()
 						if hostIdx != nil {
 							// A phone's row opens the computer's own page, which has room for what the row's buttons do.
-							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, hostIdx, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
+							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), prefsui.SettingsHostRow(cx, app, hostIdx, "settings-hosts-"+h.ID, item, true, func() { prefsui.SettingsOpenDetail(app, prefsui.SettingsHostPage+h.ID) }))
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title:  h.Name,
@@ -1246,7 +1248,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				agentUpdates(cx, app),
 				core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
 					return core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-						return providerPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })
+						return prefsui.ProviderPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })
 					})
 				}, Else: func(cx *core.Scope) core.Node {
 					return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
@@ -1337,7 +1339,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 												return motion.Badge{
 													TestID: "provider-status-" + p.Provider,
 													TextFunc: func() string {
-														return providerStatusBadge(cx, item())
+														return settingsdata.ProviderStatusBadge(cx, item())
 													},
 													Style: statusBadgeStyle,
 												}
@@ -1469,48 +1471,6 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		providerDetailDialog(cx, app, detailProv, actions),
 		acpCatalogDialog(cx, app, acpCatalogOpen, detailProv.Set),
-	}
-}
-
-// providerStatusBadge is what a provider's row says about whether it can run.
-func providerStatusBadge(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
-	switch {
-	case p.Status == protocol.ProviderStatusReady:
-		return locales.SettingsProviderAvailable(cx)
-	case p.NeedsNoProgram():
-		return locales.SettingsProviderNotSetUp(cx)
-	default:
-		return locales.SettingsProviderUnavailable(cx)
-	}
-}
-
-// providerPhoneRow is a provider in a phone's list, whose details and actions open on a press.
-func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, open func()) core.Node {
-	colors := phone.ColorsOf(cx)
-	id := item().Provider
-	status := func(testID string, text func() string) core.Node {
-		label := phone.Label(text, phone.TypeMeta, colors.Muted, 1)
-		label.TestID = testID
-		return label
-	}
-	return motion.FormRow{
-		TestID:       "provider-open-" + id,
-		TitleFunc:    func() string { return item().Label },
-		LeadingWidth: 24,
-		Leading:      theme.ProviderMark{Provider: id, Extends: item().Extends, Size: 20, TestID: "provider-icon-" + id},
-		OnPress:      open,
-		Control: core.View{TestID: "provider-row-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			core.Show{When: func() bool { return item().UpdateAvailable }, Then: func(cx *core.Scope) core.Node {
-				return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
-			}},
-			core.Show{When: func() bool { return !item().Enabled }, Then: func(cx *core.Scope) core.Node {
-				return status("provider-disabled-"+id, func() string { return locales.ProviderDisabledBadge(cx) })
-			}, Else: func(cx *core.Scope) core.Node {
-				return status("provider-status-"+id, func() string {
-					return providerStatusBadge(cx, item())
-				})
-			}},
-		}},
 	}
 }
 
@@ -1670,8 +1630,8 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a page's header: the phone's in its own app and otherwise the desk's, whose ribbon already names the page.
-func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
+// ScreenHeader is a page's header: the phone's in its own app and otherwise the desk's, whose ribbon already names the page.
+func ScreenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	return core.Show{When: app.CompactLayout.Get, Then: func(cx *core.Scope) core.Node {
 		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}

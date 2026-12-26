@@ -395,6 +395,8 @@ type SessionSnapshot struct {
 	UsageLimit *SessionUsageLimit `json:"usageLimit,omitempty"`
 	// Goal is the objective the daemon keeps the session working toward (goal mode); nil when the session has no goal.
 	Goal *SessionGoal `json:"goal,omitempty"`
+	// Progress is what the session says about its work, and what its to-do list shows; nil while neither says anything.
+	Progress *SessionProgress `json:"progress,omitempty"`
 	// Limits holds the session's own turn limits, cost cap and budget, the cost Kaji counted for it and the limit it is stopped by; nil when none was ever set or counted.
 	Limits *SessionLimits `json:"limits,omitempty"`
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.

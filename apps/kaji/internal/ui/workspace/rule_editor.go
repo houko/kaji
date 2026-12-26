@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -22,7 +23,7 @@ func RuleScopeText(cx *core.Scope, app *state.AppState, r state.ScopedRule) stri
 			}
 		}
 	}
-	return scopeName(cx, r.Scope)
+	return reviewdata.ScopeName(cx, r.Scope)
 }
 
 const ruleOfProject = protocol.RuleScopeProject + ":"

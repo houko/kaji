@@ -21,8 +21,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startMobileShellApp starts a daemon that lists a git project, then the app on a 390×844 phone, and returns the app, a client of the daemon and the project's folder.
-func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
+// startMobileShellApp starts a daemon that lists a git project, then the app on a 390×844 phone unless extra says otherwise, and returns the app, a client of the daemon and the project's folder.
+func startMobileShellApp(t *testing.T, extra ...nsgotest.Option) (*nsgotest.App, *client.Client, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -47,7 +47,7 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil)}, extra...)...)
 	return app, cl, repo
 }
 

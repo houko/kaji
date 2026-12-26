@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
+	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -19,7 +20,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 	// A page over the tab hides it, and so does the compose page.
 	app.Nodes.Watch(cx, func() bool {
 		sh := app.Shell
-		return sh.MobileTab() == state.MobileTabHosts && len(sh.PhoneRoutes()) == 0 && !sh.ComposeOpen.Get()
+		return sh.MobileTab() == state.MobileTabHosts && (len(sh.PhoneRoutes()) == 0 || sh.PhoneColumns.Get()) && !sh.ComposeOpen.Get()
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get
@@ -36,7 +37,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					return locales.PhHostsOnline(cx, strconv.Itoa(online), strconv.Itoa(len(nodes())))
 				}, Style: phone.TypeMeta.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset)}), StyleFunc: func() core.Style { return core.Style{Color: phone.ColorsOf(cx).Muted()} }},
-				core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
+				core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressure(cx, app) }},
 				phone.Pad(12, core.Each(nodes, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
 					return hostCard(cx, app, item)
 				})),
@@ -51,6 +52,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}})
 		list.OnRefresh = app.Nodes.Refresh
+		list = phone.KeepOffset(cx, list)
 		return core.View{TestID: "hosts-surface", Style: phone.Fill, Children: []core.Node{
 			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), list,
 		}}

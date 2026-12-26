@@ -10,7 +10,9 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -40,13 +42,6 @@ func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax
 	}
 }
 
-type arenaSlotDraft struct {
-	ID       string
-	Provider string
-	Model    string
-	Label    string
-}
-
 // arenaLauncherDialog implements Orca's Parallel Multi-Agent Git Worktree Arena modal:
 // pick a base workspace, enter one prompt, configure 2-4 competing session lanes, and launch simultaneously.
 func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
@@ -54,7 +49,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	selectedWSID := core.NewSignal(cx, "")
 	prompt := core.NewSignal(cx, "")
 	check := core.NewSignal(cx, "")
-	slots := core.NewSignalFunc(cx, []arenaSlotDraft{
+	slots := core.NewSignalFunc(cx, []formdata.ArenaSlotDraft{
 		{ID: "slot-1", Provider: "demo", Model: "kaji-fast", Label: "Lane A · Fast"},
 		{ID: "slot-2", Provider: "demo", Model: "kaji-pro", Label: "Lane B · Pro"},
 	}, nil)
@@ -93,10 +88,10 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 				if req, ok := app.PendingArena(selectedWSID.GetUntracked()); ok && prompt.GetUntracked() == "" {
 					prompt.Set(req.Prompt)
 					check.Set(req.Check)
-					var restore []arenaSlotDraft
+					var restore []formdata.ArenaSlotDraft
 					for _, slot := range req.Slots {
 						slotSeq++
-						restore = append(restore, arenaSlotDraft{ID: fmt.Sprintf("slot-%d", slotSeq), Label: slot.Label, Model: slot.Model, Provider: slot.Provider})
+						restore = append(restore, formdata.ArenaSlotDraft{ID: fmt.Sprintf("slot-%d", slotSeq), Label: slot.Label, Model: slot.Model, Provider: slot.Provider})
 					}
 					slots.Set(restore)
 				}
@@ -127,8 +122,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	// switchSlotProvider gives the slot the provider next names from the current one.
 	switchSlotProvider := func(slotID string, next func(current string) protocol.ProviderSnapshotEntry) {
-		slots.Update(func(list []arenaSlotDraft) []arenaSlotDraft {
-			out := append([]arenaSlotDraft(nil), list...)
+		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
+			out := append([]formdata.ArenaSlotDraft(nil), list...)
 			for i := range out {
 				if out[i].ID == slotID {
 					nextP := next(out[i].Provider)
@@ -168,8 +163,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if len(p.Models) > 0 {
 			model = p.Models[slotSeq%len(p.Models)].ID
 		}
-		slots.Update(func(list []arenaSlotDraft) []arenaSlotDraft {
-			return append(append([]arenaSlotDraft(nil), list...), arenaSlotDraft{
+		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
+			return append(append([]formdata.ArenaSlotDraft(nil), list...), formdata.ArenaSlotDraft{
 				ID:       fmt.Sprintf("slot-%d", slotSeq),
 				Provider: p.Provider,
 				Model:    model,
@@ -182,8 +177,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if len(slots.GetUntracked()) <= 1 {
 			return
 		}
-		slots.Update(func(list []arenaSlotDraft) []arenaSlotDraft {
-			out := make([]arenaSlotDraft, 0, len(list))
+		slots.Update(func(list []formdata.ArenaSlotDraft) []formdata.ArenaSlotDraft {
+			out := make([]formdata.ArenaSlotDraft, 0, len(list))
 			for _, s := range list {
 				if s.ID != id {
 					out = append(out, s)
@@ -255,12 +250,12 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if s := phoneSheets.Use(cx); s != nil {
-		return s.arena(cx, app, arenaForm{
-			base: selectedWSID, prompt: prompt, check: check, checks: checks, slots: slots.Get, workspaces: activeWorkspaces, providers: availableProviders,
-			setProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
+		return s.arena(cx, app, sheetui.ArenaForm{
+			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders,
+			SetProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
 				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })
 			},
-			add: addSlot, remove: removeSlot, launch: launch,
+			Add: addSlot, Remove: removeSlot, Launch: launch,
 		})
 	}
 	return motion.Dialog{
@@ -364,8 +359,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							core.Each(slots.Get, func(s arenaSlotDraft) string { return s.ID },
-								func(cx *core.Scope, item func() arenaSlotDraft, _ func() int) core.Node {
+							core.Each(slots.Get, func(s formdata.ArenaSlotDraft) string { return s.ID },
+								func(cx *core.Scope, item func() formdata.ArenaSlotDraft, _ func() int) core.Node {
 									s := item()
 									return core.View{
 										TestID: "arena-slot-" + s.ID,

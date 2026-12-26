@@ -209,6 +209,7 @@ func (s *Sender) Emit(ev protocol.HookEvent) {
 	}
 	s.seq++
 	ev.Sequence = s.seq
+	ev.Summary = ev.Describe()
 	waiting := len(s.queue)
 	if s.sending {
 		waiting--
@@ -245,6 +246,7 @@ func (s *Sender) Test(ctx context.Context, ev protocol.HookEvent) (protocol.Hook
 	if ev.ServerID == "" {
 		ev.ServerID = s.serverID
 	}
+	ev.Summary = ev.Describe()
 	body, err := json.Marshal(ev)
 	if err != nil {
 		return ev, 0, err

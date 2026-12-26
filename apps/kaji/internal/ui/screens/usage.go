@@ -28,11 +28,11 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Untrack(func() { app.RefreshUsage(false) })
 		}
 	})
-	return core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return usageDialog(cx, app, func() { refreshUsage(app) }) }}
+	return core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return usageDialog(cx, app, func() { RefreshUsage(app) }) }}
 }
 
-// refreshUsage reads what the open tab shows again.
-func refreshUsage(app *state.AppState) {
+// RefreshUsage reads what the open tab shows again.
+func RefreshUsage(app *state.AppState) {
 	switch app.Resources.UsageTab.GetUntracked() {
 	case state.UsageTabResources:
 		app.Resources.RefreshSnapshot()
@@ -215,7 +215,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 
 func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compact func() bool, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
 	u := core.Untracked(cx, item)
-	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return usageChipMetrics(item()) }, slices.Equal)
+	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return UsageChipMetrics(item()) }, slices.Equal)
 	statusColor := func() core.Color {
 		snap := item()
 		switch snap.Status {
@@ -351,8 +351,8 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 	}
 }
 
-// usageChipMetrics are the metrics shown as chips: counters, spend and balances, and percent metrics of sources that do not report windows.
-func usageChipMetrics(u protocol.UsageSnapshot) []protocol.UsageMetric {
+// UsageChipMetrics are the metrics shown as chips: counters, spend and balances, and percent metrics of sources that do not report windows.
+func UsageChipMetrics(u protocol.UsageSnapshot) []protocol.UsageMetric {
 	var out []protocol.UsageMetric
 	for _, m := range u.Metrics {
 		if !state.IsUsageWindow(m) {

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -71,7 +72,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 													return motion.Button{
 														TestID:  "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
 														Label:   m.SessionTitle,
-														OnPress: func(core.PressEvent) { openChatMatch(app, m) },
+														OnPress: func(core.PressEvent) { formdata.OpenChatMatch(app, m) },
 														Style: core.Style{
 															Padding:      core.All(10),
 															CornerRadius: 8,
@@ -126,9 +127,6 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// labelPalette are the colors of a label.
-var labelPalette = []string{"violet", "sky", "emerald", "orange", "pink", "indigo", "teal", "red", "amber", "blue"}
-
 func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	nameIn := core.NewSignal(cx, "")
@@ -145,8 +143,8 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return s.labelManager(cx, app, nameIn, colorIn, create)
 	}
 
-	colorBtns := make([]core.Node, 0, len(labelPalette))
-	for _, cName := range labelPalette {
+	colorBtns := make([]core.Node, 0, len(formdata.LabelPalette))
+	for _, cName := range formdata.LabelPalette {
 		cn := cName
 		colorBtns = append(colorBtns, motion.Button{
 			Label:   cn,

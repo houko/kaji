@@ -48,7 +48,7 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 					StyleFunc: func() core.Style {
 						return core.Style{Background: colors.Background()}
 					},
-					Children: []core.Node{dispatchBar(pcx, app, ref, false, func(bool) {
+					Children: []core.Node{DispatchForm(pcx, app, ref, false, func(bool) {
 						if key, ok := h.DispatchQuick(); ok {
 							started.Set(append(slices.Clone(started.GetUntracked()), key))
 							panel.Hide()

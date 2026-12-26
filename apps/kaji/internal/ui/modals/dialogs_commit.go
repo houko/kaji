@@ -2,7 +2,6 @@ package modals
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -20,18 +20,6 @@ import (
 
 // commitRequestTimeout covers a commit or message generation whose model turn runs up to the daemon's five minute deadline.
 const commitRequestTimeout = 6 * time.Minute
-
-// commitForm is what the commit dialog and its phone sheet share.
-type commitForm struct {
-	files               *core.Signal[[]protocol.CheckoutDiffFile]
-	message             *core.Signal[string]
-	loading, generating *core.Signal[bool]
-	// included reports whether a file goes into the commit, include decides it, and chosen counts the ones that do.
-	included         func(path string) bool
-	include          func(path string, on bool)
-	chosen           func() int
-	generate, commit func()
-}
 
 // commitDialog is Ship's Commit…: the working tree's changed files, each of which can be left out of the commit, and the message, which is generated from the chosen files when left blank. The commit runs on the Ship button, which shows its progress and result.
 func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
@@ -166,7 +154,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if s := phoneSheets.Use(cx); s != nil {
-		return s.commit(cx, app, commitForm{files: files, message: message, loading: loading, generating: generating, included: func(path string) bool { return !excluded.Get()[path] }, include: include, chosen: chosen, generate: generate, commit: commit})
+		return s.commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",
@@ -212,7 +200,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 																		OnChange:  func(on bool) { include(f.Path, on) },
 																	},
 																	core.Text{Content: f.Path, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-																	core.Text{Content: commitFileStat(f), Style: core.Style{FontFamily: ui.Mono, FontSize: 11}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }},
+																	core.Text{Content: formdata.CommitFileStat(f), Style: core.Style{FontFamily: ui.Mono, FontSize: 11}, StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} }},
 																},
 															}
 														}),
@@ -299,12 +287,4 @@ func anyExcluded(m map[string]bool) bool {
 		}
 	}
 	return false
-}
-
-// commitFileStat is a file's line counts, "+12 −3".
-func commitFileStat(f protocol.CheckoutDiffFile) string {
-	if f.Binary {
-		return "bin"
-	}
-	return "+" + strconv.Itoa(f.Additions) + " −" + strconv.Itoa(f.Deletions)
 }

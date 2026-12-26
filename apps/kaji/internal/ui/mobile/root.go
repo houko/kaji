@@ -61,9 +61,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		StyleFunc: theme.Filled(colors.Background),
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			core.View{TestID: "destination-host", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
-				core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-					return Shell(cx, app)
-				}},
+				Shell(cx, app),
 			}},
 			modals.Root{App: app, RunAction: run, OpenDesk: func(nav state.NavSection) { openDesk(app, nav) }, Sheets: sheets},
 			// Remote desktop covers the app while it shows the active host's screen, and so does the Cloudflare console, with or without a host.

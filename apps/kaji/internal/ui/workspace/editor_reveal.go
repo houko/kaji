@@ -11,10 +11,10 @@ import (
 )
 
 // sourceEditor is the code editor of file, the active tab's, to be changed and with a Quote button at the selection if edits is set, to be read otherwise, and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
-func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits bool, find *editorFind) core.Node {
+func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, edits bool, find *EditorFind) core.Node {
 	ref := &editor.Ref{}
 	if find != nil {
-		ref = find.ref
+		ref = find.Ref
 	}
 	laidOut, placed := false, false
 	// The text of the next file can reach this editor before the next editor takes its place.
@@ -98,9 +98,9 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	return core.View{Style: style.Merge(core.Style{Position: core.Relative, Overflow: core.Hidden}), Children: []core.Node{source, quote.button(cx)}}
 }
 
-// utf16Len returns the UTF-16 code unit length of s without allocating.
-func utf16Len(s string) int {
-	if isASCIIString(s) {
+// Utf16Len returns the UTF-16 code unit length of s without allocating.
+func Utf16Len(s string) int {
+	if IsASCIIString(s) {
 		return len(s)
 	}
 	n := 0
@@ -122,7 +122,7 @@ func revealSelection(r state.EditorReveal, lines int, line func(int) string) edi
 		return editor.Selection{Anchor: at, Head: editor.Position{Line: at.Line, Column: at.Column + r.Length}}
 	}
 	head := editor.Position{Line: min(r.EndLine-1, last), Column: r.EndColumn}
-	if width := utf16Len(line(head.Line)); head.Column == 0 || head.Column > width {
+	if width := Utf16Len(line(head.Line)); head.Column == 0 || head.Column > width {
 		head.Column = width
 	}
 	if head.Line == at.Line && head.Column <= at.Column {

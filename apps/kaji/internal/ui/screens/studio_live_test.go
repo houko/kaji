@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,7 +25,7 @@ func TestLiveBoardRowsAreNamed(t *testing.T) {
 		connection := core.NewSignal(cx, "connected")
 		connect = func(v string) { cx.Post(func() { connection.Set(v) }) }
 		return studioLiveBoard(cx, new(uint64), func(now time.Time) wallStats {
-			return wallSnapshot(items, officeFloors{}, protocol.DefaultStudioProfile(), summarizeOffice(items, nil, now), now)
+			return wallSnapshot(items, companydata.OfficeFloors{}, protocol.DefaultStudioProfile(), summarizeOffice(items, nil, now), now)
 		}, connection.Get, func() bool { return true }, func(room string, _ int) string { return room }, func(string) string { return "Demo" }, func() {}, func() {}, func() {},
 			func(id string, mode int) { opened = append(opened, fmt.Sprint(id, " ", mode)) })
 	}, nsgotest.Size(1280, 900), nsgotest.Locale("en"))

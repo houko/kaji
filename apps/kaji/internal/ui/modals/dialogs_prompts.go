@@ -1,25 +1,24 @@
 package modals
 
 import (
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
-
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	// Saved prompt dialogs: the form sheet that collects a prompt's fields before it is inserted or run, the editor of the daemon's prompts, and the confirmation before one is deleted or reset.
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 )
-
-// Saved prompt dialogs: the form sheet that collects a prompt's fields before it is inserted or run, the editor of the daemon's prompts, and the confirmation before one is deleted or reset.
 
 // promptFormDialog collects a saved prompt's field values, then inserts the rendered prompt into the composer or runs it.
 func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
@@ -58,7 +57,7 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.SavedPromptInsert(cx)
 	}
 	if s := phoneSheets.Use(cx); s != nil {
-		return s.promptForm(cx, app, promptForm{values: values.Get, set: setValue, missing: missing, submit: submit, submitLabel: submitLabel})
+		return s.promptForm(cx, app, sheetui.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
 	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
@@ -133,7 +132,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 			},
 		}}}
 	case protocol.PromptFieldSelect:
-		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: promptFieldChoices(f), Label: f.DisplayLabel()}
+		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: formdata.PromptFieldChoices(f), Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
@@ -145,25 +144,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 	default:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Label: f.DisplayLabel()}
 	}
-	return modalField(cx, func() string { return label }, "", control)
-}
-
-// promptFieldChoices are the choices of a select field, with an empty one unless the field is required.
-func promptFieldChoices(f protocol.PromptField) []ui.Option[string] {
-	opts := make([]ui.Option[string], 0, len(f.Options)+1)
-	if !f.Required {
-		opts = append(opts, ui.Option[string]{Value: "", Label: "—"})
-	}
-	for _, o := range f.Options {
-		opts = append(opts, ui.Option[string]{Value: o, Label: o})
-	}
-	return opts
-}
-
-// promptEditorRow is one field of the prompt being edited, keyed so its inputs keep their focus while it changes.
-type promptEditorRow struct {
-	key   string
-	field protocol.PromptField
+	return formdata.ModalField(cx, func() string { return label }, "", control)
 }
 
 // promptEditorDialog creates or edits one of the daemon's saved prompts: its name, title, description, template, fields and the settings of sessions it starts. Editing a built-in prompt saves the daemon's copy, which shadows it.
@@ -172,7 +153,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	editor := app.Prompts.Editor
 	name, title, desc, body := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	provider, model, mode, thinking := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	rows := core.NewSignalFunc(cx, []promptEditorRow(nil), nil)
+	rows := core.NewSignalFunc(cx, []formdata.PromptEditorRow(nil), nil)
 	errText, saving := core.NewSignal(cx, ""), core.NewSignal(cx, false)
 	cx.Effect(func() {
 		sp := editor.Get()
@@ -189,9 +170,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 				model.Set(sp.Model)
 				mode.Set(sp.ModeID)
 				thinking.Set(sp.ThinkingOptionID)
-				next := make([]promptEditorRow, 0, len(sp.Fields))
+				next := make([]formdata.PromptEditorRow, 0, len(sp.Fields))
 				for _, f := range sp.Fields {
-					next = append(next, promptEditorRow{key: uuid.NewString(), field: f})
+					next = append(next, formdata.PromptEditorRow{Key: uuid.NewString(), Field: f})
 				}
 				rows.Set(next)
 				errText.Set("")
@@ -202,8 +183,8 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	updateRow := func(key string, edit func(*protocol.PromptField)) {
 		next := slices.Clone(rows.GetUntracked())
 		for i := range next {
-			if next[i].key == key {
-				edit(&next[i].field)
+			if next[i].Key == key {
+				edit(&next[i].Field)
 			}
 		}
 		rows.Set(next)
@@ -211,7 +192,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	draft := func() protocol.SavedPrompt {
 		fields := make([]protocol.PromptField, 0, len(rows.Get()))
 		for _, r := range rows.Get() {
-			f := r.field
+			f := r.Field
 			f.Name = strings.TrimSpace(f.Name)
 			if f.EffectiveType() != protocol.PromptFieldSelect {
 				f.Options = nil
@@ -304,12 +285,12 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	addField := func() string {
 		next := slices.Clone(rows.GetUntracked())
-		next = append(next, promptEditorRow{key: uuid.NewString(), field: protocol.PromptField{Name: "field" + strconv.Itoa(len(next)+1), Type: protocol.PromptFieldText}})
+		next = append(next, formdata.PromptEditorRow{Key: uuid.NewString(), Field: protocol.PromptField{Name: "field" + strconv.Itoa(len(next)+1), Type: protocol.PromptFieldText}})
 		rows.Set(next)
-		return next[len(next)-1].key
+		return next[len(next)-1].Key
 	}
 	removeField := func(key string) {
-		rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r promptEditorRow) bool { return r.key == key }))
+		rows.Set(slices.DeleteFunc(slices.Clone(rows.GetUntracked()), func(r formdata.PromptEditorRow) bool { return r.Key == key }))
 	}
 	setProvider := func(v string) {
 		app.Scope.Batch(func() {
@@ -364,11 +345,11 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if s := phoneSheets.Use(cx); s != nil {
-		return s.promptEditor(cx, app, promptEditorForm{
-			name: name, title: title, desc: desc, body: body, provider: provider, model: model, mode: mode, thinking: thinking,
-			heading: editorTitle, problem: problem, variables: variables, rows: rows.Get, updateRow: updateRow, addField: addField, removeField: removeField, fieldTypes: fieldTypeOptions,
-			setProvider: setProvider, setModel: setModel, providers: providerOptions, models: modelOptions, modes: modeOptions, thinkings: thinkingOptions,
-			known: func() bool { return providerEntry() != nil }, thinks: thinks, saving: saving.Get, valid: func() bool { return invalid() == "" }, save: save,
+		return s.promptEditor(cx, app, sheetui.PromptEditorForm{
+			Name: name, Title: title, Desc: desc, Body: body, Provider: provider, Model: model, Mode: mode, Thinking: thinking,
+			Heading: editorTitle, Problem: problem, Variables: variables, Rows: rows.Get, UpdateRow: updateRow, AddField: addField, RemoveField: removeField, FieldTypes: fieldTypeOptions,
+			SetProvider: setProvider, SetModel: setModel, Providers: providerOptions, Models: modelOptions, Modes: modeOptions, Thinkings: thinkingOptions,
+			Known: func() bool { return providerEntry() != nil }, Thinks: thinks, Saving: saving.Get, Valid: func() bool { return invalid() == "" }, Save: save,
 		})
 	}
 	return motion.Dialog{
@@ -391,7 +372,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Direction: core.Row, Gap: 10},
 							Children: []core.Node{
 								core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
-									modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
+									formdata.ModalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
 										TestID:          "prompt-editor-name",
 										Value:           name.Get,
 										OnChange:        name.Set,
@@ -401,12 +382,12 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									}),
 								}},
 								core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
-									modalField(cx, func() string { return locales.SavedPromptTitle(cx) }, "", motion.Input{TestID: "prompt-editor-title", Value: title.Get, OnChange: title.Set, LabelFunc: func() string { return locales.SavedPromptTitle(cx) }}),
+									formdata.ModalField(cx, func() string { return locales.SavedPromptTitle(cx) }, "", motion.Input{TestID: "prompt-editor-title", Value: title.Get, OnChange: title.Set, LabelFunc: func() string { return locales.SavedPromptTitle(cx) }}),
 								}},
 							},
 						},
-						modalField(cx, func() string { return locales.SavedPromptDescription(cx) }, "", motion.Input{TestID: "prompt-editor-description", Value: desc.Get, OnChange: desc.Set, LabelFunc: func() string { return locales.SavedPromptDescription(cx) }}),
-						modalField(cx, func() string { return locales.SavedPromptBody(cx) }, "", motion.Input{
+						formdata.ModalField(cx, func() string { return locales.SavedPromptDescription(cx) }, "", motion.Input{TestID: "prompt-editor-description", Value: desc.Get, OnChange: desc.Set, LabelFunc: func() string { return locales.SavedPromptDescription(cx) }}),
+						formdata.ModalField(cx, func() string { return locales.SavedPromptBody(cx) }, "", motion.Input{
 							TestID:    "prompt-editor-body",
 							Value:     body.Get,
 							OnChange:  body.Set,
@@ -434,9 +415,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						},
-						core.Each(rows.Get, func(r promptEditorRow) string { return r.key }, func(cx *core.Scope, item func() promptEditorRow, index func() int) core.Node {
-							key := item().key
-							field := func() protocol.PromptField { return item().field }
+						core.Each(rows.Get, func(r formdata.PromptEditorRow) string { return r.Key }, func(cx *core.Scope, item func() formdata.PromptEditorRow, index func() int) core.Node {
+							key := item().Key
+							field := func() protocol.PromptField { return item().Field }
 							return core.View{
 								TestID: "prompt-editor-field-" + strconv.Itoa(index()),
 								Style:  core.Style{Gap: 8, Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
@@ -448,7 +429,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignEnd},
 										Children: []core.Node{
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
+												formdata.ModalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
 													TestID:   "prompt-editor-field-name-" + strconv.Itoa(index()),
 													Value:    func() string { return field().Name },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Name = v }) },
@@ -456,13 +437,13 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												}),
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldLabel(cx) }, "", motion.Input{
+												formdata.ModalField(cx, func() string { return locales.SavedPromptFieldLabel(cx) }, "", motion.Input{
 													Value:    func() string { return field().Label },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Label = v }) },
 												}),
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", motion.Select[protocol.PromptFieldType]{
+												formdata.ModalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", motion.Select[protocol.PromptFieldType]{
 													TestID:      "prompt-editor-field-type-" + strconv.Itoa(index()),
 													Value:       func() protocol.PromptFieldType { return field().EffectiveType() },
 													OnChange:    func(v protocol.PromptFieldType) { updateRow(key, func(f *protocol.PromptField) { f.Type = v }) },
@@ -475,9 +456,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return field().EffectiveType() == protocol.PromptFieldSelect },
 										Then: func(cx *core.Scope) core.Node {
-											return modalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", motion.Input{
+											return formdata.ModalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", motion.Input{
 												Value:    func() string { return strings.Join(field().Options, ", ") },
-												OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Options = splitChoices(v) }) },
+												OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Options = formdata.SplitChoices(v) }) },
 											})
 										},
 									},
@@ -485,7 +466,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter},
 										Children: []core.Node{
 											core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldDefault(cx) }, "", motion.Input{
+												formdata.ModalField(cx, func() string { return locales.SavedPromptFieldDefault(cx) }, "", motion.Input{
 													Value:    func() string { return field().Default },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Default = v }) },
 												}),
@@ -584,17 +565,6 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
-}
-
-// splitChoices reads the choices of a select field from the line they are typed in.
-func splitChoices(line string) []string {
-	var opts []string
-	for _, o := range strings.Split(line, ",") {
-		if o = strings.TrimSpace(o); o != "" {
-			opts = append(opts, o)
-		}
-	}
-	return opts
 }
 
 // promptVariableChips shows the built-in template variables as code.

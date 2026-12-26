@@ -75,7 +75,7 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		CellRangeSelect: true,
 		NoMoveColumns:   true,
 		CellTooltip: func(row, column int) string {
-			if text := core.Untracked(cx, table).Cell(row, column); strings.Contains(text, "\n") || cellDisplayWidth(text) > tableColumnChars {
+			if text := core.Untracked(cx, table).Cell(row, column); strings.Contains(text, "\n") || CellDisplayWidth(text) > tableColumnChars {
 				return text
 			}
 			return ""
@@ -94,8 +94,8 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 	}
 }
 
-// cellDisplayWidth returns runewidth.StringWidth(s) with a fast path for printable ASCII strings.
-func cellDisplayWidth(s string) int {
+// CellDisplayWidth returns runewidth.StringWidth(s) with a fast path for printable ASCII strings.
+func CellDisplayWidth(s string) int {
 	for i := 0; i < len(s); i++ {
 		if b := s[i]; b < 0x20 || b >= 0x7f {
 			return runewidth.StringWidth(s)
@@ -113,14 +113,14 @@ func tableColumns(table *delimited.Table) []datatable.Column {
 		if i < len(table.Header) {
 			c.Title = strings.TrimSpace(table.Header[i])
 		}
-		chars, numbers, words := cellDisplayWidth(c.Title), 0, 0
+		chars, numbers, words := CellDisplayWidth(c.Title), 0, 0
 		for row := range sampleRows {
 			text := table.Cell(row, i)
 			if text == "" {
 				continue
 			}
 			if chars < tableColumnChars {
-				chars = max(chars, cellDisplayWidth(text))
+				chars = max(chars, CellDisplayWidth(text))
 			}
 			if words == 0 {
 				if numberAlign(text) == "" {

@@ -8,16 +8,12 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
-)
-
-// Share sheet targets: a new session, or an existing session's chat.
-const (
-	shareTargetNew      = "new"
-	shareTargetExisting = "existing"
 )
 
 // shareSessionRows is how many matching sessions the share sheet lists.
@@ -29,7 +25,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shares
 	text := core.NewSignal(cx, "")
 	files := core.NewSignalFunc(cx, []state.OutboxFile(nil), nil)
-	target := core.NewSignal(cx, shareTargetExisting)
+	target := core.NewSignal(cx, formdata.ShareTargetExisting)
 	query := core.NewSignal(cx, "")
 	sessionID := core.NewSignal(cx, "")
 	workspaceID := core.NewSignal(cx, "")
@@ -56,9 +52,9 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 				sh.SelectHost(hosts[0].ID)
 			}
 			if len(sh.ShareSessions("")) == 0 {
-				target.Set(shareTargetNew)
+				target.Set(formdata.ShareTargetNew)
 			} else {
-				target.Set(shareTargetExisting)
+				target.Set(formdata.ShareTargetExisting)
 			}
 		})
 	})
@@ -100,7 +96,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if switching.Get() || strings.TrimSpace(text.Get()) == "" && len(files.Get()) == 0 {
 			return false
 		}
-		if target.Get() == shareTargetNew {
+		if target.Get() == formdata.ShareTargetNew {
 			return effectiveWorkspace() != ""
 		}
 		return sessionID.Get() != ""
@@ -111,7 +107,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		t := state.ShareTarget{HostID: app.ActiveHostID.GetUntracked()}
-		if target.GetUntracked() == shareTargetNew {
+		if target.GetUntracked() == formdata.ShareTargetNew {
 			t.WorkspaceID = core.Untracked(cx, effectiveWorkspace)
 			t.Provider = provider.GetUntracked()
 		} else {
@@ -145,10 +141,10 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if s := phoneSheets.Use(cx); s != nil {
-		return s.shareTarget(cx, app, shareForm{
-			text: text, target: target, query: query, session: sessionID, workspace: workspaceID, provider: provider,
-			files: files.Get, removeFile: removeFile, hosts: hosts, switching: switching.Get, effectiveWorkspace: effectiveWorkspace,
-			canSend: canSend, send: send, discard: discard,
+		return s.shareTarget(cx, app, sheetui.ShareForm{
+			Text: text, Target: target, Query: query, Session: sessionID, Workspace: workspaceID, Provider: provider,
+			Files: files.Get, RemoveFile: removeFile, Hosts: hosts, Switching: switching.Get, EffectiveWorkspace: effectiveWorkspace,
+			CanSend: canSend, Send: send, Discard: discard,
 		})
 	}
 	return motion.Dialog{
@@ -165,7 +161,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Hosts.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
-							return modalField(cx, func() string { return locales.ShareHost(cx) }, "",
+							return formdata.ModalField(cx, func() string { return locales.ShareHost(cx) }, "",
 								motion.Select[string]{
 									TestID:      "share-host",
 									Value:       app.ActiveHostID.Get,
@@ -181,8 +177,8 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Value:     target.Get,
 						OnChange:  target.Set,
 						Options: []ui.Option[string]{
-							{Value: shareTargetExisting, LabelFunc: func() string { return locales.ShareExistingSession(cx) }, TestID: "share-target-existing"},
-							{Value: shareTargetNew, LabelFunc: func() string { return locales.ShareNewSession(cx) }, TestID: "share-target-new"},
+							{Value: formdata.ShareTargetExisting, LabelFunc: func() string { return locales.ShareExistingSession(cx) }, TestID: "share-target-existing"},
+							{Value: formdata.ShareTargetNew, LabelFunc: func() string { return locales.ShareNewSession(cx) }, TestID: "share-target-new"},
 						},
 					},
 					core.Show{
@@ -192,7 +188,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return motion.Reveal{
-								When: func() bool { return target.Get() == shareTargetNew },
+								When: func() bool { return target.Get() == formdata.ShareTargetNew },
 								Then: func(cx *core.Scope) core.Node {
 									return shareNewSessionFields(cx, app, workspaceID, effectiveWorkspace, provider)
 								},
@@ -200,7 +196,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					modalField(cx, func() string { return locales.ShareMessage(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.ShareMessage(cx) }, "",
 						motion.Input{
 							TestID:    "share-text",
 							Value:     text.Get,
@@ -258,66 +254,24 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// shareWorkspaces are where the session a share starts can work.
-func shareWorkspaces(app *state.AppState) []ui.Option[string] {
-	var opts []ui.Option[string]
-	for _, w := range app.Workspaces.Get() {
-		if !w.Archived {
-			opts = append(opts, ui.Option[string]{Value: w.ID, Label: w.Title, TestID: "share-workspace-" + w.ID})
-		}
-	}
-	return opts
-}
-
-// shareProviders are what the session a share starts can run on.
-func shareProviders(app *state.AppState) []ui.Option[string] {
-	var opts []ui.Option[string]
-	for _, p := range app.Providers.Get() {
-		label := p.Label
-		if label == "" {
-			label = p.Provider
-		}
-		opts = append(opts, ui.Option[string]{Value: p.Provider, Label: label, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
-	}
-	return opts
-}
-
-// shareProvider is the provider picked for the session a share starts, the composer's until one was.
-func shareProvider(app *state.AppState, provider *core.Signal[string]) string {
-	if p := provider.Get(); p != "" {
-		return p
-	}
-	return app.ComposerProvider.Get()
-}
-
-// shareWorkspaceTitle is the title of the workspace with the ID, empty when there is none.
-func shareWorkspaceTitle(app *state.AppState, id string) string {
-	for _, w := range app.Workspaces.Get() {
-		if w.ID == id {
-			return w.Title
-		}
-	}
-	return ""
-}
-
 // shareNewSessionFields picks the workspace and provider of the session a share starts.
 func shareNewSessionFields(cx *core.Scope, app *state.AppState, workspaceID *core.Signal[string], effectiveWorkspace func() string, provider *core.Signal[string]) core.Node {
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
-			modalField(cx, func() string { return locales.ShareWorkspace(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ShareWorkspace(cx) }, "",
 				motion.Select[string]{
 					TestID:      "share-workspace",
 					Value:       effectiveWorkspace,
 					OnChange:    workspaceID.Set,
-					OptionsFunc: func() []ui.Option[string] { return shareWorkspaces(app) },
+					OptionsFunc: func() []ui.Option[string] { return formdata.ShareWorkspaces(app) },
 				}),
-			modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
 				motion.Select[string]{
 					TestID:      "share-provider",
-					Value:       func() string { return shareProvider(app, provider) },
+					Value:       func() string { return formdata.ShareProvider(app, provider) },
 					OnChange:    provider.Set,
-					OptionsFunc: func() []ui.Option[string] { return shareProviders(app) },
+					OptionsFunc: func() []ui.Option[string] { return formdata.ShareProviders(app) },
 				}),
 		},
 	}
@@ -382,7 +336,7 @@ func shareSessionPicker(cx *core.Scope, app *state.AppState, query, sessionID *c
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
 									core.Text{
-										ContentFunc: func() string { return shareWorkspaceTitle(app, item().WorkspaceID) },
+										ContentFunc: func() string { return formdata.ShareWorkspaceTitle(app, item().WorkspaceID) },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 11.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
