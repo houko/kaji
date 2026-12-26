@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -114,7 +115,7 @@ func runFakeClaudeSession() {
 					map[string]any{"type": "tool_use", "id": "toolu_task", "name": "Task", "input": map[string]any{"description": "Map the repo", "subagent_type": "Explore", "prompt": "look around"}},
 				}}})
 				emit(map[string]any{"type": "system", "subtype": "task_started", "task_id": "agent-task", "tool_use_id": "toolu_task", "task_type": "local_agent", "subagent_type": "Explore", "description": "Map the repo"})
-				emit(map[string]any{"type": "assistant", "parent_tool_use_id": "toolu_task", "message": map[string]any{"id": "m-child", "content": []any{
+				emit(map[string]any{"type": "assistant", "parent_tool_use_id": "toolu_task", "message": map[string]any{"id": "m-child", "model": "claude-haiku-4-5-20251001", "content": []any{
 					map[string]any{"type": "tool_use", "id": "toolu_child_ls", "name": "Bash", "input": map[string]any{"command": "ls"}},
 				}}})
 				emit(map[string]any{"type": "user", "parent_tool_use_id": "toolu_task", "message": map[string]any{"content": []any{
@@ -178,6 +179,7 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 
 	var status protocol.ProviderSubagentStatus
+	var model string
 	var childItems []*protocol.TimelineItem
 	for _, ev := range reporter.snapshotSubagents() {
 		if ev.ID != "toolu_task" {
@@ -185,6 +187,9 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 		}
 		if ev.Type == SubagentUpsert && ev.Status != "" {
 			status = ev.Status
+		}
+		if ev.Type == SubagentUpsert && ev.Subtitle != "" {
+			model = ev.Subtitle
 		}
 		if ev.Type == SubagentUpsert && ev.Title != "" && ev.Title != "Explore" {
 			t.Fatalf("subagent title %q", ev.Title)
@@ -195,6 +200,9 @@ func TestClaudeSessionPersistsAcrossTurnsWithBackgroundWorkAndSubagents(t *testi
 	}
 	if status != protocol.ProviderSubagentCompleted {
 		t.Fatalf("task_notification must complete the subagent, got %q", status)
+	}
+	if model != "Haiku 4.5" {
+		t.Fatalf("the subagent runs %q, want the model that answered", model)
 	}
 	if len(childItems) != 3 || childItems[0].ToolStatus != protocol.ToolCallRunning || childItems[1].ID != "toolu_child_ls" || childItems[1].ToolStatus != protocol.ToolCallCompleted || childItems[1].Detail.Command != "ls" || childItems[2].Text != "child report" {
 		t.Fatalf("child timeline: %+v", childItems)
@@ -396,6 +404,49 @@ func TestClaudeBackgroundSubagentsAreMarkedAndNeverLeftRunning(t *testing.T) {
 	for task, want := range map[string]protocol.ProviderSubagentStatus{"flagged": protocol.ProviderSubagentCompleted, "moved": protocol.ProviderSubagentCanceled, "flow": protocol.ProviderSubagentCanceled, "early": protocol.ProviderSubagentRunning, "front": protocol.ProviderSubagentRunning} {
 		if _, status := state(task); status != want {
 			t.Fatalf("%s: status %q, want %q", task, status, want)
+		}
+	}
+}
+
+func TestClaudeModelName(t *testing.T) {
+	for model, want := range map[string]string{
+		"claude-haiku-4-5-20251001": "Haiku 4.5",
+		"claude-opus-5-6":           "Opus 5.6",
+		"claude-sonnet-5":           "Sonnet 5",
+		"claude-sonnet-5-20260301":  "Sonnet 5",
+		"claude-opus-next":          "claude-opus-next",
+		"opus":                      "opus",
+		"glm-5":                     "glm-5",
+	} {
+		if got := claudeModelName(model); got != want {
+			t.Errorf("%s is called %q, want %q", model, got, want)
+		}
+	}
+}
+
+func TestSubagentModelFollowsItsAnswers(t *testing.T) {
+	s := &claudeSession{subagents: map[string]*claudeSubagentState{}, parentInputs: map[string]map[string]any{"t": {"subagent_type": "Explore", "model": "opus"}}}
+	models := func(model, typ string) []string {
+		var out []string
+		for _, ev := range s.handleSidechain("t", typ, map[string]any{"message": map[string]any{"model": model}}) {
+			if ev.Subtitle != "" {
+				out = append(out, ev.Subtitle)
+			}
+		}
+		return out
+	}
+	for i, step := range []struct {
+		model, typ string
+		want       []string
+	}{
+		{"", "user", nil},
+		{"claude-opus-5-6", "assistant", []string{"Opus 5.6"}},
+		{"claude-opus-5-6", "assistant", nil},
+		{"<synthetic>", "assistant", nil},
+		{"claude-sonnet-5", "assistant", []string{"Sonnet 5"}},
+	} {
+		if got := models(step.model, step.typ); !slices.Equal(got, step.want) {
+			t.Errorf("step %d reports %q, want %q", i, got, step.want)
 		}
 	}
 }

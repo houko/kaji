@@ -130,22 +130,31 @@ var wallOrderPool = sync.Pool{
 }
 
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
-	recent := make([]protocol.BotItem, 0, len(items))
-	for i := range items {
-		if items[i].Studio != nil {
-			recent = append(recent, items[i])
-		}
-	}
-	s := wallStats{officeSummary: total, recent: recent, floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
+	s := wallStats{officeSummary: total, floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
 	loc := now.Location()
-	var weekDays [7][2]int
-	for i := range weekDays {
-		d := now.AddDate(0, 0, i-6)
-		weekDays[i] = [2]int{d.Year(), d.YearDay()}
+	y0, m0, d0 := now.Date()
+	var dayStart [8]int64
+	for i := range dayStart {
+		dayStart[i] = time.Date(y0, m0, d0+i-6, 0, 0, 0, 0, loc).Unix()
 	}
+	weekMin, weekMax := dayStart[0], dayStart[7]
+
+	orderPtr := wallOrderPool.Get().(*[]wallOrderKey)
+	order := (*orderPtr)[:0]
+	if cap(order) < len(items) {
+		order = make([]wallOrderKey, 0, len(items))
+	}
+	defer func() {
+		*orderPtr = order[:0]
+		wallOrderPool.Put(orderPtr)
+	}()
+
 	var replaced map[string]bool
-	for i := range recent {
-		it := &recent[i]
+	for i := range items {
+		it := &items[i]
+		if it.Studio == nil {
+			continue
+		}
 		s.accounts.recordPtr(it)
 		if it.Studio.Previous != "" && it.Studio.QueuedAt == nil {
 			if replaced == nil {
@@ -153,42 +162,24 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 			}
 			replaced[it.Studio.Previous] = true
 		}
-		if it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
-			at := it.UpdatedAt.In(loc)
-			y, yd := at.Year(), at.YearDay()
-			for wi, wd := range weekDays {
-				if wd[0] == y && wd[1] == yd {
+		upSec := it.UpdatedAt.Unix()
+		if it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" && upSec >= weekMin && upSec < weekMax {
+			for wi := 6; wi >= 0; wi-- {
+				if upSec >= dayStart[wi] {
 					s.week[wi]++
 					break
 				}
 			}
 		}
+		order = append(order, wallOrderKey{
+			idx:    i,
+			upSec:  upSec,
+			upNsec: int32(it.UpdatedAt.Nanosecond()),
+			crSec:  it.CreatedAt.Unix(),
+			crNsec: int32(it.CreatedAt.Nanosecond()),
+		})
 	}
-	for i := range recent {
-		it := &recent[i]
-		if prio := officePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
-			s.floor[prefs.levelForPtr(it)][prio]++
-		}
-	}
-	if len(recent) > 1 {
-		// Sort lightweight L1-resident timestamp keys and apply in-place via cycle permutation instead of touching 344-byte BotItem structs during sort.
-		orderPtr := wallOrderPool.Get().(*[]wallOrderKey)
-		order := *orderPtr
-		if cap(order) < len(recent) {
-			order = make([]wallOrderKey, len(recent))
-		} else {
-			order = order[:len(recent)]
-		}
-		for i := range recent {
-			it := &recent[i]
-			order[i] = wallOrderKey{
-				idx:    i,
-				upSec:  it.UpdatedAt.Unix(),
-				upNsec: int32(it.UpdatedAt.Nanosecond()),
-				crSec:  it.CreatedAt.Unix(),
-				crNsec: int32(it.CreatedAt.Nanosecond()),
-			}
-		}
+	if len(order) > 1 {
 		slices.SortStableFunc(order, func(a, b wallOrderKey) int {
 			if a.upSec != b.upSec {
 				if b.upSec < a.upSec {
@@ -214,28 +205,16 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 				}
 				return 1
 			}
-			return strings.Compare(recent[b.idx].ID, recent[a.idx].ID)
+			return strings.Compare(items[b.idx].ID, items[a.idx].ID)
 		})
-		for i := range order {
-			if order[i].idx < 0 || order[i].idx == i {
-				order[i].idx = -1
-				continue
-			}
-			tmp := recent[i]
-			dst := i
-			for {
-				src := order[dst].idx
-				order[dst].idx = -1
-				if src == i {
-					recent[dst] = tmp
-					break
-				}
-				recent[dst] = recent[src]
-				dst = src
-			}
+	}
+	recent := make([]protocol.BotItem, len(order))
+	for i, k := range order {
+		it := &items[k.idx]
+		recent[i] = *it
+		if prio := officePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
+			s.floor[prefs.levelForPtr(it)][prio]++
 		}
-		*orderPtr = order[:0]
-		wallOrderPool.Put(orderPtr)
 	}
 	s.all = recent
 	s.recent = recent[:min(len(recent), len(s.levels))]

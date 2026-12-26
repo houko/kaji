@@ -28,6 +28,8 @@ type systemPowerStatus struct {
 	BatteryFullLifeTime uint32
 }
 
+func readPowerConcurrent() bool { return false }
+
 func readOnBattery(context.Context) (bool, bool) {
 	var ps systemPowerStatus
 	if r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&ps))); r == 0 {

@@ -70,6 +70,9 @@ type shellCheck struct {
 	// nested counts the subshells (parentheses and pipeline stages) being walked; a cd there does not carry over to later commands, so it is not followed.
 	nested  int
 	verdict Verdict
+	// naming collects what the commands do in names and reads instead of judging the programs (see CommandRules); everything around them is judged all the same.
+	naming       bool
+	names, reads []string
 }
 
 func (c *shellCheck) note(v Verdict) { c.verdict = worse(c.verdict, v) }
@@ -78,24 +81,31 @@ func (c *shellCheck) review(reason string) { c.note(Verdict{Outcome: Review, Rea
 
 // classifyShell parses a command with a real shell parser and approves it only when every command is allow-listed, every word is a plain literal, and every redirect stays inside the workspace.
 func classifyShell(command, cwd string, roots []string) Verdict {
+	c := &shellCheck{cwd: cwd, roots: roots, verdict: Verdict{Outcome: Allow, Reason: reasonSafeCommand}}
+	c.script(command)
+	return c.verdict
+}
+
+func (c *shellCheck) script(command string) {
 	if strings.TrimSpace(command) == "" {
-		return Verdict{Outcome: Review, Reason: reasonUnparsed}
+		c.review(reasonUnparsed)
+		return
 	}
 	if len(command) > maxShellChars {
-		return Verdict{Outcome: Review, Reason: reasonTooLong}
+		c.review(reasonTooLong)
+		return
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	if err != nil {
-		return Verdict{Outcome: Review, Reason: reasonUnparsed}
+		c.review(reasonUnparsed)
+		return
 	}
-	c := &shellCheck{cwd: cwd, roots: roots, verdict: Verdict{Outcome: Allow, Reason: reasonSafeCommand}}
 	if hasExpansion(f) {
 		c.review(reasonExpansion)
 	}
 	for _, s := range f.Stmts {
 		c.stmt(s)
 	}
-	return c.verdict
 }
 
 // hasExpansion reports parameter, arithmetic, command or process substitutions and extended globs anywhere, here-document bodies included.
@@ -211,6 +221,10 @@ func (c *shellCheck) call(ce *syntax.CallExpr) {
 		c.review(reasonExplicitPath)
 		return
 	}
+	if c.naming {
+		c.name(name, args[1:])
+		return
+	}
 	switch {
 	case readOnlyBins[name]:
 		if unsafeOption(name, args[1:]) {
@@ -270,8 +284,8 @@ func (c *shellCheck) git(args []string) {
 	sub, rest := args[i], args[i+1:]
 	for _, a := range rest {
 		for _, opt := range gitExternalOptions {
-			// Prefix matching also covers values attached to the option (-Ovim, --output=x) and unambiguous abbreviations of long options.
-			if strings.HasPrefix(a, opt) {
+			// Prefix matching also covers values attached to the option (-Ovim, --output=x).
+			if strings.HasPrefix(a, opt) || abbreviates(a, opt) {
 				c.review(reasonGitExternal)
 				return
 			}
@@ -350,8 +364,22 @@ func (c *shellCheck) toolchain(name string, args []string) {
 			c.review(reasonNotAllowlisted)
 			return
 		}
+		c.options(name, sub, script)
+		return
+	}
+	if !subs[sub] {
+		c.review(reasonNotAllowlisted)
+		return
+	}
+	c.options(name, sub, args[1:])
+}
+
+// options reviews the arguments after a toolchain's subcommand that make it run other programs, build another project or write outside the workspace.
+func (c *shellCheck) options(name, sub string, args []string) {
+	switch name {
+	case "npm", "pnpm", "yarn", "bun":
 		// Options before "--" configure the package manager itself (--prefix, --script-shell, --node-options) rather than the script, and can point it at other code or programs.
-		for _, a := range script {
+		for _, a := range args {
 			if a == "--" {
 				break
 			}
@@ -360,37 +388,30 @@ func (c *shellCheck) toolchain(name string, args []string) {
 				return
 			}
 		}
-		return
-	}
-	if !subs[sub] {
-		c.review(reasonNotAllowlisted)
-		return
-	}
-	switch name {
 	case "go":
-		if sub == "env" && hasAnyFlag(args[1:], "-w", "-u") {
+		if sub == "env" && hasAnyFlag(args, "-w", "-u") {
 			c.review(reasonUnsafeOption)
 			return
 		}
-		for i, a := range args[1:] {
+		for i, a := range args {
 			if a == "--" || !strings.HasPrefix(a, "-") {
 				continue
 			}
 			// The go command accepts every flag with one or two dashes.
 			dashed, _, _ := strings.Cut(a, "=")
 			flag := strings.TrimLeft(dashed, "-")
-			if goUnsafeFlags[flag] {
+			if goUnsafeFlags[flag] || strings.Contains(a, "-extld") {
 				c.review(reasonUnsafeOption)
 				return
 			}
 			if goOutputFlags[flag] {
-				if out, ok := flagValue(args[1:], i, dashed); ok {
+				if out, ok := flagValue(args, i, dashed); ok {
 					c.note(classifyWrite(absPath(out, c.cwd), c.roots, reasonOutsideWriteBuild))
 				}
 			}
 		}
 	case "cargo":
-		if hasAnyFlag(args[1:], "--config", "-Z", "--target-dir", "--manifest-path", "--artifact-dir", "--out-dir") {
+		if hasAnyFlag(args, "--config", "-Z", "--target-dir", "--manifest-path", "--artifact-dir", "--out-dir") {
 			c.review(reasonUnsafeOption)
 		}
 	}
@@ -532,14 +553,23 @@ func operands(args []string) []string {
 	return out
 }
 
-// hasAnyFlag reports whether args contain one of flags, alone or as --flag=value, or a short flag combined with others (-xo).
+// fullOptions are options of git and pytest that are complete although a longer, unsafe one starts the same.
+var fullOptions = map[string]bool{"--text": true, "--co": true}
+
+// abbreviates reports whether arg is a shortened spelling of the long option opt, with or without a value. Git, Python's argparse and the GNU tools accept any that is unambiguous.
+func abbreviates(arg, opt string) bool {
+	typed, _, _ := strings.Cut(arg, "=")
+	return len(typed) > 2 && strings.HasPrefix(typed, "--") && strings.HasPrefix(opt, typed) && !fullOptions[typed]
+}
+
+// hasAnyFlag reports whether args contain one of flags, alone, shortened or as --flag=value, or a short flag combined with others (-xo).
 func hasAnyFlag(args []string, flags ...string) bool {
 	for _, a := range args {
 		if a == "--" {
 			return false
 		}
 		for _, f := range flags {
-			if a == f || strings.HasPrefix(a, f+"=") {
+			if a == f || strings.HasPrefix(a, f+"=") || abbreviates(a, f) {
 				return true
 			}
 			if len(f) == 2 && f[0] == '-' && f[1] != '-' && len(a) > 2 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], rune(f[1])) {

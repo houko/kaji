@@ -10,10 +10,11 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-// sourceEditor is the code editor of the active tab. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out.
-func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style) core.Node {
+// sourceEditor is the code editor of the active tab, with a Quote button at the selection if quotes is set. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out.
+func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style, quotes bool) core.Node {
 	ref := &editor.Ref{}
 	laidOut := false
+	quote := newEditorQuote(cx, app, ref)
 	reveal := func() {
 		r := app.EditorReveal.GetUntracked()
 		if r.Path == "" || r.Path != app.OpenFilePath.GetUntracked() || !laidOut || !editorHolds(ref.Value(), app.OpenFileContent.GetUntracked()) {
@@ -23,6 +24,8 @@ func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style) core.No
 		sel := revealSelection(r, ref.LineCount(), ref.Line)
 		ref.SetSelections([]editor.Selection{sel})
 		ref.RevealPosition(sel.Anchor, true)
+		// The app selected the place, not the user.
+		quote.selected.Set(false)
 	}
 	// Posted so the editor's own effect has taken the new text first.
 	cx.Effect(func() {
@@ -30,7 +33,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style) core.No
 		app.OpenFileContent.Get()
 		cx.Untrack(func() { cx.Post(reveal) })
 	})
-	return uieditor.Editor{
+	source := uieditor.Editor{
 		TestID:       "code-editor",
 		Ref:          ref,
 		Value:        app.OpenFileContent.Get,
@@ -40,9 +43,16 @@ func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style) core.No
 		Style:        style,
 		OnLayout: func(b core.Bounds) {
 			laidOut = b.Size.Height > 0
+			quote.height = b.Size.Height
 			cx.Post(reveal)
 		},
 	}
+	if !quotes {
+		return source
+	}
+	source.OnSelectionChange, source.OnScroll = quote.selectionChanged, quote.scrolled
+	source.Style = core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+	return core.View{Style: style.Merge(core.Style{Position: core.Relative, Overflow: core.Hidden}), Children: []core.Node{source, quote.button(cx)}}
 }
 
 // revealSelection is what r selects in a text of lines lines. A file can have changed since something named a place in it: a line past its end is its last one.

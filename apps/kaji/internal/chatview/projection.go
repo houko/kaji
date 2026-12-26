@@ -37,6 +37,8 @@ type Summary struct {
 	ReadFiles   int
 	Searches    int
 	OtherTools  int
+	// Failed is how many of the calls counted above did not work.
+	Failed int
 }
 
 // HasWork reports whether the summary counts anything but thoughts.
@@ -178,6 +180,19 @@ func isRunningPtr(r *protocol.TimelineRow) bool {
 	return r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
 }
 
+// CallFailed reports a tool call that did not work, by its status or by the exit code of a command its provider reports as completed.
+func CallFailed(it protocol.TimelineItem) bool { return callFailed(&it) }
+
+func callFailed(it *protocol.TimelineItem) bool {
+	switch it.ToolStatus {
+	case protocol.ToolCallFailed:
+		return true
+	case protocol.ToolCallCompleted:
+		return it.Detail != nil && it.Detail.ExitCode != nil && *it.Detail.ExitCode != 0
+	}
+	return false
+}
+
 func equalFoldASCIILower(s, lower string) bool {
 	if len(s) != len(lower) {
 		return false
@@ -277,6 +292,9 @@ func accumulateSummary(c *protocol.TimelineRow, s *Summary, edited, read *smallS
 	}
 	if c.Item.Type != protocol.TimelineToolCall || isTurnTriggerPtr(c) {
 		return
+	}
+	if callFailed(&c.Item) {
+		s.Failed++
 	}
 	var kind protocol.ToolCallDetailType
 	path := ""
@@ -461,7 +479,7 @@ func isRowReply(r *protocol.TimelineRow) bool {
 	return r.Item.Type == protocol.TimelineAssistantMessage
 }
 
-// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
+// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications, the note that a turn was cut short and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e *Entry) bool {
 	if e.Kind != EntryRow {
 		return false
@@ -471,7 +489,7 @@ func staysVisibleWhenCollapsed(e *Entry) bool {
 
 func rowStaysVisibleWhenCollapsed(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack:
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack, protocol.TimelineTurnInterrupted:
 		return true
 	}
 	return isTurnTriggerPtr(r)
