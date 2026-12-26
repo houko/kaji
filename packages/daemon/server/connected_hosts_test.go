@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -483,5 +485,162 @@ func TestRoutedFramesKeepOrderAndNeedAnOnlineLink(t *testing.T) {
 			t.Fatalf("pong %d arrived where %d was expected: routed frames were reordered", env.Timestamp, next)
 		}
 		next++
+	}
+}
+
+// TestHostSignInsNeedDaemonManage checks every answer and event that carries connected hosts.
+func TestHostSignInsNeedDaemonManage(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const token, tunnel, basic, query = "host-token", "tunnel-secret", "basic-secret", "query-secret"
+	device := func(perms ...protocol.DaemonPermission) (*client.Client, chan []byte) {
+		inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: perms})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := make(chan []byte, 64)
+		return dialTestClient(t, ctx, client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+			if sm.Type == protocol.MsgHubHostsChanged {
+				select {
+				case events <- sm.Data:
+				default:
+				}
+			}
+		}}), events
+	}
+	owner, ownerEvents := device(protocol.AllDaemonPermissions...)
+	reader, readerEvents := device(protocol.PermDaemonRead)
+	tunnels, _ := device(protocol.PermDaemonRead, protocol.PermTunnelManage)
+
+	secrets := func(v any) int {
+		raw, ok := v.([]byte)
+		if !ok {
+			raw, _ = json.Marshal(v)
+		}
+		n := 0
+		for _, s := range []string{token, tunnel, basic, query} {
+			if bytes.Contains(raw, []byte(s)) {
+				n++
+			}
+		}
+		return n
+	}
+	if _, err := owner.AddHubHost(ctx, protocol.ConnectedHost{ID: "a", Name: "A", URL: "anytls://" + tunnel + "@127.0.0.1:1/?daemon=127.0.0.1:2", AuthToken: token}); err != nil {
+		t.Fatal(err)
+	}
+	added, err := tunnels.AddHubHost(ctx, protocol.ConnectedHost{ID: "b", URL: "ws://me:" + basic + "@127.0.0.1:1/ws?key=" + query, AuthToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secrets(added) != 0 || added.URL != "ws://me@127.0.0.1:1/ws" || added.Name != added.URL {
+		t.Errorf("add: %+v", added)
+	}
+	name := "B2"
+	if updated, err := tunnels.UpdateHubHost(ctx, protocol.UpdateConnectedHostRequest{ID: "b", Name: &name}); err != nil || updated.Name != name || secrets(updated) != 0 {
+		t.Errorf("update: %+v, %v", updated, err)
+	}
+	if probed, err := tunnels.ProbeHubHosts(ctx); err != nil || len(probed) != 2 || secrets(probed) != 0 {
+		t.Errorf("probe: %+v, %v", probed, err)
+	}
+	for who, cl := range map[string]*client.Client{"reader": reader, "tunnels": tunnels} {
+		if list, err := cl.ListHubHosts(ctx); err != nil || len(list) != 2 || secrets(list) != 0 {
+			t.Errorf("list for %s: %+v, %v", who, list, err)
+		}
+	}
+	if list, err := owner.ListHubHosts(ctx); err != nil || secrets(list) != 4 {
+		t.Errorf("list for the owner: %+v, %v", list, err)
+	}
+
+	d.broadcastHostsChanged()
+	waitFor(t, 5*time.Second, "an event with both hosts for the owner", func() bool { return secrets(<-ownerEvents) == 4 })
+	waitFor(t, 5*time.Second, "an event with both hosts for the reader", func() bool {
+		raw := <-readerEvents
+		if secrets(raw) != 0 {
+			t.Fatalf("event for the reader: %s", raw)
+		}
+		return bytes.Contains(raw, []byte(`"id":"b"`))
+	})
+
+	// The saved sign-in stays with its address unless a session that may see it says otherwise.
+	for _, c := range []struct {
+		cl   *client.Client
+		want string
+	}{{owner, token}, {tunnels, ""}} {
+		address := "ws://127.0.0.1:2/ws"
+		if _, err := c.cl.UpdateHubHost(ctx, protocol.UpdateConnectedHostRequest{ID: "b", URL: &address}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := owner.ListHubHosts(ctx)
+		i := slices.IndexFunc(list, func(h protocol.ConnectedHost) bool { return h.ID == "b" })
+		if err != nil || i < 0 || list[i].URL != address || list[i].AuthToken != c.want {
+			t.Errorf("after the address changed: %+v, %v", list, err)
+		}
+	}
+}
+
+// TestHostLinkKeepsItsPairing adds a host with an invitation, which works once, and has the link come back after a restart.
+func TestHostLinkKeepsItsPairing(t *testing.T) {
+	home := t.TempDir()
+	a, b := startTestDaemon(t, home), startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	inv, err := b.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})
+	if _, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "B", URL: b.WSURL(), AuthToken: inv.Offer.AuthToken}); err != nil {
+		t.Fatal(err)
+	}
+	online := func(cl *client.Client) func() bool {
+		return func() bool {
+			list, err := cl.ListHubHosts(ctx)
+			return err == nil && len(list) == 1 && list[0].Status == "online" && strings.HasPrefix(list[0].AuthToken, deviceTokenPrefix)
+		}
+	}
+	waitFor(t, 10*time.Second, "link online with its own credential", online(cl))
+	a.Close()
+	a = startTestDaemon(t, home)
+	waitFor(t, 10*time.Second, "link online after a restart", online(dialTestClient(t, ctx, client.Options{URL: a.WSURL()}, client.EventHandlers{})))
+}
+
+func TestNetworkTunnelEndsWithItsGrant(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	owner := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	port := d.listener.Addr().(*net.TCPAddr).Port
+	for name, end := range map[string]func(id string) error{
+		"revoked": func(id string) error { return owner.RevokePrincipal(ctx, id) },
+		"narrowed": func(id string) error {
+			_, err := owner.UpdatePrincipal(ctx, protocol.UpdatePrincipalRequest{PrincipalID: id, Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermTunnelManage}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			device := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), AuthToken: inv.Offer.AuthToken}, client.EventHandlers{})
+			nt, err := device.OpenNetTunnel(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer nt.Close()
+			conn, err := nt.Dial(ctx, "127.0.0.1", port)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := end(device.ServerInfo().Access.PrincipalID); err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			var ne net.Error
+			if _, err := conn.Read(make([]byte, 1)); err == nil || errors.As(err, &ne) && ne.Timeout() {
+				t.Fatalf("the tunnel is still open: %v", err)
+			}
+		})
 	}
 }

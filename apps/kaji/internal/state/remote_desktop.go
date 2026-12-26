@@ -67,6 +67,9 @@ type RemoteDesktopState struct {
 	// Sharp has the host send fewer pictures rather than blurrier ones when the connection is slow; CanSharp says that the video session's host can.
 	Sharp    *core.Persisted[bool]
 	CanSharp *core.Signal[bool]
+	// Muted leaves the host's sound unplayed here; HasSound says that the video session has any.
+	Muted    *core.Persisted[bool]
+	HasSound *core.Signal[bool]
 	// Private asks the host to cover its own displays while this view is open, and PrivateState is what came of it. CanPrivate says that the video session's host takes the wish, though its system may have no cover.
 	Private      *core.Signal[bool]
 	PrivateState *core.Signal[RemotePrivacy]
@@ -121,6 +124,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
 		Sharp:         core.NewPersisted(cx, "kaji.remoteDesktopSharp", false, core.PersistOptions{}),
 		CanSharp:      core.NewSignal(cx, false),
+		Muted:         core.NewPersisted(cx, "kaji.remoteDesktopMuted", false, core.PersistOptions{}),
+		HasSound:      core.NewSignal(cx, false),
 		Private:       core.NewSignal(cx, false),
 		PrivateState:  core.NewSignal(cx, RemoteVisible),
 		CanPrivate:    core.NewSignal(cx, false),

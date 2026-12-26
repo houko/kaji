@@ -88,3 +88,47 @@ func TestTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnBGRAParityLargeAndOdd(t *testing.T) {
+	refTurn := func(src []byte, stride, w, h, turns int) []byte {
+		outW, outH := w, h
+		if turns%2 == 1 {
+			outW, outH = h, w
+		}
+		out := make([]byte, outW*outH*4)
+		start, right, down := 0, 4, stride
+		switch turns {
+		case 1:
+			start, right, down = (w-1)*4, stride, -4
+		case 2:
+			start, right, down = (h-1)*stride+(w-1)*4, -4, -stride
+		case 3:
+			start, right, down = (h-1)*stride, -stride, 4
+		}
+		to := 0
+		for y := range outH {
+			from := start + y*down
+			for range outW {
+				out[to], out[to+1], out[to+2], out[to+3] = src[from+2], src[from+1], src[from], 0xff
+				from += right
+				to += 4
+			}
+		}
+		return out
+	}
+	for _, dim := range [][2]int{{1, 1}, {17, 31}, {64, 64}, {521, 513}} {
+		w, h := dim[0], dim[1]
+		stride := w*4 + 28
+		src := make([]byte, stride*h)
+		for i := range src {
+			src[i] = byte((i*31 + 7) & 0xff)
+		}
+		for turns := range 4 {
+			got := turnBGRA(src, stride, w, h, turns)
+			want := refTurn(src, stride, w, h, turns)
+			if !slices.Equal(got.Pix, want) {
+				t.Fatalf("%dx%d turns=%d mismatch", w, h, turns)
+			}
+		}
+	}
+}

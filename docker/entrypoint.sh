@@ -46,8 +46,8 @@ fi
 if [[ -z "${KAJI_PASSWORD:-}" ]]; then
   {
     echo "[kaji] WARNING: KAJI_PASSWORD is not set."
-    echo "[kaji] The daemon accepts unauthenticated control connections from any client that can reach it."
-    echo "[kaji] Set KAJI_PASSWORD for any published port or network-reachable deployment."
+    echo "[kaji] Only clients inside the container can connect without pairing; browsers and apps on a published port are refused."
+    echo "[kaji] Set KAJI_PASSWORD to connect from outside the container."
   } >&2
 fi
 
