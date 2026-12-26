@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -851,31 +850,71 @@ func toolOutput(d *protocol.ToolCallDetail) string {
 	if d == nil {
 		return ""
 	}
-	var parts []string
+	hasDiff := d.OldString != "" || d.NewString != ""
+	n := 0
 	if d.Command != "" {
-		parts = append(parts, "$ "+d.Command)
+		n += 2 + len(d.Command) + 1
 	}
-	if d.OldString != "" || d.NewString != "" {
+	if hasDiff {
 		if d.FilePath != "" {
-			parts = append(parts, "--- "+d.FilePath)
+			n += 4 + len(d.FilePath) + 1
 		}
 		if d.OldString != "" {
-			parts = append(parts, "- "+d.OldString)
+			n += 2 + len(d.OldString) + 1
 		}
 		if d.NewString != "" {
-			parts = append(parts, "+ "+d.NewString)
+			n += 2 + len(d.NewString) + 1
 		}
 	}
 	if d.Output != "" {
-		parts = append(parts, d.Output)
+		n += len(d.Output) + 1
 	}
 	if d.ExitCode != nil {
-		parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+		n += 18
 	}
-	if len(parts) > 0 {
-		return strings.Join(parts, "\n")
+	if n == 0 {
+		return d.Content
 	}
-	return d.Content
+	// Fast path when only Output is present (avoid copying large tool outputs).
+	if d.Command == "" && !hasDiff && d.ExitCode == nil {
+		return d.Output
+	}
+	var b strings.Builder
+	b.Grow(n)
+	writePart := func(prefix, text string) {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(prefix)
+		b.WriteString(text)
+	}
+	if d.Command != "" {
+		writePart("$ ", d.Command)
+	}
+	if hasDiff {
+		if d.FilePath != "" {
+			writePart("--- ", d.FilePath)
+		}
+		if d.OldString != "" {
+			writePart("- ", d.OldString)
+		}
+		if d.NewString != "" {
+			writePart("+ ", d.NewString)
+		}
+	}
+	if d.Output != "" {
+		writePart("", d.Output)
+	}
+	if d.ExitCode != nil {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		var numBuf [24]byte
+		b.WriteString("[exit ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(*d.ExitCode), 10))
+		b.WriteByte(']')
+	}
+	return b.String()
 }
 
 func toolSummary(d *protocol.ToolCallDetail) string {

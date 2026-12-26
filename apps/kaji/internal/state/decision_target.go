@@ -11,7 +11,8 @@ import (
 
 // A rendered decision is tied to the originating host and request, even when two daemons list the same session ID.
 func matchesDecision(c SlotCard, sessions []protocol.SessionSnapshot) bool {
-	for _, a := range sessions {
+	for i := range sessions {
+		a := &sessions[i]
 		if a.Archived || a.ID != c.Session.ID || a.WorkspaceID != c.Session.WorkspaceID || a.Epoch != c.Session.Epoch {
 			continue
 		}
@@ -113,6 +114,9 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 	} else {
 		req.Answers = maps.Clone(a.Picked)
 		if notes := strings.TrimSpace(a.Notes); notes != "" {
+			if req.Answers == nil {
+				req.Answers = make(map[string]string, 1)
+			}
 			req.Answers[protocol.QuestionNotes] = notes
 		}
 		req.Attachments = s.remoteQuestionAttachments(q.ID)

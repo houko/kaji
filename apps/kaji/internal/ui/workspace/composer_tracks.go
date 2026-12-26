@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,13 +44,7 @@ func latestTodos(rows []protocol.TimelineRow) []protocol.TodoItem {
 
 // childSessions lists the sessions parentID delegated to; its side chats have their own track.
 func childSessions(app *state.AppState, parentID string) []protocol.SessionSnapshot {
-	var out []protocol.SessionSnapshot
-	for _, a := range app.Sessions.Get() {
-		if a.ParentSessionID == parentID && !a.Archived && a.SideChatOf == "" {
-			out = append(out, a)
-		}
-	}
-	return out
+	return app.ChildSessionsOf(parentID)
 }
 
 func visibleProviderSubagents(ag *protocol.SessionSnapshot) []protocol.ProviderSubagent {
@@ -174,23 +169,34 @@ func formatElapsed(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}
-	d = d.Round(time.Second)
-	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	secs := int64(d.Round(time.Second) / time.Second)
+	h := secs / 3600
+	m := (secs % 3600) / 60
+	s := secs % 60
+	var buf [24]byte
+	b := buf[:0]
 	switch {
 	case h > 0:
-		return strconv.Itoa(h) + "h " + twoDigits(m) + "m"
+		b = strconv.AppendInt(b, h, 10)
+		b = append(b, 'h', ' ')
+		if m < 10 {
+			b = append(b, '0')
+		}
+		b = strconv.AppendInt(b, m, 10)
+		b = append(b, 'm')
 	case m > 0:
-		return strconv.Itoa(m) + "m " + twoDigits(s) + "s"
+		b = strconv.AppendInt(b, m, 10)
+		b = append(b, 'm', ' ')
+		if s < 10 {
+			b = append(b, '0')
+		}
+		b = strconv.AppendInt(b, s, 10)
+		b = append(b, 's')
 	default:
-		return strconv.Itoa(s) + "s"
+		b = strconv.AppendInt(b, s, 10)
+		b = append(b, 's')
 	}
-}
-
-func twoDigits(n int) string {
-	if n < 10 {
-		return "0" + strconv.Itoa(n)
-	}
-	return strconv.Itoa(n)
+	return string(b)
 }
 
 // subagentLabel names a provider subagent by its task, falling back to its type; secondary is its type, unless that is the label, and the model it runs.
@@ -252,28 +258,66 @@ type composerTrackSet struct {
 }
 
 func newComposerTracks(cx *core.Scope, app *state.AppState, timeline func() []protocol.TimelineRow) *composerTrackSet {
+	var (
+		cachedTodoSession string
+		cachedTodoApply   uint64
+		cachedTodoSeq     uint64
+		cachedTodos       []protocol.TodoItem
+	)
+	todos := core.NewMemoFunc(cx, func() []protocol.TodoItem {
+		id := app.SelectedSessionID.Get()
+		rows := timeline()
+		if id != "" && id == cachedTodoSession {
+			if applySeq, _, todoSeq, ok := app.TimelineStreamCounters(id, rows); ok && applySeq != cachedTodoApply && todoSeq == cachedTodoSeq {
+				cachedTodoApply = applySeq
+				return cachedTodos
+			}
+		}
+		out := latestTodos(rows)
+		cachedTodoSession = id
+		cachedTodos = out
+		if applySeq, _, todoSeq, ok := app.TimelineStreamCounters(id, rows); ok {
+			cachedTodoApply = applySeq
+			cachedTodoSeq = todoSeq
+		} else {
+			cachedTodoApply = 0
+			cachedTodoSeq = 0
+		}
+		return out
+	}, slices.Equal).Get
+	children := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
+		if ag := app.SelectedSession(); ag != nil {
+			return childSessions(app, ag.ID)
+		}
+		return nil
+	}, func(a, b []protocol.SessionSnapshot) bool {
+		return slices.EqualFunc(a, b, equalSessionSnapshot)
+	}).Get
+	sideChats := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot {
+		if ag := app.SelectedSession(); ag != nil {
+			return app.SideChatsOf(ag.ID)
+		}
+		return nil
+	}, func(a, b []protocol.SessionSnapshot) bool {
+		return slices.EqualFunc(a, b, equalSessionSnapshot)
+	}).Get
+	providerSubs := core.NewMemoFunc(cx, func() []protocol.ProviderSubagent {
+		return visibleProviderSubagents(app.SelectedSession())
+	}, func(a, b []protocol.ProviderSubagent) bool {
+		return slices.EqualFunc(a, b, equalProviderSubagent)
+	}).Get
 	return &composerTrackSet{
 		app:   app,
-		todos: func() []protocol.TodoItem { return latestTodos(timeline()) },
+		todos: todos,
 		bgItems: func() []protocol.BackgroundWorkItem {
 			if ag := app.SelectedSession(); ag != nil {
 				return ag.BackgroundWork
 			}
 			return nil
 		},
-		children: func() []protocol.SessionSnapshot {
-			if ag := app.SelectedSession(); ag != nil {
-				return childSessions(app, ag.ID)
-			}
-			return nil
-		},
-		sideChats: func() []protocol.SessionSnapshot {
-			if ag := app.SelectedSession(); ag != nil {
-				return app.SideChatsOf(ag.ID)
-			}
-			return nil
-		},
-		providerSubs: func() []protocol.ProviderSubagent { return visibleProviderSubagents(app.SelectedSession()) },
+		children:     children,
+		sideChats:    sideChats,
+		providerSubs: providerSubs,
 		detachTarget: core.NewSignal(cx, detachRef{}),
 	}
 }

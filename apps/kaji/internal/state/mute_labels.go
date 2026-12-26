@@ -99,12 +99,15 @@ func (s *AppState) WorkspaceTint(w protocol.Workspace) string {
 
 // WorkspaceLabels are the workspace's labels in its own order, skipping IDs whose label is gone (tracked).
 func (s *AppState) WorkspaceLabels(w protocol.Workspace) []protocol.WorkspaceLabel {
+	if len(w.LabelIDs) == 0 {
+		return nil
+	}
 	all := s.Labels.Get()
 	out := make([]protocol.WorkspaceLabel, 0, len(w.LabelIDs))
 	for _, id := range w.LabelIDs {
-		for _, l := range all {
-			if l.ID == id {
-				out = append(out, l)
+		for i := range all {
+			if all[i].ID == id {
+				out = append(out, all[i])
 				break
 			}
 		}

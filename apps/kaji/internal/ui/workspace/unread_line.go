@@ -11,9 +11,10 @@ import (
 
 // readingPlace follows how far the user reads the conversation on screen, and names the entry the line above its unread part goes before.
 type readingPlace struct {
-	conv  *sessionConversation
-	visit *core.Signal[state.ReadVisit]
-	entry *core.Memo[string]
+	conv    *sessionConversation
+	visit   *core.Signal[state.ReadVisit]
+	entry   *core.Memo[string]
+	isEntry func(string) bool
 }
 
 func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
@@ -30,6 +31,7 @@ func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
 		}
 		return chatview.UnreadEntry(c.projected.Get(), v.Read, v.Opened)
 	})
+	r.isEntry = core.NewSelector(cx, r.entry.Get)
 	return r
 }
 
@@ -69,7 +71,10 @@ func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
 
 // lineAbove is the line above the unread part, shown in front of the entry that opens it.
 func (r *readingPlace) lineAbove(cx *core.Scope, key func() string) core.Node {
-	return core.Show{When: func() bool { return r.entry.Get() == key() }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		k := key()
+		return k != "" && r.isEntry(k)
+	}, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		rule := func() core.Node {
 			return core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }}

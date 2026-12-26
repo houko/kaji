@@ -75,10 +75,12 @@ func (ix *idIndex) findWorkspace(list []protocol.Workspace, id string) int {
 	return -1
 }
 
-// timelineStreamMeta tracks streaming mutations applied via applyStreamEvent so derived memos (like DiffReview.Turns) can skip full-slice rescans on non-checkpoint text tokens while still recomputing on any direct Signal.Set or checkpoint mutation. UI goroutine only.
+// timelineStreamMeta tracks streaming mutations applied via applyStreamEvent so derived memos (like DiffReview.Turns, Prompts, and composer todos) can skip full-slice rescans on unrelated text tokens while still recomputing on any direct Signal.Set or relevant mutation. UI goroutine only.
 type timelineStreamMeta struct {
 	applySeq      uint64
 	checkpointSeq uint64
+	promptSeq     uint64
+	todoSeq       uint64
 	slicePtr      uintptr
 	sliceLen      int
 }
@@ -88,6 +90,14 @@ func rowAffectsTurnDiff(r *protocol.TimelineRow) bool {
 		return false
 	}
 	return r.Item.CheckpointRef != "" || r.Item.EndCheckpointRef != "" || r.Item.TurnDiff != nil
+}
+
+func rowAffectsPrompts(r *protocol.TimelineRow) bool {
+	return r != nil && r.Item.Type == protocol.TimelineUserMessage
+}
+
+func rowAffectsTodos(r *protocol.TimelineRow) bool {
+	return r != nil && r.Item.Type == protocol.TimelineTodo
 }
 
 // idxSpan stores head and tail indices of a flat intrusive linked list in a single map value (halving map allocations and hash lookups).
@@ -237,6 +247,8 @@ type sessionUpsertDelta struct {
 	newWSID        string
 	prevParentID   string
 	newParentID    string
+	prevSideChatOf string
+	newSideChatOf  string
 	prevBadge      bool
 	newBadge       bool
 	prevRetireKind string
@@ -352,13 +364,15 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 	return n
 }
 
-// sessionTreeIndex pre-indexes sessions by workspace and parent ID in O(A) using flat linked lists so per-workspace tree traversals (slotCards, HomeView, completionStamp) run in O(tree size).
+// sessionTreeIndex pre-indexes sessions by workspace, parent ID, and side-chat parent in O(A) using flat linked lists so per-workspace tree traversals (slotCards, HomeView, completionStamp, ChildSessionsOf, SideChatsOf) run in O(tree size).
 type sessionTreeIndex struct {
-	sessions  []protocol.SessionSnapshot
-	wsSpan    map[string]idxSpan
-	wsNext    []int
-	childSpan map[string]idxSpan
-	childNext []int
+	sessions     []protocol.SessionSnapshot
+	wsSpan       map[string]idxSpan
+	wsNext       []int
+	childSpan    map[string]idxSpan
+	childNext    []int
+	sideChatSpan map[string]idxSpan
+	sideChatNext []int
 }
 
 func buildSessionTreeIndex(sessions []protocol.SessionSnapshot) *sessionTreeIndex {
@@ -379,12 +393,16 @@ func (ix *sessionTreeIndex) reset(sessions []protocol.SessionSnapshot) {
 	if len(ix.childSpan) > 0 {
 		clear(ix.childSpan)
 	}
+	if len(ix.sideChatSpan) > 0 {
+		clear(ix.sideChatSpan)
+	}
 	if cap(ix.wsNext) < n {
 		ix.wsNext = make([]int, n)
 	} else {
 		ix.wsNext = ix.wsNext[:n]
 	}
 	hasChild := false
+	hasSideChat := false
 	for i := range sessions {
 		ix.wsNext[i] = -1
 		a := &sessions[i]
@@ -418,6 +436,27 @@ func (ix *sessionTreeIndex) reset(sessions []protocol.SessionSnapshot) {
 				ix.childSpan[p] = idxSpan{head: i, tail: i}
 			}
 		}
+		if sc := a.SideChatOf; sc != "" {
+			if !hasSideChat {
+				hasSideChat = true
+				if ix.sideChatSpan == nil {
+					ix.sideChatSpan = make(map[string]idxSpan, 8)
+				}
+				if cap(ix.sideChatNext) < n {
+					ix.sideChatNext = make([]int, n)
+				} else {
+					ix.sideChatNext = ix.sideChatNext[:n]
+				}
+			}
+			ix.sideChatNext[i] = -1
+			if sp, ok := ix.sideChatSpan[sc]; ok {
+				ix.sideChatNext[sp.tail] = i
+				sp.tail = i
+				ix.sideChatSpan[sc] = sp
+			} else {
+				ix.sideChatSpan[sc] = idxSpan{head: i, tail: i}
+			}
+		}
 	}
 }
 
@@ -425,6 +464,7 @@ func (ix *sessionTreeIndex) clearForPool() {
 	ix.sessions = nil
 	clear(ix.wsSpan)
 	clear(ix.childSpan)
+	clear(ix.sideChatSpan)
 }
 
 // scopeIndices appends to buf the indices in ix.agents belonging to wsID or reachable via ParentSessionID from any session in wsID, in original slice order.

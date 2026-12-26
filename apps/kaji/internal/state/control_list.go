@@ -878,26 +878,45 @@ func (r ControlRow) In(f ControlFilter) bool {
 
 // CountControl is how many rows show under each filter.
 func CountControl(rows []ControlRow) map[ControlFilter]int {
-	out := make(map[ControlFilter]int, len(ControlFilters))
+	var all, waiting, running, ready, failed, snoozed int
 	for i := range rows {
 		switch rows[i].Kind {
 		case AttentionPermission, AttentionQuestion:
-			out[ControlAll]++
-			out[ControlWaiting]++
+			all++
+			waiting++
 		case AttentionWorking:
-			out[ControlAll]++
-			out[ControlRunning]++
+			all++
+			running++
 		case AttentionReady:
-			out[ControlAll]++
-			out[ControlNew]++
+			all++
+			ready++
 		case AttentionFailed, AttentionUsageLimited:
-			out[ControlAll]++
-			out[ControlFailed]++
+			all++
+			failed++
 		case AttentionSnoozed:
-			out[ControlSnoozed]++
+			snoozed++
 		default:
-			out[ControlAll]++
+			all++
 		}
+	}
+	out := make(map[ControlFilter]int, len(ControlFilters))
+	if all > 0 {
+		out[ControlAll] = all
+	}
+	if waiting > 0 {
+		out[ControlWaiting] = waiting
+	}
+	if running > 0 {
+		out[ControlRunning] = running
+	}
+	if ready > 0 {
+		out[ControlNew] = ready
+	}
+	if failed > 0 {
+		out[ControlFailed] = failed
+	}
+	if snoozed > 0 {
+		out[ControlSnoozed] = snoozed
 	}
 	return out
 }
@@ -1013,17 +1032,36 @@ func ControlThreads(rows []ControlRow, f ControlFilter, deck []ControlRequest) [
 
 // HoldControl keeps next in the order prev had while the list is scrolled or touched: rows that left go, and new ones wait at the end.
 func HoldControl(prev, next []ControlRow) []ControlRow {
-	at := map[string]int{}
-	for i, r := range prev {
-		at[r.Key] = i
+	if len(next) <= 1 || len(prev) == 0 {
+		return slices.Clone(next)
 	}
-	out := slices.Clone(next)
-	place := func(r ControlRow) int {
-		if i, ok := at[r.Key]; ok {
-			return i
+	at := make(map[string]int, len(prev))
+	for i := range prev {
+		at[prev[i].Key] = i
+	}
+	type rankEntry struct {
+		idx  int
+		rank int
+	}
+	var stackBuf [256]rankEntry
+	var order []rankEntry
+	if len(next) <= len(stackBuf) {
+		order = stackBuf[:len(next)]
+	} else {
+		order = make([]rankEntry, len(next))
+	}
+	fallback := len(prev)
+	for i := range next {
+		rank, ok := at[next[i].Key]
+		if !ok {
+			rank = fallback
 		}
-		return len(prev)
+		order[i] = rankEntry{idx: i, rank: rank}
 	}
-	slices.SortStableFunc(out, func(a, b ControlRow) int { return cmp.Compare(place(a), place(b)) })
+	slices.SortStableFunc(order, func(a, b rankEntry) int { return cmp.Compare(a.rank, b.rank) })
+	out := make([]ControlRow, len(next))
+	for i, e := range order {
+		out[i] = next[e.idx]
+	}
 	return out
 }

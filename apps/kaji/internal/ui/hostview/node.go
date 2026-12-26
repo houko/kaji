@@ -171,17 +171,34 @@ func PhaseColor(cx *core.Scope, p state.NodePhase) core.Color {
 
 // About is the daemon's version and uptime, and whether it is too old to say more.
 func About(cx *core.Scope, n state.Node) string {
-	var parts []string
+	var parts [3]string
+	count := 0
 	if n.Version != "" {
-		parts = append(parts, "v"+strings.TrimPrefix(n.Version, "v"))
+		if n.Version[0] == 'v' {
+			parts[count] = n.Version
+		} else {
+			parts[count] = "v" + n.Version
+		}
+		count++
 	}
 	if n.Status != nil {
-		parts = append(parts, locales.NodeUptime(cx, usageview.FormatDuration(cx, time.Duration(n.Status.UptimeSec)*time.Second)))
+		parts[count] = locales.NodeUptime(cx, usageview.FormatDuration(cx, time.Duration(n.Status.UptimeSec)*time.Second))
+		count++
 	}
 	if n.NeedsUpdate {
-		parts = append(parts, locales.MachineNeedsUpdate(cx))
+		parts[count] = locales.MachineNeedsUpdate(cx)
+		count++
 	}
-	return strings.Join(parts, " · ")
+	switch count {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	case 2:
+		return parts[0] + " · " + parts[1]
+	default:
+		return parts[0] + " · " + parts[1] + " · " + parts[2]
+	}
 }
 
 // PlacementWords says whether a daemon gets tasks that are placed automatically, or what holds them back.
