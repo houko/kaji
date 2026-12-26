@@ -2731,6 +2731,7 @@ const (
 	textMcpNeedsSignIn
 	textMcpSigningIn
 	textMcpTesting
+	textMcpTools
 	textMcpFind
 	textMcpFindPlaceholder
 	textMcpFindSource
@@ -6772,6 +6773,7 @@ var keyOfText = [numTexts]string{
 	"mcpNeedsSignIn",
 	"mcpSigningIn",
 	"mcpTesting",
+	"mcpTools",
 	"mcpFind",
 	"mcpFindPlaceholder",
 	"mcpFindSource",
@@ -10811,6 +10813,7 @@ Sign out
 Asks for a sign-in
 Sign in on the page that opened in your browser
 Testing…
+Tools
 Find in the MCP directory
 Name of a service or a publisher
 Searches registry.modelcontextprotocol.io, where anyone can publish. Add only servers whose publisher you trust.
@@ -14850,6 +14853,7 @@ MCP サーバーを編集
 サインインが必要です
 ブラウザーで開いたページでサインインしてください
 テスト中…
+ツール
 MCP ディレクトリで探す
 サービスまたは公開者の名前
 registry.modelcontextprotocol.io を検索します。誰でも公開できるため、公開者を信頼できるサーバーだけを追加してください。
@@ -18889,6 +18893,7 @@ MCP 服务器
 需要登录
 请在浏览器打开的页面上登录
 正在测试…
+工具
 在 MCP 目录中查找
 服务或发布者的名称
 搜索 registry.modelcontextprotocol.io，任何人都可以在那里发布。请只添加你信任其发布者的服务器。
@@ -42852,6 +42857,13 @@ func McpTesting(cx *core.Scope) string { return textFor(cx, textMcpTesting) }
 
 // McpTesting is the package's McpTesting in the language of msgs.
 func (msgs Messages) McpTesting() string { return msgs.text(textMcpTesting) }
+
+// McpTools says "Tools"
+// in the language the app shows under cx.
+func McpTools(cx *core.Scope) string { return textFor(cx, textMcpTools) }
+
+// McpTools is the package's McpTools in the language of msgs.
+func (msgs Messages) McpTools() string { return msgs.text(textMcpTools) }
 
 // McpWorks says "{count, plural, one {Works, # tool} other {Works, # tools}}"
 // in the language the app shows under cx.

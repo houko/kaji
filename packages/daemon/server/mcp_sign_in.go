@@ -80,7 +80,7 @@ type mcpSignIn struct {
 	// done is closed once grant, tools and err are final.
 	done  chan struct{}
 	grant *mcpGrant
-	tools []string
+	tools []protocol.McpTool
 	err   error
 }
 
@@ -307,7 +307,7 @@ func (d *Daemon) finishMcpSignIn(ctx context.Context, flow *mcpSignIn, req proto
 		return out, fmt.Errorf("keep the sign-in: %w", err)
 	}
 	d.logger().Info("signed in to an mcp server", "scope", flow.srv.Scope, "scopeId", flow.srv.ScopeID, "name", flow.srv.Name)
-	return protocol.McpServerTestResponse{Tools: flow.tools}, nil
+	return protocol.McpServerTestResponse{}.WithTools(flow.tools), nil
 }
 
 func isLoopbackHost(host string) bool {

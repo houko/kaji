@@ -56,7 +56,7 @@ func TestSharedMcpServers(t *testing.T) {
 	if _, err := owner.SetSecret(ctx, protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "DOCS_TOKEN", Value: token}); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := owner.TestMcpServer(ctx, docs); err != nil || res.Error != "" || strings.Join(res.Tools, ",") != "find_page" {
+	if res, err := owner.TestMcpServer(ctx, docs); err != nil || res.Error != "" || strings.Join(res.Tools, ",") != "find_page" || len(res.Details) != 1 || res.Details[0].Description != "Find a page" {
 		t.Fatalf("test of a working server: %+v, %v", res, err)
 	}
 	saved, err := owner.SaveMcpServer(ctx, docs)
