@@ -67,6 +67,7 @@ type session struct {
 	osc          oscScanner
 	oscChanged   bool
 	emu          *screenEmulator
+	answers      answerBook
 	// released is set once the session is killed or detached, after which a pending title no longer applies.
 	released bool
 }
@@ -139,8 +140,9 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 		proc:  proc,
 		subs:  make(map[string]*Subscriber),
 		token: token,
-		emu:   newScreenEmulator(info.Cols, info.Rows),
 	}
+	s.answers.write = func(p []byte) { _, _ = proc.RW.Write(p) }
+	s.emu = newScreenEmulator(info.Cols, info.Rows, s.answers.fromEmulator)
 	s.osc.onTitle = func(title string) {
 		if s.info.Named || title == "" {
 			return
@@ -303,6 +305,7 @@ func (m *Manager) readLoop(s *session) {
 			raw := buf[:n:n]
 			s.mu.Lock()
 			s.scrollback.Write(raw)
+			s.answers.scan(raw, s.subs)
 			if s.emu != nil {
 				s.emu.Feed(raw)
 			}
@@ -446,6 +449,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	}
 	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
+	s.answers.forget(subID) // of its terminal before this one
 	s.subs[subID] = &sub
 	s.rebuildSubListLocked()
 	info := s.info
@@ -462,6 +466,7 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 		// The same client may have attached again since.
 		if s.subs[subID] == &sub {
 			delete(s.subs, subID)
+			s.answers.forget(subID)
 			s.rebuildSubListLocked()
 		}
 		s.mu.Unlock()
@@ -483,13 +488,17 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	return err
 }
 
-func (m *Manager) WriteInputBySlot(slot uint8, data []byte) error {
+// WriteInputBySlot passes on what the terminal of the client attached as subID sends: what is typed, and its answers to the program.
+func (m *Manager) WriteInputBySlot(slot uint8, subID string, data []byte) error {
 	s, ok := m.lookupBySlot(slot)
 	if !ok {
 		return fmt.Errorf("terminal slot %d not found", slot)
 	}
 	if isInterruptInput(data) {
 		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
+	}
+	if data = s.answers.filter(subID, data); len(data) == 0 {
+		return nil
 	}
 	_, err := s.proc.RW.Write(data)
 	return err

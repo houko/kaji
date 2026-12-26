@@ -1896,7 +1896,7 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 	switch frame.Opcode {
 	case protocol.TerminalOpInput:
-		_ = d.terminals.WriteInputBySlot(frame.Slot, frame.Payload)
+		_ = d.terminals.WriteInputBySlot(frame.Slot, client.id, frame.Payload)
 	case protocol.TerminalOpResize:
 		dims, err := protocol.DecodeTerminalResize(frame.Payload)
 		if err == nil {
