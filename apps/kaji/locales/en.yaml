@@ -4966,6 +4966,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+windowPicture:
+  message: "Attach a picture of the front window"
+windowPictureNone:
+  message: "No window is in front to take a picture of"
+windowPictureRefused:
+  message: "Kaji may not see the windows of other apps yet. Allow it in System Settings, then open Kaji again."
+windowPictureAllow:
+  message: "Allow"
 quickTask:
   message: "Quick task"
 shortcutScopeSystem:
