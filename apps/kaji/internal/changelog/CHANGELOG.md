@@ -95,6 +95,7 @@ Agents you manage are now called sessions.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
+- On Linux text after a tab stands in its column and words that are too long for their box break, and holding Escape closes only the dialog on top.
 
 ### Connected computers
 
