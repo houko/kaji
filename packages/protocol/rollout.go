@@ -13,8 +13,8 @@ import (
 const (
 	RolloutSSH     = "ssh"     // each node receives it over its SSH connection
 	RolloutR2      = "r2"      // the nodes download it from a Cloudflare R2 bucket
-	RolloutGitHub  = "github"  // the nodes download it from a prerelease of its own on GitHub
-	RolloutRelease = "release" // it becomes the next official release, which also daemons that are no nodes update themselves to
+	RolloutGitHub  = "github"  // it becomes the next GitHub release of Kaji, from which the nodes download it; in any other repository it is a prerelease
+	RolloutRelease = "release" // like github, but always signed, so that also daemons that are no nodes update themselves to it
 )
 
 // RolloutTargets lists every rollout target.
@@ -39,7 +39,7 @@ type RolloutR2Config struct {
 
 // RolloutGitHubConfig names the repository whose releases hold the builds.
 type RolloutGitHubConfig struct {
-	// Repo is owner/name; empty means the repository that is followed.
+	// Repo is owner/name; empty means the repository that is followed. Another one gets development builds as prereleases, because its tags cannot number the commits.
 	Repo string `yaml:"repo,omitempty"`
 }
 
