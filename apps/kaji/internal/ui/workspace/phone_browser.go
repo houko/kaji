@@ -89,7 +89,9 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 	}, Children: []core.Node{
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", func(r *core.Ref) { r.GoBack() }),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", func(r *core.Ref) { r.GoForward() }),
-		phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.urlInput.Get, OnChange: b.urlInput.Set, OnSubmit: func() { cx.DismissKeyboard(); b.navigate(b.urlInput.GetUntracked()) }, Placeholder: func() string { return "localhost:3000" }},
+		b.bar.around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.bar.text.Get, OnChange: b.bar.typed, OnSubmit: func() { b.navigate(b.bar.text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
+		),
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func(r *core.Ref) { r.Reload() }),
 	}}
 }
