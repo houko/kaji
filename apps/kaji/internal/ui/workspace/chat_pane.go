@@ -185,6 +185,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
 					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
+					promptImprovement{app, state.ChatPaneMain}.line(cx),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,

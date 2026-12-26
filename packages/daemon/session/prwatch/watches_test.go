@@ -128,7 +128,7 @@ func TestWatchesDigestChangesAndStopOnMerge(t *testing.T) {
 		t.Fatal("inactive sessions must not subscribe")
 	}
 
-	// A failing check and a new review land in one digest per watcher; the pre-existing comment is baseline, not news.
+	// A new review lands in one digest per watcher; the pre-existing comment is baseline, not news, and failed checks are reported apart from it.
 	forge.set(func(s *protocol.ChangeRequestSnapshot) {
 		s.Checks = []protocol.ChangeRequestCheck{{ID: "c1", Name: "build", State: "failed", URL: "https://ci.example/1"}}
 		s.ChecksState = "failed"
@@ -136,13 +136,13 @@ func TestWatchesDigestChangesAndStopOnMerge(t *testing.T) {
 	})
 	waitFor(t, "digest", func() bool { return len(box.get("session-a")) == 1 && len(box.get("session-b")) == 1 })
 	msg := box.get("session-a")[0]
-	for _, want := range []string{"Kaji change request update for " + prURL, `Check failed on aaa: "build" (https://ci.example/1)`, "New review: " + prURL + "#r1"} {
+	for _, want := range []string{"Kaji change request update for " + prURL, "New review: " + prURL + "#r1"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("digest missing %q:\n%s", want, msg)
 		}
 	}
-	if strings.Contains(msg, "#old") {
-		t.Fatalf("baseline activity reported as new:\n%s", msg)
+	if strings.Contains(msg, "#old") || strings.Contains(msg, "failed") {
+		t.Fatalf("baseline activity or a failed check in the digest:\n%s", msg)
 	}
 
 	// session-b leaves; a passing run and the merge reach session-a only, and the merged PR stops being watched.

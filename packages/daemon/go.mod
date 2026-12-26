@@ -52,6 +52,7 @@ require (
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
+	github.com/yuin/goldmark v1.8.7
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0

@@ -227,6 +227,25 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					Icon:   lucide.Sparkles,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
+						core.Show{When: func() bool { return len(app.FavoriteModels()) > 0 }, Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								ui.MenuLabel{Text: locales.ModelFavorites(cx)},
+								core.Each(app.FavoriteModels, state.FavoriteModel.Key, func(cx *core.Scope, item func() state.FavoriteModel, _ func() int) core.Node {
+									f := core.Untracked(cx, item)
+									return motion.MenuItem{
+										TestID:   "composer-favorite-" + f.Model.ID,
+										Icon:     theme.ProviderIcon(cx, f.Provider.Provider, f.Provider.Extends),
+										TextFunc: func() string { return nonEmpty(item().Model.Label, f.Model.ID) },
+										Checked: func() bool {
+											m := model()
+											return app.ComposerProvider.Get() == f.Provider.Provider && m != nil && m.ID == f.Model.ID
+										},
+										OnSelect: choose(func() { app.SelectModel(f.Provider.Provider, f.Model.ID) }),
+									}
+								}),
+								ui.MenuSeparator{},
+							}
+						}},
 						core.Each(func() []protocol.AgentModelDefinition {
 							p := provider()
 							if p == nil {

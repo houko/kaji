@@ -2549,6 +2549,8 @@ boardCardMoveLeft:
   message: 左へ移動
 boardCardMoveRight:
   message: 右へ移動
+boardCardOpenIssue:
+  message: "Issue {ref} を開く"
 boardProject:
   message: プロジェクト
 boardSelect:
@@ -2757,6 +2759,10 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
+gitIssueToBoard:
+  message: ボードに追加
+gitIssueOnBoard:
+  message: ボードにあり
 gitChecksSendSession:
   message: 失敗チェックをセッションに送信
 settingsAccess:
@@ -4625,6 +4631,64 @@ browserSessionTab:
   message: セッションが開いたタブ
 browserViewportReset:
   message: ビューポートをリセット
+linkOpenInKaji:
+  message: "Kaji のブラウザーで開く"
+linkOpenInSystem:
+  message: "システムのブラウザーで開く"
+browserWindowHeld:
+  message: "このページが {address} を開こうとしています"
+browserDownloaded:
+  message: "{name} をダウンロードしました"
+browserDownloadFailed:
+  message: "{name} をダウンロードできませんでした: {error}"
+browserDownloadPageClosed:
+  message: "ページが閉じられました"
+browserDownloadsHeld:
+  message: "{address} がさらにファイルをダウンロードしようとしています"
+browserDownloadsAllow:
+  message: "許可"
+browserDownloading:
+  message: "ダウンロード中…"
+browserDownloadEnded:
+  message: "ダウンロードできませんでした"
+browserDownloadRemove:
+  message: "リストから削除"
+browserProfile:
+  message: "プロファイル"
+browserProfileOf:
+  message: "ブラウザのプロファイル: {name}"
+browserProfileDefault:
+  message: "デフォルト"
+browserProfileNew:
+  message: "新しいプロファイル"
+browserProfileRename:
+  message: "プロファイル名を変更"
+browserProfileName:
+  message: "名前"
+browserProfileAbout:
+  message: "プロファイルごとにログイン状態が分かれます。Cookie とサイトデータはこのデバイスに、他のプロファイルとは別に保存されます。"
+browserProfileSignOut:
+  message: "すべてのサイトからログアウト"
+browserProfileSignOutTitle:
+  message: "{name} のすべてのサイトからログアウトしますか？"
+browserProfileSignOutText:
+  message: "このプロファイルの Cookie とサイトデータをこのデバイスから削除します。他のプロファイルはログインしたままです。"
+browserProfileSignOutRun:
+  message: "ログアウト"
+browserProfileSignedOut:
+  message: "{name} のすべてのサイトからログアウトしました"
+browserProfileSignOutFailed:
+  message: "{name} でログアウトできませんでした: {error}"
+browserProfileDelete:
+  message: "プロファイルを削除"
+browserProfileDeleteTitle:
+  message: "{name} を削除しますか？"
+browserProfileDeleteText:
+  message: "タブが閉じ、Cookie とサイトデータがこのデバイスから削除されます。他のプロファイルはそのままです。"
+browserProfileDeleted:
+  message: "プロファイル {name} を削除しました"
+browserProfileDeleteFailed:
+  message: "プロファイル {name} を削除できませんでした: {error}"
 browserCopyHostName:
   message: ブラウザーホスト名をコピー
 settingsBrowserTools:
@@ -4635,6 +4699,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsFailedChecks:
+  message: 失敗したチェックをセッションに送る
+settingsFailedChecksDetail:
+  message: "セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）"
 settingsReviewAutoSend:
   message: レビューの指摘を自動で送信
 settingsReviewAutoSendDetail:
@@ -4791,6 +4859,20 @@ composerStashAttachments:
   message: "{count, plural, other {添付 # 件}}"
 composerStashDelete:
   message: 退避したプロンプトを削除
+improvePrompt:
+  message: "プロンプトを改善"
+improvePromptRunning:
+  message: "プロンプトを改善しています…"
+improvePromptDone:
+  message: "プロンプトを書き直しました"
+improvePromptStop:
+  message: "中止"
+improvePromptUndo:
+  message: "元に戻す"
+improvePromptFailed:
+  message: "プロンプトを改善できませんでした: {error}"
+improvePromptNothing:
+  message: "このプロンプトに直すところはありませんでした。"
 composerReplaceDraftTitle:
   message: 下書きを置き換えますか？
 composerReplaceDraftDescription:
@@ -4949,6 +5031,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+windowPicture:
+  message: "手前のウインドウの画像を添付"
+windowPictureNone:
+  message: "画像にできるウインドウが手前にありません"
+windowPictureRefused:
+  message: "Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。"
+windowPictureAllow:
+  message: "許可"
 quickTask:
   message: "クイックタスク"
 shortcutScopeSystem:
@@ -5986,6 +6076,20 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+translateReply:
+  message: "翻訳"
+translateShowOriginal:
+  message: "原文を表示"
+translateStop:
+  message: "翻訳を中止"
+translateRunning:
+  message: "翻訳中…"
+translateShown:
+  message: "翻訳"
+translateFailed:
+  message: "この返信を翻訳できませんでした: {error}"
+translateNothing:
+  message: "この返信はすでに表示言語で書かれています。"
 chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:
@@ -6010,6 +6114,10 @@ eventLockGranted:
   message: "ロック {name} を取得しました"
 eventLockLost:
   message: "ロック {name} を失いました"
+eventChecksFailed:
+  message: "{name} のチェックが失敗しました"
+eventChecksGivenUp:
+  message: "{name} のチェックは 3 回試しても失敗しています。続けるにはセッションにメッセージを送ってください。"
 eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
@@ -8831,3 +8939,49 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   copyLogs: "すべての行をコピー"
   statusFailed: "稼働状況を読み取れませんでした"
   releasesFailed: "リリースを読み取れませんでした"
+explorerAddFiles:
+  message: "ファイルを追加…"
+explorerDropHint:
+  message: "{folder} に追加"
+explorerAddPreparing:
+  message: "ファイルを準備しています…"
+explorerAddProgress:
+  message: "{name} · {number} / {count}"
+explorerAddStop:
+  message: "停止"
+explorerAddRetry:
+  message: "再試行"
+explorerAddDismiss:
+  message: "閉じる"
+explorerAddFailed:
+  message: "{count, plural, other {# 件を追加できませんでした}}"
+explorerAddFailedMore:
+  message: "{count, plural, other {ほか # 件}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, other {# 件が {folder} に届きませんでした}}"
+explorerAddedOne:
+  message: "{name} を {folder} に追加しました"
+explorerAdded:
+  message: "{count, plural, other {# 件を {folder} に追加しました}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, other {中のリンク # 件は除外しました。}}"
+explorerAddStopped:
+  message: "{count, plural, other {{folder} への追加を # 件で停止しました}}"
+explorerAddTooMany:
+  message: "一度に追加できるのは {count} ファイルまでです"
+explorerAddOffline:
+  message: "このワークスペースのコンピューターに接続していません"
+explorerAddHostOutdated:
+  message: "「{host}」の Kaji は古いためファイルを追加できません。そのホストで更新してください。"
+explorerAddTooLarge:
+  message: "{size} を超えています"
+explorerAddNotAFile:
+  message: "ファイルではありません"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"

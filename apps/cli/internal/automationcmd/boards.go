@@ -158,18 +158,30 @@ func newBoardCardsCmd() *cobra.Command {
 func newBoardAddCmd() *cobra.Command {
 	var target boardTarget
 	var card protocol.BoardCard
+	var issue cmdutil.IssueRef
 	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
-		Use:   "add <title>",
-		Short: "Add a card to the bottom of To do",
-		Args:  cobra.ExactArgs(1),
+		Use:   "add [title]",
+		Short: "Add a card to the bottom of To do, also from an issue",
+		Long:  "Add a card to the bottom of To do.\n\nWith --issue the card stands for an issue: its title is the issue's unless you give one, and its prompt the project's issue prompt filled with the issue unless you give --prompt. An issue the project already has a card for adds none, and prints that card. Nothing is written to the issue.",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(args[0]) == "" {
-				return errors.New("a card needs a title")
+			if len(args) > 0 {
+				card.Title = args[0]
+			}
+			switch {
+			case issue.Ref != "":
+				if err := issue.Check(); err != nil {
+					return err
+				}
+			case issue.Tracker != "":
+				return errors.New("--tracker goes with --issue")
+			case strings.TrimSpace(card.Title) == "":
+				return errors.New("a card needs a title, or --issue")
 			}
 			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.UploadTimeout(files), func(ctx context.Context, cl *client.Client) error {
 				b, err := target.board(ctx, cl)
@@ -180,11 +192,11 @@ func newBoardAddCmd() *cobra.Command {
 				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
 					return err
 				}
-				card.BoardID, card.Title = b.ID, args[0]
+				card.BoardID = b.ID
 				if card.Attachments, err = attachToBoard(ctx, cl, b, files); err != nil {
 					return err
 				}
-				saved, err := cl.UpsertBoardCard(ctx, card)
+				saved, err := addBoardCard(ctx, cl, b, card, issue)
 				if err != nil {
 					return err
 				}
@@ -195,12 +207,30 @@ func newBoardAddCmd() *cobra.Command {
 	}
 	target.bind(cmd)
 	f := cmd.Flags()
-	f.StringVar(&card.Prompt, "prompt", "", "What the card's session is asked to do (default: the title)")
+	f.StringVar(&card.Prompt, "prompt", "", "What the card's session is asked to do (default: the title, or the issue)")
+	refVar(f, &issue.Ref, "issue", "Make the card from this issue: its number on the repository's forge, or its key with --tracker")
+	refVar(f, &issue.Tracker, "tracker", "linear or jira: --issue is a key such as ENG-42 of the account the daemon is configured with")
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
 	f.StringVar(&card.ModeID, "mode", "", "Session mode for this card (default: the board's)")
 	attach.Bind(f)
 	return cmd
+}
+
+// addBoardCard adds card to b, from an issue when ref names one.
+func addBoardCard(ctx context.Context, cl *client.Client, b protocol.Board, card protocol.BoardCard, ref cmdutil.IssueRef) (protocol.BoardCard, error) {
+	if ref.Ref == "" {
+		return cl.UpsertBoardCard(ctx, card)
+	}
+	dir, err := projectDir(ctx, cl, b.ProjectID)
+	if err != nil {
+		return protocol.BoardCard{}, err
+	}
+	issue, err := ref.Read(ctx, cl, dir)
+	if err != nil {
+		return protocol.BoardCard{}, err
+	}
+	return cl.AddIssueCard(ctx, card, *issue)
 }
 
 // attachToBoard uploads files into the board's project, whose directory outlives the worktree a card is worked on in.
@@ -351,7 +381,11 @@ func printBoardCards(cards []protocol.BoardCard) {
 			if note == "" {
 				note = protocol.PreviewText(c.LastMessage)
 			}
-			rows[i] = []string{c.ID, state, c.Title, cmdutil.OrDash(c.WorkspaceID), cmdutil.OrDash(note)}
+			title := c.Title
+			if c.Issue != nil {
+				title = c.Issue.Ref() + " " + title
+			}
+			rows[i] = []string{c.ID, state, title, cmdutil.OrDash(c.WorkspaceID), cmdutil.OrDash(note)}
 		}
 		cmdutil.PrintTable([]string{"CARD ID", "STATUS", "TITLE", "WORKSPACE", "NOTE"}, rows)
 	})

@@ -2581,6 +2581,8 @@ boardCardMoveLeft:
   message: Move left
 boardCardMoveRight:
   message: Move right
+boardCardOpenIssue:
+  message: "Open issue {ref}"
 boardProject:
   message: Project
 boardSelect:
@@ -2793,6 +2795,10 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
+gitIssueToBoard:
+  message: Add to Board
+gitIssueOnBoard:
+  message: On the Board
 gitChecksSendSession:
   message: Send Failing Checks to Session
 settingsAccess:
@@ -4706,6 +4712,74 @@ browserSessionTab:
   message: Opened by session
 browserViewportReset:
   message: Reset viewport
+linkOpenInKaji:
+  message: "Open in Kaji's browser"
+  description: "Menu of a web link in a reply: opens it in the browser pane of the app."
+linkOpenInSystem:
+  message: "Open in the system browser"
+  description: "Menu of a web link in a reply: opens it in the default browser of this device."
+browserWindowHeld:
+  message: "This page wants to open {address}"
+  description: "A page asked for a new window without a click; the message has an Open button."
+browserDownloaded:
+  message: "Downloaded {name}"
+browserDownloadFailed:
+  message: "Could not download {name}: {error}"
+browserDownloadPageClosed:
+  message: "its page was closed"
+  description: "Why a download ended early; follows browserDownloadFailed."
+browserDownloadsHeld:
+  message: "{address} wants to download more files"
+  description: "A page gave several files already; the message has an Allow button."
+browserDownloadsAllow:
+  message: "Allow"
+browserDownloading:
+  message: "Downloading…"
+browserDownloadEnded:
+  message: "Not downloaded"
+browserDownloadRemove:
+  message: "Remove from the list"
+  description: "Takes an ended download off the list; the file stays."
+browserProfile:
+  message: "Profile"
+  description: "A profile of the built-in browser: a set of sign-ins kept apart from the others."
+browserProfileOf:
+  message: "Browser profile: {name}"
+browserProfileDefault:
+  message: "Default"
+  description: "Name of the browser profile every page uses unless another is chosen."
+browserProfileNew:
+  message: "New profile"
+browserProfileRename:
+  message: "Rename profile"
+browserProfileName:
+  message: "Name"
+browserProfileAbout:
+  message: "A profile has sign-ins of its own. Its cookies and site data stay on this device, apart from those of the other profiles."
+browserProfileSignOut:
+  message: "Sign out of all sites"
+browserProfileSignOutTitle:
+  message: "Sign out of all sites in {name}?"
+  description: "{name} is a browser profile."
+browserProfileSignOutText:
+  message: "This deletes the cookies and site data of this profile from this device. The other profiles stay signed in."
+browserProfileSignOutRun:
+  message: "Sign out"
+browserProfileSignedOut:
+  message: "Signed out of all sites in {name}"
+browserProfileSignOutFailed:
+  message: "Could not sign out in {name}: {error}"
+browserProfileDelete:
+  message: "Delete profile"
+browserProfileDeleteTitle:
+  message: "Delete {name}?"
+  description: "{name} is a browser profile."
+browserProfileDeleteText:
+  message: "Its tabs close, and its cookies and site data are deleted from this device. The other profiles stay as they are."
+browserProfileDeleted:
+  message: "Deleted the profile {name}"
+browserProfileDeleteFailed:
+  message: "Could not delete the profile {name}: {error}"
 browserCopyHostName:
   message: Copy browser host name
 settingsBrowserTools:
@@ -4716,6 +4790,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsFailedChecks:
+  message: Send failed checks to the session
+settingsFailedChecksDetail:
+  message: "When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row"
 settingsReviewAutoSend:
   message: Send review findings automatically
 settingsReviewAutoSendDetail:
@@ -4872,6 +4950,20 @@ composerStashAttachments:
   message: "{count, plural, one {# attachment} other {# attachments}}"
 composerStashDelete:
   message: Delete stashed prompt
+improvePrompt:
+  message: "Improve prompt"
+improvePromptRunning:
+  message: "Improving the prompt…"
+improvePromptDone:
+  message: "Prompt improved"
+improvePromptStop:
+  message: "Stop"
+improvePromptUndo:
+  message: "Undo"
+improvePromptFailed:
+  message: "The prompt could not be improved: {error}"
+improvePromptNothing:
+  message: "The model would leave this prompt as it is."
 composerReplaceDraftTitle:
   message: Replace your draft?
 composerReplaceDraftDescription:
@@ -5031,6 +5123,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+windowPicture:
+  message: "Attach a picture of the front window"
+windowPictureNone:
+  message: "No window is in front to take a picture of"
+windowPictureRefused:
+  message: "Kaji may not see the windows of other apps yet. Allow it in System Settings, then open Kaji again."
+windowPictureAllow:
+  message: "Allow"
 quickTask:
   message: "Quick task"
 shortcutScopeSystem:
@@ -6090,6 +6190,20 @@ chatCopiedResponse:
   message: Copied response
 chatReadAloud:
   message: Read aloud
+translateReply:
+  message: "Translate"
+translateShowOriginal:
+  message: "Show original"
+translateStop:
+  message: "Stop translating"
+translateRunning:
+  message: "Translating…"
+translateShown:
+  message: "Translated"
+translateFailed:
+  message: "This reply could not be translated: {error}"
+translateNothing:
+  message: "This reply is in your language already."
 chatForkFromHere:
   message: Fork from here
 chatRewindToHere:
@@ -6114,6 +6228,10 @@ eventLockGranted:
   message: "Got the lock {name}"
 eventLockLost:
   message: "Lost the lock {name}"
+eventChecksFailed:
+  message: "Checks failed on {name}"
+eventChecksGivenUp:
+  message: "The checks of {name} still fail after three tries. Write to the session to go on."
 eventShowMessage:
   message: "Show message"
 chatTurnTook:
@@ -8876,3 +8994,49 @@ laterNotSent:
   message: "Not sent: {error}"
 referenceCopy:
   message: "Copy as reference"
+explorerAddFiles:
+  message: "Add files…"
+explorerDropHint:
+  message: "Add to {folder}"
+explorerAddPreparing:
+  message: "Getting the files ready…"
+explorerAddProgress:
+  message: "{name} · {number} of {count}"
+explorerAddStop:
+  message: "Stop"
+explorerAddRetry:
+  message: "Try again"
+explorerAddDismiss:
+  message: "Dismiss"
+explorerAddFailed:
+  message: "{count, plural, one {# item was not added} other {# items were not added}}"
+explorerAddFailedMore:
+  message: "{count, plural, one {and # more} other {and # more}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, one {# item did not reach {folder}} other {# items did not reach {folder}}}"
+explorerAddedOne:
+  message: "Added {name} to {folder}"
+explorerAdded:
+  message: "{count, plural, one {Added # item to {folder}} other {Added # items to {folder}}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, one {# link in it was left out.} other {# links in it were left out.}}"
+explorerAddStopped:
+  message: "{count, plural, one {Stopped after # file for {folder}} other {Stopped after # files for {folder}}}"
+explorerAddTooMany:
+  message: "More than {count} files at once are not added"
+explorerAddOffline:
+  message: "Not connected to the computer of this workspace"
+explorerAddHostOutdated:
+  message: "Kaji on “{host}” is too old to add files. Update it on that host."
+explorerAddTooLarge:
+  message: "larger than {size}"
+explorerAddNotAFile:
+  message: "not a file"
+modelFavorites:
+  message: "Favorites"
+modelAll:
+  message: "All models"
+modelFavoriteAdd:
+  message: "Add to favorites"
+modelFavoriteRemove:
+  message: "Remove from favorites"

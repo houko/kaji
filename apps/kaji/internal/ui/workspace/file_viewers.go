@@ -326,7 +326,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
-								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(cx, app, documentLink(e.URL)) },
+								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(app, documentLink(e.URL)) },
 								LinkMenu:        referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)

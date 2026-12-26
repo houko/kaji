@@ -90,7 +90,7 @@ func (v visual) openLink(data string) {
 func (v visual) followLink() {
 	u := v.link.GetUntracked()
 	v.link.Set("")
-	v.cx.OpenURL(u, nil)
+	v.app.OpenWebLink(u)
 }
 
 func (v visual) copy() {

@@ -274,6 +274,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		pet.Run(cx, app, reveal)
 		screens.QuickTask(cx, app)
+		screens.WindowPicture(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

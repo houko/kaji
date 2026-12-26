@@ -544,9 +544,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
-					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
+						on := []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
+						if app.ServerInfo.Get().Features.SendFailedChecks {
+							on = append(on, cfg.SendFailedChecks)
+						}
+						return on
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -578,6 +582,22 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							core.Show{When: func() bool { return app.ServerInfo.Get().Features.SendFailedChecks }, Then: func(cx *core.Scope) core.Node {
+								return settingItem(cx, app, "general.failed-checks", motion.FormRow{
+									TitleFunc:  func() string { return locales.SettingsFailedChecks(cx) },
+									DetailFunc: func() string { return locales.SettingsFailedChecksDetail(cx) },
+									Control: motion.Switch{
+										TestID:  "settings-failed-checks-switch",
+										Checked: func() bool { return app.DaemonConfig.Get().SendFailedChecks },
+										OnChange: func(v bool) {
+											if app.Client() == nil {
+												return
+											}
+											app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SendFailedChecks = v }, nil)
+										},
+									},
+								})
+							}},
 							settingItem(cx, app, "general.review-auto-send", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
 								DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
