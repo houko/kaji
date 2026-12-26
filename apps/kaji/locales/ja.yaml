@@ -2407,6 +2407,8 @@ cleanupReasonScheduleRun:
   message: 完了したスケジュール実行
 cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
+cleanupReasonSwarmWorker:
+  message: 完了したスウォームのワーカー
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -3979,6 +3981,10 @@ settingsCleanupScheduleRuns:
   message: 完了したスケジュール実行
 settingsCleanupArenaLanes:
   message: 完了したアリーナのレーン
+settingsCleanupSwarmWorkers:
+  message: 完了したスウォームのワーカー
+settingsCleanupSwarmWorkersDetail:
+  message: リードセッションのブランチにワーカーのコミットが含まれたら、その worktree を削除します。スカッシュマージされたブランチは判別できないため、worktree は残ります。
 settingsCleanupKeepWhen:
   message: 次を含む worktree を保持
 settingsCleanupKeepAnyLocal:
@@ -8571,6 +8577,10 @@ placementMemory:
   message: "自動タスクなし：メモリが {limit} 超"
 placementDisk:
   message: "自動タスクなし：ディスクの空きが {size} 未満"
+placementTainted:
+  message: "テイント {taints} を許容するタスクのみ"
+placementNoLabel:
+  message: "自動タスクなし：タスクに必要なラベルがありません"
 placementSilent:
   message: "自動タスクなし：応答なし"
 placementUsed:
@@ -8607,6 +8617,14 @@ settingsPlacementMemory:
   message: "メモリの上限"
 settingsPlacementDisk:
   message: "残しておくディスクの空き"
+settingsPlacementLabels:
+  message: "ラベル"
+settingsPlacementLabelsDetail:
+  message: "特定のコンピュータが必要なタスクは、gpu=yes のようなラベルで探します。カンマで区切ります。"
+settingsPlacementTaints:
+  message: "テイント"
+settingsPlacementTaintsDetail:
+  message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
 officeLoading:

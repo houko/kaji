@@ -34,3 +34,24 @@ func TestBuildDiffers(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusNamesOneVersionUnlessBuildsDiffer(t *testing.T) {
+	old, updated := Build{"0.2.0.128", "release", "50722d5e"}, Build{"0.2.0.164", "release", "7f60f0fa"}
+	dev := Build{"0.2.0.164", "dev", "7f60f0fa"}
+	for _, tc := range []struct {
+		name           string
+		cli, daemon    Build
+		online, remote bool
+		want           string
+	}{
+		{"same", updated, updated, true, false, "Version:  0.2.0.164 (release, 7f60f0fa)\n"},
+		{"unreachable", old, Build{}, false, false, "CLI:      0.2.0.128 (release, 50722d5e)\n"},
+		{"different", old, updated, true, false, "Daemon:   0.2.0.164 (release, 7f60f0fa)\nCLI:      0.2.0.128 (release, 50722d5e)\nWarning:  this CLI and the daemon are different builds\n"},
+		{"development CLI", dev, updated, true, false, "Daemon:   0.2.0.164 (release, 7f60f0fa)\nCLI:      0.2.0.164 (dev, 7f60f0fa)\nWarning:  this CLI is a development build, which does not follow the version of the daemon\n"},
+		{"other host", old, updated, true, true, "Daemon:   0.2.0.164 (release, 7f60f0fa)\nCLI:      0.2.0.128 (release, 50722d5e)\nWarning:  the CLI of this computer and the daemon of the other host are different builds\n"},
+	} {
+		if got := buildLines(tc.cli, tc.daemon, tc.online, tc.remote); got != tc.want {
+			t.Errorf("%s:\n%swant:\n%s", tc.name, got, tc.want)
+		}
+	}
+}

@@ -26,6 +26,8 @@ import (
 const (
 	invitationTokenPrefix = protocol.InvitationTokenPrefix
 	deviceTokenPrefix     = "kji_dev_"
+	// webTokenPrefix marks the credential in a link to the control pages (control_pages.go).
+	webTokenPrefix = "kji_web_"
 
 	defaultInvitationTTL = 15 * time.Minute
 	maxInvitationTTL     = 7 * 24 * time.Hour
@@ -89,6 +91,10 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission,
 			return admission{principalID: p.ID, principalName: p.Name, permissions: protocol.NormalizePermissions(p.Permissions)}, nil
 		}
 		// A device credential that no longer resolves was revoked or expired: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
+		return admission{}, errUnknownDevice
+	}
+	// A link to the control pages opens no socket, not even as the owner that a passwordless daemon takes everyone for.
+	if strings.HasPrefix(token, webTokenPrefix) {
 		return admission{}, errUnknownDevice
 	}
 	if !d.cfgMgr.PasswordConfigured() {
