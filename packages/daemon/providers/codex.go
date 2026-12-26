@@ -5,6 +5,7 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,7 +119,8 @@ type codexRPCMessage struct {
 
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
-	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
+	cmd, end := harnessCommand(ctx, bin, append(prefix, "app-server")...)
+	defer end()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -130,9 +132,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if err != nil {
 		return TurnResult{}, true, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
-	cmd.WaitDelay = harnessExitGrace
 
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -142,7 +143,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	defer untrackHarness(cmd)
 	defer func() {
 		_ = stdin.Close()
-		if cmd.Process != nil {
+		// Codex ends the commands of a stopped turn only when it exits by itself at the end of its input: they go on after turn/interrupt, and after a kill nobody can find them.
+		if ctx.Err() == nil {
 			_ = cmd.Process.Kill()
 		}
 		_ = cmd.Wait()
@@ -168,6 +170,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var turnID string
 	var tokens codexTurnTokens
 	seenTools := make(map[string]bool)
+	// fileChanges holds the files of the file changes that may still ask for approval, by item.
+	fileChanges := make(map[string][]string)
+	// streamed is set once the message being written has sent text; only the read loop uses it.
+	streamed := false
 	turnDone := make(chan error, 1)
 
 	signalDone := func(err error) {
@@ -221,13 +227,26 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if itemID == "" {
 				itemID = fmt.Sprintf("codex-file-%d", nextID.Add(1))
 			}
+			// The request itself does not say which files it is about.
+			resMu.Lock()
+			files := fileChanges[itemID]
+			resMu.Unlock()
+			filePath := ""
+			if len(files) > 0 {
+				filePath = files[0]
+				changes := make([]any, len(files))
+				for i, f := range files {
+					changes[i] = map[string]any{"path": f}
+				}
+				params["changes"] = changes
+			}
 			permReq := protocol.SessionPermissionRequest{
 				ID:          "permission-" + itemID,
 				SessionID:   req.SessionID,
 				ToolName:    "CodexFileChange",
 				Title:       "Apply file changes",
 				Description: firstString(params, "reason"),
-				FilePath:    firstString(params, "filePath", "path"),
+				FilePath:    filePath,
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
 			}
@@ -353,17 +372,30 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				reply(map[string]any{"action": "decline", "content": nil, "_meta": nil})
 			}
 
+		case "item/permissions/requestApproval":
+			// Kaji has no question for wider sandbox rights, so it grants none of them.
+			reply(map[string]any{"permissions": map[string]any{}, "scope": "turn"})
+
 		default:
 			reply(map[string]any{})
 		}
 	}
 
 	handleNotification := func(msg *stdiorpc.Request) {
+		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
+		thread := codexNoteThread(msg.Params)
+		resMu.Lock()
+		own := thread == "" || threadID == "" || thread == threadID
+		resMu.Unlock()
+		if !own && msg.Method != "thread/tokenUsage/updated" && msg.Method != "item/started" {
+			return
+		}
 		// Fast zero-reflection path for high-frequency token streaming deltas.
 		switch msg.Method {
 		case "item/agentMessage/delta":
 			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
 				if delta != "" {
+					streamed = true
 					sink.OnAssistantDelta(delta)
 					resMu.Lock()
 					lastText.WriteString(delta)
@@ -386,8 +418,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if th, ok := params["thread"].(map[string]any); ok {
 				if tid := firstString(th, "id"); tid != "" {
 					resMu.Lock()
-					threadID = tid
-					result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+					if threadID == "" {
+						threadID = tid
+						result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+					}
 					resMu.Unlock()
 				}
 			}
@@ -401,6 +435,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			}
 		case "item/agentMessage/delta":
 			if delta := firstString(params, "delta", "text"); delta != "" {
+				streamed = true
 				sink.OnAssistantDelta(delta)
 				resMu.Lock()
 				lastText.WriteString(delta)
@@ -420,41 +455,29 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if id == "" {
 				id = fmt.Sprintf("codex-item-%d", nextID.Add(1))
 			}
+			if itype == "filechange" {
+				resMu.Lock()
+				if msg.Method == "item/started" {
+					fileChanges[id] = codexChangedFiles(item)
+				} else {
+					delete(fileChanges, id)
+				}
+				resMu.Unlock()
+			}
+			if !own {
+				return
+			}
+			if name, status, detail, ok := codexToolItem(item); ok {
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, name, detail)
+				}
+				if msg.Method == "item/completed" {
+					sink.OnToolCallUpdate(id, status, detail)
+				}
+				return
+			}
 			switch itype {
-			case "commandexecution", "command_execution":
-				detail := &protocol.ToolCallDetail{
-					Type:    protocol.ToolDetailShell,
-					Command: firstString(item, "command"),
-					Output:  firstString(item, "aggregatedOutput", "aggregated_output", "output"),
-				}
-				if code, ok := item["exitCode"].(float64); ok {
-					ec := int(code)
-					detail.ExitCode = &ec
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "shell", detail)
-				}
-				if msg.Method == "item/completed" {
-					st := protocol.ToolCallCompleted
-					if detail.ExitCode != nil && *detail.ExitCode != 0 {
-						st = protocol.ToolCallFailed
-					}
-					sink.OnToolCallUpdate(id, st, detail)
-				}
-			case "filechange", "file_change":
-				detail := &protocol.ToolCallDetail{
-					Type:        protocol.ToolDetailEdit,
-					FilePath:    firstString(item, "filePath", "path"),
-					Description: firstString(item, "description", "summary"),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "edit", detail)
-				}
-				if msg.Method == "item/completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
-				}
 			case "contextcompaction":
 				// A compaction settles when its item completes; some Codex builds report it only through thread/compacted.
 				if compact != nil && msg.Method == "item/completed" {
@@ -462,28 +485,28 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				}
 			case "agentmessage", "agent_message":
 				if msg.Method == "item/completed" {
-					if txt := firstString(item, "text"); txt != "" {
+					if txt := firstString(item, "text"); txt != "" && !streamed {
 						resMu.Lock()
-						already := lastText.Len() > 0
-						if !already {
-							lastText.WriteString(txt)
-						}
+						lastText.WriteString(txt)
 						resMu.Unlock()
-						if !already {
-							sink.OnAssistantDelta(txt)
-						}
+						sink.OnAssistantDelta(txt)
 					}
 				}
+				streamed = false
 			}
 		case "turn/plan/updated":
 			if planItems, ok := params["plan"].([]any); ok {
 				var todos []protocol.TodoItem
 				for idx, raw := range planItems {
 					if m, ok := raw.(map[string]any); ok {
+						status := firstString(m, "status")
+						if status == "inProgress" {
+							status = "in_progress"
+						}
 						todos = append(todos, protocol.TodoItem{
 							ID:      fmt.Sprintf("plan-%d", idx+1),
 							Content: firstString(m, "step", "text", "content"),
-							Status:  firstString(m, "status"),
+							Status:  status,
 						})
 					}
 				}
@@ -593,7 +616,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var threadRaw json.RawMessage
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		resumeParams := map[string]any{
-			"threadId":       req.Resume.ProviderSessionID,
+			"threadId":       codexThreadID(req.Resume.ProviderSessionID),
 			"cwd":            req.Cwd,
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
@@ -759,8 +782,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		endSteering()
 		resMu.Lock()
 		tidCopy, turnCopy := threadID, turnID
-		result.LastText = lastText.String()
-		out := result
 		resMu.Unlock()
 		if tidCopy != "" && turnCopy != "" {
 			intCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -770,6 +791,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			})
 			cancel()
 		}
+		// The answer comes after everything Codex said before it stopped, so the result is taken only now.
+		resMu.Lock()
+		result.LastText = lastText.String()
+		out := result
+		resMu.Unlock()
 		return out, false, ctx.Err()
 	}
 }
@@ -925,7 +951,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
 	}
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
-		args = append(args, "resume", req.Resume.ProviderSessionID, prompt)
+		args = append(args, "resume", codexThreadID(req.Resume.ProviderSessionID), prompt)
 	} else {
 		args = append(args, prompt)
 	}
@@ -938,7 +964,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -953,6 +979,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	var lastText strings.Builder
 	// EveryAPI prints a banner on stdout before Codex starts.
 	banner := everyAPITool(req.Launch.Command) != ""
+	// failure is why the turn failed. lastError only explains an exit: Codex also reports a lost connection that it opens again.
+	failure, lastError := "", ""
 	for raw := range lines.Lines() {
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) == 0 {
@@ -980,6 +1008,16 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			item, _ := ev["item"].(map[string]any)
 			itype, _ := item["type"].(string)
 			id, _ := item["id"].(string)
+			if name, status, detail, ok := codexToolItem(item); ok {
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, name, detail)
+				}
+				if typ == "item.completed" {
+					sink.OnToolCallUpdate(id, status, detail)
+				}
+				continue
+			}
 			switch itype {
 			case "reasoning":
 				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
@@ -990,67 +1028,6 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 					sink.OnAssistantDelta(txt)
 					lastText.Reset()
 					lastText.WriteString(txt)
-				}
-			case "command_execution":
-				cmdStr, _ := item["command"].(string)
-				outStr, _ := item["aggregated_output"].(string)
-				detail := &protocol.ToolCallDetail{
-					Type:    protocol.ToolDetailShell,
-					Command: cmdStr,
-					Output:  outStr,
-				}
-				if code, ok := item["exit_code"].(float64); ok {
-					ec := int(code)
-					detail.ExitCode = &ec
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "shell", detail)
-				}
-				if typ == "item.completed" {
-					st := protocol.ToolCallCompleted
-					if detail.ExitCode != nil && *detail.ExitCode != 0 {
-						st = protocol.ToolCallFailed
-					}
-					sink.OnToolCallUpdate(id, st, detail)
-				}
-			case "file_change":
-				changes, _ := item["changes"].([]any)
-				var paths []string
-				for _, ch := range changes {
-					if m, ok := ch.(map[string]any); ok {
-						if p, _ := m["path"].(string); p != "" {
-							paths = append(paths, p)
-						}
-					}
-				}
-				detail := &protocol.ToolCallDetail{
-					Type:        protocol.ToolDetailEdit,
-					FilePath:    strings.Join(paths, ", "),
-					Description: fmt.Sprintf("Modified %d file(s)", len(paths)),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "edit", detail)
-				}
-				if typ == "item.completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
-				}
-			case "mcp_tool_call", "web_search":
-				name, _ := item["tool"].(string)
-				if name == "" {
-					name = itype
-				}
-				detail := &protocol.ToolCallDetail{
-					Type:  protocol.ToolDetailFetch,
-					Query: firstString(item, "query", "tool"),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, name, detail)
-				}
-				if typ == "item.completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
 				}
 			case "todo_list":
 				if items, ok := item["items"].([]any); ok {
@@ -1071,6 +1048,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 					}
 				}
 			}
+		case "error":
+			lastError = firstString(ev, "message")
+		case "turn.failed":
+			cause, _ := ev["error"].(map[string]any)
+			failure = cmp.Or(firstString(cause, "message"), lastError, "Codex could not finish the turn")
 		case "turn.completed":
 			if u, ok := ev["usage"].(map[string]any); ok {
 				usage := protocol.SessionUsage{}
@@ -1093,22 +1075,22 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
-	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderrBuf.String())
-		if msg == "" {
-			msg = err.Error()
-		}
+	waitErr := cmd.Wait()
+	if failure != "" && ctx.Err() == nil {
+		return result, errors.New(failure)
+	}
+	if waitErr != nil {
+		msg := cmp.Or(lastError, strings.TrimSpace(stderrBuf.String()), waitErr.Error())
 		return result, fmt.Errorf("codex exited with error: %s", msg)
 	}
 	return result, nil
 }
 
 func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	home, err := os.UserHomeDir()
+	root, err := codexSessionsDir()
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".codex", "sessions")
 	var out []protocol.ProviderSessionSummary
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
@@ -1118,7 +1100,7 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		if err != nil {
 			return nil
 		}
-		sid := strings.TrimSuffix(d.Name(), ".jsonl")
+		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
 		sessCwd := readCodexSessionCwd(path)
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil

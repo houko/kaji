@@ -221,7 +221,8 @@ func firstSystemdSpecial(a string) int {
 	return -1
 }
 
-func writeSystemdEscapedFrom(b *strings.Builder, a string, first int) {
+// writeSystemdEscapedFrom escapes a for a quoted systemd word. command is set for ExecStart, the only place where systemd expands $ and reads $$ as one.
+func writeSystemdEscapedFrom(b *strings.Builder, a string, first int, command bool) {
 	last := 0
 	for i := first; i < len(a); i++ {
 		var esc string
@@ -231,6 +232,9 @@ func writeSystemdEscapedFrom(b *strings.Builder, a string, first int) {
 		case '"':
 			esc = `\"`
 		case '$':
+			if !command {
+				continue
+			}
 			esc = `$$`
 		case '%':
 			esc = `%%`
@@ -259,7 +263,7 @@ func writeSystemdQuoted(b *strings.Builder, a string) {
 		return
 	}
 	b.WriteByte('"')
-	writeSystemdEscapedFrom(b, a, first)
+	writeSystemdEscapedFrom(b, a, first, true)
 	b.WriteByte('"')
 }
 
@@ -275,7 +279,7 @@ func systemdQuote(a string) string {
 	var b strings.Builder
 	b.Grow(len(a) + 4)
 	b.WriteByte('"')
-	writeSystemdEscapedFrom(&b, a, first)
+	writeSystemdEscapedFrom(&b, a, first, true)
 	b.WriteByte('"')
 	return b.String()
 }
@@ -329,7 +333,7 @@ func RenderUnit(s Spec) string {
 		b.WriteString(s.PathEnv)
 	} else {
 		b.WriteString(`"PATH=`)
-		writeSystemdEscapedFrom(&b, s.PathEnv, first)
+		writeSystemdEscapedFrom(&b, s.PathEnv, first, false)
 		b.WriteByte('"')
 	}
 	b.WriteString(unitMid)

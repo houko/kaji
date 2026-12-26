@@ -368,13 +368,22 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 									core.Show{
 										When: c.working,
 										Then: func(cx *core.Scope) core.Node {
+											step := core.NewMemo(cx, func() string { return chatview.CurrentStep(c.Timeline.Get()) }).Get
+											// The title of the group the session is at names the step and spins. A call that still runs in an earlier group is not in that title.
+											named := core.NewMemo(cx, func() bool {
+												entries := c.projected.Get()
+												if len(entries) == 0 || !entries[len(entries)-1].Live {
+													return false
+												}
+												return step() == "" || step() == chatview.LatestStep(entries[len(entries)-1].Calls)
+											}).Get
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
 												Children: []core.Node{
-													ui.Spinner{Size: 14},
+													core.Show{When: func() bool { return !named() }, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 14} }},
 													core.Text{ContentFunc: func() string {
-														if target := chatview.CurrentStep(c.Timeline.Get()); target != "" {
-															return target
+														if !named() && step() != "" {
+															return step()
 														}
 														return locales.SessionStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
@@ -472,7 +481,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) })
+		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) }, c.working)
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:

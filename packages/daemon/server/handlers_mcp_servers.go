@@ -161,16 +161,26 @@ func (d *Daemon) testMcpServer(ctx context.Context, srv protocol.SharedMcpServer
 
 // sharedMcpServers are the servers a workspace's sessions get besides their own: the daemon's, and its project's over those of the same name. A project turns off a server of the daemon by a disabled one of that name.
 func (d *Daemon) sharedMcpServers(workspaceID string) map[string]protocol.McpServerConfig {
-	scopes := [][2]string{{string(protocol.SecretScopeDaemon), ""}}
-	if w, ok, err := d.store.GetWorkspace(workspaceID); err == nil && ok && w.ProjectID != "" {
-		scopes = append(scopes, [2]string{string(protocol.SecretScopeProject), w.ProjectID})
+	var scopes [2]struct {
+		scope   protocol.SecretScope
+		scopeID string
+	}
+	scopes[0].scope = protocol.SecretScopeDaemon
+	nScopes := 1
+	if workspaceID != "" {
+		if w, ok, err := d.store.GetWorkspace(workspaceID); err == nil && ok && w.ProjectID != "" {
+			scopes[1].scope = protocol.SecretScopeProject
+			scopes[1].scopeID = w.ProjectID
+			nScopes = 2
+		}
 	}
 	var env map[string]string
-	out := map[string]protocol.McpServerConfig{}
-	for _, s := range scopes {
-		list, err := d.store.ListMcpServers(protocol.SecretScope(s[0]), s[1])
+	var out map[string]protocol.McpServerConfig
+	for i := 0; i < nScopes; i++ {
+		s := scopes[i]
+		list, err := d.store.ListMcpServers(s.scope, s.scopeID)
 		if err != nil {
-			d.logger().Warn("shared mcp servers unavailable", "scope", s[0], "scopeId", s[1], "err", err)
+			d.logger().Warn("shared mcp servers unavailable", "scope", s.scope, "scopeId", s.scopeID, "err", err)
 			continue
 		}
 		for _, srv := range list {
@@ -184,6 +194,9 @@ func (d *Daemon) sharedMcpServers(workspaceID string) map[string]protocol.McpSer
 			cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
 			if len(missing) > 0 {
 				d.logger().Warn("mcp server names a secret that does not exist", "server", srv.Name, "secrets", missing)
+			}
+			if out == nil {
+				out = make(map[string]protocol.McpServerConfig, len(list))
 			}
 			out[srv.Name] = cfg
 		}

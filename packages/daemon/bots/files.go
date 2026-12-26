@@ -289,6 +289,21 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 	return diffSummary, nil
 }
 
+// appendNote returns memory with note as its last list item, or unchanged when one of its items already says exactly that.
+func appendNote(memory, note string) string {
+	memory = strings.TrimRight(memory, "\n")
+	note = strings.TrimSpace(note)
+	entry := note
+	if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
+		entry = "- " + entry
+	}
+	lines := "\n" + memory + "\n"
+	if note == "" || strings.Contains(lines, "\n"+note+"\n") || strings.Contains(lines, "\n"+entry+"\n") {
+		return memory + "\n"
+	}
+	return memory + "\n" + entry + "\n"
+}
+
 // UndoMemory restores MEMORY.prev.md back to MEMORY.md and clears the backup slot.
 func UndoMemory(dir string) error {
 	prevPath := filepath.Join(dir, memoryPrevFileName)

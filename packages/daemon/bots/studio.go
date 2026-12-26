@@ -728,11 +728,30 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 		if ev.Failed {
 			return "", fmt.Errorf("employee stopped: %s", ev.Session.LastError)
 		}
-		reply, _ := r.s.extractGroupReplyAfter(id, before.LastSequence)
-		if strings.TrimSpace(reply) == "" {
+		reply, err := r.s.replyAfter(id, before.LastSequence)
+		if err != nil {
+			return "", err
+		}
+		if reply == "" {
 			return "", errors.New("employee returned no report")
 		}
 		return reply, nil
+	}
+}
+
+// replyAfter returns the last uninterrupted text of the assistant among all the rows that follow the row number after.
+func (s *Service) replyAfter(sessionID string, after int64) (string, error) {
+	var rows []protocol.TimelineRow
+	for {
+		page, more, _, err := s.deps.Store.FetchTimeline(sessionID, after, 1000, false)
+		if err != nil {
+			return "", err
+		}
+		rows = append(rows, page...)
+		if !more || len(page) == 0 {
+			return groupReply(rows), nil
+		}
+		after = page[len(page)-1].Sequence
 	}
 }
 

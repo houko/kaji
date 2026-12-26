@@ -292,7 +292,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		CheckoutSource: req.CheckoutSource,
 	}
 	if strings.TrimSpace(req.WorktreeSlug) != "" {
-		wreq.TargetDir = git.WorktreeDirForSlug(repoRoot, req.WorktreeSlug)
+		wreq.TargetDir = d.git.WorktreeDir(repoRoot, req.WorktreeSlug)
 	}
 	if req.PRNumber > 0 && req.CheckoutSource == nil {
 		// The same path as a checkout source, so a fork's head is gated like one. Without a forge it may be a merge request too.

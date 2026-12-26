@@ -305,9 +305,11 @@ func MobileControlRoom(t *testing.T) {
 	fixture.PressCompose(app)
 	app.Press("id:compose-to-everyone")
 	app.WaitFor("id:compose-meet", 3*time.Second)
-	app.Type("id:home-dispatch-input", "Post a short status")
+	app.Type("id:home-dispatch-input", "Post a short ")
 	app.Settle()
 	app.Screenshot("control/broadcast")
+	// The keyboard still composes the last word when Send is pressed.
+	app.Compose("id:home-dispatch-input", "status")
 	app.Press("id:home-dispatch-send")
 	app.WaitForGone("id:home-dispatch-input", 5*time.Second)
 	// It reaches the sessions at work. Their turns end before the test does, as the daemon writes a checkpoint into the project's folder when a turn starts and when it ends.

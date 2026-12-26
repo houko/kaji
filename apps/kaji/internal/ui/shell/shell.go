@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
@@ -139,7 +140,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
+	// In a compact window back goes up a level (mobile.Shell), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
 	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
 
 	j := newJourney(cx, app)
@@ -219,8 +220,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		app.OpenNotificationTarget(id, reveal)
 	})
-	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
-	cx.OnNotificationAction(app.AnswerNotificationAction)
+	// A notification's buttons and its reply answer the session without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
+	cx.OnNotificationAction(func(r core.NotificationResponse) { app.AnswerNotificationAction(r, notificationsOwner) })
 
 	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
 
@@ -509,7 +510,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
 				return core.Style{Margin: core.Edges{Left: j.guideWidth()}, Background: colors.Background()}
 			}, Children: []core.Node{
-				motion.Sky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				motion.QuietSky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
 				// Task history is optional. The signal house has its own navigation.
 				core.Show{
 					When: sidebarShown.Get,
@@ -530,7 +531,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobileShell(cx, app)
+			return mobile.Shell(cx, app)
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
@@ -552,7 +553,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
-			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobileShell).
+			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobile.Shell).
 			if isCompact.Get() {
 				return core.Style{Background: colors.Background()}
 			}

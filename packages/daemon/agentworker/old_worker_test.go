@@ -5,6 +5,7 @@ package agentworker_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -129,5 +130,42 @@ func TestWorkerOfAnotherWireVersionIsToldToExit(t *testing.T) {
 	case <-exited:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the worker was not told to exit")
+	}
+}
+
+// A turn stopped while its worker takes it runs there until the worker hears of the stop. Left running, its output would hold up everything the worker says about later turns.
+func TestTurnStoppedWhileItStartsIsStoppedInTheWorker(t *testing.T) {
+	host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+		var p struct {
+			TurnID  string
+			Request struct{ TurnID string }
+		}
+		_ = json.Unmarshal(r.Params, &p)
+		switch r.Method {
+		case "attach":
+			_ = r.Reply(obj{"wire": 3, "build": "old", "background": []obj{{"ID": "shell-1"}}}, nil)
+			return
+		case "turn.start":
+			_ = conn.Notify("events", []obj{{"seq": 1, "kind": "assistant", "turnId": p.Request.TurnID, "text": "working"}})
+			if p.Request.TurnID == "turn-2" {
+				_ = conn.Notify("events", []obj{{"seq": 2, "kind": "done", "turnId": "turn-2", "result": obj{"LastText": "second"}}})
+			}
+		case "turn.cancel":
+			_ = conn.Notify("events", []obj{{"seq": 2, "kind": "done", "turnId": p.TurnID, "result": obj{}, "err": obj{"kind": "canceled"}}})
+		}
+		_ = r.Reply(obj{}, nil)
+	})
+	claude := host.Wrap(&inDaemon{}, providers.Adapter{Kind: "claude"})
+	sink := textSink{text: make(chan string, 2)}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := claude.RunTurn(stopped, providers.TurnRequest{SessionID: "a", TurnID: "turn-1", Detachable: true}, sink); !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped turn: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res, err := claude.RunTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-2", Detachable: true}, sink)
+	if err != nil || res.LastText != "second" {
+		t.Fatalf("next turn: %+v, %v", res, err)
 	}
 }
