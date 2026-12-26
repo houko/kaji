@@ -87,7 +87,9 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}
 	return core.Show{When: remote.Unknown, Then: func(cx *core.Scope) core.Node {
 		bare := r
-		bare.Control, bare.Below, bare.Value = nil, nil, func() string { return "—" }
+		// A row's Value gives way to a long detail, down to an ellipsis.
+		bare.Control = core.Text{Content: "—", Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+		bare.Below, bare.Value = nil, nil
 		return bare.row(cx)
 	}, Else: r.row}
 }
