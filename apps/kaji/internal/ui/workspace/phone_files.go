@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
