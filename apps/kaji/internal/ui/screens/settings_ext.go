@@ -505,6 +505,10 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		settingsBundledSkills(cx, app),
+		core.Show{
+			When: func() bool { return app.ServerInfo.Get().Features.RepositorySkills },
+			Then: func(cx *core.Scope) core.Node { return settingsRepositorySkills(cx, app) },
+		},
 		settingsTaskRules(cx, app),
 		motion.FormSection{
 			TitleFunc: func() string { return locales.SkillsTitle(cx) },

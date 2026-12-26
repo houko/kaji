@@ -23,6 +23,7 @@ kaji daemon status --json   # server ID, listen URL, sessions, terminals
 kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
 kaji skill status           # bundled orchestration skills and their install state
+kaji skill added            # skills installed from repositories, with their commits
 kaji host ls                # connected remote hosts
 kaji cloud list             # machines Kaji created in the user's cloud account
 kaji control status         # hosts and registered tasks, on a daemon that is a control center

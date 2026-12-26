@@ -4833,6 +4833,44 @@ skillsBundleKeep:
   message: 残す
 skillsBundleFolders:
   message: "インストール先：{folders}"
+skillsRepoTitle:
+  message: "リポジトリのスキル"
+skillsRepoPlaceholder:
+  message: "owner/repo またはアドレス"
+skillsRepoLook:
+  message: "スキルを表示"
+skillsRepoUpdate:
+  message: "変更を確認"
+skillsRepoEdited:
+  message: "このホストで変更あり"
+skillsRepoAt:
+  message: "コミット {commit}、{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {インストール} other {#件のスキルをインストール}}"
+skillsRepoCurrent:
+  message: "インストール済み、変更なし"
+skillsRepoChanges:
+  message: "インストール済み。以後の変更：{files}"
+skillsRepoExecutable:
+  message: "実行可能"
+skillsRepoOmitted:
+  message: "表示できません：テキストでないか、長すぎます（{size}）"
+skillsRepoRemoveTitle:
+  message: "{name} を削除しますか？"
+skillsRepoRemoveText:
+  message: "ホスト上のフォルダーが、そこで加えた変更ごと削除されます。"
+skillsRepoProblemName:
+  message: "この名前、または中のファイル名は使えません"
+skillsRepoProblemBundled:
+  message: "同じ名前のスキルが Kaji に付属しています"
+skillsRepoProblemTaken:
+  message: "同じ名前の別のスキルがインストールされています"
+skillsRepoProblemEdited:
+  message: "このホストで変更されています。再インストールするには先に削除してください"
+skillsRepoProblemTwice:
+  message: "リポジトリ内に同じ名前のスキルがもう一つあります"
+skillsRepoProblemTooLarge:
+  message: "ファイルが多すぎるか、大きすぎます"
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:

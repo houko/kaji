@@ -437,6 +437,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.awake = d.newKeepAwake()
 	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
@@ -1352,6 +1353,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			RepositorySkills:         true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
