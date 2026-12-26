@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
+- When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
 - "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.

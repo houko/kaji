@@ -3706,7 +3706,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "メタデータ生成"
 metadataDescription:
-  message: "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示"
+  message: "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書き、要約に使うモデルと指示"
 metadataSelection:
   message: "モデルの選択"
 metadataAutomatic:
@@ -3723,6 +3723,12 @@ metadataModelHint:
   message: "このモデルだけを使います。失敗しても Kaji は他のモデルを試しません"
 metadataModelPlaceholder:
   message: "モデルを選択"
+metadataRecaps:
+  message: "戻ったときの要約"
+metadataRecapsHint:
+  message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+sessionRecap:
+  message: "要約"
 metadataInstructions:
   message: "指示"
 metadataInstructionsHint:

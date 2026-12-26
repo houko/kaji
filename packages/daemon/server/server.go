@@ -91,6 +91,8 @@ type Options struct {
 	WebUIHandler http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
+	// RecapIdle overrides how long a session must be quiet before it gets a recap (tests).
+	RecapIdle time.Duration
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
@@ -415,6 +417,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireLiveUsage()
 	d.wireAutoReview()
 	d.wireTitleGenerator()
+	d.wireRecaps()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)

@@ -3706,7 +3706,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "元数据生成"
 metadataDescription:
-  message: "用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"
+  message: "用于生成工作区标题、分支名、提交说明、Pull Request 草稿和概要的模型与指令"
 metadataSelection:
   message: "模型选择"
 metadataAutomatic:
@@ -3723,6 +3723,12 @@ metadataModelHint:
   message: "只使用这个模型。失败时 Kaji 不会改用其他模型"
 metadataModelPlaceholder:
   message: "选择模型"
+metadataRecaps:
+  message: "返回时显示概要"
+metadataRecapsHint:
+  message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+sessionRecap:
+  message: "概要"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:
