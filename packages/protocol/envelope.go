@@ -61,7 +61,9 @@ type ServerFeatures struct {
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
-	BackupModels        bool `json:"backupModels,omitempty"`
+	BackupModels bool `json:"backupModels,omitempty"`
+	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
+	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -95,6 +97,10 @@ type ServerFeatures struct {
 	Placement bool `json:"placement,omitempty"`
 	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
 	HostRules bool `json:"hostRules,omitempty"`
+	// Proxy means the daemon follows DaemonConfig.Proxy.
+	Proxy bool `json:"proxy,omitempty"`
+	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
+	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -117,18 +123,28 @@ type ServerFeatures struct {
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
 	GitHost bool `json:"gitHost,omitempty"`
+	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
+	IssueCards bool `json:"issueCards,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
+	AddFiles bool `json:"addFiles,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
+	// RunningTerminals advertises terminal.running.request.
+	RunningTerminals bool `json:"runningTerminals,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// ImprovePrompts advertises session.metadata.improve_prompt.request.
+	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// TranslateReplies advertises session.metadata.translate.request.
+	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }

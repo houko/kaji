@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,11 +50,15 @@ type Notification struct {
 type Options struct {
 	// Binary is the muse executable.
 	Binary string
+	// Args come before the `serve` subcommand.
+	Args []string
 	// ServeArgs follow the `serve` subcommand.
 	ServeArgs []string
 	Cwd       string
 	// Env is added to the daemon's environment.
 	Env map[string]string
+	// Prepare, when set, changes the command before it starts.
+	Prepare func(*exec.Cmd)
 	// Timeout bounds each request; zero means 10 seconds.
 	Timeout time.Duration
 }
@@ -78,12 +83,15 @@ type Conn struct {
 
 // Start launches `muse serve` and begins reading frames. Call Initialize before any other request.
 func Start(opts Options) (*Conn, error) {
-	args := append([]string{"serve"}, opts.ServeArgs...)
+	args := slices.Concat(opts.Args, []string{"serve"}, opts.ServeArgs)
 	cmd := exec.Command(opts.Binary, args...)
 	cmd.Dir = opts.Cwd
 	cmd.Env = os.Environ()
 	for k, v := range opts.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if opts.Prepare != nil {
+		opts.Prepare(cmd)
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

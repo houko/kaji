@@ -370,7 +370,7 @@ func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) cor
 	icon, tint := phone.Icon(lucide.Info), colors.Faint
 	if e, ok := chatview.EventOf(core.Untracked(cx, row)); ok {
 		icon = eventIcon(e.Name)
-		if e.Name == "session_errored" {
+		if e.Name == "session_errored" || e.Name == "checks_given_up" {
 			tint = colors.Danger
 		}
 	}
@@ -498,7 +498,8 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAtt
 
 // reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
-	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return readableReply(row().Item.Text) }, core.Untracked(cx, row).Item.Streaming, false, nil))
+	translation := translationOf(t.app, t.sessionID, row, readableReply)
+	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, translation.text, core.Untracked(cx, row).Item.Streaming, false, nil), translation.phoneLine(cx))
 }
 
 // phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.
@@ -507,7 +508,8 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	return ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
 		Plugins:     rich.Plugins(),
-		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
+		LinkMenu:    webLinkMenu(cx, app),
 		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
 		StyleOf:              phoneTextStyle(colors),

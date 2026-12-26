@@ -20,11 +20,7 @@ const settingsNotificationSoundFile = "file"
 // settingsNotifications is Paseo's Settings > Notifications: a master switch, the system permission, sound (Orca's built-in or custom sound, with a volume where the app plays it itself, and a test notification), and which session and terminal events notify this device.
 func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	prefs := app.NotificationPreferences
-	update := func(change func(*protocol.NotificationPreferences)) {
-		p := prefs()
-		change(&p)
-		app.SetNotificationPreferences(p)
-	}
+	update := app.UpdateNotifications
 	disabled := func() bool { return !prefs().Enabled }
 	soundOff := func() bool { return disabled() || !app.NotificationSound.Get() }
 
@@ -44,23 +40,29 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	eventRow := func(id string, title, detail func() string, get func(protocol.NotificationEventPreferences) bool, set func(*protocol.NotificationEventPreferences, bool)) core.Node {
-		return settingItem(cx, app, "notifications.event-"+id, motion.FormRow{
+	eventRow := func(kind state.NotificationEventKind) core.Node {
+		title := func() string { return kind.Title(cx) }
+		return settingItem(cx, app, "notifications.event-"+kind.ID, motion.FormRow{
 			TitleFunc:  title,
-			DetailFunc: detail,
+			DetailFunc: func() string { return kind.Detail(cx) },
 			Control: motion.Switch{
-				TestID:    "settings-notify-" + id,
+				TestID:    "settings-notify-" + kind.ID,
 				LabelFunc: title,
 				Disabled:  disabled,
-				Checked:   func() bool { return get(prefs().Events) },
+				Checked:   func() bool { return kind.Get(prefs().Events) },
 				OnChange: func(v bool) {
-					update(func(p *protocol.NotificationPreferences) { set(&p.Events, v) })
+					update(func(p *protocol.NotificationPreferences) { kind.Set(&p.Events, v) })
 					if v {
 						requestPermission()
 					}
 				},
 			},
 		})
+	}
+
+	var events []core.Node
+	for _, kind := range state.NotificationEventKinds {
+		events = append(events, eventRow(kind))
 	}
 
 	return core.Group{
@@ -278,32 +280,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		motion.FormSection{
 			TitleFunc: func() string { return locales.NotifyEvents(cx) },
-			Children: []core.Node{
-				eventRow("session-permission",
-					func() string { return locales.NotifyTitleSessionPermission(cx) },
-					func() string { return locales.NotifySessionPermissionDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.SessionPermission },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionPermission = v }),
-				eventRow("session-error",
-					func() string { return locales.NotifySessionErrorLabel(cx) },
-					func() string { return locales.NotifySessionErrorDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.SessionError },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionError = v }),
-				eventRow("session-finished",
-					func() string { return locales.NotifyTitleSessionFinished(cx) },
-					func() string { return locales.NotifySessionFinishedDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.SessionFinished },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.SessionFinished = v }),
-				eventRow("terminal-needs-input",
-					func() string { return locales.NotifyTitleTerminalNeedsInput(cx) },
-					func() string { return locales.NotifyTerminalNeedsInputDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.TerminalNeedsInput },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalNeedsInput = v }),
-				eventRow("terminal-finished",
-					func() string { return locales.NotifyTitleTerminalFinished(cx) },
-					func() string { return locales.NotifyTerminalFinishedDetail(cx) },
-					func(e protocol.NotificationEventPreferences) bool { return e.TerminalFinished },
-					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalFinished = v }),
+			Children: append(events,
 				settingItem(cx, app, "notifications.muted-urgent", motion.FormRow{
 					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
 					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },
@@ -315,7 +292,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange:  func(v bool) { update(func(p *protocol.NotificationPreferences) { p.MutedAllowUrgent = v }) },
 					},
 				}),
-			},
+			),
 		},
 	}
 }

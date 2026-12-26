@@ -98,7 +98,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 	localizedLabel(t, app, "id:open-settings")
-	for _, tab := range []string{"tab-control", "tab-spaces", "tab-team"} {
+	for _, tab := range []string{"tab-control", "tab-spaces", "tab-team", "tab-hosts"} {
 		localizedLabel(t, app, fixture.MobileTabSelector(tab))
 	}
 	app.WaitFor("id:tab-bar >> text:团队", 3*time.Second)
@@ -173,6 +173,18 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	shot("09-home-dispatch")
 	app.Back()
 	app.WaitForGone("id:home-dispatch", 3*time.Second)
+
+	// The Hosts tab and the page of a computer.
+	fixture.PressMobileTab(app, "tab-hosts")
+	app.WaitFor("id:hosts-surface", 3*time.Second)
+	acceptLocalized(t, app, "hosts", w)
+	shot("09b-hosts")
+	app.Press("id:host-card-local")
+	app.WaitFor("id:host-page", 3*time.Second)
+	acceptLocalized(t, app, "host", w)
+	shot("09c-host")
+	app.Back()
+	app.WaitForGone("id:host-page", 3*time.Second)
 
 	// 8. The settings list opens the computer's own pages; each opens in its place and back returns to the list.
 	fixture.PressMobileTab(app, "tab-settings")

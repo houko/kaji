@@ -220,6 +220,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	)
 	return core.Group{
 		motion.FormSection{TitleFunc: sectionTitle(cx, locales.SettingsDaemon), Children: rows},
+		proxySection(cx, app),
 		daemonPlacementSection(cx, app),
 		daemonClusterSection(cx, app),
 	}

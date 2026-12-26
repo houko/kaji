@@ -115,6 +115,14 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 		}
 	})
 
+	app.ReturnUnsent(cx, func() string { return state.UnsentToGroup(app.Bots.SelectedGroupID.Get()) }, draft, func(u state.Unsent) {
+		for _, m := range app.Bots.GroupMessages.GetUntracked() {
+			if m.ID == u.ReplyToID {
+				replyTo.Set(&m)
+			}
+		}
+	})
+
 	appendMention := func(handle string) {
 		cur := strings.TrimRight(draft.GetUntracked(), " ")
 		if cur == "" {
@@ -911,6 +919,7 @@ func botGroupChatTab(
 																	},
 																	ui.TextView{
 																		MarkdownFunc: func() string { return item().Content },
+																		StyleOf:      theme.CodeText(app),
 																		Selectable:   true,
 																	},
 																},
@@ -1094,6 +1103,7 @@ func botGroupChatTab(
 																			txt, _ := latestTurnStream(app, item().ID)
 																			return txt
 																		},
+																		StyleOf:    theme.CodeText(app),
 																		Selectable: true,
 																	}
 																},
@@ -1369,6 +1379,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 									botNameForItem := func(botID string) string {
 										return botNames.Get()[botID]
 									}
+									app.ReturnUnsent(cx, func() string { return state.UnsentToItem(it0.ID) }, replyDraft, nil)
 									return core.View{
 										TestID: "bot-group-item-" + it0.ID,
 										Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 8},

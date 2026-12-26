@@ -31,8 +31,8 @@ func (d *Daemon) handleSpeechStreamRPC(ctx context.Context, client *wsClient, sm
 			d.sendSessionReply(client, protocol.MsgDictationStartResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.trackDictationOwner(client)
 		res, err := d.speech.StartDictation(client.id, req, d.dictationEmitter(client))
+		d.trackDictationOwner(client)
 		d.sendSessionReply(client, protocol.MsgDictationStartResp, sm.RequestID, res, err)
 		return true
 
@@ -99,17 +99,19 @@ func (d *Daemon) dictationEmitter(client *wsClient) func(protocol.DictationStrea
 	}
 }
 
-// trackDictationOwner drops the client's dictation streams when its connection closes.
+// trackDictationOwner drops the client's dictation streams when its connection closes, or now if it closed while one was starting.
 func (d *Daemon) trackDictationOwner(client *wsClient) {
 	owner := client.id
 	dict := d.speech.Dictation()
 	client.mu.Lock()
-	if client.termDetach != nil {
-		if _, ok := client.termDetach["dictation"]; !ok {
-			client.termDetach["dictation"] = func() { dict.CancelOwner(owner) }
-		}
+	gone := client.closed
+	if !gone {
+		client.termDetach["dictation"] = func() { dict.CancelOwner(owner) }
 	}
 	client.mu.Unlock()
+	if gone {
+		dict.CancelOwner(owner)
+	}
 }
 
 // ensureVoiceSession returns the workspace's voice-mode orchestration session, creating it on the configured voice LLM provider when missing.

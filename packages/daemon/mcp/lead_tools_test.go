@@ -69,6 +69,19 @@ func TestDeferredToolSearchLoadsGroups(t *testing.T) {
 	if err != nil || !res.IsError {
 		t.Fatalf("tool_call must refuse listed tools: %v %+v", err, res)
 	}
+	// Arguments are held to the tool's schema as they are in a direct call.
+	for name, args := range map[string]map[string]any{
+		"missing argument":    {"cron": "0 9 * * 1"},
+		"misspelled argument": {"cron": "0 9 * * 1", "prompt": "Summarize open PRs", "workspace": "ws-2"},
+	} {
+		res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{"name": "create_schedule", "arguments": args}})
+		if err != nil || !res.IsError {
+			t.Errorf("tool_call with a %s: err=%v, %+v, want a tool error", name, err, res)
+		}
+	}
+	if len(ops.schedules) != 1 {
+		t.Fatalf("a refused call created a schedule: %+v", ops.schedules)
+	}
 
 	var found struct {
 		Tools []struct {
@@ -207,5 +220,28 @@ func TestLeadToolsOverMCP(t *testing.T) {
 	waitSettled(t, am, kids[0].SessionID)
 	if err := am.Abort(lead.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckArgumentsTakesWhatADirectCallTakes(t *testing.T) {
+	type input struct {
+		ID    string   `json:"id"`
+		Limit int      `json:"limit,omitempty"`
+		Names []string `json:"names,omitempty"`
+		Wait  *bool    `json:"wait,omitempty"`
+	}
+	for args, ok := range map[string]bool{
+		`{"id":"a"}`: true,
+		`{"id":"a","limit":5,"names":["x"],"wait":true}`: true,
+		`{"id":"a","names":null,"wait":null}`:            true,
+		`{"id":"a","limit":1.5}`:                         false,
+		`{"id":"a","limit":"5"}`:                         false,
+		`{"limit":5}`:                                    false,
+		`{"id":"a","extra":1}`:                           false,
+		`[]`:                                             false,
+	} {
+		if err := checkArguments[input](json.RawMessage(args)); (err == nil) != ok {
+			t.Errorf("%s: err = %v, want accepted=%v", args, err, ok)
+		}
 	}
 }

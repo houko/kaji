@@ -2,6 +2,7 @@ package screens
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -23,6 +24,51 @@ func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
 			app.SetWorkspaceCleanupRules,
 			func(id string, row core.Node) core.Node { return settingItem(cx, app, "cleanup."+id, row) }),
 	})
+}
+
+// settingsWorktrees is the folder new worktrees go to, above the rules that remove them.
+func settingsWorktrees(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{
+		core.Show{
+			When: func() bool { return app.ServerInfo.Get().Features.WorktreeFolder },
+			Then: func(cx *core.Scope) core.Node { return worktreeFolder(cx, app) },
+		},
+		settingsWorkspaceCleanup(cx, app),
+	}
+}
+
+func worktreeFolder(cx *core.Scope, app *state.AppState) core.Node {
+	last := app.DaemonConfig.GetUntracked().Worktrees.Root
+	text := core.NewSignal(cx, last)
+	// A folder saved here, refused by the daemon or set by another client replaces the field; a change to anything else keeps what is being typed.
+	cx.Effect(func() {
+		if v := app.DaemonConfig.Get().Worktrees.Root; v != last {
+			last = v
+			cx.Untrack(func() { text.Set(v) })
+		}
+	})
+	save := func() {
+		root := strings.TrimSpace(text.GetUntracked())
+		text.Set(root)
+		if root != app.DaemonConfig.GetUntracked().Worktrees.Root {
+			app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { c.Worktrees.Root = root }, nil)
+		}
+	}
+	return motion.FormSection{
+		Children: []core.Node{settingItem(cx, app, "worktrees.folder", motion.FormRow{
+			TitleFunc: func() string { return locales.SettingsWorktreeFolder(cx) },
+			Control: motion.Input{
+				TestID:          "settings-worktree-folder",
+				Value:           text.Get,
+				OnChange:        text.Set,
+				OnBlur:          save,
+				OnSubmit:        func(string) { save() },
+				PlaceholderFunc: func() string { return locales.SettingsWorktreeFolderDefault(cx) },
+				LabelFunc:       func() string { return locales.SettingsWorktreeFolder(cx) },
+				StyleFunc:       fieldWidth(cx, 260),
+			},
+		})},
+	}
 }
 
 // workspaceCleanupRuleRows edits one rule set: the daemon-wide rules in settings or a project's custom rules. testPrefix keeps the two editors' test ids apart, and item wraps each rule's row, by the rule's id, as settings makes its rows settings items.

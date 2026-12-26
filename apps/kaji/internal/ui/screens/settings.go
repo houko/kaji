@@ -49,7 +49,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
-	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
+	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
@@ -522,6 +522,15 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+				settingItem(cx, app, "general.translate-replies", motion.FormRow{
+					TitleFunc:  func() string { return locales.SettingsTranslateReplies(cx) },
+					DetailFunc: func() string { return locales.SettingsTranslateRepliesDetail(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-translate-replies",
+						Checked:  app.TranslateReplies.Get,
+						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
+					},
+				}),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
@@ -547,9 +556,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsSessionAutomation,
-					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.failed-checks", "general.review-auto-send"},
 					func(cfg protocol.DaemonConfig) []bool {
-						return []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
+						on := []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
+						if app.ServerInfo.Get().Features.SendFailedChecks {
+							on = append(on, cfg.SendFailedChecks)
+						}
+						return on
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
@@ -581,6 +594,22 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
+							core.Show{When: func() bool { return app.ServerInfo.Get().Features.SendFailedChecks }, Then: func(cx *core.Scope) core.Node {
+								return settingItem(cx, app, "general.failed-checks", motion.FormRow{
+									TitleFunc:  func() string { return locales.SettingsFailedChecks(cx) },
+									DetailFunc: func() string { return locales.SettingsFailedChecksDetail(cx) },
+									Control: motion.Switch{
+										TestID:  "settings-failed-checks-switch",
+										Checked: func() bool { return app.DaemonConfig.Get().SendFailedChecks },
+										OnChange: func(v bool) {
+											if app.Client() == nil {
+												return
+											}
+											app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SendFailedChecks = v }, nil)
+										},
+									},
+								})
+							}},
 							settingItem(cx, app, "general.review-auto-send", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
 								DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
@@ -815,6 +844,22 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			codeFontRow(cx, app),
+			settingsBesideList(cx, settingItem(cx, app, "appearance.chat-width", motion.FormRow{
+				TitleFunc: func() string { return locales.SettingsChatWidth(cx) },
+				Control: motion.Select[string]{
+					TestID:   "settings-chat-width",
+					Value:    app.Chat.Width.Get,
+					OnChange: func(v string) { _ = app.Chat.Width.Set(v) },
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: state.ChatWidthStandard, Label: locales.SettingsChatWidthStandard(cx)},
+							{Value: state.ChatWidthWide, Label: locales.SettingsChatWidthWide(cx)},
+							{Value: state.ChatWidthFull, Label: locales.SettingsChatWidthFull(cx)},
+						}
+					},
+				},
+			})),
 			core.Show{When: func() bool { return pet.Available(cx) }, Then: func(cx *core.Scope) core.Node {
 				return settingItem(cx, app, "appearance.desktop-pet", petSetting(cx, app))
 			}},
@@ -839,7 +884,7 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
-// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation always folds its finished turns and has no outline.
+// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
 func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	if motion.Look.Use(cx) != nil {
 		return nil
@@ -1169,6 +1214,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
+				agentUpdates(cx, app),
 				core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
 					return core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 						return providerPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -93,7 +94,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		}
 	}
-	percent := func(v int) string { return nodePercent(float64(v)) }
+	percent := func(v int) string { return hostview.Percent(float64(v)) }
 	space := func(v int) string { return state.FormatBytes(uint64(v) << 30) }
 	or := func(v string) func() string {
 		return func() string { return locales.SettingsPlacementDefault(cx) + " (" + v + ")" }

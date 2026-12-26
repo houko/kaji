@@ -26,17 +26,18 @@ func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (s
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return stdout.String(), fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}
 	return stdout.String(), nil
 }
 
 // SnapshotTree writes the checkout's working tree as a tree object, untracked files that .gitignore does not exclude included, and returns its id. It stages into a private copy of the index (GIT_INDEX_FILE), so the repository's own index and working tree stay untouched; the copy keeps git's stat cache, so unchanged files are not hashed again.
 func SnapshotTree(ctx context.Context, cwd string) (string, error) {
+	return snapshotTree(ctx, cwd, false)
+}
+
+// snapshotTree is SnapshotTree. With partial it leaves out the files git cannot add, such as one that only another user may read or a repository without a commit, instead of failing.
+func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error) {
 	top, err := runGit(ctx, cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
@@ -69,8 +70,25 @@ func SnapshotTree(ctx context.Context, cwd string) (string, error) {
 			return "", err
 		}
 	}
-	if _, err := runGitEnv(ctx, top, env, "add", "-A"); err != nil {
-		return "", err
+	add := []string{"add", "-A"}
+	if partial {
+		add = append(add, "--ignore-errors")
+	}
+	if _, err := runGitEnv(ctx, top, env, add...); err != nil {
+		// With --ignore-errors git adds what it can and exits 1 when that was not everything.
+		if !partial || !isExitCode(err, 1) {
+			return "", err
+		}
+		// A tracked file it could not add is still there as it was before the user's changes, which restoring the snapshot would undo.
+		stale, err := runGitEnv(ctx, top, env, "diff-files", "--name-only", "--ignore-submodules=dirty", "-z")
+		if err != nil {
+			return "", err
+		}
+		if stale = strings.TrimSuffix(stale, "\x00"); stale != "" {
+			if _, err := runGitEnv(ctx, top, env, append([]string{"update-index", "--force-remove", "--"}, strings.Split(stale, "\x00")...)...); err != nil {
+				return "", err
+			}
+		}
 	}
 	tree, err := runGitEnv(ctx, top, env, "write-tree")
 	if err != nil {
@@ -81,7 +99,16 @@ func SnapshotTree(ctx context.Context, cwd string) (string, error) {
 
 // PinSnapshot records the working tree (see SnapshotTree) as a commit whose parent is HEAD, pins it under ref so git gc keeps it, and returns the commit id.
 func PinSnapshot(ctx context.Context, cwd, ref string) (string, error) {
-	tree, err := SnapshotTree(ctx, cwd)
+	return pinSnapshot(ctx, cwd, ref, false)
+}
+
+// PinCheckpoint is PinSnapshot for a state to return to: it leaves out files that git cannot add, which restoring it leaves alone, rather than keeping no checkpoint because of them.
+func PinCheckpoint(ctx context.Context, cwd, ref string) (string, error) {
+	return pinSnapshot(ctx, cwd, ref, true)
+}
+
+func pinSnapshot(ctx context.Context, cwd, ref string, partial bool) (string, error) {
+	tree, err := snapshotTree(ctx, cwd, partial)
 	if err != nil {
 		return "", err
 	}
@@ -222,7 +249,7 @@ func (s *Service) turnDiff(ctx context.Context, cwd string, opts DiffOptions, bu
 		}
 	}
 	if to == "" {
-		tree, err := SnapshotTree(ctx, cwd)
+		tree, err := snapshotTree(ctx, cwd, true)
 		if err != nil {
 			return nil, nil, err
 		}

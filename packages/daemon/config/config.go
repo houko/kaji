@@ -103,6 +103,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
+		SendFailedChecks:     true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
@@ -423,6 +424,12 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.Projects.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.Proxy.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.Worktrees.Validate(); err != nil {
 		return err
 	}
 	if err := cfg.Schedules.Validate(); err != nil {

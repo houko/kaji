@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -48,6 +49,16 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	// A clean branch needs only its menu in the toolbar. Keep progress, errors, the result link and any open confirmation visible.
 	synced := core.NewMemo(cx, func() bool {
 		return placement == shipToolbar && confirming.Get() == nil && app.Ship.Current().Phase == state.ShipIdle && view.Get().primary.DisabledReason == state.ShipBlockUpToDate
+	})
+	// A waiting request has its card, and a running session the composer's Stop, unless the composer is hidden or a draft turns that Stop into Send.
+	details := toolDetails.Use(cx)
+	quiet := core.NewMemo(cx, func() bool {
+		step, run := view.Get().primary, app.Ship.Current().Phase
+		if !step.AboutSession() || confirming.Get() != nil || run == state.ShipRunning || run == state.ShipFailed {
+			return false
+		}
+		drafting := strings.TrimSpace(app.ComposerDraft.Get()) != "" || len(app.PendingAttachments.Get()) > 0 || len(app.Chat.Uploads()) > 0
+		return step.Kind != state.ShipStop || details() && app.ActivePane.Get() != state.PaneDesign && !drafting
 	})
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
@@ -145,7 +156,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			core.View{
 				Style: buttons,
 				Children: []core.Node{
-					core.Show{When: func() bool { return !synced.Get() }, Then: func(*core.Scope) core.Node { return primary }},
+					core.Show{When: func() bool { return !synced.Get() && !quiet.Get() }, Then: func(*core.Scope) core.Node { return primary }},
 					actions,
 				},
 			},
@@ -707,7 +718,15 @@ func runShipStep(cx *core.Scope, app *state.AppState, in shipTarget, step state.
 	st := in.st
 	switch step.Kind {
 	case state.ShipApprove, state.ShipAnswer:
-		app.ActivePane.Set(state.PaneChat)
+		// The cards are most urgent first, so the session's first is the one the step names.
+		id := app.SelectedSessionID.GetUntracked()
+		for _, c := range app.Slot.Cards.GetUntracked() {
+			if c.Session.ID == id {
+				app.Slot.Show(c.Key)
+				break
+			}
+		}
+		app.Shell.FocusAttentionSlot.Set(true)
 	case state.ShipStop:
 		app.StopActiveSession()
 	case state.ShipResolve:
@@ -727,19 +746,19 @@ func runShipStep(cx *core.Scope, app *state.AppState, in shipTarget, step state.
 	case state.ShipReview:
 		app.DiffReview.OpenTurn("")
 	case state.ShipCommitPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCommitPush:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, false, ""))
 	case state.ShipCommit:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, false, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, false, false, ""))
 	case state.ShipCommitDialog:
 		app.Ship.CommitOpen.Set(true)
 	case state.ShipPush, state.ShipPublish:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, false, ""))
 	case state.ShipPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCreatePR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, false, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, false, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCreatePRForm:
 		app.ActivePane.Set(state.PaneGit)
 		app.Ship.PRFormOpen.Set(true)
