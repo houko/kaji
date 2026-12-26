@@ -192,7 +192,12 @@ func Card(cx *core.Scope, id string, rows ...core.Node) core.Node {
 
 // CardTitle names the card under it, on the edge of its rows.
 func CardTitle(cx *core.Scope, label func() string) core.Node {
-	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 2, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+}
+
+// Panel is a surface like Card, for what is not a list of rows.
+func Panel(cx *core.Scope, id string, children ...core.Node) core.Node {
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Padding: core.All(14)}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(ColorsOf(cx).Surface), Children: children}
 }
 
 // Lined is row and the hairline under it.

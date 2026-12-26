@@ -3,7 +3,9 @@
 package cmdutil
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -76,6 +78,17 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)
 	}
 	return cl, err
+}
+
+// ConnectionLost returns an OnDisconnect handler and the channel it reports to. A command that waits for events must watch the channel: the client does not reconnect, so no event comes after the connection is lost.
+func ConnectionLost() (lost <-chan error, onDisconnect func(error)) {
+	ch := make(chan error, 1)
+	return ch, func(err error) {
+		select {
+		case ch <- cmp.Or(err, errors.New("connection to daemon closed")):
+		default:
+		}
+	}
 }
 
 // WithClient dials the daemon for a short request/response command.

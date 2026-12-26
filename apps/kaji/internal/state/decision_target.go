@@ -75,7 +75,11 @@ func (s *AppState) decidePermission(c SlotCard, dec protocol.PermissionDecision,
 	req := protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message}
 	s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 		a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == c.Permission.ID })
-	}, c.Session.ID)
+	}, c.Session.ID, func() {
+		if message != "" {
+			s.keepUnsent(UnsentFromHome(c.Session.ID), Unsent{Text: message})
+		}
+	})
 	return true
 }
 
@@ -114,7 +118,6 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 	}
 	s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {
 		a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == req.QuestionID })
-	}, c.Session.ID)
-	s.clearQuestionDraft(q.ID)
+	}, c.Session.ID, s.takeQuestionDraft(q.ID))
 	return true
 }

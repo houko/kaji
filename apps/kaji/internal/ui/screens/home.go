@@ -1412,7 +1412,20 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
-	text := core.NewSignal(cx, "")
+	session := core.NewMemo(cx, func() string { return row().Session.ID })
+	// shown is the session whose reply text holds.
+	shown := core.NewSignal(cx, session.GetUntracked())
+	text := core.NewSignal(cx, h.ReplyDrafts[shown.GetUntracked()])
+	// The box stays while another row is selected, and holds what was written for that row's session.
+	cx.Effect(func() {
+		id, written := session.Get(), text.Get()
+		if id != shown.GetUntracked() {
+			text.Set(h.ReplyDrafts[id])
+			shown.Set(id)
+			return
+		}
+		h.ReplyDrafts[id] = written
+	})
 	cx.Effect(func() {
 		if !h.FocusReply.Get() {
 			return
@@ -1432,6 +1445,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 			h.FocusList.Set(true)
 		}
 	}
+	app.ReturnUnsent(cx, func() string { return state.UnsentFromHome(shown.Get()) }, text, nil)
 	return core.View{
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(12), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },

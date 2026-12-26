@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -33,6 +34,12 @@ type liveness struct {
 	// since is when the wait for something to arrive began, and reading whether the read loop is waiting for it.
 	since   time.Time
 	reading bool
+	// probe is the timestamp of the ping of a check that Probe runs, 0 when none does, probeSince when the check was last asked for, and probeEnd what was sent ahead of its ping, -1 while that waits for the writes before it.
+	probe      int64
+	probeSince time.Time
+	probeEnd   int64
+	// drop ends the connection. It is nil while nothing watches the connection.
+	drop context.CancelCauseFunc
 }
 
 func (l *liveness) wrote(n int) {
@@ -55,6 +62,9 @@ func (l *liveness) answered(timestamp int64) {
 	defer l.mu.Unlock()
 	if timestamp == l.ping {
 		l.ping, l.acked = 0, l.pingEnd
+	}
+	if timestamp >= l.probe {
+		l.probe = 0
 	}
 }
 
@@ -94,13 +104,93 @@ func (l *liveness) silent(limit time.Duration) bool {
 	return time.Since(l.since) > limit+ahead
 }
 
+// startProbe begins a check with a ping of timestamp, and reports whether that ping is to be sent. A check that runs already starts its wait over.
+func (l *liveness) startProbe(timestamp int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.drop == nil {
+		return false
+	}
+	l.probeSince = time.Now()
+	if l.probe != 0 {
+		return false
+	}
+	l.probe, l.probeEnd = timestamp, -1
+	return true
+}
+
+// probeSent records that the ping of the check with timestamp is about to be written.
+func (l *liveness) probeSent(timestamp int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.probe == timestamp {
+		l.probeEnd = l.sent
+	}
+}
+
+// probed reports whether the check with timestamp is over, and whether it failed: nothing arrived for limit, or for as long as what was sent ahead of its ping needs on a slow link.
+func (l *liveness) probed(timestamp int64, limit time.Duration) (over, failed bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.probe != timestamp {
+		return true, false
+	}
+	since := l.probeSince
+	if l.since.After(since) {
+		since = l.since
+	}
+	end := l.probeEnd
+	if end < 0 {
+		end = l.sent
+	}
+	ahead := time.Duration(end-l.acked) * time.Second / slowestUplink
+	failed = l.reading && time.Since(since) > limit+ahead
+	return failed, failed
+}
+
+// Probe finds out whether the daemon still answers, and drops the connection when nothing arrives for limit. It is for a moment at which the connection may have died without a sign, as when this computer slept, and finds that out sooner than watchSilence, which it leaves alone. It does not wait, and does nothing for a connection that is not watched.
+func (c *Client) Probe(limit time.Duration) {
+	h := c.activeTransport.Load()
+	timestamp := time.Now().UnixMilli()
+	if h == nil || !h.live.startProbe(timestamp) {
+		return
+	}
+	// The write waits for those before it, which on a dead connection may never end.
+	go func() {
+		ping, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopePing, Timestamp: timestamp})
+		c.writeMu.Lock()
+		defer c.writeMu.Unlock()
+		h.live.probeSent(timestamp)
+		ctx, cancel := context.WithTimeout(context.Background(), minWriteTime)
+		defer cancel()
+		_ = c.writeLocked(ctx, websocket.MessageText, ping)
+	}()
+	go func() {
+		for {
+			time.Sleep(limit / 20)
+			if c.activeTransport.Load() != h {
+				return
+			}
+			over, failed := h.live.probed(timestamp, limit)
+			if failed {
+				h.live.drop(errSilent)
+			}
+			if over {
+				return
+			}
+		}
+	}()
+}
+
 // watchSilence drops a connection whose other side is gone, which ends the read loop as any lost connection does.
 func (c *Client) watchSilence(ctx context.Context, transport relay.Transport, live *liveness, drop context.CancelCauseFunc) {
 	// A route travels over a connection that is watched itself, and neither a route nor a browser shows a large frame arriving, which would look like silence here.
 	if _, routed := transport.(*RouteTransport); routed || runtime.GOOS == "js" {
 		return
 	}
-	live.heard()
+	live.mu.Lock()
+	live.since, live.drop = time.Now(), drop
+	live.mu.Unlock()
 	every := c.silenceLimit / 6
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()

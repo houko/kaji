@@ -475,6 +475,14 @@ func (d *Daemon) pumpRoute(ctx context.Context, rt *hostRoute) {
 		}
 	}()
 	for {
+		// A host that sends faster than the owner takes it, as a busy terminal does, waits here. A full send queue would end the owner's connection to every computer.
+		for rt.owner.bufBytes.Load() >= protocol.MaxOutboundBufferBytes/2 || len(rt.owner.sendCh) >= canvasSendBacklog {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
 		mt, data, err := rt.transport.Read(ctx)
 		if err != nil {
 			if ctx.Err() == nil {

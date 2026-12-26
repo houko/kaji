@@ -26,7 +26,7 @@ func TestSharedMcpServersReachEverySession(t *testing.T) {
 	}
 	shared := protocol.McpServerConfig{Type: "http", URL: "https://example.com/shared"}
 	own := protocol.McpServerConfig{Type: "stdio", Command: "own"}
-	mgr.SetSharedMcpServers(func(ws string) map[string]protocol.McpServerConfig {
+	mgr.SetSharedMcpServers(func(ws, _ string) map[string]protocol.McpServerConfig {
 		if ws != "ws-1" {
 			return nil
 		}

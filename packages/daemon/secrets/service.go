@@ -27,6 +27,8 @@ type Service struct {
 	// redactors caches each workspace's redactor until a secret changes; gen counts the changes, so a redactor built from rows read before one is not cached after it.
 	redactors map[string]*Redactor
 	gen       uint64
+	// masked are values hidden from output that are no secret of a scope.
+	masked map[string]string
 }
 
 // NewService keeps secrets in st under the host key in homeDir; an empty homeDir keeps the key in memory, for in-memory stores.
@@ -307,6 +309,11 @@ func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 			}
 		}
 	}
+	s.mu.RLock()
+	for name, v := range s.masked {
+		values = append(values, namedValue{name: name, value: v})
+	}
+	s.mu.RUnlock()
 	r = newRedactor(values)
 	s.mu.Lock()
 	if s.gen == gen {
@@ -314,6 +321,17 @@ func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 	}
 	s.mu.Unlock()
 	return r
+}
+
+// Mask hides value, under name, in every output that secrets are hidden in; an empty value hides nothing any more.
+func (s *Service) Mask(name, value string) {
+	s.mu.Lock()
+	if s.masked == nil {
+		s.masked = make(map[string]string)
+	}
+	s.masked[name] = value
+	s.mu.Unlock()
+	s.invalidate()
 }
 
 func (s *Service) invalidate() {

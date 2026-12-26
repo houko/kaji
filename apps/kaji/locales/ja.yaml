@@ -916,6 +916,10 @@ terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
+settingsTranslateReplies:
+  message: "返信を翻訳"
+settingsTranslateRepliesDetail:
+  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1070,6 +1074,8 @@ settingsAllOff:
   message: "すべてオフ"
 settingsEnabledCount:
   message: "{count} 件有効"
+settingsHostReading:
+  message: "このホストの設定を読み込んでいます"
 settingsGroupSessions:
   message: セッション
 settingsGroupCode:
@@ -2687,6 +2693,14 @@ mcpValuesHint:
   message: "各行に名前と値が必要です"
 mcpTest:
   message: "テスト"
+mcpSignIn:
+  message: "サインイン"
+mcpSignOut:
+  message: "サインアウト"
+mcpNeedsSignIn:
+  message: "サインインが必要です"
+mcpSigningIn:
+  message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
 mcpWorks:
@@ -2729,6 +2743,12 @@ terminalSplitRight:
   message: 右に分割
 terminalSplitDown:
   message: 下に分割
+terminalCloseTitle:
+  message: "ターミナルを閉じますか？"
+terminalCloseRunning:
+  message: "プログラムがまだ実行中です。閉じると終了します。"
+terminalCloseRunningNamed:
+  message: "実行中：{names}。閉じると終了します。"
 terminalClosePane:
   message: ペインを閉じる
 terminalSwapNext:
@@ -3187,6 +3207,16 @@ providerEnabled:
   message: "有効"
 providerDisabledBadge:
   message: "無効"
+agentUpdateRunning:
+  message: "{name} を更新中"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 件のエージェントに新しいバージョンがあります}}"
+agentUpdateAll:
+  message: "すべて更新"
+agentUpdatesDone:
+  message: "更新しました: {names}"
+agentUpdatesBusy:
+  message: "セッションが使用中のため更新していません: {names}"
 providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
@@ -3673,6 +3703,14 @@ diffOrderImportance:
   message: "順序: 重要度"
 diffApplyFileOrder:
   message: 更新されたファイル順を適用
+diffKindCode:
+  message: "コード"
+diffKindTests:
+  message: "テスト"
+diffKindGenerated:
+  message: "自動生成"
+diffKindDocuments:
+  message: "ドキュメント"
 diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
@@ -3807,6 +3845,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataTitlesFollow:
+  message: "タイトルを会話に合わせる"
+metadataTitlesFollowHint:
+  message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
 metadataInstructions:
@@ -3951,6 +3993,8 @@ explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
+explorerReadFailed:
+  message: "このフォルダを読み込めませんでした"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
@@ -3999,6 +4043,10 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsWorktreeFolder:
+  message: 新しいワークツリーの保存先
+settingsWorktreeFolderDefault:
+  message: リポジトリの隣
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
@@ -4221,6 +4269,14 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもセッションが動き続けます"
+settingsProxy:
+  message: "プロキシ"
+settingsProxyDetail:
+  message: "このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。"
+settingsProxyPasswordSaved:
+  message: "パスワードはホストに保存されています。"
+settingsProxyBypass:
+  message: "直接接続するホスト"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -4629,6 +4685,8 @@ pluginsActions:
   message: "アクション"
 browserSessionTab:
   message: セッションが開いたタブ
+browserMiniOpen:
+  message: "{page}：ブラウザーで開く"
 browserViewportReset:
   message: ビューポートをリセット
 linkOpenInKaji:
@@ -4775,6 +4833,44 @@ skillsBundleKeep:
   message: 残す
 skillsBundleFolders:
   message: "インストール先：{folders}"
+skillsRepoTitle:
+  message: "リポジトリのスキル"
+skillsRepoPlaceholder:
+  message: "owner/repo またはアドレス"
+skillsRepoLook:
+  message: "スキルを表示"
+skillsRepoUpdate:
+  message: "変更を確認"
+skillsRepoEdited:
+  message: "このホストで変更あり"
+skillsRepoAt:
+  message: "コミット {commit}、{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {インストール} other {#件のスキルをインストール}}"
+skillsRepoCurrent:
+  message: "インストール済み、変更なし"
+skillsRepoChanges:
+  message: "インストール済み。以後の変更：{files}"
+skillsRepoExecutable:
+  message: "実行可能"
+skillsRepoOmitted:
+  message: "表示できません：テキストでないか、長すぎます（{size}）"
+skillsRepoRemoveTitle:
+  message: "{name} を削除しますか？"
+skillsRepoRemoveText:
+  message: "ホスト上のフォルダーが、そこで加えた変更ごと削除されます。"
+skillsRepoProblemName:
+  message: "この名前、または中のファイル名は使えません"
+skillsRepoProblemBundled:
+  message: "同じ名前のスキルが Kaji に付属しています"
+skillsRepoProblemTaken:
+  message: "同じ名前の別のスキルがインストールされています"
+skillsRepoProblemEdited:
+  message: "このホストで変更されています。再インストールするには先に削除してください"
+skillsRepoProblemTwice:
+  message: "リポジトリ内に同じ名前のスキルがもう一つあります"
+skillsRepoProblemTooLarge:
+  message: "ファイルが多すぎるか、大きすぎます"
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
@@ -4903,6 +4999,20 @@ composerPasteAsText:
   message: テキストとして貼り付け
 composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
+quickReplies:
+  message: "クイック返信"
+quickReplyContinue:
+  message: "続けて"
+quickReplyGoAhead:
+  message: "はい、進めてください"
+quickReplyCommit:
+  message: "コミットしてプッシュして"
+quickReplySimpler:
+  message: "もう一度、もっと簡単に説明して"
+quickReplyStop:
+  message: "止めて、まだ何も変更しないで"
+quickReplyThanks:
+  message: "ありがとう！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
@@ -8241,6 +8351,76 @@ phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
 phoneTeam:
   message: "チーム"
+phHostsOnline:
+  message: "{total} 台中 {online} 台がオンライン"
+phHostsEmpty:
+  message: "ホストはまだありません"
+phHostsEmptyDetail:
+  message: "Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。"
+phHostCurrent:
+  message: "現在のホスト"
+phHostSwitch:
+  message: "このホストに切り替える"
+phHostStart:
+  message: "ここでセッションを開始"
+phHostLastMinute:
+  message: "直近 1 分"
+phHostTasks:
+  message: "自動タスク"
+phHostLimits:
+  message: "上限の使用率"
+phHostQueued:
+  message: "待機中"
+phHostRunning:
+  message: "実行中"
+phHostDisk:
+  message: "ディスクの空き"
+phHostSettings:
+  message: "接続の設定"
+phHostLinked:
+  message: "{host} からリンク"
+phHostNoLoad:
+  message: "オフラインの間は負荷を表示できません"
+phNotifyOn:
+  message: "通知はオンです"
+phNotifyOnDetail:
+  message: "Kaji の実行中、セッションがあなたを必要とするとこのデバイスで知らせます。"
+phNotifyOff:
+  message: "通知は一時停止中です"
+phNotifyOffDetail:
+  message: "セッションが待っていても、このデバイスでは知らせません。"
+phNotifyAsk:
+  message: "セッションがあなたを必要とするときに知る"
+phNotifyAskDetail:
+  message: "通知を許可すると、Kaji を開かずに承認に答えられます。"
+phNotifyResume:
+  message: "オンにする"
+phNotifyMore:
+  message: "サウンドとその他"
+phNotifyPush:
+  message: "{host} からのプッシュ"
+phNotifyPushDetail:
+  message: "Kaji を閉じている間も、ホストはこれらの宛先にイベントを送ります。"
+phNotifyPushEmpty:
+  message: "プッシュの宛先はまだありません"
+phNotifyPushAdd:
+  message: "Webhook を追加"
+phNotifyPushName:
+  message: "名前"
+phNotifyPushBad:
+  message: "https:// または http:// で始まるアドレスを入力してください"
+phNotifyPushRemove:
+  message: "{name} を削除"
+phNotifyPushRemoveDetail:
+  message: "ホストはここへのイベント送信を停止します。"
+phNotifyPushRemoveTitle:
+  message: "プッシュの宛先を削除"
+phNotifyOpenSettings:
+  message: "システム設定を開く"
+phHostGone:
+  message: "このホストはもうありません"
+phHostGoneDetail:
+  message: "削除されたか、現在のホストからのリンクがなくなりました。"
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)

@@ -86,6 +86,7 @@ func (all sources) refuseOwn(f *project.File) error {
 type opened struct {
 	target      deployer.Target
 	app         deployer.App
+	platform    string
 	destination string
 	warnings    []string // about the values of the app's secrets
 	mask        *mask
@@ -112,6 +113,7 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 	if req.App != "" && req.App != f.App.Name {
 		return fmt.Errorf("%s is about the app %s now and not about %s: open it again", protocol.DeployFile, f.App.Name, req.App)
 	}
+	o.platform = t.Platform()
 	stored, err := s.Secrets(req.WorkspaceID)
 	if err != nil {
 		// Without the value, the deploy would silently keep an older one on the platform.

@@ -32,7 +32,7 @@ func (s *Service) SwarmBase(ctx context.Context, cwd string) (SwarmBase, error) 
 		out, err := runGit(ctx, cwd, "rev-list", "--count", "--max-count=1", head, "--not", "--remotes=origin")
 		b.Pushed = err == nil && strings.TrimSpace(out) == "0"
 	}
-	if out, err := runGit(ctx, cwd, "status", "--porcelain"); err == nil {
+	if out, err := runGit(ctx, cwd, "status", "--porcelain", "--untracked-files=normal"); err == nil {
 		b.Dirty = strings.TrimSpace(out) != ""
 	}
 	return b, nil

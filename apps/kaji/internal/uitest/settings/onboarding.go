@@ -126,6 +126,10 @@ func FirstRunAgent(t *testing.T) {
 	if err := os.Symlink("/bin/sh", filepath.Join(bin, "sh")); err != nil {
 		t.Fatal(err)
 	}
+	// The daemon adds the usual folders of command line tools to PATH, so without this one a real npm installs a real Codex.
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	d := fixture.StartTestDaemon(t)
 	fixture.SetUpCompany(t, d)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
