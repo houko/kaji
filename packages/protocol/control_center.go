@@ -168,7 +168,7 @@ func (c ControlCenterConfig) Validate() error {
 			return fmt.Errorf("unknown event %q in control_center.events (expected %s)", e, strings.Join(ControlEventTypes, ", "))
 		}
 	}
-	if err := validateControlListen(c.Listen); err != nil {
+	if err := validateListen("control_center.listen", c.Listen); err != nil {
 		return err
 	}
 	if c.PressureLevel != "" && c.PressureLevel != PressureWarning && c.PressureLevel != PressureSevere {
@@ -285,6 +285,8 @@ type ControlStatus struct {
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
 	Repositories []WatchedRepository `json:"repositories,omitempty"`
+	// GitHubHook is the receiver of GitHub's webhooks; nil when none is configured.
+	GitHubHook *GitHubHookStatus `json:"gitHubHook,omitempty"`
 }
 
 // ControlDigest sums up the tasks and the hosts.

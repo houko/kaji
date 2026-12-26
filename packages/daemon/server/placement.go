@@ -236,6 +236,14 @@ func (d *Daemon) createWorkspaceHere(ctx context.Context, client *wsClient, req 
 	return d.createWorkspace(ctx, req)
 }
 
+// createWorkspaceTask is createWorkspaceHere with a record of the task that req is labeled with, also when no session comes of it.
+func (d *Daemon) createWorkspaceTask(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	id := d.tasks.dispatch(req)
+	resp, err := d.createWorkspaceHere(ctx, client, req)
+	d.tasks.settle(id, resp, err)
+	return resp, err
+}
+
 // placeWorkspace creates a workspace on the least loaded host that can do the work. The response, the log and placement.get_status say why it was that one.
 func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
@@ -284,10 +292,17 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
 	}
 	req.Placement, req.Reservation = nil, ""
+	var task string
+	defer func() { d.tasks.settle(task, resp, err) }()
 	if key != "" {
 		r, ok, err := d.store.GetPlacementReceipt(key)
 		if err != nil {
 			return resp, err
+		}
+		if ok {
+			// The same labels as the first time, as a creation under a key has to stay the same.
+			labelTask(&req, r.TaskLabels)
+			task = d.tasks.dispatch(req)
 		}
 		if ok && !sameRules(r.HostRules, want.HostRules) {
 			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
@@ -316,6 +331,12 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			d.sendClientEvent(client, protocol.MsgPlacementUpdate, protocol.PlacementUpdate{IdempotencyKey: key, Message: msg})
 		}
 	}
+	var labels map[string]string
+	if s := req.InitialSession; s != nil && s.Labels[protocol.LabelTaskID] == "" {
+		labels = d.tasks.taskLabels(req)
+		labelTask(&req, labels)
+	}
+	task = d.tasks.dispatch(req)
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
@@ -394,7 +415,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				refused[h.ID] = res.Reason
 				continue
 			}
-			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", HostRules: want.HostRules}
+			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: labels, HostRules: want.HostRules}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules)

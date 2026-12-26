@@ -155,7 +155,7 @@ func NodesCluster(t *testing.T) {
 			shows(cluster + "-state-" + active + " >> text:Active")
 			shows("id:" + card + "-placement >> text:Next task goes here")
 			shows("id:" + card + "-placement >> text:/CPU 80%, memory 85%/")
-			shows("text:No automatic tasks: CPU is over 80%")
+			shows("text:No automatic tasks: no CPU left below 80%")
 			shows("id:settings-node-spare-placement >> text:No automatic tasks: not linked to the current computer")
 			shows("id:settings-node-spare-placement >> text:0 of 8 sessions")
 			if app.Exists("id:settings-node-spare-cluster") {
@@ -226,10 +226,11 @@ func NodesCluster(t *testing.T) {
 // NodesClusterPhone checks that the card's daemons and their actions fit a narrow phone.
 func NodesClusterPhone(t *testing.T) {
 	app, _, card := startNodesCluster(t, 390, 844, core.IdiomPhone, "dark")
-	cluster := "id:" + card + "-cluster"
+	cluster, limits := "id:"+card+"-cluster", "id:"+card+"-placement >> text:/^Limits/"
+	// The load of a linked computer can come later than its daemons.
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
-		return app.Exists(cluster + "-state-41")
+		return app.Exists(cluster+"-state-41") && app.Exists(limits)
 	})
 	for _, width := range []core.Points{390, 320} {
 		app.Resize(width, 844)
@@ -240,9 +241,9 @@ func NodesClusterPhone(t *testing.T) {
 				t.Errorf("%s leaves a screen %v wide: %+v", id, width, f)
 			}
 		}
-		box, limits := app.Find("id:"+card).WindowFrame(), app.Find("id:"+card+"-placement >> text:/^Limits/").WindowFrame()
-		if limits.Origin.X+limits.Size.Width > box.Origin.X+box.Size.Width {
-			t.Errorf("the limits %+v leave the card %+v on a screen %v wide", limits, box, width)
+		box, line := app.Find("id:"+card).WindowFrame(), app.Find(limits).WindowFrame()
+		if line.Origin.X+line.Size.Width > box.Origin.X+box.Size.Width {
+			t.Errorf("the limits %+v leave the card %+v on a screen %v wide", line, box, width)
 		}
 		app.Screenshot("nodes-cluster/phone-" + strconv.Itoa(int(width)))
 	}

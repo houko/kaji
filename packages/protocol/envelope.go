@@ -78,15 +78,19 @@ type ServerFeatures struct {
 	TerminalBinary      bool `json:"terminalBinary"`
 	FileTransfer        bool `json:"fileTransfer"`
 	Schedules           bool `json:"schedules"`
-	Plugins             bool `json:"plugins"`
-	Voice               bool `json:"voice"`
-	MCPTools            bool `json:"mcpTools"`
+	// ScheduleOnce means schedules can run once at a time (Schedule.At) and limit how long a run takes.
+	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
+	Plugins      bool `json:"plugins"`
+	Voice        bool `json:"voice"`
+	MCPTools     bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
 	WholeTurnTimeline        bool `json:"wholeTurnTimeline,omitempty"`
 	// StudioProfile advertises bot.studio.profile.request and the profile in Studio operations.
 	StudioProfile bool `json:"studioProfile,omitempty"`
+	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
+	WebhookLog bool `json:"webhookLog,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.
@@ -111,6 +115,8 @@ type ServerFeatures struct {
 	ControlCenter bool `json:"controlCenter,omitempty"`
 	// ControlPages advertises control.pages.request and control.link.create.request.
 	ControlPages bool `json:"controlPages,omitempty"`
+	// TaskLedger advertises the task.* requests.
+	TaskLedger bool `json:"taskLedger,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.
@@ -143,6 +149,8 @@ type ServerFeatures struct {
 	Deploy bool `json:"deploy,omitempty"`
 	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
 	AddFiles bool `json:"addFiles,omitempty"`
+	// Trash means the daemon can move files to the trash of its computer (FileDeleteRequest.Trash) and back.
+	Trash bool `json:"trash,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
 	// RunningTerminals advertises terminal.running.request.

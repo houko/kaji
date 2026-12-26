@@ -60,6 +60,7 @@ const (
 	BrowserErrTabNotFound   = "browser_tab_not_found"
 	BrowserErrTabClosed     = "browser_tab_closed"
 	BrowserErrTimeout       = "browser_timeout"
+	BrowserErrLoadFailed    = "browser_load_failed"
 	BrowserErrNoFrame       = "screenshot_no_frame"
 	BrowserErrDenied        = "browser_denied"
 	BrowserErrUnsupported   = "browser_unsupported"
