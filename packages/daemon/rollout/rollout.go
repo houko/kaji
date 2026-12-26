@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -34,6 +35,8 @@ type State struct {
 	// Pending is the commit that waits for the merges to pause.
 	Pending *Pending `json:"pending,omitempty"`
 	Rollout *Rollout `json:"rollout,omitempty"`
+	// Newest is the highest release version that was offered to a node. Its number is used up, whether or not the release was published.
+	Newest string `json:"newest,omitempty"`
 }
 
 // Pending is a commit that is not rolled out yet.
@@ -51,15 +54,13 @@ func (p *Pending) due(now time.Time, quiet, limit time.Duration) bool {
 
 // Rollout is the last commit that was built, and how far it got.
 type Rollout struct {
-	Commit     string     `json:"commit"`
-	Version    string     `json:"version,omitempty"`
-	Phase      string     `json:"phase"`
-	Error      string     `json:"error,omitempty"`
-	StartedAt  time.Time  `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	// Released is when the build became an official release.
-	Released *time.Time  `json:"released,omitempty"`
-	Nodes    []NodeState `json:"nodes,omitempty"`
+	Commit     string      `json:"commit"`
+	Version    string      `json:"version,omitempty"`
+	Phase      string      `json:"phase"`
+	Error      string      `json:"error,omitempty"`
+	StartedAt  time.Time   `json:"startedAt"`
+	FinishedAt *time.Time  `json:"finishedAt,omitempty"`
+	Nodes      []NodeState `json:"nodes,omitempty"`
 }
 
 // NodeState is the last result of a node.
@@ -77,7 +78,7 @@ type Runner struct {
 	Fetch func(ctx context.Context) error
 	Build func(ctx context.Context, commit string) (Build, error)
 	Nodes func(ctx context.Context) ([]Node, error)
-	// Target gets each build before the first node does, and a Promoter after it worked on the nodes. It is nil when builds only go to the nodes, over SSH.
+	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
 	Target Target
 	Log    func(format string, args ...any)
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
@@ -88,6 +89,9 @@ type Runner struct {
 	next time.Time
 	// uploadAt is when an upload that failed is tried again.
 	uploadAt time.Time
+	// publisher is nil unless Target is a Promoter, and offered is the version it got last.
+	publisher *publisher
+	offered   string
 }
 
 func statePath(dir string) string   { return filepath.Join(dir, "state.json") }
@@ -129,6 +133,14 @@ func (r *Runner) Watch(ctx context.Context) error {
 	if r.state, err = LoadState(r.Dir); err != nil {
 		return err
 	}
+	if r.publisher, err = r.newPublisher(); err != nil {
+		return err
+	}
+	if r.publisher != nil {
+		var published sync.WaitGroup
+		published.Go(func() { r.publisher.run(ctx) })
+		defer published.Wait()
+	}
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	for {
@@ -143,10 +155,13 @@ func (r *Runner) Watch(ctx context.Context) error {
 	}
 }
 
-// Now rolls out the newest commit once and returns how it went.
+// Now rolls out the newest commit once and returns how it went. It publishes the build before it returns, but a failure of that is only logged: the next watch tries it again.
 func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	var err error
 	if r.state, err = LoadState(r.Dir); err != nil {
+		return Rollout{}, err
+	}
+	if r.publisher, err = r.newPublisher(); err != nil {
 		return Rollout{}, err
 	}
 	if r.state.Head, err = r.Head(ctx); err != nil {
@@ -156,6 +171,14 @@ func (r *Runner) Now(ctx context.Context) (Rollout, error) {
 	r.state.Pending = &Pending{Commit: r.state.Head, Since: now, Changed: now}
 	if err := r.start(ctx); err != nil {
 		return Rollout{}, err
+	}
+	if r.publisher != nil {
+		select {
+		case b := <-r.publisher.queue:
+			r.publisher.take(b)
+		default:
+		}
+		r.publisher.publish(ctx)
 	}
 	return *r.state.Rollout, nil
 }
@@ -302,6 +325,12 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		before[n.ID] = n
 	}
 	ro.Error, ro.Nodes = "", nil
+	if len(nodes) > 0 && newerRelease(build.Version, r.state.Newest) {
+		r.state.Newest = build.Version
+		if err := r.save(); err != nil {
+			return err
+		}
+	}
 	waiting := false
 	for i, n := range nodes {
 		// A rollout offers its build to each node once, whatever happened there before. After that the node's own verdict counts, because the answer may have got lost.
@@ -333,14 +362,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			return err
 		}
 	}
-	if err := r.promote(ctx, build); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		r.next = time.Now().Add(r.Retry)
-		ro.Phase, ro.Error = PhaseWaiting, fmt.Sprintf("release %s: %v", build.Version, err)
-		return errors.Join(errors.New(ro.Error), r.save())
-	}
+	r.promote(build)
 	if waiting {
 		r.next = time.Now().Add(r.Retry)
 		ro.Phase = PhaseWaiting
@@ -355,33 +377,16 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	return r.save()
 }
 
-// promote uploads the build and makes it an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
-func (r *Runner) promote(ctx context.Context, build Build) error {
-	ro := r.state.Rollout
-	target, ok := r.Target.(Promoter)
-	works := slices.ContainsFunc(ro.Nodes, func(n NodeState) bool {
+// promote hands the build over to become an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
+func (r *Runner) promote(build Build) {
+	works := slices.ContainsFunc(r.state.Rollout.Nodes, func(n NodeState) bool {
 		return (n.Outcome == Rolled || n.Outcome == Current) && n.Version == build.Version
 	})
-	if !ok || ro.Released != nil || !works {
-		return nil
+	if r.publisher == nil || !works || r.offered == build.Version {
+		return
 	}
-	ro.Phase = PhaseUploading
-	if err := r.save(); err != nil {
-		return err
-	}
-	r.Log("uploading %s to %s", build.Version, r.Target)
-	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
-	defer cancel()
-	if err := r.Target.Upload(uctx, build); err != nil {
-		return fmt.Errorf("upload to %s: %w", r.Target, err)
-	}
-	if err := target.Promote(uctx, build); err != nil {
-		return err
-	}
-	now := time.Now()
-	ro.Released = &now
-	r.Log("%s is released", build.Version)
-	return r.save()
+	r.offered = build.Version
+	r.publisher.offer(build)
 }
 
 // Describe says in a few words what happened to a node.
