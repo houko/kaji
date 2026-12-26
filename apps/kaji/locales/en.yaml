@@ -1114,6 +1114,34 @@ usageNoSources:
   message: No usage sources enabled. Enable usage plugins in Plugins.
 usageTabQuotas:
   message: "Quotas"
+usageTabHistory:
+  message: "History"
+usageHistoryTokens:
+  message: "Tokens"
+usageHistoryCached:
+  message: "Cached input"
+usageHistoryOutput:
+  message: "Output"
+usageHistoryTurns:
+  message: "Turns"
+usageHistorySpend:
+  message: "Spend"
+usageHistoryModels:
+  message: "Models"
+usageHistoryProjects:
+  message: "Projects"
+usageHistoryDays:
+  message: "{count, plural, one {# day} other {# days}}"
+usageHistoryEmpty:
+  message: "No turn ended in these days."
+usageHistoryNoProject:
+  message: "No project"
+usageHistoryDefaultModel:
+  message: "Default model"
+usageHistoryNeedsUpdate:
+  message: "Update this host to see its usage history."
+usageHistorySince:
+  message: "Recorded since {date}"
 usageTabResources:
   message: "Resources"
 resourcesEmpty:
@@ -1530,6 +1558,16 @@ browserClearLogs:
   message: Clear
 browserEvalBtn:
   message: Eval
+browserConsoleOf:
+  message: "Console of {page}"
+browserConsoleAdded:
+  message: "Added to your message"
+browserConsoleErrors:
+  message: "{count, plural, one {Console, # error on the page} other {Console, # errors on the page}}"
+browserConsoleQuote:
+  message: "Add to message"
+browserConsoleSendErrors:
+  message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
 dirSyncTitle:
@@ -3741,7 +3779,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "Metadata generation"
 metadataDescription:
-  message: "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
+  message: "The model and instructions used for workspace titles, branch names, commit messages, pull request drafts, and recaps"
 metadataSelection:
   message: "Model selection"
 metadataAutomatic:
@@ -3758,6 +3796,12 @@ metadataModelHint:
   message: "Only this model is used. If it fails, Kaji does not try another model"
 metadataModelPlaceholder:
   message: "Choose a model"
+metadataRecaps:
+  message: "Recap when you come back"
+metadataRecapsHint:
+  message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+sessionRecap:
+  message: "Recap"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
@@ -4692,6 +4736,10 @@ composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerAttachmentUploading:
   message: An attachment is still uploading. Send again once it is there.
+composerAttachmentMissing:
+  message: "{name} was not attached. Try again or remove it first."
+composerAttachmentRetry:
+  message: "Try again"
 composerAttachmentFailed:
   message: "{name} was not attached: {error}"
 composerStash:
@@ -8640,3 +8688,5 @@ shortcutPromptPrevious:
   message: Previous Message You Sent
 shortcutPromptNext:
   message: Next Message You Sent
+referenceCopy:
+  message: "Copy as reference"

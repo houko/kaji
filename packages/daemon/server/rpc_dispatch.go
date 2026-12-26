@@ -185,6 +185,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorktreeCreateReq,
 		protocol.MsgWorktreeRemoveReq,
 		protocol.MsgUsageSnapshotReq,
+		protocol.MsgUsageHistoryReq,
 		protocol.MsgPluginSettingsGetReq,
 		protocol.MsgPluginSettingsSetReq,
 		protocol.MsgPluginInvokeReq,
