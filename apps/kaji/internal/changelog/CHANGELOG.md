@@ -151,6 +151,7 @@ Agents you manage are now called sessions.
 - The studio reads the whole report of an employee who worked for a long time, instead of stopping the assignment because no report came back.
 - A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
+- The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
 
 ## 0.1.1 - 2026-12-25
 
