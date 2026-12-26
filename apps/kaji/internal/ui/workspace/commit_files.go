@@ -138,6 +138,7 @@ func fileVersionDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 					LanguageFunc: func() string { return file.Get().Path },
 					Label:        locales.DiffViewVersion(cx),
 					ReadOnly:     true,
+					FontFamily:   app.CodeFamily(),
 					FontSize:     core.Points(app.CodeSize.Get()),
 					Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				}},

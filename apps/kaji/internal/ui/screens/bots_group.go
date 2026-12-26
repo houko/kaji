@@ -911,6 +911,7 @@ func botGroupChatTab(
 																	},
 																	ui.TextView{
 																		MarkdownFunc: func() string { return item().Content },
+																		StyleOf:      theme.CodeText(app),
 																		Selectable:   true,
 																	},
 																},
@@ -1094,6 +1095,7 @@ func botGroupChatTab(
 																			txt, _ := latestTurnStream(app, item().ID)
 																			return txt
 																		},
+																		StyleOf:    theme.CodeText(app),
 																		Selectable: true,
 																	}
 																},

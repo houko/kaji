@@ -59,6 +59,8 @@ type WorkspaceCleanupConfig struct {
 	FinishedScheduleRuns bool `json:"finishedScheduleRuns" yaml:"finished_schedule_runs,omitempty"`
 	// FinishedArenaLanes deletes arena lanes that lost: archived lanes, and lanes of a group whose winner was adopted.
 	FinishedArenaLanes bool `json:"finishedArenaLanes" yaml:"finished_arena_lanes,omitempty"`
+	// FinishedSwarmWorkers deletes the worktrees of swarm workers that are done once the lead session's branch contains their commits, or the default branch when the lead is gone. A branch that was squash-merged is not provably merged and stays.
+	FinishedSwarmWorkers bool `json:"finishedSwarmWorkers" yaml:"finished_swarm_workers,omitempty"`
 	// KeepWhen is empty for the default, any_local_files.
 	KeepWhen WorkspaceCleanupKeepWhen `json:"keepWhen,omitempty" yaml:"keep_when,omitempty"`
 }
@@ -72,7 +74,7 @@ type WorkspaceCleanupRules struct {
 
 // AnyEnabled reports whether some rule can clean up a workspace.
 func (r WorkspaceCleanupRules) AnyEnabled() bool {
-	return r.Merged || r.Inactive.Days > 0 || r.FinishedScheduleRuns || r.FinishedArenaLanes
+	return r.Merged || r.Inactive.Days > 0 || r.FinishedScheduleRuns || r.FinishedArenaLanes || r.FinishedSwarmWorkers
 }
 
 // EffectiveKeepWhen resolves an empty or unknown KeepWhen to the safest level.
@@ -184,6 +186,7 @@ const (
 	CleanupReasonInactive    WorkspaceCleanupReason = "inactive"
 	CleanupReasonScheduleRun WorkspaceCleanupReason = "schedule_run"
 	CleanupReasonArenaLane   WorkspaceCleanupReason = "arena_lane"
+	CleanupReasonSwarmWorker WorkspaceCleanupReason = "swarm_worker"
 	// CleanupReasonManual is a workspace the user picked by hand.
 	CleanupReasonManual WorkspaceCleanupReason = "manual"
 )

@@ -250,7 +250,8 @@ func run(shell string, at attempt, command, mark string, timeout time.Duration) 
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("%s attempt timed out after %s", at.kind, timeout)
 	}
-	if err != nil {
+	// ErrWaitDelay is a shell that succeeded, while a program its profile left in the background still holds the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return nil, fmt.Errorf("%s attempt: %w: %s", at.kind, err, truncate(stderr.String(), 500))
 	}
 	return parse(stdout.Bytes(), mark)

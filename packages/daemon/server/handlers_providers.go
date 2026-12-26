@@ -237,7 +237,7 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 	if err != nil {
 		return protocol.DaemonConfig{}, err
 	}
-	d.replaceProviders(saved)
+	d.replaceProviders()
 	return saved, nil
 }
 
@@ -248,8 +248,11 @@ func (d *Daemon) registerOptionProviders(reg *providers.Registry) {
 	}
 }
 
-// replaceProviders rebuilds the provider registry from cfg and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish.
-func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
+// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
+func (d *Daemon) replaceProviders() {
+	d.replaceProvidersMu.Lock()
+	defer d.replaceProvidersMu.Unlock()
+	cfg := d.cfgMgr.Config()
 	old := d.providers
 	d.providers = d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(d.providers, cfg)

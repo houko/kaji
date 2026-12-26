@@ -59,6 +59,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 			headerRun(cx, app),
 			headerAutomations(cx, app),
 			divider(),
+			repositoriesButton(cx, app),
 			branchMenu(cx, app),
 			shipControls(cx, app, shipToolbar),
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}},

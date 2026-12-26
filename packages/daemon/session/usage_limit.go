@@ -309,15 +309,12 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 
 // turnPrompt finds the prompt that started turn turnID: a user message, an earlier continuation, a goal turn's directive, or a message another session sent.
 func (m *Manager) turnPrompt(sessionID, turnID string) (string, []protocol.SessionAttachment, bool) {
-	rows, _, err := m.store.FetchTimelineTail(sessionID, 500, false)
+	rows, err := m.store.TurnRows(sessionID, turnID)
 	if err != nil {
 		return "", nil, false
 	}
 	for _, r := range rows {
 		it := r.Item
-		if it.TurnID != turnID {
-			continue
-		}
 		switch {
 		case it.Type == protocol.TimelineUserMessage && !isSteerRow(it), it.Type == protocol.TimelineUsageResumed, it.Type == protocol.TimelineGoalTurn:
 			return it.Text, it.Attachments, true

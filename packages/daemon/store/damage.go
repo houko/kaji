@@ -18,6 +18,13 @@ type UnreadableRow struct {
 	Cwd string
 }
 
+// tellUnreadable logs a row that a list leaves out. The lists are read all the time; once per row is enough.
+func (s *Store) tellUnreadable(table, id string, err error) {
+	if _, told := s.toldUnreadable.LoadOrStore(table+"/"+id, true); !told {
+		log.Printf("store: left out %s %s, whose record cannot be read: %v", table, id, err)
+	}
+}
+
 // stringBytes returns a read-only byte slice view of s with zero allocation.
 // The caller must not mutate the returned slice and s must remain live while it is used.
 func stringBytes(s string) []byte {
@@ -42,10 +49,7 @@ func scanRecords[T any](s *Store, table string, rows *sql.Rows) ([]T, []Unreadab
 		out = append(out, zero)
 		if err := json.Unmarshal(stringBytes(raw), &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
-			// The lists are read all the time; once per row is enough.
-			if _, told := s.toldUnreadable.LoadOrStore(table+"/"+row.ID, true); !told {
-				log.Printf("store: left out %s %s, whose record cannot be read: %v", table, row.ID, err)
-			}
+			s.tellUnreadable(table, row.ID, err)
 			unreadable = append(unreadable, row)
 			continue
 		}

@@ -46,7 +46,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							ui.TextView{Markdown: q.PlanText, Selectable: true},
+							ui.TextView{Markdown: q.PlanText, StyleOf: theme.CodeText(app), Selectable: true},
 						},
 					}
 				},

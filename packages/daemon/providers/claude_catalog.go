@@ -818,13 +818,16 @@ func scanSkillDirsCached(dir string) *cachedCommandScan {
 	var files []claudeFileStamp
 	var out []protocol.SlashCommand
 	for _, e := range entries {
-		if !e.IsDir() {
+		// Claude Code follows links to skills kept elsewhere.
+		if !e.IsDir() && e.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		subDir := filepath.Join(dir, e.Name())
-		if dm := fastStat(subDir); dm.exists && dm.isDir {
-			dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
+		dm := fastStat(subDir)
+		if !dm.exists || !dm.isDir {
+			continue
 		}
+		dirs = append(dirs, claudeDirStamp{path: subDir, modNano: settledModNano(dm.modNano)})
 		path := filepath.Join(subDir, "SKILL.md")
 		fm := fastStat(path)
 		if !fm.exists {

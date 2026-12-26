@@ -26,6 +26,7 @@ const (
 // Add-project dialog tabs (Paseo add-project-flow).
 const (
 	AddProjectFolder    = "folder"
+	AddProjectGitHub    = "github"
 	AddProjectClone     = "clone"
 	AddProjectNewFolder = "new-folder"
 )
@@ -121,7 +122,9 @@ type ShellUIState struct {
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
 	ShortcutsRebind *core.Signal[int]
 	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
-	QuickTask           *core.Signal[func()]
+	QuickTask *core.Signal[func()]
+	// WindowPicture takes a picture of the window in front into the message being written, nil where the app cannot.
+	WindowPicture       *core.Signal[func()]
 	SystemKeys          *core.Signal[map[string]*core.HotKey]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
@@ -253,6 +256,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
 		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
+		WindowPicture:             core.NewSignalFunc[func()](cx, nil, nil),
 		SystemKeys:                core.NewSignalFunc[map[string]*core.HotKey](cx, nil, nil),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
@@ -1079,6 +1083,35 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, waiting func() bool
 			if done != nil {
 				done(err)
 			}
+		})
+	}()
+}
+
+// ImportProject makes a repository a project in a folder that the host chooses. waiting reports whether the user still waits for it.
+func (sh *ShellUIState) ImportProject(repo string, waiting func() bool, done func(err error)) {
+	app := sh.app
+	cl := app.Client()
+	if cl == nil {
+		done(errors.New(locales.DaemonNotConnected(app.Scope)))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
+		defer cancel()
+		resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: repo})
+		app.Scope.Post(func() {
+			if app.Client() != cl {
+				err = errors.New(locales.DaemonNotConnected(app.Scope))
+			}
+			if err == nil {
+				sh.selectCreatedProject(resp.Project, waiting())
+				if resp.Existing {
+					app.NotifyInfo(locales.ShellImportExisting(app.Scope, resp.Project.Path))
+				} else {
+					app.NotifyInfo(locales.ShellClonedInto(app.Scope, resp.Project.Path))
+				}
+			}
+			done(err)
 		})
 	}()
 }

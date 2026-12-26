@@ -69,7 +69,7 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	_ = json.Unmarshal(initRaw, &initResp)
 
 	threadID, err := rewindCodexThread(ctx, client, codexRewindInput{
-		ThreadID:          req.ProviderSession.ProviderSessionID,
+		ThreadID:          codexThreadID(req.ProviderSession.ProviderSessionID),
 		Cwd:               req.Cwd,
 		Model:             req.Model,
 		DropTurns:         req.DropTurns,

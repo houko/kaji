@@ -15,6 +15,8 @@ const (
 	TimelineToolCallBudget = 64 * 1024
 	// TimelineItemBudget bounds every other item.
 	TimelineItemBudget = 256 * 1024
+	// TimelinePageBudget bounds the JSON of the rows of one page. It is a quarter of MaxOutboundBufferBytes, so a page also fits a connection that still holds other messages.
+	TimelinePageBudget = 2 * 1024 * 1024
 
 	boundNodeCost   = 8
 	boundMarkerCost = 32

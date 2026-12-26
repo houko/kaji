@@ -28,10 +28,20 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 		Enabled:         func() bool { return d.cfgMgr.Config().RemoteDesktop },
 		SessionsEnabled: func() bool { return d.cfgMgr.Config().SessionComputerUse },
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {
+			// The desktop may take a moment to answer, which the stream does not wait for.
+			go d.screenWatchedChanged()
 			d.broadcastSessionEvent(protocol.MsgRemoteDesktopSessionsEvent, protocol.RemoteDesktopStatus{Enabled: d.cfgMgr.Config().RemoteDesktop, Sessions: sessions})
 		},
 	})
 	d.startRemoteVideo(workerBin)
+}
+
+// screenWatchedChanged keeps the display on while a client watches it or a session operates it: looking is no input, so the computer would turn it off and lock itself under their eyes. The release delay of the holder covers a client that reconnects.
+func (d *Daemon) screenWatchedChanged() {
+	// Changes can arrive out of order, so each one looks at what is so now.
+	d.screenOnMu.Lock()
+	defer d.screenOnMu.Unlock()
+	d.screenOn.Set("remote-desktop", d.remoteDesktop.ScreenWatched())
 }
 
 // remoteDesktopConfigChanged ends every stream once the host turns remote desktop off, and every session's control once it turns computer use off, which also lets back in the sessions its user stopped.

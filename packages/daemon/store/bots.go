@@ -759,6 +759,23 @@ func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protoc
 func (s *Store) SaveBotGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveBotGroupLocked(g)
+}
+
+// UpdateBotGroup changes the stored group under the write lock, so concurrent changes of different fields all survive; it reports false when the group does not exist.
+func (s *Store) UpdateBotGroup(id string, change func(*protocol.BotGroup)) (protocol.BotGroup, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, ok, err := s.getBotGroup(s.db, id)
+	if err != nil || !ok {
+		return protocol.BotGroup{}, false, err
+	}
+	change(&g)
+	saved, err := s.saveBotGroupLocked(g)
+	return saved, true, err
+}
+
+func (s *Store) saveBotGroupLocked(g protocol.BotGroup) (protocol.BotGroup, error) {
 	now := time.Now().UTC()
 	if g.CreatedAt.IsZero() {
 		g.CreatedAt = now
@@ -777,8 +794,12 @@ func (s *Store) SaveBotGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 }
 
 func (s *Store) GetBotGroup(id string) (protocol.BotGroup, bool, error) {
+	return s.getBotGroup(s.roDB(), id)
+}
+
+func (s *Store) getBotGroup(db *sql.DB, id string) (protocol.BotGroup, bool, error) {
 	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM bot_groups WHERE id = ?`, id).Scan(&raw)
+	err := db.QueryRow(`SELECT data FROM bot_groups WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.BotGroup{}, false, nil
 	}
@@ -911,7 +932,7 @@ func (s *Store) SaveBotAccessRule(rule protocol.BotAccessRule) (protocol.BotAcce
 	}
 	_, err = s.db.Exec(
 		`INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES(?,?,?,?,?,?)
-		 ON CONFLICT(bot_id, source, principal) DO UPDATE SET data=excluded.data, added_at=excluded.added_at`,
+		 ON CONFLICT(bot_id, source, principal) DO UPDATE SET id=excluded.id, data=excluded.data, added_at=excluded.added_at`,
 		rule.ID, rule.BotID, string(rule.Source), strings.ToLower(strings.TrimSpace(rule.Principal)), string(raw), rule.AddedAt.UnixNano(),
 	)
 	return rule, err
@@ -941,7 +962,8 @@ func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, erro
 func (s *Store) DeleteBotAccessRule(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?`, id)
+	// Rules added again by earlier versions carry their new id in data only.
+	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?1 OR json_extract(data, '$.id') = ?1`, id)
 	return deleted(res, err, "access rule", id)
 }
 

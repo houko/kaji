@@ -99,9 +99,9 @@ func ciCheckWatchState(c protocol.CICheck) string {
 	switch c.Conclusion {
 	case "success":
 		return "passed"
-	case "failure", "cancelled", "timed_out", "action_required", "startup_failure":
+	case "failure", "timed_out", "action_required", "startup_failure":
 		return "failed"
-	case "neutral", "skipped":
+	case "neutral", "skipped", "cancelled":
 		return "neutral"
 	}
 	if c.Status == "completed" {
@@ -148,7 +148,7 @@ func gitlabPipelineWatchState(status string) string {
 	switch {
 	case status == "success":
 		return "passed"
-	case status == "failed" || status == "canceled":
+	case status == "failed":
 		return "failed"
 	case gitlabActivePipelineStatuses[status]:
 		return "pending"

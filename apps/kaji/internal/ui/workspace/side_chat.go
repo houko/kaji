@@ -125,7 +125,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 									},
 									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 										func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-											return sideChatRow(cx, item)
+											return sideChatRow(cx, app, item)
 										}),
 									core.Show{
 										When: running,
@@ -206,9 +206,9 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // sideChatRow renders one entry of a side chat: the user's questions as outgoing bubbles, everything else as a subagent transcript does.
-func sideChatRow(cx *core.Scope, item func() protocol.TimelineRow) core.Node {
+func sideChatRow(cx *core.Scope, app *state.AppState, item func() protocol.TimelineRow) core.Node {
 	if item().Item.Type != protocol.TimelineUserMessage {
-		return subagentTimelineRow(cx, item)
+		return subagentTimelineRow(cx, app, item)
 	}
 	return chat.Message{
 		Outgoing: true,

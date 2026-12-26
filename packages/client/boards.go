@@ -39,6 +39,13 @@ func (c *Client) UpsertBoardCard(ctx context.Context, card protocol.BoardCard) (
 	return out, err
 }
 
+// AddIssueCard adds a card for issue to card.BoardID, or returns the one a board of its project already has. What card leaves empty comes from the issue and the project's issue prompt.
+func (c *Client) AddIssueCard(ctx context.Context, card protocol.BoardCard, issue protocol.ForgeIssue) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardUpsertReq, protocol.BoardCardUpsertRequest{Card: card, Issue: &issue}, &out)
+	return out, err
+}
+
 // DeleteBoardCard deletes a card.
 func (c *Client) DeleteBoardCard(ctx context.Context, cardID string) error {
 	return c.Call(ctx, protocol.MsgBoardCardDeleteReq, protocol.BoardCardDeleteRequest{CardID: cardID}, nil)

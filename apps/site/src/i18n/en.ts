@@ -205,7 +205,7 @@ export const en = {
     help: "Add --help to any command to see all of its options, and --json to get output that scripts can read.",
     groups: {
       sessions: "Sessions",
-      review: "Have a separate session review another one's changes.",
+      review: "Review and Git",
       workspaces: "Projects and workspaces",
       automation: "Automation and bots",
       hosts: "Other computers",
@@ -288,7 +288,7 @@ export const en = {
       arm64: "64-bit ARM",
     },
     terminal: "Install from a terminal",
-    terminalLinux: "Linux, 64-bit x86",
+    terminalLinux: "Linux",
     terminalWindows: "Windows PowerShell",
     cli: "Only the command line tool",
     cliText: "One file for servers and scripts. The desktop app already includes it.",

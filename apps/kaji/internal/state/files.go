@@ -138,18 +138,28 @@ func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 			return
 		}
 		s.Scope.Post(func() {
-			ws := s.SelectedWorkspace()
-			_, open := s.updateOpenTab(path, func(t *OpenFileTab) { t.SubscriptionID = sub.SubscriptionID })
-			if !open || ws == nil || filepath.Clean(ws.Cwd) != filepath.Clean(cwd) {
-				// The tab closed or the workspace changed while subscribing.
+			if s.Client() != cl {
+				return
+			}
+			selected, kept := s.workspaceSelected(cwd), false
+			if selected {
+				s.updateOpenTab(path, func(t *OpenFileTab) {
+					if t.SubscriptionID == "" {
+						t.SubscriptionID, kept = sub.SubscriptionID, true
+					}
+				})
+			}
+			if !kept {
+				// The tab closed or the workspace changed while subscribing, or the user left the workspace and came back, and the tab has the subscription asked for before.
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 					_ = cl.UnsubscribeFile(ctx, sub.SubscriptionID)
 				}()
-				return
 			}
-			s.applyFileVersion(path, sub.Initial)
+			if selected {
+				s.applyFileVersion(path, sub.Initial)
+			}
 		})
 	}()
 	for _, t := range s.OpenFiles.GetUntracked() {
@@ -159,10 +169,10 @@ func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 	}
 }
 
-// loadTabData loads the bytes an image or Office tab shows.
+// loadTabData loads the bytes an image or Office tab shows, unless it has them.
 func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 	doc := t.Office()
-	if !doc && !isImagePath(t.Path) || doc && t.Data != nil {
+	if !doc && !isImagePath(t.Path) || t.Data != nil {
 		return
 	}
 	set := func(data []byte, problem string) {
@@ -242,7 +252,7 @@ func (s *AppState) unsubscribeOpenFiles(tabs []OpenFileTab) {
 	}()
 }
 
-// resubscribeOpenFiles re-establishes subscriptions after a reconnect (they live per connection) and reconciles each tab with the version now on disk.
+// resubscribeOpenFiles re-establishes subscriptions after a reconnect (they live per connection) or the return to a workspace (they end when the user leaves it) and reconciles each tab with the version now on disk.
 func (s *AppState) resubscribeOpenFiles() {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
@@ -575,10 +585,10 @@ func (s *AppState) OpenFileReference(l chatview.Link) {
 	s.openFileReveal(EditorReveal{Path: l.Path, Line: l.Line, Column: max(l.Column-1, 0), EndLine: max(l.EndLine, l.Line), EndColumn: l.EndColumn})
 }
 
-// openFileReveal opens the file of r with r selected. Only the source has lines, so the file shows it whatever its kind usually opens as.
+// openFileReveal opens the file of r with r selected. Only the source and a table can show a place in the text, so any other file shows its source, whatever its kind usually opens as.
 func (s *AppState) openFileReveal(r EditorReveal) {
 	s.OpenFile(r.Path)
-	s.setSourceView(r.Path, true)
+	s.setSourceView(r.Path, PreviewKind(r.Path, "") != "table")
 	s.EditorReveal.Set(r)
 }
 
