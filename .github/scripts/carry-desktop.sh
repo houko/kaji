@@ -16,10 +16,25 @@ patterns=()
 (( ${#patterns[@]} )) || exit 0
 
 mkdir -p "$folder"
-args=()
-for pattern in "${patterns[@]}"; do args+=(--pattern "$pattern"); done
 # NSGo writes the install scripts of all platforms on every build, for the version it builds. The one of a platform that is not built would ask for an installer nobody uploads, so the carried one takes its place.
-gh release download --repo "$GITHUB_REPOSITORY" --dir "$folder" --clobber "${args[@]}"
+# A connection to GitHub's storage sometimes slows to a crawl while a new one is fast, so curl gives up below 200 kB/s and goes on from there with a new one.
+fetch() {
+  local file="$folder/$1" try
+  rm -f "$file"
+  for try in {1..20}; do
+    if curl -fsSL -C - --connect-timeout 20 --speed-limit 200000 --speed-time 20 -o "$file" "$2"; then return; fi
+    echo "$1: the download stopped, try $try" >&2
+    sleep 1
+  done
+  return 1
+}
+assets=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.url)"')
+while read -r name url; do
+  for pattern in "${patterns[@]}"; do
+    # shellcheck disable=SC2053 # The pattern is one.
+    if [[ "$name" == $pattern ]]; then fetch "$name" "$url"; break; fi
+  done
+done <<< "$assets"
 
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]}"; do

@@ -6,19 +6,12 @@ trap 'rm -rf "$dir"' EXIT
 mkdir "$dir/bin" "$dir/latest"
 export GITHUB_REPOSITORY=yldm-ai/kaji LATEST="$dir/latest" PATH="$dir/bin:$PATH"
 
-# Stands in for "gh release download", with the latest release in $LATEST.
+# Stands in for "gh release view", with the latest release in $LATEST.
 cat > "$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-clobber=
-while (( $# )); do
-  case "$1" in
-    --clobber) clobber=yes ;;
-    --dir) folder=$2; shift ;;
-    --pattern) for file in "$LATEST"/$2; do [[ ! -e "$file" || -e "$folder/${file##*/}" && -z "$clobber" ]] || cp "$file" "$folder"; done; shift ;;
-  esac
-  shift
-done
+[[ "$1 $2" == 'release view' ]]
+for file in "$LATEST"/*; do echo "${file##*/} file://$file"; done
 GH
 chmod +x "$dir/bin/gh"
 
