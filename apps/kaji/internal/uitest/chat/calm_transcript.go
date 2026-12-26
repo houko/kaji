@@ -113,6 +113,10 @@ func calmConversation(t *testing.T, cl *client.Client) string {
 	if err := cl.AbortSession(ctx, stopped); err != nil {
 		t.Fatal(err)
 	}
+	// The news names a publish, for which the demo agent asks permission. The workspace then moves to another group of the sidebar, so its row can be pressed only after that.
+	if !fixture.Poll(20*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, lead).PendingPermissions) == 1 }) {
+		t.Fatal("the lead session does not ask for permission")
+	}
 	return res.Workspace.ID
 }
 

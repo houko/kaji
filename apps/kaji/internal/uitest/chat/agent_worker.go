@@ -44,7 +44,8 @@ func AgentWorker(t *testing.T) {
 			st.ApplyAgentWorker(protocol.AgentWorkerStatus{SessionID: st.SelectedSessionID.GetUntracked(), Worker: w})
 		})
 	}
-	started, turn := time.Now().Add(-2*time.Hour), time.Now().Add(-3*time.Minute)
+	// Half a minute past the whole value, since the app's clock may be a moment behind this one.
+	started, turn := time.Now().Add(-2*time.Hour-30*time.Second), time.Now().Add(-3*time.Minute-30*time.Second)
 	w := protocol.AgentWorker{PID: 4711, Version: "0.1.1.4", State: protocol.WorkerRunning, StartedAt: &started, TurnID: "turn-7", TurnStartedAt: &turn, Outdated: true, DaemonPID: 42, DaemonVersion: "0.1.1.5"}
 	apply(&w)
 	app.WaitFor("id:chat-more-worker >> text:Working · v0.1.1.4", 3*time.Second)
