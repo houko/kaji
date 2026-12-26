@@ -29,6 +29,20 @@ The queue is stored, so a restarted daemon goes on with it. The lead gets one me
 
 A new worker counts on top of the CPU and load readings for a minute, since those rise slowly, and stops counting as soon as it ends. Two leads with swarms at the same time share that count, so they do not fill a host twice.
 
+## What a task may ask for
+
+| Field of a task | Meaning |
+| --- | --- |
+| `nodeSelector` | Labels the host must have, such as `{"os": "linux", "gpu": "yes"}`. |
+| `tolerations` | Taints the task accepts: `key`, `key=value`, or `*` for all. Naming a `host` accepts its taints. |
+| `cpu`, `memoryGb` | Room to set aside on the host, one core and 1 GB when omitted. The worker is not limited to it. |
+| `priority` | -100 to 100. Higher ones start first. |
+| `preempt` | The task may pause a running worker of lower priority in the same swarm when no host has room. |
+
+A paused worker goes on later in the same session and worktree. So does one that failed, up to `retries` times (2 unless the swarm says otherwise, at most 5), after 30 seconds and then twice as long each time, up to 5 minutes. Usage limits, refused logins and other errors that only repeat are not tried again. When a host stays out of reach, its tasks start over on another one, which counts as a retry.
+
+**Settings > Workspace cleanup** has a rule that removes the worktrees of finished workers once the lead's branch or the default branch contains their commits.
+
 ## Watching a swarm
 
 | Command | Shows |
