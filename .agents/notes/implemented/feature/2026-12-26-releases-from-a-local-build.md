@@ -35,7 +35,7 @@ Only the repository `yldm-ai/kaji` on github.com can be the source, because daem
 - A test that fails on the computer that runs the rollout holds back all releases from there until it is fixed. A release also comes some minutes later.
 - The commands for macOS are not signed with a Developer ID or notarized, so macOS may ask again for permissions it had granted. The notes of the release say so.
 - A build that fails on a node stays on GitHub as a prerelease and uses up its number. The workflow does not release the same commit again; the next merge gets the next number.
-- Each release copies about 0.5 GB of desktop files from the one before.
+- Each release uploads about 0.6 GB of desktop files of the one before again. They are kept in `carried` in the work directory under their SHA-256 and only downloaded when they changed: GitHub sent an installer that was uploaded a few minutes before at 30 kB/s, twice, while the same file of an older release came at 49 MB/s.
 - A rollout and a workflow run at the same time can pick the same number. The one that comes second stops at the existing tag, and the rollout builds again with the next number.
 
 ## Verification
