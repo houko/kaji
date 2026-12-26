@@ -349,6 +349,9 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if in.git.Unpushed > 0 && d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, ws.BaseBranch) {
 		in.git.Unpushed = 0
 	}
+	if rules, _ := cc.rules(ws); rules.FinishedSwarmWorkers && st.Known {
+		in.swarmTaken = d.swarmWorkTaken(ctx, ws, st.Status)
+	}
 	return in
 }
 

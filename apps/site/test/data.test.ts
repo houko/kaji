@@ -7,6 +7,7 @@ import {
   detectPlatform,
   findFile,
   INSTALL_COMMANDS,
+  installerVersion,
   ReleaseSchema,
   type Platform,
 } from "../src/data/releases";
@@ -115,6 +116,26 @@ describe("downloads", () => {
   ])("finds the %s %s package, not its checksum", (platform, format, name) => {
     expect(findFile(release, platform, format)?.name).toBe(name);
     expect(findFile(undefined, platform, format)).toBeUndefined();
+  });
+
+  it("reads the version of an installer that an earlier release built", () => {
+    const [dmg, command] = ["kaji-0.1.1.24-macos-arm64.dmg", "kaji-cli-linux-amd64"].map((name) => ({
+      name,
+      size: 1,
+      browser_download_url: `https://example.com/${name}`,
+    }));
+    expect(installerVersion(dmg!)).toBe("0.1.1.24");
+    expect(installerVersion(command!)).toBeUndefined();
+  });
+
+  it("offers the command line tool for every system a release builds it for", () => {
+    expect(CLI_FILES.map((file) => file.url.split("/").at(-1))).toEqual([
+      "kaji-cli-darwin-arm64",
+      "kaji-cli-darwin-amd64",
+      "kaji-cli-linux-amd64",
+      "kaji-cli-linux-arm64",
+      "kaji-cli-windows-amd64.exe",
+    ]);
   });
 
   it("uses addresses that follow the latest release", () => {
