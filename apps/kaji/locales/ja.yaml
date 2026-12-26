@@ -6628,6 +6628,8 @@ remoteDesktopFull:
   message: "全画面"
 remoteDesktopFullLeave:
   message: "全画面を終了"
+remoteDesktopSaving:
+  message: "データ通信量を減らす"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:

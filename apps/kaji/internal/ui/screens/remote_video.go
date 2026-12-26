@@ -40,6 +40,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		Trackpad:         func() bool { return touch && rd.Touch.Get() == state.RemoteTouchPad },
 		Muted:            rd.Muted.Get,
 		PreferSharp:      rd.Sharp.Get,
+		SaveData:         rd.Saving.Get,
 		PrivacyScreen:    rd.Private.Get,
 		Labels:           remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
 		Describe: func(err error, _ bool) string {
@@ -55,6 +56,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				rd.CancelTransfer = session.CancelTransfer
 				rd.HasSound.Set(session.HasAudio())
 				rd.CanSharp.Set(session.CanPreferSharp())
+				rd.CanSave.Set(session.CanSaveData())
 				rd.CanPrivate.Set(session.CanPrivacyScreen())
 				var give func(state.RemoteClip) error
 				if byHand && session.SendsClipboard() {

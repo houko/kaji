@@ -165,7 +165,9 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get() },
+						When: func() bool {
+							return rd.CanSharp.Get() || rd.CanSave.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get()
+						},
 						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, app) },
 					},
 				},
@@ -365,6 +367,15 @@ func remoteOptions(cx *core.Scope, app *state.AppState) core.Node {
 					Checked:         rd.Sharp.Get,
 					NoCloseOnSelect: true,
 					OnSelect:        func() { _ = rd.Sharp.Set(!rd.Sharp.GetUntracked()) },
+				}
+			}},
+			core.Show{When: rd.CanSave.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:          "remote-desktop-saving",
+					TextFunc:        func() string { return locales.RemoteDesktopSaving(cx) },
+					Checked:         rd.Saving.Get,
+					NoCloseOnSelect: true,
+					OnSelect:        func() { _ = rd.Saving.Set(!rd.Saving.GetUntracked()) },
 				}
 			}},
 			core.Show{When: rd.CanPrivate.Get, Then: func(cx *core.Scope) core.Node {
