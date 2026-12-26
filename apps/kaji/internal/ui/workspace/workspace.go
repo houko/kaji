@@ -97,6 +97,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
 	conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
+	conversation.reading.follow(cx, "main", func() bool {
+		return app.ActiveNav.Get() == state.NavWorkspace && (app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat)
+	})
 	conversation.followPromptKeys(cx, state.ChatPaneMain)
 
 	repository := newRepositoryPane(cx, app)

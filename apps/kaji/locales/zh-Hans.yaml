@@ -5874,6 +5874,8 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+chatUnreadLine:
+  message: 以下为新内容
 messageCopied:
   message: "已复制消息"
 messageEdit:

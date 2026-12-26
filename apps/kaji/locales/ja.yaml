@@ -5874,6 +5874,8 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+chatUnreadLine:
+  message: ここから未読
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:

@@ -3529,6 +3529,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
+	s.Chat.Read.forget(id)
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
