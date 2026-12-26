@@ -40,9 +40,11 @@ Agents you manage are now called sessions.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - When checks fail on a pull request that a session opened, or that you opened from its workspace, the session hears of them once per run and stops after three failed runs in a row; Settings > General switches this off.
+- On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
+- In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
@@ -53,6 +55,7 @@ Agents you manage are now called sessions.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - A session you come back to marks where the messages begin that arrived while you were away.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- A workspace on a plain folder with several git repositories below it lists them with their branches and changes instead of saying that it is not a git repository, and `kaji checkout repositories` does the same.
 - `kaji cloud` creates machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine once you accept the price, lets placement put work on them, and destroys them when they are idle.
 - When a session works in another worktree than its own, its conversation says so and opens that worktree as a workspace.
 - `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.

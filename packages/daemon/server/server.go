@@ -2395,6 +2395,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
 
+	case protocol.MsgFolderRepositoriesReq:
+		var req protocol.FolderRepositoriesRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
+
 	case protocol.MsgCheckoutSwitchReq:
 		var req struct {
 			Cwd    string `json:"cwd"`

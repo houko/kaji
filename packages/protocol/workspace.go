@@ -132,11 +132,14 @@ type CheckoutStatus struct {
 	StagedCount   int              `json:"stagedCount,omitempty"`
 	ModifiedCount int              `json:"modifiedCount,omitempty"`
 	Untracked     int              `json:"untrackedCount,omitempty"`
+	ChangedFiles  int              `json:"changedFiles,omitempty"` // files that are staged, modified, untracked or in conflict, each once; 0 from an older daemon
 	Additions     int              `json:"additions,omitempty"`
 	Deletions     int              `json:"deletions,omitempty"`
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
 	HeadSHA       string           `json:"headSha,omitempty"`
+	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
+	HasOrigin bool `json:"hasOrigin,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).

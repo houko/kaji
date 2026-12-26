@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -155,15 +156,18 @@ func newDaemonStartCmd() *cobra.Command {
 			if listen != "" {
 				extra = append(extra, "--listen", listen)
 			}
+			timeout := time.Duration(timeoutSec) * time.Second
+			moved := startInDesktopSession(exe, extra, timeout)
 			res, err := control.Start(control.StartOptions{
 				Home:    cmdutil.FlagHome,
 				Binary:  exe,
 				Args:    extra,
-				Timeout: time.Duration(timeoutSec) * time.Second,
+				Timeout: timeout,
 			})
 			if err != nil {
 				return err
 			}
+			res.Spawned = res.Spawned || moved
 			action := "already_running"
 			if res.Spawned {
 				action = "started"
@@ -181,6 +185,18 @@ func newDaemonStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "", "Listen address (default from config.yaml, 127.0.0.1:6767)")
 	cmd.Flags().IntVar(&timeoutSec, "timeout", int(control.DefaultStartTimeout/time.Second), "Readiness deadline in seconds")
 	return cmd
+}
+
+// startInDesktopSession runs this very command in the desktop session of a Mac that it was called on over SSH, so the daemon's agents reach the login keychain. It is false when the daemon runs already or has to be started from here.
+func startInDesktopSession(exe string, extra []string, timeout time.Duration) bool {
+	if inst, ok, err := control.Find(cmdutil.FlagHome); err != nil || ok && inst.Healthy {
+		return false
+	}
+	argv := []string{exe, "daemon", "start", "--timeout", strconv.Itoa(int(timeout / time.Second))}
+	if cmdutil.FlagHome != "" {
+		argv = append(argv, "--home", cmdutil.FlagHome)
+	}
+	return service.StartInDesktopSession(append(argv, extra...), timeout+5*time.Second)
 }
 
 func NewDaemonStatusCmd() *cobra.Command {
