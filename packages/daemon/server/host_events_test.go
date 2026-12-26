@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,16 +264,13 @@ func TestPlacementIsReported(t *testing.T) {
 		here.conn.placer.Refresh(ctx)
 		return !slices.ContainsFunc(here.conn.placer.Status(ctx).Hosts, func(h protocol.PlacementHost) bool { return h.Reason == "" })
 	})
-	var done atomic.Bool
+	created := make(chan error, 1)
 	go func() {
-		defer done.Store(true)
 		_, err := here.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: here.repo, CreateWorktree: true, Placement: &protocol.PlacementRequest{}, InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Sort the list"}, InitialPrompt: "hello"})
-		if err != nil {
-			t.Error(err)
-		}
+		created <- err
 	}()
 	queued := nextControlEvent(t, events, "the wait", func(protocol.HookEvent) bool { return true })
-	if queued.Type != protocol.HookPlacementQueued || len(queued.Placement.Reasons) != 2 || queued.Placement.Title != "Sort the list" || done.Load() {
+	if queued.Type != protocol.HookPlacementQueued || len(queued.Placement.Reasons) != 2 || queued.Placement.Title != "Sort the list" || len(created) > 0 {
 		t.Fatalf("event = %+v %+v", queued, queued.Placement)
 	}
 	if q := here.hostEvents.details(ctx).Queue; len(q) != 1 || q[0].Title != "Sort the list" {
@@ -287,6 +283,10 @@ func TestPlacementIsReported(t *testing.T) {
 	}
 	if q := here.hostEvents.details(ctx).Queue; len(q) != 0 {
 		t.Errorf("queue = %+v", q)
+	}
+	// The event is sent before the answer, which the end of the test would cancel.
+	if err := <-created; err != nil {
+		t.Error(err)
 	}
 }
 
