@@ -276,6 +276,11 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
+	// The pages share the column, so each starts at its top rather than where the one before was. A setting that is opened scrolls itself into view after this.
+	cx.Effect(func() {
+		app.SettingsSection.Get()
+		cx.Untrack(func() { scroll.scroll.ScrollTo(core.Point{}, false) })
+	})
 	motion.RevealChapter.Provide(cx, app.SettingsHighlight.Get)
 	relayInventory.Provide(cx, fromMap)
 	// Suppress the duplicate title in the first section.

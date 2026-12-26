@@ -14,18 +14,19 @@ import (
 const (
 	// ReleaseDelay keeps the assertion briefly after the last lease ends, so a session finishing one turn and starting the next, or a schedule handing over to its session, does not drop and respawn it.
 	ReleaseDelay = 30 * time.Second
-	// retryMin and retryMax bound the backoff between attempts to take an assertion that failed or whose helper process exited.
+	// retryMin and retryMax bound the backoff between attempts to take an assertion that failed, that is only partial, or whose helper process exited.
 	retryMin = 5 * time.Second
 	retryMax = 5 * time.Minute
 )
 
-// Assertion is a held OS sleep assertion. Release drops it and may be called once.
+// Assertion is a held OS sleep assertion. Release drops it and may be called once. Partial reports that a desktop on the computer can still put it to sleep: the Holder keeps such an assertion and goes on asking for a better one.
 type Assertion interface {
 	Release()
+	Partial() bool
 }
 
-// acquireFunc takes an OS sleep assertion. lost is called, from another goroutine, when the assertion ends without Release (its helper process exited).
-type acquireFunc func(lost func(error)) (Assertion, error)
+// AcquireFunc takes an OS sleep assertion. Linux and Windows return one only once the system has granted it. macOS returns one as soon as its helper caffeinate has started, which macOS does not refuse. lost is called, from another goroutine, when the assertion ends without Release (its helper process exited).
+type AcquireFunc func(lost func(error)) (Assertion, error)
 
 // afterFunc runs fn after d; the returned func cancels it, as time.AfterFunc's Stop does.
 type afterFunc func(d time.Duration, fn func()) func() bool
@@ -48,15 +49,19 @@ type Holder struct {
 	stopRetry   func() bool
 	retryDelay  time.Duration
 
-	acquire   acquireFunc
+	acquire   AcquireFunc
 	after     afterFunc
 	delay     time.Duration
 	supported bool
 }
 
-// NewHolder returns a Holder in mode that takes real OS assertions. onChange, if set, hears every change of the status, outside the Holder's lock.
-func NewHolder(mode protocol.KeepAwakeMode, onChange func(protocol.KeepAwakeStatus)) *Holder {
-	return newHolder(mode, acquireAssertion, func(d time.Duration, fn func()) func() bool { return time.AfterFunc(d, fn).Stop }, ReleaseDelay, assertionSupported, onChange)
+// NewHolder returns a Holder in mode that takes real OS assertions, or those of acquire unless it is nil. onChange, if set, hears every change of the status, outside the Holder's lock.
+func NewHolder(mode protocol.KeepAwakeMode, acquire AcquireFunc, onChange func(protocol.KeepAwakeStatus)) *Holder {
+	supported := true
+	if acquire == nil {
+		acquire, supported = acquireAssertion, assertionSupported
+	}
+	return newHolder(mode, acquire, func(d time.Duration, fn func()) func() bool { return time.AfterFunc(d, fn).Stop }, ReleaseDelay, supported, onChange)
 }
 
 // NewDisplayHolder returns a Holder that keeps the display on, and with it the lock screen away, while it has leases. It does not follow the keep-awake setting, which is about sleep.
@@ -64,7 +69,7 @@ func NewDisplayHolder() *Holder {
 	return newHolder(protocol.KeepAwakeSession, acquireDisplayAssertion, func(d time.Duration, fn func()) func() bool { return time.AfterFunc(d, fn).Stop }, ReleaseDelay, assertionSupported, nil)
 }
 
-func newHolder(mode protocol.KeepAwakeMode, acquire acquireFunc, after afterFunc, delay time.Duration, supported bool, onChange func(protocol.KeepAwakeStatus)) *Holder {
+func newHolder(mode protocol.KeepAwakeMode, acquire AcquireFunc, after afterFunc, delay time.Duration, supported bool, onChange func(protocol.KeepAwakeStatus)) *Holder {
 	h := &Holder{
 		mode:      mode,
 		leases:    make(map[string]struct{}),
@@ -157,7 +162,7 @@ func (h *Holder) Close() {
 }
 
 func (h *Holder) statusLocked() protocol.KeepAwakeStatus {
-	return protocol.KeepAwakeStatus{Mode: h.mode, Active: h.held != nil, Supported: h.supported, Error: h.err}
+	return protocol.KeepAwakeStatus{Mode: h.mode, Active: h.held != nil, Partial: h.held != nil && h.held.Partial(), Supported: h.supported, Error: h.err}
 }
 
 func (h *Holder) wantLocked() bool {
@@ -191,7 +196,7 @@ func (h *Holder) update(change func()) {
 func (h *Holder) reconcileLocked() {
 	if h.wantLocked() {
 		h.cancelReleaseLocked()
-		if h.held == nil && h.stopRetry == nil {
+		if (h.held == nil || h.held.Partial()) && h.stopRetry == nil {
 			h.takeLocked()
 		}
 		return
@@ -224,18 +229,25 @@ func (h *Holder) releaseAfterDelay(gen uint64) {
 	}
 }
 
+// takeLocked asks for an assertion, which replaces a partial one that is held. A failure leaves the partial one in place.
 func (h *Holder) takeLocked() {
 	var a Assertion
 	a, err := h.acquire(func(err error) { h.update(func() { h.lostLocked(a, err) }) })
 	if err != nil {
 		slog.Warn("keep awake: could not hold sleep assertion", "err", err)
-		h.err = err.Error()
+		if h.held == nil {
+			h.err = err.Error()
+		}
 		h.scheduleRetryLocked()
 		return
 	}
+	h.releaseLocked()
 	h.held = a
 	h.heldAt = time.Now()
 	h.err = ""
+	if a.Partial() {
+		h.scheduleRetryLocked()
+	}
 }
 
 // lostLocked handles an assertion that ended without Release: its helper exited, so the host may sleep again until a retry succeeds.
@@ -244,7 +256,7 @@ func (h *Holder) lostLocked(a Assertion, err error) {
 		return
 	}
 	h.held = nil
-	// A helper that dies soon after starting (no session bus for systemd-inhibit, say) keeps backing off instead of respawning every retryMin; one that held for a while starts over.
+	// A helper that dies soon after starting (caffeinate killed over and over, say) keeps backing off instead of respawning every retryMin; one that held for a while starts over.
 	if time.Since(h.heldAt) >= retryMax {
 		h.retryDelay = 0
 	}

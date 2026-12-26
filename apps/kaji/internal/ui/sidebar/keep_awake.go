@@ -16,13 +16,18 @@ func keepAwakeIndicator(cx *core.Scope, app *state.AppState, done func()) core.N
 		When: func() bool { return keepAwakeShown(app) },
 		Then: func(cx *core.Scope) core.Node {
 			return motion.Action{
-				TestID:   "sidebar-keep-awake",
-				TextFunc: func() string { return locales.DaemonKeepAwakeActive(cx) },
-				Icon:     lucide.Coffee,
-				Variant:  ui.ButtonGhost,
-				Size:     ui.SizeSmall,
-				Tint:     func() core.Color { return theme.DotWarning(cx.Dark()) },
-				Style:    core.Style{Width: core.Pct(100), JustifyContent: core.JustifyStart},
+				TestID: "sidebar-keep-awake",
+				TextFunc: func() string {
+					if app.Lifecycle.KeepAwake.Get().Partial {
+						return locales.DaemonKeepAwakePartialNotice(cx)
+					}
+					return locales.DaemonKeepAwakeActive(cx)
+				},
+				Icon:    lucide.Coffee,
+				Variant: ui.ButtonGhost,
+				Size:    ui.SizeSmall,
+				Tint:    func() core.Color { return theme.DotWarning(cx.Dark()) },
+				Style:   core.Style{Width: core.Pct(100), JustifyContent: core.JustifyStart},
 				OnPress: func() {
 					done()
 					app.OpenSetting("daemon.keep-awake")
