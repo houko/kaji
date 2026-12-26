@@ -68,6 +68,9 @@ type LiveState struct {
 	shown       widget.ActivityContent
 	shownKey    liveActivityKey
 	hasShownKey bool
+	// shortcuts is the app icon's menu as the system has it from this run.
+	shortcuts    []core.Shortcut
+	hasShortcuts bool
 	// dismissed is set once the user swiped the activity away: it stays away until nothing runs.
 	dismissed bool
 	// seen holds the conversations the activity followed, whose end it may tell.
@@ -176,6 +179,7 @@ func newLiveState(cx *core.Scope, s *AppState) *LiveState {
 			l.remember(v.hosts)
 			l.publishActivity(v)
 			l.publishWidget(v)
+			l.publishShortcuts(v)
 		})
 	})
 	l.schedule()

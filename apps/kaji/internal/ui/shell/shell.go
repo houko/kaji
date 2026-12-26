@@ -233,6 +233,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.WatchPendingPromptLinks(cx)
 	openLinks := func(links []string) {
 		for _, u := range links {
+			// The app icon's menu opens the page of a new conversation.
+			if dictate, ok := state.ParseComposeLink(u); ok {
+				app.OpenComposeLink(dictate)
+				continue
+			}
 			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 			if link, err := state.ParsePromptLink(u); err != nil {
 				app.NotifyError(state.PromptLinkErrorText(cx, err))

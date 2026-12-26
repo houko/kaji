@@ -179,6 +179,8 @@ type ShellUIState struct {
 	HostsOpen   *core.Signal[bool]
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
+	// ComposeDictate has that page start listening once it is known who the text goes to.
+	ComposeDictate *core.Signal[bool]
 	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
 	StaffID *core.Signal[string]
 	// Studio is the company state the compact layout's pages share (StudioFor), nil on a wide window.
@@ -287,6 +289,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ComposeOpen:               core.NewSignal(cx, false),
 		StaffID:                   core.NewSignal(cx, ""),
 		ComposeTo:                 core.NewSignal(cx, ComposeTarget{}),
+		ComposeDictate:            core.NewSignal(cx, false),
 		Studio:                    core.NewSignal[*StudioState](cx, nil),
 		phoneTab:                  core.NewSignalFunc(cx, MobileTabControl, nil),
 		phoneRoutes:               core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),

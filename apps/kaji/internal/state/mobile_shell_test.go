@@ -25,7 +25,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
 	s.Shell = &ShellUIState{
 		app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), StaffID: core.NewSignal(cx, ""), StudioOrder: core.NewSignal(cx, ""),
-		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}),
+		ComposeOpen: core.NewSignal(cx, false), ComposeTo: core.NewSignal(cx, ComposeTarget{}), ComposeDictate: core.NewSignal(cx, false),
 		phoneTab: core.NewSignal(cx, MobileTabControl), phoneRoutes: core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]), phoneDetail: core.NewSignal(cx, PhoneRoute{}),
 	}
 	s.Shell.watchPhone(cx)

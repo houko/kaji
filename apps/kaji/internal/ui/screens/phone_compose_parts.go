@@ -123,6 +123,17 @@ func workMic(cx *core.Scope, w *workCompose) core.Node {
 			}
 		})
 	})
+	// A page opened to be dictated to listens as soon as it knows who the text goes to.
+	cx.Effect(func() {
+		if w.app.Shell.ComposeDictate.Get() && w.to.Get().Key != "" {
+			cx.Untrack(func() {
+				w.app.Shell.ComposeDictate.Set(false)
+				if !listening.Get() {
+					press()
+				}
+			})
+		}
+	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		icon, tint, label := lucide.Mic, colors.Text, func() string { return locales.ComposerVoice(cx) }
 		if listening.Get() {

@@ -123,6 +123,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *PhoneStudio) core.Node
 				part.Set(false)
 			}
 			sh.ComposeTo.Set(state.ComposeTarget{})
+			sh.ComposeDictate.Set(false)
 		})
 	})
 	// The page may open before the host has said who there is. Who comes later joins the line, and is chosen if the page waits for them.
