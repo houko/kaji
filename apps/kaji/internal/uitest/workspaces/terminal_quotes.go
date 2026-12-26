@@ -82,7 +82,7 @@ func TerminalQuotes(t *testing.T) {
 
 	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:composer-context-attachment-terminal_quote", 5*time.Second)
-	if got := app.FindAll("id:composer-context-attachment-terminal_quote"); len(got) != 1 {
+	if got := app.Query("id:composer-context-attachment-terminal_quote"); len(got) != 1 {
 		t.Fatalf("%d quotes, want 1", len(got))
 	}
 	app.Settle()
