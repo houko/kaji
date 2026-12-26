@@ -12,8 +12,10 @@ import (
 
 func TestStoredRulesReachEverySession(t *testing.T) {
 	m, st := newTestManager(t)
-	dir := t.TempDir()
+	dirs := map[string]string{}
 	for _, p := range []string{"shop", "blog"} {
+		dir := t.TempDir()
+		dirs["ws-"+p] = dir
 		if _, err := st.SaveProject(protocol.Project{ID: p, Name: p, Path: dir}); err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +38,7 @@ func TestStoredRulesReachEverySession(t *testing.T) {
 	create := func(ws string, cfg protocol.SessionConfig) protocol.SessionSnapshot {
 		t.Helper()
 		cfg.Provider = "demo"
-		a, err := m.Create(protocol.CreateSessionRequest{WorkspaceID: ws, Cwd: dir, Config: cfg})
+		a, err := m.Create(protocol.CreateSessionRequest{WorkspaceID: ws, Cwd: dirs[ws], Config: cfg})
 		if err != nil {
 			t.Fatal(err)
 		}
