@@ -104,11 +104,25 @@ kaji cloud destroy <node>
 ```
 
 - Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
+- Every provider has its own daily budget of 30 USD by default, and `kaji cloud list` shows each one. A node is refused if the provider's nodes could then cost more, today or on a full day. The budget counts the list price of machines by UTC day; disks, addresses, traffic and nodes without a price in USD are not in it.
+- Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
 - A new node has no agent CLIs, sign-ins or projects, and it gets work only once it has what the work needs. `--setup` runs your shell script on the node first, and `--repo` clones a repository there.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
+
+Region, machine type, allowed types, budget and images of each provider are set in `config.yaml` on the daemon's computer:
+
+```sh
+kaji daemon config set cloud.gcp.daily_budget_usd 50
+kaji daemon config set cloud.gcp.region europe-west4                         # default: asia-northeast1
+kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "*" allows every type
+kaji daemon config set cloud.gcp.images '{base: kaji-base, go: "kaji-go-{arch}"}'
+kaji daemon config set cloud.gcp.image base                                  # for nodes created without --image
+```
+
+An image is a family in your own project or `projects/PROJECT/global/images/[family/]NAME`. Make language images from the base one, on Ubuntu with cloud-init, run `cloud-init clean` before you save them, and leave credentials out. Kaji does not build them. Images of your own work at Google Cloud so far.
 
 ### Automatic placement
 
