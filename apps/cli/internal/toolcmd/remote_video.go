@@ -61,5 +61,8 @@ func remoteVideoReason(err error) string {
 	if errors.Is(err, server.ErrScreenSharingUnavailable) {
 		return protocol.RemoteDesktopNoScreenSharing
 	}
+	if errors.Is(err, server.ErrEncoder) {
+		return protocol.RemoteDesktopNoEncoder
+	}
 	return strings.ReplaceAll(err.Error(), "\n", "; ")
 }

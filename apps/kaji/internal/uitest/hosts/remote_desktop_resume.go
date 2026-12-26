@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-media/codec"
 	remote "github.com/nsgo-dev/nsgo-remote/server"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -83,11 +82,8 @@ func (l *cutLine) set(down bool) {
 
 // RemoteDesktopResumes breaks the connection under a remote desktop: the last picture stays, marked as old, and the view goes on by itself once the computer is back. Ending the control at the computer ends it for good.
 func RemoteDesktopResumes(t *testing.T, video bool) {
-	if caps, err := codec.Encoders(); video && (err != nil || len(caps) == 0) {
-		t.Skipf("no H.264 encoder here: %v", err)
-	}
-	if caps, err := codec.Decoders(); video && (err != nil || len(caps) == 0) {
-		t.Skipf("no H.264 decoder here: %v", err)
+	if video {
+		needVideo(t)
 	}
 	screen := &fakeHostScreen{}
 	var sessions atomic.Int32
