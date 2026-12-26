@@ -179,6 +179,7 @@ Agents you manage are now called sessions.
 - On Android a web page that gives one file after another has to ask first, as on other devices.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 - The large message box keeps Send and its other buttons in view when the window is small.
+- When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
 
 ### Connected computers
 
