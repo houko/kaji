@@ -463,6 +463,7 @@ var Parameters = map[string][]string{
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
 	"SettingsCleanupInactiveDays":       {"days"},
+	"SchedulesOnceAt":                   {"time_"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
 	"SchedulesRunsProgress":             {"progress"},
@@ -1128,6 +1129,7 @@ type Translation struct {
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
 	SettingsCleanupInactiveDays       func(days int) string
+	SchedulesOnceAt                   func(time_ string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
 	SchedulesRunsProgress             func(progress string) string
@@ -3321,6 +3323,9 @@ const (
 	textSchedulesPresetCustomCron
 	textSchedulesPresetInterval
 	textSchedulesPresetEventOnly
+	textSchedulesPresetOnce
+	textSchedulesAt
+	textSchedulesTimeLimit
 	textSchedulesInterval
 	textSchedulesTimezone
 	textSchedulesTarget
@@ -7315,6 +7320,9 @@ var keyOfText = [numTexts]string{
 	"schedulesPresetCustomCron",
 	"schedulesPresetInterval",
 	"schedulesPresetEventOnly",
+	"schedulesPresetOnce",
+	"schedulesAt",
+	"schedulesTimeLimit",
 	"schedulesInterval",
 	"schedulesTimezone",
 	"schedulesTarget",
@@ -11307,6 +11315,9 @@ Last day of each month 9:00
 Custom cron
 Fixed interval
 Only on events
+Once, at a set time
+Run at
+Time limit per run
 Interval
 Time zone
 Target
@@ -15299,6 +15310,9 @@ worktree を削除
 カスタム cron
 一定間隔
 イベント時のみ
+指定した時刻に1回だけ
+実行時刻
+1回あたりの制限時間
 間隔
 タイムゾーン
 対象
@@ -19291,6 +19305,9 @@ PR 合并后立即删除对应的 worktree
 自定义 Cron
 固定间隔
 仅由事件触发
+在指定时间运行一次
+运行时间
+每次运行的时限
 间隔
 时区
 目标
@@ -21825,6 +21842,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
@@ -23092,6 +23110,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsCleanupInactiveDays != nil {
 		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
+	}
+	if t.SchedulesOnceAt != nil {
+		s.SchedulesOnceAt = t.SchedulesOnceAt
 	}
 	if t.SchedulesTriggerWebhook != nil {
 		s.SchedulesTriggerWebhook = t.SchedulesTriggerWebhook
@@ -52416,6 +52437,72 @@ func SchedulesPresetEventOnly(cx *core.Scope) string {
 func (msgs Messages) SchedulesPresetEventOnly() string {
 	return msgs.text(textSchedulesPresetEventOnly)
 }
+
+// SchedulesPresetOnce says "Once, at a set time"
+// in the language the app shows under cx.
+func SchedulesPresetOnce(cx *core.Scope) string { return textFor(cx, textSchedulesPresetOnce) }
+
+// SchedulesPresetOnce is the package's SchedulesPresetOnce in the language of msgs.
+func (msgs Messages) SchedulesPresetOnce() string { return msgs.text(textSchedulesPresetOnce) }
+
+// SchedulesAt says "Run at"
+// in the language the app shows under cx.
+func SchedulesAt(cx *core.Scope) string { return textFor(cx, textSchedulesAt) }
+
+// SchedulesAt is the package's SchedulesAt in the language of msgs.
+func (msgs Messages) SchedulesAt() string { return msgs.text(textSchedulesAt) }
+
+// SchedulesOnceAt says "Once · {time}"
+// in the language the app shows under cx.
+func SchedulesOnceAt(cx *core.Scope, time_ string) string { return For(cx).SchedulesOnceAt(time_) }
+
+// SchedulesOnceAt is the package's SchedulesOnceAt in the language of msgs.
+func (msgs Messages) SchedulesOnceAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesOnceAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Once · " + msgs.arg(time_)
+		case "ja":
+			return "1回 · " + time_
+		case "zh-Hans":
+			return "一次 · " + time_
+		}
+	}
+}
+
+// SchedulesTimeLimit says "Time limit per run"
+// in the language the app shows under cx.
+func SchedulesTimeLimit(cx *core.Scope) string { return textFor(cx, textSchedulesTimeLimit) }
+
+// SchedulesTimeLimit is the package's SchedulesTimeLimit in the language of msgs.
+func (msgs Messages) SchedulesTimeLimit() string { return msgs.text(textSchedulesTimeLimit) }
 
 // SchedulesInterval says "Interval"
 // in the language the app shows under cx.
