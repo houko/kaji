@@ -59,7 +59,9 @@ type ServerFeatures struct {
 	// ScriptOutput means script.output.request reads a script's output from an offset on.
 	ScriptOutput bool `json:"scriptOutput,omitempty"`
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
-	ChildSessionModel   bool `json:"childSessionModel,omitempty"`
+	ChildSessionModel bool `json:"childSessionModel,omitempty"`
+	// BackupModels means the daemon follows DaemonConfig.BackupModels.
+	BackupModels        bool `json:"backupModels,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -91,6 +93,8 @@ type ServerFeatures struct {
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
 	Placement bool `json:"placement,omitempty"`
+	// CloudNodes advertises the cloud.* requests.
+	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
 	ControlCenter bool `json:"controlCenter,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
@@ -111,6 +115,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
+	// Deploy advertises the deploy.* requests.
+	Deploy bool `json:"deploy,omitempty"`
 	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
 	AddFiles bool `json:"addFiles,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.

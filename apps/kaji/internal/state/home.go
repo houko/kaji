@@ -1415,17 +1415,28 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	r, ok := h.takeDispatch()
-	if !ok {
+	if _, ok := h.start(stay); !ok {
 		return false
 	}
-	h.app.RememberProjectWorktree(r.Path, r.Worktree)
-	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
 	if stay {
 		h.FocusDispatch.Set(true)
 	}
-	h.launch(r, stay)
 	return true
+}
+
+// DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start.
+func (h *HomeState) DispatchQuick() (string, bool) { return h.start(true) }
+
+// start takes the task from the dispatch bar and launches it.
+func (h *HomeState) start(stay bool) (string, bool) {
+	r, ok := h.takeDispatch()
+	if !ok {
+		return "", false
+	}
+	h.app.RememberProjectWorktree(r.Path, r.Worktree)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
+	h.launch(r, stay)
+	return r.Key, true
 }
 
 // projectBaseWorkspace is the workspace on the project's own checkout at path that an arena branches from, "" when none is open.

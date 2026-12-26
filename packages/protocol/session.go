@@ -396,6 +396,8 @@ type SessionSnapshot struct {
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
+	// Recap is the latest one the session got; read it through CurrentRecap, as the session may have gone on since.
+	Recap *SessionRecap `json:"recap,omitempty"`
 	// SideChatOf is set on a side chat: a quick conversation beside session SideChatOf (also its ParentSessionID), seeded with that session's context, kept out of session lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the session asked for, waiting on the user's confirmation.
@@ -406,6 +408,8 @@ type SessionSnapshot struct {
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
 	// PermissionRules are what the user allowed for the rest of the session.
 	PermissionRules []PermissionRule `json:"permissionRules,omitempty"`
+	// LaterMessages wait for the time the user chose to send them, the earliest first.
+	LaterMessages []LaterMessage `json:"laterMessages,omitempty"`
 	// CompactionCount is how many times the session's provider context was compacted.
 	CompactionCount int `json:"compactionCount,omitempty"`
 	// Muted silences this session's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
@@ -414,6 +418,8 @@ type SessionSnapshot struct {
 	// ProfileID and ProfileName are the session profile the session was created from, as it was called then. Later edits of the profile do not reach the session.
 	ProfileID   string `json:"profileId,omitempty"`
 	ProfileName string `json:"profileName,omitempty"`
+	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
+	WorkFolder string `json:"workFolder,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

@@ -119,7 +119,10 @@ type ShellUIState struct {
 	CollapsedSections  *core.Persisted[[]string]
 	ThemeVariant       *core.Persisted[string]
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
-	ShortcutsRebind     *core.Signal[int]
+	ShortcutsRebind *core.Signal[int]
+	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
+	QuickTask           *core.Signal[func()]
+	SystemKeys          *core.Signal[map[string]*core.HotKey]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -150,6 +153,8 @@ type ShellUIState struct {
 	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
 	SnoozeCustomWS       *core.Signal[string]
+	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.
+	SendLaterSession *core.Signal[string]
 	// SidebarFrozen is the sidebar layout held while a FreezeReason is on (FreezeSidebar), nil otherwise; freezeHeld is the reasons on, and frozenView what the sidebar showed when the layout was taken (sidebarView).
 	SidebarFrozen *core.Signal[[]SidebarSection]
 	freezeHeld    FreezeReason
@@ -247,6 +252,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
+		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
+		SystemKeys:                core.NewSignalFunc[map[string]*core.HotKey](cx, nil, nil),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
@@ -261,6 +268,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarCursor:             core.NewSignal(cx, ""),
 		SidebarSnoozeMenu:         core.NewSignal(cx, ""),
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
+		SendLaterSession:          core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),

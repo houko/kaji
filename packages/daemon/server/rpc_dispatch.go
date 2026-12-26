@@ -185,6 +185,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorktreeCreateReq,
 		protocol.MsgWorktreeRemoveReq,
 		protocol.MsgUsageSnapshotReq,
+		protocol.MsgUsageHistoryReq,
 		protocol.MsgPluginSettingsGetReq,
 		protocol.MsgPluginSettingsSetReq,
 		protocol.MsgPluginInvokeReq,
@@ -395,6 +396,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSecretSetReq,
 		protocol.MsgSecretDeleteReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleMcpServersRPC(ctx, c, sm)
+	},
+		protocol.MsgMcpServerListReq,
+		protocol.MsgMcpServerSetReq,
+		protocol.MsgMcpServerDeleteReq,
+		protocol.MsgMcpServerTestReq,
+	)
 
 	// Orca & its nested sub-handlers directly routed in 1 hop
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -548,6 +557,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionCompactReq,
 		protocol.MsgSessionAutoCompactSetReq,
 		protocol.MsgSessionPermissionRuleRemoveReq,
+		protocol.MsgSessionLaterAddReq,
+		protocol.MsgSessionLaterChangeReq,
 		protocol.MsgSessionSideChatCreateReq,
 		protocol.MsgSessionGoalSetReq,
 		protocol.MsgSessionGoalUpdateReq,
@@ -572,6 +583,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHostLoadReq,
 		protocol.MsgPlacementStatusReq,
 		protocol.MsgHostReserveReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleCloudRPC(ctx, c, sm)
+	},
+		protocol.MsgCloudStatusReq,
+		protocol.MsgCloudLoginReq,
+		protocol.MsgCloudLogoutReq,
+		protocol.MsgCloudQuoteReq,
+		protocol.MsgCloudApproveReq,
+		protocol.MsgCloudDestroyReq,
+		protocol.MsgCloudActivityReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleControlRPC(ctx, c, sm)
@@ -653,6 +675,18 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGitHostReadReq,
 		protocol.MsgGitHostCancelReq,
 		protocol.MsgGitHostFileReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleDeployRPC(ctx, c, sm)
+	},
+		protocol.MsgDeployProjectReq,
+		protocol.MsgDeployStatusReq,
+		protocol.MsgDeployReleasesReq,
+		protocol.MsgDeployPlanReq,
+		protocol.MsgDeployApplyReq,
+		protocol.MsgDeployLogsReq,
+		protocol.MsgDeployReadReq,
+		protocol.MsgDeployCancelReq,
 	)
 
 	return m

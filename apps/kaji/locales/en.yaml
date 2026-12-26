@@ -129,6 +129,35 @@ paneScripts:
   message: Scripts
 paneRepository:
   message: "Repository"
+paneDeploy:
+  message: "Deploy"
+deployUnavailable:
+  message: "No deploys for this workspace"
+deployLoading:
+  message: "Reading the deploy targets"
+deployFileFailed:
+  message: "The deploy targets could not be read"
+deployChooseTarget:
+  message: "Where should {app} go?"
+  description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChangeTarget:
+  message: "Choose another target"
+deployEmptyTitle:
+  message: "{file} says where this project goes"
+deployEmptyDetail:
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+deployConfigure:
+  message: "Let a session write it"
+deployCopyExample:
+  message: "Copy the example"
+deployApplied:
+  message: "Changes applied"
+deployNotApplied:
+  message: "Could not finish the changes"
+deployNotStopped:
+  message: "The deploy may still be running"
+deployNotStoppedDetail:
+  message: "Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again."
 repositoryUnavailable:
   message: "No repository view for this workspace"
 repositorySessionTitle:
@@ -393,6 +422,12 @@ sessionTurnStalled:
 sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+sessionTurnRepeated:
+  message: "Stuck repeating the same call — turn stopped"
+  description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnRepeatedCall:
+  message: "{tool} ran {calls} times in a row with the same input and result"
+  description: Names the tool call a stopped turn kept repeating.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -1114,6 +1149,34 @@ usageNoSources:
   message: No usage sources enabled. Enable usage plugins in Plugins.
 usageTabQuotas:
   message: "Quotas"
+usageTabHistory:
+  message: "History"
+usageHistoryTokens:
+  message: "Tokens"
+usageHistoryCached:
+  message: "Cached input"
+usageHistoryOutput:
+  message: "Output"
+usageHistoryTurns:
+  message: "Turns"
+usageHistorySpend:
+  message: "Spend"
+usageHistoryModels:
+  message: "Models"
+usageHistoryProjects:
+  message: "Projects"
+usageHistoryDays:
+  message: "{count, plural, one {# day} other {# days}}"
+usageHistoryEmpty:
+  message: "No turn ended in these days."
+usageHistoryNoProject:
+  message: "No project"
+usageHistoryDefaultModel:
+  message: "Default model"
+usageHistoryNeedsUpdate:
+  message: "Update this host to see its usage history."
+usageHistorySince:
+  message: "Recorded since {date}"
 usageTabResources:
   message: "Resources"
 resourcesEmpty:
@@ -1530,6 +1593,16 @@ browserClearLogs:
   message: Clear
 browserEvalBtn:
   message: Eval
+browserConsoleOf:
+  message: "Console of {page}"
+browserConsoleAdded:
+  message: "Added to your message"
+browserConsoleErrors:
+  message: "{count, plural, one {Console, # error on the page} other {Console, # errors on the page}}"
+browserConsoleQuote:
+  message: "Add to message"
+browserConsoleSendErrors:
+  message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
 dirSyncTitle:
@@ -2584,6 +2657,38 @@ wsEnvValPlaceholder:
   message: value
 wsEnvSyncDisk:
   message: Sync .env file
+mcpTitle:
+  message: "MCP servers"
+mcpSubtitle:
+  message: "Every session gets the tools of these servers, whatever its agent, from its next turn on. $'{NAME}' stands for the secret of that name."
+mcpProjectSubtitle:
+  message: "For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off."
+mcpEmpty:
+  message: "No MCP servers"
+mcpAdd:
+  message: "Add MCP server"
+mcpEdit:
+  message: "Edit MCP server"
+mcpName:
+  message: "Name"
+mcpTarget:
+  message: "Command or URL"
+mcpVariables:
+  message: "Environment variables, one per line"
+mcpHeaders:
+  message: "Headers, one per line"
+mcpNameHint:
+  message: "Letters, digits, - and _ only; the name kaji is taken"
+mcpTargetHint:
+  message: "Enter a command, or a URL that starts with http:// or https://"
+mcpValuesHint:
+  message: "Each line needs a name and a value"
+mcpTest:
+  message: "Test"
+mcpTesting:
+  message: "Testing…"
+mcpWorks:
+  message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
 secretsTitle:
   message: Secrets
 secretsSubtitle:
@@ -3202,6 +3307,12 @@ subagentDetachTitle:
   message: "Detach subagent?"
 subagentDetachMessage:
   message: "{title} will leave this track and continue as a standalone session."
+sessionFolder:
+  message: "This session works in {folder}"
+sessionFolderGo:
+  message: "Go to workspace"
+sessionFolderOpen:
+  message: "Open as workspace"
 subagentParent:
   message: "Parent session"
 subagentStatusRunning:
@@ -3709,7 +3820,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "Metadata generation"
 metadataDescription:
-  message: "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
+  message: "The model and instructions used for workspace titles, branch names, commit messages, pull request drafts, and recaps"
 metadataSelection:
   message: "Model selection"
 metadataAutomatic:
@@ -3726,6 +3837,12 @@ metadataModelHint:
   message: "Only this model is used. If it fails, Kaji does not try another model"
 metadataModelPlaceholder:
   message: "Choose a model"
+metadataRecaps:
+  message: "Recap when you come back"
+metadataRecapsHint:
+  message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+sessionRecap:
+  message: "Recap"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
@@ -3746,6 +3863,16 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+backupModelsTitle:
+  message: "Backup models"
+  description: Settings section with the models that go on with a turn whose own model failed.
+backupModelsHint:
+  message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
+backupModelsAdd:
+  message: "Add a model"
+modelHandover:
+  message: "{from} stopped. {to} goes on."
+  description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:
@@ -4115,7 +4242,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "Confirm quit while sessions run"
 daemonQuitGuardDetail:
-  message: "Quitting asks twice when it would stop running sessions"
+  message: "Quitting asks twice when it would stop running sessions or deploys"
 daemonKeepAwake:
   message: "Keep computer awake"
 daemonKeepAwakeOff:
@@ -4148,6 +4275,8 @@ daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusyGitCommands:
   message: "{count, plural, one {# Git command} other {# Git commands}}"
+daemonBusyDeploys:
+  message: "{count, plural, one {# deploy} other {# deploys}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4198,6 +4327,8 @@ daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
 quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
+quitGuardDeploysRunning:
+  message: "{count, plural, one {# deploy running} other {# deploys running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -4660,6 +4791,10 @@ composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerAttachmentUploading:
   message: An attachment is still uploading. Send again once it is there.
+composerAttachmentMissing:
+  message: "{name} was not attached. Try again or remove it first."
+composerAttachmentRetry:
+  message: "Try again"
 composerAttachmentFailed:
   message: "{name} was not attached: {error}"
 composerStash:
@@ -4831,6 +4966,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+quickTask:
+  message: "Quick task"
+shortcutScopeSystem:
+  message: "In every app"
+shortcutSystemTaken:
+  message: "{key} is taken by another app"
+shortcutSystemUnsupported:
+  message: "This computer cannot use {key} in every app"
 shortcutListDown:
   message: "Next row"
 shortcutListUp:
@@ -5882,6 +6025,9 @@ chatTurnCost:
   message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
+chatUnreadLine:
+  message: New
+  description: The label of the line in a conversation above what arrived while the user was away.
 messageCopied:
   message: "Message copied"
 messageEdit:
@@ -7995,6 +8141,12 @@ phoneAlwaysAllowAsk:
   message: "Always allow {tool}?"
 phoneAlwaysAllowScope:
   message: "This session will not ask again before it uses {tool}, whatever it runs with it."
+phoneAlwaysAllowCommandScope:
+  message: "This session will not ask again before it runs {command}, also with other arguments."
+phoneAlwaysAllowExactAsk:
+  message: "Always allow this command?"
+phoneAlwaysAllowExactScope:
+  message: "This session will not ask again before it runs exactly this command. It still asks before every other one."
 phoneAlwaysAllowed:
   message: "Always allowed"
 phoneApproved:
@@ -8597,6 +8749,22 @@ shortcutPromptPrevious:
   message: Previous Message You Sent
 shortcutPromptNext:
   message: Next Message You Sent
+composerSendLater:
+  message: "Send later"
+trayLaterCount:
+  message: "{count, plural, one {# to send later} other {# to send later}}"
+laterCustomTitle:
+  message: "Send at"
+laterSchedule:
+  message: "Schedule"
+laterWithdrawn:
+  message: "Message withdrawn"
+laterWithdraw:
+  message: "Withdraw message"
+laterNotSent:
+  message: "Not sent: {error}"
+referenceCopy:
+  message: "Copy as reference"
 explorerAddFiles:
   message: "Add files…"
 explorerDropHint:

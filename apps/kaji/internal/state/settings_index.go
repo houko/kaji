@@ -34,6 +34,7 @@ const (
 	SettingsProfiles      = "profiles"
 	SettingsPrompts       = "prompts"
 	SettingsSessionTools  = "session-tools"
+	SettingsMcp           = "mcp"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
@@ -66,6 +67,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsProfiles, SettingsGroupSessions},
 	{SettingsPrompts, SettingsGroupSessions},
 	{SettingsSessionTools, SettingsGroupSessions},
+	{SettingsMcp, SettingsGroupSessions},
 	{SettingsBots, SettingsGroupSessions},
 	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},
@@ -160,6 +162,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
 
 	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
+	{"backup-models.add", SettingsModels, locales.Messages.BackupModelsTitle, []string{"fallback", "backup", "usage limit", "quota", "outage"}},
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
 	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
@@ -173,6 +176,7 @@ var SettingsIndex = []SettingEntry{
 	{"auto-compact.instructions", SettingsModels, locales.Messages.SettingsAutoCompactInstructions, []string{"compact", "summary"}},
 	{"metadata.selection", SettingsModels, locales.Messages.MetadataSelection, []string{"metadata", "titles", "branch names", "commit messages"}},
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
+	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},

@@ -56,6 +56,8 @@ const (
 	ScopeComposer
 	// ScopeDispatch binds it while Home's dispatch bar has the keyboard focus.
 	ScopeDispatch
+	// ScopeSystem registers the key with the operating system, which gives it to Kaji whichever app is in front. Its actions have no default, as any would take a key from another app.
+	ScopeSystem
 )
 
 // ListKind names the lists that bind ScopeList actions; a set of them is their bitwise or.
@@ -69,7 +71,7 @@ const (
 )
 
 // ShortcutScopes lists the scopes in the order settings shows them.
-var ShortcutScopes = []ShortcutScope{ScopeGlobal, ScopeNotEditing, ScopeList, ScopeSlot, ScopeReview, ScopeComposer, ScopeDispatch}
+var ShortcutScopes = []ShortcutScope{ScopeGlobal, ScopeNotEditing, ScopeList, ScopeSlot, ScopeReview, ScopeComposer, ScopeDispatch, ScopeSystem}
 
 // String names the scope as test IDs spell it.
 func (s ShortcutScope) String() string {
@@ -86,6 +88,8 @@ func (s ShortcutScope) String() string {
 		return "composer"
 	case ScopeDispatch:
 		return "dispatch"
+	case ScopeSystem:
+		return "system"
 	}
 	return "global"
 }
@@ -95,10 +99,10 @@ func (s ShortcutScope) Focused() bool {
 	return s == ScopeList || s == ScopeSlot || s == ScopeReview
 }
 
-// Overlaps reports whether a key bound in s and the same key bound in o can be live for one press, which makes them conflict. A global key is live everywhere; a key that works outside text inputs is live while a list, a slot or the Review pane has the focus; the focused scopes, the composer and the dispatch bar each have the focus alone.
+// Overlaps reports whether a key bound in s and the same key bound in o can be live for one press, which makes them conflict. A global key is live everywhere, and a system one even outside the app; a key that works outside text inputs is live while a list, a slot or the Review pane has the focus; the focused scopes, the composer and the dispatch bar each have the focus alone.
 func (s ShortcutScope) Overlaps(o ShortcutScope) bool {
 	switch {
-	case s == o, s == ScopeGlobal, o == ScopeGlobal:
+	case s == o, s == ScopeGlobal, o == ScopeGlobal, s == ScopeSystem, o == ScopeSystem:
 		return true
 	case s == ScopeNotEditing:
 		return o.Focused()
@@ -116,7 +120,7 @@ func (a ShortcutAction) SharesKeysWith(b ShortcutAction) bool {
 	return a.Scope != ScopeList || b.Scope != ScopeList || a.Lists&b.Lists != 0
 }
 
-// Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere.
+// Allows reports whether combo may be bound in s. A key without Command, Control, Alt or Meta types text or moves the focus, so only a focused list, slot or Review pane takes one; Escape and the function keys type nothing and are allowed everywhere but in ScopeSystem, which would take them from every other app.
 func (s ShortcutScope) Allows(combo string) bool {
 	if combo == "" || s.Focused() {
 		return true
@@ -130,9 +134,9 @@ func (s ShortcutScope) Allows(combo string) bool {
 		}
 	}
 	if key == "escape" {
-		return true
+		return s != ScopeSystem
 	}
-	if len(key) > 1 && key[0] == 'f' {
+	if s != ScopeSystem && len(key) > 1 && key[0] == 'f' {
 		n, err := strconv.Atoi(key[1:])
 		return err == nil && n >= 1 && n <= 24
 	}
@@ -140,7 +144,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, composerShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts, chatShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, composerShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts, systemShortcuts, chatShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {

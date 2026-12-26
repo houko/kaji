@@ -13,14 +13,42 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// snoozeCustomDialog picks a custom wake time within a year (Cindy task inbox custom snooze, T3 Code CustomSnoozeDialog). It opens on tomorrow at 09:00 and saves nothing that has passed or lies more than a year ahead.
+// snoozeCustomDialog picks a custom wake time (Cindy task inbox custom snooze, T3 Code CustomSnoozeDialog).
 func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	return timeDialog(cx, timeChoice{
+		id: "snooze-custom", subject: sh.SnoozeCustomWS,
+		title:  func() string { return locales.InboxSnoozeCustomTitle(cx) },
+		action: func() string { return locales.InboxSnooze(cx) },
+		save:   func(ws string, t time.Time) { sh.SnoozeWorkspaces([]string{ws}, t, false) },
+	})
+}
+
+// sendLaterDialog picks a custom time for the composer's message.
+func sendLaterDialog(cx *core.Scope, app *state.AppState) core.Node {
+	return timeDialog(cx, timeChoice{
+		id: "send-later", subject: app.Shell.SendLaterSession,
+		title:  func() string { return locales.LaterCustomTitle(cx) },
+		action: func() string { return locales.LaterSchedule(cx) },
+		save:   app.SendLater,
+	})
+}
+
+// timeChoice is a dialog that picks a time for something: it is open while subject names what the time is for, and save gets that name with the time. Its test IDs start with id.
+type timeChoice struct {
+	id            string
+	subject       *core.Signal[string]
+	title, action func() string
+	save          func(subject string, t time.Time)
+}
+
+// timeDialog picks a time within a year. It opens on tomorrow at 09:00 and saves nothing that has passed or lies more than a year ahead.
+func timeDialog(cx *core.Scope, choice timeChoice) core.Node {
+	colors := ui.ColorsOf(cx)
 	day := core.NewSignalFunc(cx, base.DateValue{}, nil)
 	clock := core.NewSignal(cx, base.TimeOfDay{Hour: 9})
 	cx.Effect(func() {
-		if sh.SnoozeCustomWS.Get() == "" {
+		if choice.subject.Get() == "" {
 			return
 		}
 		tomorrow := time.Now().AddDate(0, 0, 1)
@@ -36,13 +64,14 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return time.Date(d.Year(), d.Month(), d.Day(), c.Hour, c.Minute, 0, 0, time.Local)
 	}
 	valid := func() bool { return state.ValidCustomSnooze(wake(), time.Now()) }
-	closeDialog := func() { sh.SnoozeCustomWS.Set("") }
+	closeDialog := func() { choice.subject.Set("") }
 	save := func() {
 		if !valid() {
 			return
 		}
-		sh.SnoozeWorkspaces([]string{sh.SnoozeCustomWS.GetUntracked()}, wake(), false)
+		subject, at := choice.subject.GetUntracked(), wake()
 		closeDialog()
+		choice.save(subject, at)
 	}
 	disabled := func(d time.Time) bool {
 		now := time.Now()
@@ -50,12 +79,12 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return d.Before(today) || d.Sub(today) > protocol.MaxSnoozeAhead
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return snoozeCustomSheet(cx, app, day, clock, disabled, valid, closeDialog, save)
+		return timeSheet(cx, choice, day, clock, disabled, valid, closeDialog, save)
 	}
 	return motion.Dialog{
-		TestID:    "snooze-custom-dialog",
-		Open:      func() bool { return sh.SnoozeCustomWS.Get() != "" },
-		TitleFunc: func() string { return locales.InboxSnoozeCustomTitle(cx) },
+		TestID:    choice.id + "-dialog",
+		Open:      func() bool { return choice.subject.Get() != "" },
+		TitleFunc: choice.title,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				closeDialog()
@@ -66,7 +95,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(260)},
 				Children: []core.Node{
 					ui.Calendar{
-						TestID:          "snooze-custom-calendar",
+						TestID:          choice.id + "-calendar",
 						Value:           day.Get,
 						OnChange:        day.Set,
 						DisabledMatcher: disabled,
@@ -76,7 +105,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							theme.Textf(func() string { return locales.InboxSnoozeTime(cx) }, 12.5, ui.Medium, colors.Muted),
 							ui.TimeField{
-								TestID:   "snooze-custom-time",
+								TestID:   choice.id + "-time",
 								Value:    clock.Get,
 								OnChange: clock.Set,
 								Label:    locales.InboxSnoozeTime(cx),
@@ -99,8 +128,8 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress:  closeDialog,
 							},
 							motion.Action{
-								TestID:   "snooze-custom-save",
-								TextFunc: func() string { return locales.InboxSnooze(cx) },
+								TestID:   choice.id + "-save",
+								TextFunc: choice.action,
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
 								Disabled: func() bool { return !valid() },

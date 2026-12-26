@@ -75,6 +75,8 @@ const (
 	PaneDesign   PaneKind = "design"
 	// PaneRepository shows the whole repository: history, line staging, blame, conflicts, interactive rebase and bisect. Only desktop windows have it (RepositoryPaneAvailable).
 	PaneRepository PaneKind = "repository"
+	// PaneDeploy plans and makes deploys of the workspace and shows what runs (DeployPaneAvailable, see deploy.go).
+	PaneDeploy PaneKind = "deploy"
 	// PaneCanvas shows the picture a swarm paints, live (see canvas.go).
 	PaneCanvas PaneKind = "canvas"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
@@ -207,6 +209,8 @@ type AppState struct {
 	CommandOpen      *core.Signal[bool]
 	NewWorkspaceOpen *core.Signal[bool]
 
+	// closedFolderNotices are the folders whose notice the user closed, by session.
+	closedFolderNotices *core.Signal[map[string]string]
 	// WorkspaceCreation is the New Workspace dialog's keyed creation in flight, nil when idle.
 	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
 
@@ -409,6 +413,7 @@ type AppState struct {
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
+	sourceViews               *core.Signal[map[string]bool] // open files showing their source for a place in them, whatever their kind usually opens as
 	OpenWorkspaceTabs         *core.Signal[[]string]
 	LabelManagerOpen          *core.Signal[bool]
 	ActiveBrowserCmd          *core.Signal[*protocol.BrowserCommand]
@@ -531,6 +536,8 @@ type AppState struct {
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
 	Mirror *MirrorState
+	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
+	Deploys *DeployState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -634,6 +641,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ShowArchived:         core.NewSignal(cx, false),
 		CommandOpen:          core.NewSignal(cx, false),
 		NewWorkspaceOpen:     core.NewSignal(cx, false),
+		closedFolderNotices:  core.NewSignalFunc(cx, map[string]string(nil), nil),
 		WorkspaceCreation:    core.NewSignal[*protocol.CreationSnapshot](cx, nil),
 		AddHostOpen:          core.NewSignal(cx, false),
 		SSHSetup:             newSSHSetupState(cx),
@@ -731,6 +739,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
+		sourceViews:          core.NewSignalFunc(cx, map[string]bool{}, nil),
 		OpenWorkspaceTabs:    core.NewSignalFunc(cx, []string(nil), nil),
 		LabelManagerOpen:     core.NewSignal(cx, false),
 		ActiveBrowserCmd:     core.NewSignal[*protocol.BrowserCommand](cx, nil),
@@ -917,6 +926,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.SessionMove = newSessionMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
+	s.Deploys = newDeployState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
@@ -2838,6 +2848,7 @@ func (s *AppState) WorkspacePath(file string) string {
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
 	s.EditorReveal.Set(EditorReveal{})
+	s.setSourceView(relPath, false)
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if ws == nil || relPath == "" {
@@ -2867,6 +2878,10 @@ func (s *AppState) OpenFile(relPath string) {
 			s.Scope.Post(func() {
 				if outboxRetryable(err) {
 					s.openOfflineCopy(host, cwd, relPath, err)
+					return
+				}
+				if outsideWorkspace(err) {
+					s.NotifyError(locales.RepositoryOutsideWorkspace(s.Scope, relPath))
 					return
 				}
 				s.NotifyError(err.Error())
@@ -3530,6 +3545,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
+	s.Chat.Read.forget(id)
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {

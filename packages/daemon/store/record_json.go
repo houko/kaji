@@ -16,7 +16,7 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 50
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
 )
 
 func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
@@ -844,8 +844,12 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
 		a.Limits != nil ||
+		a.Recap != nil ||
 		a.MoveProposal != nil ||
-		a.AutoCompact != nil {
+		len(a.RuleProposals) > 0 ||
+		a.AutoCompact != nil ||
+		len(a.PermissionRules) > 0 ||
+		len(a.LaterMessages) > 0 {
 		return dst, false
 	}
 	var ok bool
@@ -969,6 +973,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.ProfileName != "" {
 		dst = append(dst, `,"profileName":`...)
 		dst = appendJSONString(dst, a.ProfileName)
+	}
+	if a.WorkFolder != "" {
+		dst = append(dst, `,"workFolder":`...)
+		dst = appendJSONString(dst, a.WorkFolder)
 	}
 	return append(dst, '}'), true
 }
@@ -1332,6 +1340,15 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 			}
 			if !isNull {
 				dst.ProfileName = v
+			}
+			i = n
+		case "workFolder":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.WorkFolder = v
 			}
 			i = n
 		default:

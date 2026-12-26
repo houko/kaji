@@ -26,7 +26,7 @@ var (
 	reqReadOrHub                             = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermHubExecute}
 	reqWriteOrHub                            = permissionRequirement{protocol.PermWorkspaceWrite, protocol.PermHubExecute}
 	reqDaemonReadOrHub                       = permissionRequirement{protocol.PermDaemonRead, protocol.PermHubExecute}
-	// Secret operations admit either scope's permission here; handleSecretsRPC then requires the request's own scope's (daemon.* for daemon secrets, workspace.* for project and workspace secrets).
+	// Secret operations admit either scope's permission here; handleSecretsRPC then requires the request's own scope's (daemon.* for daemon secrets, workspace.* for project and workspace secrets). Shared MCP servers do the same.
 	reqSecretRead   = permissionRequirement{protocol.PermWorkspaceRead, protocol.PermDaemonRead}
 	reqSecretManage = permissionRequirement{protocol.PermWorkspaceManage, protocol.PermDaemonManage}
 )
@@ -53,6 +53,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionCompactReq:              reqWriteOrHub,
 	protocol.MsgSessionAutoCompactSetReq:       reqWriteOrHub,
 	protocol.MsgSessionPermissionRuleRemoveReq: reqWriteOrHub,
+	protocol.MsgSessionLaterAddReq:             reqWriteOrHub,
+	protocol.MsgSessionLaterChangeReq:          reqWriteOrHub,
 	protocol.MsgSessionSideChatCreateReq:       reqWriteOrHub,
 	protocol.MsgSessionGoalSetReq:              reqWriteOrHub,
 	protocol.MsgSessionGoalUpdateReq:           reqWriteOrHub,
@@ -125,6 +127,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgACPCatalogAddReq:            reqDaemonManage,
 	protocol.MsgListCommandsReq:             reqDaemonRead,
 	protocol.MsgUsageSnapshotReq:            reqDaemonRead,
+	protocol.MsgUsageHistoryReq:             reqDaemonRead,
 
 	// Forge, git, worktrees, checkout
 	protocol.MsgForgePRListReq:            reqWorkspaceRead,
@@ -341,6 +344,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSecretListReq:               reqSecretRead,
 	protocol.MsgSecretSetReq:                reqSecretManage,
 	protocol.MsgSecretDeleteReq:             reqSecretManage,
+	protocol.MsgMcpServerListReq:            reqSecretRead,
+	protocol.MsgMcpServerSetReq:             reqSecretManage,
+	protocol.MsgMcpServerDeleteReq:          reqSecretManage,
+	protocol.MsgMcpServerTestReq:            reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,
@@ -394,6 +401,14 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGitHostReadReq:        reqWorkspaceWrite,
 	protocol.MsgGitHostCancelReq:      reqWorkspaceWrite,
 	protocol.MsgGitHostFileReq:        reqWorkspaceWrite,
+	protocol.MsgDeployProjectReq:      reqWorkspaceWrite,
+	protocol.MsgDeployStatusReq:       reqWorkspaceWrite,
+	protocol.MsgDeployReleasesReq:     reqWorkspaceWrite,
+	protocol.MsgDeployPlanReq:         reqWorkspaceWrite,
+	protocol.MsgDeployApplyReq:        reqWorkspaceWrite,
+	protocol.MsgDeployLogsReq:         reqWorkspaceWrite,
+	protocol.MsgDeployReadReq:         reqWorkspaceWrite,
+	protocol.MsgDeployCancelReq:       reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,
@@ -421,6 +436,13 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgClusterStatusReq:                reqDaemonRead,
 	protocol.MsgHostLoadReq:                     reqDaemonRead,
 	protocol.MsgPlacementStatusReq:              reqDaemonRead,
+	protocol.MsgCloudStatusReq:                  reqDaemonRead,
+	protocol.MsgCloudActivityReq:                reqDaemonRead,
+	protocol.MsgCloudLoginReq:                   reqDaemonManage,
+	protocol.MsgCloudLogoutReq:                  reqDaemonManage,
+	protocol.MsgCloudQuoteReq:                   reqDaemonManage,
+	protocol.MsgCloudApproveReq:                 reqDaemonManage,
+	protocol.MsgCloudDestroyReq:                 reqDaemonManage,
 	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
 	protocol.MsgControlWatchReq:                 reqWorkspaceRead,
 	protocol.MsgControlStatusReq:                reqDaemonRead,
@@ -562,6 +584,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewUpdatedEvent:            reqWorkspaceRead,
 	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
+	protocol.MsgCloudNodesChanged:             reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
 	protocol.MsgDaemonBusyChanged:             reqDaemonRead,
 	protocol.MsgHostPressureEvent:             reqDaemonRead,

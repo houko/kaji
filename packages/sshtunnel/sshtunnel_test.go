@@ -1,6 +1,7 @@
 package sshtunnel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,48 @@ func TestParseURIRoundTrip(t *testing.T) {
 		if _, err := ParseURI(bad); err == nil {
 			t.Fatalf("%s must be rejected", bad)
 		}
+	}
+}
+
+func TestPinnedTargetTrustsOnlyItsOwnKeys(t *testing.T) {
+	pinned := Target{Host: "kaji@203.0.113.7", DaemonPort: DefaultDaemonPort, IdentityFile: "/home/me/.kaji/cloud/a b/id_ed25519", KnownHostsFile: "/home/me/.kaji/cloud/a b/known_hosts"}
+	back, err := ParseURI(pinned.URI())
+	if err != nil || back != pinned {
+		t.Fatalf("ParseURI(%q) = %+v, %v", pinned.URI(), back, err)
+	}
+	tunnel, err := pinned.Args()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := pinned.sshArgs("true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{tunnel, command} {
+		for _, want := range []string{
+			"StrictHostKeyChecking=yes", "GlobalKnownHostsFile=/dev/null", "IdentitiesOnly=yes", "IdentityAgent=none", "UpdateHostKeys=no",
+			`IdentityFile="/home/me/.kaji/cloud/a b/id_ed25519"`, `UserKnownHostsFile="/home/me/.kaji/cloud/a b/known_hosts"`,
+		} {
+			if !slices.Contains(args, want) {
+				t.Errorf("%q lacks %s", args, want)
+			}
+		}
+		if slices.Contains(args, "StrictHostKeyChecking=accept-new") {
+			t.Errorf("%q trusts an unknown host key", args)
+		}
+	}
+}
+
+func TestPinnedTargetRejectsPathsSSHWouldInterpret(t *testing.T) {
+	for _, path := range []string{"relative/key", `/tmp/a" -o ProxyCommand=x`, "/tmp/%h", "/tmp/${HOME}", "/tmp/a\nb"} {
+		if _, err := (Target{Host: "box", IdentityFile: path, KnownHostsFile: "/tmp/known"}).Normalize(); err == nil {
+			t.Errorf("identity file %q was accepted", path)
+		}
+		if _, err := (Target{Host: "box", IdentityFile: "/tmp/key", KnownHostsFile: path}).Normalize(); err == nil {
+			t.Errorf("known hosts file %q was accepted", path)
+		}
+	}
+	if _, err := ParseURI("ssh://box?identityFile=/tmp/key"); err == nil {
+		t.Error("an identity without pinned host keys was accepted")
 	}
 }

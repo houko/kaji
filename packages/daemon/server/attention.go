@@ -249,14 +249,19 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 			hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
 			hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
 		}
+		var prevBuf protocol.ClientHeartbeat
+		var prev *protocol.ClientHeartbeat
 		client.mu.Lock()
 		if client.presence == nil {
 			cp := hb
 			client.presence = &cp
 		} else {
+			prevBuf = *client.presence
+			prev = &prevBuf
 			*client.presence = hb
 		}
 		client.mu.Unlock()
+		d.writeRecaps(prev, &hb)
 		if hb.AppVisible && hb.FocusedTerminalID != "" && d.attn.clearTerminalAttention(hb.FocusedTerminalID) {
 			d.retireTerminalPush(hb.FocusedTerminalID)
 		}
