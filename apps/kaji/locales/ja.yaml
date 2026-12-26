@@ -8569,3 +8569,5 @@ shortcutPromptPrevious:
   message: 前の自分のメッセージへ
 shortcutPromptNext:
   message: 次の自分のメッセージへ
+referenceCopy:
+  message: "参照としてコピー"

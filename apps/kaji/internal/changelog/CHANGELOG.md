@@ -37,6 +37,7 @@ Agents you manage are now called sessions.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
+- A file reference in a reply opens at the line, column or range it names, and a right click on it opens the file in another editor, shows it in the files or copies it.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.

@@ -8685,3 +8685,5 @@ shortcutPromptPrevious:
   message: Previous Message You Sent
 shortcutPromptNext:
   message: Next Message You Sent
+referenceCopy:
+  message: "Copy as reference"

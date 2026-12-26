@@ -26,8 +26,65 @@ type Link struct {
 	URL string
 	// Path is a file link's path: relative to the workspace root when it is inside it, else as written.
 	Path string
-	// Line is a file link's first line, 0 when it names none.
-	Line int
+	// Place is where in the file a file link points.
+	Place
+}
+
+// Place is a place in a file: a line, a column in it, or a range of them. Lines and columns count from 1 and are 0 when not named. A range ends with EndLine, and with EndColumn on it when EndColumn is named.
+type Place struct {
+	Line, Column, EndLine, EndColumn int
+}
+
+// String is p as it follows a path: ":12", ":12:4", ":12-20" or ":12:4-14:2", nothing without a line.
+func (p Place) String() string {
+	if p.Line == 0 {
+		return ""
+	}
+	at := func(line, column int) string {
+		if column == 0 {
+			return strconv.Itoa(line)
+		}
+		return strconv.Itoa(line) + ":" + strconv.Itoa(column)
+	}
+	out := ":" + at(p.Line, p.Column)
+	if p.EndLine != 0 {
+		out += "-" + at(p.EndLine, p.EndColumn)
+	}
+	return out
+}
+
+// newPlace is the place the digits name, empty for a part that is not there. A range that ends before it starts is the place it starts at. ok is false for a number too large to be one.
+func newPlace(line, column, endLine, endColumn string) (Place, bool) {
+	var p Place
+	for _, part := range []struct {
+		digits string
+		to     *int
+	}{{line, &p.Line}, {column, &p.Column}, {endLine, &p.EndLine}, {endColumn, &p.EndColumn}} {
+		if part.digits == "" {
+			continue
+		}
+		n, err := strconv.Atoi(part.digits)
+		if err != nil {
+			return Place{}, false
+		}
+		*part.to = n
+	}
+	if p.Line == 0 {
+		return Place{}, true
+	}
+	if p.EndLine < p.Line || p.EndLine == p.Line && (p.EndColumn == 0 || p.EndColumn < p.Column) {
+		p.EndLine, p.EndColumn = 0, 0
+	}
+	return p, true
+}
+
+// digitsAt returns the digits of s from i on, and where they end.
+func digitsAt(s string, i int) (digits string, end int) {
+	end = i
+	for end < len(s) && isASCIIDigit(s[end]) {
+		end++
+	}
+	return s[i:end], end
 }
 
 func isASCIIAlpha(b byte) bool {
@@ -62,120 +119,110 @@ func hasFileScheme(s string) bool {
 	return len(s) >= 7 && strings.EqualFold(s[:7], "file://")
 }
 
-// parseLineFragment parses `^L([0-9]+)(?:C[0-9]+)?(?:-L?([0-9]+)(?:C[0-9]+)?)?$`.
-func parseLineFragment(frag string) (int, bool) {
-	if len(frag) < 2 || frag[0] != 'L' || !isASCIIDigit(frag[1]) {
-		return 0, false
+// parseLineFragment parses `^L([0-9]+)(?:C([0-9]+))?(?:-L?([0-9]+)(?:C([0-9]+))?)?$`.
+func parseLineFragment(frag string) (Place, bool) {
+	if len(frag) < 2 || frag[0] != 'L' {
+		return Place{}, false
 	}
-	i := 1
-	for i < len(frag) && isASCIIDigit(frag[i]) {
-		i++
+	var column, endLine, endColumn string
+	line, i := digitsAt(frag, 1)
+	if line == "" {
+		return Place{}, false
 	}
-	firstEnd := i
 	if i < len(frag) && frag[i] == 'C' {
-		i++
-		cStart := i
-		for i < len(frag) && isASCIIDigit(frag[i]) {
-			i++
-		}
-		if i == cStart {
-			return 0, false
+		if column, i = digitsAt(frag, i+1); column == "" {
+			return Place{}, false
 		}
 	}
-	if i < len(frag) {
-		if frag[i] != '-' {
-			return 0, false
-		}
+	if i < len(frag) && frag[i] == '-' {
 		i++
 		if i < len(frag) && frag[i] == 'L' {
 			i++
 		}
-		nStart := i
-		for i < len(frag) && isASCIIDigit(frag[i]) {
-			i++
-		}
-		if i == nStart {
-			return 0, false
+		if endLine, i = digitsAt(frag, i); endLine == "" {
+			return Place{}, false
 		}
 		if i < len(frag) && frag[i] == 'C' {
-			i++
-			cStart := i
-			for i < len(frag) && isASCIIDigit(frag[i]) {
-				i++
-			}
-			if i == cStart {
-				return 0, false
+			if endColumn, i = digitsAt(frag, i+1); endColumn == "" {
+				return Place{}, false
 			}
 		}
 	}
 	if i != len(frag) {
-		return 0, false
+		return Place{}, false
 	}
-	line, err := strconv.Atoi(frag[1:firstEnd])
-	return line, err == nil
+	return newPlace(line, column, endLine, endColumn)
 }
 
-// parseColonLine parses `^(.+?):([0-9]+)(?::[0-9]+)?(?:-([0-9]+)(?::[0-9]+)?)?$`.
-func parseColonLine(p string) (string, int, bool) {
+// parseColonLine parses `^(.+?):([0-9]+)(?::([0-9]+))?(?:-([0-9]+)(?::([0-9]+))?)?$`.
+func parseColonLine(p string) (string, Place, bool) {
 	// Jump directly between ':' characters via SIMD IndexByte (matching lazy `.+?`).
 	if len(p) < 3 {
-		return "", 0, false
+		return "", Place{}, false
 	}
 	off := 1
 	for off < len(p)-1 {
 		rel := strings.IndexByte(p[off:len(p)-1], ':')
 		if rel < 0 {
-			return "", 0, false
+			return "", Place{}, false
 		}
 		i := off + rel
 		off = i + 1
-		if !isASCIIDigit(p[i+1]) {
+		var column, endLine, endColumn string
+		line, j := digitsAt(p, i+1)
+		if line == "" {
 			continue
 		}
-		j := i + 1
-		for j < len(p) && isASCIIDigit(p[j]) {
-			j++
-		}
-		lineEnd := j
 		if j < len(p) && p[j] == ':' {
-			j++
-			cStart := j
-			for j < len(p) && isASCIIDigit(p[j]) {
-				j++
-			}
-			if j == cStart {
+			if column, j = digitsAt(p, j+1); column == "" {
 				continue
 			}
 		}
 		if j < len(p) && p[j] == '-' {
-			j++
-			rStart := j
-			for j < len(p) && isASCIIDigit(p[j]) {
-				j++
-			}
-			if j == rStart {
+			if endLine, j = digitsAt(p, j+1); endLine == "" {
 				continue
 			}
 			if j < len(p) && p[j] == ':' {
-				j++
-				cStart := j
-				for j < len(p) && isASCIIDigit(p[j]) {
-					j++
-				}
-				if j == cStart {
+				if endColumn, j = digitsAt(p, j+1); endColumn == "" {
 					continue
 				}
 			}
 		}
 		if j == len(p) {
-			line, err := strconv.Atoi(p[i+1 : lineEnd])
-			if err != nil {
-				return "", 0, false
+			at, ok := newPlace(line, column, endLine, endColumn)
+			if !ok {
+				return "", Place{}, false
 			}
-			return p[:i], line, true
+			return p[:i], at, true
 		}
 	}
-	return "", 0, false
+	return "", Place{}, false
+}
+
+// SplitPlace splits the place off a path as text writes it: "a.go:12", "a.go:12:4-14:2" or "a.go#L12-L20". A "#" that starts no line stays in the path.
+func SplitPlace(p string) (string, Place) {
+	if i := strings.LastIndexByte(p, '#'); i > 0 {
+		if at, ok := parseLineFragment(p[i+1:]); ok {
+			return p[:i], at
+		}
+	}
+	if base, at, ok := parseColonLine(p); ok {
+		return base, at
+	}
+	return p, Place{}
+}
+
+// FileReference reads a path as text writes it, which unlike a link's is not percent-encoded. root is the workspace root that absolute paths inside it are made relative to.
+func FileReference(p, root string) Link {
+	p = strings.TrimSpace(p)
+	if hasFileScheme(p) {
+		return ClassifyLink(p, root)
+	}
+	p, at := SplitPlace(p)
+	if p == "" {
+		return Link{}
+	}
+	return Link{Kind: LinkFile, Path: relativeTo(strings.ReplaceAll(p, "\\", "/"), root), Place: at}
 }
 
 // ClassifyLink says what href, a link pressed in a reply, opens. root is the workspace root that absolute paths inside it are made relative to.
@@ -188,22 +235,22 @@ func ClassifyLink(href, root string) Link {
 		rest := href[7:]
 		if len(rest) > 0 && rest[0] == '/' && strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '?') < 0 {
 			p, frag, _ := strings.Cut(rest, "#")
-			line, _ := parseLineFragment(frag)
-			return Link{Kind: LinkFile, Path: relativeTo(p, root), Line: line}
+			at, _ := parseLineFragment(frag)
+			return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
 		}
 		u, err := url.Parse(href)
 		if err != nil {
 			return Link{}
 		}
 		p := u.Path
-		line, _ := parseLineFragment(u.Fragment)
-		return Link{Kind: LinkFile, Path: relativeTo(p, root), Line: line}
+		at, _ := parseLineFragment(u.Fragment)
+		return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
 	}
 	if hasScheme(href) && !hasWindowsDrive(href) {
 		return Link{Kind: LinkExternal, URL: href}
 	}
 	p, frag, _ := strings.Cut(href, "#")
-	line, _ := parseLineFragment(frag)
+	at, _ := parseLineFragment(frag)
 	// Markdown hrefs arrive percent-encoded.
 	if strings.IndexByte(p, '%') >= 0 {
 		if d, err := url.PathUnescape(p); err == nil {
@@ -212,7 +259,7 @@ func ClassifyLink(href, root string) Link {
 	}
 	if base, l, ok := parseColonLine(p); ok {
 		p = base
-		line = l
+		at = l
 	}
 	if strings.IndexByte(p, '\\') >= 0 {
 		p = strings.ReplaceAll(p, "\\", "/")
@@ -220,7 +267,7 @@ func ClassifyLink(href, root string) Link {
 	if p == "" {
 		return Link{}
 	}
-	return Link{Kind: LinkFile, Path: relativeTo(p, root), Line: line}
+	return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
 }
 
 // ClassifyDocumentLink says what href, a link or image in the workspace file doc, opens. A path counts from doc's folder, or from the workspace root when it starts with a slash, as on code hosts. One that leaves the workspace opens nothing.
@@ -279,19 +326,23 @@ func relativeTo(p, root string) string {
 		root = strings.ReplaceAll(root, "\\", "/")
 	}
 	root = strings.TrimRight(root, "/")
-	if strings.HasPrefix(p, "/") {
-		if root != "" && (p == root || (len(p) > len(root) && p[len(root)] == '/' && strings.HasPrefix(p, root))) {
-			return strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
-		}
-		if isAlreadyCleanPath(p) {
-			return p
-		}
-		return path.Clean(p)
+	if !isAlreadyCleanPath(p) {
+		p = path.Clean(p)
 	}
-	if isAlreadyCleanPath(p) {
+	windows := hasWindowsDrive(p)
+	if root == "" || !windows && p[0] != '/' || len(p) < len(root) {
 		return p
 	}
-	return strings.TrimPrefix(path.Clean(p), "./")
+	if head := p[:len(root)]; head != root && !(windows && strings.EqualFold(head, root)) {
+		return p
+	}
+	if len(p) == len(root) {
+		return ""
+	}
+	if p[len(root)] != '/' {
+		return p
+	}
+	return p[len(root)+1:]
 }
 
 // ImageSource says where an image a reply refers to comes from: a URL the platform loads itself (remote), or a file in the workspace the daemon reads (Paseo assistant-image/file-acquisition.ts).

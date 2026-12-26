@@ -899,7 +899,8 @@ func isFileLinkPathByte(b byte) bool { return fileLinkPathByteTable[b] }
 
 func isFileLinkExt(ext string) bool {
 	switch ext {
-	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql":
+	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql",
+		"c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "swift", "kt", "kts", "java", "rb", "php", "lua", "dart", "vue", "svelte", "scss", "proto", "xml", "txt":
 		return true
 	}
 	return false
@@ -909,33 +910,17 @@ func isValidFileLinkToken(tok string) bool {
 	if len(tok) < 4 {
 		return false
 	}
-	end := len(tok)
-	// Strip up to two optional :<digits> suffixes; skip scanning if the trailing byte is not a digit.
-	if last := tok[end-1]; last >= '0' && last <= '9' {
-		for range 2 {
-			colon := strings.LastIndexByte(tok[:end], ':')
-			if colon < 0 {
-				break
-			}
-			if colon == end-1 {
-				return false
-			}
-			for i := colon + 1; i < end; i++ {
-				if tok[i] < '0' || tok[i] > '9' {
-					return false
-				}
-			}
-			end = colon
-		}
-	} else if last == ':' {
-		return false
+	file := tok
+	// Skip scanning for a line/range suffix if the trailing byte is not a digit.
+	if last := tok[len(tok)-1]; last >= '0' && last <= '9' {
+		file, _ = chatview.SplitPlace(tok)
 	}
-	dot := strings.LastIndexByte(tok[:end], '.')
-	if dot <= 0 || !isFileLinkExt(tok[dot+1:end]) {
+	dot := strings.LastIndexByte(file, '.')
+	if dot <= 0 || !isFileLinkExt(file[dot+1:]) {
 		return false
 	}
 	for i := 0; i < dot; i++ {
-		if !isFileLinkPathByte(tok[i]) {
+		if !isFileLinkPathByte(file[i]) {
 			return false
 		}
 	}

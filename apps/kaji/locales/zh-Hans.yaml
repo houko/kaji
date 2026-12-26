@@ -8569,3 +8569,5 @@ shortcutPromptPrevious:
   message: 上一条自己发送的消息
 shortcutPromptNext:
   message: 下一条自己发送的消息
+referenceCopy:
+  message: "复制为引用"
