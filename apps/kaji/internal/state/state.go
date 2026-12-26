@@ -153,6 +153,7 @@ type BootOptions struct {
 	InitialAppearance string        // optional override: "light" | "dark"
 	SkipFirstRun      bool          // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
+	Host              *HostEntry    // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
 	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
 }
 
@@ -1041,6 +1042,10 @@ func (s *AppState) shutdown() {
 }
 
 func (s *AppState) bootstrap() {
+	if s.opts.Host != nil {
+		s.ConnectHost(*s.opts.Host)
+		return
+	}
 	s.ConnectHost(HostEntry{ID: "local", Name: "Local", IsLocal: true})
 }
 

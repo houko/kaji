@@ -319,12 +319,14 @@ func (sh *ShellUIState) showRoutes(routes []PhoneRoute) {
 			sh.MoreDetailOpen.Set(true)
 			app.ActiveNav.Set(NavStudio)
 		case PhoneBot, PhoneGroup:
-			app.Bots.SelectedBotID.Set("")
-			app.Bots.SelectedGroupID.Set("")
-			if under.Page == PhoneBot {
-				app.Bots.SelectedBotID.Set(under.ID)
-			} else {
-				app.Bots.SelectedGroupID.Set(under.ID)
+			b := app.Bots
+			switch bot, group := b.SelectedBotID.GetUntracked(), b.SelectedGroupID.GetUntracked(); {
+			case under.Page == PhoneBot && bot != under.ID:
+				b.SelectBot(under.ID)
+			case under.Page == PhoneGroup && (bot != "" || group != under.ID):
+				tab := b.ActiveGroupTab.GetUntracked()
+				b.SelectGroup(under.ID)
+				b.ActiveGroupTab.Set(tab)
 			}
 			app.ActiveNav.Set(NavBotHub)
 		case PhoneSettingsPage:

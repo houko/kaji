@@ -38,6 +38,10 @@ Agents you manage are now called sessions.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
+- A new window opens on the computer you are looking at also when that needs a token or SSH.
+- An open file that could not be read when you came back to a workspace keeps its tab and is read again later.
+- Files you attach to a question of another computer are sent with the answer.
+- A permission you answered on another computer no longer shows up again right after.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.

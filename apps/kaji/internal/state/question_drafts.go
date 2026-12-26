@@ -41,6 +41,20 @@ func (s *AppState) QuestionDraftAttachments(questionID string) map[string][]prot
 	return out
 }
 
+// remoteQuestionAttachmentBytes is how much an answer to another host carries in files. They travel inside the answer, and a message to the daemon is at most 16 MiB.
+const remoteQuestionAttachmentBytes = 10 * 1024 * 1024
+
+// remoteQuestionAttachments are every answer's attachments of a pending question of another host with their data, which that host saves.
+func (s *AppState) remoteQuestionAttachments(questionID string) map[string][]protocol.SessionAttachment {
+	out := s.QuestionDraftAttachments(questionID)
+	for key, atts := range out {
+		for i := range atts {
+			atts[i].Path, atts[i].Data = "", s.QuestionDrafts.GetUntracked()[questionID][key][i].Data
+		}
+	}
+	return out
+}
+
 // AttachQuestionFiles uploads picked files into the asking session's directory and adds them to one answer's draft.
 func (s *AppState) AttachQuestionFiles(sessionID, questionID, key string, files []core.File) {
 	for _, f := range files {
@@ -240,6 +254,7 @@ func (s *AppState) DeclineQuestion(q protocol.SessionQuestionRequest) {
 	s.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: q.SessionID, QuestionID: q.ID, Feedback: strings.TrimSpace(a.Notes)})
 }
 
+// attachQuestionBytes uploads a file for one answer's draft, or keeps its data there for a session of another host.
 func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeType string, data []byte) {
 	cl := s.Client()
 	var cwd string
@@ -249,16 +264,25 @@ func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeTyp
 			break
 		}
 	}
-	if cl == nil || cwd == "" || name == "" {
+	_, remote := s.remoteHostOf(sessionID)
+	if !remote && (cl == nil || cwd == "") || name == "" {
 		return
 	}
-	if len(data) > FileUploadMaxBytes {
-		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes)))
-		return
-	}
-	n := 0
+	n, size, limit := 0, len(data), FileUploadMaxBytes
 	for _, atts := range s.QuestionDrafts.GetUntracked()[questionID] {
 		n += len(atts)
+		if remote {
+			for _, a := range atts {
+				size += base64.StdEncoding.DecodedLen(len(a.Data))
+			}
+		}
+	}
+	if remote {
+		limit = remoteQuestionAttachmentBytes
+	}
+	if size > limit {
+		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(limit)))
+		return
 	}
 	if n >= protocol.MaxQuestionAttachments {
 		s.NotifyError(locales.QuestionAttachmentLimit(s.Scope, strconv.Itoa(protocol.MaxQuestionAttachments)))
@@ -270,37 +294,42 @@ func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeTyp
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	add := func(att protocol.SessionAttachment) {
+		s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
+			next := copyQuestionDrafts(m)
+			if next[questionID] == nil {
+				next[questionID] = make(map[string][]protocol.SessionAttachment)
+			}
+			kept := make([]protocol.SessionAttachment, 0, len(next[questionID][key])+1)
+			for _, a := range next[questionID][key] {
+				if a.Path != att.Path {
+					kept = append(kept, a)
+				}
+			}
+			next[questionID][key] = append(kept, att)
+			return next
+		})
+	}
+	att := protocol.SessionAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: protocol.AttachmentUploadPath(name)}
+	if strings.HasPrefix(mimeType, "image/") {
+		att.Type = "image"
+	}
+	if remote {
+		att.Data = base64.StdEncoding.EncodeToString(data)
+		add(att)
+		return
+	}
 	go func() {
-		rel := protocol.AttachmentUploadPath(name)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := cl.UploadFile(ctx, cwd, rel, mimeType, data); err != nil {
+		if err := cl.UploadFile(ctx, cwd, att.Path, mimeType, data); err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		att := protocol.SessionAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: rel}
-		if strings.HasPrefix(mimeType, "image/") {
-			att.Type = "image"
-			if len(data) <= 512*1024 {
-				att.Data = base64.StdEncoding.EncodeToString(data)
-			}
+		if att.Type == "image" && len(data) <= 512*1024 {
+			att.Data = base64.StdEncoding.EncodeToString(data)
 		}
-		s.Scope.Post(func() {
-			s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
-				next := copyQuestionDrafts(m)
-				if next[questionID] == nil {
-					next[questionID] = make(map[string][]protocol.SessionAttachment)
-				}
-				kept := make([]protocol.SessionAttachment, 0, len(next[questionID][key])+1)
-				for _, a := range next[questionID][key] {
-					if a.Path != att.Path {
-						kept = append(kept, a)
-					}
-				}
-				next[questionID][key] = append(kept, att)
-				return next
-			})
-		})
+		s.Scope.Post(func() { add(att) })
 	}()
 }
 
