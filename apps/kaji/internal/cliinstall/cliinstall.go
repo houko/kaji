@@ -156,12 +156,35 @@ func detectRC(e Env) *rcInfo {
 }
 
 func pathHasLocalBin(e Env) bool {
-	for _, p := range filepath.SplitList(e.PathEnv) {
-		if p == e.localBin() || p == "~/.local/bin" {
+	if e.PathEnv == "" {
+		return false
+	}
+	localBin := e.localBin()
+	if strings.IndexByte(e.PathEnv, '"') >= 0 {
+		for _, p := range filepath.SplitList(e.PathEnv) {
+			if p == localBin || p == "~/.local/bin" {
+				return true
+			}
+		}
+		return false
+	}
+	rest := e.PathEnv
+	for {
+		var entry string
+		if i := strings.IndexByte(rest, os.PathListSeparator); i >= 0 {
+			entry = rest[:i]
+			rest = rest[i+1:]
+		} else {
+			entry = rest
+			rest = ""
+		}
+		if entry == localBin || entry == "~/.local/bin" {
 			return true
 		}
+		if rest == "" {
+			return false
+		}
 	}
-	return false
 }
 
 // ensurePathInShellRC appends ~/.local/bin to the shell rc PATH unless PATH or the rc file already mentions it.
