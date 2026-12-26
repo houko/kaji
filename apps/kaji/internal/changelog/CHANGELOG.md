@@ -28,6 +28,7 @@ Agents you manage are now called sessions.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - A turn that an ACP agent ended early, because it refused the request or reached a limit, says so instead of looking finished, and Muse Code starts with the command and environment you set for it.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
+- A pull request's checks include the statuses of services such as Vercel or CircleCI, and a worktree with new files counts as changed even when your Git settings hide them.
 - After the daemon updates itself, the installed `kaji` command runs as the same version, and `kaji daemon status` shows one version instead of two.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.

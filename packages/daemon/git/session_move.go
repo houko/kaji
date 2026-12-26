@@ -370,7 +370,7 @@ func (s *Service) IsAncestor(ctx context.Context, repo, a, b string) bool {
 			}
 			_, err := runGit(ctx, repo, "merge-base", "--is-ancestor", la, lb)
 			val := err == nil
-			if ctx.Err() == nil {
+			if val || finalNo(layout, err) {
 				s.ancestors.set(layout.commonDir, la, lb, val)
 			}
 			return val
