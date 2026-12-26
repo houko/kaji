@@ -19,12 +19,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func localizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
+func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
 	if c.Kind.ChatService() {
 		if c.AccountLabel == "" {
-			return locales.BotsChatConnecting(cx, connectorName(c.Kind))
+			return locales.BotsChatConnecting(cx, ConnectorName(c.Kind))
 		}
-		return locales.BotsChatHint(cx, c.AccountLabel, connectorName(c.Kind))
+		return locales.BotsChatHint(cx, c.AccountLabel, ConnectorName(c.Kind))
 	}
 	lang := strings.ToLower(i18n.Language(cx))
 	target := strings.TrimSpace(c.ChannelOrRepo)
@@ -90,7 +90,7 @@ func localizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle stri
 	return protocol.FormatBotHowToAsk(c.Kind, handle, target)
 }
 
-func stripBotInternalContext(text string) string {
+func StripBotInternalContext(text string) string {
 	s := strings.TrimSpace(text)
 	// Bots created before the system prompt moved out of the first turn sent it in the message, ending with the owner's request under "## Request".
 	if strings.HasPrefix(s, "[Kaji Bot Context:") {
@@ -112,7 +112,7 @@ func stripBotInternalContext(text string) string {
 	return s
 }
 
-func botSessionStatusLabel(cx *core.Scope, st protocol.SessionStatus) string {
+func BotSessionStatusLabel(cx *core.Scope, st protocol.SessionStatus) string {
 	switch st {
 	case protocol.SessionStatusInitializing:
 		return locales.SessionStatusInitializing(cx)
@@ -132,7 +132,7 @@ func botSessionStatusLabel(cx *core.Scope, st protocol.SessionStatus) string {
 // BotsScreen renders the Orca Bots shell header plus either the selected Bot workspace,
 // the selected Bot Group chat, the Bots Hub directory (when bots/groups exist), or the empty welcome screen.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
-	confirms := newBotsConfirms(cx)
+	confirms := NewBotsConfirms(cx)
 	headerTrailing := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
@@ -178,11 +178,11 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			screenHeader(cx, app, lucide.Crown, func() string { return locales.BotsSectionTitle(cx) }, headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
-				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.group) },
+				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, confirms.Group) },
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
-						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.deleteBot) },
+						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, confirms.DeleteBot) },
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
@@ -217,7 +217,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Style{}
 								},
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
-									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, equalBot,
+									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, EqualBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
 											return motion.Button{
@@ -257,7 +257,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 								theme.Textf(func() string { return locales.BotsGroupsHeading(cx) }, 15, ui.Semibold, colors.Accent),
-								core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup,
+								core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, EqualBotGroup,
 									func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
 										g0 := item()
 										return motion.Button{
@@ -401,7 +401,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 		TestID: "bot-workspace",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			botDeleteDialog(cx, app, confirmDeleteID),
+			BotDeleteDialog(cx, app, confirmDeleteID),
 			core.View{
 				TestID: "bot-header",
 				Style:  core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
@@ -587,7 +587,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabHome },
-								Then: func(cx *core.Scope) core.Node { return botHomeTab(cx, app) },
+								Then: func(cx *core.Scope) core.Node { return BotHomeTab(cx, app) },
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
@@ -609,7 +609,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 	}
 }
 
-func botDeleteDialog(cx *core.Scope, app *state.AppState, confirmDeleteID *core.Signal[string]) core.Node {
+func BotDeleteDialog(cx *core.Scope, app *state.AppState, confirmDeleteID *core.Signal[string]) core.Node {
 	return motion.AlertDialog{
 		TestID: "bot-delete-dialog",
 		Open:   func() bool { return confirmDeleteID.Get() != "" },
@@ -654,16 +654,16 @@ func botHomeMessages(app *state.AppState) []protocol.TimelineRow {
 }
 
 func botMessages(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
-	return lastOf(botRows(app, b), botMessagesShown)
+	return LastOf(BotRows(app, b), BotMessagesShown)
 }
 
-// botMessagesShown is how much of a bot's conversation its page shows.
-const botMessagesShown = 30
+// BotMessagesShown is how much of a bot's conversation its page shows.
+const BotMessagesShown = 30
 
-func lastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
+func LastOf[T any](list []T, n int) []T { return list[max(0, len(list)-n):] }
 
-// botRows is the whole conversation, of which botMessages is the end (tracked).
-func botRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
+// BotRows is the whole conversation, of which botMessages is the end (tracked).
+func BotRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	if b.HomeSessionID == "" {
 		return nil
 	}
@@ -686,7 +686,7 @@ func botRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 	return msgs
 }
 
-func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
+func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	chatPrompt := core.NewSignal(cx, "")
 	pendingNewChat := core.NewSignal(cx, false)
@@ -810,7 +810,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																		return ""
 																	}
 																	if ag := app.Bots.BotHomeSession(*b); ag != nil {
-																		return botSessionStatusLabel(cx, ag.Status)
+																		return BotSessionStatusLabel(cx, ag.Status)
 																	}
 																	return ""
 																},
@@ -931,7 +931,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
 																Children: []core.Node{
-																	core.EachFunc(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, equalTimelineRow,
+																	core.EachFunc(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, EqualTimelineRow,
 																		func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 																			r0 := item()
 																			switch r0.Item.Type {
@@ -948,7 +948,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																					},
 																					Children: []core.Node{
 																						core.Text{
-																							ContentFunc: func() string { return stripBotInternalContext(item().Item.Text) },
+																							ContentFunc: func() string { return StripBotInternalContext(item().Item.Text) },
 																							Style:       core.Style{FontSize: 13},
 																							StyleFunc:   theme.Colored(colors.Text),
 																							Selectable:  core.SelectableOn,
@@ -1153,7 +1153,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
-									core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+									core.EachFunc(workers.Get, func(a protocol.SessionSnapshot) string { return a.ID }, EqualSessionSnapshot,
 										func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 											ag0 := item()
 											return motion.Button{
@@ -1172,7 +1172,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												Children: []core.Node{
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-													core.Text{ContentFunc: func() string { return botSessionStatusLabel(cx, item().Status) }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Faint)},
+													core.Text{ContentFunc: func() string { return BotSessionStatusLabel(cx, item().Status) }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Faint)},
 												},
 											}
 										}),
@@ -1206,7 +1206,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 8},
 								Children: []core.Node{
-									core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, equalBotItem,
+									core.EachFunc(needsYou.Get, func(it protocol.BotItem) string { return it.ID }, EqualBotItem,
 										func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 											return botItemCard(cx, app, item, true)
 										}),
@@ -1240,7 +1240,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 8},
 								Children: []core.Node{
-									core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, equalBotSuggestion,
+									core.EachFunc(app.Bots.Suggestions.Get, func(s protocol.BotSuggestion) string { return s.ID }, EqualBotSuggestion,
 										func(cx *core.Scope, item func() protocol.BotSuggestion, _ func() int) core.Node {
 											sug := item()
 											return core.View{
@@ -1310,7 +1310,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 							Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 							StyleFunc:   theme.Colored(colors.Muted),
 						},
-						core.EachFunc(filtered.Get, func(it protocol.BotItem) string { return it.ID }, equalBotItem,
+						core.EachFunc(filtered.Get, func(it protocol.BotItem) string { return it.ID }, EqualBotItem,
 							func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 								return botItemCard(cx, app, item, status == protocol.BotItemNeedsYou)
 							}),
@@ -1506,7 +1506,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
 						},
 						Children: []core.Node{
-							core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, equalBotItemComment,
+							core.EachFunc(func() []protocol.BotItemComment { return item().Comments }, func(c protocol.BotItemComment) string { return c.ID }, EqualBotItemComment,
 								func(cx *core.Scope, ci func() protocol.BotItemComment, _ func() int) core.Node {
 									c := ci()
 									return core.Text{
@@ -1581,8 +1581,8 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	}
 }
 
-// botMemoryDrafts are the edits of the open bot's soul and memory.
-func botMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *core.Signal[string]) {
+// BotMemoryDrafts are the edits of the open bot's soul and memory.
+func BotMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *core.Signal[string]) {
 	soulDraft, memDraft = core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	// A snapshot replaces a draft only while it holds what was last loaded for the same bot, so one that lands after the user started typing (a slow first load, or a reload after an upkeep or a save of the other draft) does not throw the edit away.
 	var loadedBot, loadedSoul, loadedMem string
@@ -1607,7 +1607,7 @@ func botMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *
 
 func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	soulDraft, memDraft := botMemoryDrafts(cx, app)
+	soulDraft, memDraft := BotMemoryDrafts(cx, app)
 	topicSlug := core.NewSignal(cx, "")
 	topicBody := core.NewSignal(cx, "")
 	skillSlug := core.NewSignal(cx, "")
@@ -1999,8 +1999,8 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// botProfileSection is the open bot's settings: its name and purpose, session and model, permissions, Look Around and memory upkeep.
-func botProfileSection(cx *core.Scope, app *state.AppState) core.Node {
+// BotProfileSection is the open bot's settings: its name and purpose, session and model, permissions, Look Around and memory upkeep.
+func BotProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 	nameDraft := core.NewSignal(cx, "")
 	purposeDraft := core.NewSignal(cx, "")
 
@@ -2276,7 +2276,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-access-tab",
 		Style:  core.Style{Gap: 20},
 		Children: []core.Node{
-			botProfileSection(cx, app),
+			BotProfileSection(cx, app),
 
 			// Connectors
 			core.View{
@@ -2290,13 +2290,13 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								TestID:   "bot-connector-kind",
 								Value:    connKind.Get,
 								OnChange: connKind.Set,
-								Options:  connectorKindsOf(cx, app),
+								Options:  ConnectorKindsOf(cx, app),
 							},
-							chatToken(connKind, connToken, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
+							ChatToken(connKind, connToken, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return connectorTargetHint(cx, connKind.Get()) }},
+									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return ConnectorTargetHint(cx, connKind.Get()) }},
 								},
 							},
 							motion.Action{
@@ -2304,7 +2304,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.BotsConnectorAdd(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								Disabled: func() bool { return tokenMissing(connKind.Get(), connToken.Get()) },
+								Disabled: func() bool { return TokenMissing(connKind.Get(), connToken.Get()) },
 								OnPress: func() {
 									if b := app.Bots.SelectedBot(); b != nil {
 										app.Bots.UpsertConnector(protocol.BotConnector{
@@ -2312,7 +2312,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											Kind:          protocol.BotConnectorKind(connKind.GetUntracked()),
 											Enabled:       true,
 											ChannelOrRepo: strings.TrimSpace(connTarget.GetUntracked()),
-											SigningSecret: connectorToken(connKind.GetUntracked(), connToken.GetUntracked()),
+											SigningSecret: ConnectorToken(connKind.GetUntracked(), connToken.GetUntracked()),
 										}, nil)
 										connTarget.Set("")
 										connToken.Set("")
@@ -2361,10 +2361,10 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					core.EachFunc(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, equalBotConnector,
+					core.EachFunc(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID }, EqualBotConnector,
 						func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
 							c0 := item()
-							connChecked, connPressed, connFailed := pressedSwitch(cx, func() bool { return item().Enabled })
+							connChecked, connPressed, connFailed := PressedSwitch(cx, func() bool { return item().Enabled })
 							return core.View{
 								TestID: "bot-connector-row-" + c0.ID,
 								Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
@@ -2387,7 +2387,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 															if b := app.Bots.SelectedBot(); b != nil {
 																handle = b.Handle
 															}
-															return localizedConnectorHint(cx, item(), handle)
+															return LocalizedConnectorHint(cx, item(), handle)
 														},
 														Style:     core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 														StyleFunc: theme.Colored(colors.Text),
@@ -2436,7 +2436,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									chatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
+									ChatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
 										return motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press}
 									}),
 									core.Show{
@@ -2510,7 +2510,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 										TestID:   "bot-access-source",
 										Value:    accessSource.Get,
 										OnChange: accessSource.Set,
-										Options:  accessSourcesOf(cx, app),
+										Options:  AccessSourcesOf(cx, app),
 									},
 								},
 							},
@@ -2568,7 +2568,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 6},
 								Children: []core.Node{
-									core.EachFunc(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, equalBotAccessRule,
+									core.EachFunc(app.Bots.AccessRules.Get, func(r protocol.BotAccessRule) string { return r.ID }, EqualBotAccessRule,
 										func(cx *core.Scope, item func() protocol.BotAccessRule, _ func() int) core.Node {
 											r := item()
 											return core.View{

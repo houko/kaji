@@ -19,8 +19,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// diffNoteDraft is the review note being written: its file, side and lines (from 0).
-type diffNoteDraft struct {
+// DiffNoteDraft is the review note being written: its file, side and lines (from 0).
+type DiffNoteDraft struct {
 	Path       string
 	Side       protocol.ReviewNoteSide
 	Start, End int
@@ -89,8 +89,8 @@ func anchoredNotesIndexEqual(a, b anchoredNotesIndex) bool {
 	return true
 }
 
-// newReviewNote is a note on the draft's lines, anchored to their text in the files the pane shows, which carry the contents of generated files loaded on request.
-func newReviewNote(files []protocol.CheckoutDiffFile, d diffNoteDraft, body string) protocol.ReviewNote {
+// NewReviewNote is a note on the draft's lines, anchored to their text in the files the pane shows, which carry the contents of generated files loaded on request.
+func NewReviewNote(files []protocol.CheckoutDiffFile, d DiffNoteDraft, body string) protocol.ReviewNote {
 	n := protocol.ReviewNote{File: d.Path, Side: d.Side, StartLine: d.Start, EndLine: d.End, Body: body}
 	for _, f := range files {
 		if f.Path != d.Path {
@@ -106,8 +106,8 @@ func newReviewNote(files []protocol.CheckoutDiffFile, d diffNoteDraft, body stri
 	return n
 }
 
-// noteSide is the review note side of a diff side.
-func noteSide(s basediff.Side) protocol.ReviewNoteSide {
+// NoteSide is the review note side of a diff side.
+func NoteSide(s basediff.Side) protocol.ReviewNoteSide {
 	if s == basediff.Old {
 		return protocol.ReviewNoteSideOld
 	}
@@ -122,8 +122,8 @@ func noteLines(start, end int) string {
 	return fmt.Sprintf("L%d", start+1)
 }
 
-// fileReviewNotes are the selected workspace's notes on path, placed in the diff shown (tracked).
-func fileReviewNotes(app *state.AppState, path string) []protocol.ReviewNote {
+// FileReviewNotes are the selected workspace's notes on path, placed in the diff shown (tracked).
+func FileReviewNotes(app *state.AppState, path string) []protocol.ReviewNote {
 	return app.ReviewNotes.AnchoredForFile(path)
 }
 
@@ -180,8 +180,8 @@ func cachedAnnotationsByFile(anchored []protocol.ReviewNote) map[string][]basedi
 	return byFile
 }
 
-// reviewNoteAnnotations are a file's notes as the diff view's annotations, each under the last of its lines.
-func reviewNoteAnnotations(app *state.AppState, path func() string) func() []basediff.Annotation {
+// ReviewNoteAnnotations are a file's notes as the diff view's annotations, each under the last of its lines.
+func ReviewNoteAnnotations(app *state.AppState, path func() string) func() []basediff.Annotation {
 	return func() []basediff.Annotation {
 		anchored := app.ReviewNotes.Anchored()
 		if len(anchored) == 0 {
@@ -212,7 +212,7 @@ func reviewNoteCardWith(cx *core.Scope, app *state.AppState, idx func() anchored
 			}
 			return protocol.ReviewNote{ID: id}
 		}
-		for _, n := range fileReviewNotes(app, path()) {
+		for _, n := range FileReviewNotes(app, path()) {
 			if n.ID == id {
 				return n
 			}
@@ -498,7 +498,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewComment
 					return core.View{
 						Style: core.Style{Gap: 2, Padding: core.Symmetric(4, 4)},
 						Children: []core.Node{
-							core.EachFunc(notes.Listed, func(c state.ReviewComment) string { return c.ID() }, equalReviewComment,
+							core.EachFunc(notes.Listed, func(c state.ReviewComment) string { return c.ID() }, EqualReviewComment,
 								func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
 									return reviewCommentRow(cx, app, item, reveal, replyThread, replyText)
 								}),
@@ -554,7 +554,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewComment
 						},
 						Children: []core.Node{
 							ui.MenuLabel{Text: locales.DiffSendNotesTo(cx)},
-							core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+							core.EachFunc(notes.TargetSessions, func(a protocol.SessionSnapshot) string { return a.ID }, EqualSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := core.Untracked(cx, item).ID
 									return motion.MenuItem{

@@ -164,9 +164,9 @@ func terminalPane(cx *core.Scope, app *state.AppState, dockOwner string) core.No
 													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
 												},
 												Children: []core.Node{
-													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, equalTerminalInfo,
+													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, EqualTerminalInfo,
 														func(cx *core.Scope, t func() protocol.TerminalInfo, _ func() int) core.Node {
-															return terminalActivityDot(cx, t)
+															return TerminalActivityDot(cx, t)
 														}),
 													theme.Icon(lucide.Terminal, 12, theme.Inherited),
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},

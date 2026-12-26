@@ -17,14 +17,14 @@ import (
 
 // Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses and files, review comments and session references.
 
-// runComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
-func runComposerAction(app *state.AppState, id string) {
+// RunComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
+func RunComposerAction(app *state.AppState, id string) {
 	if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
 		a.Run(app)
 	}
 }
 
-func contextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
+func ContextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 	switch a.Type {
 	case protocol.AttachmentSessionRef:
 		return lucide.Bot
@@ -47,7 +47,7 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 6, BorderWidth: 1},
 		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 		Children: []core.Node{
-			theme.Icon(contextAttachmentIcon(att), 12, colors.Muted),
+			theme.Icon(ContextAttachmentIcon(att), 12, colors.Muted),
 			core.Text{Content: state.ContextAttachmentLabel(att), MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(320)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}

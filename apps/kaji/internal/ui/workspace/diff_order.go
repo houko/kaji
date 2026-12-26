@@ -61,8 +61,8 @@ func diffFilesEqual(a, b []protocol.CheckoutDiffFile) bool {
 	return true
 }
 
-// visibleDiffFiles are the diff's files in the stack's order, loaded diffs swapped in and test files left out while Hide tests is on.
-func visibleDiffFiles(cx *core.Scope, app *state.AppState, loads *generatedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
+// VisibleDiffFiles are the diff's files in the stack's order, loaded diffs swapped in and test files left out while Hide tests is on.
+func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads) *core.Memo[[]protocol.CheckoutDiffFile] {
 	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		files := loads.substitute(app, app.DiffFiles.Get())
 		if app.DiffReview.HideTests.Get() {
@@ -123,8 +123,8 @@ func diffApplyOrderButton(cx *core.Scope, app *state.AppState, files func() []pr
 	}
 }
 
-// requestDiffRanking asks the daemon to rank the shown diff's files while Importance order is on, once the diff has settled (its turn ended) and has protocol.DiffRankMinFiles to DiffRankMaxFiles files, and stores the answer for its scope. A scope's first ranking shows at once while the stack is still at its first file; any other waits behind diffApplyOrderButton.
-func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Signal[bool]) {
+// RequestDiffRanking asks the daemon to rank the shown diff's files while Importance order is on, once the diff has settled (its turn ended) and has protocol.DiffRankMinFiles to DiffRankMaxFiles files, and stores the answer for its scope. A scope's first ranking shows at once while the stack is still at its first file; any other waits behind diffApplyOrderButton.
+func RequestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Signal[bool]) {
 	inFlight := map[string]bool{}
 	cx.Effect(func() {
 		if app.DiffReview.Order.Get() != state.DiffOrderImportance || !app.DiffReview.RankSettled() {
@@ -172,8 +172,8 @@ func requestDiffRanking(cx *core.Scope, app *state.AppState, scrolled *core.Sign
 	})
 }
 
-// generatedLoads keeps the diffs of deferred files the reader loaded, generated or left out of a very large diff, keyed by scope, side and what the deferred file changes from and to, so a changed file defers again.
-type generatedLoads struct {
+// GeneratedLoads keeps the diffs of deferred files the reader loaded, generated or left out of a very large diff, keyed by scope, side and what the deferred file changes from and to, so a changed file defers again.
+type GeneratedLoads struct {
 	loaded  *core.Signal[map[string]protocol.CheckoutDiffFile]
 	loading *core.Signal[map[string]bool]
 }
@@ -182,15 +182,15 @@ func generatedLoadKey(app *state.AppState, f protocol.CheckoutDiffFile) string {
 	return app.DiffReview.RankScope() + "\x00" + strconv.FormatBool(f.Staged) + "\x00" + f.Path + "\x00" + state.DiffFileFingerprint(f) + "\x00" + f.OldBlob + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions)
 }
 
-func newGeneratedLoads(cx *core.Scope) *generatedLoads {
-	return &generatedLoads{
+func NewGeneratedLoads(cx *core.Scope) *GeneratedLoads {
+	return &GeneratedLoads{
 		loaded:  core.NewSignalFunc(cx, map[string]protocol.CheckoutDiffFile{}, nil),
 		loading: core.NewSignalFunc(cx, map[string]bool{}, nil),
 	}
 }
 
 // substitute swaps deferred files for their loaded diffs. It tracks.
-func (g *generatedLoads) substitute(app *state.AppState, files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+func (g *GeneratedLoads) substitute(app *state.AppState, files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
 	loaded := g.loaded.Get()
 	if len(loaded) == 0 {
 		return files
@@ -205,12 +205,12 @@ func (g *generatedLoads) substitute(app *state.AppState, files []protocol.Checko
 	return out
 }
 
-func (g *generatedLoads) isLoading(app *state.AppState, f protocol.CheckoutDiffFile) bool {
+func (g *GeneratedLoads) IsLoading(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 	return g.loading.Get()[generatedLoadKey(app, f)]
 }
 
 // load asks the daemon for one deferred file's full diff in the pane's scope.
-func (g *generatedLoads) load(app *state.AppState, f protocol.CheckoutDiffFile) {
+func (g *GeneratedLoads) Load(app *state.AppState, f protocol.CheckoutDiffFile) {
 	cl := app.Client()
 	ws := app.GitWorkspace()
 	if cl == nil || ws == nil {

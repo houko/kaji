@@ -25,7 +25,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 		When: func() bool { return u.Current.Get().Phase != "" && app.ActiveHostID.Get() == "local" },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
-			failed := func() bool { return updateFailed(app) }
+			failed := func() bool { return UpdateFailed(app) }
 			tone := func() core.Color {
 				if failed() {
 					return theme.StatusDanger(cx.Dark())
@@ -56,7 +56,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							},
 							core.Text{
 								TestID:      "daemon-update-title",
-								ContentFunc: func() string { return updateTitle(cx, app) },
+								ContentFunc: func() string { return UpdateTitle(cx, app) },
 								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
@@ -78,12 +78,12 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 					},
 					core.Text{
 						TestID:      "daemon-update-detail",
-						ContentFunc: func() string { return updateDetail(cx, app) },
+						ContentFunc: func() string { return UpdateDetail(cx, app) },
 						Style:       core.Style{FontSize: 11.5, Padding: core.Edges{Left: 21, Right: 6}},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 					core.Show{
-						When: func() bool { return updateCanRestart(app) },
+						When: func() bool { return UpdateCanRestart(app) },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: 15, Top: 2}},
@@ -94,7 +94,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 										Icon:     lucide.RotateCw,
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { dismiss(); restartForUpdate(app) },
+										OnPress:  func() { dismiss(); RestartForUpdate(app) },
 									},
 								},
 							}
@@ -106,8 +106,8 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 	}
 }
 
-// daemonUpdateConfirm asks before Restart now stops the work the daemon runs, naming it.
-func daemonUpdateConfirm(cx *core.Scope, app *state.AppState) core.Node {
+// DaemonUpdateConfirm asks before Restart now stops the work the daemon runs, naming it.
+func DaemonUpdateConfirm(cx *core.Scope, app *state.AppState) core.Node {
 	u := app.Lifecycle.Updates
 	return motion.AlertDialog{
 		TestID:    "daemon-update-confirm",
@@ -140,7 +140,7 @@ func daemonUpdateConfirm(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func updateTitle(cx *core.Scope, app *state.AppState) string {
+func UpdateTitle(cx *core.Scope, app *state.AppState) string {
 	up := app.Lifecycle.Updates.Current.Get()
 	switch up.Phase {
 	case state.UpdateFailed:
@@ -151,8 +151,8 @@ func updateTitle(cx *core.Scope, app *state.AppState) string {
 	return locales.DaemonUpdateReady(cx, up.From, up.To)
 }
 
-// updateDetail is what the pending update waits for, or how a failed one ended.
-func updateDetail(cx *core.Scope, app *state.AppState) string {
+// UpdateDetail is what the pending update waits for, or how a failed one ended.
+func UpdateDetail(cx *core.Scope, app *state.AppState) string {
 	up := app.Lifecycle.Updates.Current.Get()
 	switch up.Phase {
 	case state.UpdatePreparing:
@@ -177,18 +177,18 @@ func updateDetail(cx *core.Scope, app *state.AppState) string {
 	return locales.DaemonUpdateIdle(cx)
 }
 
-func updateFailed(app *state.AppState) bool {
+func UpdateFailed(app *state.AppState) bool {
 	p := app.Lifecycle.Updates.Current.Get().Phase
 	return p == state.UpdateFailed || p == state.UpdateRolledBack
 }
 
-func updateCanRestart(app *state.AppState) bool {
+func UpdateCanRestart(app *state.AppState) bool {
 	p := app.Lifecycle.Updates.Current.Get().Phase
 	return p == state.UpdateWaiting || p == state.UpdateFailed
 }
 
-// restartForUpdate restarts the daemon into its update, asking first while it runs work.
-func restartForUpdate(app *state.AppState) {
+// RestartForUpdate restarts the daemon into its update, asking first while it runs work.
+func RestartForUpdate(app *state.AppState) {
 	if app.LocalDaemonBusy() {
 		app.Lifecycle.Updates.ConfirmOpen.Set(true)
 		return

@@ -31,8 +31,8 @@ func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// canvasPane shows the picture a swarm paints with every painter's pointer, live, and who is at it.
-func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
+// CanvasPane shows the picture a swarm paints with every painter's pointer, live, and who is at it.
+func CanvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	v := app.NewCanvasView(cx)
 	names := core.NewSignal(cx, true)

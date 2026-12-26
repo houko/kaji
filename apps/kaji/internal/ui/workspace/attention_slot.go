@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -128,7 +129,7 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 					if c.Kind == state.SlotGitRecovery {
 						return "Git"
 					}
-					return nonEmpty(c.Session.Title, c.Session.Provider, c.Session.ID)
+					return reviewdata.NonEmpty(c.Session.Title, c.Session.Provider, c.Session.ID)
 				},
 				MaxLines:  1,
 				Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
@@ -245,7 +246,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 				},
 			},
 			core.Text{
-				Content:   nonEmpty(p.Command, p.Description),
+				Content:   reviewdata.NonEmpty(p.Command, p.Description),
 				Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
 				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
@@ -317,7 +318,7 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 			core.Text{
 				ContentFunc: func() string {
 					w, _ := next()
-					return locales.AttentionNextWorkspace(cx, nonEmpty(w.Title, w.Branch))
+					return locales.AttentionNextWorkspace(cx, reviewdata.NonEmpty(w.Title, w.Branch))
 				},
 				MaxLines:  1,
 				Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},

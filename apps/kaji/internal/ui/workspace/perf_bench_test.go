@@ -15,9 +15,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/delimited"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -83,7 +83,7 @@ func BenchmarkExtractFileLinkTokens500(b *testing.B) {
 	for range b.N {
 		total := 0
 		for _, m := range msgs {
-			total += len(extractFileLinkTokens(m))
+			total += len(ExtractFileLinkTokens(m))
 		}
 		if total == 0 {
 			b.Fatal("expected matches")
@@ -101,7 +101,7 @@ func BenchmarkPlainDocument500Lines(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		doc := plainDocument(text)
+		doc := PlainDocument(text)
 		if len(doc.Blocks) != 1 {
 			b.Fatalf("got %d blocks", len(doc.Blocks))
 		}
@@ -206,7 +206,7 @@ func BenchmarkChatStreamingUpdate200Rows(b *testing.B) {
 		s.SelectedSessionID.Set("se-1")
 		s.TimelineSignal("se-1").Set(rows)
 		conv := chat.NewConversationState(cx)
-		ac := newSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		ac := NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
 		return chatPane(cx, s, ac)
 	}, nsgotest.Size(900, 800), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
@@ -269,7 +269,7 @@ func BenchmarkDiffReviewNotes200Files(b *testing.B) {
 		app.Post(func() {
 			for i := range files {
 				p := files[i].Path
-				anns := reviewNoteAnnotations(s, func() string { return p })()
+				anns := ReviewNoteAnnotations(s, func() string { return p })()
 				total += len(anns)
 			}
 		})
@@ -340,37 +340,37 @@ func BenchmarkDiffFilesViewUpdate120(b *testing.B) {
 
 // BenchmarkBrowserConsoleMerge200 measures merging page console lines with user eval lines and flattening words.
 func BenchmarkBrowserConsoleMerge200(b *testing.B) {
-	page := make([]consoleLine, 200)
+	page := make([]ConsoleLine, 200)
 	for i := range page {
-		page[i] = consoleLine{
+		page[i] = ConsoleLine{
 			key:   fmt.Sprintf("page-%d", i+1),
-			text:  fmt.Sprintf("console message line %d (http://localhost:3000/app.js:%d)", i, i+10),
+			Text:  fmt.Sprintf("console message line %d (http://localhost:3000/app.js:%d)", i, i+10),
 			level: "log",
-			at:    float64(1000 + i*10),
+			At:    float64(1000 + i*10),
 		}
 	}
-	own := make([]consoleLine, 20)
+	own := make([]ConsoleLine, 20)
 	for i := range own {
-		own[i] = consoleLine{
+		own[i] = ConsoleLine{
 			key:  fmt.Sprintf("own-%d", i+1),
-			text: fmt.Sprintf("> expr %d", i),
-			at:   float64(1005 + i*100),
+			Text: fmt.Sprintf("> expr %d", i),
+			At:   float64(1005 + i*100),
 		}
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
-		var merged []consoleLine
+		var merged []ConsoleLine
 		if i%2 == 0 {
-			merged = mergeConsole(nil, page)
+			merged = MergeConsole(nil, page)
 		} else {
-			merged = mergeConsole(own, page)
+			merged = MergeConsole(own, page)
 		}
 		if len(merged) == 0 {
 			b.Fatal("expected merged lines")
 		}
 		if i%8 == 0 {
-			_ = consoleWords(merged)
+			_ = ConsoleWords(merged)
 		}
 	}
 }
@@ -399,85 +399,6 @@ func BenchmarkTableColumnsAndReveal(b *testing.B) {
 	}
 }
 
-// BenchmarkPhoneThreadStreaming200Rows measures appending streaming tokens to an active 200-row phone conversation.
-func BenchmarkPhoneThreadStreaming200Rows(b *testing.B) {
-	now := time.Now()
-	rows := make([]protocol.TimelineRow, 0, 200)
-	exit1 := 1
-	for i := range 199 {
-		seq := int64(i + 1)
-		switch i % 4 {
-		case 0:
-			rows = append(rows, protocol.TimelineRow{
-				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
-				Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: fmt.Sprintf("User prompt %d", i)},
-			})
-		case 1, 2:
-			status := protocol.ToolCallCompleted
-			var ec *int
-			if i%16 == 1 {
-				ec = &exit1
-			}
-			rows = append(rows, protocol.TimelineRow{
-				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
-				Item: protocol.TimelineItem{
-					Type:       protocol.TimelineToolCall,
-					ToolName:   "shell",
-					ToolStatus: status,
-					Detail:     &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./...", ExitCode: ec},
-				},
-			})
-		case 3:
-			rows = append(rows, protocol.TimelineRow{
-				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
-				Item: protocol.TimelineItem{
-					Type: protocol.TimelineAssistantMessage,
-					Text: fmt.Sprintf("Finished step %d.", i),
-				},
-			})
-		}
-	}
-	rows = append(rows, protocol.TimelineRow{
-		SessionID: "se-1", Sequence: 200, Timestamp: now.Add(200 * time.Second),
-		Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Streaming reply: ", Streaming: true},
-	})
-
-	var s *state.AppState
-	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main"}})
-		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1", Provider: "claude", Status: protocol.SessionStatusRunning}})
-		s.SelectedWorkspaceID.Set("ws-1")
-		s.SelectedSessionID.Set("se-1")
-		s.TimelineSignal("se-1").Set(rows)
-		return PhoneView(cx, s)
-	}, nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.Settle()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := range b.N {
-		next := make([]protocol.TimelineRow, len(rows))
-		copy(next, rows)
-		next[len(next)-1].Item.Text = fmt.Sprintf("Streaming reply chunk %d with details.", i)
-		app.Post(func() { s.TimelineSignal("se-1").Set(next) })
-		app.Settle()
-	}
-}
-
-// BenchmarkStepChunksAndTail measures chunking a 2,000-line tool log for mobile outputPage.
-func BenchmarkStepChunksAndTail(b *testing.B) {
-	big := strings.Repeat("FAIL\tgithub.com/yldm-ai/kaji/apps/kaji/internal/state\t0.421s\n", 2000)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		chunks := chunksOf(big, outputChunk)
-		if len(chunks) == 0 {
-			b.Fatal("expected chunks")
-		}
-	}
-}
-
 func TestCountCaseInsensitiveMatchesEquivalence(t *testing.T) {
 	texts := []string{
 		"",
@@ -496,7 +417,7 @@ func TestCountCaseInsensitiveMatchesEquivalence(t *testing.T) {
 			got := countCaseInsensitiveMatches(text, q)
 			want := 0
 			if q != "" {
-				want = len(findPattern(q).FindAllStringIndex(text, -1))
+				want = len(FindPattern(q).FindAllStringIndex(text, -1))
 			}
 			if got != want {
 				t.Errorf("countCaseInsensitiveMatches(%q, %q) = %d, want %d", text, q, got, want)
@@ -527,12 +448,12 @@ func TestContainsFoldEquivalence(t *testing.T) {
 
 func TestPlainDocumentCases(t *testing.T) {
 	for _, text := range []string{"", "single line", "a\nb", "\n", "a\n\nb\n"} {
-		doc := plainDocument(text)
+		doc := PlainDocument(text)
 		if len(doc.Blocks) != 1 {
 			t.Fatalf("plainDocument(%q): got %d blocks", text, len(doc.Blocks))
 		}
 	}
-	doc := plainDocument("one\n\ntwo\n")
+	doc := PlainDocument("one\n\ntwo\n")
 	if len(doc.Blocks) != 1 {
 		t.Fatalf("got %d blocks", len(doc.Blocks))
 	}
@@ -551,7 +472,7 @@ func TestHasToolOutputEquivalence(t *testing.T) {
 		{Content: "hello"},
 	}
 	for i, d := range cases {
-		if got, want := hasToolOutput(d), toolOutput(d) != ""; got != want {
+		if got, want := hasToolOutput(d), reviewdata.ToolOutput(d) != ""; got != want {
 			t.Errorf("case %d: hasToolOutput = %v, want %v", i, got, want)
 		}
 	}
@@ -570,7 +491,7 @@ func TestExtractFileLinkTokensEquivalence(t *testing.T) {
 		{"bad ext `foo.exe` and trailing colon `foo.go:` and good `x/y.yaml`", []string{"x/y.yaml"}},
 	}
 	for _, tc := range cases {
-		got := extractFileLinkTokens(tc.text)
+		got := ExtractFileLinkTokens(tc.text)
 		if len(got) != len(tc.want) {
 			t.Errorf("extractFileLinkTokens(%q) = %v, want %v", tc.text, got, tc.want)
 			continue
@@ -647,47 +568,6 @@ func TestPass4WorkspaceParity(t *testing.T) {
 	}
 }
 
-func BenchmarkWorkspaceFormattingHot(b *testing.B) {
-	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
-	b.Cleanup(cx.Dispose)
-	exit0 := 0
-	detail := &protocol.ToolCallDetail{
-		Type:      protocol.ToolDetailEdit,
-		Command:   "go test -count=1 ./apps/kaji/internal/state/...",
-		FilePath:  "apps/kaji/internal/state/state.go",
-		OldString: "old line content here",
-		NewString: "new line content here",
-		Output:    "ok  github.com/yldm-ai/kaji/apps/kaji/internal/state 0.142s",
-		ExitCode:  &exit0,
-	}
-	sum := chatview.Summary{EditedFiles: 3, Commands: 2, ReadFiles: 5, Searches: 1, Failed: 1}
-	longPrompt := strings.Repeat("Please check how the streaming pipeline handles updates across sessions and workspaces. ", 12)
-	cleanLine := "go test -count=1 ./apps/kaji/internal/ui/workspace/..."
-	multiline := "  go test   -count=1\n\t./apps/kaji/internal/ui/workspace/...  "
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := range b.N {
-		if toolOutput(detail) == "" {
-			b.Fatal("empty toolOutput")
-		}
-		if oneLine(cleanLine) == "" || oneLine(multiline) == "" {
-			b.Fatal("empty oneLine")
-		}
-		if overviewLabel(cx, sum) == "" || phoneWorkLabel(cx, sum) == "" {
-			b.Fatal("empty label")
-		}
-		if phoneSpan(cx, time.Duration(3725+i%60)*time.Second) == "" {
-			b.Fatal("empty span")
-		}
-		if formatElapsed(time.Duration(185+i%60)*time.Second) == "" {
-			b.Fatal("empty elapsed")
-		}
-		if promptPreview(longPrompt) == "" || !longMessage(longPrompt) {
-			b.Fatal("unexpected prompt/long")
-		}
-	}
-}
-
 func BenchmarkComposerTracksHot_2000Rows_500Sessions(b *testing.B) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	b.Cleanup(cx.Dispose)
@@ -715,84 +595,8 @@ func BenchmarkComposerTracksHot_2000Rows_500Sessions(b *testing.B) {
 		if len(latestTodos(rows)) != 0 {
 			b.Fatal("expected no todos")
 		}
-		if len(childSessions(s, "se-0")) != 0 {
+		if len(ChildSessions(s, "se-0")) != 0 {
 			b.Fatal("expected no children")
 		}
-	}
-}
-
-func TestPass7WorkspaceParity(t *testing.T) {
-	// 1. oneLine parity vs strings.Join(strings.Fields(s), " ").
-	for _, s := range []string{
-		"",
-		"   ",
-		"go test ./...",
-		"  go   test\n\t./...\r\n",
-		"trailing ",
-		" leading",
-		"日本語\n  テスト\t文字列",
-	} {
-		want := strings.Join(strings.Fields(s), " ")
-		if got := oneLine(s); got != want {
-			t.Errorf("oneLine(%q) = %q, want %q", s, got, want)
-		}
-	}
-
-	// 2. toolOutput parity.
-	exit2 := 2
-	d := &protocol.ToolCallDetail{
-		Command:   "go test",
-		FilePath:  "a.go",
-		OldString: "old",
-		NewString: "new",
-		Output:    "fail",
-		ExitCode:  &exit2,
-	}
-	wantOut := "$ go test\n--- a.go\n- old\n+ new\nfail\n[exit 2]"
-	if got := toolOutput(d); got != wantOut {
-		t.Errorf("toolOutput = %q, want %q", got, wantOut)
-	}
-	if got := toolOutput(&protocol.ToolCallDetail{Output: "only output"}); got != "only output" {
-		t.Errorf("toolOutput(only output) = %q", got)
-	}
-	if got := toolOutput(&protocol.ToolCallDetail{Content: "fallback"}); got != "fallback" {
-		t.Errorf("toolOutput(fallback) = %q", got)
-	}
-
-	// 3. formatElapsed parity.
-	for _, tc := range []struct {
-		d    time.Duration
-		want string
-	}{
-		{-time.Second, "0s"},
-		{42 * time.Second, "42s"},
-		{185 * time.Second, "3m 05s"},
-		{3725 * time.Second, "1h 02m"},
-	} {
-		if got := formatElapsed(tc.d); got != tc.want {
-			t.Errorf("formatElapsed(%v) = %q, want %q", tc.d, got, tc.want)
-		}
-	}
-
-	// 4. upperFirst and clipEllipsis parity.
-	if got := upperFirst("edited 2 files"); got != "Edited 2 files" {
-		t.Errorf("upperFirst = %q", got)
-	}
-	if got := upperFirst("Already"); got != "Already" {
-		t.Errorf("upperFirst(Already) = %q", got)
-	}
-	if got := clipEllipsis("日本語テスト", 3); got != "日本語…" {
-		t.Errorf("clipEllipsis = %q", got)
-	}
-
-	// 5. longMessage parity.
-	if longMessage("short") {
-		t.Error("longMessage(short) = true")
-	}
-	if !longMessage(strings.Repeat("a", longMessageRunes+1)) {
-		t.Error("longMessage(long runes) = false")
-	}
-	if !longMessage(strings.Repeat("x\n", longMessageLines)) {
-		t.Error("longMessage(long lines) = false")
 	}
 }

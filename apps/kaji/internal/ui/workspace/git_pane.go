@@ -89,7 +89,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	}
-	ops := newGitOps(cx, app, refresh, selection)
+	ops := NewGitOps(cx, app, refresh, selection)
 
 	graphCommits := core.NewMemoFunc(cx, func() []commitgraph.Commit {
 		raw := app.GitCommits.Get()
@@ -210,7 +210,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						// Unset FlexShrink is 0 in NSGo, so without it the row keeps its one-line width and runs past a narrow pane instead of wrapping its buttons.
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							ops.ship.button(cx),
+							ops.Ship.button(cx),
 							motion.Action{
 								TextFunc: func() string { return locales.ShipStash(cx) },
 								Icon:     lucide.Archive,
@@ -235,7 +235,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							motion.Action{
 								TestID:   "git-pull",
-								TextFunc: func() string { return pullLabel(cx, app) },
+								TextFunc: func() string { return PullLabel(cx, app) },
 								Icon:     lucide.ArrowDown,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
@@ -265,9 +265,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			forgeSignInHint(cx, app, refresh, core.Style{Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}}),
+			ForgeSignInHint(cx, app, refresh, core.Style{Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}}),
 			repositoryLimits(cx, app),
-			ops.ship.dialog(cx),
+			ops.Ship.dialog(cx),
 			// New branch inline form
 			motion.Reveal{
 				When: showNewBranch.Get,
@@ -486,7 +486,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		OnPress: func(core.PressEvent) {
 																			chk := core.Untracked(cx, cFn)
 																			if isFailedCheck(chk) {
-																				ops.openCheckDetails(chk)
+																				ops.OpenCheckDetails(chk)
 																				return
 																			}
 																			if chk.URL != "" {
@@ -576,7 +576,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															draft, session := prDraft.GetUntracked(), app.SelectedSessionID.GetUntracked()
 															creatingPR.Set(true)
 															go func() {
-																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
+																ctx, cancel := context.WithTimeout(context.Background(), MetadataRequestTimeout)
 																defer cancel()
 																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft, session)
 																app.Scope.Post(func() { creatingPR.Set(false) })
@@ -613,7 +613,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															}
 															generatingPR.Set(true)
 															go func() {
-																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
+																ctx, cancel := context.WithTimeout(context.Background(), MetadataRequestTimeout)
 																defer cancel()
 																pr, err := cl.GeneratePullRequestText(ctx, ws.Cwd, ws.BaseBranch)
 																app.Scope.Post(func() {
@@ -810,14 +810,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
 																Children: []core.Node{
 																	core.Text{
-																		Content:   fmt.Sprintf("%s %s", nonEmptyIssueID(is), is.Title),
+																		Content:   fmt.Sprintf("%s %s", NonEmptyIssueID(is), is.Title),
 																		MaxLines:  1,
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
 																	issueBoardAction(cx, app, is),
 																	motion.Action{
-																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
+																		TestID:   "btn-issue-start-" + NonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
 																		Icon:     lucide.GitFork,
 																		Variant:  ui.ButtonSecondary,
@@ -878,7 +878,7 @@ func commitsEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: app.GitHistory.Loading.Get,
 		Then: func(cx *core.Scope) core.Node {
-			return paneLoading("git-commits-loading", colors.Muted, func() string { return locales.GitCommitsLoading(cx) })
+			return PaneLoading("git-commits-loading", colors.Muted, func() string { return locales.GitCommitsLoading(cx) })
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Show{
@@ -940,15 +940,15 @@ func shortRefs(short []string) []commitgraph.Ref {
 	return refs
 }
 
-// pullLabel is Pull with the number of commits it brings.
-func pullLabel(cx *core.Scope, app *state.AppState) string {
+// PullLabel is Pull with the number of commits it brings.
+func PullLabel(cx *core.Scope, app *state.AppState) string {
 	if st := app.CheckoutStatus.Get(); st != nil && st.Behind > 0 {
 		return locales.GitPullCount(cx, strconv.Itoa(st.Behind))
 	}
 	return locales.GitPull(cx)
 }
 
-func nonEmptyIssueID(issue protocol.ForgeIssue) string {
+func NonEmptyIssueID(issue protocol.ForgeIssue) string {
 	if issue.Identifier != "" {
 		return issue.Identifier
 	}

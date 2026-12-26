@@ -15,7 +15,7 @@ import (
 )
 
 // The strip belongs to the main panel. A split and the file explorer have their own controls.
-func documentTabs(cx *core.Scope, app *state.AppState, c *sessionConversation) core.Node {
+func documentTabs(cx *core.Scope, app *state.AppState, c *SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	tabs := []core.Node{
 		sessionTabs(cx, app),
@@ -44,7 +44,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *sessionConversation) c
 						app.RewindTargetRow.Set(&row)
 					}
 				}
-				return chatHeader(cx, app, c.conv, rewind, c.View.Get)
+				return chatHeader(cx, app, c.Conv, rewind, c.View.Get)
 			}},
 		},
 	}
@@ -54,9 +54,9 @@ func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func()
 	if k == state.PaneGit {
 		return func() string {
 			if st := app.CheckoutStatus.Get(); st != nil && st.PullRequest != nil {
-				return changeRequestRef(st.PullRequest.Forge, st.PullRequest.Number)
+				return ChangeRequestRef(st.PullRequest.Forge, st.PullRequest.Number)
 			}
-			return changeRequestAbbrev(app)
+			return ChangeRequestAbbrev(app)
 		}
 	}
 	_, label := shellkit.PaneMeta(cx, k)
@@ -177,7 +177,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return core.EachFunc(workspaceSessions.Get, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+	return core.EachFunc(workspaceSessions.Get, func(a protocol.SessionSnapshot) string { return a.ID }, EqualSessionSnapshot,
 		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 			selected := func() bool { return app.SelectedSessionID.Get() == item().ID }
 			dotCol := func() core.Color {

@@ -41,7 +41,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 		Children: []core.Node{
 			motion.Button{
 				TestID:    "auto-review-toggle",
-				LabelFunc: func() string { return autoReviewSummary(cx, review()) },
+				LabelFunc: func() string { return AutoReviewSummary(cx, review()) },
 				OnPress:   func(core.PressEvent) { expanded.Set(!expanded.Get()) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 0)},
 				Children: []core.Node{
@@ -57,7 +57,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 						return colors.Muted()
 					}),
 					core.Text{
-						ContentFunc: func() string { return autoReviewSummary(cx, review()) },
+						ContentFunc: func() string { return AutoReviewSummary(cx, review()) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 						StyleFunc:   theme.Colored(colors.Muted),
@@ -99,7 +99,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 	}
 }
 
-func autoReviewSummary(cx *core.Scope, r protocol.AutoReview) string {
+func AutoReviewSummary(cx *core.Scope, r protocol.AutoReview) string {
 	if r.Source == protocol.AutoReviewSourcePlugin {
 		if r.Decision == protocol.AutoReviewBlock {
 			return locales.PluginPermissionBlocked(cx, r.PluginID, r.ToolName)
@@ -112,8 +112,8 @@ func autoReviewSummary(cx *core.Scope, r protocol.AutoReview) string {
 	return locales.AutoReviewAllowed(cx, r.ToolName)
 }
 
-// autoReviewNote explains on a permission card why auto mode asks the user: a consent boundary its static policy never approves, the reviewer being unavailable, or the reviewer's own reason.
-func autoReviewNote(cx *core.Scope, r *protocol.AutoReview) string {
+// AutoReviewNote explains on a permission card why auto mode asks the user: a consent boundary its static policy never approves, the reviewer being unavailable, or the reviewer's own reason.
+func AutoReviewNote(cx *core.Scope, r *protocol.AutoReview) string {
 	if r == nil {
 		return ""
 	}
@@ -137,7 +137,7 @@ func autoReviewNote(cx *core.Scope, r *protocol.AutoReview) string {
 func autoReviewNoteRow(cx *core.Scope, r *protocol.AutoReview) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { return autoReviewNote(cx, r) != "" },
+		When: func() bool { return AutoReviewNote(cx, r) != "" },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "perm-auto-review-note",
@@ -145,7 +145,7 @@ func autoReviewNoteRow(cx *core.Scope, r *protocol.AutoReview) core.Node {
 				Children: []core.Node{
 					theme.Icon(lucide.ShieldQuestionMark, 13, colors.Muted),
 					core.Text{
-						ContentFunc: func() string { return autoReviewNote(cx, r) },
+						ContentFunc: func() string { return AutoReviewNote(cx, r) },
 						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1)},
 						StyleFunc:   theme.Colored(colors.Muted),
 					},

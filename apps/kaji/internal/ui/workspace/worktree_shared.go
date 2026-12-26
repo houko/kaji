@@ -10,8 +10,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sharedDirectoryStatus says whether a shared directory was linked, or why it was skipped.
-func sharedDirectoryStatus(cx *core.Scope, d protocol.WorktreeSharedDirectory) string {
+// SharedDirectoryStatus says whether a shared directory was linked, or why it was skipped.
+func SharedDirectoryStatus(cx *core.Scope, d protocol.WorktreeSharedDirectory) string {
 	if d.Linked {
 		return locales.SetupSharedLinked(cx)
 	}
@@ -61,7 +61,7 @@ func setupSharedDirectories(cx *core.Scope, app *state.AppState) core.Node {
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
 					core.Text{
-						ContentFunc: func() string { return sharedDirectoryStatus(cx, item()) },
+						ContentFunc: func() string { return SharedDirectoryStatus(cx, item()) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },

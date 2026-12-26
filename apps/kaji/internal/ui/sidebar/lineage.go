@@ -14,14 +14,14 @@ import (
 // treeIndent is how far each nesting level moves a workspace row right; it is also the width of the disclosure slot every row of a section with nested workspaces keeps, so rows of one level line up whether or not they hold nested workspaces.
 const treeIndent = 16
 
-// treeSlot is a workspace row's place in its section's tree: its nesting depth, its number of nested workspaces, and whether the section nests any workspace at all.
-type treeSlot struct {
+// TreeSlot is a workspace row's place in its section's tree: its nesting depth, its number of nested workspaces, and whether the section nests any workspace at all.
+type TreeSlot struct {
 	Depth, Children int
 	Nested          bool
 }
 
 // treeRow indents a workspace row by its nesting depth and puts a disclosure before it when nested workspaces hang under it (Orca parent workspaces).
-func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() treeSlot, row core.Node) core.Node {
+func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() TreeSlot, row core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	collapsed := func() bool { return sh.SectionCollapsed(state.WorkspaceTreeKey(item().ID)) }
@@ -71,10 +71,10 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 }
 
 // provenanceBadge marks a workspace that did not come from the app on this kind of device with a small icon whose tooltip says where it came from (Orca workspace provenance hover).
-func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() wsSessionSummary, quiet func() core.Color) core.Node {
+func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() WsSessionSummary, quiet func() core.Color) core.Node {
 	wsID := core.Untracked(cx, item).ID
 	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
-		return provenanceOfSummary(item(), summary())
+		return ProvenanceOfSummary(item(), summary())
 	}).Get
 	return core.Show{
 		When: func() bool { return provenance() != protocol.ProvenanceUser },
@@ -84,14 +84,14 @@ func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.W
 				TextFunc: func() string { return provenanceTextFromSummary(cx, app, item(), summary()) },
 				Style:    core.Style{FlexShrink: core.NoShrink},
 				Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
-					return theme.Icon(provenanceIcon(provenance()), 11, quiet)
+					return theme.Icon(ProvenanceIcon(provenance()), 11, quiet)
 				}),
 			}
 		},
 	}
 }
 
-func provenanceIcon(p protocol.WorkspaceProvenance) func() *core.SVG {
+func ProvenanceIcon(p protocol.WorkspaceProvenance) func() *core.SVG {
 	switch p {
 	case protocol.ProvenanceCLI:
 		return lucide.SquareTerminal

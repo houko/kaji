@@ -98,12 +98,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 	rowHeight := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
-	conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
+	conversation := NewSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
 	conversation.reading.follow(cx, "main", func() bool {
 		return app.ActiveNav.Get() == state.NavWorkspace && (app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat)
 	})
 	conversation.followPromptKeys(cx, state.ChatPaneMain)
-	translateArrivals(cx, conversation, nil)
+	TranslateArrivals(cx, conversation, nil)
 
 	repository := newRepositoryPane(cx, app)
 
@@ -131,7 +131,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					// Desktop navigation adapts to the space beside the sidebar.
-					core.Show{When: details, Then: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) }},
+					core.Show{When: details, Then: func(cx *core.Scope) core.Node { return DesktopHeader(cx, app) }},
 
 					// One status bar for the workspace's notices, the most pressing first.
 					statusBar(cx, app),
@@ -347,13 +347,13 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 	case state.PaneGit:
 		return repositoriesOr(cx, app, "pane-git", gitPane)
 	case state.PaneBrowser:
-		return browserPane(cx, app)
+		return BrowserPane(cx, app)
 	case state.PaneScripts:
 		return scriptsPane(cx, app)
 	case state.PaneDeploy:
-		return deployPane(cx, app)
+		return DeployPane(cx, app)
 	case state.PaneCanvas:
-		return canvasPane(cx, app)
+		return CanvasPane(cx, app)
 	}
 	return design.Pane(cx, app)
 }

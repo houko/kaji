@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
+func DesktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	shortPath := func() bool { return width.Get() < 760 }

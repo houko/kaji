@@ -6,13 +6,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// sessionFolderAction says what leads to the worktree of f, which may have a workspace already.
-func sessionFolderAction(cx *core.Scope, f state.SessionFolder) string {
+// SessionFolderAction says what leads to the worktree of f, which may have a workspace already.
+func SessionFolderAction(cx *core.Scope, f state.SessionFolder) string {
 	if f.WorkspaceID != "" {
 		return locales.SessionFolderGo(cx)
 	}
@@ -41,7 +40,7 @@ func sessionFolderCallout(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				motion.Action{
 					TestID:   "session-folder-open",
-					TextFunc: func() string { return sessionFolderAction(cx, folder()) },
+					TextFunc: func() string { return SessionFolderAction(cx, folder()) },
 					Icon:     lucide.ArrowRight,
 					Variant:  ui.ButtonGhost,
 					Size:     ui.SizeSmall,
@@ -57,22 +56,5 @@ func sessionFolderCallout(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		}
-	}}
-}
-
-// phoneFolderNotice is sessionFolderCallout on a phone.
-func phoneFolderNotice(cx *core.Scope, app *state.AppState) core.Node {
-	folder := core.NewMemo(cx, app.SelectedSessionFolder).Get
-	return core.Show{When: func() bool { return folder().Dir != "" }, Then: func(cx *core.Scope) core.Node {
-		return phoneNotice{TestID: "session-folder", Icon: lucide.FolderGit2, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return locales.SessionFolder(cx, folder().Name()) },
-			ActionID: "session-folder-open", Action: func() string {
-				if app.WorkspaceCreation.Get() != nil {
-					return ""
-				}
-				return sessionFolderAction(cx, folder())
-			}, Run: func() { app.OpenSessionFolder(core.Untracked(cx, folder)) },
-			More: func() []phone.ActionRow {
-				return []phone.ActionRow{{TestID: "session-folder-close", Icon: lucide.X, Text: func() string { return locales.ReviewDismiss(cx) }, OnPress: func() { app.CloseFolderNotice(core.Untracked(cx, folder)) }}}
-			}}
 	}}
 }

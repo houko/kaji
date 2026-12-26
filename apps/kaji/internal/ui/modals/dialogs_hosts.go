@@ -9,7 +9,9 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,7 +37,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			sshAliasPicker(cx, app, target, sshPort),
-			modalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
+			formdata.ModalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
 				motion.Input{
 					TestID:      "add-host-ssh-target",
 					Value:       target.Get,
@@ -44,7 +46,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 					Placeholder: "user@host",
 					LabelFunc:   func() string { return locales.HostSSHTarget(cx) },
 				}),
-			modalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
 				motion.Input{
 					TestID:      "add-host-ssh-port",
 					Value:       sshPort.Get,
@@ -98,7 +100,7 @@ func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPa
 					return core.View{
 						Style: core.Style{Gap: 12},
 						Children: []core.Node{
-							modalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
+							formdata.ModalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
 								motion.Input{
 									TestID:      "add-host-daemon-port",
 									Value:       daemonPort.Get,
@@ -107,7 +109,7 @@ func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPa
 									Placeholder: "6767",
 									LabelFunc:   func() string { return locales.HostDaemonPort(cx) },
 								}),
-							modalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword, installing)),
+							formdata.ModalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword, installing)),
 						},
 					}
 				},
@@ -116,28 +118,13 @@ func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPa
 	}
 }
 
-// anyTLSForm holds what the AnyTLS tab of the add computer dialog asks for. The phone's sheet uses the last two for a pasted anytls:// link.
-type anyTLSForm struct {
-	server, password, fingerprint, daemon, credential *core.Signal[string]
-}
-
-func newAnyTLSForm(cx *core.Scope) anyTLSForm {
+func newAnyTLSForm(cx *core.Scope) formdata.AnyTLSForm {
 	field := func() *core.Signal[string] { return core.NewSignal(cx, "") }
-	return anyTLSForm{field(), field(), field(), field(), field()}
-}
-
-func (f anyTLSForm) reset() {
-	for _, v := range []*core.Signal[string]{f.server, f.password, f.fingerprint, f.daemon, f.credential} {
-		v.Set("")
-	}
-}
-
-func (f anyTLSForm) host(name string) state.AnyTLSHost {
-	return state.AnyTLSHost{Name: name, Server: f.server.GetUntracked(), Password: f.password.GetUntracked(), Fingerprint: f.fingerprint.GetUntracked(), Daemon: f.daemon.GetUntracked(), Credential: f.credential.GetUntracked()}
+	return formdata.AnyTLSForm{field(), field(), field(), field(), field()}
 }
 
 // anyTLSHostFields asks for a computer behind an AnyTLS server. A complete anytls:// link in the first field is enough by itself.
-func anyTLSHostFields(cx *core.Scope, f anyTLSForm, errVal *core.Signal[string]) core.Node {
+func anyTLSHostFields(cx *core.Scope, f formdata.AnyTLSForm, errVal *core.Signal[string]) core.Node {
 	input := func(id, placeholder string, label func() string, value *core.Signal[string]) core.Node {
 		return motion.Input{TestID: id, Value: value.Get, OnChange: value.Set, Placeholder: placeholder, NoAutoCorrect: true, LabelFunc: label}
 	}
@@ -149,11 +136,11 @@ func anyTLSHostFields(cx *core.Scope, f anyTLSForm, errVal *core.Signal[string])
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
-			modalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.server)),
-			modalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.password, nil)),
-			modalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.fingerprint)),
-			modalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.daemon)),
-			modalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.credential, nil)),
+			formdata.ModalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.Server)),
+			formdata.ModalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.Password, nil)),
+			formdata.ModalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.Fingerprint)),
+			formdata.ModalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.Daemon)),
+			formdata.ModalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.Credential, nil)),
 		},
 	}
 }
@@ -233,7 +220,7 @@ func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return sessionMoveSheet(cx, app, move, hostName)
+		return sheetui.SessionMoveSheet(cx, app, move, hostName)
 	}
 	return motion.Dialog{
 		TestID:    "session-move-dialog",
@@ -270,7 +257,7 @@ func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						motion.Action{
 							TestID: "session-move-start",
 							TextFunc: func() string {
-								return sessionMoveStartText(cx, mv.Mode.Get() == protocol.SessionMoveModeCopy, hostName())
+								return formdata.SessionMoveStartText(cx, mv.Mode.Get() == protocol.SessionMoveModeCopy, hostName())
 							},
 							Icon:     lucide.ArrowRightLeft,
 							Variant:  ui.ButtonPrimary,
@@ -341,28 +328,6 @@ func sessionMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// sessionMoveStartText names the button that starts a move or a copy to host.
-func sessionMoveStartText(cx *core.Scope, copies bool, host string) string {
-	if copies {
-		return locales.SessionMoveStartCopy(cx, host)
-	}
-	return locales.SessionMoveStartMove(cx, host)
-}
-
-// sessionMoveCounts reports whether e has anything to count, which a checkout that could not be read (not a repository) has not.
-func sessionMoveCounts(e protocol.SessionMoveEstimate) bool {
-	return e.Files > 0 || e.Bytes > 0 || len(e.Blockers) == 0
-}
-
-// sessionMoveSummary says how much a move carries.
-func sessionMoveSummary(cx *core.Scope, e protocol.SessionMoveEstimate) string {
-	parts := []string{locales.SessionMoveFiles(cx, e.Files), state.FormatBytes(uint64(max(e.Bytes, 0)))}
-	if e.Commits > 0 {
-		parts = append(parts, locales.SessionMoveCommits(cx, e.Commits))
-	}
-	return strings.Join(parts, " · ")
-}
-
 // sessionMoveForm picks the destination and mode and shows the estimate with what blocks the move.
 func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -382,7 +347,7 @@ func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string
 					return theme.Textf(func() string { return locales.SessionMoveNoHosts(cx) }, 12.5, ui.Regular, colors.Muted)
 				},
 				Else: func(cx *core.Scope) core.Node {
-					return modalField(cx, func() string { return locales.SessionMoveHost(cx) }, "",
+					return formdata.ModalField(cx, func() string { return locales.SessionMoveHost(cx) }, "",
 						motion.Select[string]{
 							TestID:   "session-move-host",
 							Value:    mv.HostID.Get,
@@ -452,11 +417,11 @@ func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string
 						},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return sessionMoveCounts(est()) },
+								When: func() bool { return formdata.SessionMoveCounts(est()) },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "session-move-summary",
-										ContentFunc: func() string { return sessionMoveSummary(cx, est()) },
+										ContentFunc: func() string { return formdata.SessionMoveSummary(cx, est()) },
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									}
@@ -503,7 +468,7 @@ func sessionMoveForm(cx *core.Scope, app *state.AppState, hostName func() string
 												return colors.Danger()
 											}),
 											core.Text{
-												ContentFunc: func() string { return sessionMoveBlockerText(cx, est(), item(), hostName()) },
+												ContentFunc: func() string { return formdata.SessionMoveBlockerText(cx, est(), item(), hostName()) },
 												Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
 												StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 											},
@@ -540,77 +505,6 @@ func sessionMoveFact(cx *core.Scope, icon func() *core.SVG, text func() string) 
 	}
 }
 
-// sessionMoveBlockerText says why a session cannot move, in the user's language.
-func sessionMoveBlockerText(cx *core.Scope, est protocol.SessionMoveEstimate, b protocol.SessionMoveBlocker, host string) string {
-	switch b.Code {
-	case protocol.SessionMoveBlockBusy:
-		return locales.SessionMoveBlockBusy(cx)
-	case protocol.SessionMoveBlockMoved:
-		return locales.SessionMoveBlockMoved(cx, b.Detail)
-	case protocol.SessionMoveBlockNotRepo:
-		return locales.SessionMoveBlockNotRepo(cx)
-	case protocol.SessionMoveBlockNoRemote:
-		return locales.SessionMoveBlockNoRemote(cx)
-	case protocol.SessionMoveBlockLFS:
-		return locales.SessionMoveBlockLFS(cx)
-	case protocol.SessionMoveBlockSubmodules:
-		return locales.SessionMoveBlockSubmodules(cx)
-	case protocol.SessionMoveBlockConflicts:
-		return locales.SessionMoveBlockConflicts(cx)
-	case protocol.SessionMoveBlockTooLarge:
-		return locales.SessionMoveBlockTooLarge(cx, state.FormatBytes(uint64(max(est.Bytes, 0))), state.FormatBytes(uint64(est.LimitBytes)))
-	case protocol.SessionMoveBlockTooManyFiles:
-		return locales.SessionMoveBlockTooManyFiles(cx, locales.SessionMoveFiles(cx, est.Files), strconv.Itoa(est.LimitFiles))
-	case protocol.SessionMoveBlockHostOffline:
-		return locales.SessionMoveBlockHostOffline(cx, host)
-	case protocol.SessionMoveBlockProviderMissing:
-		return locales.SessionMoveBlockProviderMissing(cx, b.Detail, host)
-	case protocol.SessionMoveBlockProjectMissing:
-		return locales.SessionMoveBlockProjectMissing(cx, host)
-	case protocol.SessionMoveBlockBranchDiverged:
-		return locales.SessionMoveBlockBranchDiverged(cx, b.Detail, host)
-	}
-	return b.Detail
-}
-
-// sessionMovePhase says what a move is doing.
-func sessionMovePhase(cx *core.Scope, s protocol.SessionMoveSnapshot) string {
-	switch s.Phase {
-	case protocol.SessionMovePreparing:
-		return locales.SessionMovePreparing(cx)
-	case protocol.SessionMoveSending:
-		return locales.SessionMoveSending(cx, s.HostName)
-	case protocol.SessionMoveImporting:
-		return locales.SessionMoveImporting(cx, s.HostName)
-	case protocol.SessionMoveDone:
-		return locales.SessionMoveDone(cx, s.HostName)
-	case protocol.SessionMoveCanceled:
-		return locales.SessionMoveCanceled(cx)
-	}
-	return locales.SessionMoveFailed(cx)
-}
-
-// sessionMovePercent is how much of a move has been sent.
-func sessionMovePercent(s protocol.SessionMoveSnapshot) float32 {
-	if s.Phase == protocol.SessionMoveDone {
-		return 100
-	}
-	if s.TotalBytes <= 0 {
-		return 0
-	}
-	return 100 * float32(s.SentBytes) / float32(s.TotalBytes)
-}
-
-// sessionMoveUncounted reports whether a move is in a phase whose length is not known.
-func sessionMoveUncounted(s protocol.SessionMoveSnapshot) bool {
-	return s.Phase == protocol.SessionMovePreparing || s.Phase == protocol.SessionMoveImporting
-}
-
-// sessionMoveSpeed says how much has been sent, and how fast.
-func sessionMoveSpeed(cx *core.Scope, s protocol.SessionMoveSnapshot) string {
-	return locales.SessionMoveProgress(cx, state.FormatBytes(uint64(s.SentBytes)), state.FormatBytes(uint64(s.TotalBytes)), state.FormatBytes(uint64(s.BytesPerSec)))
-}
-
 // sessionMoveProgress follows a running move ("X / Y · avg Z/s", Cindy task migration) to its receipt or failure.
 func sessionMoveProgress(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -626,20 +520,20 @@ func sessionMoveProgress(cx *core.Scope, app *state.AppState, move func() *proto
 		Children: []core.Node{
 			core.Text{
 				TestID:      "session-move-phase",
-				ContentFunc: func() string { return sessionMovePhase(cx, m()) },
+				ContentFunc: func() string { return formdata.SessionMovePhase(cx, m()) },
 				Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Progress{
 				TestID:        "session-move-bar",
-				Value:         func() float32 { return sessionMovePercent(m()) },
-				Indeterminate: func() bool { return sessionMoveUncounted(m()) },
+				Value:         func() float32 { return formdata.SessionMovePercent(m()) },
+				Indeterminate: func() bool { return formdata.SessionMoveUncounted(m()) },
 				LabelFunc:     func() string { return locales.SessionMoveTitle(cx) },
 			},
 			core.Show{
 				When: func() bool { return m().TotalBytes > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return theme.Textf(func() string { return sessionMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return formdata.SessionMoveSpeed(cx, m()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 			core.Show{

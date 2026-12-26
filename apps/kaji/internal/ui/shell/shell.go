@@ -536,9 +536,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}}
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobile.Shell(cx, app)
-		}}
+		return mobile.Shell(cx, app)
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app, func() {

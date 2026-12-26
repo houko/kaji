@@ -34,7 +34,7 @@ func (c *commitStack) setClosed(path string, closed bool) {
 }
 
 // commitFilesView shows the files of the chosen commit as the review pane shows changed files, to read only.
-func (g *gitOps) commitFilesView(cx *core.Scope) core.Node {
+func (g *GitOps) commitFilesView(cx *core.Scope) core.Node {
 	files := core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		if d := g.commitDiff.Get(); d != nil {
 			return orderDiffFiles(d.Files, nil)
@@ -57,7 +57,7 @@ func (g *gitOps) commitFilesView(cx *core.Scope) core.Node {
 }
 
 // loadCommitFile loads a file the commit's diff left out.
-func (g *gitOps) loadCommitFile(f protocol.CheckoutDiffFile) {
+func (g *GitOps) loadCommitFile(f protocol.CheckoutDiffFile) {
 	cl, d := g.app.Client(), g.commitDiff.GetUntracked()
 	if cl == nil || d == nil || g.commitLoads.GetUntracked()[f.Path] {
 		return

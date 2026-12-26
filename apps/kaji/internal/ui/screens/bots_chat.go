@@ -20,26 +20,26 @@ var chatKinds = []ui.Option[string]{
 
 func isChatKind(kind string) bool { return protocol.BotConnectorKind(kind).ChatService() }
 
-// connectorToken is what is sent with a new connector: only a chat service needs a token.
-func connectorToken(kind, token string) string {
+// ConnectorToken is what is sent with a new connector: only a chat service needs a token.
+func ConnectorToken(kind, token string) string {
 	if !isChatKind(kind) {
 		return ""
 	}
 	return strings.TrimSpace(token)
 }
 
-func tokenMissing(kind, token string) bool {
+func TokenMissing(kind, token string) bool {
 	return isChatKind(kind) && strings.TrimSpace(token) == ""
 }
 
-func connectorTargetHint(cx *core.Scope, kind string) string {
+func ConnectorTargetHint(cx *core.Scope, kind string) string {
 	if isChatKind(kind) {
 		return locales.BotsChatTarget(cx)
 	}
 	return locales.BotsConnectorTargetPlaceholder(cx)
 }
 
-func chatToken(kind, token *core.Signal[string], style core.Style) core.Node {
+func ChatToken(kind, token *core.Signal[string], style core.Style) core.Node {
 	return core.Show{
 		When: func() bool { return isChatKind(kind.Get()) },
 		Then: func(cx *core.Scope) core.Node {
@@ -56,15 +56,15 @@ func chatToken(kind, token *core.Signal[string], style core.Style) core.Node {
 	}
 }
 
-// chatConnectorState leads to the bot in a chat service, says why it receives nothing, and offers to let the people in that it did not answer.
-func chatConnectorState(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, button func(id string, text func() string, press func()) core.Node) core.Node {
+// ChatConnectorState leads to the bot in a chat service, says why it receives nothing, and offers to let the people in that it did not answer.
+func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, button func(id string, text func() string, press func()) core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Group{
 		core.Show{
 			When: func() bool { return item().Enabled && item().OpenURL != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-					button("bot-connector-open-"+item().ID, func() string { return locales.BotsChatOpen(cx, connectorName(item().Kind)) }, func() { cx.OpenURL(item().OpenURL, nil) }),
+					button("bot-connector-open-"+item().ID, func() string { return locales.BotsChatOpen(cx, ConnectorName(item().Kind)) }, func() { cx.OpenURL(item().OpenURL, nil) }),
 				}}
 			},
 		},
@@ -75,7 +75,7 @@ func chatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 					TestID: "bot-connector-problem-" + item().ID,
 					ContentFunc: func() string {
 						if item().Problem == protocol.BotConnectorProblemToken {
-							return locales.BotsChatTokenRefused(cx, connectorName(item().Kind))
+							return locales.BotsChatTokenRefused(cx, ConnectorName(item().Kind))
 						}
 						return locales.BotsChatTaken(cx)
 					},

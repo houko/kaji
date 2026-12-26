@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -91,21 +92,21 @@ func TestBuildControlRosterUnified(t *testing.T) {
 		},
 	}
 
-	list := buildControlRoster(staff, items, bots, sessions, officeFloors{}, 5, now)
+	list := companydata.BuildControlRoster(staff, items, bots, sessions, companydata.OfficeFloors{}, 5, now)
 	if len(list) != 6 {
 		t.Fatalf("expected 6 unified employees (3 staff + 1 lounge bot + 2 standalone sessions), got %d: %+v", len(list), list)
 	}
 	// Urgency sort order: Error first, then Attention, then Working, then Celebrating, then Idle.
-	if list[0].Status != ctrlError || !list[0].Standalone || list[0].SessionID != "se-standalone-err" {
+	if list[0].Status != companydata.CtrlError || !list[0].Standalone || list[0].SessionID != "se-standalone-err" {
 		t.Fatalf("expected standalone error session first, got %+v", list[0])
 	}
-	if list[1].Status != ctrlAttention || len(list[1].Permissions) != 1 || list[1].SessionID != "se-standalone-perm" {
+	if list[1].Status != companydata.CtrlAttention || len(list[1].Permissions) != 1 || list[1].SessionID != "se-standalone-perm" {
 		t.Fatalf("expected standalone permission session second, got %+v", list[1])
 	}
-	if list[2].Status != ctrlWorking || list[2].EmployeeID != "emp-ken" || list[2].Level != 1 {
+	if list[2].Status != companydata.CtrlWorking || list[2].EmployeeID != "emp-ken" || list[2].Level != 1 {
 		t.Fatalf("expected working Ken on 2F third, got %+v", list[2])
 	}
-	if list[3].Status != ctrlCelebrating || list[3].EmployeeID != "emp-mira" {
+	if list[3].Status != companydata.CtrlCelebrating || list[3].EmployeeID != "emp-mira" {
 		t.Fatalf("expected recently completed Mira celebrating fourth, got %+v", list[3])
 	}
 
@@ -189,29 +190,29 @@ func TestEnrichFloorStatuses(t *testing.T) {
 
 func TestPlanControlCommandAndReassignPayload(t *testing.T) {
 	// Running session -> live steer.
-	p1 := planControlCommand(controlEmployee{SessionID: "se-1", Room: "engineering", Level: 0, Status: ctrlWorking}, "focus on tests")
-	if p1.Route != routeSteer || p1.SessionID != "se-1" || p1.BeamKind != "command" {
+	p1 := companydata.PlanControlCommand(companydata.ControlEmployee{SessionID: "se-1", Room: "engineering", Level: 0, Status: companydata.CtrlWorking}, "focus on tests")
+	if p1.Route != companydata.RouteSteer || p1.SessionID != "se-1" || p1.BeamKind != "command" {
 		t.Fatalf("expected routeSteer, got %+v", p1)
 	}
 	// Idle session -> direct session message.
-	p2 := planControlCommand(controlEmployee{SessionID: "se-2", Room: "ops", Level: 1, Status: ctrlIdle}, "check logs")
-	if p2.Route != routeSession || p2.SessionID != "se-2" {
+	p2 := companydata.PlanControlCommand(companydata.ControlEmployee{SessionID: "se-2", Room: "ops", Level: 1, Status: companydata.CtrlIdle}, "check logs")
+	if p2.Route != companydata.RouteSession || p2.SessionID != "se-2" {
 		t.Fatalf("expected routeSession, got %+v", p2)
 	}
 	// Active mission without direct session -> StudioControl note.
-	p3 := planControlCommand(controlEmployee{HasMission: true, MissionID: "m-1", MissionStatus: protocol.BotItemInProgress, Room: "design", Level: 0, Status: ctrlThinking}, "use dark palette")
-	if p3.Route != routeMissionNote || p3.MissionID != "m-1" {
+	p3 := companydata.PlanControlCommand(companydata.ControlEmployee{HasMission: true, MissionID: "m-1", MissionStatus: protocol.BotItemInProgress, Room: "design", Level: 0, Status: companydata.CtrlThinking}, "use dark palette")
+	if p3.Route != companydata.RouteMissionNote || p3.MissionID != "m-1" {
 		t.Fatalf("expected routeMissionNote, got %+v", p3)
 	}
 	// Idle employee in lounge -> dispatch new StudioOrder to product room.
-	p4 := planControlCommand(controlEmployee{BotID: "bot-1", Room: "lounge", Level: 0, Status: ctrlIdle}, "draft spec")
-	if p4.Route != routeDispatch || p4.Room != "product" || p4.BotID != "bot-1" || p4.BeamKind != "dispatch" {
+	p4 := companydata.PlanControlCommand(companydata.ControlEmployee{BotID: "bot-1", Room: "lounge", Level: 0, Status: companydata.CtrlIdle}, "draft spec")
+	if p4.Route != companydata.RouteDispatch || p4.Room != "product" || p4.BotID != "bot-1" || p4.BeamKind != "dispatch" {
 		t.Fatalf("expected routeDispatch to product, got %+v", p4)
 	}
 
 	// Reassign room/floor payload + beam generation.
 	rec := protocol.StudioEmployee{ID: "emp-1", Name: "Ada", Room: "product", Level: 0, Seat: 2, Skill: "Design"}
-	updated, beam, ok := reassignEmployeePayload(controlEmployee{StaffRecord: &rec}, 2, "engineering", 42)
+	updated, beam, ok := companydata.ReassignEmployeePayload(companydata.ControlEmployee{StaffRecord: &rec}, 2, "engineering", 42)
 	if !ok {
 		t.Fatal("expected valid reassign payload")
 	}
@@ -222,21 +223,21 @@ func TestPlanControlCommandAndReassignPayload(t *testing.T) {
 		t.Fatalf("unexpected reassign beam: %+v", beam)
 	}
 	// No-op move returns false.
-	if _, _, ok := reassignEmployeePayload(controlEmployee{StaffRecord: &rec}, 0, "product", 43); ok {
+	if _, _, ok := companydata.ReassignEmployeePayload(companydata.ControlEmployee{StaffRecord: &rec}, 0, "product", 43); ok {
 		t.Fatal("moving to same floor & room should return false")
 	}
 
 	// Auto dispatch room avoids busy rooms.
-	auto := pickAutoDispatchRoom([]controlEmployee{
-		{Room: "product", Level: 0, Status: ctrlWorking},
-		{Room: "design", Level: 0, Status: ctrlWorking},
-		{Room: "engineering", Level: 0, Status: ctrlIdle},
+	auto := companydata.PickAutoDispatchRoom([]companydata.ControlEmployee{
+		{Room: "product", Level: 0, Status: companydata.CtrlWorking},
+		{Room: "design", Level: 0, Status: companydata.CtrlWorking},
+		{Room: "engineering", Level: 0, Status: companydata.CtrlIdle},
 	}, 0, false)
 	if auto != "engineering" {
 		t.Fatalf("expected auto dispatch to pick idle staffed engineering room, got %q", auto)
 	}
 	// The host refuses project work in engineering and launch without a check command.
-	if got := pickAutoDispatchRoom([]controlEmployee{{Room: "engineering", Status: ctrlIdle}, {Room: "launch", Status: ctrlIdle}}, 0, true); got == "engineering" || got == "launch" {
+	if got := companydata.PickAutoDispatchRoom([]companydata.ControlEmployee{{Room: "engineering", Status: companydata.CtrlIdle}, {Room: "launch", Status: companydata.CtrlIdle}}, 0, true); got == "engineering" || got == "launch" {
 		t.Fatalf("auto dispatch sent project work to %q, which needs a check command", got)
 	}
 }

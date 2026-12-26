@@ -48,7 +48,7 @@ func mirrorBar(cx *core.Scope, app *state.AppState) core.Node {
 		}, 14, tone),
 		core.Text{
 			TestID:      "workspace-mirror-status",
-			ContentFunc: func() string { return mirrorStatusText(cx, app, cur()) },
+			ContentFunc: func() string { return MirrorStatusText(cx, app, cur()) },
 			MaxLines:    1,
 			Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
@@ -83,8 +83,8 @@ func mirrorBar(cx *core.Scope, app *state.AppState) core.Node {
 	)
 }
 
-// mirrorStatusText says where the mirror goes (or comes from) and its state, or why it paused.
-func mirrorStatusText(cx *core.Scope, app *state.AppState, m protocol.MirrorSnapshot) string {
+// MirrorStatusText says where the mirror goes (or comes from) and its state, or why it paused.
+func MirrorStatusText(cx *core.Scope, app *state.AppState, m protocol.MirrorSnapshot) string {
 	if m.State == protocol.MirrorPaused {
 		reason := ""
 		switch m.PauseReason {

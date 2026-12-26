@@ -22,34 +22,34 @@ import (
 )
 
 const (
-	// browserInspectJS sums up the page's document, and browserLinksJS lists its first links.
-	browserInspectJS = `JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`
-	browserLinksJS   = `JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,10).map(a=>({text:a.textContent.trim().slice(0,40),href:a.href})))`
+	// BrowserInspectJS sums up the page's document, and browserLinksJS lists its first links.
+	BrowserInspectJS = `JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`
+	BrowserLinksJS   = `JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,10).map(a=>({text:a.textContent.trim().slice(0,40),href:a.href})))`
 )
 
-// browserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
-type browserModel struct {
-	app       *state.AppState
-	bar       *addressBar
-	console   *browserConsole
-	wsID      func() string
-	activeID  func() string
-	activeTab func() (state.BrowserTab, bool)
+// BrowserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
+type BrowserModel struct {
+	App         *state.AppState
+	Bar         *addressBar
+	Console     *browserConsole
+	WorkspaceID func() string
+	ActiveID    func() string
+	ActiveTab   func() (state.BrowserTab, bool)
 	// activeRef is the shown tab's web view (untracked); nil until it mounts.
-	activeRef func() *core.Ref
-	navigate  func(raw string)
-	addTab    func(url string)
-	evalJS    func(expr string)
+	ActiveRef func() *core.Ref
+	Navigate  func(raw string)
+	AddTab    func(url string)
+	EvalJS    func(expr string)
 	// empty reports a shown tab nobody has opened a page in.
-	empty                func() bool
-	toggleDesignMode     func()
-	captureActiveElement func()
+	Empty                func() bool
+	ToggleDesignMode     func()
+	CaptureActiveElement func()
 	handleWebMessage     func(id, raw string)
 	// loaded turns design mode on in the page tab id has loaded.
 	loaded func(id string)
 }
 
-func newBrowserModel(cx *core.Scope, app *state.AppState) *browserModel {
+func NewBrowserModel(cx *core.Scope, app *state.AppState) *BrowserModel {
 	br := app.Browser
 	wsID := func() string { return app.SelectedWorkspaceID.Get() }
 	activeID := func() string { return br.ActiveTabID(wsID()) }
@@ -381,10 +381,10 @@ return 'design-mode-disabled';
 		})
 	})
 
-	return &browserModel{
-		app: app, bar: bar, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
-		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
-		empty: func() bool {
+	return &BrowserModel{
+		App: app, Bar: bar, Console: console, WorkspaceID: wsID, ActiveID: activeID, ActiveTab: activeTab, ActiveRef: activeRef,
+		Navigate: navigate, AddTab: addTab, EvalJS: evalJS, ToggleDesignMode: toggleDesignMode, CaptureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
+		Empty: func() bool {
 			t, ok := activeTab()
 			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
 		},
@@ -397,9 +397,9 @@ return 'design-mode-disabled';
 }
 
 // stack is every tab's page.
-func (b *browserModel) stack(cx *core.Scope) core.Node {
-	app, br := b.app, b.app.Browser
-	empty, wsID, activeID := b.empty, b.wsID, b.activeID
+func (b *BrowserModel) Stack(cx *core.Scope) core.Node {
+	app, br := b.App, b.App.Browser
+	empty, wsID, activeID := b.Empty, b.WorkspaceID, b.ActiveID
 	// Every tab keeps a live web view so sessions can drive background tabs; only the workspace's shown tab is visible.
 	return core.View{
 		TestID: "browser-tab-stack",
@@ -407,26 +407,26 @@ func (b *browserModel) stack(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Each(br.Tabs.Get, func(t state.BrowserTab) string { return t.ID },
 				func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
-					return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
-						visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
-						onMessage: func(raw string) { b.handleWebMessage(core.Untracked(cx, item).ID, raw) },
-						onLoad:    func() { b.loaded(item().ID) },
+					return BrowserTabLayer(cx, app, core.Untracked(cx, item).ID, BrowserTabLayerHooks{
+						Visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
+						OnMessage: func(raw string) { b.handleWebMessage(core.Untracked(cx, item).ID, raw) },
+						OnLoad:    func() { b.loaded(item().ID) },
 					})
 				}),
 		},
 	}
 }
 
-// browserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
+// BrowserPane embeds NSGo's native core.WebView with multi-tab browsing, navigation chrome,
 // mobile layout emulation toggle, MCP browser automation bridge, and localhost preview links.
-func browserPane(cx *core.Scope, app *state.AppState) core.Node {
+func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	br, b := app.Browser, newBrowserModel(cx, app)
-	bar, console := b.bar, b.console
-	wsID, activeID, activeTab, activeRef, empty := b.wsID, b.activeID, b.activeTab, b.activeRef, b.empty
-	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.navigate, b.addTab, b.evalJS, b.toggleDesignMode, b.captureActiveElement
-	devToolsOpen := console.open
-	profiles := newBrowserProfiles(cx, b)
+	br, b := app.Browser, NewBrowserModel(cx, app)
+	bar, console := b.Bar, b.Console
+	wsID, activeID, activeTab, activeRef, empty := b.WorkspaceID, b.ActiveID, b.ActiveTab, b.ActiveRef, b.Empty
+	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.Navigate, b.AddTab, b.EvalJS, b.ToggleDesignMode, b.CaptureActiveElement
+	devToolsOpen := console.Open
+	profiles := NewBrowserProfiles(cx, b)
 	jsInput := core.NewSignal(cx, "")
 	designInstruction := core.NewSignal(cx, "")
 
@@ -435,10 +435,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.Text.GetUntracked()) }}
 	}
 
 	return core.View{
@@ -596,7 +596,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
-							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
+							bar.Around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
 								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
 								goButton(ui.ButtonSecondary),
 							),
@@ -646,7 +646,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:      lucide.Terminal,
 								Size:      26,
 								Selected:  devToolsOpen.Get,
-								LabelFunc: func() string { return console.title(cx) },
+								LabelFunc: func() string { return console.Title(cx) },
 								OnPress:   func() { devToolsOpen.Update(func(v bool) bool { return !v }) },
 							},
 							core.Show{When: func() bool { return console.errorCount() > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -682,7 +682,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							core.EachFunc(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID }, equalScriptStatus,
+							core.EachFunc(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID }, EqualScriptStatus,
 								func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 									return core.Show{
 										When: func() bool { return item().Running && item().Port > 0 },
@@ -842,7 +842,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{Style: core.Style{Gap: 18, Width: core.Pct(100), MaxWidth: core.Pt(540)}, Children: []core.Node{
 								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
 									motion.Crest(lucide.Compass, 32, nil),
-									bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
+									bar.Around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
 										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
 										goButton(ui.ButtonPrimary),
 									),
@@ -871,7 +871,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return cx.Env().HasWebView() },
 						Then: func(cx *core.Scope) core.Node {
-							return b.stack(cx)
+							return b.Stack(cx)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -886,7 +886,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 
-			browserDownloads(cx, app),
+			BrowserDownloads(cx, app),
 			profiles.dialogs(cx),
 
 			// Built-in DevTools Console & DOM Inspector drawer
@@ -931,7 +931,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress: func() {
-													evalJS(browserInspectJS)
+													evalJS(BrowserInspectJS)
 												},
 											},
 											motion.Action{
@@ -939,20 +939,20 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress: func() {
-													evalJS(browserLinksJS)
+													evalJS(BrowserLinksJS)
 												},
 											},
 										},
 									},
 									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-										core.Show{When: func() bool { return len(console.errors()) > 0 }, Then: func(cx *core.Scope) core.Node {
-											return motion.Action{TestID: "browser-console-send", Icon: lucide.TextQuote, TextFunc: func() string { return locales.BrowserConsoleSendErrors(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { console.quote(core.Untracked(cx, console.errors)) }}
+										core.Show{When: func() bool { return len(console.Errors()) > 0 }, Then: func(cx *core.Scope) core.Node {
+											return motion.Action{TestID: "browser-console-send", Icon: lucide.TextQuote, TextFunc: func() string { return locales.BrowserConsoleSendErrors(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { console.Quote(core.Untracked(cx, console.Errors)) }}
 										}},
 										motion.Action{
 											TextFunc: func() string { return locales.BrowserClearLogs(cx) },
 											Variant:  ui.ButtonGhost,
 											Size:     ui.SizeSmall,
-											OnPress:  console.clear,
+											OnPress:  console.Clear,
 										},
 									}},
 								},

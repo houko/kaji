@@ -15,36 +15,36 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// workspaceNotice is one of the notices the status bar under the workspace header can show.
-type workspaceNotice int
+// WorkspaceNotice is one of the notices the status bar under the workspace header can show.
+type WorkspaceNotice int
 
 // The notices, most pressing first.
 const (
-	noticeUntrusted workspaceNotice = iota
-	noticeRecovery
-	noticeSetup
-	noticeMirror
+	NoticeUntrusted WorkspaceNotice = iota
+	NoticeRecovery
+	NoticeSetup
+	NoticeMirror
 	noticeArchived
 )
 
-// workspaceNotices lists the notices that apply to ws, most pressing first: a checkout from an untrusted fork, a removed worktree to recover, a setup that runs, failed or waits for approval, a mirror, and an archived workspace. A workspace whose worktree needs recovering says so rather than that it is archived, and has no setup to show.
-func workspaceNotices(ws *protocol.Workspace, rec *protocol.WorkspaceRecoveryState, setup *protocol.WorkspaceSetupSnapshot, mirror *protocol.MirrorSnapshot) []workspaceNotice {
+// WorkspaceNotices lists the notices that apply to ws, most pressing first: a checkout from an untrusted fork, a removed worktree to recover, a setup that runs, failed or waits for approval, a mirror, and an archived workspace. A workspace whose worktree needs recovering says so rather than that it is archived, and has no setup to show.
+func WorkspaceNotices(ws *protocol.Workspace, rec *protocol.WorkspaceRecoveryState, setup *protocol.WorkspaceSetupSnapshot, mirror *protocol.MirrorSnapshot) []WorkspaceNotice {
 	if ws == nil {
 		return nil
 	}
-	recovering := recoveryNeedsBanner(rec)
-	var out []workspaceNotice
+	recovering := RecoveryNeedsBanner(rec)
+	var out []WorkspaceNotice
 	if ws.UntrustedSource != nil {
-		out = append(out, noticeUntrusted)
+		out = append(out, NoticeUntrusted)
 	}
 	if recovering {
-		out = append(out, noticeRecovery)
+		out = append(out, NoticeRecovery)
 	}
 	if !ws.Archived && !recovering && setup != nil && setup.Status != "" && setup.Status != protocol.SetupCompleted {
-		out = append(out, noticeSetup)
+		out = append(out, NoticeSetup)
 	}
 	if mirror != nil {
-		out = append(out, noticeMirror)
+		out = append(out, NoticeMirror)
 	}
 	if ws.Archived && !recovering {
 		out = append(out, noticeArchived)
@@ -71,37 +71,37 @@ func noticeRow(testID string, children ...core.Node) core.Node {
 // statusBar is the one bar under the workspace header: it shows the most pressing notice with its buttons, and a "+n" that lists the others with theirs.
 func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	notices := core.NewMemoFunc(cx, func() []workspaceNotice {
+	notices := core.NewMemoFunc(cx, func() []WorkspaceNotice {
 		ws := app.SelectedWorkspace()
 		var mirror *protocol.MirrorSnapshot
 		if ws != nil {
 			mirror = app.Mirror.ForWorkspace(*ws)
 		}
-		return workspaceNotices(ws, app.SelectedWorkspaceRecovery(), app.SelectedWorkspaceSetup(), mirror)
+		return WorkspaceNotices(ws, app.SelectedWorkspaceRecovery(), app.SelectedWorkspaceSetup(), mirror)
 	}, slices.Equal)
 	// top is the notice the bar shows, so the bar keeps its notice's view while the others come and go; rest are those under "+n".
-	top := core.NewMemo(cx, func() workspaceNotice {
+	top := core.NewMemo(cx, func() WorkspaceNotice {
 		if n := notices.Get(); len(n) > 0 {
 			return n[0]
 		}
 		return noticeArchived
 	})
-	rest := func() []workspaceNotice {
+	rest := func() []WorkspaceNotice {
 		if n := notices.Get(); len(n) > 1 {
 			return n[1:]
 		}
 		return nil
 	}
 	moreOpen := core.NewSignal(cx, false)
-	notice := func(cx *core.Scope, n workspaceNotice) core.Node {
+	notice := func(cx *core.Scope, n WorkspaceNotice) core.Node {
 		switch n {
-		case noticeUntrusted:
+		case NoticeUntrusted:
 			return untrustedWorkspaceBanner(cx, app)
-		case noticeRecovery:
+		case NoticeRecovery:
 			return recoveryBanner(cx, app)
-		case noticeSetup:
+		case NoticeSetup:
 			return setupBanner(cx, app)
-		case noticeMirror:
+		case NoticeMirror:
 			return mirrorBar(cx, app)
 		}
 		return archivedBanner(cx, app)
@@ -142,8 +142,8 @@ func statusBar(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Style: core.Style{Padding: core.All(4), Gap: 0, MinWidth: core.Pt(420), MaxWidth: core.Pt(560)},
 										Children: []core.Node{
-											core.Each(rest, func(n workspaceNotice) int { return int(n) },
-												func(cx *core.Scope, item func() workspaceNotice, _ func() int) core.Node {
+											core.Each(rest, func(n WorkspaceNotice) int { return int(n) },
+												func(cx *core.Scope, item func() WorkspaceNotice, _ func() int) core.Node {
 													return notice(cx, item())
 												}),
 										},

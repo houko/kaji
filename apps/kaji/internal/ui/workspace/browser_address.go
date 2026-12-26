@@ -4,7 +4,7 @@ import "github.com/nsgo-dev/nsgo/core"
 
 // addressBar is the address over the pages. It follows the shown page until the person types in it, and then keeps what they typed until they send it, press Escape or leave.
 type addressBar struct {
-	text   *core.Signal[string]
+	Text   *core.Signal[string]
 	edited *core.Signal[bool]
 	// page is the address of the shown page, untracked.
 	page func() string
@@ -15,19 +15,19 @@ type addressBar struct {
 }
 
 func newAddressBar(cx *core.Scope, first string, page func() string) *addressBar {
-	return &addressBar{text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), page: page}
+	return &addressBar{Text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), page: page}
 }
 
 // typed is what the person made of the address.
-func (a *addressBar) typed(text string) {
+func (a *addressBar) Typed(text string) {
 	a.edited.Set(true)
-	a.text.Set(text)
+	a.Text.Set(text)
 }
 
 // sent shows the address the shown tab goes to.
 func (a *addressBar) sent(url string) {
 	a.edited.Set(false)
-	a.text.Set(url)
+	a.Text.Set(url)
 }
 
 // follow shows the address of tab's page, which loaded, moved on or came to the front, unless the person is typing over it.
@@ -46,12 +46,12 @@ func (a *addressBar) leave() {
 	}
 	a.edited.Set(false)
 	if url := a.page(); url != "" {
-		a.text.Set(url)
+		a.Text.Set(url)
 	}
 }
 
 // around holds the field and what sends it.
-func (a *addressBar) around(style core.Style, children ...core.Node) core.Node {
+func (a *addressBar) Around(style core.Style, children ...core.Node) core.Node {
 	bar := &core.Ref{}
 	return core.View{
 		Ref:          bar,

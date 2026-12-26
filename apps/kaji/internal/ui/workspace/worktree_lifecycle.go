@@ -19,8 +19,8 @@ import (
 // maxSetupLogRender bounds how much of a command log is laid out at once; the daemon already keeps only the head and tail of long output.
 const maxSetupLogRender = 12000
 
-// recoveryNeedsBanner reports whether the selected workspace shows the recovery banner instead of the plain archived banner.
-func recoveryNeedsBanner(rec *protocol.WorkspaceRecoveryState) bool {
+// RecoveryNeedsBanner reports whether the selected workspace shows the recovery banner instead of the plain archived banner.
+func RecoveryNeedsBanner(rec *protocol.WorkspaceRecoveryState) bool {
 	if rec == nil {
 		return false
 	}
@@ -30,7 +30,7 @@ func recoveryNeedsBanner(rec *protocol.WorkspaceRecoveryState) bool {
 	return rec.Reason != "workspace_not_found"
 }
 
-func recoveryMessage(cx *core.Scope, ws *protocol.Workspace, rec *protocol.WorkspaceRecoveryState) string {
+func RecoveryMessage(cx *core.Scope, ws *protocol.Workspace, rec *protocol.WorkspaceRecoveryState) string {
 	if rec.Kind == protocol.RecoveryKindRecoverable {
 		if ws != nil && ws.Archived {
 			return locales.RecoveryArchivedWorktreeRemoved(cx)
@@ -63,7 +63,7 @@ func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 					if rec == nil {
 						return ""
 					}
-					return recoveryMessage(cx, app.SelectedWorkspace(), rec)
+					return RecoveryMessage(cx, app.SelectedWorkspace(), rec)
 				}, 12, ui.Medium, colors.Text),
 			},
 		},
@@ -87,7 +87,7 @@ func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 	)
 }
 
-func setupStatusLabel(cx *core.Scope, st protocol.WorkspaceSetupStatus) string {
+func SetupStatusLabel(cx *core.Scope, st protocol.WorkspaceSetupStatus) string {
 	switch st {
 	case protocol.SetupRunning:
 		return locales.SetupStatusRunning(cx)
@@ -128,7 +128,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				setupStatusIcon(cx, status, 14),
+				SetupStatusIcon(cx, status, 14),
 				theme.Textf(func() string {
 					switch status() {
 					case protocol.SetupRunning:
@@ -184,7 +184,7 @@ func setupRunButton(cx *core.Scope, app *state.AppState, status func() protocol.
 	}
 }
 
-func setupStatusIcon(cx *core.Scope, status func() protocol.WorkspaceSetupStatus, size core.Points) core.Node {
+func SetupStatusIcon(cx *core.Scope, status func() protocol.WorkspaceSetupStatus, size core.Points) core.Node {
 	return core.Show{
 		When: func() bool { return status() == protocol.SetupRunning },
 		Then: func(cx *core.Scope) core.Node {
@@ -204,7 +204,7 @@ func setupStatusIcon(cx *core.Scope, status func() protocol.WorkspaceSetupStatus
 	}
 }
 
-func commandStatus(c protocol.WorktreeSetupCommand) protocol.WorkspaceSetupStatus {
+func CommandStatus(c protocol.WorktreeSetupCommand) protocol.WorkspaceSetupStatus {
 	switch c.Status {
 	case protocol.SetupCommandCompleted:
 		return protocol.SetupCompleted
@@ -214,7 +214,7 @@ func commandStatus(c protocol.WorktreeSetupCommand) protocol.WorkspaceSetupStatu
 	return protocol.SetupRunning
 }
 
-func renderSetupLog(log string) string {
+func RenderSetupLog(log string) string {
 	log = strings.TrimRight(log, "\n")
 	if len(log) > maxSetupLogRender {
 		i := len(log) - maxSetupLogRender
@@ -260,13 +260,13 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									theme.Icon(lucide.Hammer, 14, colors.Muted),
 									theme.Textf(func() string { return locales.SetupTitle(cx) }, 13.5, ui.Medium, colors.Text),
-									motion.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
+									motion.Badge{TextFunc: func() string { return SetupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
 								},
 							},
 							core.Show{
 								When: func() bool {
 									ws := app.SelectedWorkspace()
-									return status() != protocol.SetupRunning && ws != nil && !ws.Archived && !recoveryNeedsBanner(app.SelectedWorkspaceRecovery())
+									return status() != protocol.SetupRunning && ws != nil && !ws.Archived && !RecoveryNeedsBanner(app.SelectedWorkspaceRecovery())
 								},
 								Then: func(cx *core.Scope) core.Node { return setupRunButton(cx, app, status, "btn-setup-run") },
 							},
@@ -326,7 +326,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 					setupSharedDirectories(cx, app),
 					core.Each(commands, func(c protocol.WorktreeSetupCommand) int { return c.Index },
 						func(cx *core.Scope, item func() protocol.WorktreeSetupCommand, _ func() int) core.Node {
-							cmdStatus := func() protocol.WorkspaceSetupStatus { return commandStatus(item()) }
+							cmdStatus := func() protocol.WorkspaceSetupStatus { return CommandStatus(item()) }
 							open := func() bool {
 								if v, ok := toggled.Get()[item().Index]; ok {
 									return v
@@ -357,7 +357,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 12)},
 												Children: []core.Node{
-													setupStatusIcon(cx, cmdStatus, 13),
+													SetupStatusIcon(cx, cmdStatus, 13),
 													core.Text{
 														ContentFunc: func() string { return item().Command },
 														MaxLines:    1,
@@ -398,7 +398,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												Children: []core.Node{
 													core.Text{
-														ContentFunc: func() string { return renderSetupLog(item().Log) },
+														ContentFunc: func() string { return RenderSetupLog(item().Log) },
 														Selectable:  core.SelectableOn,
 														Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
 														StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

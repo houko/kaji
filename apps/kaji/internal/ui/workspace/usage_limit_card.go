@@ -42,7 +42,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.
 		if lim.ResetAt == nil {
 			return text
 		}
-		at := usageResetClock(cx, *lim.ResetAt, cx.WallTime())
+		at := UsageResetClock(cx, *lim.ResetAt, cx.WallTime())
 		if lim.AutoResume {
 			return text + " · " + locales.UsageLimitContinuesAt(cx, at)
 		}
@@ -147,8 +147,8 @@ func usageLimitResumedRow(cx *core.Scope) core.Node {
 	}
 }
 
-// usageResetClock formats a reset time as a clock time, adding the weekday when it is not today.
-func usageResetClock(cx *core.Scope, reset, now time.Time) string {
+// UsageResetClock formats a reset time as a clock time, adding the weekday when it is not today.
+func UsageResetClock(cx *core.Scope, reset, now time.Time) string {
 	lang := i18n.WithHourCycle(cx, i18n.Language(cx))
 	at := reset.In(now.Location())
 	skeleton := "jm"

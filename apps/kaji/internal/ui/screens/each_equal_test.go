@@ -38,7 +38,7 @@ func TestEqualScreensTypes(t *testing.T) {
 	}
 	c2 := c1
 	c2.Requests = []state.ControlRequest{{Key: "req-1", Row: "workspace:ws-1", Since: now.Add(time.Second)}}
-	if equalControlRow(c1, c2) {
+	if EqualControlRow(c1, c2) {
 		t.Fatal("expected ControlRow.Requests change to be detected")
 	}
 }

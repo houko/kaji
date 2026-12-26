@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -123,7 +124,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 											return theme.Textf(func() string { return locales.SideChatEmpty(cx) }, 12.5, ui.Regular, colors.Muted)
 										},
 									},
-									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
+									core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
 										func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
 											return sideChatRow(cx, app, item)
 										}),
@@ -216,7 +217,7 @@ func sideChatRow(cx *core.Scope, app *state.AppState, item func() protocol.Timel
 			chat.Bubble{
 				Children: []core.Node{
 					ui.TextView{
-						DocumentFunc: func() textview.Document { return plainDocument(item().Item.Text) },
+						DocumentFunc: func() textview.Document { return PlainDocument(item().Item.Text) },
 						Selectable:   true,
 						Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 13.5}},
 					},
@@ -240,7 +241,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 					core.View{
 						Style: core.Style{Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, equalSessionSnapshot,
+							core.EachFunc(sideChats, func(a protocol.SessionSnapshot) string { return a.ID }, EqualSessionSnapshot,
 								func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 									id := item().ID
 									return motion.Button{
@@ -262,7 +263,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 													},
 												},
 											},
-											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
+											motion.Badge{TextFunc: func() string { return ChildStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 										},
 									}
 								}),

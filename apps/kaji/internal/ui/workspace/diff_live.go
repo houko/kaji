@@ -33,8 +33,8 @@ type liveDiffKey struct {
 	connGen   uint64
 }
 
-// subscribeLiveDiff keeps a daemon diff subscription for the selected workspace's checkout while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
-func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
+// SubscribeLiveDiff keeps a daemon diff subscription for the selected workspace's checkout while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
+func SubscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 	key := core.NewMemo(cx, func() liveDiffKey {
 		ws := app.GitWorkspace()
 		if ws == nil {
@@ -145,13 +145,13 @@ func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
 	return t != nil && t.FromRef == k.fromRef && t.ToRef == k.toRef
 }
 
-// diffWithheld reports a file without lines to show: a binary one, one left out until asked for, or one too large even for its patch.
-func diffWithheld(f protocol.CheckoutDiffFile) bool {
+// DiffWithheld reports a file without lines to show: a binary one, one left out until asked for, or one too large even for its patch.
+func DiffWithheld(f protocol.CheckoutDiffFile) bool {
 	return f.Binary || f.Deferred || (f.TooLarge && f.Patch == "")
 }
 
-// diffWithheldReason says why a withheld file has no lines (tracked).
-func diffWithheldReason(cx *core.Scope, f protocol.CheckoutDiffFile) string {
+// DiffWithheldReason says why a withheld file has no lines (tracked).
+func DiffWithheldReason(cx *core.Scope, f protocol.CheckoutDiffFile) string {
 	switch {
 	case f.Binary:
 		return locales.DiffBinaryFile(cx)
@@ -163,8 +163,8 @@ func diffWithheldReason(cx *core.Scope, f protocol.CheckoutDiffFile) string {
 	return locales.DiffTooLargeFile(cx)
 }
 
-// diffShowsPatch reports a file shown as git's patch rather than its two contents: whitespace is ignored, or the contents are too large to carry (tracked).
-func diffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
+// DiffShowsPatch reports a file shown as git's patch rather than its two contents: whitespace is ignored, or the contents are too large to carry (tracked).
+func DiffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 	return f.Patch != "" && (app.DiffIgnoreWhitespace.Get() || f.TooLarge)
 }
 
@@ -172,7 +172,7 @@ func diffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { f := file(); return f != nil && diffWithheld(*f) && !diffShowsImages(*f) },
+		When: func() bool { f := file(); return f != nil && DiffWithheld(*f) && !DiffShowsImages(*f) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-file-notice",
@@ -181,7 +181,7 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 					theme.Icon(lucide.FileText, 14, colors.Muted),
 					theme.Textf(func() string {
 						if f := file(); f != nil {
-							return diffWithheldReason(cx, *f)
+							return DiffWithheldReason(cx, *f)
 						}
 						return ""
 					}, 12.5, ui.Regular, colors.Muted),

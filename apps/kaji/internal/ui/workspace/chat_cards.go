@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -34,7 +35,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.FileCheck, 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
-					theme.Text(nonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text),
+					theme.Text(reviewdata.NonEmpty(q.Title, locales.PlanApproveBtn(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
 			core.Show{
@@ -214,7 +215,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.MessageSquare, 15, colors.Accent),
-					theme.Text(nonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
+					theme.Text(reviewdata.NonEmpty(q.Title, locales.QuestionSubmit(cx)), 13.5, ui.Semibold, colors.Text),
 				},
 			},
 			core.View{Style: core.Style{Gap: 10}, Children: qNodes},

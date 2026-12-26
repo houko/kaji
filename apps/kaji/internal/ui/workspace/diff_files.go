@@ -101,11 +101,11 @@ func (n *diffNav) hunk(step int) (diffHunkMark, bool) {
 	return e.mark, true
 }
 
-// gitOp runs one git mutation on the selected workspace's checkout and refreshes the diff.
-type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
+// GitOp runs one git mutation on the selected workspace's checkout and refreshes the diff.
+type GitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
 
-// refreshCheckout reads the selected workspace's checkout again. Goroutines may call it, so the selection is read on the graph goroutine.
-func refreshCheckout(app *state.AppState) {
+// RefreshCheckout reads the selected workspace's checkout again. Goroutines may call it, so the selection is read on the graph goroutine.
+func RefreshCheckout(app *state.AppState) {
 	app.Scope.Post(func() {
 		if ws := app.SelectedWorkspace(); ws != nil {
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -113,8 +113,8 @@ func refreshCheckout(app *state.AppState) {
 	})
 }
 
-// diffGitOp runs a git command of a page about changes on the selected workspace's checkout, and reads that again.
-func diffGitOp(app *state.AppState) gitOp {
+// DiffGitOp runs a git command of a page about changes on the selected workspace's checkout, and reads that again.
+func DiffGitOp(app *state.AppState) GitOp {
 	return func(op func(ctx context.Context, cwd string) error, okMsg string) {
 		ws := app.GitWorkspace()
 		if ws == nil {
@@ -132,7 +132,7 @@ func diffGitOp(app *state.AppState) gitOp {
 					app.NotifyInfo(okMsg)
 				}
 			})
-			refreshCheckout(app)
+			RefreshCheckout(app)
 		}()
 	}
 }
@@ -166,7 +166,7 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 			}
 			colors := ui.ColorsOf(cx)
 			for _, t := range app.DiffReview.Turns.Get() {
-				prompt := clipEllipsis(t.Prompt, 40)
+				prompt := ClipEllipsis(t.Prompt, 40)
 				opts = append(opts, ui.Option[string]{
 					Value:    diffScopeTurnPrefix + t.TurnID,
 					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),
@@ -191,8 +191,8 @@ func turnStatLabel(cx *core.Scope, t state.TurnDiff) string {
 	return locales.DiffTurnStat(cx, strconv.Itoa(t.Stat.Additions), strconv.Itoa(t.Stat.Deletions), t.Stat.Files)
 }
 
-// diffSharesWorktree reports whether the turn shown ran beside another session in the same checkout (tracked).
-func diffSharesWorktree(app *state.AppState) bool {
+// DiffSharesWorktree reports whether the turn shown ran beside another session in the same checkout (tracked).
+func DiffSharesWorktree(app *state.AppState) bool {
 	if app.DiffMode.Get() != protocol.DiffModeTurn {
 		return false
 	}
@@ -204,7 +204,7 @@ func diffSharesWorktree(app *state.AppState) bool {
 func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { return diffSharesWorktree(app) },
+		When: func() bool { return DiffSharesWorktree(app) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-shared-worktree",
@@ -221,8 +221,8 @@ func diffSharedWorktreeHint(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// diffEmptyText says why there is no file to show (tracked).
-func diffEmptyText(cx *core.Scope, app *state.AppState) string {
+// DiffEmptyText says why there is no file to show (tracked).
+func DiffEmptyText(cx *core.Scope, app *state.AppState) string {
 	switch {
 	case app.DiffReview.Error.Get() != nil:
 		if app.DiffReview.Error.Get().Code == protocol.CheckoutErrCheckpointMissing {
@@ -239,13 +239,13 @@ func diffEmptyText(cx *core.Scope, app *state.AppState) string {
 	return locales.DiffNoChanges(cx)
 }
 
-// diffEmptyProblem reports whether something is in the way of the changes, rather than there being none: they could not be read, or there is no turn to show (tracked).
-func diffEmptyProblem(app *state.AppState) bool {
+// DiffEmptyProblem reports whether something is in the way of the changes, rather than there being none: they could not be read, or there is no turn to show (tracked).
+func DiffEmptyProblem(app *state.AppState) bool {
 	return app.DiffReview.Error.Get() != nil || app.DiffMode.Get() == protocol.DiffModeTurn && app.DiffReview.SelectedTurn() == nil
 }
 
-// diffRetryable reports whether reading the changes again may help: a checkpoint that is gone stays gone (tracked).
-func diffRetryable(app *state.AppState) bool {
+// DiffRetryable reports whether reading the changes again may help: a checkpoint that is gone stays gone (tracked).
+func DiffRetryable(app *state.AppState) bool {
 	e := app.DiffReview.Error.Get()
 	return e != nil && e.Code != protocol.CheckoutErrCheckpointMissing
 }
@@ -253,11 +253,11 @@ func diffRetryable(app *state.AppState) bool {
 // diffEmptyState explains why the pane shows no file: they are still being read or could not be, a turn checkpoint the repository no longer holds, no turn to show, only test files changed while they are hidden, or no changes at all.
 func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	problem := func() bool { return diffEmptyProblem(app) }
+	problem := func() bool { return DiffEmptyProblem(app) }
 	return core.Show{
 		When: func() bool { return app.DiffReview.Loading.Get() && !problem() },
 		Then: func(cx *core.Scope) core.Node {
-			return paneLoading("diff-loading", colors.Muted, func() string { return diffEmptyText(cx, app) })
+			return PaneLoading("diff-loading", colors.Muted, func() string { return DiffEmptyText(cx, app) })
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -276,8 +276,8 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return theme.StatusSuccess(cx.Dark())
 					}),
-					theme.Textf(func() string { return diffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
-					core.Show{When: func() bool { return diffRetryable(app) }, Then: func(cx *core.Scope) core.Node {
+					theme.Textf(func() string { return DiffEmptyText(cx, app) }, 14, ui.Medium, colors.Text),
+					core.Show{When: func() bool { return DiffRetryable(app) }, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "diff-retry", TextFunc: func() string { return locales.GitReadRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.DiffReview.Retry}
 					}},
 				},
@@ -286,8 +286,8 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// paneLoading stands in the middle of a pane for what is still being read; label is read out for it.
-func paneLoading(id string, tint func() core.Color, label func() string) core.Node {
+// PaneLoading stands in the middle of a pane for what is still being read; label is read out for it.
+func PaneLoading(id string, tint func() core.Color, label func() string) core.Node {
 	return core.View{TestID: id, Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
 		ui.Spinner{Size: 20, LineWidth: 2, Tint: tint, LabelFunc: label},
 	}}
@@ -412,8 +412,8 @@ func diffLanguageForPath(p string) string {
 	return p
 }
 
-// diffStatusLetter returns a single-character git diff status badge.
-func diffStatusLetter(status string) string {
+// DiffStatusLetter returns a single-character git diff status badge.
+func DiffStatusLetter(status string) string {
 	switch status {
 	case "added":
 		return "A"
@@ -427,7 +427,7 @@ func diffStatusLetter(status string) string {
 	return "M"
 }
 
-func diffStatusColor(cx *core.Scope, status string) core.Color {
+func DiffStatusColor(cx *core.Scope, status string) core.Color {
 	switch status {
 	case "added", "untracked":
 		return theme.StatusSuccess(cx.Dark())
@@ -451,7 +451,7 @@ func diffCounts(cx *core.Scope, additions, deletions func() int) core.Node {
 }
 
 // diffFilesView shows the changed files as a folder tree beside their diffs stacked one under another (t3code DiffFileTree and DiffPanel): choosing a file in the tree scrolls to its diff, and each diff collapses on its own. Generated files come last, greyed in the tree and closed under one "N generated files" row in the stack.
-func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
+func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, runGitOp GitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	paneWidth := core.NewSignal(cx, core.Points(0))
 	refs := map[string]*core.Ref{}
@@ -641,9 +641,9 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 					core.Show{
 						When: func() bool { return !cur().dir },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Text{ContentFunc: func() string { return diffStatusLetter(cur().status) },
+							return core.Text{ContentFunc: func() string { return DiffStatusLetter(cur().status) },
 								Style:     core.Style{FontFamily: ui.Mono, FontSize: 10.5, FontWeight: core.FontWeightSemibold, Width: core.Pt(10)},
-								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, cur().status)} }}
+								StyleFunc: func() core.Style { return core.Style{Color: DiffStatusColor(cx, cur().status)} }}
 						},
 					},
 				},
@@ -746,7 +746,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 }
 
 // diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
-func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
+func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string, file func() protocol.CheckoutDiffFile, runGitOp GitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	readOnly := hooks.commit != nil
 	var collapsed func() bool
@@ -811,9 +811,9 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 								}
 								return lucide.ChevronDown()
 							}, 14, colors.Muted),
-							core.Text{ContentFunc: func() string { return diffStatusLetter(file().Status) },
+							core.Text{ContentFunc: func() string { return DiffStatusLetter(file().Status) },
 								Style:     core.Style{FontFamily: ui.Mono, FontSize: 11, FontWeight: core.FontWeightSemibold},
-								StyleFunc: func() core.Style { return core.Style{Color: diffStatusColor(cx, file().Status)} }},
+								StyleFunc: func() core.Style { return core.Style{Color: DiffStatusColor(cx, file().Status)} }},
 							core.Text{
 								ContentFunc: func() string {
 									f := file()
@@ -929,12 +929,12 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	hooks.nav.hunks[hunks] = true
 	cx.Cleanup(func() { delete(hooks.nav.hunks, hunks) })
 	onHunks := func(b []basediff.HunkBounds) { hunks.bounds = b }
-	showsPatch := core.NewMemo(cx, func() bool { return diffShowsPatch(app, file()) }).Get
+	showsPatch := core.NewMemo(cx, func() bool { return DiffShowsPatch(app, file()) }).Get
 	var annotations func() []basediff.Annotation
 	if notes.anchored != nil {
 		annotations = reviewNoteAnnotationsWith(cx, notes.anchored, path)
 	} else {
-		annotations = core.NewMemoFunc(cx, reviewNoteAnnotations(app, path), slices.Equal).Get
+		annotations = core.NewMemoFunc(cx, ReviewNoteAnnotations(app, path), slices.Equal).Get
 	}
 	selectLines := func(lines *basediff.LineRange) { notes.selectLines(file().Path, lines) }
 	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node {
@@ -953,14 +953,14 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 		showsPatch = core.NewMemo(cx, func() bool { return file().TooLarge }).Get
 		annotations, selectLines, renderAnnotation, renderAdd = nil, nil, nil, nil
 	}
-	withheld := core.NewMemo(cx, func() bool { return diffWithheld(file()) }).Get
-	showsImages := core.NewMemo(cx, func() bool { return diffShowsImages(file()) }).Get
+	withheld := core.NewMemo(cx, func() bool { return DiffWithheld(file()) }).Get
+	showsImages := core.NewMemo(cx, func() bool { return DiffShowsImages(file()) }).Get
 	oldVal := core.NewMemo(cx, func() string { return file().OldContent }).Get
 	newVal := core.NewMemo(cx, func() string { return file().NewContent }).Get
 	return core.View{
 		Children: []core.Node{
 			diffFileNotice(cx, fileFn, hooks),
-			core.Show{When: showsImages, Then: func(cx *core.Scope) core.Node { return diffImages(cx, app, file, false) }},
+			core.Show{When: showsImages, Then: func(cx *core.Scope) core.Node { return DiffImages(cx, app, file, false) }},
 			// The diff's own box, which its changes' boxes are in.
 			core.View{Ref: hunks.body, Children: []core.Node{core.Show{
 				When: func() bool { return !withheld() },

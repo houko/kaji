@@ -13,15 +13,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// botsSidebarSection renders the collapsible Orca Bots & Bot Groups list in the left sidebar.
-// It is hidden automatically when Bots are disabled in Settings, and on the phone's Spaces page while there are no bots or groups, since More → Bots creates them there.
-func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), compact bool) core.Node {
+// botsSidebarSection shows the collapsible bot list when bots are enabled.
+func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	collapsed := core.NewSignal(cx, false)
 
 	return core.Show{
 		When: func() bool {
-			return app.Bots.Enabled() && (!compact || len(app.Bots.SortedBots()) > 0 || len(app.Bots.Groups.Get()) > 0)
+			return app.Bots.Enabled()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{

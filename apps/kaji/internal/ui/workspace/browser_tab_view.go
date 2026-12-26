@@ -9,18 +9,18 @@ import (
 
 // What a page without a background of its own is drawn on, as in a browser: white, or nearly black for a page in the dark scheme, whose text is light.
 const (
-	pageCanvas     core.Color = 0xffffffff
-	pageCanvasDark core.Color = 0x1e1e1eff
+	PageCanvas     core.Color = 0xffffffff
+	PageCanvasDark core.Color = 0x1e1e1eff
 )
 
-type browserTabLayerHooks struct {
-	visible   func() bool
-	onMessage func(string)
-	onLoad    func()
+type BrowserTabLayerHooks struct {
+	Visible   func() bool
+	OnMessage func(string)
+	OnLoad    func()
 }
 
-// browserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. It registers its web view with the app's browser host so session commands reach the tab while it is in the background.
-func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks browserTabLayerHooks) core.Node {
+// BrowserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. It registers its web view with the app's browser host so session commands reach the tab while it is in the background.
+func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks BrowserTabLayerHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	br := app.Browser
 	ref := &core.Ref{}
@@ -41,23 +41,23 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 			Ref:                             ref,
 			Mobile:                          mobile,
 			MessageOrigins:                  []string{"*"},
-			OnMessage:                       hooks.onMessage,
+			OnMessage:                       hooks.OnMessage,
 			InjectedJavaScriptBeforeContent: browserauto.RuntimeScript,
 			SourceFunc: func() core.WebSource {
 				return core.WebSource{Src: tab().SourceURL}
 			},
 			OnLoad: func(nav core.WebNavigation) {
 				br.NoteLoad(id, nav)
-				hooks.onLoad()
+				hooks.OnLoad()
 			},
 			OnNavigationStateChange: func(nav core.WebNavigation) { br.NoteNavigation(id, nav) },
 			OnOpenWindow:            func(req core.WebWindowRequest) { br.OpenWindow(id, req) },
 			OnDownloadStart:         func(req core.WebDownloadRequest, decide func(string)) { decide(br.DownloadPath(id, req)) },
 			OnDownload:              func(d core.WebDownload) { br.NoteDownload(id, d) },
 			StyleFunc: func() core.Style {
-				canvas := pageCanvas
+				canvas := PageCanvas
 				if br.Console.Get()[id].Dark {
-					canvas = pageCanvasDark
+					canvas = PageCanvasDark
 				}
 				t := tab()
 				if t.ViewportW > 0 && t.ViewportH > 0 {
@@ -77,7 +77,7 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 			Overflow: core.Hidden,
 		},
 		StyleFunc: func() core.Style {
-			if hooks.visible() {
+			if hooks.Visible() {
 				return core.Style{ZIndex: 1, Visibility: core.VisibilityVisible, Background: colors.Inset()}
 			}
 			return core.Style{Visibility: core.VisibilityHidden}

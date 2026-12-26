@@ -17,8 +17,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// shipMergeMethods are the merge methods in the order Tab steps through them.
-var shipMergeMethods = []string{protocol.MergeMethodSquash, protocol.MergeMethodMerge, protocol.MergeMethodRebase}
+// ShipMergeMethods are the merge methods in the order Tab steps through them.
+var ShipMergeMethods = []string{protocol.MergeMethodSquash, protocol.MergeMethodMerge, protocol.MergeMethodRebase}
 
 // shipActionView is what the Ship primary action shows: the step the button runs and its menu.
 type shipActionView struct {
@@ -45,7 +45,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		return shipActionView{primary: p, menu: m}
 	}, nil)
 	confirming := core.NewSignal[*state.ShipStep](cx, nil)
-	var asked shipTarget // what the confirmation asks about
+	var asked ShipTarget // what the confirmation asks about
 	// A clean branch needs only its menu in the toolbar. Keep progress, errors, the result link and any open confirmation visible.
 	synced := core.NewMemo(cx, func() bool {
 		return placement == shipToolbar && confirming.Get() == nil && app.Ship.Current().Phase == state.ShipIdle && view.Get().primary.DisabledReason == state.ShipBlockUpToDate
@@ -69,19 +69,19 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 		cx.Untrack(func() { confirming.Set(nil) })
 	})
 
-	cr := func() string { return changeRequestAbbrev(app) }
-	run := func(in shipTarget, step state.ShipStep) { runShipStep(cx, app, in, step, method.GetUntracked()) }
+	cr := func() string { return ChangeRequestAbbrev(app) }
+	run := func(in ShipTarget, step state.ShipStep) { RunShipStep(cx, app, in, step, method.GetUntracked()) }
 	press := func(step state.ShipStep) {
 		if step.Disabled() || app.Ship.Running() {
 			return
 		}
 		if step.Confirm {
 			method.Set(core.Untracked(cx, app.MergeMethod.Get))
-			asked = shipTargetNow(cx, app)
+			asked = ShipTargetNow(cx, app)
 			confirming.Set(&step)
 			return
 		}
-		run(shipTargetNow(cx, app), step)
+		run(ShipTargetNow(cx, app), step)
 	}
 	confirm := func() {
 		step := confirming.GetUntracked()
@@ -133,12 +133,12 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			return motion.Action{
 				Ref:           anchor,
 				TestID:        "ship-primary",
-				TextFunc:      func() string { return shipStepLabel(cx, app, view.Get().primary, cr()) },
-				Icon:          func() *core.SVG { return shipStepIcon(view.Get().primary.Kind)() },
+				TextFunc:      func() string { return ShipStepLabel(cx, app, view.Get().primary, cr()) },
+				Icon:          func() *core.SVG { return ShipStepIcon(view.Get().primary.Kind)() },
 				Variant:       ui.ButtonPrimary,
 				Size:          ui.SizeSmall,
 				Busy:          app.Ship.Running,
-				BusyLabelFunc: func() string { return shipProgressLabel(cx, app.Ship.Current(), app, cr()) },
+				BusyLabelFunc: func() string { return ShipProgressLabel(cx, app.Ship.Current(), app, cr()) },
 				Disabled:      func() bool { return view.Get().primary.Disabled() },
 				OnPress:       pressPrimary,
 			}
@@ -182,8 +182,8 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	}
 }
 
-// changeRequestAbbrev is the checkout's forge word for a change request: PR, or MR on GitLab.
-func changeRequestAbbrev(app *state.AppState) string {
+// ChangeRequestAbbrev is the checkout's forge word for a change request: PR, or MR on GitLab.
+func ChangeRequestAbbrev(app *state.AppState) string {
 	st := app.CheckoutStatus.Get()
 	switch {
 	case st != nil && st.PullRequest != nil && st.PullRequest.Forge != "":
@@ -194,8 +194,8 @@ func changeRequestAbbrev(app *state.AppState) string {
 	return protocol.LookupForgeDefinition("github").ChangeRequestAbbrev
 }
 
-// changeRequestRef names a change request as "PR #91" or "MR !9".
-func changeRequestRef(forge string, number int) string {
+// ChangeRequestRef names a change request as "PR #91" or "MR !9".
+func ChangeRequestRef(forge string, number int) string {
 	def := protocol.LookupForgeDefinition(forge)
 	if forge == "" {
 		def = protocol.LookupForgeDefinition("github")
@@ -203,8 +203,8 @@ func changeRequestRef(forge string, number int) string {
 	return def.ChangeRequestAbbrev + " " + def.ChangeRequestPrefix + strconv.Itoa(number)
 }
 
-// shipMergeLabel is Merge's text for a merge method.
-func shipMergeLabel(cx *core.Scope, method string) string {
+// ShipMergeLabel is Merge's text for a merge method.
+func ShipMergeLabel(cx *core.Scope, method string) string {
 	switch method {
 	case protocol.MergeMethodMerge:
 		return locales.ShipMerge(cx)
@@ -228,11 +228,11 @@ func shipMethodLabel(cx *core.Scope, method string) string {
 // ShipPrimaryLabel is the text of the Ship button of the selected workspace (tracked): its next delivery step, which the command center's Ship row shows.
 func ShipPrimaryLabel(cx *core.Scope, app *state.AppState) string {
 	primary, _ := app.Ship.Action()
-	return shipStepLabel(cx, app, primary, changeRequestAbbrev(app))
+	return ShipStepLabel(cx, app, primary, ChangeRequestAbbrev(app))
 }
 
-// shipStepLabel is a step's text: the next thing to do.
-func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr string) string {
+// ShipStepLabel is a step's text: the next thing to do.
+func ShipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr string) string {
 	switch step.Kind {
 	case state.ShipApprove:
 		return locales.ShipApprove(cx)
@@ -249,7 +249,7 @@ func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr 
 		}
 		return locales.ShipRebase(cx, upstream)
 	case state.ShipPull:
-		return pullLabel(cx, app)
+		return PullLabel(cx, app)
 	case state.ShipReview:
 		return locales.ShipReview(cx)
 	case state.ShipCommitPushPR:
@@ -273,7 +273,7 @@ func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr 
 	case state.ShipFixChecks:
 		return locales.ShipFixChecks(cx)
 	case state.ShipMerge:
-		return shipMergeLabel(cx, app.MergeMethod.Get())
+		return ShipMergeLabel(cx, app.MergeMethod.Get())
 	case state.ShipArchive:
 		return locales.ShipArchive(cx)
 	case state.ShipMergeMethod:
@@ -288,8 +288,8 @@ func shipStepLabel(cx *core.Scope, app *state.AppState, step state.ShipStep, cr 
 	return locales.GitPush(cx)
 }
 
-// shipStepIcon is a step's glyph.
-func shipStepIcon(kind state.ShipStepKind) func() *core.SVG {
+// ShipStepIcon is a step's glyph.
+func ShipStepIcon(kind state.ShipStepKind) func() *core.SVG {
 	switch kind {
 	case state.ShipApprove, state.ShipAnswer:
 		return lucide.ShieldCheck
@@ -327,11 +327,11 @@ func shipFailedStep(cx *core.Scope, app *state.AppState, kind state.ShipStepKind
 	case state.ShipCreatePRForm:
 		kind = state.ShipCreatePR
 	}
-	return shipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr)
+	return ShipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr)
 }
 
-// shipProgressLabel names the git step a run is at.
-func shipProgressLabel(cx *core.Scope, r state.ShipRun, app *state.AppState, cr string) string {
+// ShipProgressLabel names the git step a run is at.
+func ShipProgressLabel(cx *core.Scope, r state.ShipRun, app *state.AppState, cr string) string {
 	switch r.Stage {
 	case state.ShipStageCommit:
 		return locales.ShipStageCommit(cx)
@@ -348,7 +348,7 @@ func shipProgressLabel(cx *core.Scope, r state.ShipRun, app *state.AppState, cr 
 	case state.ShipStageStash:
 		return locales.ShipStageStash(cx)
 	}
-	return shipStepLabel(cx, app, state.ShipStep{Kind: r.Kind}, cr)
+	return ShipStepLabel(cx, app, state.ShipStep{Kind: r.Kind}, cr)
 }
 
 // shipResultText is a finished run's result: the change request it opened or merged, the commits it pushed, or what it did.
@@ -356,9 +356,9 @@ func shipResultText(cx *core.Scope, r state.ShipRun) string {
 	res := r.Result
 	switch {
 	case res.PR != nil:
-		return changeRequestRef(res.PR.Forge, res.PR.Number) + " ↗"
+		return ChangeRequestRef(res.PR.Forge, res.PR.Number) + " ↗"
 	case res.Merged != nil:
-		return locales.ShipResultMerged(cx, changeRequestRef(res.Merged.Forge, res.Merged.Number))
+		return locales.ShipResultMerged(cx, ChangeRequestRef(res.Merged.Forge, res.Merged.Number))
 	}
 	switch res.Stage {
 	case state.ShipStagePush:
@@ -392,7 +392,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 	failedText := func(cx *core.Scope) core.Node {
 		return text("ship-error", func() string {
 			if err := app.Ship.Current().Err; err != nil {
-				return describeErr(cx, err)
+				return DescribeErr(cx, err)
 			}
 			return ""
 		}, func() core.Color { return theme.StatusDanger(cx.Dark()) })
@@ -449,8 +449,8 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 	item := func(kind state.ShipStepKind, testID string) core.Node {
 		return motion.MenuItem{
 			TestID:   testID,
-			Icon:     shipStepIcon(kind),
-			TextFunc: func() string { return shipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr()) },
+			Icon:     ShipStepIcon(kind),
+			TextFunc: func() string { return ShipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr()) },
 			Trailing: core.Text{
 				ContentFunc: func() string { return step(kind).ReasonText(locales.For(cx)) },
 				MaxLines:    1,
@@ -549,8 +549,8 @@ func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.
 	return menu
 }
 
-// shipConfirmTarget is what a confirmed step acts on: the change request and the branch it merges into, or the branch and where it goes.
-func shipConfirmTarget(app *state.AppState, step state.ShipStep) string {
+// ShipConfirmTarget is what a confirmed step acts on: the change request and the branch it merges into, or the branch and where it goes.
+func ShipConfirmTarget(app *state.AppState, step state.ShipStep) string {
 	st := app.CheckoutStatus.Get()
 	if st == nil {
 		return ""
@@ -562,7 +562,7 @@ func shipConfirmTarget(app *state.AppState, step state.ShipStep) string {
 			if base == "" {
 				base = st.BaseBranch
 			}
-			return changeRequestRef(pr.Forge, pr.Number) + " → " + base
+			return ChangeRequestRef(pr.Forge, pr.Number) + " → " + base
 		}
 	case state.ShipCommit:
 		return st.Branch
@@ -588,22 +588,22 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 	isMerge := func() bool { return step().Kind == state.ShipMerge }
 	label := func() string {
 		if isMerge() {
-			return shipMergeLabel(cx, method.Get())
+			return ShipMergeLabel(cx, method.Get())
 		}
-		return shipStepLabel(cx, app, step(), cr())
+		return ShipStepLabel(cx, app, step(), cr())
 	}
 	cancel := func() { confirming.Set(nil) }
 	keys := core.KeyOptions{When: core.KeyNotEditing}
 	cx.OnKeyWith("enter", keys, confirm)
 	nextMethod := func() {
 		cur := method.GetUntracked()
-		for i, m := range shipMergeMethods {
+		for i, m := range ShipMergeMethods {
 			if m == cur {
-				method.Set(shipMergeMethods[(i+1)%len(shipMergeMethods)])
+				method.Set(ShipMergeMethods[(i+1)%len(ShipMergeMethods)])
 				return
 			}
 		}
-		method.Set(shipMergeMethods[0])
+		method.Set(ShipMergeMethods[0])
 	}
 	methodButton := func(m string) core.Node {
 		return motion.ToggleButton{
@@ -637,7 +637,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 							theme.Textf(label, 13, ui.Semibold, colors.Text),
 							core.Text{
 								TestID:      "ship-confirm-target",
-								ContentFunc: func() string { return shipConfirmTarget(app, step()) },
+								ContentFunc: func() string { return ShipConfirmTarget(app, step()) },
 								Style:       core.Style{FontFamily: ui.Mono, FontSize: 12},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
@@ -706,22 +706,22 @@ func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 	}
 }
 
-// shipTarget is what a delivery step works on: the checkout and its status when the user pressed. A step that asks first keeps them until the answer, so that it never runs on another repository or merges another change request than the one it asked about.
-type shipTarget struct {
+// ShipTarget is what a delivery step works on: the checkout and its status when the user pressed. A step that asks first keeps them until the answer, so that it never runs on another repository or merges another change request than the one it asked about.
+type ShipTarget struct {
 	ws protocol.Workspace
 	st *protocol.CheckoutStatus
 }
 
-func shipTargetNow(cx *core.Scope, app *state.AppState) shipTarget {
-	in := shipTarget{st: app.CheckoutStatus.GetUntracked()}
+func ShipTargetNow(cx *core.Scope, app *state.AppState) ShipTarget {
+	in := ShipTarget{st: app.CheckoutStatus.GetUntracked()}
 	if ws := core.Untracked(cx, app.GitWorkspace); ws != nil {
 		in.ws = *ws
 	}
 	return in
 }
 
-// runShipStep runs a step in a checkout: git steps through app.Ship.RunIn, which shows their progress and result on the button, and the others by opening where the user acts.
-func runShipStep(cx *core.Scope, app *state.AppState, in shipTarget, step state.ShipStep, method string) {
+// RunShipStep runs a step in a checkout: git steps through app.Ship.RunIn, which shows their progress and result on the button, and the others by opening where the user acts.
+func RunShipStep(cx *core.Scope, app *state.AppState, in ShipTarget, step state.ShipStep, method string) {
 	st := in.st
 	switch step.Kind {
 	case state.ShipApprove, state.ShipAnswer:

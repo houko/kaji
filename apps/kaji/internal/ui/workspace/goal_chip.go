@@ -58,7 +58,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 				}
 				return colors.Accent()
 			}
-			note := func() string { return goalNote(cx, current()) }
+			note := func() string { return GoalNote(cx, current()) }
 			return core.View{
 				TestID: "goal-chip",
 				Style: core.Style{
@@ -84,7 +84,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 								Children: []core.Node{
 									core.Text{
 										TestID:      "goal-chip-status",
-										ContentFunc: func() string { return goalStatusLabel(cx, current().Status) },
+										ContentFunc: func() string { return GoalStatusLabel(cx, current().Status) },
 										Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
 										StyleFunc:   func() core.Style { return core.Style{Color: tone()} },
 									},
@@ -99,7 +99,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 							},
 							core.Text{
 								TestID:      "goal-chip-progress",
-								ContentFunc: func() string { return goalProgress(cx, current(), now.Get()) },
+								ContentFunc: func() string { return GoalProgress(cx, current(), now.Get()) },
 								Style:       core.Style{FontSize: 11.5},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
@@ -158,8 +158,8 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 	}
 }
 
-// goalStatusLabel names a goal's state on the chip.
-func goalStatusLabel(cx *core.Scope, status string) string {
+// GoalStatusLabel names a goal's state on the chip.
+func GoalStatusLabel(cx *core.Scope, status string) string {
 	switch status {
 	case protocol.GoalPaused:
 		return locales.GoalStatusPaused(cx)
@@ -173,8 +173,8 @@ func goalStatusLabel(cx *core.Scope, status string) string {
 	return locales.GoalStatusActive(cx)
 }
 
-// goalProgress is the chip's turns, tokens and running time, each against its limit when the goal has one.
-func goalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string {
+// GoalProgress is the chip's turns, tokens and running time, each against its limit when the goal has one.
+func GoalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string {
 	turns := locales.GoalTurns(cx, strconv.Itoa(g.Turns))
 	if g.MaxTurns > 0 {
 		turns = locales.GoalTurnsOf(cx, strconv.Itoa(g.Turns), strconv.Itoa(g.MaxTurns))
@@ -182,15 +182,15 @@ func goalProgress(cx *core.Scope, g protocol.SessionGoal, now time.Time) string 
 	parts := turns
 	switch {
 	case g.BudgetTokens > 0:
-		parts += " · " + locales.GoalTokensOf(cx, compactCount(g.TokensUsed), compactCount(g.BudgetTokens))
+		parts += " · " + locales.GoalTokensOf(cx, CompactCount(g.TokensUsed), CompactCount(g.BudgetTokens))
 	case g.TokensUsed > 0:
-		parts += " · " + locales.GoalTokens(cx, compactCount(g.TokensUsed))
+		parts += " · " + locales.GoalTokens(cx, CompactCount(g.TokensUsed))
 	}
-	return parts + " · " + formatElapsed(now.Sub(g.StartedAt))
+	return parts + " · " + FormatElapsed(now.Sub(g.StartedAt))
 }
 
-// goalNote explains why a goal stopped: the session's reason or the failure for a blocked goal, the limit it reached, or when the usage limit resets.
-func goalNote(cx *core.Scope, g protocol.SessionGoal) string {
+// GoalNote explains why a goal stopped: the session's reason or the failure for a blocked goal, the limit it reached, or when the usage limit resets.
+func GoalNote(cx *core.Scope, g protocol.SessionGoal) string {
 	switch g.Status {
 	case protocol.GoalBlocked:
 		return g.LastReason
@@ -205,14 +205,14 @@ func goalNote(cx *core.Scope, g protocol.SessionGoal) string {
 		}
 	case protocol.GoalUsageLimited:
 		if g.ResetAt != nil {
-			return locales.GoalResumesAt(cx, usageResetClock(cx, *g.ResetAt, cx.WallTime()))
+			return locales.GoalResumesAt(cx, UsageResetClock(cx, *g.ResetAt, cx.WallTime()))
 		}
 	}
 	return ""
 }
 
-// compactCount writes a token count as 950, 12.3k or 1.2M.
-func compactCount(n int) string {
+// CompactCount writes a token count as 950, 12.3k or 1.2M.
+func CompactCount(n int) string {
 	switch {
 	case n >= 1_000_000:
 		return strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64) + "M"
@@ -231,7 +231,7 @@ func goalTurnRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 		Children: []core.Node{
 			theme.Icon(lucide.Goal, 13, colors.Muted),
 			core.Text{
-				ContentFunc: func() string { return goalTurnText(cx, itemFn().Item.Goal) },
+				ContentFunc: func() string { return GoalTurnText(cx, itemFn().Item.Goal) },
 				MaxLines:    2,
 				Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -240,8 +240,8 @@ func goalTurnRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node {
 	}
 }
 
-// goalTurnText names the goal turn a row starts.
-func goalTurnText(cx *core.Scope, g *protocol.TimelineGoal) string {
+// GoalTurnText names the goal turn a row starts.
+func GoalTurnText(cx *core.Scope, g *protocol.TimelineGoal) string {
 	switch {
 	case g == nil:
 		return ""
@@ -279,7 +279,7 @@ func goalAchievedDivider(cx *core.Scope, itemFn func() protocol.TimelineRow) cor
 							if g == nil {
 								return ""
 							}
-							return locales.GoalAchieved(cx, g.Turns, formatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
+							return locales.GoalAchieved(cx, g.Turns, FormatElapsed(time.Duration(g.DurationMs)*time.Millisecond))
 						},
 						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
 						StyleFunc: func() core.Style { return core.Style{Color: success()} },

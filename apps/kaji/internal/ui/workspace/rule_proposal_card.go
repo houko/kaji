@@ -17,7 +17,7 @@ import (
 func ruleProposalCard(cx *core.Scope, app *state.AppState, sessionID, proposalID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	reviewing := core.NewSignal(cx, false)
-	proposal := ruleProposal(app, sessionID, proposalID)
+	proposal := RuleProposal(app, sessionID, proposalID)
 	resolve := func() { app.ResolveRuleProposal(sessionID, proposalID) }
 	return core.View{
 		TestID: "rule-proposal",
@@ -41,13 +41,13 @@ func ruleProposalCard(cx *core.Scope, app *state.AppState, sessionID, proposalID
 					motion.Action{TestID: "rule-proposal-review", TextFunc: func() string { return locales.TaskRuleReview(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { reviewing.Set(true) }},
 				},
 			},
-			ruleProposalReview(app, sessionID, proposal, reviewing, resolve),
+			RuleProposalReview(app, sessionID, proposal, reviewing, resolve),
 		},
 	}
 }
 
-// ruleProposal is the rule session sessionID offers as proposalID (tracked), or an empty one once it is settled.
-func ruleProposal(app *state.AppState, sessionID, proposalID string) func() protocol.RuleProposal {
+// RuleProposal is the rule session sessionID offers as proposalID (tracked), or an empty one once it is settled.
+func RuleProposal(app *state.AppState, sessionID, proposalID string) func() protocol.RuleProposal {
 	return func() protocol.RuleProposal {
 		if ag := app.Session(sessionID); ag != nil {
 			if i := slices.IndexFunc(ag.RuleProposals, func(p protocol.RuleProposal) bool { return p.ID == proposalID }); i >= 0 {
@@ -58,8 +58,8 @@ func ruleProposal(app *state.AppState, sessionID, proposalID string) func() prot
 	}
 }
 
-// ruleProposalReview is the dialog of a proposed rule while reviewing is on. Whatever it ends with settles the proposal: a rule, nothing, or a suggestion kept in the settings for later.
-func ruleProposalReview(app *state.AppState, sessionID string, proposal func() protocol.RuleProposal, reviewing *core.Signal[bool], resolve func()) core.Node {
+// RuleProposalReview is the dialog of a proposed rule while reviewing is on. Whatever it ends with settles the proposal: a rule, nothing, or a suggestion kept in the settings for later.
+func RuleProposalReview(app *state.AppState, sessionID string, proposal func() protocol.RuleProposal, reviewing *core.Signal[bool], resolve func()) core.Node {
 	return core.Show{When: reviewing.Get, Then: func(cx *core.Scope) core.Node {
 		ag := core.Untracked(cx, func() *protocol.SessionSnapshot { return app.Session(sessionID) })
 		if ag == nil {

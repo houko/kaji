@@ -125,7 +125,7 @@ func (f *editorFind) bar(cx *core.Scope) core.Node {
 		if findQuery(f.app) == "" {
 			return ""
 		}
-		return matchAt(min(f.current.Get()+1, f.total.Get()), f.total.Get())
+		return MatchAt(min(f.current.Get()+1, f.total.Get()), f.total.Get())
 	}, 11.5, ui.Medium, colors.Muted)
 	count.TestID = "editor-find-count"
 	return core.View{

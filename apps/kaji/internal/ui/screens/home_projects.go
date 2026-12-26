@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -33,7 +34,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 				return p.Path
 			}
 		}
-		return nonEmptyStr(p.Name, p.Path)
+		return companydata.NonEmptyStr(p.Name, p.Path)
 	}).Get
 	groups := core.NewMemoFunc(cx, func() []state.HomeProjectGroup {
 		if !open.Get() {
@@ -81,7 +82,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{When: func() bool { return len(groups.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 							return theme.Textf(func() string { return locales.HomeNoProjects(cx) }, 13, ui.Regular, colors.Muted)
 						}},
-						core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, equalHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
+						core.EachFunc(groups.Get, func(g state.HomeProjectGroup) string { return g.Key }, companydata.EqualHomeProjectGroup, func(cx *core.Scope, group func() state.HomeProjectGroup, index func() int) core.Node {
 							return projectGroup(cx, app, group, index, groups.Get, selectProject)
 						}),
 					}}},
@@ -97,25 +98,12 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeProjectGroupTitle names a group of the project picker.
-func homeProjectGroupTitle(cx *core.Scope, g state.HomeProjectGroup) string {
-	switch g.Key {
-	case "pinned":
-		return locales.ShellPinned(cx)
-	case "all":
-		return locales.NavProjects(cx)
-	case "owner-":
-		return locales.HomeOtherProjects(cx)
-	}
-	return g.Owner
-}
-
 func projectGroup(cx *core.Scope, app *state.AppState, group func() state.HomeProjectGroup, index func() int, all func() []state.HomeProjectGroup, choose func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	key := group().Key
 	items := func() []state.HomeProject { return group().Items }
-	title := func() string { return homeProjectGroupTitle(cx, group()) }
+	title := func() string { return companydata.HomeProjectGroupTitle(cx, group()) }
 	header := []core.Node{core.Text{ContentFunc: func() string { return title() + "  " + strconv.Itoa(len(items())) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)}}
 	if strings.HasPrefix(key, "owner-") {
 		canMove := func(delta int) bool {
@@ -135,7 +123,7 @@ func projectGroup(cx *core.Scope, app *state.AppState, group func() state.HomePr
 	return core.View{TestID: "home-group-" + key, Style: core.Style{Gap: 7}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: header},
 		core.View{OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
-			Children: []core.Node{core.EachFunc(items, func(e state.HomeProject) string { return e.Project.ID }, equalHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
+			Children: []core.Node{core.EachFunc(items, func(e state.HomeProject) string { return e.Project.ID }, companydata.EqualHomeProject, func(cx *core.Scope, item func() state.HomeProject, _ func() int) core.Node {
 				return projectCard(cx, app, item, width.Get, choose)
 			})}},
 	}}
@@ -146,7 +134,7 @@ func projectCard(cx *core.Scope, app *state.AppState, item func() state.HomeProj
 	h := app.Home
 	id := item().Project.ID
 	selected := func() bool { p := h.Project(); return p != nil && p.ID == id }
-	name := func() string { p := item().Project; return nonEmptyStr(p.Name, filepath.Base(p.Path)) }
+	name := func() string { p := item().Project; return companydata.NonEmptyStr(p.Name, filepath.Base(p.Path)) }
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Padding: core.All(5), CornerRadius: 9, BorderWidth: 1, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
@@ -254,7 +242,7 @@ func homeBranchPicker(cx *core.Scope, app *state.AppState) core.Node {
 				motion.Button{TestID: "home-branch", LabelFunc: func() string { return locales.GitBaseBranch(cx) + " " + h.BaseBranch() },
 					Style:    core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1)},
 					OnPress:  func(core.PressEvent) { open.Set(true) },
-					Children: []core.Node{homeChip(cx, "home-branch-face", lucide.GitBranch, func() string { return nonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) })}},
+					Children: []core.Node{homeChip(cx, "home-branch-face", lucide.GitBranch, func() string { return companydata.NonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) })}},
 				motion.Dialog{TestID: "home-branch-picker", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 					TitleFunc: func() string { return locales.GitBaseBranch(cx) + " · " + p.name },
 					Children:  []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node { return branchChoices(cx, h, p.base, choose) }}},
@@ -262,18 +250,6 @@ func homeBranchPicker(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	}}
-}
-
-// matchBranches are the branches whose names contain query, whatever its case.
-func matchBranches(branches []string, query string) []string {
-	q := strings.ToLower(strings.TrimSpace(query))
-	var result []string
-	for _, b := range branches {
-		if strings.Contains(strings.ToLower(b), q) {
-			result = append(result, b)
-		}
-	}
-	return result
 }
 
 func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, choose func(string)) core.Node {
@@ -290,7 +266,7 @@ func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, cho
 		}
 		loading.Set(false)
 	})
-	matches := func() []string { return matchBranches(branches.Get(), query.Get()) }
+	matches := func() []string { return companydata.MatchBranches(branches.Get(), query.Get()) }
 	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 		motion.Input{TestID: "home-branch-search", Value: query.Get, OnChange: query.Set, AutoFocus: true,
 			LabelFunc: func() string { return locales.HomeBranchSearch(cx) }, PlaceholderFunc: func() string { return locales.HomeBranchSearch(cx) },
@@ -303,7 +279,7 @@ func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, cho
 			TextFunc: func() string { return strings.TrimSpace(locales.HomeBranchDefault(cx) + " " + defaultBranch) }, OnPress: func() { choose("") }},
 		core.Show{When: loading.Get, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 16} }},
 		core.Show{When: func() bool { return !loading.Get() && len(matches()) == 0 }, Then: func(cx *core.Scope) core.Node {
-			return theme.Textf(func() string { return nonEmptyStr(failure.Get(), locales.HomeNoBranches(cx)) }, 12, ui.Regular, colors.Muted)
+			return theme.Textf(func() string { return companydata.NonEmptyStr(failure.Get(), locales.HomeNoBranches(cx)) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Scroll{Style: core.Style{MaxHeight: core.Pt(280)}, Children: []core.Node{core.View{Children: []core.Node{
 			core.Each(matches, func(b string) string { return b }, func(cx *core.Scope, b func() string, _ func() int) core.Node {

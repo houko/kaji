@@ -25,7 +25,7 @@ type detailsCard struct {
 	content  func(cx *core.Scope) core.Node
 }
 
-func newDetailsCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, selected func() bool) *detailsCard {
+func newDetailsCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() WsSessionSummary, selected func() bool) *detailsCard {
 	return &detailsCard{open: core.NewSignal(cx, false), busy: core.NewSignal(cx, false), selected: selected, content: func(cx *core.Scope) core.Node {
 		return detailsContent(cx, app, item, kind, summary)
 	}}
@@ -56,7 +56,7 @@ func (d *detailsCard) hold(busy bool) {
 	d.busy.Set(busy)
 }
 
-func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary) core.Node {
+func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() WsSessionSummary) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
 	session := func() protocol.SessionSnapshot {
@@ -86,7 +86,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 		core.Show{When: func() bool { return item().Comment != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{TestID: "ws-card-comment", ContentFunc: func() string { return item().Comment }, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 		}},
-		line("ws-card-status", statusGlyph(cx, "ws-card-glyph", kind, colors.Faint), status),
+		line("ws-card-status", StatusGlyph(cx, "ws-card-glyph", kind, colors.Faint), status),
 		line("ws-card-model", core.Dynamic(func(*core.Scope) core.Node {
 			provider := session().Provider
 			return theme.ProviderMark{Provider: provider, Extends: app.ProviderExtends(provider), Size: 13}
@@ -110,10 +110,10 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 }
 
 // detailsStatus says what goes on in a workspace and since when.
-func detailsStatus(cx *core.Scope, app *state.AppState, w protocol.Workspace, st wsSessionSummary, kind state.AttentionKind, now time.Time) string {
+func detailsStatus(cx *core.Scope, app *state.AppState, w protocol.Workspace, st WsSessionSummary, kind state.AttentionKind, now time.Time) string {
 	what := cmp.Or(rowActivityFromSummary(cx, st, kind), theme.AttentionLabel(cx, kind))
 	aged := false
-	when := rowStatusTextFromSummary(cx, app, w, st, kind, now, func(d time.Duration) string {
+	when := RowStatusTextFromSummary(cx, app, w, st, kind, now, func(d time.Duration) string {
 		aged = true
 		return shellkit.ShortDuration(d)
 	})

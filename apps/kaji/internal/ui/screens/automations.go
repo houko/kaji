@@ -120,7 +120,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									motion.FormSection{
 										Children: []core.Node{
-											core.EachFunc(archived.Get, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+											core.EachFunc(archived.Get, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 													id := item().ID
 													return motion.FormRow{

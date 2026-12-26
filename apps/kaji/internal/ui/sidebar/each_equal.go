@@ -126,7 +126,7 @@ func equalWorktreeRemovalErrorPtr(a, b *protocol.WorktreeRemovalError) bool {
 		equalTime(a.At, b.At)
 }
 
-func equalWorkspace(a, b protocol.Workspace) bool {
+func EqualWorkspace(a, b protocol.Workspace) bool {
 	return a.ID == b.ID &&
 		a.ProjectID == b.ProjectID &&
 		a.Title == b.Title &&
@@ -169,7 +169,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.Color == b.Color
 }
 
-func equalSidebarSection(a, b state.SidebarSection) bool {
+func EqualSidebarSection(a, b state.SidebarSection) bool {
 	return a.Kind == b.Kind &&
 		a.Key == b.Key &&
 		a.Name == b.Name &&
@@ -178,23 +178,23 @@ func equalSidebarSection(a, b state.SidebarSection) bool {
 		(a.Children == nil) == (b.Children == nil) &&
 		maps.Equal(a.Depth, b.Depth) &&
 		maps.Equal(a.Children, b.Children) &&
-		slices.EqualFunc(a.Workspaces, b.Workspaces, equalWorkspace)
+		slices.EqualFunc(a.Workspaces, b.Workspaces, EqualWorkspace)
 }
 
-func equalHostWorkspace(a, b state.HostWorkspace) bool {
+func EqualHostWorkspace(a, b state.HostWorkspace) bool {
 	return a.HostID == b.HostID &&
 		a.HostName == b.HostName &&
 		a.HostColor == b.HostColor &&
 		a.ServerID == b.ServerID &&
-		equalWorkspace(a.Workspace, b.Workspace)
+		EqualWorkspace(a.Workspace, b.Workspace)
 }
 
-func equalHostGroup(a, b state.HostGroup) bool {
+func EqualHostGroup(a, b state.HostGroup) bool {
 	return a.ID == b.ID &&
 		a.Name == b.Name &&
 		a.Color == b.Color &&
 		a.Offline == b.Offline &&
-		slices.EqualFunc(a.Workspaces, b.Workspaces, equalHostWorkspace)
+		slices.EqualFunc(a.Workspaces, b.Workspaces, EqualHostWorkspace)
 }
 
 func equalTaskEntry(a, b state.TaskEntry) bool {

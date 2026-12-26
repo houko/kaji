@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -14,14 +12,16 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // chatPane renders the transcript. On desktop the workspace keeps its conversation and tabs mounted while switching documents.
-func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversation) core.Node {
+func chatPane(cx *core.Scope, app *state.AppState, conversation *SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
 
@@ -122,7 +122,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			})
 		}
 	})
-	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
+	FocusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
 	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it. Only Review has letters for keys of its own (j, k, n, p) while nothing has the keyboard, which would swallow a part of what is typed.
 	cx.Effect(func() {
 		if app.ActivePane.Get() != state.PaneDiff && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
@@ -142,7 +142,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	cx.Cleanup(app.EndDictation)
 	large := NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
 	large.In(room)
-	mentions, triggers := composerTriggers(cx, app)
+	mentions, triggers := ComposerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
 		if composerFocused.Get() && app.CurrentForge() != nil {
@@ -194,12 +194,12 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
 					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
-					promptImprovement{app, state.ChatPaneMain}.line(cx),
+					PromptImprovement{app, state.ChatPaneMain}.line(cx),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {
-							return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
+							return shortcuts.ComposerBindings(app, func(id string) { RunComposerAction(app, id) })
 						},
 					},
 					large.Escape(composerFocused.Get),
@@ -294,11 +294,11 @@ func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protoco
 
 // demoPrompt is an example that drives one of the demo provider's scripted turns.
 type demoPrompt struct {
-	label  func() string
-	prompt string
+	Label  func() string
+	Prompt string
 }
 
-func demoPrompts(cx *core.Scope) []demoPrompt {
+func DemoPrompts(cx *core.Scope) []demoPrompt {
 	return []demoPrompt{
 		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
 		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
@@ -315,16 +315,16 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.ComposerProvider.Get() == "demo"
 	}
-	examples := demoPrompts(cx)
+	examples := DemoPrompts(cx)
 	exampleChips := make([]core.Node, 0, len(examples))
 	for i, ex := range examples {
 		e := ex
 		exampleChips = append(exampleChips, motion.Action{
 			Icon:     []func() *core.SVG{lucide.FolderOpen, lucide.GitBranch, lucide.KeyRound}[i],
-			TextFunc: e.label,
+			TextFunc: e.Label,
 			Variant:  ui.ButtonOutline,
 			Size:     ui.SizeSmall,
-			OnPress:  func() { app.SendPrompt(e.prompt) },
+			OnPress:  func() { app.SendPrompt(e.Prompt) },
 		})
 	}
 	chipRow := core.Style{Gap: 10, Margin: core.Edges{Top: 10}, MinWidth: core.Pt(208)}
@@ -366,14 +366,14 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 func sentPicture(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
-		LabelFunc: func() string { return pictureName(cx, att) },
+		LabelFunc: func() string { return PictureName(cx, att) },
 		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
 	}
 }
 
-func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
+func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := itemFn()
 	if row.Item.Limit != nil {
@@ -414,7 +414,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 							When: func() bool { return promptText.Get() != "" },
 							Then: func(cx *core.Scope) core.Node {
 								return ui.TextView{
-									DocumentFunc: func() textview.Document { return plainDocument(promptText.Get()) },
+									DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
 									Selectable:   true,
 									Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
 								}
@@ -433,7 +433,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 												if att.Type == protocol.AttachmentSessionRef {
 													return motion.Action{
 														Text:    state.ContextAttachmentLabel(att),
-														Icon:    contextAttachmentIcon(att),
+														Icon:    ContextAttachmentIcon(att),
 														Variant: ui.ButtonOutline,
 														Size:    ui.SizeSmall,
 														OnPress: func() {
@@ -465,7 +465,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 													return sentPicture(cx, app, att)
 												}
 												return motion.Action{
-													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
+													Text:    reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
 													Icon:    lucide.Paperclip,
 													Variant: ui.ButtonOutline,
 													Size:    ui.SizeSmall,
@@ -508,18 +508,18 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		return replyNode(cx, app, sessionID, itemFn, always, always)
 
 	case protocol.TimelineToolCall:
-		if e, ok := chatview.EventOf(row); ok && eventText(cx, app, row, e) != "" {
+		if e, ok := chatview.EventOf(row); ok && EventText(cx, app, row, e) != "" {
 			return eventRow(cx, app, sessionID, itemFn, conv)
 		}
 		key := core.NewMemo(cx, func() string {
 			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + strconv.FormatInt(itemFn().Sequence, 10)
 		}).Get
 		hasOut := core.NewMemo(cx, func() bool { return hasToolOutput(itemFn().Item.Detail) }).Get
-		output := func() string { return toolOutput(itemFn().Item.Detail) }
+		output := func() string { return reviewdata.ToolOutput(itemFn().Item.Detail) }
 		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
 		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
-		toolSum := core.NewMemo(cx, func() string { return toolSummary(itemFn().Item.Detail) }).Get
-		subagentID := core.NewMemo(cx, func() string { return providerSubagentFor(app, itemFn()) }).Get
+		toolSum := core.NewMemo(cx, func() string { return reviewdata.ToolSummary(itemFn().Item.Detail) }).Get
+		subagentID := core.NewMemo(cx, func() string { return reviewdata.ProviderSubagentFor(app, itemFn()) }).Get
 		toggle := func(core.PressEvent) {
 			if !core.Untracked(cx, hasOut) {
 				return
@@ -560,7 +560,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
 							Children: []core.Node{
-								theme.Icon(toolIcon(row.Item.Detail), 14, colors.Muted),
+								theme.Icon(reviewdata.ToolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
 									ContentFunc: toolName,
 									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
@@ -588,7 +588,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 											LabelFunc: func() string { return locales.ToolOpenSubagent(cx) },
 											OnPress: func() {
 												r := itemFn()
-												if id := providerSubagentFor(app, r); id != "" {
+												if id := reviewdata.ProviderSubagentFor(app, r); id != "" {
 													app.OpenSubagentTranscript(r.SessionID, id)
 												}
 											},
@@ -666,18 +666,18 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	case protocol.TimelineError:
 		message := []core.Node{
 			core.Text{
-				ContentFunc: func() string { return timelineErrorText(cx, itemFn().Item) },
+				ContentFunc: func() string { return TimelineErrorText(cx, itemFn().Item) },
 				Style:       core.Style{FontSize: 12.5},
 				StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 			},
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
-		if target := state.RepairSetting(timelineErrorText(cx, itemFn().Item)+" "+timelineErrorDetail(cx, itemFn().Item), ""); target != "" {
+		if target := state.RepairSetting(TimelineErrorText(cx, itemFn().Item)+" "+TimelineErrorDetail(cx, itemFn().Item), ""); target != "" {
 			message = append(message, motion.Action{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
 		}
-		if timelineErrorDetail(cx, itemFn().Item) != "" {
+		if TimelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{
-				ContentFunc: func() string { return timelineErrorDetail(cx, itemFn().Item) },
+				ContentFunc: func() string { return TimelineErrorDetail(cx, itemFn().Item) },
 				Style:       core.Style{FontSize: 11.5},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 			})
@@ -764,7 +764,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			composerConfigMenu(cx, app, nil),
+			ComposerConfigMenu(cx, app, nil),
 		},
 	}
 }
@@ -826,125 +826,12 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func toolIcon(d *protocol.ToolCallDetail) func() *core.SVG {
-	if d == nil {
-		return lucide.Wrench
-	}
-	switch d.Type {
-	case protocol.ToolDetailShell:
-		return lucide.SquareTerminal
-	case protocol.ToolDetailRead:
-		return lucide.Eye
-	case protocol.ToolDetailEdit, protocol.ToolDetailWrite:
-		return lucide.Pencil
-	case protocol.ToolDetailSearch:
-		return lucide.Search
-	case protocol.ToolDetailFetch:
-		return lucide.Globe
-	case protocol.ToolDetailSubAgent:
-		return lucide.Bot
-	default:
-		return lucide.Wrench
-	}
-}
-
 // hasToolOutput reports whether toolOutput(d) would return a non-empty string without allocating or joining output buffers.
 func hasToolOutput(d *protocol.ToolCallDetail) bool {
 	if d == nil {
 		return false
 	}
 	return d.Command != "" || d.OldString != "" || d.NewString != "" || d.Output != "" || d.ExitCode != nil || d.Content != ""
-}
-
-// toolOutput is what a tool call was given and what came of it, "" when it left nothing.
-func toolOutput(d *protocol.ToolCallDetail) string {
-	if d == nil {
-		return ""
-	}
-	hasDiff := d.OldString != "" || d.NewString != ""
-	n := 0
-	if d.Command != "" {
-		n += 2 + len(d.Command) + 1
-	}
-	if hasDiff {
-		if d.FilePath != "" {
-			n += 4 + len(d.FilePath) + 1
-		}
-		if d.OldString != "" {
-			n += 2 + len(d.OldString) + 1
-		}
-		if d.NewString != "" {
-			n += 2 + len(d.NewString) + 1
-		}
-	}
-	if d.Output != "" {
-		n += len(d.Output) + 1
-	}
-	if d.ExitCode != nil {
-		n += 18
-	}
-	if n == 0 {
-		return d.Content
-	}
-	// Fast path when only Output is present (avoid copying large tool outputs).
-	if d.Command == "" && !hasDiff && d.ExitCode == nil {
-		return d.Output
-	}
-	var b strings.Builder
-	b.Grow(n)
-	writePart := func(prefix, text string) {
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(prefix)
-		b.WriteString(text)
-	}
-	if d.Command != "" {
-		writePart("$ ", d.Command)
-	}
-	if hasDiff {
-		if d.FilePath != "" {
-			writePart("--- ", d.FilePath)
-		}
-		if d.OldString != "" {
-			writePart("- ", d.OldString)
-		}
-		if d.NewString != "" {
-			writePart("+ ", d.NewString)
-		}
-	}
-	if d.Output != "" {
-		writePart("", d.Output)
-	}
-	if d.ExitCode != nil {
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
-		var numBuf [24]byte
-		b.WriteString("[exit ")
-		b.Write(strconv.AppendInt(numBuf[:0], int64(*d.ExitCode), 10))
-		b.WriteByte(']')
-	}
-	return b.String()
-}
-
-func toolSummary(d *protocol.ToolCallDetail) string {
-	if d == nil {
-		return ""
-	}
-	if d.Command != "" {
-		return d.Command
-	}
-	if d.FilePath != "" {
-		return d.FilePath
-	}
-	if d.Query != "" {
-		return d.Query
-	}
-	if d.URL != "" {
-		return d.URL
-	}
-	return d.Description
 }
 
 var fileLinkPathByteTable = [256]bool{
@@ -990,7 +877,7 @@ func isValidFileLinkToken(tok string) bool {
 	return true
 }
 
-func extractFileLinkTokens(text string) []string {
+func ExtractFileLinkTokens(text string) []string {
 	if len(text) < 6 {
 		return nil
 	}
@@ -1040,13 +927,4 @@ func extractFileLinkTokens(text string) []string {
 	out := make([]string, n)
 	copy(out, buf[:n])
 	return out
-}
-
-func nonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }

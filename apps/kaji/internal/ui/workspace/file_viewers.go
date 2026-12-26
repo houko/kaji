@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -36,8 +37,8 @@ const (
 	viewMedia    = "media"
 )
 
-// rasterImage reports image tabs that have no text source to edit.
-func rasterImage(t state.OpenFileTab) bool {
+// RasterImage reports image tabs that have no text source to edit.
+func RasterImage(t state.OpenFileTab) bool {
 	return t.Kind == protocol.FileKindImage && !strings.EqualFold(filepath.Ext(t.Path), ".svg")
 }
 
@@ -50,7 +51,7 @@ func activeView(app *state.AppState) string {
 	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") && strings.EqualFold(filepath.Ext(t.Path), ".glb") {
 		return viewModel
 	}
-	if rasterImage(t) {
+	if RasterImage(t) {
 		return viewImage
 	}
 	if t.Office() {
@@ -73,7 +74,7 @@ func activeView(app *state.AppState) string {
 func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 	hasBoth := func() bool {
 		t, ok := app.ActiveOpenFileTab()
-		return ok && !t.Binary && !rasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+		return ok && !t.Binary && !RasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
 	}
 	return core.Show{
 		When: hasBoth,
@@ -141,15 +142,15 @@ func editorOfflineBanner(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					theme.Icon(lucide.CloudOff, 14, colors.Muted),
-					theme.Textf(func() string { return locales.EditorOfflineCopy(cx, offlineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
+					theme.Textf(func() string { return locales.EditorOfflineCopy(cx, OfflineCopyTime(cx, offlineAt(), cx.WallTime())) }, 12, ui.Medium, colors.Muted),
 				},
 			}
 		},
 	}
 }
 
-// offlineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
-func offlineCopyTime(cx *core.Scope, at, now time.Time) string {
+// OfflineCopyTime names when an offline copy was fetched: a clock time today, else its date and time.
+func OfflineCopyTime(cx *core.Scope, at, now time.Time) string {
 	at = at.In(now.Location())
 	clock := at.Format("15:04")
 	y, m, d := at.Date()
@@ -265,8 +266,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
-func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline, quotes bool, find *editorFind) core.Node {
+// EditorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
+func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, quotes bool, find *editorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -290,7 +291,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 	}
 	file := core.NewMemo(cx, app.EditorFile)
 	documentLink := func(url string) chatview.Link {
-		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
+		return chatview.ClassifyDocumentLink(url, activePath(), reviewdata.WorkspaceRoot(app))
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch view.Get() {
@@ -317,7 +318,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 			// Another document starts at its first section.
 			cx.Effect(func() {
 				app.OpenFilePath.Get()
-				outline.current.Set("")
+				outline.Current.Set("")
 			})
 			document := core.Scroll{
 				TestID:   "editor-markdown-preview",
@@ -334,13 +335,13 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
-								Headings:        outline.headings,
+								Headings:        outline.Headings,
 								OnLinkPress: func(e textview.LinkPressEvent) {
 									if anchor, ok := strings.CutPrefix(e.URL, "#"); ok {
-										outline.open(anchor)
+										outline.Open(anchor)
 										return
 									}
-									openLink(app, documentLink(e.URL))
+									reviewdata.OpenLink(app, documentLink(e.URL))
 								},
 								LinkMenu: referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
@@ -366,7 +367,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 						NoJavaScript: true,
 						Incognito:    true,
 						SourceFunc:   func() core.WebSource { return core.WebSource{HTML: activeContent()} },
-						Style:        core.Style{Background: pageCanvas, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						Style:        core.Style{Background: PageCanvas, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {

@@ -32,7 +32,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 		return false
 	}
 
-	outline := newDocumentOutline(cx, app)
+	outline := NewDocumentOutline(cx, app)
 	find := newEditorFind(cx, app)
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
@@ -64,7 +64,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return len(app.OpenFiles.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, equalOpenFileTab,
+											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, EqualOpenFileTab,
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													active := func() bool { return app.OpenFilePath.Get() == item().Path }
 													chip := core.View{
@@ -219,7 +219,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return editorSurface(cx, app, outline, true, find)
+							return EditorSurface(cx, app, outline, true, find)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -262,8 +262,8 @@ var findPatternCache = func() *freelru.SyncedLRU[string, *regexp.Regexp] {
 	return lru
 }()
 
-// findPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
-func findPattern(q string) *regexp.Regexp {
+// FindPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
+func FindPattern(q string) *regexp.Regexp {
 	if re, ok := findPatternCache.Get(q); ok {
 		return re
 	}
@@ -302,7 +302,7 @@ func countCaseInsensitiveMatches(text, q string) int {
 		return 0
 	}
 	if !isASCIIString(q) {
-		return len(findPattern(q).FindAllStringIndex(text, -1))
+		return len(FindPattern(q).FindAllStringIndex(text, -1))
 	}
 	// Note: ASCII 'k'/'K' and 's'/'S' can fold to Unicode Kelvin sign (U+212A) or long s (U+017F) in Go's (?i) regexp when text contains non-ASCII bytes; fall back only if text has non-ASCII bytes and q contains k/s.
 	var hasKOrS bool
@@ -314,7 +314,7 @@ func countCaseInsensitiveMatches(text, q string) int {
 		}
 	}
 	if hasKOrS && !isASCIIString(text) {
-		return len(findPattern(q).FindAllStringIndex(text, -1))
+		return len(FindPattern(q).FindAllStringIndex(text, -1))
 	}
 	var lowerBuf [64]byte
 	var ql []byte
@@ -386,8 +386,8 @@ func countCaseInsensitiveMatches(text, q string) int {
 	return count
 }
 
-// replaceInFile puts with in place of the find bar's first match in the open file, or of all of them.
-func replaceInFile(app *state.AppState, with string, all bool) {
+// ReplaceInFile puts with in place of the find bar's first match in the open file, or of all of them.
+func ReplaceInFile(app *state.AppState, with string, all bool) {
 	q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
 	if q == "" {
 		return
@@ -395,8 +395,8 @@ func replaceInFile(app *state.AppState, with string, all bool) {
 	cur := app.OpenFileContent.GetUntracked()
 	next := cur
 	if all {
-		next = findPattern(q).ReplaceAllLiteralString(cur, with)
-	} else if loc := findPattern(q).FindStringIndex(cur); loc != nil {
+		next = FindPattern(q).ReplaceAllLiteralString(cur, with)
+	} else if loc := FindPattern(q).FindStringIndex(cur); loc != nil {
 		next = cur[:loc[0]] + with + cur[loc[1]:]
 	}
 	if next != cur {

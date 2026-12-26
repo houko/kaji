@@ -23,7 +23,7 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 				TestID: "sidebar-other-hosts",
 				Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 12}},
 				Children: []core.Node{
-					core.EachFunc(func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }, func(h state.HostGroup) string { return h.ID }, equalHostGroup,
+					core.EachFunc(func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }, func(h state.HostGroup) string { return h.ID }, EqualHostGroup,
 						func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 							return otherHost(cx, app, item, onDismiss)
 						}),
@@ -48,7 +48,7 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 				Children: []core.Node{
 					motion.Button{
 						TestID:    "sidebar-host-toggle-" + id,
-						LabelFunc: func() string { return hostGroupLabel(cx, item()) },
+						LabelFunc: func() string { return HostGroupLabel(cx, item()) },
 						Expanded:  func() bool { return !folded() },
 						Disabled:  empty,
 						OnPress:   func(core.PressEvent) { app.Shell.ToggleHost(id) },
@@ -72,7 +72,7 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 							shellkit.HostBadge(cx, "", func() string { return item().Name }, func() string { return item().Color }),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							core.Show{When: func() bool { return folded() && !empty() }, Then: func(cx *core.Scope) core.Node {
-								return statusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return hostGroupKind(app, item()) }, colors.Faint)
+								return StatusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return HostGroupKind(app, item()) }, colors.Faint)
 							}},
 							core.Show{When: func() bool { return !empty() }, Then: func(*core.Scope) core.Node {
 								return core.Text{
@@ -98,7 +98,7 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 				},
 			},
 			core.Show{When: func() bool { return !folded() }, Then: func(cx *core.Scope) core.Node {
-				return core.EachFunc(func() []state.HostWorkspace { return item().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, equalHostWorkspace,
+				return core.EachFunc(func() []state.HostWorkspace { return item().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, EqualHostWorkspace,
 					func(cx *core.Scope, hw func() state.HostWorkspace, _ func() int) core.Node {
 						return otherHostRow(cx, app, hw, onDismiss)
 					})
@@ -107,8 +107,8 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 	}
 }
 
-// hostGroupKind is the most urgent of what a host's workspaces wait on, which its name shows while they are folded (tracked).
-func hostGroupKind(app *state.AppState, h state.HostGroup) state.AttentionKind {
+// HostGroupKind is the most urgent of what a host's workspaces wait on, which its name shows while they are folded (tracked).
+func HostGroupKind(app *state.AppState, h state.HostGroup) state.AttentionKind {
 	kind := state.AttentionIdle
 	for _, hw := range h.Workspaces {
 		k, _ := app.HostWorkspaceAttention(hw)
@@ -117,8 +117,8 @@ func hostGroupKind(app *state.AppState, h state.HostGroup) state.AttentionKind {
 	return kind
 }
 
-// hostGroupLabel is what assistive technology reads for a host's group.
-func hostGroupLabel(cx *core.Scope, h state.HostGroup) string {
+// HostGroupLabel is what assistive technology reads for a host's group.
+func HostGroupLabel(cx *core.Scope, h state.HostGroup) string {
 	label := h.Name
 	if n := len(h.Workspaces); n > 0 {
 		label += ", " + strconv.Itoa(n)
@@ -165,7 +165,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 			return core.Style{}
 		},
 		Children: []core.Node{
-			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind, colors.Faint),
+			StatusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind, colors.Faint),
 			core.View{
 				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: theme.IdentityFill(theme.DeriveIdentityName(key))},
 				Children: []core.Node{

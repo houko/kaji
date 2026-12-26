@@ -22,57 +22,57 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// gitOps holds the git pane's checkout operations ported from Paseo: the merge menu (PR merge methods, auto-merge, merge to and from base, rename, archive), the base branch picker, the commit diff drawer, CI check details and the PR review timeline.
-type gitOps struct {
+// GitOps holds the git pane's checkout operations ported from Paseo: the merge menu (PR merge methods, auto-merge, merge to and from base, rename, archive), the base branch picker, the commit diff drawer, CI check details and the PR review timeline.
+type GitOps struct {
 	app     *state.AppState
-	refresh func()
+	Refresh func()
 
-	showRename *core.Signal[bool]
-	renameText *core.Signal[string]
+	ShowRename *core.Signal[bool]
+	RenameText *core.Signal[string]
 	// commit is the commit chosen in the graph, "" when none; commitDiff is its files once they are read, commitErr why they could not be.
 	commit       *core.Signal[string]
 	commitDiff   *core.Signal[*protocol.CommitDiffResponse]
 	commitErr    *core.Signal[string]
-	checkOpen    *core.Signal[bool]
-	checkLoading *core.Signal[bool]
-	checkName    *core.Signal[string]
-	checkDetails *core.Signal[*protocol.CheckDetails]
+	CheckOpen    *core.Signal[bool]
+	CheckLoading *core.Signal[bool]
+	CheckName    *core.Signal[string]
+	CheckDetails *core.Signal[*protocol.CheckDetails]
 	showTimeline *core.Signal[bool]
 	timeline     *core.Signal[[]protocol.PullRequestTimelineItem]
 	// ship holds the session-driven Ship and Restack actions (see git_ship.go).
-	ship *shipOps
+	Ship *shipOps
 	// commitSeq counts the commits chosen, so the diff of one chosen earlier does not replace a later one's.
 	commitSeq int
 	// commitLoads holds the paths of the commit's files being loaded on request.
 	commitLoads *core.Signal[map[string]bool]
 }
 
-func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *gitOps {
-	g := &gitOps{
+func NewGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *ui.Selection) *GitOps {
+	g := &GitOps{
 		app:          app,
-		refresh:      refresh,
-		showRename:   app.Ship.RenameOpen,
-		renameText:   core.NewSignal(cx, ""),
+		Refresh:      refresh,
+		ShowRename:   app.Ship.RenameOpen,
+		RenameText:   core.NewSignal(cx, ""),
 		commit:       core.NewSignal(cx, ""),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
 		commitErr:    core.NewSignal(cx, ""),
 		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
-		checkOpen:    core.NewSignal(cx, false),
-		checkLoading: core.NewSignal(cx, false),
-		checkName:    core.NewSignal(cx, ""),
-		checkDetails: core.NewSignal[*protocol.CheckDetails](cx, nil),
+		CheckOpen:    core.NewSignal(cx, false),
+		CheckLoading: core.NewSignal(cx, false),
+		CheckName:    core.NewSignal(cx, ""),
+		CheckDetails: core.NewSignal[*protocol.CheckDetails](cx, nil),
 		showTimeline: core.NewSignal(cx, false),
 		timeline:     core.NewSignalFunc(cx, []protocol.PullRequestTimelineItem(nil), nil),
-		ship:         newShipOps(cx, app, refresh),
+		Ship:         newShipOps(cx, app, refresh),
 	}
 	// Opening the rename form, from the merge menu or Ship's menu, starts from the current branch name.
 	cx.Effect(func() {
-		if !g.showRename.Get() {
+		if !g.ShowRename.Get() {
 			return
 		}
 		cx.Untrack(func() {
 			if st := app.CheckoutStatus.Get(); st != nil {
-				g.renameText.Set(st.Branch)
+				g.RenameText.Set(st.Branch)
 			}
 		})
 	})
@@ -107,12 +107,12 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 	return g
 }
 
-func (g *gitOps) status() *protocol.CheckoutStatus { return g.app.CheckoutStatus.Get() }
+func (g *GitOps) Status() *protocol.CheckoutStatus { return g.app.CheckoutStatus.Get() }
 
-func (g *gitOps) baseBranch() string { return baseBranch(g.app) }
+func (g *GitOps) BaseBranch() string { return BaseBranch(g.app) }
 
-// baseBranch is the branch the selected workspace's checkout compares and merges against (tracked).
-func baseBranch(app *state.AppState) string {
+// BaseBranch is the branch the selected workspace's checkout compares and merges against (tracked).
+func BaseBranch(app *state.AppState) string {
 	if ws := app.GitWorkspace(); ws != nil && ws.BaseBranch != "" {
 		return ws.BaseBranch
 	}
@@ -122,25 +122,25 @@ func baseBranch(app *state.AppState) string {
 	return "main"
 }
 
-func (g *gitOps) onBaseBranch() bool {
-	st := g.status()
-	return st == nil || st.Branch == "" || st.Branch == g.baseBranch()
+func (g *GitOps) OnBaseBranch() bool {
+	st := g.Status()
+	return st == nil || st.Branch == "" || st.Branch == g.BaseBranch()
 }
 
-func (g *gitOps) openPR() *protocol.PullRequestInfo {
-	if st := g.status(); st != nil && st.PullRequest != nil && st.PullRequest.State == "open" {
+func (g *GitOps) OpenPR() *protocol.PullRequestInfo {
+	if st := g.Status(); st != nil && st.PullRequest != nil && st.PullRequest.State == "open" {
 		return st.PullRequest
 	}
 	return nil
 }
 
-func (g *gitOps) mergedPR() bool {
-	st := g.status()
+func (g *GitOps) MergedPR() bool {
+	st := g.Status()
 	return st != nil && st.PullRequest != nil && st.PullRequest.State == "merged"
 }
 
-// describeErr renders a checkout error, listing the files of a merge conflict and naming hook failures and push rejections, whose output the recovery card shows.
-func describeErr(cx *core.Scope, err error) string {
+// DescribeErr renders a checkout error, listing the files of a merge conflict and naming hook failures and push rejections, whose output the recovery card shows.
+func DescribeErr(cx *core.Scope, err error) string {
 	var ce *protocol.CheckoutError
 	if errors.As(err, &ce) {
 		switch {
@@ -156,14 +156,14 @@ func describeErr(cx *core.Scope, err error) string {
 }
 
 // run executes op in the selected workspace's checkout off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.
-func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error, okMsg func() string) {
+func (g *GitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error, okMsg func() string) {
 	cl := g.app.Client()
 	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
 	w := *ws
-	base := g.baseBranch()
+	base := g.BaseBranch()
 	done := g.app.GitRecovery.BeginCheckoutOp(w)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -173,19 +173,19 @@ func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.
 			done()
 			if err != nil {
 				g.app.GitRecovery.RecordFailure(w, err, "", base)
-				g.app.NotifyError(describeErr(cx, err))
+				g.app.NotifyError(DescribeErr(cx, err))
 				return
 			}
 			if okMsg != nil {
 				g.app.NotifyInfo(okMsg())
 			}
 		})
-		g.refresh()
+		g.Refresh()
 	}()
 }
 
 // shipTimeout bounds a Ship run: a commit whose message the daemon generates, a push whose pre-push hooks may run a test suite, and change request text generated from the branch.
-const shipTimeout = 2*metadataRequestTimeout + 3*time.Minute
+const shipTimeout = 2*MetadataRequestTimeout + 3*time.Minute
 
 // shipPush pushes the current branch, returning how many commits went up when the branch already had an upstream to count against (0 for a first push).
 func shipPush(ctx context.Context, cl *client.Client, ws protocol.Workspace) (int, error) {
@@ -196,8 +196,8 @@ func shipPush(ctx context.Context, cl *client.Client, ws protocol.Workspace) (in
 	return pushed, cl.Push(ctx, ws.Cwd)
 }
 
-// shipCreatePR opens a change request into the workspace's base branch, which the session with that ID follows; a blank title or body is generated by the daemon from the branch diff.
-func shipCreatePR(ctx context.Context, cl *client.Client, ws protocol.Workspace, title, body string, draft bool, sessionID string) (*protocol.PullRequestInfo, error) {
+// ShipCreatePR opens a change request into the workspace's base branch, which the session with that ID follows; a blank title or body is generated by the daemon from the branch diff.
+func ShipCreatePR(ctx context.Context, cl *client.Client, ws protocol.Workspace, title, body string, draft bool, sessionID string) (*protocol.PullRequestInfo, error) {
 	return cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft, sessionID)
 }
 
@@ -233,7 +233,7 @@ func shipDeliverOp(commit, push, openPR bool, sessionID string) state.ShipOp {
 		if openPR {
 			stage(state.ShipStagePR)
 			res.Stage = state.ShipStagePR
-			pr, err := shipCreatePR(ctx, cl, ws, "", "", false, sessionID)
+			pr, err := ShipCreatePR(ctx, cl, ws, "", "", false, sessionID)
 			if err != nil {
 				return res, err
 			}
@@ -292,8 +292,8 @@ func failedChecksPrompt(pr protocol.PullRequestInfo) string {
 	return strings.Join(lines, "\n")
 }
 
-// checkLogsPrompt asks the session to fix one failed check, with the end of its jobs' logs.
-func checkLogsPrompt(d protocol.CheckDetails) string {
+// CheckLogsPrompt asks the session to fix one failed check, with the end of its jobs' logs.
+func CheckLogsPrompt(d protocol.CheckDetails) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
 	for _, j := range d.FailedJobs {
@@ -302,8 +302,8 @@ func checkLogsPrompt(d protocol.CheckDetails) string {
 	return b.String()
 }
 
-func (g *gitOps) setAutoMerge(cx *core.Scope, enabled bool, method string) {
-	pr := g.openPR()
+func (g *GitOps) SetAutoMerge(cx *core.Scope, enabled bool, method string) {
+	pr := g.OpenPR()
 	if pr == nil {
 		return
 	}
@@ -318,35 +318,35 @@ func (g *gitOps) setAutoMerge(cx *core.Scope, enabled bool, method string) {
 	})
 }
 
-func (g *gitOps) mergeToBase(cx *core.Scope, strategy string) {
-	base := g.baseBranch()
+func (g *GitOps) MergeToBase(cx *core.Scope, strategy string) {
+	base := g.BaseBranch()
 	g.run(cx, 3*time.Minute, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		_, err := cl.MergeToBase(ctx, protocol.MergeToBaseRequest{Cwd: ws.Cwd, BaseRef: base, Strategy: strategy, RequireCleanTarget: true})
 		return err
 	}, func() string { return locales.GitMergedIntoBase(cx, base) })
 }
 
-func (g *gitOps) mergeFromBase(cx *core.Scope) {
-	base := g.baseBranch()
+func (g *GitOps) MergeFromBase(cx *core.Scope) {
+	base := g.BaseBranch()
 	g.run(cx, 3*time.Minute, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		return cl.MergeFromBase(ctx, protocol.MergeFromBaseRequest{Cwd: ws.Cwd, BaseRef: base})
 	}, func() string { return locales.GitMergedFromBase(cx, base) })
 }
 
-func (g *gitOps) renameBranch(cx *core.Scope) {
-	name := strings.TrimSpace(g.renameText.GetUntracked())
+func (g *GitOps) RenameBranch(cx *core.Scope) {
+	name := strings.TrimSpace(g.RenameText.GetUntracked())
 	if name == "" {
 		return
 	}
-	g.showRename.Set(false)
+	g.ShowRename.Set(false)
 	g.run(cx, 30*time.Second, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
 		_, err := cl.RenameBranch(ctx, ws.Cwd, name)
 		return err
 	}, func() string { return locales.GitBranchRenamed(cx, name) })
 }
 
-func (g *gitOps) setBaseBranch(cx *core.Scope, branch string) {
-	if branch == "" || branch == g.baseBranch() {
+func (g *GitOps) SetBaseBranch(cx *core.Scope, branch string) {
+	if branch == "" || branch == g.BaseBranch() {
 		return
 	}
 	g.run(cx, 20*time.Second, func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error {
@@ -356,7 +356,7 @@ func (g *gitOps) setBaseBranch(cx *core.Scope, branch string) {
 }
 
 // loadCommitDiff reads the files of the commit chosen, and forgets what was read before.
-func (g *gitOps) loadCommitDiff() {
+func (g *GitOps) loadCommitDiff() {
 	g.commitSeq++
 	seq := g.commitSeq
 	g.commitDiff.Set(nil)
@@ -389,33 +389,33 @@ func (g *gitOps) loadCommitDiff() {
 	}()
 }
 
-func (g *gitOps) openCheckDetails(check protocol.CICheck) {
+func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 	cl := g.app.Client()
 	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
 	cwd := ws.Cwd
-	g.checkName.Set(check.Name)
-	g.checkDetails.Set(&protocol.CheckDetails{Name: check.Name, URL: check.URL, Conclusion: check.Conclusion})
-	g.checkLoading.Set(true)
-	g.checkOpen.Set(true)
+	g.CheckName.Set(check.Name)
+	g.CheckDetails.Set(&protocol.CheckDetails{Name: check.Name, URL: check.URL, Conclusion: check.Conclusion})
+	g.CheckLoading.Set(true)
+	g.CheckOpen.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		details, err := cl.CheckDetails(ctx, protocol.CheckDetailsRequest{Cwd: cwd, Name: check.Name, URL: check.URL})
 		g.app.Scope.Post(func() {
-			g.checkLoading.Set(false)
+			g.CheckLoading.Set(false)
 			if err != nil {
 				g.app.NotifyError(err.Error())
 				return
 			}
-			g.checkDetails.Set(&details)
+			g.CheckDetails.Set(&details)
 		})
 	}()
 }
 
-func (g *gitOps) toggleTimeline() {
+func (g *GitOps) toggleTimeline() {
 	next := !g.showTimeline.GetUntracked()
 	g.showTimeline.Set(next)
 	if !next {
@@ -443,7 +443,7 @@ func (g *gitOps) toggleTimeline() {
 }
 
 // baseBranchSelect picks the branch the workspace compares and merges against (Paseo's workspace-base-branch-picker).
-func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
+func (g *GitOps) baseBranchSelect(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -453,18 +453,18 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 				TestID:    "git-base-branch-select",
 				Style:     core.Style{Width: core.Pt(124), Height: core.Pt(28), FontSize: 12},
 				LabelFunc: func() string { return locales.GitBaseBranch(cx) },
-				Value:     g.baseBranch,
-				OnChange:  func(b string) { g.setBaseBranch(cx, b) },
+				Value:     g.BaseBranch,
+				OnChange:  func(b string) { g.SetBaseBranch(cx, b) },
 				OptionsFunc: func() []ui.Option[string] {
 					branches := g.app.GitBranches.Get()
 					out := make([]ui.Option[string], 0, len(branches)+1)
 					seen := false
 					for _, b := range branches {
-						seen = seen || b == g.baseBranch()
+						seen = seen || b == g.BaseBranch()
 						out = append(out, ui.Option[string]{Value: b, Label: b})
 					}
 					if !seen {
-						out = append(out, ui.Option[string]{Value: g.baseBranch(), Label: g.baseBranch()})
+						out = append(out, ui.Option[string]{Value: g.BaseBranch(), Label: g.BaseBranch()})
 					}
 					return out
 				},
@@ -474,9 +474,9 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 }
 
 // mergeMenu is the split of Paseo's git actions: the session-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
-func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
-	noOpenPR := func() bool { return g.openPR() == nil }
-	autoMergeOn := func() bool { pr := g.openPR(); return pr != nil && pr.AutoMerge }
+func (g *GitOps) mergeMenu(cx *core.Scope) core.Node {
+	noOpenPR := func() bool { return g.OpenPR() == nil }
+	autoMergeOn := func() bool { pr := g.OpenPR(); return pr != nil && pr.AutoMerge }
 	return motion.Menu{
 		TestID:    "git-merge-menu",
 		LabelFunc: func() string { return locales.GitMergeMenu(cx) },
@@ -487,23 +487,23 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 			Size:     ui.SizeSmall,
 		},
 		Children: []core.Node{
-			motion.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.ship.disabled, OnSelect: func() { g.ship.start(cx) }},
-			motion.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.ship.restackDisabled() || g.onBaseBranch() }, OnSelect: func() { g.ship.restack(cx) }},
+			motion.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.Ship.Disabled, OnSelect: func() { g.Ship.Start(cx) }},
+			motion.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.Ship.RestackDisabled() || g.OnBaseBranch() }, OnSelect: func() { g.Ship.Restack(cx) }},
 			ui.MenuSeparator{},
-			motion.MenuItem{TestID: "git-auto-merge-squash", TextFunc: func() string { return locales.GitAutoMergeSquash(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodSquash) }},
-			motion.MenuItem{TestID: "git-auto-merge-merge", TextFunc: func() string { return locales.GitAutoMergeCommit(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodMerge) }},
-			motion.MenuItem{TestID: "git-auto-merge-rebase", TextFunc: func() string { return locales.GitAutoMergeRebase(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodRebase) }},
-			motion.MenuItem{TestID: "git-auto-merge-disable", TextFunc: func() string { return locales.GitAutoMergeDisable(cx) }, Disabled: func() bool { return !autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, false, "") }},
+			motion.MenuItem{TestID: "git-auto-merge-squash", TextFunc: func() string { return locales.GitAutoMergeSquash(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.SetAutoMerge(cx, true, protocol.MergeMethodSquash) }},
+			motion.MenuItem{TestID: "git-auto-merge-merge", TextFunc: func() string { return locales.GitAutoMergeCommit(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.SetAutoMerge(cx, true, protocol.MergeMethodMerge) }},
+			motion.MenuItem{TestID: "git-auto-merge-rebase", TextFunc: func() string { return locales.GitAutoMergeRebase(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.SetAutoMerge(cx, true, protocol.MergeMethodRebase) }},
+			motion.MenuItem{TestID: "git-auto-merge-disable", TextFunc: func() string { return locales.GitAutoMergeDisable(cx) }, Disabled: func() bool { return !autoMergeOn() }, OnSelect: func() { g.SetAutoMerge(cx, false, "") }},
 			ui.MenuSeparator{},
-			motion.MenuItem{TestID: "git-merge-into-base", Icon: lucide.GitMerge, TextFunc: func() string { return locales.GitMergeIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodMerge) }},
-			motion.MenuItem{TestID: "git-squash-into-base", TextFunc: func() string { return locales.GitSquashIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodSquash) }},
-			motion.MenuItem{TestID: "git-merge-from-base", Icon: lucide.GitPullRequestArrow, TextFunc: func() string { return locales.GitMergeFromBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeFromBase(cx) }},
+			motion.MenuItem{TestID: "git-merge-into-base", Icon: lucide.GitMerge, TextFunc: func() string { return locales.GitMergeIntoBase(cx, g.BaseBranch()) }, Disabled: g.OnBaseBranch, OnSelect: func() { g.MergeToBase(cx, protocol.MergeMethodMerge) }},
+			motion.MenuItem{TestID: "git-squash-into-base", TextFunc: func() string { return locales.GitSquashIntoBase(cx, g.BaseBranch()) }, Disabled: g.OnBaseBranch, OnSelect: func() { g.MergeToBase(cx, protocol.MergeMethodSquash) }},
+			motion.MenuItem{TestID: "git-merge-from-base", Icon: lucide.GitPullRequestArrow, TextFunc: func() string { return locales.GitMergeFromBase(cx, g.BaseBranch()) }, Disabled: g.OnBaseBranch, OnSelect: func() { g.MergeFromBase(cx) }},
 			ui.MenuSeparator{},
 			motion.MenuItem{TestID: "git-rename-branch", Icon: lucide.Pencil, TextFunc: func() string { return locales.GitRenameBranch(cx) },
-				Disabled: func() bool { st := g.status(); return st == nil || st.Branch == "" || st.Branch == "(detached)" },
-				OnSelect: func() { g.showRename.Set(true) }},
+				Disabled: func() bool { st := g.Status(); return st == nil || st.Branch == "" || st.Branch == "(detached)" },
+				OnSelect: func() { g.ShowRename.Set(true) }},
 			motion.MenuItem{TestID: "git-archive-workspace", Icon: lucide.Archive, TextFunc: func() string { return locales.GitArchiveWorkspace(cx) },
-				Disabled: func() bool { return !g.mergedPR() || g.app.ActiveRepository() != "" },
+				Disabled: func() bool { return !g.MergedPR() || g.app.ActiveRepository() != "" },
 				OnSelect: func() {
 					if ws := g.app.SelectedWorkspace(); ws != nil {
 						g.app.Shell.ConfirmArchiveWorkspace(*ws, true)
@@ -514,10 +514,10 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 }
 
 // renameForm edits the current branch name inline.
-func (g *gitOps) renameForm(cx *core.Scope) core.Node {
+func (g *GitOps) renameForm(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
-		When: g.showRename.Get,
+		When: g.ShowRename.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
@@ -527,14 +527,14 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					motion.Input{
 						TestID:    "git-rename-branch-input",
-						Value:     g.renameText.Get,
-						OnChange:  g.renameText.Set,
-						OnSubmit:  func(string) { g.renameBranch(cx) },
+						Value:     g.RenameText.Get,
+						OnChange:  g.RenameText.Set,
+						OnSubmit:  func(string) { g.RenameBranch(cx) },
 						LabelFunc: func() string { return locales.GitRenameBranch(cx) },
 						Style:     core.Style{FlexGrow: 1, Height: core.Pt(28)},
 					},
-					motion.Action{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { g.renameBranch(cx) }},
-					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { g.showRename.Set(false) }},
+					motion.Action{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { g.RenameBranch(cx) }},
+					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { g.ShowRename.Set(false) }},
 				},
 			}
 		},
@@ -542,7 +542,7 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 }
 
 // commitDiffPanel shows the selected commit's files beneath the graph.
-func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
+func (g *GitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
 		When: func() bool { return g.commit.Get() != "" },
@@ -609,7 +609,7 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 						},
 					},
 					core.Show{When: func() bool { return cd() == nil && g.commitErr.Get() == "" && g.commit.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-						return paneLoading("git-commit-loading", colors.Muted, func() string { return locales.DiffLoading(cx) })
+						return PaneLoading("git-commit-loading", colors.Muted, func() string { return locales.DiffLoading(cx) })
 					}},
 					core.Show{When: func() bool { return g.commitErr.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 						return core.View{
@@ -643,22 +643,22 @@ func isFailedCheck(c protocol.CICheck) bool {
 }
 
 // checkDetailsDialog shows a failed CI check's failed jobs with their log tails (Paseo's checkout.forge.get_check_details).
-func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
+func (g *GitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	details := func() *protocol.CheckDetails { return g.checkDetails.Get() }
+	details := func() *protocol.CheckDetails { return g.CheckDetails.Get() }
 	return motion.Dialog{
 		TestID:    "git-check-details-dialog",
-		Open:      g.checkOpen.Get,
-		TitleFunc: g.checkName.Get,
+		Open:      g.CheckOpen.Get,
+		TitleFunc: g.CheckName.Get,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				g.checkOpen.Set(false)
+				g.CheckOpen.Set(false)
 			}
 		},
 		Style: core.Style{Width: core.Pt(680), MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			core.Show{
-				When: g.checkLoading.Get,
+				When: g.CheckLoading.Get,
 				Then: func(cx *core.Scope) core.Node { return ui.Spinner{} },
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
@@ -719,13 +719,13 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 				Variant:  ui.ButtonSecondary,
 				Disabled: func() bool { d := details(); return d == nil || len(d.FailedJobs) == 0 },
 				OnPress: func() {
-					d := g.checkDetails.GetUntracked()
+					d := g.CheckDetails.GetUntracked()
 					if d == nil {
 						return
 					}
-					g.checkOpen.Set(false)
+					g.CheckOpen.Set(false)
 					g.app.ActivePane.Set(state.PaneChat)
-					g.app.SendRawPrompt(g.app.InRepository(checkLogsPrompt(*d)))
+					g.app.SendRawPrompt(g.app.InRepository(CheckLogsPrompt(*d)))
 				},
 			},
 			motion.Action{
@@ -733,18 +733,18 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 				Variant:  ui.ButtonOutline,
 				Disabled: func() bool { d := details(); return d == nil || d.URL == "" },
 				OnPress: func() {
-					if d := g.checkDetails.GetUntracked(); d != nil && d.URL != "" {
+					if d := g.CheckDetails.GetUntracked(); d != nil && d.URL != "" {
 						cx.OpenURL(d.URL, nil)
 					}
 				},
 			},
-			motion.Action{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { g.checkOpen.Set(false) }},
+			motion.Action{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { g.CheckOpen.Set(false) }},
 		},
 	}
 }
 
 // timelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline).
-func (g *gitOps) timelineSection(cx *core.Scope) core.Node {
+func (g *GitOps) timelineSection(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
 		When: g.showTimeline.Get,

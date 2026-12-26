@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	_ "golang.org/x/image/bmp"
@@ -28,8 +29,8 @@ const (
 	diffImageTimeout = 30 * time.Second
 )
 
-// diffShowsImages reports an image whose versions the daemon can send. An older one names none (tracked).
-func diffShowsImages(f protocol.CheckoutDiffFile) bool {
+// DiffShowsImages reports an image whose versions the daemon can send. An older one names none (tracked).
+func DiffShowsImages(f protocol.CheckoutDiffFile) bool {
 	return f.Binary && protocol.IsImagePath(f.Path) && (f.OldBlob != "" || f.NewBlob != "")
 }
 
@@ -60,12 +61,12 @@ func (v imageVersion) describe() string {
 	return text
 }
 
-// diffImages shows what changed in an image: both versions with a divider to drag between them, or the only one that an added or deleted image has. The versions load when it is mounted, which an unfolded file is.
-func diffImages(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, vertical bool) core.Node {
+// DiffImages shows what changed in an image: both versions with a divider to drag between them, or the only one that an added or deleted image has. The versions load when it is mounted, which an unfolded file is.
+func DiffImages(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, vertical bool) core.Node {
 	type versions struct{ path, oldPath, oldBlob, newBlob string }
 	want := core.NewMemo(cx, func() versions {
 		f := file()
-		return versions{f.Path, nonEmpty(f.OldPath, f.Path), f.OldBlob, f.NewBlob}
+		return versions{f.Path, reviewdata.NonEmpty(f.OldPath, f.Path), f.OldBlob, f.NewBlob}
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		v := want.Get()

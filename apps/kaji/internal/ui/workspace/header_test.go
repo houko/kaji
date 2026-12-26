@@ -22,7 +22,7 @@ func TestHeaderCutsALongPlaceShort(t *testing.T) {
 			s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "p", Title: "Update the charts of the last quarter", Cwd: "/work", CreatedAt: cx.WallTime()}})
 			s.SelectedWorkspaceID.Set("w")
 			s.CheckoutStatus.Set(&protocol.CheckoutStatus{Branch: "main"})
-			return desktopHeader(cx, s)
+			return DesktopHeader(cx, s)
 		}, nsgotest.Size(width, 60))
 		app.Settle()
 		place, status, branch := app.Find("id:ws-breadcrumbs").Bounds(), app.Find("id:ws-header-status").Bounds(), app.Find("id:btn-branch-switcher").Bounds()

@@ -9,8 +9,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// currentRecap is the recap of the selected session, "" while it has none (tracked).
-func currentRecap(app *state.AppState) string {
+// CurrentRecap is the recap of the selected session, "" while it has none (tracked).
+func CurrentRecap(app *state.AppState) string {
 	if ag := app.SelectedSession(); ag != nil {
 		if r := ag.CurrentRecap(); r != nil {
 			return r.Text
@@ -19,8 +19,8 @@ func currentRecap(app *state.AppState) string {
 	return ""
 }
 
-// recapAsk is what the user wanted from the selected session, as its recap says it, "" when it does not (tracked).
-func recapAsk(cx *core.Scope, app *state.AppState) string {
+// RecapAsk is what the user wanted from the selected session, as its recap says it, "" when it does not (tracked).
+func RecapAsk(cx *core.Scope, app *state.AppState) string {
 	if ag := app.SelectedSession(); ag != nil {
 		if r := ag.CurrentRecap(); r != nil && r.Ask != "" {
 			return locales.SessionRecapAsk(cx, r.Ask)
@@ -32,7 +32,7 @@ func recapAsk(cx *core.Scope, app *state.AppState) string {
 // sessionRecap is the line between a session's conversation and its composer that says what the session was for and where it stands, for a user who comes back to it. It goes with the next turn.
 func sessionRecap(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	text := func() string { return currentRecap(app) }
+	text := func() string { return CurrentRecap(app) }
 	return core.Show{
 		When: func() bool { return text() != "" },
 		Then: func(cx *core.Scope) core.Node {
@@ -48,10 +48,10 @@ func sessionRecap(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2},
 								Children: []core.Node{
-									core.Show{When: func() bool { return recapAsk(cx, app) != "" }, Then: func(cx *core.Scope) core.Node {
+									core.Show{When: func() bool { return RecapAsk(cx, app) != "" }, Then: func(cx *core.Scope) core.Node {
 										return core.Text{
 											TestID:      "session-recap-ask",
-											ContentFunc: func() string { return recapAsk(cx, app) },
+											ContentFunc: func() string { return RecapAsk(cx, app) },
 											Selectable:  core.SelectableOn,
 											Style:       core.Style{FontSize: 13, LineHeight: 18},
 											StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

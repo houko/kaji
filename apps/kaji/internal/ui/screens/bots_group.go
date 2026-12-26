@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func botGroupSenderDisplay(cx *core.Scope, senderType, senderName string) string {
+func BotGroupSenderDisplay(cx *core.Scope, senderType, senderName string) string {
 	if senderType == "owner" || strings.EqualFold(strings.TrimSpace(senderName), "owner") {
 		lang := strings.ToLower(i18n.Language(cx))
 		if strings.HasPrefix(lang, "zh") {
@@ -45,7 +45,7 @@ func botGroupRoutingLabel(cx *core.Scope, mode protocol.BotGroupRoutingMode) str
 	}
 }
 
-type groupMentionChoice struct {
+type GroupMentionChoice struct {
 	Key    string
 	Handle string
 	Title  string
@@ -53,7 +53,7 @@ type groupMentionChoice struct {
 	IsAll  bool
 }
 
-func extractTrailingMentionQuery(text string) (prefix string, query string, ok bool) {
+func ExtractTrailingMentionQuery(text string) (prefix string, query string, ok bool) {
 	if text == "" {
 		return "", "", false
 	}
@@ -78,8 +78,8 @@ func extractTrailingMentionQuery(text string) (prefix string, query string, ok b
 	return text[:idx], strings.ToLower(token), true
 }
 
-// newBotGroupPage is what a page of the open group keeps while it shows.
-func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
+// NewBotGroupPage is what a page of the open group keeps while it shows.
+func NewBotGroupPage(cx *core.Scope, app *state.AppState) BotGroupPage {
 	draft := core.NewSignal(cx, "")
 	replyTo := core.NewSignalFunc(cx, (*protocol.BotGroupMessage)(nil), nil)
 	editName := core.NewSignal(cx, "")
@@ -211,12 +211,12 @@ func newBotGroupPage(cx *core.Scope, app *state.AppState) botGroupPage {
 		return n
 	}).Get
 
-	return botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeSessions, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember}
+	return BotGroupPage{Draft: draft, ReplyTo: replyTo, EditName: editName, EditDesc: editDesc, MemDraft: memDraft, Members: members, Active: activeSessions, NeedsYou: groupNeedsYouCount, Mention: appendMention, Send: sendGroup, Update: updateGroup, ToggleMember: toggleGroupMember}
 }
 
-func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[groupConfirm]) core.Node {
+func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[GroupConfirm]) core.Node {
 	colors := ui.ColorsOf(cx)
-	page := newBotGroupPage(cx, app)
+	page := NewBotGroupPage(cx, app)
 	fileName := core.NewSignal(cx, "")
 	fileBody := core.NewSignal(cx, "")
 
@@ -282,7 +282,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 
 	askConfirm := func(action string) {
 		if g := app.Bots.SelectedGroup(); g != nil {
-			confirm.Set(groupConfirm{action: action, groupID: g.ID, name: g.Name})
+			confirm.Set(GroupConfirm{Action: action, GroupID: g.ID, Name: g.Name})
 		}
 	}
 
@@ -290,7 +290,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 		TestID: "bot-group-screen",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			botGroupConfirmDialog(cx, app, confirm, page.replyTo),
+			BotGroupConfirmDialog(cx, app, confirm, page.ReplyTo),
 			core.View{
 				Style: core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
 				StyleFunc: func() core.Style {
@@ -370,7 +370,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Show{
-												When: func() bool { return len(page.active.Get()) > 0 },
+												When: func() bool { return len(page.Active.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {
 													return motion.Action{
 														TestID:   "bot-group-stop-btn",
@@ -420,7 +420,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 2},
 								Children: []core.Node{
 									tabBtn(state.BotGroupTabChat, func() string { return locales.BotsGroupTabChat(cx) }, nil),
-									tabBtn(state.BotGroupTabWork, func() string { return locales.BotsGroupTabWork(cx) }, page.needsYou),
+									tabBtn(state.BotGroupTabWork, func() string { return locales.BotsGroupTabWork(cx) }, page.NeedsYou),
 									tabBtn(state.BotGroupTabMemory, func() string { return locales.BotsGroupTabMemory(cx) }, nil),
 									tabBtn(state.BotGroupTabSettings, func() string { return locales.BotsGroupTabSettings(cx) }, nil),
 								},
@@ -434,7 +434,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 			core.Show{
 				When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabChat },
 				Then: func(cx *core.Scope) core.Node {
-					return botGroupChatTab(cx, app, page.draft, page.replyTo, page.members, page.active, page.mention, page.send)
+					return botGroupChatTab(cx, app, page.Draft, page.ReplyTo, page.Members, page.Active, page.Mention, page.Send)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Scroll{
@@ -450,10 +450,10 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 											return core.Show{
 												When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
 												Then: func(cx *core.Scope) core.Node {
-													return botGroupMemoryTab(cx, app, page.memDraft, fileName, fileBody)
+													return botGroupMemoryTab(cx, app, page.MemDraft, fileName, fileBody)
 												},
 												Else: func(cx *core.Scope) core.Node {
-													return botGroupSettingsTab(cx, app, page.editName, page.editDesc, page.members, page.update, page.toggleMember)
+													return botGroupSettingsTab(cx, app, page.EditName, page.EditDesc, page.Members, page.Update, page.ToggleMember)
 												},
 											}
 										},
@@ -468,35 +468,35 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[gr
 	}
 }
 
-func botGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Signal[groupConfirm], replyTo *core.Signal[*protocol.BotGroupMessage]) core.Node {
+func BotGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Signal[GroupConfirm], replyTo *core.Signal[*protocol.BotGroupMessage]) core.Node {
 	return motion.AlertDialog{
 		TestID: "bot-group-confirm-dialog",
-		Open:   func() bool { return confirm.Get().action != "" },
+		Open:   func() bool { return confirm.Get().Action != "" },
 		TitleFunc: func() string {
 			c := confirm.Get()
-			if c.action == "clear" {
+			if c.Action == "clear" {
 				return locales.BotsGroupClearTitle(cx)
 			}
-			return locales.BotsDeleteTitle(cx, c.name)
+			return locales.BotsDeleteTitle(cx, c.Name)
 		},
 		DescriptionFunc: func() string {
 			c := confirm.Get()
-			if c.action == "clear" {
-				return locales.BotsGroupClearDetail(cx, c.name)
+			if c.Action == "clear" {
+				return locales.BotsGroupClearDetail(cx, c.Name)
 			}
 			return locales.BotsGroupDeleteDetail(cx)
 		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				confirm.Set(groupConfirm{})
+				confirm.Set(GroupConfirm{})
 			}
 		},
 		Actions: []ui.AlertAction{
-			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(groupConfirm{}) }},
+			{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(GroupConfirm{}) }},
 			{
 				TestID: "bot-group-confirm-btn",
 				TextFunc: func() string {
-					if confirm.Get().action == "clear" {
+					if confirm.Get().Action == "clear" {
 						return locales.BotsGroupClear(cx)
 					}
 					return locales.ActionDelete(cx)
@@ -504,13 +504,13 @@ func botGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Si
 				Role: core.AlertDestructive,
 				OnPress: func() {
 					c := confirm.GetUntracked()
-					confirm.Set(groupConfirm{})
-					switch c.action {
+					confirm.Set(GroupConfirm{})
+					switch c.Action {
 					case "clear":
-						app.Bots.ClearGroup(c.groupID)
+						app.Bots.ClearGroup(c.GroupID)
 						replyTo.Set(nil)
 					case "delete":
-						app.Bots.DeleteGroup(c.groupID)
+						app.Bots.DeleteGroup(c.GroupID)
 					}
 				},
 			},
@@ -518,15 +518,15 @@ func botGroupConfirmDialog(cx *core.Scope, app *state.AppState, confirm *core.Si
 	}
 }
 
-// groupMentions are the members, and all of them, that the @ being typed at the end of text could name.
-func groupMentions(cx *core.Scope, draft string, members []protocol.Bot) []groupMentionChoice {
-	_, query, active := extractTrailingMentionQuery(draft)
+// GroupMentions are the members, and all of them, that the @ being typed at the end of text could name.
+func GroupMentions(cx *core.Scope, draft string, members []protocol.Bot) []GroupMentionChoice {
+	_, query, active := ExtractTrailingMentionQuery(draft)
 	if !active {
 		return nil
 	}
-	var out []groupMentionChoice
+	var out []GroupMentionChoice
 	if query == "" || strings.Contains("all", query) || strings.Contains("everyone", query) {
-		out = append(out, groupMentionChoice{
+		out = append(out, GroupMentionChoice{
 			Key:    "all",
 			Handle: "all",
 			Title:  locales.BotsGroupMentionAll(cx),
@@ -539,7 +539,7 @@ func groupMentions(cx *core.Scope, draft string, members []protocol.Bot) []group
 			continue
 		}
 		if query == "" || strings.Contains(strings.ToLower(m.Handle), query) || strings.Contains(strings.ToLower(m.Name), query) {
-			out = append(out, groupMentionChoice{
+			out = append(out, GroupMentionChoice{
 				Key:    m.ID,
 				Handle: m.Handle,
 				Title:  fmt.Sprintf("%s (@%s)", m.Name, m.Handle),
@@ -550,8 +550,8 @@ func groupMentions(cx *core.Scope, draft string, members []protocol.Bot) []group
 	return out
 }
 
-// botLabelForSession names the bot whose turn in a group ag runs (tracked).
-func botLabelForSession(app *state.AppState, ag protocol.SessionSnapshot) (name, handle string) {
+// BotLabelForSession names the bot whose turn in a group ag runs (tracked).
+func BotLabelForSession(app *state.AppState, ag protocol.SessionSnapshot) (name, handle string) {
 	bid := ""
 	if ag.Labels != nil {
 		bid = ag.Labels["kaji.bot_id"]
@@ -568,8 +568,8 @@ func botLabelForSession(app *state.AppState, ag protocol.SessionSnapshot) (name,
 	return ag.Title, ""
 }
 
-// latestTurnStream is what sessionID has written since the last message to it, and its last three tool calls (tracked).
-func latestTurnStream(app *state.AppState, sessionID string) (text string, tools []protocol.TimelineItem) {
+// LatestTurnStream is what sessionID has written since the last message to it, and its last three tool calls (tracked).
+func LatestTurnStream(app *state.AppState, sessionID string) (text string, tools []protocol.TimelineItem) {
 	rows := app.TimelineSignal(sessionID).Get()
 	if len(rows) == 0 {
 		return "", nil
@@ -608,10 +608,10 @@ func botGroupChatTab(
 ) core.Node {
 	colors := ui.ColorsOf(cx)
 
-	mentionSuggestions := core.NewMemoFunc(cx, func() []groupMentionChoice { return groupMentions(cx, draft.Get(), members.Get()) }, nil)
+	mentionSuggestions := core.NewMemoFunc(cx, func() []GroupMentionChoice { return GroupMentions(cx, draft.Get(), members.Get()) }, nil)
 
 	applyMentionChoice := func(handle string) {
-		prefix, _, ok := extractTrailingMentionQuery(draft.GetUntracked())
+		prefix, _, ok := ExtractTrailingMentionQuery(draft.GetUntracked())
 		if !ok {
 			appendMention(handle)
 			return
@@ -645,7 +645,7 @@ func botGroupChatTab(
 									core.Text{ContentFunc: func() string { return locales.BotsGroupMentionAll(cx) }, Style: core.Style{FontSize: 11.5, FontWeight: core.FontWeightSemibold}},
 								},
 							},
-							core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, equalBot,
+							core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									isLead := func() bool {
@@ -723,7 +723,7 @@ func botGroupChatTab(
 									return core.View{
 										Style: core.Style{Gap: 10},
 										Children: []core.Node{
-											core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, equalBotGroupMessage,
+											core.EachFunc(app.Bots.GroupMessages.Get, func(m protocol.BotGroupMessage) string { return m.ID }, EqualBotGroupMessage,
 												func(cx *core.Scope, item func() protocol.BotGroupMessage, _ func() int) core.Node {
 													m0 := item()
 													if m0.SenderType == "system" {
@@ -785,7 +785,7 @@ func botGroupChatTab(
 																						Then: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Bot, 13, colors.Accent) },
 																					},
 																					core.Text{
-																						ContentFunc: func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) },
+																						ContentFunc: func() string { return BotGroupSenderDisplay(cx, item().SenderType, item().SenderName) },
 																						Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
 																						StyleFunc: func() core.Style {
 																							if isOwner {
@@ -905,7 +905,7 @@ func botGroupChatTab(
 																						ContentFunc: func() string {
 																							m := item()
 																							if m.ReplyToSender != "" {
-																								return locales.BotsGroupReplyingTo(cx) + " " + botGroupSenderDisplay(cx, "", m.ReplyToSender) + ": " + m.ReplyToSnippet
+																								return locales.BotsGroupReplyingTo(cx) + " " + BotGroupSenderDisplay(cx, "", m.ReplyToSender) + ": " + m.ReplyToSnippet
 																							}
 																							return m.ReplyToSnippet
 																						},
@@ -940,7 +940,7 @@ func botGroupChatTab(
 										TestID: "bot-group-live-turns",
 										Style:  core.Style{Gap: 10},
 										Children: []core.Node{
-											core.EachFunc(activeSessions.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, equalSessionSnapshot,
+											core.EachFunc(activeSessions.Get, func(ag protocol.SessionSnapshot) string { return ag.ID }, EqualSessionSnapshot,
 												func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 													ag0 := item()
 													return core.View{
@@ -959,7 +959,7 @@ func botGroupChatTab(
 																			theme.Icon(lucide.Bot, 14, colors.Accent),
 																			core.Text{
 																				ContentFunc: func() string {
-																					name, _ := botLabelForSession(app, item())
+																					name, _ := BotLabelForSession(app, item())
 																					return name
 																				},
 																				Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
@@ -967,7 +967,7 @@ func botGroupChatTab(
 																			},
 																			core.Text{
 																				ContentFunc: func() string {
-																					_, handle := botLabelForSession(app, item())
+																					_, handle := BotLabelForSession(app, item())
 																					if handle != "" {
 																						return "@" + handle
 																					}
@@ -1059,7 +1059,7 @@ func botGroupChatTab(
 															},
 															core.Show{
 																When: func() bool {
-																	_, tools := latestTurnStream(app, item().ID)
+																	_, tools := LatestTurnStream(app, item().ID)
 																	return len(tools) > 0
 																},
 																Then: func(cx *core.Scope) core.Node {
@@ -1067,7 +1067,7 @@ func botGroupChatTab(
 																		Style: core.Style{Gap: 4},
 																		Children: []core.Node{
 																			core.EachFunc(func() []protocol.TimelineItem {
-																				_, tools := latestTurnStream(app, item().ID)
+																				_, tools := LatestTurnStream(app, item().ID)
 																				return tools
 																			}, func(ti protocol.TimelineItem) string { return ti.ID }, equalTimelineItem,
 																				func(cx *core.Scope, ti func() protocol.TimelineItem, _ func() int) core.Node {
@@ -1094,13 +1094,13 @@ func botGroupChatTab(
 															},
 															core.Show{
 																When: func() bool {
-																	txt, _ := latestTurnStream(app, item().ID)
+																	txt, _ := LatestTurnStream(app, item().ID)
 																	return txt != ""
 																},
 																Then: func(cx *core.Scope) core.Node {
 																	return ui.TextView{
 																		MarkdownFunc: func() string {
-																			txt, _ := latestTurnStream(app, item().ID)
+																			txt, _ := LatestTurnStream(app, item().ID)
 																			return txt
 																		},
 																		StyleOf:    theme.CodeText(app),
@@ -1151,7 +1151,7 @@ func botGroupChatTab(
 											core.View{
 												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 												Children: []core.Node{
-													core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, equalBot,
+													core.EachFunc(members.Get, func(b protocol.Bot) string { return b.ID }, EqualBot,
 														func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 															b0 := item()
 															return motion.Action{
@@ -1187,8 +1187,8 @@ func botGroupChatTab(
 															return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 														},
 														Children: []core.Node{
-															core.Each(mentionSuggestions.Get, func(o groupMentionChoice) string { return o.Key },
-																func(cx *core.Scope, item func() groupMentionChoice, _ func() int) core.Node {
+															core.Each(mentionSuggestions.Get, func(o GroupMentionChoice) string { return o.Key },
+																func(cx *core.Scope, item func() GroupMentionChoice, _ func() int) core.Node {
 																	o0 := item()
 																	return motion.Button{
 																		TestID:    "bot-group-mention-opt-" + o0.Handle,
@@ -1258,7 +1258,7 @@ func botGroupChatTab(
 																			if rt == nil {
 																				return ""
 																			}
-																			return locales.BotsGroupReplyingTo(cx) + " " + botGroupSenderDisplay(cx, rt.SenderType, rt.SenderName) + ": " + protocol.PreviewText(protocol.PlainMarkdown(rt.Content))
+																			return locales.BotsGroupReplyingTo(cx) + " " + BotGroupSenderDisplay(cx, rt.SenderType, rt.SenderName) + ": " + protocol.PreviewText(protocol.PlainMarkdown(rt.Content))
 																		},
 																		MaxLines:  1,
 																		Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
@@ -1322,7 +1322,7 @@ func botGroupChatTab(
 	}
 }
 
-func botGroupItemStatusLabel(cx *core.Scope, st protocol.BotItemStatus) string {
+func BotGroupItemStatusLabel(cx *core.Scope, st protocol.BotItemStatus) string {
 	switch st {
 	case protocol.BotItemNeedsYou:
 		return locales.BotsNeedsYou(cx)
@@ -1372,7 +1372,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 10},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.GroupItems.Get, func(it protocol.BotItem) string { return it.ID }, equalBotItem,
+							core.EachFunc(app.Bots.GroupItems.Get, func(it protocol.BotItem) string { return it.ID }, EqualBotItem,
 								func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 									it0 := item()
 									replyDraft := core.NewSignal(cx, "")
@@ -1402,7 +1402,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																StyleFunc:   theme.Colored(colors.Text),
 															},
 															motion.Badge{
-																TextFunc: func() string { return botGroupItemStatusLabel(cx, item().Status) },
+																TextFunc: func() string { return BotGroupItemStatusLabel(cx, item().Status) },
 															},
 															core.Show{
 																When: func() bool { return botNameForItem(item().BotID) != "" },
@@ -1724,8 +1724,8 @@ func botGroupMemoryTab(
 	}
 }
 
-// botGroupProfileSection is the open group's settings: its name and description, routing, lead, handoffs and read-only.
-func botGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editDesc *core.Signal[string], members *core.Memo[[]protocol.Bot], updateGroup func(func(*protocol.BotGroup))) core.Node {
+// BotGroupProfileSection is the open group's settings: its name and description, routing, lead, handoffs and read-only.
+func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editDesc *core.Signal[string], members *core.Memo[[]protocol.Bot], updateGroup func(func(*protocol.BotGroup))) core.Node {
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.BotsGroupSettings(cx) },
 		Children: []core.Node{
@@ -1894,7 +1894,7 @@ func botGroupSettingsTab(
 		TestID: "bot-group-members-panel",
 		Style:  core.Style{Gap: 18},
 		Children: []core.Node{
-			botGroupProfileSection(cx, app, editName, editDesc, members, updateGroup),
+			BotGroupProfileSection(cx, app, editName, editDesc, members, updateGroup),
 
 			// Members Management
 			core.View{
@@ -1921,7 +1921,7 @@ func botGroupSettingsTab(
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, equalBot,
+							core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									inGroup := func() bool {

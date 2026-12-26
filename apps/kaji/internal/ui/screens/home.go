@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -23,9 +24,6 @@ import (
 
 // Desktop task details open below the list in the same journal.
 const homeDetailMinWidth = 1100
-
-// homeMaxSessions is the largest ×N the dispatch bar offers: more than one session runs the task in an arena of that many lanes.
-const homeMaxSessions = 4
 
 // HomeScreen offers the first project or the host's task journal.
 func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node {
@@ -370,7 +368,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 			id := app.ActiveHostID.Get()
 			for _, host := range app.Hosts.Get() {
 				if host.ID == id {
-					return nonEmptyStr(host.Name, host.ID)
+					return companydata.NonEmptyStr(host.Name, host.ID)
 				}
 			}
 			return id
@@ -388,7 +386,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 				return motion.MenuItem{
 					TestID:   "home-host-" + item().ID,
-					TextFunc: func() string { return nonEmptyStr(item().Name, item().ID) },
+					TextFunc: func() string { return companydata.NonEmptyStr(item().Name, item().ID) },
 					Checked:  func() bool { return app.ActiveHostID.Get() == item().ID && !app.Home.Placed() },
 					OnSelect: func() {
 						if core.Untracked(cx, app.Home.CanPlace) {
@@ -476,124 +474,9 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 
 // homeConfigMenu picks the new session's provider, and in submenus its model and mode.
 func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
-	return homeConfigPicker(cx, app, func(icon func() *core.SVG, session, model func() string) core.Node {
+	return companydata.HomeConfigPicker(cx, app, func(icon func() *core.SVG, session, model func() string) core.Node {
 		return homeChip(cx, "home-config-face", icon, func() string { return session() + " · " + model() })
 	})
-}
-
-// homeConfigPicker is homeConfigMenu behind the face its layout draws from the session's mark, name and model.
-func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func() *core.SVG, session, model func() string) core.Node) core.Node {
-	h := app.Home
-	open := core.NewSignal(cx, false)
-	provider := func() *protocol.ProviderSnapshotEntry {
-		cur := h.Config.Get().Provider
-		for _, p := range app.Providers.Get() {
-			if p.Provider == cur {
-				return &p
-			}
-		}
-		return nil
-	}
-	modelLabel := func() string {
-		cur := h.Config.Get().Model
-		if p := provider(); p != nil {
-			for _, m := range p.Models {
-				if m.ID == cur {
-					return nonEmptyStr(m.Label, m.ID)
-				}
-			}
-		}
-		if cur == "" {
-			return locales.ComposerModelDefault(cx)
-		}
-		return cur
-	}
-	return motion.Menu{
-		TestID:       "home-config",
-		LabelFunc:    func() string { return locales.HomeSessionConfig(cx) },
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
-		Face: face(func() *core.SVG {
-			if p := provider(); p != nil {
-				return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
-			}
-			return theme.ProviderIconSVG(h.Config.Get().Provider, "", cx.Dark())
-		}, func() string {
-			name := h.Config.Get().Provider
-			if p := provider(); p != nil {
-				name = nonEmptyStr(p.Label, p.Provider)
-			}
-			return name
-		}, modelLabel),
-		Children: []core.Node{
-			core.Each(func() []protocol.ProviderSnapshotEntry {
-				var out []protocol.ProviderSnapshotEntry
-				for _, p := range app.Providers.Get() {
-					if p.Enabled {
-						out = append(out, p)
-					}
-				}
-				return out
-			}, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-				return motion.MenuItem{
-					TestID:   "home-provider-" + item().Provider,
-					Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
-					TextFunc: func() string { return nonEmptyStr(item().Label, item().Provider) },
-					Checked:  func() bool { return h.Config.Get().Provider == item().Provider },
-					Disabled: func() bool { return item().Status == protocol.ProviderStatusUnavailable },
-					OnSelect: func() { h.SetProvider(item().Provider) },
-				}
-			}),
-			ui.MenuSeparator{},
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				p := provider()
-				if p == nil {
-					return core.Group{}
-				}
-				var models, modes []core.Node
-				for _, f := range app.FavoriteModels() {
-					provider, id := f.Provider.Provider, f.Model.ID
-					models = append(models, motion.MenuItem{
-						TestID:   "home-favorite-" + id,
-						Icon:     theme.ProviderIcon(cx, provider, f.Provider.Extends),
-						Text:     nonEmptyStr(f.Model.Label, id),
-						Checked:  func() bool { return h.Config.Get().Provider == provider && h.Config.Get().Model == id },
-						OnSelect: func() { h.SetProviderModel(provider, id) },
-					})
-				}
-				if len(models) > 0 {
-					models = append([]core.Node{ui.MenuLabel{Text: locales.ModelFavorites(cx)}}, append(models, ui.MenuSeparator{})...)
-				}
-				for _, m := range p.Models {
-					id := m.ID
-					models = append(models, motion.MenuItem{
-						TestID:   "home-model-" + id,
-						Text:     nonEmptyStr(m.Label, id),
-						Checked:  func() bool { return h.Config.Get().Model == id },
-						OnSelect: func() { h.SetModel(id) },
-					})
-				}
-				for _, m := range p.Modes {
-					id := m.ID
-					modes = append(modes, motion.MenuItem{
-						TestID:   "home-mode-" + id,
-						Text:     nonEmptyStr(m.Label, id),
-						Checked:  func() bool { return h.Config.Get().Mode == id },
-						OnSelect: func() { h.SetMode(id) },
-					})
-				}
-				var out core.Group
-				if len(p.Models) > 0 {
-					out = append(out, motion.Submenu{TestID: "home-model", Text: locales.BoardModel(cx), Icon: lucide.Sparkles, Back: locales.ShellBack(cx), Children: models})
-				}
-				if len(modes) > 0 {
-					out = append(out, motion.Submenu{TestID: "home-mode", Text: locales.ComposerMode(cx), Back: locales.ShellBack(cx), Children: modes})
-				}
-				return out
-			}),
-		},
-	}
 }
 
 // homeWorktreeSwitch gives the task its own worktree.
@@ -617,33 +500,8 @@ func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeCountMenu picks how many sessions run the task; more than one starts an arena of that many lanes.
 func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
-	return homeCountPicker(cx, app, homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(app.Home.Count.Get()) }))
+	return companydata.HomeCountPicker(cx, app, homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(app.Home.Count.Get()) }))
 }
-
-// homeCountPicker is homeCountMenu behind face.
-func homeCountPicker(cx *core.Scope, app *state.AppState, face core.Node) core.Node {
-	h := app.Home
-	open := core.NewSignal(cx, false)
-	items := make([]core.Node, 0, homeMaxSessions)
-	for n := 1; n <= homeMaxSessions; n++ {
-		items = append(items, motion.MenuItem{
-			TestID:   "home-count-" + strconv.Itoa(n),
-			TextFunc: func() string { return locales.HomeSessionCount(cx, n) },
-			Checked:  func() bool { return h.Count.Get() == n },
-			OnSelect: func() { h.Count.Set(n) },
-		})
-	}
-	return motion.Menu{
-		TestID:       "home-count",
-		LabelFunc:    func() string { return locales.HomeSessionCount(cx, h.Count.Get()) },
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Face:         face,
-		Children:     items,
-	}
-}
-
-// --- Triage list ---
 
 // homeList is the triage list. While it has the keyboard focus its keys walk and decide the rows (state.ScopeList); the pointer on it or the focus in it holds its layout, so rows do not move under either.
 func homeList(cx *core.Scope, app *state.AppState) core.Node {
@@ -813,7 +671,7 @@ func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 func homeRowHost(app *state.AppState, r state.HomeRow) (name, color string) {
 	if r.HostID != "" {
 		rh, _ := app.RemoteHost(r.HostID)
-		return nonEmptyStr(rh.Name, r.HostID), rh.Color
+		return companydata.NonEmptyStr(rh.Name, r.HostID), rh.Color
 	}
 	id := app.ActiveHostID.Get()
 	for _, e := range app.Hosts.Get() {
@@ -961,9 +819,9 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 	title := func() string {
 		r := row()
 		if r.Sub {
-			return nonEmptyStr(r.Session.Title, r.Session.Provider, r.Session.ID)
+			return companydata.NonEmptyStr(r.Session.Title, r.Session.Provider, r.Session.ID)
 		}
-		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
+		return companydata.NonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
 	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
 	compact := app.CompactLayout.Get
@@ -1351,7 +1209,7 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												core.Text{
 													TestID:      "home-detail-title",
-													ContentFunc: func() string { return nonEmptyStr(row().Workspace.Title, row().Workspace.ID) },
+													ContentFunc: func() string { return companydata.NonEmptyStr(row().Workspace.Title, row().Workspace.ID) },
 													MaxLines:    2,
 													Style:       core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 													StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
@@ -1381,7 +1239,7 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 												Children:  []core.Node{workspace.AttentionCard(cx, app, core.Untracked(cx, card))},
 											}
 										}),
-										homeLastTurn(cx, row),
+										HomeLastTurn(cx, row),
 									},
 								},
 							},
@@ -1397,8 +1255,8 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeLastTurn is the session's last turn: the prompt and the reply it finished with, or the error it stopped on.
-func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
+// HomeLastTurn is the session's last turn: the prompt and the reply it finished with, or the error it stopped on.
+func HomeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	prompt := func() string { return row().Session.LastUserText }
 	reply := func() string {

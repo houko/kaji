@@ -13,8 +13,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// gitRecoveryTitle names a recoverable git failure.
-func gitRecoveryTitle(cx *core.Scope, f *state.GitFailure) string {
+// GitRecoveryTitle names a recoverable git failure.
+func GitRecoveryTitle(cx *core.Scope, f *state.GitFailure) string {
 	switch {
 	case f.Kind == state.GitRecoveryCommit:
 		return locales.GitRecoveryCommitHook(cx)
@@ -54,7 +54,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 					theme.Icon(lucide.CircleAlert, 15, func() core.Color { return theme.StatusDanger(cx.Dark()) }),
 					core.Text{
 						TestID:      "git-recovery-title",
-						ContentFunc: func() string { return gitRecoveryTitle(cx, failure()) },
+						ContentFunc: func() string { return GitRecoveryTitle(cx, failure()) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },

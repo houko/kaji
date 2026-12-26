@@ -22,10 +22,8 @@ import (
 
 // View renders the left sidebar: a search box and +, Home with what waits on the user, the one workspace list grouped by status (or by project), and the destinations, usage and host switcher at its foot.
 type View struct {
-	App       *state.AppState
-	OnDismiss func() // called on compact screens when a workspace or section is chosen
-	// Compact is the phone's Spaces page: the workspace list alone, since the tab bar already holds Home and More holds the destinations, usage and hosts the footer lists.
-	Compact    bool
+	App        *state.AppState
+	OnDismiss  func()
 	WithStripe bool
 }
 
@@ -35,9 +33,7 @@ type listView struct {
 	cursor    func() string
 	modHeld   func() bool
 	onDismiss func()
-	// compact is the phone's Spaces page, where Home already shows that nothing needs you, so an empty Needs you group is left out.
-	compact bool
-	idx     *sidebarIndex
+	idx       *SidebarIndex
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
@@ -55,7 +51,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SidebarActiveFirst.Get()
 		app.SelectedLabelID.Get()
 	})
-	sections := core.NewMemoFunc(cx, sh.SidebarSections, sidebarSectionsEqual)
+	sections := core.NewMemoFunc(cx, sh.SidebarSections, SidebarSectionsEqual)
 	order := core.NewMemoFunc(cx, func() []string {
 		secs := sections.Get()
 		total := 0
@@ -87,8 +83,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return sh.SidebarCursorRow()
 	})
 	modHeld := func() bool { return core.KeyHeld(cx, "mod") }
-	idx := newSidebarIndex(cx, app, order.Get, cursor.Get)
-	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss, compact: v.Compact, idx: idx}
+	idx := NewSidebarIndex(cx, app, order.Get, cursor.Get)
+	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss, idx: idx}
 	isEmpty := func() bool {
 		for _, sec := range sections.Get() {
 			if len(sec.Workspaces) > 0 {
@@ -97,7 +93,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return true
 	}
-	// Holding mod holds the list's layout as well, and a sidebar that goes away (a compact screen's sheet closing) lets go of every hold it made.
+	// Holding mod holds the list's layout as well, and closing the sidebar releases every hold it made.
 	cx.Effect(func() {
 		held := modHeld()
 		cx.Untrack(func() { sh.FreezeSidebar(state.FreezeModifier, held) })
@@ -111,10 +107,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 			MinWidth: core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
-			// On the phone the root already keeps the page clear of the safe area.
-			if v.Compact {
-				return core.Style{Background: colors.Background()}
-			}
 			return core.Style{
 				PaddingEnv:   core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea},
 				Background:   theme.SidebarSurface(cx),
@@ -123,7 +115,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
+			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -162,13 +154,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 								},
 							},
-							core.Show{When: func() bool { return !v.Compact && !v.WithStripe }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-							botsSidebarSection(cx, app, v.OnDismiss, v.Compact),
+							core.Show{When: func() bool { return !v.WithStripe }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+							botsSidebarSection(cx, app, v.OnDismiss),
 							core.Show{
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
 								Else: func(cx *core.Scope) core.Node {
-									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, equalSidebarSection,
+									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, EqualSidebarSection,
 										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
 											return sidebarSection(cx, app, item, lv)
 										})
@@ -180,7 +172,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
-			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return taskNavigator(cx, app) }},
+			taskNavigator(cx, app),
 
 			// Multi-select bulk actions (Paseo sidebar-selection)
 			core.Show{
@@ -188,14 +180,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return selectionBar(cx, app, order.Get) },
 			},
 
-			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return sidebarFooter(cx, app, v.OnDismiss, v.WithStripe) }},
-			daemonUpdateConfirm(cx, app),
+			sidebarFooter(cx, app, v.OnDismiss, v.WithStripe),
+			DaemonUpdateConfirm(cx, app),
 		},
 	}
 }
 
 // sidebarHeader is the search box, which opens the command center on the workspaces, with the list's options at its end, and + for a new task in Home's dispatch bar.
-func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func(), compact bool) core.Node {
+func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	return core.View{
@@ -240,7 +232,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 							StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
 							Children: []core.Node{
 								core.Show{
-									When: func() bool { return !compact && sh.ShortcutCombo("command-center.toggle") != "" },
+									When: func() bool { return sh.ShortcutCombo("command-center.toggle") != "" },
 									Then: func(cx *core.Scope) core.Node {
 										return core.Text{
 											ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
@@ -368,19 +360,19 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // workspaceRow renders one workspace in three places: its status glyph (its jump number while mod is held), its title, and what it waits on or how long ago it was active, with its line counts. Its branch and where it came from join under the title when the list's Display options show them. nest reports the row's place in the workspace tree of a section that shows it, nil in flat sections.
-func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, lv listView, nest func() treeSlot) core.Node {
+func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, lv listView, nest func() TreeSlot) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	wsID := core.Untracked(cx, item).ID
 	isSelected := func() bool { return lv.idx.isSelected(wsID) }
-	isPicked := lv.idx.pickedFor(cx, wsID)
-	isCursor := func() bool { return lv.idx.isCursor(wsID) }
+	isPicked := lv.idx.PickedFor(cx, wsID)
+	isCursor := func() bool { return lv.idx.IsCursor(wsID) }
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
-	summary := lv.idx.summaryFor(cx, wsID)
-	bucket := core.NewMemo(cx, func() string { return summary().bucket }).Get
+	summary := lv.idx.SummaryFor(cx, wsID)
+	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
-		return kindFromSummaryNow(item(), summary())
+		return KindFromSummaryNow(item(), summary())
 	}).Get
 	// quiet is the color of a row's least important texts, which the faint one is too close to the highlight for.
 	quiet := func() core.Color {
@@ -410,7 +402,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				Children: []core.Node{theme.Icon(lucide.SquareCheck, 14, colors.Accent)},
 			}
 		}
-		return statusGlyph(cx, "ws-status-"+wsID, kind, quiet)
+		return StatusGlyph(cx, "ws-status-"+wsID, kind, quiet)
 	})
 
 	row := motion.Button{
@@ -486,7 +478,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			rowLineCounts(cx, item),
 		},
 	}
-	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.now.Get)
+	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.Now.Get)
 
 	var trigger core.Node
 	if item().Archived {
@@ -510,7 +502,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	trigger = withLabelChips(cx, app, lv.idx, item, nest, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
 	menu := ui.ContextMenu{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-		return core.Group(rowMenu(cx, app, item, bucket, summary, lv.idx))
+		return core.Group(RowMenu(cx, app, item, bucket, summary, lv.idx))
 	})}}
 	if lv.onDismiss == nil {
 		card := newDetailsCard(cx, app, item, kind, summary, isSelected)
@@ -538,8 +530,8 @@ func rowRunningGlyph(cx *core.Scope, app *state.AppState, item func() protocol.W
 	}}
 }
 
-// statusGlyph leads a row with its workspace's attention kind, by shape and color, quiet's when nothing goes on.
-func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind, quiet func() core.Color) core.Node {
+// StatusGlyph leads a row with its workspace's attention kind, by shape and color, quiet's when nothing goes on.
+func StatusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind, quiet func() core.Color) core.Node {
 	return core.View{
 		Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
 		Children: []core.Node{core.Icon{
@@ -554,7 +546,7 @@ func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind,
 	}
 }
 
-func waitingLabelFromSummary(cx *core.Scope, st wsSessionSummary) string {
+func waitingLabelFromSummary(cx *core.Scope, st WsSessionSummary) string {
 	if !st.hasWaitingOn {
 		return ""
 	}
@@ -564,7 +556,7 @@ func waitingLabelFromSummary(cx *core.Scope, st wsSessionSummary) string {
 	return locales.AttentionWaitingSessions(cx, st.waitingCount)
 }
 
-func workingLabelFromSummary(cx *core.Scope, st wsSessionSummary) string {
+func WorkingLabelFromSummary(cx *core.Scope, st WsSessionSummary) string {
 	if st.activity == protocol.ActivityWaiting {
 		return cmp.Or(waitingLabelFromSummary(cx, st), theme.ActivityLabel(cx, st.activity))
 	}
@@ -572,11 +564,11 @@ func workingLabelFromSummary(cx *core.Scope, st wsSessionSummary) string {
 }
 
 // rowActivityFromSummary says what the sessions of a working workspace do, or "" when that is not known or the row's last place already says what they wait for.
-func rowActivityFromSummary(cx *core.Scope, st wsSessionSummary, kind state.AttentionKind) string {
+func rowActivityFromSummary(cx *core.Scope, st WsSessionSummary, kind state.AttentionKind) string {
 	if kind != state.AttentionWorking {
 		return ""
 	}
-	doing := workingLabelFromSummary(cx, st)
+	doing := WorkingLabelFromSummary(cx, st)
 	if doing == waitingLabelFromSummary(cx, st) {
 		return ""
 	}
@@ -584,7 +576,7 @@ func rowActivityFromSummary(cx *core.Scope, st wsSessionSummary, kind state.Atte
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, idx *sidebarIndex, quiet func() core.Color) core.Node {
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() WsSessionSummary, idx *SidebarIndex, quiet func() core.Color) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
@@ -666,11 +658,11 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 }
 
 // rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
-func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
+func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() WsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	wsID := core.Untracked(cx, item).ID
 	text := core.NewMemo(cx, func() string {
-		return rowStatusTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
+		return RowStatusTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
 	})
 	return core.Text{
 		TestID:      "ws-state-" + wsID,
@@ -690,7 +682,7 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	}
 }
 
-func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st wsSessionSummary, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
+func RowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st WsSessionSummary, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
 	}
@@ -707,7 +699,7 @@ func rowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Wo
 		return shellkit.SnoozedLabel(cx, w)
 	}
 	if kind == state.AttentionWorking {
-		if waits := waitingLabelFromSummary(cx, st); waits != "" && workingLabelFromSummary(cx, st) == waits {
+		if waits := waitingLabelFromSummary(cx, st); waits != "" && WorkingLabelFromSummary(cx, st) == waits {
 			return waits
 		}
 		if since := st.workingSince; !since.IsZero() {
@@ -763,8 +755,8 @@ func rowStatusTextWith(cx *core.Scope, app *state.AppState, w protocol.Workspace
 	return age(now.Sub(ranked.Since))
 }
 
-// rowMenu is a row's context menu: the verbs used most, then More with the rest.
-func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, bucket func() string, summary func() wsSessionSummary, idx *sidebarIndex) []core.Node {
+// RowMenu is a row's context menu: the verbs used most, then More with the rest.
+func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, bucket func() string, summary func() WsSessionSummary, idx *SidebarIndex) []core.Node {
 	sh := app.Shell
 	active := func() bool { return !item().Archived }
 	return []core.Node{
@@ -861,7 +853,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 }
 
 // rowMoreMenu is the rest of a row's menu: read state, mute, color, title, window, tab, selection, mirror and the archives that take more than the row.
-func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, bucket func() string, summary func() wsSessionSummary, idx *sidebarIndex) []core.Node {
+func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, bucket func() string, summary func() WsSessionSummary, idx *SidebarIndex) []core.Node {
 	sh := app.Shell
 	wsID := core.Untracked(cx, item).ID
 	return []core.Node{
@@ -987,8 +979,8 @@ func hasSettledSession(app *state.AppState, wsID string) bool {
 	return false
 }
 
-// sectionTitle names a sidebar group.
-func sectionTitle(cx *core.Scope, sec state.SidebarSection) string {
+// SectionTitle names a sidebar group.
+func SectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 	switch sec.Kind {
 	case "pinned":
 		return locales.ShellPinned(cx)
@@ -1011,13 +1003,13 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	nested := item().Depth != nil
-	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+	var list core.Node = core.EachFunc(rows, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 		func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
-			var nest func() treeSlot
+			var nest func() TreeSlot
 			if nested {
-				nest = func() treeSlot {
+				nest = func() TreeSlot {
 					sec, id := item(), w().ID
-					return treeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
+					return TreeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
 				}
 			}
 			return workspaceRow(cx, app, w, lv, nest)
@@ -1039,7 +1031,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	}
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
-		LabelFunc: func() string { return sectionTitle(cx, item()) },
+		LabelFunc: func() string { return SectionTitle(cx, item()) },
 		Expanded:  func() bool { return !collapsed() },
 		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: 8, Right: 6, Bottom: 3, Left: 6}},
@@ -1053,7 +1045,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			}),
 			mark,
 			core.Text{
-				ContentFunc: func() string { return sectionTitle(cx, item()) },
+				ContentFunc: func() string { return SectionTitle(cx, item()) },
 				MaxLines:    1,
 				Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
@@ -1085,9 +1077,6 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			headerNode,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
 		},
-	}
-	if lv.compact && item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
-		return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(*core.Scope) core.Node { return group }}
 	}
 	return group
 }

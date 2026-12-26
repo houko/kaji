@@ -102,7 +102,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		chip(trayLater, "tray-later", lucide.Clock, func() string { return locales.TrayLaterCount(cx, len(later())) }),
 		chip(trayGoal, "tray-goal", lucide.Goal, func() string {
 			if g := goal(); g != nil {
-				return goalStatusLabel(cx, g.Status)
+				return GoalStatusLabel(cx, g.Status)
 			}
 			return ""
 		}),

@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -22,13 +23,13 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	convState := chat.NewConversationState(cx)
 	sessionID := app.SplitSessionID.Get
-	conversation := newSessionConversation(cx, app, sessionID, convState)
+	conversation := NewSessionConversation(cx, app, sessionID, convState)
 	conversation.reading.follow(cx, "split", func() bool { return app.ActiveNav.Get() == state.NavWorkspace })
 	conversation.followPromptKeys(cx, state.ChatPaneSplit)
-	translateArrivals(cx, conversation, nil)
+	TranslateArrivals(cx, conversation, nil)
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
-	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
+	FocusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
 	// The chat written in last gets what the user types while nothing has the keyboard, as in ComposerDock.
 	cx.Effect(func() {
 		if app.ActivePane.Get() != state.PaneDiff && app.FocusedChatPane.Get() == state.ChatPaneSplit {
@@ -38,7 +39,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	title := func() string {
 		if a := conversation.Session(); a != nil {
-			return nonEmpty(a.Title, a.ID)
+			return reviewdata.NonEmpty(a.Title, a.ID)
 		}
 		return ""
 	}
@@ -166,7 +167,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 							queueRecovery(cx, app, sessionID),
 							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
-							promptImprovement{app, state.ChatPaneSplit}.line(cx),
+							PromptImprovement{app, state.ChatPaneSplit}.line(cx),
 							core.Show{
 								When: composerFocused.Get,
 								Then: func(cx *core.Scope) core.Node {
@@ -331,10 +332,10 @@ func chatRecipient(cx *core.Scope, app *state.AppState, id func() string, pane s
 			}
 			for _, w := range app.Workspaces.Get() {
 				if w.ID == a.WorkspaceID {
-					return w.Title + " / " + nonEmpty(a.Title, a.ID)
+					return w.Title + " / " + reviewdata.NonEmpty(a.Title, a.ID)
 				}
 			}
-			return nonEmpty(a.Title, a.ID)
+			return reviewdata.NonEmpty(a.Title, a.ID)
 		}, MaxLines: 1, Style: core.Style{FontSize: 12, Margin: core.Edges{Bottom: 4}}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 	}}
 }

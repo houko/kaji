@@ -63,7 +63,7 @@ func workerDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) 
 		TitleFunc:    func() string { return locales.WorkerTitle(cx) },
 		Style:        core.Style{Width: core.Pt(440)},
 		Children: []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-			colors, now := ui.ColorsOf(cx), everySecond(cx)
+			colors, now := ui.ColorsOf(cx), EverySecond(cx)
 			worker := func() protocol.AgentWorker {
 				if w, _ := app.SelectedAgentWorker(); w != nil {
 					return *w
@@ -75,7 +75,7 @@ func workerDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) 
 				if at == nil {
 					return ""
 				}
-				return formatElapsed(app.HostTime(now()).Sub(*at))
+				return FormatElapsed(app.HostTime(now()).Sub(*at))
 			}
 			join := func(a, b string) string {
 				if b == "" {

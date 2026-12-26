@@ -99,7 +99,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						theme.Icon(icon, 16, accent),
 						core.Text{
 							TestID:      "review-card-text",
-							ContentFunc: func() string { return reviewCardText(cx, run()) },
+							ContentFunc: func() string { return ReviewCardText(cx, run()) },
 							Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 						},
@@ -171,8 +171,8 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// reviewCardText is the findings card's headline: "Review: 4 findings (1 error) · changes requested", or that the reviewer stopped without a verdict.
-func reviewCardText(cx *core.Scope, r protocol.ReviewRun) string {
+// ReviewCardText is the findings card's headline: "Review: 4 findings (1 error) · changes requested", or that the reviewer stopped without a verdict.
+func ReviewCardText(cx *core.Scope, r protocol.ReviewRun) string {
 	text := locales.ReviewSummary(cx, r.Findings.Total)
 	if r.Findings.Errors > 0 {
 		text += " (" + locales.ReviewSummaryErrors(cx, r.Findings.Errors) + ")"

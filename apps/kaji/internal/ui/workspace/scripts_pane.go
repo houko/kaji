@@ -17,23 +17,23 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type envEntry struct {
+type EnvEntry struct {
 	Key   string
 	Value string
 }
 
-// envEntries are env's variables by name.
-func envEntries(env map[string]string) []envEntry {
-	out := make([]envEntry, 0, len(env))
+// EnvEntries are env's variables by name.
+func EnvEntries(env map[string]string) []EnvEntry {
+	out := make([]EnvEntry, 0, len(env))
 	for k, v := range env {
-		out = append(out, envEntry{Key: k, Value: v})
+		out = append(out, EnvEntry{Key: k, Value: v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
 }
 
-// setWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file instead of keeping them in Kaji.
-func setWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) {
+// SetWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file instead of keeping them in Kaji.
+func SetWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) {
 	ws := app.SelectedWorkspace()
 	if ws == nil || key == "" {
 		return
@@ -86,7 +86,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	revealEnv := core.NewSignal(cx, false)
 	syncDotEnv := core.NewSignal(cx, true)
 
-	sortedEnv := core.NewMemoFunc(cx, func() []envEntry { return envEntries(app.WorkspaceEnv.Get()) }, nil)
+	sortedEnv := core.NewMemoFunc(cx, func() []EnvEntry { return EnvEntries(app.WorkspaceEnv.Get()) }, nil)
 
 	addEnvVar := func() {
 		k := strings.TrimSpace(newEnvKey.GetUntracked())
@@ -96,7 +96,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		v := newEnvVal.GetUntracked()
 		newEnvKey.Set("")
 		newEnvVal.Set("")
-		setWorkspaceEnv(app, k, &v, syncDotEnv.GetUntracked())
+		SetWorkspaceEnv(app, k, &v, syncDotEnv.GetUntracked())
 	}
 
 	page := core.NewSignal(cx, "runbook")
@@ -175,7 +175,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											k += sc.StartedAt.Format(time.RFC3339Nano)
 										}
 										return k
-									}, equalScriptStatus,
+									}, EqualScriptStatus,
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
 											instance := item()
 											hidden := core.NewSignal(cx, false)
@@ -362,8 +362,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							// Existing env key/value rows
-							core.Each(sortedEnv.Get, func(e envEntry) string { return e.Key },
-								func(cx *core.Scope, item func() envEntry, _ func() int) core.Node {
+							core.Each(sortedEnv.Get, func(e EnvEntry) string { return e.Key },
+								func(cx *core.Scope, item func() EnvEntry, _ func() int) core.Node {
 									e := item()
 									return core.View{
 										TestID: "ws-env-row-" + e.Key,
@@ -405,7 +405,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 												Icon:      lucide.Trash,
 												Size:      22,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
-												OnPress:   func() { setWorkspaceEnv(app, e.Key, nil, syncDotEnv.GetUntracked()) },
+												OnPress:   func() { SetWorkspaceEnv(app, e.Key, nil, syncDotEnv.GetUntracked()) },
 											},
 										},
 									}

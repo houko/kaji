@@ -35,7 +35,7 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 							theme.Textf(func() string { return locales.OutboxWaiting(cx) }, 12, ui.Medium, colors.Muted),
 						},
 					},
-					core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, equalOutboxEntry,
+					core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, EqualOutboxEntry,
 						func(cx *core.Scope, item func() state.OutboxEntry, _ func() int) core.Node {
 							return core.View{
 								TestID: "outbox-entry",

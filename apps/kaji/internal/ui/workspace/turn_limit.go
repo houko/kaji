@@ -33,8 +33,8 @@ func turnLimitRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node 
 	}
 }
 
-// turnLimitText is a limit row's message in the app's language.
-func turnLimitText(cx *core.Scope, lim protocol.TurnLimit) string {
+// TurnLimitText is a limit row's message in the app's language.
+func TurnLimitText(cx *core.Scope, lim protocol.TurnLimit) string {
 	minutes := func(v float64) string { return strconv.Itoa(int(math.Round(v))) }
 	if lim.StopID == "" {
 		if lim.Kind == protocol.LimitTurnTime {
@@ -66,8 +66,8 @@ func turnLimitText(cx *core.Scope, lim protocol.TurnLimit) string {
 // formatUSD writes an amount in US dollars with cents.
 func formatUSD(v float64) string { return fmt.Sprintf("$%.2f", v) }
 
-// turnLimitIcon is the icon of a limit's kind.
-func turnLimitIcon(lim protocol.TurnLimit) func() *core.SVG {
+// TurnLimitIcon is the icon of a limit's kind.
+func TurnLimitIcon(lim protocol.TurnLimit) func() *core.SVG {
 	switch {
 	case lim.Kind == protocol.LimitTurnTime, lim.Kind == protocol.LimitSwarmTime:
 		return lucide.Timer
@@ -84,8 +84,8 @@ func turnLimitNotice(cx *core.Scope, lim protocol.TurnLimit) core.Node {
 		TestID: "turn-limit-notice",
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
-			theme.Icon(turnLimitIcon(lim), 13, warning),
-			theme.Textf(func() string { return turnLimitText(cx, lim) }, 11.5, ui.Regular, warning),
+			theme.Icon(TurnLimitIcon(lim), 13, warning),
+			theme.Textf(func() string { return TurnLimitText(cx, lim) }, 11.5, ui.Regular, warning),
 		},
 	}
 }
@@ -97,10 +97,10 @@ func turnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{
-				theme.Icon(turnLimitIcon(lim), 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
+				theme.Icon(TurnLimitIcon(lim), 15, func() core.Color { return theme.StatusWarning(cx.Dark()) }),
 				core.Text{
 					TestID:      titleID,
-					ContentFunc: func() string { return turnLimitText(cx, lim) },
+					ContentFunc: func() string { return TurnLimitText(cx, lim) },
 					Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
@@ -132,10 +132,10 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 	}
 	colors := ui.ColorsOf(cx)
 	raising := core.NewSignal(cx, false)
-	value := core.NewSignal(cx, suggestedLimit(lim))
+	value := core.NewSignal(cx, SuggestedLimit(lim))
 	submit := func() {
 		if ag := current(); ag != nil {
-			app.SetSessionLimits(raiseLimitRequest(*ag, lim, value.Get()))
+			app.SetSessionLimits(RaiseLimitRequest(*ag, lim, value.Get()))
 		}
 		raising.Set(false)
 	}
@@ -146,7 +146,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
 					raiseLimitInput(cx, lim, value),
-					theme.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
+					theme.Textf(func() string { return LimitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
 					motion.Action{
 						TestID:   "turn-limit-raise-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
@@ -178,7 +178,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 								TextFunc: func() string { return locales.TurnLimitRaise(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
+								OnPress:  func() { value.Set(SuggestedLimit(lim)); raising.Set(true) },
 							}
 						},
 					},
@@ -225,8 +225,8 @@ func raiseLimitInput(cx *core.Scope, lim protocol.TurnLimit, value *core.Signal[
 	return in
 }
 
-// limitUnit names the unit of a limit's measure next to its input.
-func limitUnit(cx *core.Scope, lim protocol.TurnLimit) string {
+// LimitUnit names the unit of a limit's measure next to its input.
+func LimitUnit(cx *core.Scope, lim protocol.TurnLimit) string {
 	switch lim.Measure {
 	case protocol.LimitMeasureMinutes:
 		return locales.TurnLimitUnitMinutes(cx)
@@ -238,8 +238,8 @@ func limitUnit(cx *core.Scope, lim protocol.TurnLimit) string {
 	return "USD"
 }
 
-// suggestedLimit is the value the raise editor starts from: twice the limit that was reached, or the limit's worth above what is already used when the last turn overshot it further.
-func suggestedLimit(lim protocol.TurnLimit) float64 {
+// SuggestedLimit is the value the raise editor starts from: twice the limit that was reached, or the limit's worth above what is already used when the last turn overshot it further.
+func SuggestedLimit(lim protocol.TurnLimit) float64 {
 	v := math.Max(math.Max(lim.Limit*2, lim.Used+lim.Limit), 1)
 	if lim.Measure == protocol.LimitMeasureMinutes {
 		v = math.Min(v, protocol.MaxTurnMaxMinutes)
@@ -247,8 +247,8 @@ func suggestedLimit(lim protocol.TurnLimit) float64 {
 	return v
 }
 
-// raiseLimitRequest sets the limit that made the stop lim to v on the session, naming the stop so the daemon continues the stopped work.
-func raiseLimitRequest(ag protocol.SessionSnapshot, lim protocol.TurnLimit, v float64) protocol.SessionLimitsSetRequest {
+// RaiseLimitRequest sets the limit that made the stop lim to v on the session, naming the stop so the daemon continues the stopped work.
+func RaiseLimitRequest(ag protocol.SessionSnapshot, lim protocol.TurnLimit, v float64) protocol.SessionLimitsSetRequest {
 	req := protocol.SessionLimitsSetRequest{SessionID: ag.ID, StopID: lim.StopID}
 	switch lim.Kind {
 	case protocol.LimitTurnTime:

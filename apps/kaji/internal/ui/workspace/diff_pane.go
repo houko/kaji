@@ -31,7 +31,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	// focusNote puts the keyboard in the note the user starts, but not in one that comes back with its checkout.
 	focusNote := false
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
-	selectedLines := core.NewSignal[*diffNoteDraft](cx, nil)
+	selectedLines := core.NewSignal[*DiffNoteDraft](cx, nil)
 	revealNoteFile := core.NewSignal(cx, "")
 	// The pane stays mounted across workspaces, so a line selection made in one checkout must not write a note into the next.
 	cx.Effect(func() {
@@ -39,18 +39,18 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Untrack(func() { selectedLines.Set(nil) })
 	})
 
-	generatedLoads := newGeneratedLoads(cx)
+	generatedLoads := NewGeneratedLoads(cx)
 	nav := &diffNav{stack: &core.Ref{}, hunks: map[*diffFileHunks]bool{}}
 	stackHooks := diffStackHooks{
 		nav:      nav,
 		scrolled: core.NewSignal(cx, false),
 		top:      &core.Ref{},
-		load:     func(f protocol.CheckoutDiffFile) { generatedLoads.load(app, f) },
-		loading:  func(f protocol.CheckoutDiffFile) bool { return generatedLoads.isLoading(app, f) },
+		load:     func(f protocol.CheckoutDiffFile) { generatedLoads.Load(app, f) },
+		loading:  func(f protocol.CheckoutDiffFile) bool { return generatedLoads.IsLoading(app, f) },
 	}
-	requestDiffRanking(cx, app, stackHooks.scrolled)
+	RequestDiffRanking(cx, app, stackHooks.scrolled)
 
-	visibleFiles := visibleDiffFiles(cx, app, generatedLoads)
+	visibleFiles := VisibleDiffFiles(cx, app, generatedLoads)
 	selectedFile := core.NewMemoFunc(cx, func() *protocol.CheckoutDiffFile {
 		files := visibleFiles.Get()
 		if len(files) == 0 {
@@ -76,20 +76,20 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	hasVisibleFiles := core.NewMemo(cx, func() bool { return len(visibleFiles.Get()) > 0 }).Get
 
-	refreshDiff := func() { refreshCheckout(app) }
-	subscribeLiveDiff(cx, app)
+	refreshDiff := func() { RefreshCheckout(app) }
+	SubscribeLiveDiff(cx, app)
 
 	// writeNote opens the note composer on d's lines. What was typed for other lines moves along.
-	writeNote := func(d diffNoteDraft) {
+	writeNote := func(d DiffNoteDraft) {
 		app.SelectedDiffPath.Set(d.Path)
 		cx.Untrack(func() {
 			typed, _ := draft()
 			focusNote = true
-			app.DiffReview.SetDraft(newReviewNote(visibleFiles.Get(), d, typed.Body))
+			app.DiffReview.SetDraft(NewReviewNote(visibleFiles.Get(), d, typed.Body))
 		})
 	}
 	startNote := func(path string, lines basediff.LineRange) {
-		writeNote(diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: min(lines.Start, lines.End), End: max(lines.Start, lines.End)})
+		writeNote(DiffNoteDraft{Path: path, Side: NoteSide(lines.Side), Start: min(lines.Start, lines.End), End: max(lines.Start, lines.End)})
 	}
 	noteHooks := diffNoteHooks{
 		start: startNote,
@@ -100,7 +100,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return
 			}
-			selectedLines.Set(&diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: lines.Start, End: lines.End})
+			selectedLines.Set(&DiffNoteDraft{Path: path, Side: NoteSide(lines.Side), Start: lines.Start, End: lines.End})
 		},
 		reveal: revealNoteFile,
 	}
@@ -119,7 +119,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			n, ok := draft()
 			if n.Body = strings.TrimSpace(n.Body); ok && n.Body != "" {
 				if n.AnchorText == "" {
-					n = newReviewNote(visibleFiles.Get(), diffNoteDraft{Path: n.File, Side: n.Side, Start: n.StartLine, End: n.EndLine}, n.Body)
+					n = NewReviewNote(visibleFiles.Get(), DiffNoteDraft{Path: n.File, Side: n.Side, Start: n.StartLine, End: n.EndLine}, n.Body)
 				}
 				app.ReviewNotes.Add(n)
 			}
@@ -150,7 +150,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			m, ok := nav.hunk(step)
 			if ok {
 				app.SelectedDiffPath.Set(m.path)
-				selectedLines.Set(&diffNoteDraft{Path: m.path, Side: m.side, Start: m.line, End: m.line})
+				selectedLines.Set(&DiffNoteDraft{Path: m.path, Side: m.side, Start: m.line, End: m.line})
 			}
 			return ok
 		case "review.comment":
@@ -169,7 +169,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	columnBeside := func() bool { return bodyWidth.Get() >= reviewCommentColumnMinPane }
 	comments := reviewCommentsRoom{app: app, beside: columnBeside, height: bodyHeight.Get}
 
-	runGitOp := diffGitOp(app)
+	runGitOp := DiffGitOp(app)
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{

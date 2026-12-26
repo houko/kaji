@@ -62,7 +62,7 @@ func compactionCard(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Nod
 					theme.Icon(lucide.FoldVertical, 14, tone),
 					core.Text{
 						TestID:      "compaction-summary",
-						ContentFunc: func() string { return compactionSummary(cx, detail(), itemFn().Item.Streaming) },
+						ContentFunc: func() string { return CompactionSummary(cx, detail(), itemFn().Item.Streaming) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: tone()} },
@@ -85,8 +85,8 @@ func compactionCard(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Nod
 	}
 }
 
-// compactionSummary is the compaction row's one line, e.g. "Auto-compacted · 118.0k → 9.0k tokens · 4s".
-func compactionSummary(cx *core.Scope, d protocol.CompactionDetail, streaming bool) string {
+// CompactionSummary is the compaction row's one line, e.g. "Auto-compacted · 118.0k → 9.0k tokens · 4s".
+func CompactionSummary(cx *core.Scope, d protocol.CompactionDetail, streaming bool) string {
 	switch {
 	case d.Trigger == protocol.CompactionHandoff:
 		return locales.CompactionHandoff(cx)
@@ -106,12 +106,12 @@ func compactionSummary(cx *core.Scope, d protocol.CompactionDetail, streaming bo
 	}
 	switch {
 	case d.BeforeTokens > 0 && d.AfterTokens > 0:
-		parts = append(parts, locales.CompactionTokens(cx, compactCount(d.BeforeTokens), compactCount(d.AfterTokens)))
+		parts = append(parts, locales.CompactionTokens(cx, CompactCount(d.BeforeTokens), CompactCount(d.AfterTokens)))
 	case d.AfterTokens > 0:
-		parts = append(parts, locales.CompactionTokensLeft(cx, compactCount(d.AfterTokens)))
+		parts = append(parts, locales.CompactionTokensLeft(cx, CompactCount(d.AfterTokens)))
 	}
 	if d.DurationMs >= 1000 {
-		parts = append(parts, formatElapsed(time.Duration(d.DurationMs)*time.Millisecond))
+		parts = append(parts, FormatElapsed(time.Duration(d.DurationMs)*time.Millisecond))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -166,7 +166,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 				if ag == nil || ag.Usage == nil || ag.Usage.ContextWindowMaxTokens <= 0 {
 					return ""
 				}
-				return compactCount(ag.Usage.ContextWindowUsed) + " / " + compactCount(ag.Usage.ContextWindowMaxTokens)
+				return CompactCount(ag.Usage.ContextWindowUsed) + " / " + CompactCount(ag.Usage.ContextWindowMaxTokens)
 			}, 11.5, ui.Regular, colors.Muted),
 			OnSelect: func() { app.ContextWindowOpen.Set(true) },
 		},
