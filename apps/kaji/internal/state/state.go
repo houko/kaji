@@ -324,8 +324,14 @@ type AppState struct {
 	OpenFileOriginal *core.Signal[string]
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
-	MergeMethod       *core.Persisted[string]
-	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
+	MergeMethod    *core.Persisted[string]
+	RevealFilePath *core.Signal[string] // explorer reveal request, cleared once handled
+	// FileCopies is what is on its way from this device into workspaces, or did not get there (see file_copies.go). stopFileCopy ends the ones on their way, and fileCopyTurn lets one at a time through.
+	FileCopies   *core.Signal[[]FileCopy]
+	nextFileCopy uint64
+	stopFileCopy map[uint64]context.CancelFunc
+	fileCopyTurn semaphore
+
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -789,6 +795,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+	s.FileCopies = core.NewSignalFunc(cx, []FileCopy(nil), nil)
+	s.fileCopyTurn, s.stopFileCopy = make(semaphore, 1), map[uint64]context.CancelFunc{}
 	landing, open := opts.landing(s.NavPref.GetUntracked())
 	s.ActiveNav = core.NewSignal(cx, landing)
 	if open != nil {

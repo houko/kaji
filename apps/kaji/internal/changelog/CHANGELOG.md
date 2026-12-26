@@ -49,6 +49,7 @@ Agents you manage are now called sessions.
 - Point at a message you sent to see when you sent it, copy it, send it again, or change it and send the new version in its place.
 - CSV and TSV files open as a table, with their text one press away under Source.
 - Shortcuts take you to your previous or next message in a conversation and reopen the browser tab you closed last.
+- Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
 
 ### Connected computers
 

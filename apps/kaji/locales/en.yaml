@@ -8597,3 +8597,41 @@ shortcutPromptPrevious:
   message: Previous Message You Sent
 shortcutPromptNext:
   message: Next Message You Sent
+explorerAddFiles:
+  message: "Add files…"
+explorerDropHint:
+  message: "Add to {folder}"
+explorerAddPreparing:
+  message: "Getting the files ready…"
+explorerAddProgress:
+  message: "{name} · {number} of {count}"
+explorerAddStop:
+  message: "Stop"
+explorerAddRetry:
+  message: "Try again"
+explorerAddDismiss:
+  message: "Dismiss"
+explorerAddFailed:
+  message: "{count, plural, one {# item was not added} other {# items were not added}}"
+explorerAddFailedMore:
+  message: "{count, plural, one {and # more} other {and # more}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, one {# item did not reach {folder}} other {# items did not reach {folder}}}"
+explorerAddedOne:
+  message: "Added {name} to {folder}"
+explorerAdded:
+  message: "{count, plural, one {Added # item to {folder}} other {Added # items to {folder}}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, one {# link in it was left out.} other {# links in it were left out.}}"
+explorerAddStopped:
+  message: "{count, plural, one {Stopped after # file for {folder}} other {Stopped after # files for {folder}}}"
+explorerAddTooMany:
+  message: "More than {count} files at once are not added"
+explorerAddOffline:
+  message: "Not connected to the computer of this workspace"
+explorerAddHostOutdated:
+  message: "Kaji on “{host}” is too old to add files. Update it on that host."
+explorerAddTooLarge:
+  message: "larger than {size}"
+explorerAddNotAFile:
+  message: "not a file"
