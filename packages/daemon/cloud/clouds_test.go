@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -137,7 +138,7 @@ func cloudCases(t *testing.T) []cloudCase {
 					case "DescribeInstanceTypes":
 						return 200, `<DescribeInstanceTypesResponse><instanceTypeSet><item><instanceType>t3.large</instanceType><processorInfo><supportedArchitectures><item>x86_64</item></supportedArchitectures></processorInfo></item></instanceTypeSet></DescribeInstanceTypesResponse>`
 					case "GetProducts":
-						f.has(body, "t3.large", "us-east-1")
+						f.has(body, "t3.large", "ap-northeast-1")
 						return 200, jsonOf(obj{"PriceList": []string{`{"terms":{"OnDemand":{"a":{"priceDimensions":{"b":{"unit":"Hrs","pricePerUnit":{"USD":"0.0832000000"}}}}}}}`}})
 					case "DescribeVpcs":
 						return 200, `<DescribeVpcsResponse><vpcSet><item><vpcId>vpc-1</vpcId></item></vpcSet></DescribeVpcsResponse>`
@@ -492,7 +493,7 @@ func TestCompleteSpec(t *testing.T) {
 	aws, _ := lookup("aws")
 	aliyun, _ := lookup("aliyun")
 	s, err := aws.complete(protocol.CloudNodeSpec{Provider: "aws"})
-	if err != nil || s.Region != "us-east-1" || s.InstanceType != "t3.large" || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
+	if err != nil || s.Region != "ap-northeast-1" || s.InstanceType != "t3.large" || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
 		t.Fatalf("defaults = %+v %v", s, err)
 	}
 	if s, err := aws.complete(protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}); err != nil || s.IdleMinutes != protocol.CloudIdleNever {
@@ -522,5 +523,42 @@ func TestCheckCredentials(t *testing.T) {
 	}
 	if _, err := newGCP(map[string]string{"serviceAccount": `{"type":"external_account","credential_source":{"executable":{"command":"touch /tmp/x"}}}`}, http.DefaultClient); err == nil {
 		t.Error("a credential file that runs a command was accepted")
+	}
+}
+
+// TestAWSPause: a stopped machine is still there, without an address, and can be started again.
+func TestAWSPause(t *testing.T) {
+	state := "running"
+	fake := &fakeCloud{t: t}
+	fake.handle = func(action string, _ *http.Request, body string) (int, string) {
+		switch action {
+		case "DescribeInstances":
+			return 200, `<DescribeInstancesResponse><reservationSet><item><instancesSet><item><instanceId>i-node</instanceId><instanceState><name>` + state + `</name></instanceState><tagSet><item><key>kaji-node</key><value>` + testNode + `</value></item></tagSet></item></instancesSet></item></reservationSet></DescribeInstancesResponse>`
+		case "StopInstances":
+			fake.has(body, "i-node")
+			state = "stopped"
+			return 200, `<StopInstancesResponse/>`
+		case "StartInstances":
+			fake.has(body, "i-node")
+			state = "pending"
+			return 200, `<StartInstancesResponse/>`
+		}
+		return fake.unexpected(action, body)
+	}
+	p, err := newAWS(map[string]string{"accessKeyId": "AKIATEST", "secretAccessKey": "secret"}, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "us-east-1"}}
+	for _, step := range []struct {
+		do      func(context.Context, Request) error
+		stopped bool
+	}{{p.(Pauser).Stop, true}, {p.(Pauser).Start, false}} {
+		if err := step.do(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if m, err := p.Find(t.Context(), r); err != nil || m == nil || m.Stopped != step.stopped {
+			t.Fatalf("machine = %+v %v, want stopped = %v", m, err, step.stopped)
+		}
 	}
 }

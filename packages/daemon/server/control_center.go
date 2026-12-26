@@ -662,6 +662,10 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		if ev.Host == nil {
 			return
 		}
+	case ev.Type == protocol.HookCloudBudget:
+		if ev.Budget == nil {
+			return
+		}
 	case ev.Type == protocol.HookHostGC:
 		if ev.GC == nil {
 			return

@@ -45,8 +45,8 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back, short of resources or freed disk space, something happened to a pull request, or a rollout ended.
-var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back, short of resources or freed disk space, the cloud budget is running out, something happened to a pull request, or a rollout ended.
+var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookCloudBudget, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
 
 const (
 	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
