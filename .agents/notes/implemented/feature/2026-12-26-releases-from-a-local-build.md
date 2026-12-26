@@ -1,0 +1,39 @@
+# Agent Note: `kaji rollout` can publish its build as an official release
+
+Status: implemented
+
+## Problem
+
+`kaji rollout` brings a merge to the nodes that one computer reaches over SSH ([2026-12-26-local-daemon-rollout](2026-12-26-local-daemon-rollout.md)). Everybody else, and a node that is off during the rollout, gets it only from an official release, which takes the release workflow and its macOS runner ([2026-12-26-releases-start-by-hand](../process/2026-12-26-releases-start-by-hand.md)). A rolled-out development build also stops updating itself, so such a node depends on the watch from then on.
+
+## Decision
+
+With `rollout.target: release`, or `--target release`, the build is the next official release. The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
+
+- **Same rules as the workflow**: `next-version.sh` and `carry-desktop.sh` are run from the commit that is released, so the number and the carried files have one owner. The CLI is built with the release channel and without a development revision. The desktop files and the Windows CLI are those of the latest release, as in a workflow run without desktop targets.
+- **Same trust as the workflow**: daemons accept only an index signed with the key whose public half is `backendrelease.PublicKey`. `NSGO_UPDATES_KEY` holds the secret one. `kaji` checks at the start that it is the right key, removes it from its environment, so that builds and SSH do not inherit it, and gives it only to `nsgo sign`, which is built from the same commit. The signed index is verified as a daemon does before anything is uploaded.
+- **Prerelease first**: the release is a draft until all files are there, then a prerelease that is not the latest. Nodes download from it over SSH-delivered links as from the other targets. After a pass in which at least one node runs the build and none failed, `Promote` makes it a full release and the latest one, unless a newer one is out. Updaters read only the latest release, so no other daemon sees the build earlier. A failed promotion is tried again every minute, and `state.json` records when it worked.
+- **Nodes that are busy or out of reach do not hold the promotion back**: their updaters install the release.
+- **Selection**: a node that got a release has the official repository in its selection, so it goes on updating itself.
+- **Nothing published is removed or replaced**: a tag that exists without the same files stops the upload. Only drafts that a rollout began are removed. A cached build whose number another commit took is built again with the next number.
+
+Only the repository `yldm-ai/kaji` on github.com can be the source, because daemons update from no other.
+
+## Alternatives considered
+
+- **Start the release workflow from the rollout**: the key stays in the Actions secrets and the macOS commands get their Developer ID signature. It needs the runners and the queue that a local rollout is meant to avoid.
+- **Publish as the latest release at once and let all nodes update themselves**: it needs no delivery over SSH. A build that does not start would reach every user at the same time, and only their load balancers would catch it.
+- **Sign with a second key for local builds**: a stolen one could be revoked alone. Installed daemons trust one key, so none of them would take the first such release.
+- **Wait for all nodes before the promotion**: a laptop that is closed for a week would hold back a release for everybody.
+
+## Consequences
+
+- Whoever holds the key and runs this publishes to every user. The tests of the commit are not run; the health check on the nodes is the only gate.
+- The commands for macOS are not signed with a Developer ID or notarized, so macOS may ask again for permissions it had granted. The notes of the release say so.
+- A build that fails on a node stays on GitHub as a prerelease and uses up its number. The workflow does not release the same commit again; the next merge gets the next number.
+- Each release copies about 0.5 GB of desktop files from the one before.
+- A rollout and a workflow run at the same time can pick the same number. The one that comes second stops at the existing tag, and the rollout builds again with the next number.
+
+## Verification
+
+`TestRelease` uploads to a stand-in for GitHub and covers an upload that breaks off, the carried files, a foreign draft and a taken tag, and the promotion with an older and a newer latest release. `TestOnlyABuildThatWorksIsReleased` covers in fake time when a rollout promotes. `TestSignedIndexIsAccepted` signs with the real NSGo command and a throwaway key. `TestReleaseBuildsAreNumberedLikeTheWorkflow` runs `next-version.sh` in the mirror. None of them shows that GitHub itself answers the same.
