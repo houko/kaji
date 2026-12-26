@@ -2,8 +2,11 @@ package explorer
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -36,6 +39,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// listingSeq numbers the listing requests per folder. Replies can come back out of order, so only the latest request's reply is kept: an older one would put back entries created or deleted since.
 	listingSeq := map[string]uint64{}
 	expanded := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	// failed says why the last read of a folder did not work. The folder stays open with the entries it had, and is read again on request and once the host is back.
+	failed := core.NewSignalFunc(cx, map[string]string{}, nil)
 	filterQuery := core.NewSignal(cx, "")
 	searchResults := core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil)
 	searchedQuery := core.NewSignal(cx, "")
@@ -63,6 +68,20 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return next
 		})
 	}
+	setFailed := func(rel, reason string) {
+		failed.Update(func(prev map[string]string) map[string]string {
+			if prev[rel] == reason {
+				return prev
+			}
+			next := maps.Clone(prev)
+			if reason == "" {
+				delete(next, rel)
+			} else {
+				next[rel] = reason
+			}
+			return next
+		})
+	}
 	loadDir := func(rel string) {
 		cl := app.Client()
 		ws := app.SelectedWorkspace()
@@ -81,11 +100,30 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return
 				}
 				if err != nil {
-					// A folder that vanished collapses instead of keeping a stale listing.
-					expanded.Update(func(prev map[string]bool) map[string]bool { return withoutKey(prev, rel) })
+					why := err.Error()
+					if errors.Is(err, context.DeadlineExceeded) {
+						why = locales.HostAnswerTimeout(cx)
+					}
+					setFailed(rel, why)
 					return
 				}
+				setFailed(rel, "")
 				setListing(rel, list)
+				// The folder's own listing is what tells that a folder in it is gone.
+				gone := func(dir string) bool { return missingFrom(list, rel, dir) }
+				for dir := range failed.GetUntracked() {
+					if gone(dir) {
+						setFailed(dir, "")
+					}
+				}
+				expanded.Update(func(prev map[string]bool) map[string]bool {
+					for dir := range prev {
+						if gone(dir) {
+							prev = withoutKey(prev, dir)
+						}
+					}
+					return prev
+				})
 			})
 		}()
 	}
@@ -143,6 +181,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		cx.Untrack(func() {
 			expanded.Set(map[string]bool{})
 			listings.Set(map[string][]protocol.FileEntry{})
+			failed.Set(map[string]string{})
 			filterQuery.Set("")
 			renamingPath.Set("")
 		})
@@ -162,8 +201,26 @@ func (v View) Render(cx *core.Scope) core.Node {
 		})
 	})
 
+	connected := core.NewMemo(cx, func() bool { return app.ConnStatus.Get() == "connected" })
+	cx.Effect(func() {
+		if !connected.Get() {
+			return
+		}
+		cx.Untrack(func() {
+			for dir := range failed.GetUntracked() {
+				loadDir(dir)
+			}
+		})
+	})
+
 	rows := core.NewMemoFunc(cx, func() []treeRow {
-		return buildTreeRows(listings.Get(), expanded.Get())
+		all, why := listings.Get(), failed.Get()
+		if !connected.Get() {
+			// The window already says that the host is away, so only a folder with nothing to show says it could not be read.
+			why = maps.Clone(why)
+			maps.DeleteFunc(why, func(dir, _ string) bool { return all[dir] != nil })
+		}
+		return buildTreeRows(all, expanded.Get(), why)
 	}, nil)
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
@@ -698,6 +755,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Then: func(cx *core.Scope) core.Node {
 												return core.Each(rows.Get, treeRow.key,
 													func(cx *core.Scope, item func() treeRow, _ func() int) core.Node {
+														if item().Entry == nil {
+															return unreadRow(cx, item, func(dir string) {
+																// The folder may be gone, which the one above it knows.
+																if dir != "" {
+																	loadDir(parentDir(dir))
+																}
+																loadDir(dir)
+															})
+														}
 														return explorerRow(cx, rowDeps{
 															app:          app,
 															row:          item,
@@ -979,9 +1045,11 @@ func tabBtn(cx *core.Scope, app *state.AppState, id string, label func() string)
 	}
 }
 
+// treeRow is an entry, or without one the notice that the folder Dir could not be read, for the reason Failed.
 type treeRow struct {
-	Entry *protocol.FileEntry
-	Depth int
+	Entry       *protocol.FileEntry
+	Depth       int
+	Dir, Failed string
 }
 
 // rowKey is what a row is built with. The name and the depth of a path change when folders above it merge into one row or split.
@@ -990,7 +1058,13 @@ type rowKey struct {
 	depth      int
 }
 
-func (r treeRow) key() rowKey { return rowKey{r.Entry.Path, r.Entry.Name, r.Depth} }
+func (r treeRow) key() rowKey {
+	if r.Entry == nil {
+		// No entry is without a name.
+		return rowKey{path: r.Dir, depth: r.Depth}
+	}
+	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth}
+}
 
 // rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.
 func rowDirs(e protocol.FileEntry) []string {
@@ -1007,16 +1081,16 @@ func rowDirs(e protocol.FileEntry) []string {
 }
 
 // buildTreeRows flattens the visible directory tree into rows with pre-allocated capacity.
-func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool) []treeRow {
+func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool, failed map[string]string) []treeRow {
 	root := all[""]
-	if len(open) == 0 {
+	if len(open) == 0 && len(failed) == 0 {
 		out := make([]treeRow, len(root))
 		for i := range root {
 			out[i] = treeRow{Entry: &root[i]}
 		}
 		return out
 	}
-	capOut := len(root)
+	capOut := len(root) + len(failed)
 	if len(all) <= len(open) {
 		for dir, list := range all {
 			if dir != "" && open[dir] {
@@ -1031,19 +1105,32 @@ func buildTreeRows(all map[string][]protocol.FileEntry, open map[string]bool) []
 		}
 	}
 	out := make([]treeRow, 0, capOut)
-	return walkTreeRows(out, all, open, "", 0)
+	return walkTreeRows(out, all, open, failed, "", 0)
 }
 
-func walkTreeRows(out []treeRow, all map[string][]protocol.FileEntry, open map[string]bool, dir string, depth int) []treeRow {
+func walkTreeRows(out []treeRow, all map[string][]protocol.FileEntry, open map[string]bool, failed map[string]string, dir string, depth int) []treeRow {
+	if why := failed[dir]; why != "" {
+		out = append(out, treeRow{Depth: depth, Dir: dir, Failed: why})
+	}
 	entries := all[dir]
 	for i := range entries {
 		e := &entries[i]
 		out = append(out, treeRow{Entry: e, Depth: depth})
 		if e.IsDir && rowOpenPtr(e, open) {
-			out = walkTreeRows(out, all, open, e.Path, depth+1)
+			out = walkTreeRows(out, all, open, failed, e.Path, depth+1)
 		}
 	}
 	return out
+}
+
+// missingFrom reports whether dir lies under the folder parent but in none of the folders list has, the entries of parent. An entry can stand for several folders, each holding only the next.
+func missingFrom(list []protocol.FileEntry, parent, dir string) bool {
+	if dir == parent || parent != "" && !strings.HasPrefix(dir, parent+"/") {
+		return false
+	}
+	return !slices.ContainsFunc(list, func(e protocol.FileEntry) bool {
+		return e.IsDir && (strings.HasPrefix(dir+"/", e.Path+"/") || strings.HasPrefix(e.Path, dir+"/"))
+	})
 }
 
 // rowOpen reports whether a row shows what is inside it: a folder with every folder merged into its row expanded.
@@ -1104,6 +1191,25 @@ func rowHasDir(e protocol.FileEntry, target string) bool {
 		return false
 	}
 	return strings.Count(e.Path[len(target):], "/") <= strings.Count(e.Name[idx:], "/")
+}
+
+// unreadRow says under a folder that it could not be read, with the reason on hover; pressing it reads the folder again.
+func unreadRow(cx *core.Scope, row func() treeRow, retry func(dir string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	r := row()
+	text := func() string { return locales.ExplorerReadFailed(cx) + " · " + locales.GitReadRetry(cx) }
+	return ui.Tooltip{TextFunc: func() string { return row().Failed }, Trigger: motion.Button{
+		TestID:    "explorer-unread",
+		LabelFunc: func() string { return text() + ": " + row().Failed },
+		OnPress:   func(core.PressEvent) { retry(r.Dir) },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, CornerRadius: 6, MinWidth: core.Pt(0),
+			Padding: core.Edges{Top: 5, Bottom: 5, Right: 8, Left: core.Points(20 + 12*r.Depth)}},
+		StyleFunc: theme.Colored(colors.Muted),
+		Children: []core.Node{
+			theme.Icon(lucide.RefreshCw, 13, theme.Inherited),
+			core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}},
+		},
+	}}
 }
 
 type rowDeps struct {

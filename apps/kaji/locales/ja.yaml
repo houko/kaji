@@ -3951,6 +3951,8 @@ explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
+explorerReadFailed:
+  message: "このフォルダを読み込めませんでした"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
