@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// TypingGoesToTheComposer types without choosing a field first: on Home the text is the task, beside a conversation the message, and a terminal that has the keyboard keeps it.
+// TypingGoesToTheComposer types without choosing a field first: on Home the text is the task, beside a conversation the message, and beside Review or in a terminal nothing goes there.
 func TypingGoesToTheComposer(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -31,6 +31,13 @@ func TypingGoesToTheComposer(t *testing.T) {
 	app.Key("i")
 	if got, focused := typed("session-composer"); got != "hi" || !focused {
 		t.Fatalf("the message is %q, focused %v; want what was typed", got, focused)
+	}
+
+	// Review has letters for keys of its own.
+	fixture.ShowDocument(app, "diff")
+	app.Key("x")
+	if got, focused := typed("session-composer"); got != "hi" || focused {
+		t.Fatalf("typing beside Review made the message %q, focused %v", got, focused)
 	}
 
 	fixture.ShowDocument(app, "terminal")

@@ -124,9 +124,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
-	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it: a pane with keys of its own has the keyboard while they work.
+	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it. Only Review has letters for keys of its own (j, k, n, p) while nothing has the keyboard, which would swallow a part of what is typed.
 	cx.Effect(func() {
-		if app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible() {
+		if app.ActivePane.Get() != state.PaneDiff && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
 			cx.FocusOnTyping(editor)
 		}
 	})
