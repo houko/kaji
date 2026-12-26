@@ -78,9 +78,11 @@ type ServerFeatures struct {
 	TerminalBinary      bool `json:"terminalBinary"`
 	FileTransfer        bool `json:"fileTransfer"`
 	Schedules           bool `json:"schedules"`
-	Plugins             bool `json:"plugins"`
-	Voice               bool `json:"voice"`
-	MCPTools            bool `json:"mcpTools"`
+	// ScheduleOnce means schedules can run once at a time (Schedule.At) and limit how long a run takes.
+	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
+	Plugins      bool `json:"plugins"`
+	Voice        bool `json:"voice"`
+	MCPTools     bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`

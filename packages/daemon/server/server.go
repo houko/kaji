@@ -1376,6 +1376,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
 			WholeTurnTimeline:        true,
+			ScheduleOnce:             true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
