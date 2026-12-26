@@ -33,6 +33,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		NoClipboard:      cx.Env().OS() == core.OSIOS,
 		OneFingerScrolls: func() bool { return touch && !rd.Drag.Get() },
 		PreferSharp:      rd.Sharp.Get,
+		PrivacyScreen:    rd.Private.Get,
 		Labels:           remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
 		Describe: func(err error, _ bool) string {
 			if err != nil {
@@ -46,6 +47,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			case remote.SessionConnected:
 				rd.CancelTransfer = session.CancelTransfer
 				rd.CanSharp.Set(session.CanPreferSharp())
+				rd.CanPrivate.Set(session.CanPrivacyScreen())
 				rd.VideoConnected(func(id string) {
 					if err := session.SelectDisplay(id); err != nil {
 						app.NotifyError(err.Error())
@@ -65,6 +67,17 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				next.IDs = append(next.IDs, d.ID)
 			}
 			rd.VideoDisplays.Set(next)
+		},
+		OnPrivacy: func(p remote.Privacy) {
+			next := state.RemoteVisible
+			switch p.State {
+			case remote.PrivacyOn:
+				next = state.RemoteCovered
+			case remote.PrivacyUnavailable:
+				next = state.RemoteCannotCover
+				log.Printf("remote desktop privacy screen: %s", p.Reason)
+			}
+			rd.PrivacyChanged(next, p.State == remote.PrivacyLifted)
 		},
 		OnTransfer: func(t remote.Transfer) { remoteTransfer(cx, app, t) },
 		OnClipboardSkip: func(skip remote.ClipboardSkip) {

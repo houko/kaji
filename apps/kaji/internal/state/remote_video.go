@@ -24,6 +24,29 @@ type RemoteVideoDisplays struct {
 	Shown string
 }
 
+// RemotePrivacy is whether the host's own displays are covered.
+type RemotePrivacy int
+
+const (
+	RemoteVisible RemotePrivacy = iota
+	RemoteCovered
+	// RemoteCannotCover is after a wish the host could not fulfill.
+	RemoteCannotCover
+)
+
+// PrivacyChanged takes the host's word on its displays. lifted says that somebody at the host uncovered them, which stands until the user asks again.
+func (r *RemoteDesktopState) PrivacyChanged(p RemotePrivacy, lifted bool) {
+	was := r.PrivateState.GetUntracked()
+	r.PrivateState.Set(p)
+	switch {
+	case lifted:
+		r.Private.Set(false)
+		r.app.NotifyInfo(locales.RemoteDesktopPrivateLifted(r.app.Scope))
+	case p == RemoteCannotCover && was == RemoteCovered:
+		r.app.NotifyError(locales.RemoteDesktopVisibleAgain(r.app.Scope))
+	}
+}
+
 // RemoteTransfer is a file transfer of a video session.
 type RemoteTransfer struct {
 	ID uint32
@@ -79,6 +102,8 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.SelectVideoDisplay = nil
 	r.CancelTransfer = nil
 	r.CanSharp.Set(false)
+	r.CanPrivate.Set(false)
+	r.PrivateState.Set(RemoteVisible)
 	r.Transfers.Set(nil)
 	r.Unlock.Set(nil)
 	r.videoInput = nil

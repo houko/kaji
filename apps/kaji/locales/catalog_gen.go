@@ -4194,6 +4194,10 @@ const (
 	textRemoteDesktopDrag
 	textRemoteDesktopOptions
 	textRemoteDesktopSharp
+	textRemoteDesktopPrivate
+	textRemoteDesktopPrivateFailed
+	textRemoteDesktopPrivateLifted
+	textRemoteDesktopVisibleAgain
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopDismiss
@@ -8162,6 +8166,10 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopDrag",
 	"remoteDesktopOptions",
 	"remoteDesktopSharp",
+	"remoteDesktopPrivate",
+	"remoteDesktopPrivateFailed",
+	"remoteDesktopPrivateLifted",
+	"remoteDesktopVisibleAgain",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopDismiss",
@@ -12128,6 +12136,10 @@ Scroll
 Drag
 Picture options
 Stay sharp on a slow connection
+Hide the screen at the computer
+That computer can't hide its screen.
+Someone at the computer made its screen visible again.
+The computer's screen is visible again.
 Fit the window in front to this screen
 Keyboard
 Dismiss
@@ -16094,6 +16106,10 @@ URL をコピー
 ドラッグ
 画面のオプション
 回線が遅くても鮮明さを保つ
+相手のコンピュータの画面を隠す
+相手のコンピュータは画面を隠せません。
+コンピュータの前にいる人が画面を再び表示しました。
+相手のコンピュータの画面が再び見えるようになりました。
 手前のウインドウをこの画面に合わせる
 キーボード
 閉じる
@@ -20060,6 +20076,10 @@ Webhook 地址
 拖拽
 画面选项
 网络慢时保持清晰
+遮住那台电脑的屏幕
+那台电脑无法遮住自己的屏幕。
+有人在那台电脑前取消了遮挡。
+那台电脑的屏幕已恢复显示。
 让最前面的窗口适应这块屏幕
 键盘
 关闭提示
@@ -69085,6 +69105,46 @@ func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDe
 
 // RemoteDesktopSharp is the package's RemoteDesktopSharp in the language of msgs.
 func (msgs Messages) RemoteDesktopSharp() string { return msgs.text(textRemoteDesktopSharp) }
+
+// RemoteDesktopPrivate says "Hide the screen at the computer"
+// in the language the app shows under cx.
+func RemoteDesktopPrivate(cx *core.Scope) string { return textFor(cx, textRemoteDesktopPrivate) }
+
+// RemoteDesktopPrivate is the package's RemoteDesktopPrivate in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivate() string { return msgs.text(textRemoteDesktopPrivate) }
+
+// RemoteDesktopPrivateFailed says "That computer can't hide its screen."
+// in the language the app shows under cx.
+func RemoteDesktopPrivateFailed(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopPrivateFailed)
+}
+
+// RemoteDesktopPrivateFailed is the package's RemoteDesktopPrivateFailed in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivateFailed() string {
+	return msgs.text(textRemoteDesktopPrivateFailed)
+}
+
+// RemoteDesktopPrivateLifted says "Someone at the computer made its screen visible again."
+// in the language the app shows under cx.
+func RemoteDesktopPrivateLifted(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopPrivateLifted)
+}
+
+// RemoteDesktopPrivateLifted is the package's RemoteDesktopPrivateLifted in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivateLifted() string {
+	return msgs.text(textRemoteDesktopPrivateLifted)
+}
+
+// RemoteDesktopVisibleAgain says "The computer's screen is visible again."
+// in the language the app shows under cx.
+func RemoteDesktopVisibleAgain(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopVisibleAgain)
+}
+
+// RemoteDesktopVisibleAgain is the package's RemoteDesktopVisibleAgain in the language of msgs.
+func (msgs Messages) RemoteDesktopVisibleAgain() string {
+	return msgs.text(textRemoteDesktopVisibleAgain)
+}
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
