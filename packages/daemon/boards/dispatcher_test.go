@@ -32,6 +32,8 @@ type recordingOps struct {
 	replies   map[string]string
 	st        *store.Store
 	project   fakeProject
+	changes   []protocol.BoardChanged
+	repo      fakeRepo
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return true }
@@ -101,7 +103,11 @@ func (o *recordingOps) ScheduleCapReached() bool {
 	return o.capFull
 }
 
-func (o *recordingOps) Changed(protocol.BoardChanged) {}
+func (o *recordingOps) Changed(ev protocol.BoardChanged) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.changes = append(o.changes, ev)
+}
 
 func newTestDispatcher(t *testing.T) (*Dispatcher, *recordingOps, protocol.Board) {
 	t.Helper()
@@ -251,6 +257,77 @@ func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("on another provider", map[string][2]string{follows.ID: {"", ""}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan"}, started.ID: {"opus", ""}})
+}
+
+func TestDispatcherAutoRunRestsInThePauseHours(t *testing.T) {
+	d, ops, b := newTestDispatcher(t)
+	now := time.Date(2026, 12, 1, 21, 0, 0, 0, time.Local)
+	d.now = func() time.Time { return now.UTC() }
+	var ids []string
+	for _, title := range []string{"One", "Two", "Three"} {
+		c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	bad, hours := "at night", "22-6"
+	if _, err := d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Pause: &bad}); err == nil {
+		t.Fatal("pause hours that are none were saved")
+	}
+	saved, err := d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Concurrency: 1, Pause: &hours})
+	if err != nil || saved.AutoRun.Pause != "22:00-06:00" || saved.AutoRun.PausedUntil != nil {
+		t.Fatalf("pause hours: %+v, %v", saved.AutoRun, err)
+	}
+	// Neither an app that knows no pause hours nor an edit of the board loses them.
+	if saved, _ = d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Concurrency: 1}); saved.AutoRun.Pause != "22:00-06:00" {
+		t.Fatalf("pause hours after another change of auto-run: %+v", saved.AutoRun)
+	}
+	if saved, _ = d.UpsertBoard(protocol.Board{ID: b.ID, Name: "Night"}); saved.AutoRun.Pause != "22:00-06:00" {
+		t.Fatalf("pause hours after an edit: %+v", saved.AutoRun)
+	}
+
+	d.autoRun()
+	if len(ops.started) != 1 || ops.started[0] != ids[0] {
+		t.Fatalf("before the pause hours: %v", ops.started)
+	}
+	now = now.Add(time.Hour)
+	if _, err := d.Accept(protocol.BoardCardAcceptRequest{CardID: ids[0]}); err != nil {
+		t.Fatal(err)
+	}
+	ops.changes = nil
+	d.autoRun()
+	d.autoRun()
+	if len(ops.started) != 1 {
+		t.Fatalf("auto-run started cards in the pause hours: %v", ops.started)
+	}
+	morning := time.Date(2026, 12, 2, 6, 0, 0, 0, time.Local)
+	if len(ops.changes) != 1 || ops.changes[0].Board == nil || ops.changes[0].Board.AutoRun.PausedUntil == nil || !ops.changes[0].Board.AutoRun.PausedUntil.Equal(morning) {
+		t.Fatalf("clients were told %+v as the pause hours began", ops.changes)
+	}
+	if got, _, _ := d.Cards(b.ID); got.AutoRun.PausedUntil == nil || !got.AutoRun.PausedUntil.Equal(morning) {
+		t.Fatalf("the board says %+v", got.AutoRun)
+	}
+	// The user still starts what they want.
+	if _, err := d.StartCard(t.Context(), protocol.BoardCardStartRequest{CardID: ids[2]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Accept(protocol.BoardCardAcceptRequest{CardID: ids[2]}); err != nil {
+		t.Fatal(err)
+	}
+	now = morning
+	ops.changes = nil
+	d.autoRun()
+	if len(ops.started) != 3 || ops.started[2] != ids[1] {
+		t.Fatalf("after the pause hours: %v", ops.started)
+	}
+	if len(ops.changes) == 0 || ops.changes[0].Board == nil || ops.changes[0].Board.AutoRun.PausedUntil != nil {
+		t.Fatalf("clients were told %+v as the pause hours ended", ops.changes)
+	}
+	none := ""
+	if saved, _ = d.SetAutoRun(protocol.BoardAutoRunSetRequest{BoardID: b.ID, Enabled: true, Pause: &none}); saved.AutoRun.Pause != "" {
+		t.Fatalf("pause hours after they were cleared: %+v", saved.AutoRun)
+	}
 }
 
 func TestDispatcherAutoRunKeepsConcurrency(t *testing.T) {

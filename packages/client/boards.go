@@ -81,8 +81,34 @@ func (c *Client) AcceptBoardCard(ctx context.Context, cardID string) (protocol.B
 
 // SetBoardAutoRun turns a board's auto-run on or off; concurrency 0 keeps the current number.
 func (c *Client) SetBoardAutoRun(ctx context.Context, boardID string, enabled bool, concurrency int) (protocol.Board, error) {
+	return c.UpdateBoardAutoRun(ctx, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency})
+}
+
+// UpdateBoardAutoRun is SetBoardAutoRun with the hours in which the board starts nothing.
+func (c *Client) UpdateBoardAutoRun(ctx context.Context, req protocol.BoardAutoRunSetRequest) (protocol.Board, error) {
 	var out protocol.Board
-	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency}, &out)
+	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, req, &out)
+	return out, err
+}
+
+// SetBoardIssues makes a board follow the issues of its repository, or ends that.
+func (c *Client) SetBoardIssues(ctx context.Context, req protocol.BoardIssuesSetRequest) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardIssuesSetReq, req, &out)
+	return out, err
+}
+
+// SyncBoardIssues syncs a board with the issues it follows now.
+func (c *Client) SyncBoardIssues(ctx context.Context, boardID string) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardIssuesSyncReq, protocol.BoardIssuesSyncRequest{BoardID: boardID}, &out)
+	return out, err
+}
+
+// OpenBoardIssue opens an issue from a card.
+func (c *Client) OpenBoardIssue(ctx context.Context, cardID string) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardIssueOpenReq, protocol.BoardIssueOpenRequest{CardID: cardID}, &out)
 	return out, err
 }
 

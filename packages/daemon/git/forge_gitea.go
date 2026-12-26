@@ -583,14 +583,8 @@ func (g giteaForge) GetIssue(ctx context.Context, cwd string, number int) (*prot
 	if is.Number == 0 {
 		return nil, fmt.Errorf("issue #%d not found", number)
 	}
-	out := &protocol.ForgeIssue{Provider: g.id, Number: is.Number, Identifier: "#" + strconv.Itoa(is.Number), Title: is.Title, Body: is.Body, State: mapGiteaState(is.State), URL: is.HTMLURL, UpdatedAt: parseForgeTime(is.UpdatedAt)}
-	if is.User != nil {
-		out.Author = is.User.Login
-	}
-	for _, l := range is.Labels {
-		out.Labels = append(out.Labels, l.Name)
-	}
-	return out, nil
+	out := g.toFeed(is)
+	return &out, nil
 }
 
 // teaLogin is one `tea login list -o json` row.

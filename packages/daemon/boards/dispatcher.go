@@ -59,6 +59,16 @@ type Ops interface {
 	SetItemStatus(ctx context.Context, board protocol.Board, project git.GitHubProject, itemID, optionID string) error
 	// AddItem adds the card's issue to the board's project, or a draft of the card, and returns the ID of the item.
 	AddItem(ctx context.Context, board protocol.Board, project git.GitHubProject, card protocol.BoardCard) (string, error)
+	// ReadIssues reads the open issues with label in the repository of the board's project, or with since what changed there since then.
+	ReadIssues(ctx context.Context, board protocol.Board, label string, since time.Time) (git.IssueFeed, error)
+	// NewestIssues reads the issues opened last, whatever their state.
+	NewestIssues(ctx context.Context, board protocol.Board) ([]git.FeedIssue, error)
+	// ReadIssue reads one issue.
+	ReadIssue(ctx context.Context, board protocol.Board, number int) (protocol.ForgeIssue, error)
+	// OpenIssue opens an issue, with label unless that is empty.
+	OpenIssue(ctx context.Context, board protocol.Board, title, body, label string) (protocol.ForgeIssue, error)
+	// CloseIssue closes an issue.
+	CloseIssue(ctx context.Context, board protocol.Board, number int) error
 	// Changed broadcasts a board change to clients.
 	Changed(protocol.BoardChanged)
 }
@@ -72,7 +82,9 @@ type Dispatcher struct {
 	// mirrorMu orders the writes of cards' columns to their workspaces.
 	mirrorMu sync.Mutex
 	// projectMu lets one sync with a GitHub project run at a time. It is taken before mu, which is not held while GitHub answers.
-	projectMu    sync.Mutex
+	projectMu sync.Mutex
+	// issueMu is projectMu for the issues that boards follow.
+	issueMu      sync.Mutex
 	projectKick  chan string
 	projectsDone chan struct{}
 	kick         chan struct{}
@@ -80,6 +92,8 @@ type Dispatcher struct {
 	done         chan struct{}
 	once         sync.Once
 	now          func() time.Time
+	// pauses holds the end of the pause hours that clients were last told of, by board. Only autoRun uses it.
+	pauses map[string]time.Time
 }
 
 // New returns a dispatcher; Start runs auto-run.
@@ -92,12 +106,14 @@ func New(st *store.Store, ops Ops) *Dispatcher {
 		done:  make(chan struct{}),
 		now:   func() time.Time { return time.Now().UTC() },
 
+		pauses: map[string]time.Time{},
+
 		projectKick:  make(chan string, 64),
 		projectsDone: make(chan struct{}),
 	}
 }
 
-// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room. Boards that are in step with a GitHub project are synced beside it.
+// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room. Boards that are in step with a GitHub project or follow issues are synced beside it.
 func (d *Dispatcher) Start() {
 	go d.projectLoop()
 	go func() {
@@ -149,6 +165,9 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	defer d.mu.Unlock()
 	list, err := d.store.ListBoards(projectID)
 	if err != nil || len(list) > 0 {
+		for i, b := range list {
+			list[i] = d.timed(b)
+		}
 		return list, err
 	}
 	if !d.ops.ProjectExists(projectID) {
@@ -161,7 +180,7 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project, the creation time and the GitHub project stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project, the creation time, the GitHub project and the issues it follows stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
@@ -176,14 +195,14 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			d.mu.Unlock()
 			return protocol.Board{}, fmt.Errorf("project %q not found", b.ProjectID)
 		}
-		b.ID, b.CreatedAt, b.Project = newBoardID(), time.Time{}, nil
+		b.ID, b.CreatedAt, b.Project, b.Issues = newBoardID(), time.Time{}, nil, nil
 	} else {
 		cur, err := d.board(b.ID)
 		if err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
 		}
-		b.ProjectID, b.CreatedAt, b.AutoRun, b.Project = cur.ProjectID, cur.CreatedAt, cur.AutoRun, cur.Project
+		b.ProjectID, b.CreatedAt, b.AutoRun, b.Project, b.Issues = cur.ProjectID, cur.CreatedAt, cur.AutoRun, cur.Project, cur.Issues
 		if cards, err = d.fitCards(cur, b); err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
@@ -194,9 +213,9 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	if err != nil {
 		return protocol.Board{}, err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved, Cards: cards})
+	d.changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved, Cards: cards})
 	d.Kick()
-	return saved, nil
+	return d.timed(saved), nil
 }
 
 // fitCards clears what belongs to the old provider from the cards that follow the board to another one and have not started: their model, and a mode the new provider does not have. It returns the cards it changed.
@@ -251,10 +270,43 @@ func (d *Dispatcher) DeleteBoard(boardID string) error {
 	return err
 }
 
-// SetAutoRun turns a board's auto-run on or off and sets its concurrency (0 keeps it).
+// timed is a board as clients get it, with the end of the pause hours that its auto-run is in.
+func (d *Dispatcher) timed(b protocol.Board) protocol.Board {
+	b.AutoRun.PausedUntil = nil
+	if end := d.pauseEnd(b); !end.IsZero() {
+		b.AutoRun.PausedUntil = &end
+	}
+	return b
+}
+
+// pauseEnd is when the pause hours of a board's auto-run end, zero when it is off or not in them.
+func (d *Dispatcher) pauseEnd(b protocol.Board) time.Time {
+	if !b.AutoRun.Enabled {
+		return time.Time{}
+	}
+	return b.AutoRun.PauseEnd(d.now().Local()).UTC()
+}
+
+// changed sends a change of a board to clients.
+func (d *Dispatcher) changed(ev protocol.BoardChanged) {
+	if ev.Board != nil {
+		b := d.timed(*ev.Board)
+		ev.Board = &b
+	}
+	d.ops.Changed(ev)
+}
+
+// SetAutoRun turns a board's auto-run on or off and sets its concurrency (0 keeps it) and pause hours (nil keeps them).
 func (d *Dispatcher) SetAutoRun(req protocol.BoardAutoRunSetRequest) (protocol.Board, error) {
 	if req.Concurrency != 0 && (req.Concurrency < protocol.MinBoardAutoRunConcurrency || req.Concurrency > protocol.MaxBoardAutoRunConcurrency) {
 		return protocol.Board{}, fmt.Errorf("concurrency must be %d to %d", protocol.MinBoardAutoRunConcurrency, protocol.MaxBoardAutoRunConcurrency)
+	}
+	pause := ""
+	if req.Pause != nil {
+		var err error
+		if pause, err = protocol.NormalizePauseHours(*req.Pause); err != nil {
+			return protocol.Board{}, err
+		}
 	}
 	d.mu.Lock()
 	b, err := d.board(req.BoardID)
@@ -263,6 +315,9 @@ func (d *Dispatcher) SetAutoRun(req protocol.BoardAutoRunSetRequest) (protocol.B
 		return protocol.Board{}, err
 	}
 	b.AutoRun.Enabled = req.Enabled
+	if req.Pause != nil {
+		b.AutoRun.Pause = pause
+	}
 	if req.Concurrency != 0 {
 		b.AutoRun.Concurrency = req.Concurrency
 	}
@@ -272,9 +327,9 @@ func (d *Dispatcher) SetAutoRun(req protocol.BoardAutoRunSetRequest) (protocol.B
 	if err != nil {
 		return protocol.Board{}, err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved})
+	d.changed(protocol.BoardChanged{BoardID: saved.ID, Board: &saved})
 	d.Kick()
-	return saved, nil
+	return d.timed(saved), nil
 }
 
 // --- Cards ---
@@ -299,7 +354,7 @@ func (d *Dispatcher) Cards(boardID string) (protocol.Board, []protocol.BoardCard
 	if cards == nil {
 		cards = []protocol.BoardCard{}
 	}
-	return b, cards, nil
+	return d.timed(b), cards, nil
 }
 
 // Card returns one card with NeedsYou derived.
@@ -480,7 +535,7 @@ func (d *Dispatcher) DeleteCard(cardID string) error {
 	if err != nil {
 		return err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: c.BoardID, Board: b, DeletedCardIDs: []string{cardID}})
+	d.changed(protocol.BoardChanged{BoardID: c.BoardID, Board: b, DeletedCardIDs: []string{cardID}})
 	d.Kick()
 	return nil
 }
@@ -499,6 +554,9 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 	if req.Status == protocol.BoardInProgress && !c.Started() {
 		d.mu.Unlock()
 		return protocol.BoardCard{}, errors.New("the card has not started: start it instead of moving it to in progress")
+	}
+	if req.Status == protocol.BoardDone && c.Status != protocol.BoardDone {
+		d.noteDone(&c)
 	}
 	if err := d.place(&c, req.Status, req.Order); err != nil {
 		d.mu.Unlock()
@@ -680,6 +738,7 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
+		d.noteDone(&c)
 	}
 	now := d.now()
 	c.Status, c.FinishedAt = protocol.BoardDone, &now
@@ -746,12 +805,13 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 
 // --- Auto-run ---
 
-// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left. Cards whose last start failed wait for the user to start them again.
+// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left, outside of the board's pause hours. Cards whose last start failed wait for the user to start them again.
 func (d *Dispatcher) autoRun() {
 	boards, err := d.store.ListBoards("")
 	if err != nil {
 		return
 	}
+	d.tellPauses(boards)
 	for _, b := range boards {
 		if !b.AutoRun.Enabled {
 			continue
@@ -779,12 +839,28 @@ func (d *Dispatcher) autoRun() {
 	}
 }
 
-// nextAutoRunCard is the top To do card a board's auto-run starts next, if the board is on and has room.
+// tellPauses sends clients the boards whose pause hours began or ended since the last round.
+func (d *Dispatcher) tellPauses(boards []protocol.Board) {
+	for _, b := range boards {
+		end := d.pauseEnd(b)
+		if end.Equal(d.pauses[b.ID]) {
+			continue
+		}
+		if end.IsZero() {
+			delete(d.pauses, b.ID)
+		} else {
+			d.pauses[b.ID] = end
+		}
+		d.changed(protocol.BoardChanged{BoardID: b.ID, Board: &b})
+	}
+}
+
+// nextAutoRunCard is the top To do card a board's auto-run starts next, if the board is on, not in its pause hours and has room.
 func (d *Dispatcher) nextAutoRunCard(boardID string) (protocol.BoardCard, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	b, err := d.board(boardID)
-	if err != nil || !b.AutoRun.Enabled {
+	if err != nil || !b.AutoRun.Enabled || !d.pauseEnd(b).IsZero() {
 		return protocol.BoardCard{}, false
 	}
 	cards, err := d.store.ListBoardCards(boardID)

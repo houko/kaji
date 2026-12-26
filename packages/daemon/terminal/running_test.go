@@ -47,14 +47,11 @@ func TestRunningNamesTheProgramInTheForeground(t *testing.T) {
 
 	// Without a shell the terminal is the program's own.
 	alone := start(protocol.TerminalProfile{Shell: "/bin/cat"})
-	if got := running(alone); len(got) != 1 || got[0].Name != "cat" {
-		t.Fatalf("Running = %+v, want cat", got)
-	}
+	// The system tells the name and the arguments of a process a moment after its start returned.
+	waitUntil(t, "cat", func() bool { got := running(alone); return len(got) == 1 && got[0].Name == "cat" })
 
 	script := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-c", "while :; do /bin/sleep 1; done"}})
-	if got := running(script); len(got) != 1 {
-		t.Fatalf("a shell with a command of its own does not count as running: %+v", got)
-	}
+	waitUntil(t, "the shell with a command of its own", func() bool { return len(running(script)) == 1 })
 
 	if err := m.Kill(alone); err != nil {
 		t.Fatal(err)

@@ -130,6 +130,21 @@ func TimelineHistoryWindow(t *testing.T) {
 		t.Fatal("exporting should not mount older history in the chat")
 	}
 
+	// Saved as a file it is the same conversation under the session's title. A native run would open the system's dialog.
+	if fixture.Headless() {
+		saved := filepath.Join(t.TempDir(), "saved.md")
+		app.SaveFile = func(nsgotest.FileSave) string { return saved }
+		app.Press("id:chat-more")
+		app.Press("id:chat-more-save")
+		app.WaitFor("text:/^Saved .+\\.md$/", 10*time.Second)
+		if len(app.Saves) != 1 || !strings.HasSuffix(app.Saves[0].Name, ".md") {
+			t.Fatalf("the app asked where to save with %v", app.Saves)
+		}
+		if got, err := os.ReadFile(saved); err != nil || strings.TrimSpace(string(got)) != strings.TrimSpace(app.Clipboard) {
+			t.Fatalf("the saved file has %d bytes, the copied conversation %d: %v", len(got), len(app.Clipboard), err)
+		}
+	}
+
 	// Scrolling to the start of the transcript loads the older turns by itself.
 	app.ScrollIntoView("id:timeline-load-older")
 	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Follow-up 33") })

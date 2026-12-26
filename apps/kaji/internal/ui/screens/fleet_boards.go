@@ -322,6 +322,16 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node { return boardProjectLink(cx, app, current) },
 					},
 					core.Show{
+						When: func() bool { return current().Issues != nil },
+						Then: func(cx *core.Scope) core.Node {
+							syncing := core.NewSignal(cx, false)
+							return motion.IconButton{TestID: "board-issues-sync", Icon: lucide.CircleDot, Size: 26, Disabled: syncing.Get, LabelFunc: func() string { return locales.BoardIssuesSync(cx) }, OnPress: func() {
+								syncing.Set(true)
+								app.Boards.SyncIssues(core.Untracked(cx, current).ID, func() { syncing.Set(false) })
+							}}
+						},
+					},
+					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
 							autoRun, autoRunPressed, autoRunFailed := PressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
@@ -359,6 +369,14 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 												Size:      ui.SizeSmall,
 											},
 											theme.Textf(func() string { return locales.BoardAutoRun(cx) }, 12.5, ui.Medium, colors.Text),
+											core.Show{When: func() bool { return autoRun() && current().AutoRun.PausedUntil != nil }, Then: func(cx *core.Scope) core.Node {
+												return core.Text{TestID: "board-paused", ContentFunc: func() string {
+													if until := current().AutoRun.PausedUntil; until != nil {
+														return locales.BoardPausedUntil(cx, until.Local().Format("15:04"))
+													}
+													return ""
+												}, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
+											}},
 										},
 									},
 									// How many run at once says nothing until some do, and a narrow row has no room to say what the number is.
@@ -387,27 +405,77 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			boardSyncError(cx, "board-project-error", func() string {
+				if p := current().Project; p != nil && p.Error != "" {
+					return locales.BoardGithubProjectFailed(cx, p.Error)
+				}
+				return ""
+			}),
+			boardSyncError(cx, "board-issues-error", func() string {
+				if i := current().Issues; i != nil && i.Error != "" {
+					return locales.BoardIssuesFailed(cx, i.Error)
+				}
+				return ""
+			}),
 			core.Show{
-				When: func() bool { p := current().Project; return p != nil && p.Error != "" },
+				When: func() bool { i := current().Issues; return i != nil && i.More },
 				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4},
-						Children: []core.Node{
-							theme.Icon(lucide.CircleAlert, 12, colors.Danger),
-							core.Text{TestID: "board-project-error", ContentFunc: func() string {
-								if p := current().Project; p != nil {
-									return locales.BoardGithubProjectFailed(cx, p.Error)
-								}
-								return ""
-							}, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Danger)},
-						},
-					}
+					return core.Text{TestID: "board-issues-more", ContentFunc: func() string { return locales.BoardIssuesMore(cx) }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Muted)}
 				},
 			},
 			motion.Reveal{
 				When: func() bool { return settingsOpen.Get() && hasBoard() },
 				Then: func(cx *core.Scope) core.Node {
 					return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
+				},
+			},
+		},
+	}
+}
+
+// boardSyncError is a line that says why a sync of the board failed, while text has something to say.
+func boardSyncError(cx *core.Scope, id string, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{
+		When: func() bool { return text() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4},
+				Children: []core.Node{
+					theme.Icon(lucide.CircleAlert, 12, colors.Danger),
+					core.Text{TestID: id, ContentFunc: text, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Danger)},
+				},
+			}
+		},
+	}
+}
+
+// boardIssuesPicker chooses whether the board follows the issues of its repository, which of them, and whether it may change them.
+func boardIssuesPicker(cx *core.Scope, follow, write *core.Signal[bool], label *core.Signal[string]) core.Node {
+	colors := ui.ColorsOf(cx)
+	row := func(id string, on *core.Signal[bool], text func() string) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+			Children: []core.Node{
+				motion.Switch{TestID: id, Checked: on.Get, OnChange: on.Set, LabelFunc: text, Size: ui.SizeSmall},
+				core.Text{ContentFunc: text, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+			},
+		}
+	}
+	return core.View{
+		Style: core.Style{Gap: 8},
+		Children: []core.Node{
+			row("board-issues", follow, func() string { return locales.BoardIssues(cx) }),
+			core.Show{
+				When: follow.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Gap: 8, Padding: core.Edges{Left: 20}},
+						Children: []core.Node{
+							motion.Input{TestID: "board-issues-label", Value: label.Get, OnChange: label.Set, LabelFunc: func() string { return locales.BoardIssuesLabel(cx) }, PlaceholderFunc: func() string { return locales.BoardIssuesLabel(cx) }},
+							row("board-issues-write", write, func() string { return locales.BoardIssuesWrite(cx) }),
+						},
+					}
 				},
 			},
 		},
@@ -502,7 +570,7 @@ func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	}
 }
 
-// boardSettingsPanel edits the board's name, the session its cards start, the GitHub project it is in step with and what accepting a card does.
+// boardSettingsPanel edits the board's name, the session its cards start, the hours in which it starts none, the GitHub project it is in step with, the issues it follows and what accepting a card does.
 func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, done func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	name := core.NewSignal(cx, bd.Name)
@@ -510,11 +578,21 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	model := core.NewSignal(cx, bd.Model)
 	baseBranch := core.NewSignal(cx, bd.BaseBranch)
 	archive := core.NewSignal(cx, bd.ArchiveOnAccept)
+	pause := core.NewSignal(cx, bd.AutoRun.Pause)
+	pauseWrong := core.NewMemo(cx, func() bool {
+		_, err := protocol.NormalizePauseHours(pause.Get())
+		return err != nil
+	})
 	projectBefore := ""
 	if bd.Project != nil {
 		projectBefore = bd.Project.Ref()
 	}
 	project, otherRef := core.NewSignal(cx, projectBefore), core.NewSignal(cx, "")
+	issuesBefore := protocol.BoardIssuesSetRequest{BoardID: bd.ID}
+	if bd.Issues != nil {
+		issuesBefore.Follow, issuesBefore.Label, issuesBefore.Write = true, bd.Issues.Label, bd.Issues.Write
+	}
+	followIssues, writeIssues, issueLabel := core.NewSignal(cx, issuesBefore.Follow), core.NewSignal(cx, issuesBefore.Write), core.NewSignal(cx, issuesBefore.Label)
 	return core.View{
 		TestID: "board-settings-panel",
 		Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
@@ -531,8 +609,24 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 			},
 			boardSessionPickers(cx, app, "board", provider, model),
 			core.Show{
+				When: app.Boards.HasPause,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							theme.Textf(func() string { return locales.BoardPause(cx) }, 12.5, ui.Regular, colors.Text),
+							motion.Input{TestID: "board-pause", Value: pause.Get, OnChange: pause.Set, Invalid: pauseWrong.Get, LabelFunc: func() string { return locales.BoardPause(cx) }, Placeholder: "14:00-18:00, 22-6", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
+						},
+					}
+				},
+			},
+			core.Show{
 				When: app.Boards.HasProjects,
 				Then: func(cx *core.Scope) core.Node { return boardProjectPicker(cx, app, bd, project, otherRef) },
+			},
+			core.Show{
+				When: app.Boards.HasIssues,
+				Then: func(cx *core.Scope) core.Node { return boardIssuesPicker(cx, followIssues, writeIssues, issueLabel) },
 			},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -550,17 +644,28 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
+						Disabled: pauseWrong.Get,
 						OnPress: func() {
 							next := bd
 							next.Name, next.BaseBranch, next.ArchiveOnAccept = name.GetUntracked(), baseBranch.GetUntracked(), archive.GetUntracked()
 							next.Provider, next.Model = provider.GetUntracked(), model.GetUntracked()
 							app.Boards.SaveBoard(next)
+							if hours := pause.GetUntracked(); hours != bd.AutoRun.Pause {
+								app.Boards.SetPause(bd.ID, hours)
+							}
 							ref := project.GetUntracked()
 							if ref == otherProject {
 								ref = companydata.NonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
 							}
 							if ref != projectBefore {
 								app.Boards.SetProject(bd.ID, ref)
+							}
+							issues := protocol.BoardIssuesSetRequest{BoardID: bd.ID, Follow: followIssues.GetUntracked()}
+							if issues.Follow {
+								issues.Label, issues.Write = strings.TrimSpace(issueLabel.GetUntracked()), writeIssues.GetUntracked()
+							}
+							if issues != issuesBefore {
+								app.Boards.SetIssues(issues)
 							}
 							done()
 						},
@@ -711,6 +816,7 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	id := item().ID
 	editing := core.NewSignal(cx, false)
 	sendingBack := core.NewSignal(cx, false)
+	openingIssue := core.NewSignal(cx, false)
 	card, titleSize, textSize := core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6}, core.Points(13), core.Points(11.5)
 	if motion.Look.Use(cx) != nil {
 		card, titleSize, textSize = core.Style{Padding: core.Edges{Top: 6, Left: 16, Right: 6, Bottom: 6}, BorderWidth: 1, Gap: 4}.Merge(phone.Rounded(phone.RadiusCard)), 16, 13
@@ -779,7 +885,7 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									Style:       core.Style{FontSize: titleSize, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 									StyleFunc:   theme.Colored(colors.Text),
 								},
-								boardCardMenu(cx, app, item, editing),
+								boardCardMenu(cx, app, item, editing, openingIssue),
 							},
 						},
 						core.View{
@@ -843,6 +949,34 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 							},
 						},
 						core.Show{
+							When: func() bool { return boardCardIssueNote(cx, app, item()) != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Text{TestID: "board-card-closes-" + id, ContentFunc: func() string { return boardCardIssueNote(cx, app, item()) }, Style: core.Style{FontSize: textSize}, StyleFunc: theme.Colored(colors.Muted)}
+							},
+						},
+						core.Show{
+							When: func() bool { return openingIssue.Get() && item().Issue == nil },
+							Then: func(cx *core.Scope) core.Node {
+								sending := core.NewSignal(cx, false)
+								return core.View{
+									Style: core.Style{Gap: 6},
+									Children: []core.Node{
+										core.Text{ContentFunc: func() string { return locales.BoardCardNewIssueAsk(cx) }, Style: core.Style{FontSize: textSize}, StyleFunc: theme.Colored(colors.Text)},
+										core.View{
+											Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 4},
+											Children: []core.Node{
+												motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { openingIssue.Set(false) }},
+												motion.Action{TestID: "board-card-to-issue-confirm-" + id, TextFunc: func() string { return locales.BoardCardNewIssue(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Disabled: sending.Get, OnPress: func() {
+													sending.Set(true)
+													app.Boards.OpenIssue(id, func() { openingIssue.Set(false) })
+												}},
+											},
+										},
+									},
+								}
+							},
+						},
+						core.Show{
 							When: func() bool { return item().Error != "" },
 							Then: func(cx *core.Scope) core.Node {
 								return core.View{
@@ -891,6 +1025,20 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 			}
 		},
 	}
+}
+
+// boardCardIssueNote says what happens to the issue of a card on a board that may close it.
+func boardCardIssueNote(cx *core.Scope, app *state.AppState, c protocol.BoardCard) string {
+	if c.Issue == nil {
+		return ""
+	}
+	if c.Issue.Closing {
+		return locales.BoardCardClosingIssue(cx, c.Issue.Ref())
+	}
+	if bd, _ := app.Boards.Current(); bd.ID == c.BoardID && bd.ClosesIssue(c) && c.Status != protocol.BoardDone {
+		return locales.BoardCardClosesIssue(cx, c.Issue.Ref())
+	}
+	return ""
 }
 
 // boardCardActions are the column's actions on a card and the arrows that move it to the next column either side.
@@ -942,8 +1090,8 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 	}
 }
 
-// boardCardMenu holds Edit, Add to the GitHub project and Delete.
-func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, editing *core.Signal[bool]) core.Node {
+// boardCardMenu holds Edit, Add to the GitHub project, Open an Issue and Delete.
+func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, editing, openingIssue *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	id := item().ID
@@ -965,6 +1113,15 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{TestID: "board-card-to-project-" + id, TextFunc: func() string { return locales.BoardCardAddToProject(cx) }, Icon: lucide.SquareKanban, OnSelect: func() { open.Set(false); app.Boards.AddToProject(id) }}
+				},
+			},
+			core.Show{
+				When: func() bool {
+					bd, _ := app.Boards.Current()
+					return bd.Issues != nil && bd.Issues.Write && item().Issue == nil
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return motion.MenuItem{TestID: "board-card-to-issue-" + id, TextFunc: func() string { return locales.BoardCardNewIssue(cx) }, Icon: lucide.CircleDot, OnSelect: func() { open.Set(false); openingIssue.Set(true) }}
 				},
 			},
 			motion.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},

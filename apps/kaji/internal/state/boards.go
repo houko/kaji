@@ -459,6 +459,21 @@ func (b *BoardsState) SetAutoRun(enabled bool, concurrency int, failed func()) {
 	})
 }
 
+// HasPause reports whether the daemon knows hours in which a board starts nothing (tracked).
+func (b *BoardsState) HasPause() bool { return b.app.ServerInfo.Get().Features.BoardPause }
+
+// SetPause sets the hours in which the auto-run of a board starts nothing.
+func (b *BoardsState) SetPause(boardID, hours string) {
+	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+		res, err := cl.ListBoardCards(ctx, boardID)
+		if err != nil {
+			return err
+		}
+		_, err = cl.UpdateBoardAutoRun(ctx, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: res.Board.AutoRun.Enabled, Pause: &hours})
+		return err
+	})
+}
+
 // NewBoard adds a board named name to the shown project and shows it.
 func (b *BoardsState) NewBoard(name string) {
 	projectID := core.Untracked(b.app.Scope, b.CurrentProjectID)
@@ -523,6 +538,41 @@ func (b *BoardsState) SyncProject(boardID string, done func()) {
 		_, _ = cl.SyncBoardProject(ctx, boardID)
 		b.app.Scope.Post(done)
 	}()
+}
+
+// HasIssues reports whether the daemon knows boards that follow issues (tracked).
+func (b *BoardsState) HasIssues() bool { return b.app.ServerInfo.Get().Features.BoardIssues }
+
+// SetIssues makes a board follow the issues of its repository, or ends that.
+func (b *BoardsState) SetIssues(req protocol.BoardIssuesSetRequest) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.SetBoardIssues(ctx, req)
+		return err
+	})
+}
+
+// SyncIssues looks at the issues a board follows now. What goes wrong shows on the board.
+func (b *BoardsState) SyncIssues(boardID string, done func()) {
+	cl := b.app.Client()
+	if cl == nil {
+		done()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), projectSyncTimeout)
+		defer cancel()
+		_, _ = cl.SyncBoardIssues(ctx, boardID)
+		b.app.Scope.Post(done)
+	}()
+}
+
+// OpenIssue opens an issue with the title and prompt of a card. done runs on the graph goroutine.
+func (b *BoardsState) OpenIssue(cardID string, done func()) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.OpenBoardIssue(ctx, cardID)
+		b.app.Scope.Post(done)
+		return err
+	})
 }
 
 // AddToProject adds a card to the GitHub project of its board.

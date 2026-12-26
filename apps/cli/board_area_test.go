@@ -91,6 +91,20 @@ func TestBoardEditCLI(t *testing.T) {
 	c.refused("must not be empty", "board", "set", "--board", b.ID, "--name", " ")
 	c.refused("needs a name", "board", "create", " ", "--project", project)
 	c.run(&b, "board", "set", "--board", b.ID, "--name", "Next", "--base-branch", "", "--archive-on-accept")
+	c.refused("nothing to change", "board", "autorun", "--board", b.ID)
+	c.refused("not a range of hours", "board", "autorun", "--board", b.ID, "--pause", "at night")
+	c.run(&b, "board", "autorun", "--board", b.ID, "--pause", "14-18, 22:30-6")
+	if b.AutoRun.Enabled || b.AutoRun.Pause != "14:00-18:00, 22:30-06:00" {
+		t.Fatalf("auto-run = %+v", b.AutoRun)
+	}
+	c.run(&b, "board", "autorun", "off", "--board", b.ID)
+	if b.AutoRun.Pause != "14:00-18:00, 22:30-06:00" {
+		t.Fatalf("auto-run off loses the pause hours: %+v", b.AutoRun)
+	}
+	c.run(&b, "board", "autorun", "--board", b.ID, "--pause", "")
+	if b.AutoRun.Pause != "" {
+		t.Fatalf("auto-run = %+v", b.AutoRun)
+	}
 	res, err := cl.ListBoardCards(ctx, b.ID)
 	if err != nil || res.Board.Name != "Next" || res.Board.Provider != "demo" || res.Board.BaseBranch != "" || !res.Board.ArchiveOnAccept {
 		t.Fatalf("board = %+v, %v", res.Board, err)

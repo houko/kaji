@@ -43,7 +43,7 @@ func ComposerSlim(t *testing.T) {
 
 	// 2. ⋯ holds the chat's other actions, the session's shared ones among them.
 	app.Press("id:chat-more")
-	for _, item := range []string{"search", "export", "import", "side-chat", "fork", "rewind", "timeline", "regenerate-title", "move", "copy-link", "archive"} {
+	for _, item := range []string{"search", "export", "save", "import", "side-chat", "fork", "rewind", "timeline", "regenerate-title", "move", "copy-link", "archive"} {
 		app.WaitFor("id:chat-more-"+item, 3*time.Second)
 	}
 	app.Settle()

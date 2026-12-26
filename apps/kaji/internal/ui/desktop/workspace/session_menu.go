@@ -105,9 +105,15 @@ func chatHeader(cx *core.Scope, app *state.AppState, conv *chat.ConversationStat
 						},
 						motion.MenuItem{
 							TestID:   "chat-more-export",
-							Icon:     lucide.Download,
+							Icon:     lucide.Copy,
 							TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
 							OnSelect: app.CopyActiveConversation,
+						},
+						motion.MenuItem{
+							TestID:   "chat-more-save",
+							Icon:     lucide.Download,
+							TextFunc: func() string { return locales.ChatSaveFile(cx) },
+							OnSelect: app.SaveActiveConversation,
 						},
 						motion.MenuItem{
 							TestID:   "chat-more-import",

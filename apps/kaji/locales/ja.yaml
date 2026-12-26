@@ -1699,7 +1699,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
-  message: 会話を Markdown でエクスポート
+  message: 会話を Markdown でコピー
+chatSaveFile:
+  message: 会話をファイルに保存…
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -2627,6 +2629,10 @@ boardModel:
   message: モデル
 boardBaseBranch:
   message: ベースブランチ
+boardPause:
+  message: "自動で開始しない時間帯"
+boardPausedUntil:
+  message: "{time} まで停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:
@@ -2645,6 +2651,26 @@ boardCardAddToProject:
   message: "GitHub プロジェクトに追加"
 boardCardByHand:
   message: "手動で開始"
+boardIssues:
+  message: "リポジトリの Issue を取り込む"
+boardIssuesLabel:
+  message: "このラベルが付いたものだけ"
+boardIssuesWrite:
+  message: "カードの完了時に Issue を閉じ、カードから Issue を作成できるようにする"
+boardIssuesSync:
+  message: "新しい Issue を確認"
+boardIssuesFailed:
+  message: "Issue を同期できませんでした: {error}"
+boardIssuesMore:
+  message: "新しい未解決の Issue だけを取り込みました。ラベルで絞り込めます。"
+boardCardClosesIssue:
+  message: "完了すると {issue} を閉じます"
+boardCardClosingIssue:
+  message: "{issue} を閉じています…"
+boardCardNewIssue:
+  message: "Issue を作成"
+boardCardNewIssueAsk:
+  message: "このカードのタイトルと本文は、リポジトリを見られる全員に公開されます。"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
