@@ -115,7 +115,7 @@ func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	run("add", ".")
 	run("commit", "--quiet", "-m", "three")
 	head := run("rev-parse", "HEAD")
-	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Key: &backendrelease.SigningKey{}}
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Release: true}
 	fetch := func() {
 		t.Helper()
 		if _, err := s.Head(t.Context()); err != nil {
@@ -129,6 +129,12 @@ func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	b := Build{Commit: head, Version: "0.2.0.101"}
 	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != b.Version || !s.usable(t.Context(), b) {
 		t.Fatalf("version %q, %v", version, err)
+	}
+	// With a key, a build that is not published yet has to be signed.
+	signed := s
+	signed.Key = &backendrelease.SigningKey{}
+	if signed.usable(t.Context(), b) {
+		t.Fatal("an unsigned build would be released although there is a key")
 	}
 	// The release workflow took the number for an earlier commit, so the build is of no use any more.
 	run("tag", "v0.2.0.101", "HEAD~1")

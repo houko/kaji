@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +141,146 @@ func BenchmarkClassifyLink(b *testing.B) {
 	}
 }
 
+func BenchmarkSplitPlaceAndFileReference(b *testing.B) {
+	cases := []string{
+		"apps/kaji/internal/state/state.go:3284",
+		"apps/kaji/internal/chatview/links.go:12:4-28:16",
+		"apps/kaji/internal/chatview/projection.go#L42C3-L80C12",
+		"/repo/kaji/apps/kaji/internal/ui/workspace/chat_pane.go:120-145",
+		"apps/kaji/internal/ui/workspace/diff_files.go",
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink Place
+	for i := 0; i < b.N; i++ {
+		raw := cases[i%len(cases)]
+		_, at := SplitPlace(raw)
+		l := FileReference(raw, "/repo/kaji")
+		_ = l.Place.String()
+		sink = at
+	}
+	_ = sink
+}
+
+func BenchmarkUnreadEntry_2000Rows(b *testing.B) {
+	rows := makeBenchChatRows(100, 20)
+	entries := Project(rows, DisplayCollapseTurns, false, nil)
+	lastSeq := rows[len(rows)-1].Sequence
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// Alternate between unread near tail (80%) and all-read (20%).
+		if i%5 == 0 {
+			if got := UnreadEntry(entries, lastSeq, lastSeq); got != "" {
+				b.Fatalf("expected empty, got %q", got)
+			}
+		} else {
+			if got := UnreadEntry(entries, lastSeq-40, lastSeq); got == "" {
+				b.Fatal("expected unread entry")
+			}
+		}
+	}
+}
+
+func BenchmarkSummarize_100Calls_WithFailed(b *testing.B) {
+	rows := makeBenchChatRows(1, 102)
+	calls := rows[1 : len(rows)-1]
+	exit1 := 1
+	exit0 := 0
+	for i := range calls {
+		if calls[i].Item.Type != protocol.TimelineToolCall {
+			continue
+		}
+		if i%7 == 0 {
+			calls[i].Item.ToolStatus = protocol.ToolCallFailed
+		} else if calls[i].Item.Detail != nil && calls[i].Item.Detail.Type == protocol.ToolDetailShell {
+			if i%3 == 0 {
+				calls[i].Item.Detail.ExitCode = &exit1
+			} else {
+				calls[i].Item.Detail.ExitCode = &exit0
+			}
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		s := Summarize(calls)
+		if s.Failed == 0 {
+			b.Fatal("expected failed calls")
+		}
+	}
+}
+
+func BenchmarkProjectCollapseTurns_2000Rows_ClonedSliceStream(b *testing.B) {
+	base := makeBenchChatRows(100, 20)
+	exit1 := 1
+	for i := range base {
+		if base[i].Item.Type == protocol.TimelineToolCall && i%13 == 0 {
+			base[i].Item.ToolStatus = protocol.ToolCallFailed
+		} else if base[i].Item.Detail != nil && base[i].Item.Detail.Type == protocol.ToolDetailShell && i%11 == 0 {
+			base[i].Item.Detail.ExitCode = &exit1
+		}
+	}
+	// Insert a cut-short turn row before the latest turn.
+	base[len(base)-21].Item = protocol.TimelineItem{
+		Type:           protocol.TimelineTurnInterrupted,
+		TurnID:         base[len(base)-21].Item.TurnID,
+		Interrupted:    protocol.TurnInterruptedStopped,
+		TurnDurationMs: 4200,
+	}
+	// Pre-allocate two distinct slice copies so every iteration presents a new backing pointer.
+	copyA := make([]protocol.TimelineRow, len(base))
+	copyB := make([]protocol.TimelineRow, len(base))
+	copy(copyA, base)
+	copy(copyB, base)
+	slicesPair := [2][]protocol.TimelineRow{copyA, copyB}
+	tokens := [2]string{"Streaming token A", "Streaming token B"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rows := slicesPair[i&1]
+		rows[len(rows)-1].Item.Text = tokens[(i>>1)&1]
+		entries := Project(rows, DisplayCollapseTurns, true, nil)
+		if len(entries) == 0 {
+			b.Fatal("expected entries")
+		}
+	}
+}
+
+func BenchmarkPhoneSteps_100Rows(b *testing.B) {
+	rows := makeBenchChatRows(1, 102)
+	calls := rows[1 : len(rows)-1]
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		steps := Steps(calls)
+		failed := 0
+		for j := range steps {
+			if steps[j].Failed() {
+				failed++
+			}
+		}
+		if len(steps) == 0 || failed < 0 {
+			b.Fatal("unexpected")
+		}
+	}
+}
+
+func BenchmarkLineDelta(b *testing.B) {
+	prefix := strings.Repeat("func unchangedLine() int { return 42 }\n", 80)
+	suffix := strings.Repeat("var tailValue = true\n", 80)
+	before := prefix + "old1\nold2\nold3\n" + suffix
+	after := prefix + "new1\nnew2\nnew3\nnew4\nnew5\n" + suffix
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		add, rem := LineDelta(before, after)
+		if add != 5 || rem != 3 {
+			b.Fatalf("got +%d -%d", add, rem)
+		}
+	}
+}
+
 func TestClassifyLinkAndDirectSearchFastPathParity(t *testing.T) {
 	cases := []struct {
 		href string
@@ -159,17 +300,151 @@ func TestClassifyLinkAndDirectSearchFastPathParity(t *testing.T) {
 		}
 	}
 	searchCases := map[string]bool{
-		"web_search":      true,
-		"WEB_SEARCH":      true,
-		"mcp__web_search": true,
-		"  llm_context ":  true,
+		"web_search":       true,
+		"WEB_SEARCH":       true,
+		"mcp__web_search":  true,
+		"  llm_context ":   true,
 		"tool.LLM_Context": true,
-		"myweb_search":    false,
-		"search":          false,
+		"myweb_search":     false,
+		"search":           false,
 	}
 	for name, want := range searchCases {
 		if got := isDirectSearchTool(name); got != want {
 			t.Errorf("isDirectSearchTool(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestPass6ChatviewParity(t *testing.T) {
+	// 1. SplitPlace / Place.String / overflow / FileReference parity.
+	placeCases := []struct {
+		raw      string
+		wantBase string
+		want     Place
+		wantStr  string
+	}{
+		{"a.go:12", "a.go", Place{Line: 12}, ":12"},
+		{"a.go:12:4", "a.go", Place{Line: 12, Column: 4}, ":12:4"},
+		{"a.go:12-20", "a.go", Place{Line: 12, EndLine: 20}, ":12-20"},
+		{"a.go:12:4-14:2", "a.go", Place{Line: 12, Column: 4, EndLine: 14, EndColumn: 2}, ":12:4-14:2"},
+		{"a.go#L12C4-L14C2", "a.go", Place{Line: 12, Column: 4, EndLine: 14, EndColumn: 2}, ":12:4-14:2"},
+		{"a.go:12-5", "a.go", Place{Line: 12}, ":12"},
+		{"a.go:12:4-12:2", "a.go", Place{Line: 12, Column: 4}, ":12:4"},
+		{"a.go:0", "a.go", Place{}, ""},
+		{"a.go:999999999999999999999999999", "a.go:999999999999999999999999999", Place{}, ""},
+		{"a.go#L999999999999999999999999999", "a.go#L999999999999999999999999999", Place{}, ""},
+		{"a.go#notaline", "a.go#notaline", Place{}, ""},
+	}
+	for _, tc := range placeCases {
+		gotBase, gotPlace := SplitPlace(tc.raw)
+		if gotBase != tc.wantBase || gotPlace != tc.want {
+			t.Errorf("SplitPlace(%q) = (%q, %+v), want (%q, %+v)", tc.raw, gotBase, gotPlace, tc.wantBase, tc.want)
+		}
+		if s := gotPlace.String(); s != tc.wantStr {
+			t.Errorf("Place(%+v).String() = %q, want %q", gotPlace, s, tc.wantStr)
+		}
+	}
+
+	// 2. LineDelta zero-alloc parity vs strings.Split reference.
+	refDelta := func(before, after string) (int, int) {
+		split := func(s string) []string {
+			if s == "" {
+				return nil
+			}
+			return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		}
+		a, b := split(before), split(after)
+		for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+			a, b = a[1:], b[1:]
+		}
+		for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+			a, b = a[:len(a)-1], b[:len(b)-1]
+		}
+		return len(b), len(a)
+	}
+	samples := []string{"", "\n", "\n\n", "a", "a\n", "a\nb", "a\nb\n", "a\nc\nb\n", "x\na\nb\ny\n", "a\n\nb\n"}
+	for _, a := range samples {
+		for _, b := range samples {
+			ga, gr := LineDelta(a, b)
+			wa, wr := refDelta(a, b)
+			if ga != wa || gr != wr {
+				t.Errorf("LineDelta(%q, %q) = (+%d,-%d), want (+%d,-%d)", a, b, ga, gr, wa, wr)
+			}
+		}
+	}
+
+	// 3. Steps contiguous + discontiguous read merging around Todo updates.
+	readRow := func(seq int64, f string) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "Read", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailRead, FilePath: f}}}
+	}
+	todoRow := func(seq int64, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineTodo, Todos: []protocol.TodoItem{{ID: "1", Content: text}}}}
+	}
+	stepRows := []protocol.TimelineRow{readRow(1, "a.go"), readRow(2, "b.go"), todoRow(3, "t1"), readRow(4, "c.go"), todoRow(5, "t2"), readRow(6, "d.go")}
+	steps := Steps(stepRows)
+	if len(steps) != 3 || len(steps[0].Rows) != 2 || len(steps[1].Rows) != 1 || steps[1].Rows[0].Sequence != 5 || len(steps[2].Rows) != 2 || steps[2].Rows[0].Sequence != 4 || steps[2].Rows[1].Sequence != 6 {
+		t.Fatalf("unexpected Steps: %+v", steps)
+	}
+
+	// 4. UnreadEntry binary search parity against linear reference.
+	refUnread := func(entries []Entry, read, opened int64) string {
+		for i := range entries {
+			e := &entries[i]
+			first := e.HostSeq + 1
+			switch e.Kind {
+			case EntryToolGroup:
+				first = e.Calls[0].Sequence
+			case EntryRow:
+				first = e.Row.Sequence
+			}
+			if first > opened {
+				return ""
+			}
+			if first > read && !(e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineUserMessage) {
+				return e.Key
+			}
+		}
+		return ""
+	}
+	rows := makeBenchChatRows(20, 10)
+	for _, disp := range []Display{DisplayFull, DisplayCollapseToolCalls, DisplayCollapseTurns} {
+		entries := Project(rows, disp, false, func(seq int64) bool { return seq%40 == 1 })
+		for read := int64(0); read <= 210; read += 7 {
+			for opened := read; opened <= 210; opened += 11 {
+				got := UnreadEntry(entries, read, opened)
+				want := refUnread(entries, read, opened)
+				if got != want {
+					t.Fatalf("UnreadEntry(disp=%s, read=%d, opened=%d) = %q, want %q", disp, read, opened, got, want)
+				}
+			}
+		}
+	}
+
+	// 5. Cache invalidates on in-place Detail.ExitCode and Item.Interrupted changes, and hits on cloned slices.
+	base := makeBenchChatRows(5, 20) // 100 rows
+	exit0, exit1 := 0, 1
+	for i := range base {
+		if base[i].Item.Detail != nil && base[i].Item.Detail.Type == protocol.ToolDetailShell {
+			base[i].Item.Detail.ExitCode = &exit0
+		}
+	}
+	p1 := Project(base, DisplayCollapseTurns, true, nil)
+	cloned := make([]protocol.TimelineRow, len(base))
+	copy(cloned, base)
+	cloned[len(cloned)-1].Item.Text = "next token"
+	p2 := Project(cloned, DisplayCollapseTurns, true, nil)
+	if len(p2) != len(p1) || p2[len(p2)-1].Row.Item.Text != "next token" {
+		t.Fatalf("cloned slice cache mismatch")
+	}
+	// Mutate a settled shell ExitCode in place -> Summary.Failed must reflect it.
+	for i := 1; i < 19; i++ {
+		if cloned[i].Item.Detail != nil && cloned[i].Item.Detail.Type == protocol.ToolDetailShell {
+			cloned[i].Item.Detail.ExitCode = &exit1
+			break
+		}
+	}
+	p3 := Project(cloned, DisplayCollapseTurns, true, nil)
+	if p3[1].Summary.Failed == 0 {
+		t.Fatalf("expected cache to invalidate on ExitCode mutation, got Summary=%+v", p3[1].Summary)
 	}
 }

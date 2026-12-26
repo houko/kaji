@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -377,4 +378,64 @@ func TestArchiveSaysThatTheWorkspaceWasRestoredMeanwhile(t *testing.T) {
 	if err := <-archived; err == nil || !strings.Contains(err.Error(), f.ws.ID+" was restored") {
 		t.Fatalf("archive = %v", err)
 	}
+}
+
+// A teardown may take a minute, and somebody may open the worktree again as another workspace meanwhile.
+func TestWorktreeOpenedDuringTheTeardownStays(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%v", force), func(t *testing.T) {
+			signals := t.TempDir()
+			started, finish := filepath.Join(signals, "started"), filepath.Join(signals, "finish")
+			f := newRemovalFixture(t, "touch '"+started+"'; while [ ! -e '"+finish+"' ]; do sleep 0.05; done")
+			archived := make(chan error, 1)
+			go func() {
+				_, err := f.cl.ArchiveWorkspaceWithWorktree(f.ctx, f.ws.ID, force)
+				archived <- err
+			}()
+			waitFor(t, "the teardown to start", func() bool { _, err := os.Stat(started); return err == nil })
+			if _, err := f.cl.CreateWorkspace(f.ctx, protocol.CreateWorkspaceRequest{ProjectID: f.ws.ProjectID, Cwd: f.ws.Cwd}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(finish, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-archived; err != nil {
+				t.Errorf("archive = %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(f.ws.Cwd, "README.md")); err != nil {
+				t.Errorf("the worktree of the other workspace was deleted: %v", err)
+			}
+			if got := f.current(); !got.Archived || got.WorktreeRemovalError != nil {
+				t.Errorf("the workspace is archived=%v with %+v", got.Archived, got.WorktreeRemovalError)
+			}
+		})
+	}
+}
+
+// While the daemon cannot list its workspaces it does not know who uses a worktree.
+func TestWorktreeStaysWhileTheWorkspacesCannotBeListed(t *testing.T) {
+	f := newRemovalFixture(t, "true")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.home, "kaji.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// SQLite lets a text key be NULL, which ends the reading of the whole list.
+	if _, err := db.ExecContext(f.ctx, `INSERT INTO workspaces (id, cwd, data, updated_at) VALUES (NULL, '', '{}', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.cl.ArchiveWorkspaceWithWorktree(f.ctx, f.ws.ID, true); err == nil || !strings.Contains(err.Error(), "could not tell whether another workspace uses") {
+		t.Errorf("archive = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.ws.Cwd, "README.md")); err != nil {
+		t.Fatalf("the worktree was deleted: %v", err)
+	}
+	if _, err := db.ExecContext(f.ctx, `DELETE FROM workspaces WHERE id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	f.archive(true)
+	f.removed()
 }

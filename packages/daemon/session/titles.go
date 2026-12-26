@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -15,9 +16,12 @@ import (
 
 // TitleRequest is what a title generator gets: the session's first prompt and reply, its directory and the model it runs on.
 type TitleRequest struct {
-	Cwd            string
-	Prompt         string
-	Reply          string
+	Cwd    string
+	Prompt string
+	Reply  string
+	// Title and History, the end of the conversation, are set in place of Prompt and Reply to ask whether Title still fits: the answer is Title itself when it does.
+	Title          string
+	History        string
 	Provider       string
 	Model          string
 	ThinkingOption string
@@ -33,12 +37,25 @@ var (
 	ErrTitleChanged = errors.New("the title changed while a new one was being generated")
 )
 
+// titleFollowTurns is after how many turns a title that follows the conversation is looked at again.
+const titleFollowTurns = 4
+
 // autoTitleTimeout bounds one background title generation, leaving the generator's own deadline room to report.
 const autoTitleTimeout = 6 * time.Minute
 
 // SetTitleGenerator registers the model that writes session titles after the first turn and on regenerate. Without one, sessions keep the title cut from their first prompt.
 func (m *Manager) SetTitleGenerator(gen TitleGenerator) {
 	m.titleGen.Store(&gen)
+}
+
+// SetTitlesFollow says when the titles of long sessions follow their conversation; nil is never.
+func (m *Manager) SetTitlesFollow(on func() bool) {
+	m.titlesFollow.Store(&on)
+}
+
+func (m *Manager) titlesDoFollow() bool {
+	p := m.titlesFollow.Load()
+	return p != nil && *p != nil && (*p)()
 }
 
 func (m *Manager) titleGenerator() TitleGenerator {
@@ -70,7 +87,7 @@ func promptTitle(text string, attachments []protocol.SessionAttachment) string {
 	return protocol.DeriveSessionTitle(text)
 }
 
-// scheduleAutoTitle generates a title in the background after a completed turn of a session whose title Kaji still owns, once per session per daemon run. Side chats keep the title cut from their question.
+// scheduleAutoTitle generates a title in the background after a completed turn of a session whose title Kaji still owns, once per session per daemon run, and looks at it again every few turns when titles follow the conversation. Side chats keep the title cut from their question.
 func (m *Manager) scheduleAutoTitle(snap protocol.SessionSnapshot) {
 	if snap.SideChatOf != "" || snap.Provider == demoProviderID || snap.UserTitled() || m.titleGenerator() == nil {
 		return
@@ -82,14 +99,23 @@ func (m *Manager) scheduleAutoTitle(snap protocol.SessionSnapshot) {
 	la.mu.Lock()
 	tried := la.titleTried
 	la.titleTried = true
+	la.turnsSinceTitle++
+	follow := tried && la.turnsSinceTitle >= titleFollowTurns && !la.titleReported && m.titlesDoFollow()
+	if follow || !tried {
+		la.turnsSinceTitle = 0
+	}
 	la.mu.Unlock()
-	if tried {
+	if tried && !follow {
 		return
+	}
+	write := m.autoTitle
+	if follow {
+		write = m.followTitle
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), autoTitleTimeout)
 		defer cancel()
-		if err := m.autoTitle(ctx, snap); err != nil {
+		if err := write(ctx, snap); err != nil {
 			log.Printf("session %s: keeping its title: %v", snap.ID, err)
 		}
 	}()
@@ -106,6 +132,24 @@ func (m *Manager) autoTitle(ctx context.Context, snap protocol.SessionSnapshot) 
 	}
 	title, err := m.generateTitle(ctx, snap, prompt, reply)
 	if err != nil {
+		return err
+	}
+	_, err = m.applyGeneratedTitle(snap.ID, snap.Title, title, false)
+	if errors.Is(err, ErrTitleChanged) || errors.Is(err, ErrUserTitle) {
+		return nil
+	}
+	return err
+}
+
+// followTitle gives a session a new title when its conversation is no longer about what the present one says.
+func (m *Manager) followTitle(ctx context.Context, snap protocol.SessionSnapshot) error {
+	rows, _, err := m.store.FetchTimelineBefore(snap.ID, math.MaxInt64, recapRows, false)
+	if err != nil {
+		return err
+	}
+	history := BuildContextHandoff(rows, ContextHandoffOptions{SessionID: snap.ID, BudgetTokens: recapHistoryTokens, Header: "The end of the conversation, oldest first."})
+	title, err := m.runTitleGenerator(ctx, TitleRequest{Cwd: snap.Cwd, Title: snap.Title, History: history, Provider: snap.Provider, Model: snap.Model, ThinkingOption: snap.ThinkingOption})
+	if err != nil || title == snap.Title {
 		return err
 	}
 	_, err = m.applyGeneratedTitle(snap.ID, snap.Title, title, false)
@@ -139,11 +183,15 @@ func (m *Manager) RegenerateTitle(ctx context.Context, sessionID string, force b
 }
 
 func (m *Manager) generateTitle(ctx context.Context, snap protocol.SessionSnapshot, prompt, reply string) (string, error) {
+	return m.runTitleGenerator(ctx, TitleRequest{Cwd: snap.Cwd, Prompt: prompt, Reply: reply, Provider: snap.Provider, Model: snap.Model, ThinkingOption: snap.ThinkingOption})
+}
+
+func (m *Manager) runTitleGenerator(ctx context.Context, req TitleRequest) (string, error) {
 	gen := m.titleGenerator()
 	if gen == nil {
 		return "", errors.New("title generation is not available")
 	}
-	title, err := gen(ctx, TitleRequest{Cwd: snap.Cwd, Prompt: prompt, Reply: reply, Provider: snap.Provider, Model: snap.Model, ThinkingOption: snap.ThinkingOption})
+	title, err := gen(ctx, req)
 	if err != nil {
 		return "", err
 	}

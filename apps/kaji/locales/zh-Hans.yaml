@@ -80,6 +80,12 @@ hostAdd:
   message: 添加主机
 hostPair:
   message: 配对设备
+hostRemoveTitle:
+  message: "移除 {name}？"
+hostRemoveText:
+  message: "那边的 Kaji 会继续运行，以后可以重新添加。"
+hostRemovePairedText:
+  message: "那边的 Kaji 会继续运行。要再次连接，需要重新配对。"
 hostRemove:
   message: 移除主机
 machineLoad:
@@ -916,6 +922,10 @@ terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
+settingsTranslateReplies:
+  message: "翻译回复"
+settingsTranslateRepliesDetail:
+  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1070,6 +1080,8 @@ settingsAllOff:
   message: "均未开启"
 settingsEnabledCount:
   message: "已开启 {count} 项"
+settingsHostReading:
+  message: "正在读取这台主机的设置"
 settingsGroupSessions:
   message: 会话
 settingsGroupCode:
@@ -1296,6 +1308,10 @@ voiceModeToggle:
   message: 双工语音模式（听写自动发送并朗读回复）
 voiceServerSTTToggle:
   message: 优先使用麦克风 + 服务端 Whisper STT
+voiceSpeechToText:
+  message: "语音转文字"
+voiceTextToSpeech:
+  message: "文字转语音"
 voiceTestTTS:
   message: 测试朗读
 voiceStopAudio:
@@ -2687,6 +2703,14 @@ mcpValuesHint:
   message: "每行都需要名称和值"
 mcpTest:
   message: "测试"
+mcpSignIn:
+  message: "登录"
+mcpSignOut:
+  message: "退出登录"
+mcpNeedsSignIn:
+  message: "需要登录"
+mcpSigningIn:
+  message: "请在浏览器打开的页面上登录"
 mcpTesting:
   message: "正在测试…"
 mcpWorks:
@@ -2729,6 +2753,12 @@ terminalSplitRight:
   message: 向右拆分
 terminalSplitDown:
   message: 向下拆分
+terminalCloseTitle:
+  message: "关闭终端？"
+terminalCloseRunning:
+  message: "仍有程序在运行，关闭终端会结束它。"
+terminalCloseRunningNamed:
+  message: "仍在运行：{names}。关闭终端会结束它。"
 terminalClosePane:
   message: 关闭窗格
 terminalSwapNext:
@@ -2779,6 +2809,12 @@ accessOnline:
   message: 在线
 accessOffline:
   message: 离线
+accessRevokeTitle:
+  message: "撤销 {name} 的访问？"
+accessRevokeDeviceText:
+  message: "它会断开连接，需要重新配对。"
+accessRevokeMCPText:
+  message: "它的密钥会失效。"
 accessRevoke:
   message: 撤销访问
 accessInviteTitle:
@@ -3201,6 +3237,8 @@ providerUpdateBadge:
   message: "可更新"
 providerUpdateAvailable:
   message: "有可用更新：{version}"
+providerBasedOn:
+  message: "基于 {name}"
 providerUpToDate:
   message: "已是最新版本"
 providerUpdateUnknown:
@@ -3825,6 +3863,10 @@ metadataRecaps:
   message: "返回时显示概要"
 metadataRecapsHint:
   message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+metadataTitlesFollow:
+  message: "标题跟随对话"
+metadataTitlesFollowHint:
+  message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
 metadataInstructions:
@@ -4245,6 +4287,14 @@ daemonKeepRunning:
   message: "退出后保持运行"
 daemonKeepRunningDetail:
   message: "关闭 Kaji 后会话继续工作"
+settingsProxy:
+  message: "网络代理"
+settingsProxyDetail:
+  message: "此主机上的会话、终端和 Kaji 都通过它访问互联网。"
+settingsProxyPasswordSaved:
+  message: "密码已保存在主机上。"
+settingsProxyBypass:
+  message: "直接访问的主机"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:
@@ -4653,6 +4703,8 @@ pluginsActions:
   message: "操作"
 browserSessionTab:
   message: 由会话打开
+browserMiniOpen:
+  message: "{page}：在浏览器面板中打开"
 browserViewportReset:
   message: 重置视口
 linkOpenInKaji:
@@ -4799,6 +4851,44 @@ skillsBundleKeep:
   message: 保留
 skillsBundleFolders:
   message: "安装位置：{folders}"
+skillsRepoTitle:
+  message: "来自仓库的技能"
+skillsRepoPlaceholder:
+  message: "owner/repo 或仓库地址"
+skillsRepoLook:
+  message: "查看技能"
+skillsRepoUpdate:
+  message: "检查更新"
+skillsRepoEdited:
+  message: "已在此主机上修改"
+skillsRepoAt:
+  message: "提交 {commit}，{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {安装} other {安装 # 个技能}}"
+skillsRepoCurrent:
+  message: "已安装，没有新的更改"
+skillsRepoChanges:
+  message: "已安装；之后的更改：{files}"
+skillsRepoExecutable:
+  message: "可执行"
+skillsRepoOmitted:
+  message: "未显示：不是文本或内容过长（{size}）"
+skillsRepoRemoveTitle:
+  message: "移除 {name}？"
+skillsRepoRemoveText:
+  message: "主机上的技能文件夹会被删除，其中的修改也会丢失。"
+skillsRepoProblemName:
+  message: "它的名称或其中的文件名无法使用"
+skillsRepoProblemBundled:
+  message: "Kaji 自带同名技能"
+skillsRepoProblemTaken:
+  message: "已安装另一个同名技能"
+skillsRepoProblemEdited:
+  message: "已在此主机上修改；要重新安装，请先移除"
+skillsRepoProblemTwice:
+  message: "仓库中有另一个同名技能"
+skillsRepoProblemTooLarge:
+  message: "文件过多或过大"
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
@@ -6007,9 +6097,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "无法打开 {host} 的端口 {port}：{error}"
 voiceSTTEndpoint:
-  message: STT 接口地址
+  message: 语音转文字接口地址
 voiceTTSEndpoint:
-  message: TTS 接口地址
+  message: 文字转语音接口地址
 pushTokenLabel:
   message: 推送令牌
 pushWebhookURLLabel:
@@ -6244,12 +6334,28 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopFit:
+  message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopLocked:
+  message: "{host} 已锁定"
+remoteDesktopUnlockHint:
+  message: "用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。"
+remoteDesktopUnlockRefused:
+  message: "用户名或密码不正确。"
+remoteDesktopUnlockUser:
+  message: "用户名"
+remoteDesktopUnlockPassword:
+  message: "密码"
+remoteDesktopUnlock:
+  message: "解锁"
+remoteDesktopUnlockCanceled:
+  message: "那台电脑仍然锁定。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:

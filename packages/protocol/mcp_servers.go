@@ -19,6 +19,12 @@ const (
 	MsgMcpServerDeleteResp = "mcp_server.delete.response"
 	MsgMcpServerTestReq    = "mcp_server.test.request"
 	MsgMcpServerTestResp   = "mcp_server.test.response"
+	MsgMcpSignInStartReq   = "mcp_server.sign_in.start.request"
+	MsgMcpSignInStartResp  = "mcp_server.sign_in.start.response"
+	MsgMcpSignInFinishReq  = "mcp_server.sign_in.finish.request"
+	MsgMcpSignInFinishResp = "mcp_server.sign_in.finish.response"
+	MsgMcpSignOutReq       = "mcp_server.sign_out.request"
+	MsgMcpSignOutResp      = "mcp_server.sign_out.response"
 )
 
 // SharedMcpServer is an MCP server of the daemon or of one project (Scope and ScopeID as for a secret, without the workspace scope). A project's server replaces the daemon's of the same name, and one of a session or its profile replaces both. "${NAME}" in its command, arguments, environment, URL and headers stands for the value of the workspace's secret of that name.
@@ -29,6 +35,8 @@ type SharedMcpServer struct {
 	Disabled  bool            `json:"disabled,omitempty"`
 	Config    McpServerConfig `json:"config"`
 	UpdatedAt time.Time       `json:"updatedAt,omitzero"`
+	// SignedIn means the daemon keeps a sign-in to it. Only the daemon sets it.
+	SignedIn bool `json:"signedIn,omitempty"`
 }
 
 var mcpServerNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -137,4 +145,36 @@ type McpServerTestRequest struct {
 type McpServerTestResponse struct {
 	Tools []string `json:"tools"`
 	Error string   `json:"error,omitempty"`
+	// NeedsSignIn means the server works once somebody signed in to it (McpSignInStartRequest).
+	NeedsSignIn bool `json:"needsSignIn,omitempty"`
+}
+
+// McpSignInStartRequest begins to sign in to a saved server with OAuth. RedirectURL is where the user's browser returns to: an address the client serves on the computer the browser runs on, which need not be the daemon's.
+type McpSignInStartRequest struct {
+	Scope       SecretScope `json:"scope"`
+	ScopeID     string      `json:"scopeId,omitempty"`
+	Name        string      `json:"name"`
+	RedirectURL string      `json:"redirectUrl"`
+}
+
+// McpSignInStartResponse holds the page to open in the browser.
+type McpSignInStartResponse struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// McpSignInFinishRequest hands over what the browser brought to the redirect address. The daemon answers with a McpServerTestResponse.
+type McpSignInFinishRequest struct {
+	ID    string `json:"id"`
+	Code  string `json:"code,omitempty"`
+	State string `json:"state,omitempty"`
+	Iss   string `json:"iss,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// McpSignOutRequest drops the sign-in to a server.
+type McpSignOutRequest struct {
+	Scope   SecretScope `json:"scope"`
+	ScopeID string      `json:"scopeId,omitempty"`
+	Name    string      `json:"name"`
 }

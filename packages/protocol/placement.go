@@ -137,7 +137,7 @@ const (
 // HostLoad is how busy a machine is, measured against its caps.
 type HostLoad struct {
 	Cores int `json:"cores"`
-	// CPUPercent is the higher of the busy share of all cores and the one-minute load average per core, smoothed over some seconds. It goes above 100 when work waits for a core.
+	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent    *float64 `json:"cpuPercent"`
 	MemoryPercent *float64 `json:"memoryPercent"`
 	// DiskFree is the free space of the fullest volume with workspaces.

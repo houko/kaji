@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/nsgo-dev/nsgo/base/datatable"
@@ -60,11 +61,12 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		table()
 		cx.Untrack(func() { cx.Post(reveal) })
 	})
+	cols := core.NewMemoFunc(cx, func() []datatable.Column { return tableColumns(table()) }, nil).Get
 	return datatable.DataTable{
 		TestID:          "editor-table-preview",
 		Ref:             grid,
 		Label:           filepath.Base(file),
-		Columns:         func() []datatable.Column { return tableColumns(table()) },
+		Columns:         cols,
 		RowCount:        func() int { return len(table().Rows) },
 		Text:            func(row, column int) string { return table().Cell(row, column) },
 		RowHeight:       officeRowHeight,
@@ -73,7 +75,7 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 		CellRangeSelect: true,
 		NoMoveColumns:   true,
 		CellTooltip: func(row, column int) string {
-			if text := core.Untracked(cx, table).Cell(row, column); strings.Contains(text, "\n") || runewidth.StringWidth(text) > tableColumnChars {
+			if text := core.Untracked(cx, table).Cell(row, column); strings.Contains(text, "\n") || cellDisplayWidth(text) > tableColumnChars {
 				return text
 			}
 			return ""
@@ -92,25 +94,40 @@ func tableGrid(cx *core.Scope, app *state.AppState, file string, table func() *d
 	}
 }
 
+// cellDisplayWidth returns runewidth.StringWidth(s) with a fast path for printable ASCII strings.
+func cellDisplayWidth(s string) int {
+	for i := 0; i < len(s); i++ {
+		if b := s[i]; b < 0x20 || b >= 0x7f {
+			return runewidth.StringWidth(s)
+		}
+	}
+	return len(s)
+}
+
 // tableColumns are the columns of table, as wide as their first rows need. Columns of numbers stand at the right. A column without a title gets its letter.
 func tableColumns(table *delimited.Table) []datatable.Column {
 	out := make([]datatable.Column, table.Columns)
+	sampleRows := min(len(table.Rows), tableSample)
 	for i := range out {
 		c := datatable.Column{Key: office.ColumnName(i), MinWidth: 32, FitPadding: 20}
 		if i < len(table.Header) {
 			c.Title = strings.TrimSpace(table.Header[i])
 		}
-		chars, numbers, words := runewidth.StringWidth(c.Title), 0, 0
-		for row := range min(len(table.Rows), tableSample) {
+		chars, numbers, words := cellDisplayWidth(c.Title), 0, 0
+		for row := range sampleRows {
 			text := table.Cell(row, i)
 			if text == "" {
 				continue
 			}
-			chars = max(chars, runewidth.StringWidth(text))
-			if numberAlign(text) == "" {
-				words++
-			} else {
-				numbers++
+			if chars < tableColumnChars {
+				chars = max(chars, cellDisplayWidth(text))
+			}
+			if words == 0 {
+				if numberAlign(text) == "" {
+					words++
+				} else {
+					numbers++
+				}
 			}
 		}
 		if numbers > 0 && words == 0 {
@@ -125,11 +142,11 @@ func tableColumns(table *delimited.Table) []datatable.Column {
 // lineOffset turns a column of a line of text, in UTF-16 units, into bytes of that line, a byte order mark not counted.
 func lineOffset(text string, line, column int) int {
 	for range line - 1 {
-		_, rest, ok := strings.Cut(text, "\n")
-		if !ok {
+		nl := strings.IndexByte(text, '\n')
+		if nl < 0 {
 			return 0
 		}
-		text = rest
+		text = text[nl+1:]
 	}
 	bytes := 0
 	for i, r := range text {
@@ -138,7 +155,7 @@ func lineOffset(text string, line, column int) int {
 		}
 		column -= utf16.RuneLen(r)
 		if r != '\ufeff' || i > 0 {
-			bytes += len(string(r))
+			bytes += utf8.RuneLen(r)
 		}
 	}
 	return bytes

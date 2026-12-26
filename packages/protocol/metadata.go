@@ -14,6 +14,8 @@ type MetadataGenerationConfig struct {
 	Instructions string                       `json:"instructions,omitempty" yaml:"instructions,omitempty"`
 	// SkipRecaps switches off the recaps of sessions the user comes back to (see SessionRecap).
 	SkipRecaps bool `json:"skipRecaps,omitempty" yaml:"skip_recaps,omitempty"`
+	// TitlesFollow has the title of a long session looked at again every few turns, and changed when the conversation is about something else by then.
+	TitlesFollow bool `json:"titlesFollow,omitempty" yaml:"titles_follow,omitempty"`
 }
 
 // MetadataGenerationProvider is one candidate in a Manual metadata generation list. Model and ThinkingOptionID are optional; an empty Model uses the provider's default model.
@@ -73,6 +75,8 @@ type MetadataTranslateRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
 	Language  string `json:"language"`
+	// Automatic says that nobody pressed for it: a reply that is in Language already comes back as it is, without asking the model.
+	Automatic bool `json:"automatic,omitempty"`
 }
 
 // MetadataTranslateResponse carries the translation. Its code blocks, inline code, link addresses and file paths are those of the original.

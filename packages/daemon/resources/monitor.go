@@ -72,8 +72,10 @@ type Monitor struct {
 	onBattery   *bool
 	idleSeconds *int64
 	powerAt     time.Time
-	// load is the last answer of Load.
+	// load is the last machine status that Load read or took over.
 	load protocol.MachineStatus
+	// loadCPU has the baseline of Load alone. The one in cpu moves with every reader, so a reading there may cover just the last second.
+	loadCPU cpuBusy
 
 	mu       sync.Mutex
 	tracker  *pressureTracker
@@ -111,7 +113,7 @@ func (m *Monitor) MachineStatus(ctx context.Context) protocol.MachineStatus {
 	return st
 }
 
-// Load is MachineStatus without the battery and input idle readings, cheap enough to be asked every few seconds for good.
+// Load is MachineStatus without the battery and input idle readings, cheap enough to be asked every few seconds for good. Its CPU reading covers the time since the previous Load, whoever else read the machine in between.
 func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 	m.machineMu.Lock()
 	defer m.machineMu.Unlock()
@@ -121,7 +123,11 @@ func (m *Monitor) Load(ctx context.Context) protocol.MachineStatus {
 	if time.Since(m.load.CollectedAt) >= machineCacheTTL {
 		m.load = m.readMachine(ctx)
 	}
-	return m.load
+	st := m.load
+	if v, ok := m.loadCPU.read(ctx, m.sys); ok {
+		st.CPUBusyPercent = &v
+	}
+	return st
 }
 
 // readMachine reads every field but those of readPower, which run external commands on macOS: the sampler and clients that ask every second must stay cheap. The CPU reading is a counter read, so the sampler also keeps its baseline fresh.

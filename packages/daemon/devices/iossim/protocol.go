@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
+	"strconv"
 )
 
 // Kinds of Op.
@@ -61,8 +63,30 @@ func writeAnswer(w io.Writer, kind byte, parts ...[]byte) error {
 	for _, p := range parts {
 		n += len(p)
 	}
-	head := binary.BigEndian.AppendUint32([]byte{kind}, uint32(n))
-	for _, p := range append([][]byte{head}, parts...) {
+	var head [5]byte
+	head[0] = kind
+	binary.BigEndian.PutUint32(head[1:], uint32(n))
+	if n == 0 {
+		_, err := w.Write(head[:])
+		return err
+	}
+	if n <= 251 {
+		var buf [256]byte
+		copy(buf[:5], head[:])
+		off := 5
+		for _, p := range parts {
+			off += copy(buf[off:], p)
+		}
+		_, err := w.Write(buf[:off])
+		return err
+	}
+	if _, err := w.Write(head[:]); err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if len(p) == 0 {
+			continue
+		}
 		if _, err := w.Write(p); err != nil {
 			return err
 		}
@@ -70,14 +94,234 @@ func writeAnswer(w io.Writer, kind byte, parts ...[]byte) error {
 	return nil
 }
 
+func writePictureAnswer(w io.Writer, pic *image.RGBA) error {
+	var head [13]byte
+	head[0] = answerPicture
+	binary.BigEndian.PutUint32(head[1:5], uint32(8+len(pic.Pix)))
+	binary.BigEndian.PutUint32(head[5:9], uint32(pic.Rect.Dx()))
+	binary.BigEndian.PutUint32(head[9:13], uint32(pic.Rect.Dy()))
+	if _, err := w.Write(head[:]); err != nil {
+		return err
+	}
+	if len(pic.Pix) == 0 {
+		return nil
+	}
+	_, err := w.Write(pic.Pix)
+	return err
+}
+
+func isSimpleJSONString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func appendOpJSON(dst []byte, op Op) ([]byte, bool) {
+	if !isSimpleJSONString(op.Op) || math.IsNaN(op.X) || math.IsInf(op.X, 0) || math.IsNaN(op.Y) || math.IsInf(op.Y, 0) {
+		return nil, false
+	}
+	dst = append(dst, `{"op":"`...)
+	dst = append(dst, op.Op...)
+	dst = append(dst, '"')
+	if op.X != 0 {
+		dst = append(dst, `,"x":`...)
+		dst = strconv.AppendFloat(dst, op.X, 'g', -1, 64)
+	}
+	if op.Y != 0 {
+		dst = append(dst, `,"y":`...)
+		dst = strconv.AppendFloat(dst, op.Y, 'g', -1, 64)
+	}
+	if op.Up {
+		dst = append(dst, `,"up":true`...)
+	}
+	if op.Usage != 0 {
+		dst = append(dst, `,"usage":`...)
+		dst = strconv.AppendUint(dst, uint64(op.Usage), 10)
+	}
+	if op.Orientation != 0 {
+		dst = append(dst, `,"orientation":`...)
+		dst = strconv.AppendInt(dst, int64(op.Orientation), 10)
+	}
+	dst = append(dst, '}', '\n')
+	return dst, true
+}
+
+func parseOpFast(raw []byte) (Op, bool) {
+	var op Op
+	n := len(raw)
+	i := 0
+	for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+		i++
+	}
+	if i >= n || raw[i] != '{' {
+		return op, false
+	}
+	i++
+	for {
+		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+			i++
+		}
+		if i >= n {
+			return op, false
+		}
+		if raw[i] == '}' {
+			i++
+			for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+				i++
+			}
+			return op, i == n
+		}
+		if raw[i] != '"' {
+			return op, false
+		}
+		i++
+		kStart := i
+		for i < n && raw[i] != '"' {
+			if raw[i] == '\\' || raw[i] < 0x20 {
+				return op, false
+			}
+			i++
+		}
+		if i >= n {
+			return op, false
+		}
+		key := raw[kStart:i]
+		i++
+		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+			i++
+		}
+		if i >= n || raw[i] != ':' {
+			return op, false
+		}
+		i++
+		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+			i++
+		}
+		if i >= n {
+			return op, false
+		}
+		switch string(key) {
+		case "op":
+			if raw[i] != '"' {
+				return op, false
+			}
+			i++
+			vStart := i
+			for i < n && raw[i] != '"' {
+				if raw[i] == '\\' || raw[i] < 0x20 {
+					return op, false
+				}
+				i++
+			}
+			if i >= n {
+				return op, false
+			}
+			val := raw[vStart:i]
+			i++
+			switch string(val) {
+			case OpCapture:
+				op.Op = OpCapture
+			case OpTouch:
+				op.Op = OpTouch
+			case OpHome:
+				op.Op = OpHome
+			case OpKey:
+				op.Op = OpKey
+			case OpRotate:
+				op.Op = OpRotate
+			default:
+				op.Op = string(val)
+			}
+		case "x", "y":
+			vStart := i
+			for i < n && raw[i] != ',' && raw[i] != '}' && raw[i] != ' ' && raw[i] != '\t' && raw[i] != '\r' && raw[i] != '\n' {
+				i++
+			}
+			f, err := strconv.ParseFloat(string(raw[vStart:i]), 64)
+			if err != nil {
+				return op, false
+			}
+			if key[0] == 'x' {
+				op.X = f
+			} else {
+				op.Y = f
+			}
+		case "up":
+			if i+4 <= n && string(raw[i:i+4]) == "true" {
+				op.Up = true
+				i += 4
+			} else if i+5 <= n && string(raw[i:i+5]) == "false" {
+				op.Up = false
+				i += 5
+			} else {
+				return op, false
+			}
+		case "usage":
+			vStart := i
+			for i < n && raw[i] >= '0' && raw[i] <= '9' {
+				i++
+			}
+			if i == vStart {
+				return op, false
+			}
+			u, err := strconv.ParseUint(string(raw[vStart:i]), 10, 32)
+			if err != nil {
+				return op, false
+			}
+			op.Usage = uint32(u)
+		case "orientation":
+			vStart := i
+			if i < n && raw[i] == '-' {
+				i++
+			}
+			dStart := i
+			for i < n && raw[i] >= '0' && raw[i] <= '9' {
+				i++
+			}
+			if i == dStart {
+				return op, false
+			}
+			v, err := strconv.ParseInt(string(raw[vStart:i]), 10, 64)
+			if err != nil {
+				return op, false
+			}
+			op.Orientation = int(v)
+		default:
+			return op, false
+		}
+		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\r' || raw[i] == '\n') {
+			i++
+		}
+		if i < n && raw[i] == ',' {
+			i++
+			continue
+		}
+		if i < n && raw[i] == '}' {
+			continue
+		}
+		return op, false
+	}
+}
+
 // Call sends op over rw and reads its answer; the picture is nil for all but OpCapture.
 func Call(w io.Writer, r *bufio.Reader, op Op) (*image.RGBA, error) {
-	line, err := json.Marshal(op)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(append(line, '\n')); err != nil {
-		return nil, err
+	var stack [128]byte
+	if line, ok := appendOpJSON(stack[:0], op); ok {
+		if _, err := w.Write(line); err != nil {
+			return nil, err
+		}
+	} else {
+		line, err := json.Marshal(op)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := w.Write(append(line, '\n')); err != nil {
+			return nil, err
+		}
 	}
 	var head [5]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
@@ -87,25 +331,53 @@ func Call(w io.Writer, r *bufio.Reader, op Op) (*image.RGBA, error) {
 	if n > maxAnswer {
 		return nil, fmt.Errorf("an answer of %d bytes", n)
 	}
-	body := make([]byte, n)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return nil, err
-	}
 	switch head[0] {
 	case answerOK:
+		if n > 0 {
+			if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {
+				return nil, err
+			}
+		}
 		return nil, nil
 	case answerError:
+		body := make([]byte, n)
+		if _, err := io.ReadFull(r, body); err != nil {
+			return nil, err
+		}
 		return nil, &Refusal{string(body)}
 	case answerPicture:
-		if len(body) < 8 {
+		if n < 8 {
+			if n > 0 {
+				if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {
+					return nil, err
+				}
+			}
 			return nil, errors.New("a picture without a size")
 		}
-		w, h := int(binary.BigEndian.Uint32(body)), int(binary.BigEndian.Uint32(body[4:]))
-		pix := body[8:]
-		if w <= 0 || h <= 0 || len(pix)%(w*4) != 0 || len(pix)/(w*4) != h {
-			return nil, fmt.Errorf("%d bytes for a %dx%d picture", len(pix), w, h)
+		var dims [8]byte
+		if _, err := io.ReadFull(r, dims[:]); err != nil {
+			return nil, err
+		}
+		w, h := int(binary.BigEndian.Uint32(dims[0:4])), int(binary.BigEndian.Uint32(dims[4:8]))
+		pixLen := int(n) - 8
+		if w <= 0 || h <= 0 || pixLen%(w*4) != 0 || pixLen/(w*4) != h {
+			if pixLen > 0 {
+				if _, err := io.CopyN(io.Discard, r, int64(pixLen)); err != nil {
+					return nil, err
+				}
+			}
+			return nil, fmt.Errorf("%d bytes for a %dx%d picture", pixLen, w, h)
+		}
+		pix := make([]byte, pixLen)
+		if _, err := io.ReadFull(r, pix); err != nil {
+			return nil, err
 		}
 		return &image.RGBA{Pix: pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}, nil
+	}
+	if n > 0 {
+		if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {
+			return nil, err
+		}
 	}
 	return nil, fmt.Errorf("an answer of the unknown kind %d", head[0])
 }
@@ -124,8 +396,12 @@ type screen interface {
 func serve(in io.Reader, out io.Writer, s screen) error {
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
-		var op Op
-		err := json.Unmarshal(lines.Bytes(), &op)
+		raw := lines.Bytes()
+		op, ok := parseOpFast(raw)
+		var err error
+		if !ok {
+			err = json.Unmarshal(raw, &op)
+		}
 		var pic *image.RGBA
 		if err == nil {
 			pic, err = s.do(op)
@@ -134,8 +410,7 @@ func serve(in io.Reader, out io.Writer, s screen) error {
 		case err != nil:
 			err = writeAnswer(out, answerError, []byte(err.Error()))
 		case pic != nil:
-			size := binary.BigEndian.AppendUint32(nil, uint32(pic.Rect.Dx()))
-			err = writeAnswer(out, answerPicture, binary.BigEndian.AppendUint32(size, uint32(pic.Rect.Dy())), pic.Pix)
+			err = writePictureAnswer(out, pic)
 		default:
 			err = writeAnswer(out, answerOK)
 		}

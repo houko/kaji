@@ -495,3 +495,24 @@ func TestTurnFailsWhenItsWorkerDies(t *testing.T) {
 	}
 	f.await(id, "the next turn", idle)
 }
+
+// A worker, and the agent in it, keep the environment they started with, so the next turn after a change of the proxy needs a new one.
+func TestNextTurnRunsWithTheNewProxy(t *testing.T) {
+	f := newFixture(t)
+	id := f.session("first")
+	f.await(id, "the first turn", idle)
+	before := f.workers()
+	cfg, err := f.cl.GetDaemonConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Proxy.URL = "http://127.0.0.1:7890"
+	if _, err := f.cl.SetDaemonConfig(f.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	f.send(id, "second")
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid") })
+	if after := f.workers(); len(before) != 1 || len(after) != 1 || before[0] == after[0] {
+		t.Fatalf("the worker must be a new one: %v then %v", before, after)
+	}
+}

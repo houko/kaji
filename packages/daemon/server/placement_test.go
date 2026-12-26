@@ -452,9 +452,9 @@ func TestPlacementFollowsLabelsAndTaints(t *testing.T) {
 func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	was := placementWait
-	placementWait = time.Second
-	t.Cleanup(func() { placementWait = was })
+	was, wasBusy := placementWait, placementBusyWait
+	placementWait, placementBusyWait = time.Second, 3*time.Second
+	t.Cleanup(func() { placementWait, placementBusyWait = was, wasBusy })
 	here, there, _ := newPlacedHosts(t, ctx, 8)
 	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
 	there.cpu.Store(100)
@@ -466,8 +466,67 @@ func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no host has room") || !strings.Contains(err.Error(), "Build Server: CPU is over its cap") || !strings.Contains(err.Error(), "lacks the label gpu=yes") {
 		t.Errorf("refused with %v", err)
 	}
-	if waited := time.Since(start); waited < placementWait {
+	if waited := time.Since(start); waited < placementBusyWait {
 		t.Errorf("gave up after %v", waited)
+	}
+}
+
+func TestPlacementQueuesUntilTheCPUIsFree(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	was := placementWait
+	placementWait = 100 * time.Millisecond
+	t.Cleanup(func() { placementWait = was })
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	for _, h := range []*placedHost{here, there} {
+		h.cpu.Store(82)
+	}
+	here.conn.placer.Refresh(ctx)
+	for _, h := range []*placedHost{here, there} {
+		if l := h.hostLoad(ctx); l.Reason != protocol.PlacementCPU {
+			t.Fatalf("a busy host accepts work: %+v", l)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := here.placeWorkspace(ctx, nil, here.request("Hello"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("not queued: %v", err)
+	case <-time.After(10 * placementWait):
+	}
+	here.cpu.Store(1)
+	there.cpu.Store(1)
+	if err := <-done; err != nil {
+		t.Errorf("queued work was not placed once the CPU was free: %v", err)
+	}
+}
+
+func TestLoadAverageDoesNotCloseAnIdleHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	busy, load1 := 3.0, 40.0
+	var known atomic.Bool
+	known.Store(true)
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: func() protocol.MachineStatus {
+		st := protocol.MachineStatus{Cores: 8, Load1: &load1}
+		if known.Load() {
+			st.CPUBusyPercent = &busy
+		}
+		return st
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if l := d.hostLoad(ctx); !l.Accepting || l.CPUPercent == nil || *l.CPUPercent != busy {
+		t.Errorf("an idle host with a high load average: %+v", l)
+	}
+	known.Store(false)
+	if r := d.loadReading(ctx); r.CPUPercent == nil || *r.CPUPercent != 500 {
+		t.Errorf("without a CPU reading the load average does not count: %+v", r)
 	}
 }
 
