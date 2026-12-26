@@ -75,8 +75,9 @@ type Service struct {
 	// accounts holds, by provider, a fingerprint of the credentials the cached reading was made with. A provider without one says nothing about its account, so its reading is never kept past a failed one.
 	accounts map[string]string
 	// keychainBlocked holds the keychain items the system would not hand over without asking the user.
-	furtherAccounts func() []Account
 	keychainBlocked map[string]bool
+	// furtherAccounts lists the accounts besides the first of each agent, whose quota is read too.
+	furtherAccounts func() []Account
 	// flight joins requests for the same reading, and collecting lets one reading run at a time.
 	flight     singleflight.Group
 	collecting sync.Mutex

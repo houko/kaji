@@ -636,6 +636,7 @@ func (s *AppState) LoadACPCatalog(done func([]protocol.ACPCatalogEntry, error)) 
 func (s *AppState) AddProviderAccount(agent, name string, done func(provider string, err error)) {
 	cl := s.Client()
 	if cl == nil {
+		done("", errNotConnected)
 		return
 	}
 	reads := s.providerReads
