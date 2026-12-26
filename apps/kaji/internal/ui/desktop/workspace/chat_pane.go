@@ -191,6 +191,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
 					workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}.Line(cx),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
+					suggestedReplies(cx, app, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
 						Then: func(cx *core.Scope) core.Node {

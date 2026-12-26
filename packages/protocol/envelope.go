@@ -54,6 +54,8 @@ type ClientCapabilities struct {
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
+	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
+	Storage bool `json:"storage,omitempty"`
 	// ChatBots means a bot can have a connector whose kind is a ChatService.
 	ChatBots bool `json:"chatBots,omitempty"`
 	// ChatApps means that these are also the kinds whose NeedsApp is true.
@@ -175,6 +177,8 @@ type ServerFeatures struct {
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
+	// SuggestReplies advertises session.metadata.suggest_replies.request.
+	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.

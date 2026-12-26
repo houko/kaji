@@ -526,6 +526,9 @@ var Parameters = map[string][]string{
 	"ClusterUpdateError":                {"reason"},
 	"ClusterDrainScriptsText":           {"count"},
 	"ClusterRollBackTitle":              {"version"},
+	"StorageAtLeast":                    {"size"},
+	"StorageTidy":                       {"size"},
+	"StorageTidied":                     {"size"},
 	"CliInstalledAt":                    {"path"},
 	"CliShellUpdated":                   {"file"},
 	"HostSetupReady":                    {"version"},
@@ -1202,6 +1205,9 @@ type Translation struct {
 	ClusterUpdateError                func(reason string) string
 	ClusterDrainScriptsText           func(count int) string
 	ClusterRollBackTitle              func(version string) string
+	StorageAtLeast                    func(size string) string
+	StorageTidy                       func(size string) string
+	StorageTidied                     func(size string) string
 	CliInstalledAt                    func(path string) string
 	CliShellUpdated                   func(file string) string
 	HostSetupReady                    func(version string) string
@@ -3236,6 +3242,8 @@ const (
 	textMetadataModelPlaceholder
 	textMetadataRecaps
 	textMetadataRecapsHint
+	textMetadataSuggestReplies
+	textMetadataSuggestRepliesHint
 	textMetadataTitlesFollow
 	textMetadataTitlesFollowHint
 	textSessionRecap
@@ -3514,6 +3522,19 @@ const (
 	textClusterDrainTitle
 	textClusterDrainActiveText
 	textClusterRollBackText
+	textDaemonStorage
+	textDaemonStorageShow
+	textStorageConversations
+	textStorageSearch
+	textStorageDatabase
+	textStorageCopies
+	textStorageVersions
+	textStorageProjects
+	textStorageBots
+	textStorageModels
+	textStorageOther
+	textStorageTotal
+	textStorageFree
 	textDaemonLogs
 	textDaemonViewLogs
 	textDaemonLogsTitle
@@ -3739,6 +3760,7 @@ const (
 	textQuickReplies
 	textQuickRepliesEdit
 	textQuickRepliesHint
+	textSuggestedReplies
 	textQuickReplyContinue
 	textQuickReplyGoAhead
 	textQuickReplyCommit
@@ -7280,6 +7302,8 @@ var keyOfText = [numTexts]string{
 	"metadataModelPlaceholder",
 	"metadataRecaps",
 	"metadataRecapsHint",
+	"metadataSuggestReplies",
+	"metadataSuggestRepliesHint",
 	"metadataTitlesFollow",
 	"metadataTitlesFollowHint",
 	"sessionRecap",
@@ -7558,6 +7582,19 @@ var keyOfText = [numTexts]string{
 	"clusterDrainTitle",
 	"clusterDrainActiveText",
 	"clusterRollBackText",
+	"daemonStorage",
+	"daemonStorageShow",
+	"storageConversations",
+	"storageSearch",
+	"storageDatabase",
+	"storageCopies",
+	"storageVersions",
+	"storageProjects",
+	"storageBots",
+	"storageModels",
+	"storageOther",
+	"storageTotal",
+	"storageFree",
 	"daemonLogs",
 	"daemonViewLogs",
 	"daemonLogsTitle",
@@ -7783,6 +7820,7 @@ var keyOfText = [numTexts]string{
 	"quickReplies",
 	"quickRepliesEdit",
 	"quickRepliesHint",
+	"suggestedReplies",
 	"quickReplyContinue",
 	"quickReplyGoAhead",
 	"quickReplyCommit",
@@ -11322,6 +11360,8 @@ Only this model is used. If it fails, Kaji does not try another model
 Choose a model
 Recap when you come back
 One or two sentences on where a session stands when you open it after it was quiet for five minutes
+Suggest replies
+After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them.
 Titles follow the conversation
 Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay.
 Recap
@@ -11600,6 +11640,19 @@ Stop scripts
 Drain this daemon?
 The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect.
 The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.
+Storage
+Show usage
+Conversations
+Search index
+Rest of the database
+Copies of the database
+Daemon versions
+Cloned projects
+Bots
+Local models
+Other
+Total
+Free on the disk
 Logs
 View logs
 Daemon logs
@@ -11825,6 +11878,7 @@ Paste as text
 Quick replies
 Edit quick replies…
 One reply per line. Leave it empty for the built-in ones.
+Suggested replies
 Continue
 OK, go ahead
 Commit and push
@@ -15364,6 +15418,8 @@ Kaji が使うモデルを選びます
 モデルを選択
 戻ったときの要約
 5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します
+返信を提案
+表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。
 タイトルを会話に合わせる
 4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません
 要約
@@ -15642,6 +15698,19 @@ launchd または systemd がログイン時にデーモンを起動し、クラ
 このデーモンを入れ替えますか？
 ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
 ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。
+ストレージ
+使用量を表示
+会話
+検索インデックス
+データベースのその他
+データベースのコピー
+デーモンのバージョン
+クローンしたプロジェクト
+ボット
+ローカルモデル
+その他
+合計
+ディスクの空き
 ログ
 ログを表示
 デーモンログ
@@ -15867,6 +15936,7 @@ Kaji に共有
 クイック返信
 クイック返信を編集…
 1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。
+返信の提案
 続けて
 はい、進めてください
 コミットしてプッシュして
@@ -19406,6 +19476,8 @@ Kaji 会选择一个可用的快速模型
 选择模型
 返回时显示概要
 打开已安静五分钟以上的会话时，用一两句话说明进展到哪里
+建议回复
+屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。
 标题跟随对话
 每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变
 概要
@@ -19684,6 +19756,19 @@ Kaji 主目录
 要排空此守护进程吗？
 负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。
 负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。
+存储空间
+查看占用
+对话
+搜索索引
+数据库其余部分
+数据库副本
+守护进程版本
+克隆的项目
+机器人
+本地模型
+其他
+合计
+磁盘剩余
 日志
 查看日志
 守护进程日志
@@ -19909,6 +19994,7 @@ Kaji 自带同名技能
 快捷回复
 编辑快捷回复…
 每行一条。留空则使用内置的回复。
+建议的回复
 继续
 好的，开始吧
 提交并推送
@@ -22160,6 +22246,9 @@ func init() {
 		i18n.MessageSpec{Key: "clusterUpdateError", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterDrainScriptsText", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterRollBackTitle", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "storageAtLeast", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "storageTidy", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "storageTidied", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliInstalledAt", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliShellUpdated", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupReady", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
@@ -23564,6 +23653,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ClusterRollBackTitle != nil {
 		s.ClusterRollBackTitle = t.ClusterRollBackTitle
+	}
+	if t.StorageAtLeast != nil {
+		s.StorageAtLeast = t.StorageAtLeast
+	}
+	if t.StorageTidy != nil {
+		s.StorageTidy = t.StorageTidy
+	}
+	if t.StorageTidied != nil {
+		s.StorageTidied = t.StorageTidied
 	}
 	if t.CliInstalledAt != nil {
 		s.CliInstalledAt = t.CliInstalledAt
@@ -50875,6 +50973,24 @@ func MetadataRecapsHint(cx *core.Scope) string { return textFor(cx, textMetadata
 // MetadataRecapsHint is the package's MetadataRecapsHint in the language of msgs.
 func (msgs Messages) MetadataRecapsHint() string { return msgs.text(textMetadataRecapsHint) }
 
+// MetadataSuggestReplies says "Suggest replies"
+// in the language the app shows under cx.
+func MetadataSuggestReplies(cx *core.Scope) string { return textFor(cx, textMetadataSuggestReplies) }
+
+// MetadataSuggestReplies is the package's MetadataSuggestReplies in the language of msgs.
+func (msgs Messages) MetadataSuggestReplies() string { return msgs.text(textMetadataSuggestReplies) }
+
+// MetadataSuggestRepliesHint says "After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them."
+// in the language the app shows under cx.
+func MetadataSuggestRepliesHint(cx *core.Scope) string {
+	return textFor(cx, textMetadataSuggestRepliesHint)
+}
+
+// MetadataSuggestRepliesHint is the package's MetadataSuggestRepliesHint in the language of msgs.
+func (msgs Messages) MetadataSuggestRepliesHint() string {
+	return msgs.text(textMetadataSuggestRepliesHint)
+}
+
 // MetadataTitlesFollow says "Titles follow the conversation"
 // in the language the app shows under cx.
 func MetadataTitlesFollow(cx *core.Scope) string { return textFor(cx, textMetadataTitlesFollow) }
@@ -57165,6 +57281,232 @@ func ClusterRollBackText(cx *core.Scope) string { return textFor(cx, textCluster
 // ClusterRollBackText is the package's ClusterRollBackText in the language of msgs.
 func (msgs Messages) ClusterRollBackText() string { return msgs.text(textClusterRollBackText) }
 
+// DaemonStorage says "Storage"
+// in the language the app shows under cx.
+func DaemonStorage(cx *core.Scope) string { return textFor(cx, textDaemonStorage) }
+
+// DaemonStorage is the package's DaemonStorage in the language of msgs.
+func (msgs Messages) DaemonStorage() string { return msgs.text(textDaemonStorage) }
+
+// DaemonStorageShow says "Show usage"
+// in the language the app shows under cx.
+func DaemonStorageShow(cx *core.Scope) string { return textFor(cx, textDaemonStorageShow) }
+
+// DaemonStorageShow is the package's DaemonStorageShow in the language of msgs.
+func (msgs Messages) DaemonStorageShow() string { return msgs.text(textDaemonStorageShow) }
+
+// StorageConversations says "Conversations"
+// in the language the app shows under cx.
+func StorageConversations(cx *core.Scope) string { return textFor(cx, textStorageConversations) }
+
+// StorageConversations is the package's StorageConversations in the language of msgs.
+func (msgs Messages) StorageConversations() string { return msgs.text(textStorageConversations) }
+
+// StorageSearch says "Search index"
+// in the language the app shows under cx.
+func StorageSearch(cx *core.Scope) string { return textFor(cx, textStorageSearch) }
+
+// StorageSearch is the package's StorageSearch in the language of msgs.
+func (msgs Messages) StorageSearch() string { return msgs.text(textStorageSearch) }
+
+// StorageDatabase says "Rest of the database"
+// in the language the app shows under cx.
+func StorageDatabase(cx *core.Scope) string { return textFor(cx, textStorageDatabase) }
+
+// StorageDatabase is the package's StorageDatabase in the language of msgs.
+func (msgs Messages) StorageDatabase() string { return msgs.text(textStorageDatabase) }
+
+// StorageCopies says "Copies of the database"
+// in the language the app shows under cx.
+func StorageCopies(cx *core.Scope) string { return textFor(cx, textStorageCopies) }
+
+// StorageCopies is the package's StorageCopies in the language of msgs.
+func (msgs Messages) StorageCopies() string { return msgs.text(textStorageCopies) }
+
+// StorageVersions says "Daemon versions"
+// in the language the app shows under cx.
+func StorageVersions(cx *core.Scope) string { return textFor(cx, textStorageVersions) }
+
+// StorageVersions is the package's StorageVersions in the language of msgs.
+func (msgs Messages) StorageVersions() string { return msgs.text(textStorageVersions) }
+
+// StorageProjects says "Cloned projects"
+// in the language the app shows under cx.
+func StorageProjects(cx *core.Scope) string { return textFor(cx, textStorageProjects) }
+
+// StorageProjects is the package's StorageProjects in the language of msgs.
+func (msgs Messages) StorageProjects() string { return msgs.text(textStorageProjects) }
+
+// StorageBots says "Bots"
+// in the language the app shows under cx.
+func StorageBots(cx *core.Scope) string { return textFor(cx, textStorageBots) }
+
+// StorageBots is the package's StorageBots in the language of msgs.
+func (msgs Messages) StorageBots() string { return msgs.text(textStorageBots) }
+
+// StorageModels says "Local models"
+// in the language the app shows under cx.
+func StorageModels(cx *core.Scope) string { return textFor(cx, textStorageModels) }
+
+// StorageModels is the package's StorageModels in the language of msgs.
+func (msgs Messages) StorageModels() string { return msgs.text(textStorageModels) }
+
+// StorageOther says "Other"
+// in the language the app shows under cx.
+func StorageOther(cx *core.Scope) string { return textFor(cx, textStorageOther) }
+
+// StorageOther is the package's StorageOther in the language of msgs.
+func (msgs Messages) StorageOther() string { return msgs.text(textStorageOther) }
+
+// StorageTotal says "Total"
+// in the language the app shows under cx.
+func StorageTotal(cx *core.Scope) string { return textFor(cx, textStorageTotal) }
+
+// StorageTotal is the package's StorageTotal in the language of msgs.
+func (msgs Messages) StorageTotal() string { return msgs.text(textStorageTotal) }
+
+// StorageFree says "Free on the disk"
+// in the language the app shows under cx.
+func StorageFree(cx *core.Scope) string { return textFor(cx, textStorageFree) }
+
+// StorageFree is the package's StorageFree in the language of msgs.
+func (msgs Messages) StorageFree() string { return msgs.text(textStorageFree) }
+
+// StorageAtLeast says "At least {size}"
+// in the language the app shows under cx.
+func StorageAtLeast(cx *core.Scope, size string) string { return For(cx).StorageAtLeast(size) }
+
+// StorageAtLeast is the package's StorageAtLeast in the language of msgs.
+func (msgs Messages) StorageAtLeast(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StorageAtLeast(size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "storageAtLeast", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StorageAtLeast; f != nil {
+					return f(size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "storageAtLeast", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StorageAtLeast; f != nil {
+					return f(size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "At least " + msgs.arg(size)
+		case "ja":
+			return size + " 以上"
+		case "zh-Hans":
+			return "至少 " + size
+		}
+	}
+}
+
+// StorageTidy says "Free up {size}"
+// in the language the app shows under cx.
+func StorageTidy(cx *core.Scope, size string) string { return For(cx).StorageTidy(size) }
+
+// StorageTidy is the package's StorageTidy in the language of msgs.
+func (msgs Messages) StorageTidy(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StorageTidy(size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "storageTidy", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StorageTidy; f != nil {
+					return f(size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "storageTidy", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StorageTidy; f != nil {
+					return f(size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Free up " + msgs.arg(size)
+		case "ja":
+			return size + " を解放"
+		case "zh-Hans":
+			return "释放 " + size
+		}
+	}
+}
+
+// StorageTidied says "{size} freed"
+// in the language the app shows under cx.
+func StorageTidied(cx *core.Scope, size string) string { return For(cx).StorageTidied(size) }
+
+// StorageTidied is the package's StorageTidied in the language of msgs.
+func (msgs Messages) StorageTidied(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StorageTidied(size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "storageTidied", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StorageTidied; f != nil {
+					return f(size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "storageTidied", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StorageTidied; f != nil {
+					return f(size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(size) + " freed"
+		case "ja":
+			return size + " を解放しました"
+		case "zh-Hans":
+			return "已释放 " + size
+		}
+	}
+}
+
 // DaemonLogs says "Logs"
 // in the language the app shows under cx.
 func DaemonLogs(cx *core.Scope) string { return textFor(cx, textDaemonLogs) }
@@ -61143,6 +61485,13 @@ func QuickRepliesHint(cx *core.Scope) string { return textFor(cx, textQuickRepli
 
 // QuickRepliesHint is the package's QuickRepliesHint in the language of msgs.
 func (msgs Messages) QuickRepliesHint() string { return msgs.text(textQuickRepliesHint) }
+
+// SuggestedReplies says "Suggested replies"
+// in the language the app shows under cx.
+func SuggestedReplies(cx *core.Scope) string { return textFor(cx, textSuggestedReplies) }
+
+// SuggestedReplies is the package's SuggestedReplies in the language of msgs.
+func (msgs Messages) SuggestedReplies() string { return msgs.text(textSuggestedReplies) }
 
 // QuickReplyContinue says "Continue"
 // in the language the app shows under cx.

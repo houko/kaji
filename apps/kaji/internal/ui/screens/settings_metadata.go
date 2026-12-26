@@ -128,6 +128,20 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			core.Show{When: app.SuggestedReplies.Available, Then: func(cx *core.Scope) core.Node {
+				return settingItem(cx, app, "metadata.suggest-replies", motion.FormRow{
+					TitleFunc:  func() string { return locales.MetadataSuggestReplies(cx) },
+					DetailFunc: func() string { return locales.MetadataSuggestRepliesHint(cx) },
+					Control: motion.Switch{
+						TestID:    "settings-metadata-suggest-replies",
+						LabelFunc: func() string { return locales.MetadataSuggestReplies(cx) },
+						Checked:   func() bool { return app.DaemonConfig.Get().MetadataGeneration.SuggestReplies },
+						OnChange: func(on bool) {
+							save(func(c *protocol.MetadataGenerationConfig) { c.SuggestReplies = on }, nil)
+						},
+					},
+				})
+			}},
 			settingItem(cx, app, "metadata.titles-follow", motion.FormRow{
 				TitleFunc:  func() string { return locales.MetadataTitlesFollow(cx) },
 				DetailFunc: func() string { return locales.MetadataTitlesFollowHint(cx) },

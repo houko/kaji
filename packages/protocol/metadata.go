@@ -16,6 +16,8 @@ type MetadataGenerationConfig struct {
 	SkipRecaps bool `json:"skipRecaps,omitempty" yaml:"skip_recaps,omitempty"`
 	// TitlesFollow has the title of a long session looked at again every few turns, and changed when the conversation is about something else by then.
 	TitlesFollow bool `json:"titlesFollow,omitempty" yaml:"titles_follow,omitempty"`
+	// SuggestReplies has the metadata model write what the user may want to say next after a turn, for the message box of the apps (see MetadataSuggestRepliesRequest).
+	SuggestReplies bool `json:"suggestReplies,omitempty" yaml:"suggest_replies,omitempty"`
 }
 
 // MetadataGenerationProvider is one candidate in a Manual metadata generation list. Model and ThinkingOptionID are optional; an empty Model uses the provider's default model.
@@ -82,4 +84,23 @@ type MetadataTranslateRequest struct {
 // MetadataTranslateResponse carries the translation. Its code blocks, inline code, link addresses and file paths are those of the original.
 type MetadataTranslateResponse struct {
 	Text string `json:"text"`
+}
+
+// Suggesting replies: the metadata model writes what the user may want to say to a session whose turn just ended. The client offers them beside its message box, and only the user sends one.
+const (
+	MsgMetadataSuggestRepliesReq  = "session.metadata.suggest_replies.request"
+	MsgMetadataSuggestRepliesResp = "session.metadata.suggest_replies.response"
+)
+
+// MaxSuggestedReplies is the most replies a turn gets.
+const MaxSuggestedReplies = 3
+
+// MetadataSuggestRepliesRequest asks for replies to the last turn of SessionID. A client asks for the session on its screen, and all clients get the same answer, which the model is asked for once. ServerFeatures.SuggestReplies says that a daemon knows it.
+type MetadataSuggestRepliesRequest struct {
+	SessionID string `json:"sessionId"`
+}
+
+// MetadataSuggestRepliesResponse carries the replies, the likeliest first. There are none while MetadataGenerationConfig.SuggestReplies is off, for a session at work or waiting for an answer, and when nothing follows from what the agent said.
+type MetadataSuggestRepliesResponse struct {
+	Replies []string `json:"replies,omitempty"`
 }

@@ -43,6 +43,7 @@ type Sheets struct {
 	sessionFiles    func(cx *core.Scope, app *state.AppState) core.Node
 	sessionMove     func(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot, hostName func() string) core.Node
 	shareTarget     func(cx *core.Scope, app *state.AppState, f sheetui.ShareForm) core.Node
+	storage         func(cx *core.Scope, app *state.AppState) core.Node
 	time            func(cx *core.Scope, choice formdata.TimeChoice, day *core.Signal[base.DateValue], clock *core.Signal[base.TimeOfDay], disabled func(time.Time) bool, valid func() bool, closeSheet, save func()) core.Node
 	titleRegenerate func(cx *core.Scope, app *state.AppState, question func() string) core.Node
 	workspaceMirror func(cx *core.Scope, app *state.AppState, source func() state.MirrorSource) core.Node
@@ -84,6 +85,7 @@ func PhoneSheets() *Sheets {
 		sessionFiles:    sheetui.SessionFilesSheet,
 		sessionMove:     sheetui.SessionMoveSheet,
 		shareTarget:     sheetui.ShareTargetSheet,
+		storage:         sheetui.StorageSheet,
 		time:            sheetui.TimeSheet,
 		titleRegenerate: sheetui.TitleRegenerateSheet,
 		workspaceMirror: sheetui.WorkspaceMirrorSheet,

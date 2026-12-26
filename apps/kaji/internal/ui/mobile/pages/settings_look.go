@@ -42,6 +42,7 @@ var settingsOpens = map[string]bool{
 	"settings-onboarding":       true,
 	"settings-licenses":         true,
 	"settings-daemon-logs":      true,
+	"settings-daemon-storage":   true,
 	"settings-open-diagnostics": true,
 }
 

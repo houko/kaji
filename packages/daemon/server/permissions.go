@@ -195,6 +195,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgMetadataImprovePromptReq: reqWorkspaceWrite,
 	// A translation runs the metadata model too, and costs what a short message to the session does.
 	protocol.MsgMetadataTranslateReq: reqWorkspaceWrite,
+	// So do suggested replies.
+	protocol.MsgMetadataSuggestRepliesReq: reqWorkspaceWrite,
 	// Regenerating a title runs the metadata model over the first prompt and renames the session (as update_session does) or the workspace (as workspace rename does, so it needs the same workspace.manage).
 	protocol.MsgSessionTitleRegenerateReq:   reqWorkspaceWrite,
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
@@ -470,6 +472,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgRemoteDesktopVideoReq:           reqDaemonManage,
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
+	protocol.MsgStorageUsageReq:                 reqDaemonRead,
+	protocol.MsgStorageTidyReq:                  reqDaemonManage,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
 	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
 	protocol.MsgClusterStatusReq:                reqDaemonRead,

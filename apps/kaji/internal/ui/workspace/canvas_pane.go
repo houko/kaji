@@ -20,7 +20,7 @@ func CanvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	v := app.NewCanvasView(cx)
 	names := core.NewSignal(cx, true)
 	wide := core.NewSignal(cx, false)
-	loop := &gameloop.Loop{Rate: 60, OnDemand: true, MatchDisplayToRate: true, Idle: v.Picture.Settled, Update: func(time.Duration) { v.Step(time.Now()) }}
+	loop := &gameloop.Loop{Rate: 60, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Idle: v.Picture.Settled, Update: func(time.Duration) { v.Step(time.Now()) }}
 	v.Wake = loop.MarkDirty
 	loop.Run(cx)
 
