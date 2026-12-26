@@ -21,7 +21,7 @@ import (
 const (
 	// swarmHostTimeout bounds asking one host whether it can take workers.
 	swarmHostTimeout = 15 * time.Second
-	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files.
+	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files, or cloning it on a host that lacks it.
 	swarmStartTimeout = 15 * time.Minute
 )
 
@@ -110,7 +110,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap())
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
-		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts that have the repository can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
+		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in swarmInput) (*sdkmcp.CallToolResult, any, error) {
 		// A client that stops waiting must not leave half a swarm behind; the results reach the caller by message anyway.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swarmStartTimeout)

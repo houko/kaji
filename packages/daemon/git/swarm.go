@@ -28,14 +28,17 @@ func (s *Service) SwarmBase(ctx context.Context, cwd string) (SwarmBase, error) 
 		return SwarmBase{}, errors.New("a swarm needs a git repository with at least one commit, since every worker gets its own worktree")
 	}
 	b := SwarmBase{HeadSHA: head, RemoteURL: s.RemoteURL(ctx, cwd)}
-	if b.RemoteURL != "" {
-		out, err := runGit(ctx, cwd, "rev-list", "--count", "--max-count=1", head, "--not", "--remotes=origin")
-		b.Pushed = err == nil && strings.TrimSpace(out) == "0"
-	}
+	b.Pushed = b.RemoteURL != "" && s.IsPushed(ctx, cwd, head)
 	if out, err := runGit(ctx, cwd, "status", "--porcelain", "--untracked-files=normal"); err == nil {
 		b.Dirty = strings.TrimSpace(out) != ""
 	}
 	return b, nil
+}
+
+// IsPushed reports whether origin has commit, as far as the repository at cwd knows.
+func (s *Service) IsPushed(ctx context.Context, cwd, commit string) bool {
+	out, err := runGit(ctx, cwd, "rev-list", "--count", "--max-count=1", commit, "--not", "--remotes=origin")
+	return err == nil && strings.TrimSpace(out) == "0"
 }
 
 // TakeSwarmBranch brings a remote worker's branch, whose commits origin lacks are in bundle ("" for none), into the repository at repoDir and returns the name it has there.
