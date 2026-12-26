@@ -9329,6 +9329,10 @@ explorerAddFiles:
   message: "Add files…"
 explorerDropHint:
   message: "Add to {folder}"
+explorerMoveTo:
+  message: "Move to {folder}"
+explorerMoveToTop:
+  message: "Move to top level"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

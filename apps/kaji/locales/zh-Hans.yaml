@@ -9187,6 +9187,10 @@ explorerAddFiles:
   message: "添加文件…"
 explorerDropHint:
   message: "添加到 {folder}"
+explorerMoveTo:
+  message: "移到 {folder}"
+explorerMoveToTop:
+  message: "移到最上层"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:
