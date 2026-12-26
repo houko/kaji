@@ -107,7 +107,13 @@ func PhoneTerminalQuotes(t *testing.T) {
 	if app.Exists("id:btn-terminal-quote") {
 		t.Fatal("a quote is offered while nothing is selected")
 	}
-	app.LongPress("id:terminal-view-" + id + "-screen")
+	screen := "id:terminal-view-" + id + "-screen"
+	if fixture.Headless() {
+		app.LongPress(screen)
+	} else {
+		// A narrow window of a desktop is still a desktop, where a right click opens the menu.
+		app.RightClick(screen)
+	}
 	app.WaitFor("text:Select All", 3*time.Second)
 	app.Press("text:Select All")
 	app.WaitFor("id:btn-terminal-quote", 3*time.Second)
