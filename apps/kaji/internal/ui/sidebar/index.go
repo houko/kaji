@@ -9,27 +9,30 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // wsSessionSummary holds pre-aggregated per-workspace session state computed in one O(A) pass without copying SessionSnapshots or calling state.liveSessions per row.
 type wsSessionSummary struct {
-	bucket          string
-	bucketRank      int
-	kind            state.AttentionKind // non-snoozed base kind
-	latestAt        time.Time           // max UpdatedAt across all sessions in workspace
-	waitingSince    time.Time           // waitingSince of winning session when kind.NeedsUser()
-	workingSince    time.Time           // earliest TurnStartedAt of running/initializing session
-	activity        protocol.ActivityKind
-	hasWaitingOn    bool
-	waitingLock     string
-	waitingCount    int
-	rowSessionID    string
-	rowSessionTitle string
-	hasSettled      bool
-	scheduleOnly    bool // true iff workspace has >=1 session and every session has LabelScheduleRun
-	hasAny          bool
+	bucket              string
+	bucketRank          int
+	kind                state.AttentionKind // non-snoozed base kind
+	latestAt            time.Time           // max UpdatedAt across all sessions in workspace
+	waitingSince        time.Time           // waitingSince of winning session when kind.NeedsUser()
+	workingSince        time.Time           // earliest TurnStartedAt of running/initializing session
+	activity            protocol.ActivityKind
+	hasWaitingOn        bool
+	waitingLock         string
+	waitingCount        int
+	rowSessionID        string
+	rowSessionTitle     string
+	splitOnlyID         string
+	splitCandidateCount uint8
+	hasSettled          bool
+	scheduleOnly        bool // true iff workspace has >=1 session and every session has LabelScheduleRun
+	hasAny              bool
 }
 
 type wsSummaryEntry struct {
@@ -56,10 +59,9 @@ var wsBuildTrackPool = sync.Pool{
 	},
 }
 
-// sessionIndex indexes sessions by workspace using a single flat linked list, compact map[string]int, and flat wsSummaryEntry slice (zero SessionSnapshot copies, minimal map bucket overhead) so unchanged rows skip reactive updates.
+// sessionIndex indexes sessions by workspace using a compact map[string]int and flat wsSummaryEntry slice (zero SessionSnapshot copies, minimal map bucket overhead) so unchanged rows skip reactive updates.
 type sessionIndex struct {
 	all     []protocol.SessionSnapshot
-	wsNext  []int
 	byWS    map[string]int
 	entries []wsSummaryEntry
 }
@@ -175,7 +177,6 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		wsBuildTrackPool.Put(trackPtr)
 	}()
 
-	var wsNext []int
 	for i := range all {
 		a := &all[i]
 		wsID := a.WorkspaceID
@@ -195,10 +196,6 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 				},
 			})
 			tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
-		} else if wsNext != nil {
-			tr := &tracks[idx]
-			wsNext[tr.tail] = i
-			tr.tail = i
 		}
 		e := &entries[idx].summary
 		tr := &tracks[idx]
@@ -218,6 +215,15 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 			}
 		}
 		if !a.Archived {
+			if a.SideChatOf == "" {
+				if e.splitCandidateCount == 0 {
+					e.splitOnlyID = a.ID
+					e.splitCandidateCount = 1
+				} else if e.splitCandidateCount == 1 && a.ID != e.splitOnlyID {
+					e.splitOnlyID = ""
+					e.splitCandidateCount = 2
+				}
+			}
 			if a.ParentSessionID == "" {
 				if !tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt) {
 					tr.hasRoot = true
@@ -360,17 +366,21 @@ func (ix sessionIndex) sessionTitle(sessionID string) string {
 
 // sidebarIndex holds list-wide indexed memos and O(1) selectors shared by every row in a sidebar mount.
 type sidebarIndex struct {
-	sessions   *core.Memo[sessionIndex]
-	hasChild   *core.Memo[map[string]bool]
-	openTabs   *core.Memo[map[string]bool]
-	jumpSlots  *core.Memo[map[string]int]
-	isSelected func(string) bool
-	isCursor   func(string) bool
-	snoozeOpen func(string) bool
+	now               *core.Signal[time.Time]
+	sessions          *core.Memo[sessionIndex]
+	hasChild          *core.Memo[map[string]bool]
+	openTabs          *core.Memo[map[string]bool]
+	jumpSlots         *core.Memo[map[string]int]
+	picked            *core.Memo[map[string]struct{}]
+	isSelected        func(string) bool
+	isSelectedSession func(string) bool
+	isCursor          func(string) bool
+	snoozeOpen        func(string) bool
 }
 
 func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string, cursor func() string) *sidebarIndex {
 	sh := app.Shell
+	now := usageview.MinuteClock(cx)
 	sessions := core.NewMemoFunc(cx, func() sessionIndex {
 		return buildSessionIndex(app.Sessions.Get())
 	}, nil)
@@ -407,24 +417,56 @@ func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		return m
 	}, maps.Equal)
 
+	picked := core.NewMemoFunc(cx, func() map[string]struct{} {
+		ids := sh.SelectedWorkspaceIDs.Get()
+		if len(ids) == 0 {
+			return nil
+		}
+		m := make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			m[id] = struct{}{}
+		}
+		return m
+	}, maps.Equal)
+
 	isSelected := core.NewSelector(cx, func() string {
 		if app.ActiveNav.Get() == state.NavWorkspace {
 			return app.SelectedWorkspaceID.Get()
 		}
 		return ""
 	})
+	isSelectedSession := core.NewSelector(cx, app.SelectedSessionID.Get)
 	isCursor := core.NewSelector(cx, cursor)
 	snoozeOpen := core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
 
 	return &sidebarIndex{
-		sessions:   sessions,
-		hasChild:   hasChild,
-		openTabs:   openTabs,
-		jumpSlots:  jumpSlots,
-		isSelected: isSelected,
-		isCursor:   isCursor,
-		snoozeOpen: snoozeOpen,
+		now:               now,
+		sessions:          sessions,
+		hasChild:          hasChild,
+		openTabs:          openTabs,
+		jumpSlots:         jumpSlots,
+		picked:            picked,
+		isSelected:        isSelected,
+		isSelectedSession: isSelectedSession,
+		isCursor:          isCursor,
+		snoozeOpen:        snoozeOpen,
 	}
+}
+
+func (idx *sidebarIndex) isPicked(wsID string) bool {
+	m := idx.picked.Get()
+	if len(m) == 0 {
+		return false
+	}
+	_, ok := m[wsID]
+	return ok
+}
+
+func (st wsSessionSummary) canOpenInSplit(selectedSessionID func() string) bool {
+	if st.splitCandidateCount >= 2 {
+		return true
+	}
+	return st.splitCandidateCount == 1 && st.splitOnlyID != selectedSessionID()
 }
 
 func (idx *sidebarIndex) summaryFor(wsID string) wsSessionSummary {
@@ -569,6 +611,16 @@ func kindFromSummary(w protocol.Workspace, st wsSessionSummary, now time.Time) s
 		return state.AttentionIdle
 	}
 	if w.IsSnoozed(now) {
+		return state.AttentionSnoozed
+	}
+	return st.kind
+}
+
+func kindFromSummaryNow(w protocol.Workspace, st wsSessionSummary) state.AttentionKind {
+	if w.Archived {
+		return state.AttentionIdle
+	}
+	if w.SnoozedUntil != nil && w.IsSnoozed(time.Now()) {
 		return state.AttentionSnoozed
 	}
 	return st.kind

@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -653,7 +654,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 			m[p.ID] = p.Name
 		}
 		return m
-	}, nil)
+	}, maps.Equal)
 	isSelected := core.NewSelector(cx, func() string {
 		if r, ok := h.Selected(); ok {
 			return r.Key
@@ -950,6 +951,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 		}
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
+	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
 	compact := app.CompactLayout.Get
 	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
 	touch := cx.Env().Idiom() == core.IdiomPhone
@@ -1020,12 +1022,15 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 									core.Show{
 										When: func() bool { return !row().Sub && homeMultiHost(app) },
 										Then: func(cx *core.Scope) core.Node {
+											type rowHostMeta struct{ name, color string }
+											hostMeta := core.NewMemo(cx, func() rowHostMeta {
+												name, color := homeRowHost(app, row())
+												return rowHostMeta{name: name, color: color}
+											})
 											return shellkit.HostBadge(cx, "host-badge-"+key, func() string {
-												name, _ := homeRowHost(app, row())
-												return name
+												return hostMeta.Get().name
 											}, func() string {
-												_, color := homeRowHost(app, row())
-												return color
+												return hostMeta.Get().color
 											})
 										},
 									},
@@ -1038,11 +1043,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 								},
 							},
 							core.Show{
-								When: func() bool { return row().Summary(cx) != "" },
+								When: func() bool { return summaryText() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "home-summary-" + key,
-										ContentFunc: func() string { return row().Summary(cx) },
+										ContentFunc: summaryText,
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 12.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -1090,7 +1095,13 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 			},
 		},
 	}
-	return ui.ContextMenu{TestID: "home-row-menu-" + key, Trigger: rowView, Children: homeRowMenu(cx, app, row)}
+	return ui.ContextMenu{
+		TestID:  "home-row-menu-" + key,
+		Trigger: rowView,
+		Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			return core.Group(homeRowMenu(cx, app, row))
+		})},
+	}
 }
 
 // homeRowMenu is a row's long-press menu: Open, and for a workspace row Done and Snooze. Answers stay on the row's buttons.
@@ -1230,7 +1241,9 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 				Children: []core.Node{theme.Icon(lucide.AlarmClock, 14, colors.Muted)},
 			},
-			Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
+			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+				return shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })
+			})},
 		}
 	}
 	return core.View{

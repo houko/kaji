@@ -50,6 +50,28 @@ func sameScope(a, b paletteQuery) bool {
 	return a.Scope == b.Scope && a.Archived == b.Archived && slices.Equal(a.Labels, b.Labels) && slices.Equal(a.Hosts, b.Hosts)
 }
 
+// isNormalizedSingleSpacedASCII reports whether s (already trimmed) contains only ASCII bytes with no tabs, newlines, or consecutive spaces, so strings.Join(strings.Fields(s), " ") == s.
+func isNormalizedSingleSpacedASCII(s string) bool {
+	prevSpace := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return false
+		}
+		if c == ' ' {
+			if prevSpace {
+				return false
+			}
+			prevSpace = true
+		} else if c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+			return false
+		} else {
+			prevSpace = false
+		}
+	}
+	return true
+}
+
 // parsePaletteQuery reads query: a leading ">", "@", "#" or "," narrows it to the actions, the sessions, the change requests and issues or the settings; otherwise label:x, host:x and is:archived words narrow it to the workspaces they keep, and the other words match rows.
 func parsePaletteQuery(query string) paletteQuery {
 	query = strings.TrimSpace(query)
@@ -57,7 +79,18 @@ func parsePaletteQuery(query string) paletteQuery {
 		return paletteQuery{}
 	}
 	if scope, ok := palettePrefixes[query[0]]; ok {
-		return paletteQuery{Scope: scope, Text: strings.Join(strings.Fields(query[1:]), " ")}
+		rest := strings.TrimSpace(query[1:])
+		if rest == "" || isNormalizedSingleSpacedASCII(rest) {
+			return paletteQuery{Scope: scope, Text: rest}
+		}
+		return paletteQuery{Scope: scope, Text: strings.Join(strings.Fields(rest), " ")}
+	}
+	// Fast path: without ':' no token can be label:, host:, or is:archived.
+	if strings.IndexByte(query, ':') < 0 {
+		if isNormalizedSingleSpacedASCII(query) {
+			return paletteQuery{Text: query}
+		}
+		return paletteQuery{Text: strings.Join(strings.Fields(query), " ")}
 	}
 	var q paletteQuery
 	var words []string
