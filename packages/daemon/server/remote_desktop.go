@@ -19,7 +19,7 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 	if backend == nil {
 		backend = remotedesktop.NewBackend()
 		if attached == nil {
-			attached = devices.New()
+			attached = devices.New(workerBin)
 		}
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
