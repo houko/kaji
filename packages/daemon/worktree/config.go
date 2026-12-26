@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -161,6 +160,24 @@ func LoadShip(dir string) (*protocol.ShipPolicy, error) {
 	return doc.Ship, nil
 }
 
+// LoadCloud reads the top-level cloud section of kaji.yaml in dir; without the file or the section it is empty.
+func LoadCloud(dir string) (protocol.CloudProjectConfig, error) {
+	var doc struct {
+		Cloud protocol.CloudProjectConfig `yaml:"cloud"`
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return doc.Cloud, nil
+	}
+	if err != nil {
+		return doc.Cloud, err
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return doc.Cloud, fmt.Errorf("failed to parse kaji.yaml in %s: %w", dir, err)
+	}
+	return doc.Cloud, nil
+}
+
 func normalize(source string, raw rawWorktree) (Config, error) {
 	cfg := Config{
 		Source:          source,
@@ -290,41 +307,4 @@ func parseASCIIDigits(s string) (int, bool) {
 		n = n*10 + int(c-'0')
 	}
 	return n, true
-}
-
-// layerFiles are the files at the root of a repository that tell which toolchains it is built with.
-var layerFiles = []struct{ file, layer string }{
-	{"go.work", "go"}, {"go.mod", "go"}, {"package.json", "node"}, {"Cargo.toml", "rust"}, {"pyproject.toml", "python"}, {"requirements.txt", "python"},
-}
-
-// LoadCloudLayers returns the toolchains that a cloud node needs for the project in dir, and where that comes from. The section "cloud: {layers: [go, node]}" of its kaji.yaml decides, an empty list included; without it, the files at its root do.
-func LoadCloudLayers(dir string) (layers []string, from string, err error) {
-	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, "", err
-	}
-	var doc struct {
-		Cloud struct {
-			Layers *[]string `yaml:"layers"`
-		} `yaml:"cloud"`
-	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
-		return nil, "", fmt.Errorf("failed to parse kaji.yaml in %s: %w", dir, err)
-	}
-	if set := doc.Cloud.Layers; set != nil {
-		if err := protocol.CheckCloudLayers(*set); err != nil {
-			return nil, "", fmt.Errorf("kaji.yaml: cloud.layers: %w", err)
-		}
-		return *set, "kaji.yaml", nil
-	}
-	var found []string
-	for _, f := range layerFiles {
-		if info, err := os.Stat(filepath.Join(dir, f.file)); err == nil && info.Mode().IsRegular() && !slices.Contains(layers, f.layer) {
-			layers, found = append(layers, f.layer), append(found, f.file)
-		}
-	}
-	if len(found) == 0 {
-		return nil, "no go.mod, package.json, Cargo.toml or pyproject.toml at its root", nil
-	}
-	return layers, "found " + strings.Join(found, ", "), nil
 }

@@ -9,15 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-func TestToolchainHasTheLayersOfTheProtocol(t *testing.T) {
-	if want := `LAYERS="base ` + strings.Join(protocol.CloudLayers, " ") + `"`; !strings.Contains(toolchain, want) {
-		t.Fatalf("toolchain.sh lacks %s", want)
-	}
-}
 
 func shell(t *testing.T, script string, env ...string) string {
 	t.Helper()
@@ -34,10 +26,10 @@ func shell(t *testing.T, script string, env ...string) string {
 	return string(out)
 }
 
-// TestOnNode: a command that reads its input must not swallow what follows it, and the file is private and gone afterwards.
-func TestOnNode(t *testing.T) {
-	content := "it's \"$HOME\"\nKAJI_FILE\n"
-	out := shell(t, onNode(content, `cat "$f"; ls -l "$f" | cut -c 1-10; cat </dev/null; echo "$f"`))
+// TestFileScript: a command that reads its input must not swallow what follows it, and the file is private and gone afterwards.
+func TestFileScript(t *testing.T) {
+	content := "it's \"$HOME\"\nKAJI_SETUP\n"
+	out := shell(t, fileScript(content, `cat "$f"; ls -l "$f" | cut -c 1-10; cat </dev/null; echo "$f"`))
 	rest, ok := strings.CutPrefix(out, content+"-rw-------\n")
 	if !ok {
 		t.Fatalf("out = %q", out)

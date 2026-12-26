@@ -196,9 +196,9 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if n.IdleSince != nil && n.Phase == protocol.CloudNodeReady {
 			idle = now.Sub(*n.IdleSince).Round(time.Minute).String()
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.Provider, n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(strings.ReplaceAll(n.Spec.Layers, ",", " ")), cmdutil.OrDash(nodeDetail(n))}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.Provider, n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(n.Spec.Image), cmdutil.OrDash(nodeDetail(n))}
 	}
-	cmdutil.PrintTable([]string{"ID", "NAME", "PROVIDER", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "TOOLCHAINS", "DETAIL"}, rows)
+	cmdutil.PrintTable([]string{"ID", "NAME", "PROVIDER", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "IMAGE", "DETAIL"}, rows)
 }
 
 // nodeDetail is what the user has to know about a node: why it failed, what it does and what it lacks.
@@ -334,7 +334,6 @@ type cloudSpecFlags struct {
 	spec      protocol.CloudNodeSpec
 	idle      string
 	setupFile string
-	layers    string
 }
 
 func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
@@ -346,25 +345,17 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 40)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
-	fs.StringVar(&f.spec.Image, "image", "", "Image to start from: a name in cloud.<provider>.images of config.yaml, ubuntu, or at aws auto, the account's image with the most of the toolchains")
+	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: base, go, node, rust, python, a name in cloud.<provider>.images of config.yaml, or ubuntu for plain Ubuntu (default: chosen by the project)")
+	fs.StringVar(&f.spec.Project, "project", "", "Project that the node is for, by ID, name or folder; its kaji.yaml and language choose the image (default: the project of --repo)")
 	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default: cloud_pool.idle_destroy, 30m)")
-	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, with the toolchains its project needs")
+	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, so that work for it can be placed there")
 	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node after its tools are installed (default: cloud_pool.setup_file)")
-	fs.StringVar(&f.layers, "layers", "", "Toolchains to install, as a comma list of "+strings.Join(protocol.CloudLayers, ", ")+" (default: those of the repository)")
 	fs.BoolVar(&f.spec.Exclusive, "exclusive", false, "Keep automatic placement off the node, so that only work that names it runs there")
 }
 
 func (f *cloudSpecFlags) request(provider string) (protocol.CloudQuoteRequest, error) {
 	req := protocol.CloudQuoteRequest{Spec: f.spec}
 	req.Spec.Provider = provider
-	for l := range strings.SplitSeq(f.layers, ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			if err := protocol.CheckCloudLayers([]string{l}); err != nil {
-				return req, fmt.Errorf("--layers: %w", err)
-			}
-			req.Spec.Layers = protocol.JoinCloudLayers(protocol.SplitCloudLayers(req.Spec.Layers), []string{l})
-		}
-	}
 	switch f.idle {
 	case "":
 	case "never":
@@ -400,19 +391,16 @@ func printCloudQuote(q protocol.CloudQuote) {
 	}
 	fmt.Printf("quote:    %s, valid until %s\n", q.ID, q.ExpiresAt.Local().Format(time.TimeOnly))
 	fmt.Printf("machine:  %s %s (%s), %d GB disk, %s\n", q.Spec.Provider, q.Spec.InstanceType, q.Arch, q.Spec.DiskGB, place)
-	image := q.Spec.Image
-	if image == protocol.CloudStockImage {
-		image = "Ubuntu 24.04, on which the tools are installed first"
+	if q.Spec.Image != "" {
+		image := q.Spec.Image
+		if q.ImageNote != "" {
+			image += ", " + q.ImageNote
+		}
+		fmt.Printf("image:    %s\n", image)
 	}
-	fmt.Printf("image:    %s\n", image)
-	tools := "base tools and agent CLIs"
-	if q.Spec.Layers != "" {
-		tools += ", " + strings.ReplaceAll(q.Spec.Layers, ",", ", ")
+	if q.EveryAPIQuotaUSD > 0 {
+		fmt.Printf("everyapi: a token of its own that may spend %s, revoked with the node\n", formatUSD(q.EveryAPIQuotaUSD))
 	}
-	if q.LayersFrom != "" {
-		tools += " (" + q.LayersFrom + ")"
-	}
-	fmt.Printf("tools:    %s\n", tools)
 	fmt.Printf("price:    %s\n", formatCloudPrice(q.Price))
 	if q.Price.Note != "" {
 		fmt.Printf("note:     %s\n", q.Price.Note)
@@ -531,8 +519,8 @@ func newCloudCreateCmd() *cobra.Command {
 
 A node that the approved pool covers is created without a question. For any other the command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
 
-The node installs the agent CLIs and the toolchains of the repository, gets an EveryAPI key and GitHub access of its own that end with it, and clones the repository. It takes work once at least one agent works there.`,
-		Example: "  kaji cloud create --repo git@github.com:acme/app.git\n  kaji cloud create --exclusive --type c7i.xlarge --layers go,node\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
+At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. --repo clones a repository, to which the node gets access of its own, and --setup runs a script of yours. The node takes work once at least one agent works there.`,
+		Example: "  kaji cloud create --repo git@github.com:acme/app.git\n  kaji cloud create --exclusive --type c7i.xlarge --image go\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req, err := f.request(strings.Join(args, ""))

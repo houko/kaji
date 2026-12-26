@@ -72,16 +72,14 @@ func TestCloudPoolTypesDecide(t *testing.T) {
 
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
-		"hourly_cap_usd: .nan":  "hourly_cap_usd",
-		"types: {t3.small: 0}":  "price per hour",
-		"idle_destroy: 1m":      "idle_destroy",
-		"idle_destroy: soon":    "idle_destroy",
-		"sessions_per_node: 0":  "sessions_per_node",
-		"disk_gb: 5":            "disk_gb",
-		"provider: gcp":         "aws only",
-		"layers: [emacs]":       "setup script",
-		"github: token":         "deploy_key or off",
-		"everyapi_key_days: -1": "everyapi_key_days",
+		"hourly_cap_usd: .nan": "hourly_cap_usd",
+		"types: {t3.small: 0}": "price per hour",
+		"idle_destroy: 1m":     "idle_destroy",
+		"idle_destroy: soon":   "idle_destroy",
+		"sessions_per_node: 0": "sessions_per_node",
+		"disk_gb: 5":           "disk_gb",
+		"provider: gcp":        "aws only",
+		"github: token":        "deploy_key or off",
 	} {
 		if err := readCloudPool(t, doc).Validate(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", doc, err, want)
@@ -100,19 +98,10 @@ func TestCloudPoolEmptyListIsAChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Providers) != 0 || len(p.Layers) != 0 {
+	if len(p.Providers) != 0 {
 		t.Fatalf("pool = %+v", p)
 	}
 	if got := p.ImagesHourly(20) * hoursPerMonth; got < 0.99 || got > 1.01 {
 		t.Fatalf("20 GB of images cost %v a month, want 1", got)
-	}
-}
-
-func TestCloudLayersKeepOneOrder(t *testing.T) {
-	if got := JoinCloudLayers([]string{"python", "go"}, nil, SplitCloudLayers("node,go")); got != "go,node,python" {
-		t.Fatalf("layers = %q", got)
-	}
-	if got := SplitCloudLayers(JoinCloudLayers()); len(got) != 0 {
-		t.Fatalf("no layers = %q", got)
 	}
 }

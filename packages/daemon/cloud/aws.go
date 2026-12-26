@@ -26,10 +26,12 @@ import (
 
 const (
 	awsSecurityGroup = "kaji-nodes"
-	// imageLayersTag is on every image that deploy/node-image built and lists its layers.
-	imageLayersTag = "kaji-layers"
 	// awsImage is Canonical's public parameter; EC2 resolves it to the current AMI of the region.
 	awsImage = "resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/%s/hvm/ebs-gp3/ami-id"
+	// awsImageTag names the layer and architecture of an image that images/build.sh made.
+	awsImageTag = "kaji-image"
+	// awsRootDevice is where Ubuntu and images made from it have their disk.
+	awsRootDevice = "/dev/sda1"
 	// awsPricingRegion is one of the few regions with a price list endpoint, which covers all regions.
 	awsPricingRegion = "us-east-1"
 )
@@ -68,106 +70,26 @@ func (a awsCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, e
 	if arch == "" {
 		return Offer{}, fmt.Errorf("Ubuntu does not run on %s", s.InstanceType)
 	}
-	offer := Offer{Spec: s, Arch: arch, Image: fmt.Sprintf(awsImage, arch), Price: a.price(ctx, s)}
-	if s.Image != protocol.CloudAutoImage {
-		return offer, nil
-	}
-	offer.Spec.Image = protocol.CloudStockImage
-	// Without the right to list images, or without one, the node installs everything itself.
-	images, err := a.nodeImages(ctx, s.Region)
-	if err != nil {
-		if ctx.Err() != nil {
-			return Offer{}, ctx.Err()
-		}
-		offer.Price.Note = strings.TrimPrefix(offer.Price.Note+"; ", "; ") + fmt.Sprintf("the node images could not be listed (%v), so the node starts from Ubuntu 24.04", err)
-		return offer, nil
-	}
-	if best, ok := bestImage(images, arch, protocol.SplitCloudLayers(s.Layers)); ok {
-		offer.Image = aws.ToString(best.ImageId)
-		offer.Spec.Image, offer.Spec.DiskGB = offer.Image, max(s.DiskGB, rootGB(best))
-	}
-	return offer, nil
+	return Offer{Spec: s, Arch: arch, Image: fmt.Sprintf(awsImage, arch), Price: a.price(ctx, s)}, nil
 }
 
-// ResolveImage takes the ID of an image.
-func (a awsCloud) ResolveImage(ctx context.Context, s protocol.CloudNodeSpec, arch, id string) (string, error) {
-	image, err := a.image(ctx, s.Region, id)
-	switch {
-	case err != nil:
-		return "", err
-	case ubuntuArch(string(image.Architecture)) != arch:
-		return "", fmt.Errorf("it is for %s and %s is %s", image.Architecture, s.InstanceType, arch)
-	case rootGB(image) > s.DiskGB:
-		return "", fmt.Errorf("it needs a disk of at least %d GB", rootGB(image))
-	}
-	return aws.ToString(image.ImageId), nil
-}
-
-// rootGB is the size of an image's system disk, below which a machine's own cannot be.
-func rootGB(i ec2types.Image) int {
-	for _, d := range i.BlockDeviceMappings {
-		if d.Ebs != nil && aws.ToString(d.DeviceName) == aws.ToString(i.RootDeviceName) {
-			return int(aws.ToInt32(d.Ebs.VolumeSize))
-		}
-	}
-	return 0
-}
-
-// nodeImages lists the images of the account that deploy/node-image built.
-func (a awsCloud) nodeImages(ctx context.Context, region string) ([]ec2types.Image, error) {
-	out, err := a.ec2(region).DescribeImages(ctx, &ec2.DescribeImagesInput{
+// Images lists what the account stores for its nodes: the images that images/build.sh made and the configured ones.
+func (a awsCloud) Images(ctx context.Context, region string, configured []string) ([]StoredImage, error) {
+	built, err := a.ec2(region).DescribeImages(ctx, &ec2.DescribeImagesInput{
 		Owners:  []string{"self"},
-		Filters: []ec2types.Filter{{Name: aws.String("tag-key"), Values: []string{imageLayersTag}}, {Name: aws.String("state"), Values: []string{"available"}}},
+		Filters: []ec2types.Filter{{Name: aws.String("tag-key"), Values: []string{awsImageTag}}, {Name: aws.String("state"), Values: []string{"available"}}},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return out.Images, nil
-}
-
-// bestImage chooses the image for an architecture that has the most of the wanted layers, then the one with the fewest others, then the newest.
-func bestImage(images []ec2types.Image, arch string, want []string) (best ec2types.Image, found bool) {
-	score := func(i ec2types.Image) (wanted, other int) {
-		for _, t := range i.Tags {
-			if aws.ToString(t.Key) != imageLayersTag {
-				continue
-			}
-			for _, l := range protocol.SplitCloudLayers(aws.ToString(t.Value)) {
-				if slices.Contains(want, l) {
-					wanted++
-				} else {
-					other++
-				}
-			}
-		}
-		return wanted, other
-	}
-	for _, i := range images {
-		if ubuntuArch(string(i.Architecture)) != arch {
-			continue
-		}
-		w, o := score(i)
-		bw, bo := score(best)
-		// The dates are in one form that sorts by time.
-		if !found || cmp.Or(cmp.Compare(w, bw), cmp.Compare(bo, o), cmp.Compare(aws.ToString(i.CreationDate), aws.ToString(best.CreationDate))) > 0 {
-			best, found = i, true
-		}
-	}
-	return best, found
-}
-
-// Images lists what the account stores for its nodes: the images of deploy/node-image and the configured ones.
-func (a awsCloud) Images(ctx context.Context, region string, configured []string) ([]StoredImage, error) {
-	images, err := a.nodeImages(ctx, region)
-	if err != nil {
-		return nil, err
-	}
+	images := built.Images
 	for _, id := range configured {
-		if slices.ContainsFunc(images, func(i ec2types.Image) bool { return aws.ToString(i.ImageId) == id }) {
+		// Any other name is the tag of an image that is in the list.
+		if !strings.HasPrefix(id, "ami-") || slices.ContainsFunc(images, func(i ec2types.Image) bool { return aws.ToString(i.ImageId) == id }) {
 			continue
 		}
-		if image, err := a.image(ctx, region, id); err == nil {
-			images = append(images, image)
+		if out, err := a.ec2(region).DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{id}}); err == nil {
+			images = append(images, out.Images...)
 		}
 	}
 	out := make([]StoredImage, len(images))
@@ -182,19 +104,42 @@ func (a awsCloud) Images(ctx context.Context, region string, configured []string
 	return out, nil
 }
 
-// image describes a prebuilt image that can be started.
-func (a awsCloud) image(ctx context.Context, region, id string) (ec2types.Image, error) {
-	out, err := a.ec2(region).DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{id}})
-	if err != nil {
-		return ec2types.Image{}, err
+// ResolveImage takes the ID of an image, or the value of the tag kaji-image on images of the account, of which it returns the newest in the region.
+func (a awsCloud) ResolveImage(ctx context.Context, s protocol.CloudNodeSpec, arch, ref string) (string, error) {
+	in := &ec2.DescribeImagesInput{}
+	if strings.HasPrefix(ref, "ami-") {
+		in.ImageIds = []string{ref}
+	} else {
+		in.Owners = []string{"self"}
+		in.Filters = []ec2types.Filter{{Name: aws.String("tag:" + awsImageTag), Values: []string{ref}}, {Name: aws.String("state"), Values: []string{"available"}}}
 	}
-	if len(out.Images) == 0 {
-		return ec2types.Image{}, fmt.Errorf("%s has no such image", region)
+	out, err := a.ec2(s.Region).DescribeImages(ctx, in)
+	if code := awsCode(err); err != nil && !strings.HasPrefix(code, "InvalidAMIID.") {
+		return "", err
 	}
-	if image := out.Images[0]; image.State != ec2types.ImageStateAvailable {
-		return image, fmt.Errorf("it is %s", image.State)
+	if err != nil || len(out.Images) == 0 {
+		return "", fmt.Errorf("%s has no image %s", s.Region, ref)
 	}
-	return out.Images[0], nil
+	// The dates are all in the same format, which sorts as text.
+	image := slices.MaxFunc(out.Images, func(x, y ec2types.Image) int {
+		return strings.Compare(aws.ToString(x.CreationDate), aws.ToString(y.CreationDate))
+	})
+	id := aws.ToString(image.ImageId)
+	if image.State != ec2types.ImageStateAvailable {
+		return "", fmt.Errorf("%s is not ready (%s)", id, image.State)
+	}
+	if got := ubuntuArch(string(image.Architecture)); got != arch {
+		return "", fmt.Errorf("%s is for %s, but %s is %s", id, got, s.InstanceType, arch)
+	}
+	if root := aws.ToString(image.RootDeviceName); root != awsRootDevice {
+		return "", fmt.Errorf("%s has its disk at %s and not at %s, as images made from Ubuntu do", id, root, awsRootDevice)
+	}
+	for _, d := range image.BlockDeviceMappings {
+		if d.Ebs != nil && aws.ToString(d.DeviceName) == awsRootDevice && int(aws.ToInt32(d.Ebs.VolumeSize)) > s.DiskGB {
+			return "", fmt.Errorf("%s needs a disk of at least %d GB", id, aws.ToInt32(d.Ebs.VolumeSize))
+		}
+	}
+	return id, nil
 }
 
 func (a awsCloud) price(ctx context.Context, s protocol.CloudNodeSpec) protocol.CloudPrice {
@@ -247,14 +192,6 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 			return fmt.Errorf("security group: %w", err)
 		}
 	}
-	root := "/dev/sda1"
-	if strings.HasPrefix(r.Image, "ami-") {
-		image, err := a.image(ctx, r.Spec.Region, r.Image)
-		if err != nil {
-			return fmt.Errorf("image %s: %w", r.Image, err)
-		}
-		root = cmp.Or(aws.ToString(image.RootDeviceName), root)
-	}
 	tags := []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String(cmp.Or(r.Spec.Name, r.resourceName()))}, {Key: aws.String(nodeTag), Value: aws.String(r.NodeID)}}
 	in := &ec2.RunInstancesInput{
 		ClientToken:  aws.String(r.resourceName()),
@@ -264,7 +201,7 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 		InstanceType: ec2types.InstanceType(r.Spec.InstanceType),
 		UserData:     aws.String(base64.StdEncoding.EncodeToString([]byte(r.UserData))),
 		BlockDeviceMappings: []ec2types.BlockDeviceMapping{{
-			DeviceName: aws.String(root),
+			DeviceName: aws.String(awsRootDevice),
 			Ebs:        &ec2types.EbsBlockDevice{VolumeSize: aws.Int32(int32(r.Spec.DiskGB)), VolumeType: ec2types.VolumeTypeGp3, DeleteOnTermination: aws.Bool(true)},
 		}},
 		MetadataOptions: &ec2types.InstanceMetadataOptionsRequest{HttpTokens: ec2types.HttpTokensStateRequired},

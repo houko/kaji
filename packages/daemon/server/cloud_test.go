@@ -333,20 +333,3 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-// TestCloudLayersComeFromTheProject reads the toolchains from the project of a repository on this computer.
-func TestCloudLayersComeFromTheProject(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
-	defer cancel()
-	here, _, _ := newPlacedHosts(t, ctx, 4)
-	if err := os.WriteFile(filepath.Join(here.repo, "go.mod"), []byte("module shop\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	remote := here.git.RemoteURL(ctx, here.repo)
-	if layers, from := here.cloudLayers(ctx, remote); strings.Join(layers, ",") != "go" || from != "found go.mod" {
-		t.Fatalf("layers = %v from %q", layers, from)
-	}
-	if layers, from := here.cloudLayers(ctx, "acme/other"); len(layers) != 0 || !strings.Contains(from, "--layers") {
-		t.Fatalf("layers of an unknown repository = %v from %q", layers, from)
-	}
-}

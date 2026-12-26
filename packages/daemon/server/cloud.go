@@ -16,9 +16,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
-	"github.com/yldm-ai/kaji/packages/daemon/git"
-	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -29,6 +27,7 @@ type CloudOptions struct {
 	Installable func(arch string) error
 	Install     func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	Run         func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
+	Tokens      cloud.Tokens
 	// HostURL replaces the address under which a node is registered.
 	HostURL func(url string) string
 	Access  cloud.Access
@@ -38,16 +37,18 @@ type CloudOptions struct {
 func (d *Daemon) startCloud() error {
 	o := cloud.Options{
 		Store: d.store, Secrets: d.secrets, Hosts: cloudHosts{d}, Dir: filepath.Join(d.cfgMgr.HomeDir(), "cloud"), Logger: d.logger(),
+		Tokens: cloud.NewEveryAPI(), Project: d.cloudProject,
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
-		Pool:     d.cloudPool, Access: cloud.NewAccess(providers.EveryAPICredentials()), Layers: d.cloudLayers,
+		Pool:     d.cloudPool, Access: cloud.NewAccess(),
 		OnAlert: func(b protocol.CloudBudget) {
 			d.eventHooks.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Budget: &protocol.HookBudget{SpentUSD: b.SpentUSD, HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}})
 		},
 	}
 	if t := d.opts.Cloud; t != nil {
-		o.Open, o.Installable, o.Install, o.Run = t.Open, t.Installable, t.Install, t.Run
+		// Without tokens of its own a test gets none: the real ones would be created in the account of whoever runs it.
+		o.Open, o.Installable, o.Install, o.Run, o.Tokens = t.Open, t.Installable, t.Install, t.Run, t.Tokens
 		o.Access = cmp.Or(t.Access, o.Access)
 	}
 	d.cloud = cloud.NewManager(o)
@@ -63,25 +64,24 @@ func (d *Daemon) cloudPool() protocol.CloudPool {
 	return pool
 }
 
-// cloudLayers returns the toolchains of a repository, as its project on this computer shows them.
-func (d *Daemon) cloudLayers(ctx context.Context, repo string) (layers []string, from string) {
-	address, _, err := git.RemoteAddress(repo, "")
+// cloudProject returns the folder of the project that a cloud node is for, which chooses the node's image.
+func (d *Daemon) cloudProject(project, repo string) (string, error) {
+	if project == "" && repo == "" {
+		return "", nil
+	}
+	projects, err := d.store.ListProjects()
 	if err != nil {
-		return nil, err.Error()
+		return "", err
 	}
-	proj, err := d.findMoveProject(ctx, address)
-	if err != nil {
-		return nil, err.Error()
+	for _, p := range projects {
+		if project == "" && gitremote.Same(p.RemoteURL, repo) || project != "" && (p.ID == project || p.Name == project || p.Path == project) {
+			return p.Path, nil
+		}
 	}
-	if proj == nil {
-		return nil, "the repository is no project on this computer; name its toolchains with --layers"
+	if project != "" {
+		return "", fmt.Errorf("this daemon has no project %q; see `kaji project list`", project)
 	}
-	layers, from, err = worktree.LoadCloudLayers(proj.Path)
-	if err != nil {
-		d.logger().Warn("read the cloud layers of a project", "project", proj.Path, "error", err)
-		return nil, err.Error()
-	}
-	return layers, from
+	return "", nil
 }
 
 // cloudHosts lets the node manager register nodes as connected hosts, which is all that placement needs to use them.

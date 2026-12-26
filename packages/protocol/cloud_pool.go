@@ -33,14 +33,10 @@ type CloudPoolConfig struct {
 	SessionsPerNode *int `yaml:"sessions_per_node,omitempty"`
 	// SnapshotGBMonthUSD is what storing the images costs, per GB and month, which counts against the budget.
 	SnapshotGBMonthUSD *float64 `yaml:"snapshot_gb_month_usd,omitempty"`
-	// Layers are the toolchains every node gets, besides the base tools and the layers of the project it is created for.
-	Layers *[]string `yaml:"layers,omitempty"`
 	// Providers are the agent providers a node is meant for. It takes work once at least one is ready, and only for those that are.
 	Providers *[]string `yaml:"providers,omitempty"`
 	// Projects are repositories every node clones, besides the one of the work it is created for.
 	Projects *[]string `yaml:"projects,omitempty"`
-	// EveryAPIKeyDays is how long the EveryAPI key that each node gets for itself is valid; it is revoked with the node. 0 gives nodes no key.
-	EveryAPIKeyDays *int `yaml:"everyapi_key_days,omitempty"`
 	// GitHub is deploy_key, which gives each node a key of its own for each of its repositories, or off.
 	GitHub string `yaml:"github,omitempty"`
 	// SetupFile is a shell script on the daemon's computer that runs on every new node after its tools are installed.
@@ -52,35 +48,6 @@ const (
 	CloudGitHubDeployKey = "deploy_key"
 	CloudGitHubOff       = "off"
 )
-
-// CloudLayers are the toolchains a node can have on top of the base tools, which are the agent CLIs, GitHub's CLI and what builds need everywhere.
-var CloudLayers = []string{"go", "node", "rust", "python"}
-
-// CheckCloudLayers rejects a layer that does not exist.
-func CheckCloudLayers(layers []string) error {
-	for _, l := range layers {
-		if !slices.Contains(CloudLayers, l) {
-			return fmt.Errorf("there is no layer %q; choose from %s, and install anything else with a setup script", l, strings.Join(CloudLayers, ", "))
-		}
-	}
-	return nil
-}
-
-// JoinCloudLayers merges lists of layers into the form of CloudNodeSpec.Layers, in the order of CloudLayers.
-func JoinCloudLayers(lists ...[]string) string {
-	var out []string
-	for _, l := range CloudLayers {
-		if slices.ContainsFunc(lists, func(list []string) bool { return slices.Contains(list, l) }) {
-			out = append(out, l)
-		}
-	}
-	return strings.Join(out, ",")
-}
-
-// SplitCloudLayers is the reverse of JoinCloudLayers.
-func SplitCloudLayers(layers string) []string {
-	return strings.FieldsFunc(layers, func(r rune) bool { return r == ',' })
-}
 
 // CloudPool holds the settings in force.
 type CloudPool struct {
@@ -99,10 +66,8 @@ type CloudPool struct {
 	IdleDestroy        time.Duration
 	SessionsPerNode    int
 	SnapshotGBMonthUSD float64
-	Layers             []string
 	Providers          []string
 	Projects           []string
-	EveryAPIKeyDays    int
 	GitHub             string
 	SetupFile          string
 }
@@ -133,7 +98,7 @@ func defaultCloudPool() CloudPool {
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		SnapshotGBMonthUSD: 0.05,
 		Providers:          []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID},
-		EveryAPIKeyDays:    30, GitHub: CloudGitHubDeployKey,
+		GitHub:             CloudGitHubDeployKey,
 	}
 }
 
@@ -194,7 +159,8 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	from("cloud."+p.Provider+".region", cloud.Region != "", p.Region)
 	from("cloud."+p.Provider+".instance_type", cloud.InstanceType == p.DefaultType, p.DefaultType)
 	from("cloud."+p.Provider+".daily_budget_usd", cloud.DailyBudgetUSD != nil, FormatUSD(p.DailyCapUSD))
-	from("cloud."+p.Provider+".image", cloud.Image != "", cmp.Or(cloud.Image, CloudAutoImage))
+	from("cloud."+p.Provider+".image", cloud.Image != "", cmp.Or(cloud.Image, "by the language of the project"))
+	from("cloud."+p.Provider+".everyapi_quota_usd", cloud.EveryAPIQuotaUSD != nil, FormatUSD(cloud.EveryAPIQuota()))
 	count := func(key string, set *int, into *int, least int) {
 		if set != nil {
 			*into = *set
@@ -239,13 +205,8 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 			err = errors.Join(err, fmt.Errorf("cloud_pool.%s has an empty entry", key))
 		}
 	}
-	list("layers", c.Layers, &p.Layers)
-	if layerErr := CheckCloudLayers(p.Layers); layerErr != nil {
-		err = errors.Join(err, fmt.Errorf("cloud_pool.layers: %w", layerErr))
-	}
 	list("providers", c.Providers, &p.Providers)
 	list("projects", c.Projects, &p.Projects)
-	count("everyapi_key_days", c.EveryAPIKeyDays, &p.EveryAPIKeyDays, 0)
 	text("github", c.GitHub, &p.GitHub)
 	if p.GitHub != CloudGitHubDeployKey && p.GitHub != CloudGitHubOff {
 		err = errors.Join(err, fmt.Errorf("cloud_pool.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))

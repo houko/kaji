@@ -98,14 +98,14 @@ type CloudNodeSpec struct {
 	DiskGB        int    `json:"diskGb,omitempty"`
 	Subnet        string `json:"subnet,omitempty"`
 	SecurityGroup string `json:"securityGroup,omitempty"`
-	// Image is an image layer of CloudProvider.Images. A quote answers CloudAutoImage with the image that was chosen.
+	// Image is an image layer of CloudProvider.Images. Empty takes the one of the project, then the provider's default.
 	Image string `json:"image,omitempty"`
+	// Project is the ID, name or folder of the daemon's project whose kaji.yaml and files choose the image; empty looks for the project of Repo.
+	Project string `json:"project,omitempty"`
 	// IdleMinutes destroys the node after that long without work; 0 takes the default, CloudIdleNever turns it off.
 	IdleMinutes int `json:"idleMinutes,omitempty"`
 	// Repo is cloned on the node once it is ready, so that placement can put work for it there.
 	Repo string `json:"repo,omitempty"`
-	// Layers are the toolchains the node gets on top of the base tools, separated by commas; see CloudLayers. The daemon adds those of the project and of cloud_pool.layers.
-	Layers string `json:"layers,omitempty"`
 	// Exclusive keeps placement away from the node: only work that names it runs there.
 	Exclusive bool `json:"exclusive,omitempty"`
 }
@@ -136,8 +136,10 @@ type CloudQuote struct {
 	// Covered reports that the pool's allowlist and budget cover the node, so that nobody has to accept its price; NotCovered is why they do not.
 	Covered    bool   `json:"covered,omitempty"`
 	NotCovered string `json:"notCovered,omitempty"`
-	// LayersFrom is why the node gets the layers of the project, such as "found go.mod", or why it gets none.
-	LayersFrom string `json:"layersFrom,omitempty"`
+	// ImageNote says why the node gets its image and what happens without one.
+	ImageNote string `json:"imageNote,omitempty"`
+	// EveryAPIQuotaUSD is what the node's own EveryAPI token may spend; 0 means that it gets none.
+	EveryAPIQuotaUSD float64 `json:"everyapiQuotaUsd,omitempty"`
 }
 
 // CloudApproveRequest repeats the price the user saw, so that an approval cannot stand for another one.

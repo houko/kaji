@@ -5,16 +5,18 @@
 Agents you manage are now called sessions.
 
 - After you approve machine types and a daily budget once with `kaji cloud pool enable`, Kaji creates cloud machines by itself when no computer has room, shares them between sessions, stops at the budget and destroys them when they are idle.
-- A new cloud machine installs the agents and the toolchains of your project by itself, and gets keys of its own that are revoked with it, so it takes work without a setup script.
+- Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
+- A cloud machine gets access to its repositories with keys of its own, takes work once an agent works there, and learns the tools of further projects by itself.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.
 - An idle cloud machine is no longer kept, and paid for, because of loose files and tool settings in its home folder.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
+- While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - The status page of a daemon starts with the slots that are free right now next to everything else that runs on the computers, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
-- `kaji` without a command welcomes you with the state of the daemon and your hosts and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
+- `kaji` without a command welcomes you with the Kaji logo, the state of the daemon, how busy each of your computers is, which agents are ready and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
 - The control center and the event webhook report within about half a minute when a pull request in a GitHub repository of your sessions is opened, merged or closed, asks for a review or fails its checks, with the session it belongs to; `pull_request_events` in `config.yaml` sets it per repository.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
@@ -180,6 +182,7 @@ Agents you manage are now called sessions.
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 - On Android a web page that gives one file after another has to ask first, as on other devices.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
+- The large message box keeps Send and its other buttons in view when the window is small.
 
 ### Connected computers
 

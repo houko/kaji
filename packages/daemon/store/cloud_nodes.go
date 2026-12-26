@@ -28,10 +28,18 @@ type CloudNodeRecord struct {
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`
 	SetupDone   bool      `json:"setupDone,omitempty"`
+	// Provision is the image layer whose tools have to be installed, because the machine starts from plain Ubuntu.
+	Provision     string `json:"provision,omitempty"`
+	ProvisionDone bool   `json:"provisionDone,omitempty"`
+	// TokenQuotaUSD limits the node's EveryAPI token; 0 means that it gets none. TokenRequested is saved before the token exists and cleared once it is revoked; TokenDone is whether the node had its one chance to get it.
+	TokenQuotaUSD  float64 `json:"tokenQuotaUsd,omitempty"`
+	TokenRequested bool    `json:"tokenRequested,omitempty"`
+	TokenDone      bool    `json:"tokenDone,omitempty"`
 	// Prepared is set once the node has its tools, keys and projects, so that a machine that was only stopped gets none of them again.
 	Prepared bool `json:"prepared,omitempty"`
-	// Keyed is set before the node gets keys of its own; until they are revoked the record stays. DeployRepos lists, separated by spaces, the GitHub repositories that may hold its deploy key.
-	Keyed       bool   `json:"keyed,omitempty"`
+	// Layers lists, separated by spaces, the image layers that were installed later for the work of other projects.
+	Layers string `json:"layers,omitempty"`
+	// DeployRepos lists, separated by spaces, the GitHub repositories that may hold the node's deploy key; until they are gone the record stays.
 	DeployRepos string `json:"deployRepos,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`

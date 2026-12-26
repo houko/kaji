@@ -162,7 +162,7 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	}
 	t.Setenv("KAJI_SESSION_ID", "agent")
 	fails("ask the user", "cloud", "create", "--type", "m7i.large", "--max-hourly", "1 USD")
-	if out, err := run("cloud", "create", "--name", "pooled", "--layers", "node, go"); err != nil || !strings.Contains(out, `go,node`) {
+	if out, err := run("cloud", "create", "--name", "pooled", "--image", "go"); err != nil || !strings.Contains(out, `"image": "go"`) {
 		t.Fatalf("create within the budget: %v %s", err, out)
 	}
 	t.Setenv("KAJI_SESSION_ID", "")

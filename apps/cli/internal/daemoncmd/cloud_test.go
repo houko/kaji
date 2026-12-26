@@ -124,13 +124,3 @@ func TestCloudBudgetLines(t *testing.T) {
 		}
 	}
 }
-
-func TestCloudLayersFlag(t *testing.T) {
-	req, err := (&cloudSpecFlags{layers: "python, go"}).request("")
-	if err != nil || req.Spec.Layers != "go,python" {
-		t.Fatalf("layers = %q, %v", req.Spec.Layers, err)
-	}
-	if _, err := (&cloudSpecFlags{layers: "emacs"}).request(""); err == nil {
-		t.Fatal("an unknown layer was taken")
-	}
-}

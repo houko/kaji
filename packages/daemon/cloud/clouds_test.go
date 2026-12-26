@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -149,7 +150,7 @@ func cloudCases(t *testing.T) []cloudCase {
 					case "AuthorizeSecurityGroupIngress":
 						return 400, `<Response><Errors><Error><Code>InvalidPermission.Duplicate</Code><Message>exists</Message></Error></Errors></Response>`
 					case "RunInstances":
-						f.has(body, encodedUserData, "ClientToken=kaji-node-"+testNode, "sg-new", "HttpTokens=required", "DeleteOnTermination=true", "VolumeSize=40")
+						f.has(body, encodedUserData, "ClientToken=kaji-node-"+testNode, "sg-new", "HttpTokens=required", "CpuCredits=standard", "DeleteOnTermination=true", "VolumeSize=40")
 						f.created = true
 						return 200, `<RunInstancesResponse/>`
 					case "DescribeInstances":
@@ -526,91 +527,32 @@ func TestCheckCredentials(t *testing.T) {
 	}
 }
 
-// TestAWSImages: a configured image has to fit the machine. Without one the node takes the account's best image, or Ubuntu, and its disk has the size of the image at least.
+// TestAWSImages: the images of the build and the configured ones cost money, each once.
 func TestAWSImages(t *testing.T) {
 	c := cloudCases(t)[0]
-	image := func(state, arch string, gb int) string {
-		return fmt.Sprintf(`<item><imageId>ami-gold</imageId><imageState>%s</imageState><architecture>%s</architecture><rootDeviceName>/dev/xvda</rootDeviceName><blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><volumeSize>%d</volumeSize></ebs></item></blockDeviceMapping></item>`, state, arch, gb)
+	image := func(id string, gb int) string {
+		return fmt.Sprintf(`<item><imageId>%s</imageId><blockDeviceMapping><item><deviceName>/dev/sda1</deviceName><ebs><volumeSize>%d</volumeSize></ebs></item></blockDeviceMapping></item>`, id, gb)
 	}
-	for name, tc := range map[string]struct {
-		named  bool
-		images string
-		disk   string // empty when no node is offered
-		note   string
-	}{
-		"fits":             {true, image("available", "x86_64", 30), "40", ""},
-		"too large":        {true, image("available", "x86_64", 60), "", "at least 60 GB"},
-		"other arch":       {true, image("available", "arm64", 30), "", "it is for arm64"},
-		"not ready":        {true, image("pending", "x86_64", 30), "", "it is pending"},
-		"not present":      {true, "", "", "no such image"},
-		"chosen":           {false, image("available", "x86_64", 60), "60", ""},
-		"chosen from none": {false, image("available", "arm64", 60), "40", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			fake := &fakeCloud{t: t}
-			plain := c.fake(fake)
-			run := ""
-			fake.handle = func(action string, r *http.Request, body string) (int, string) {
-				switch action {
-				case "DescribeImages":
-					if !tc.named && !strings.Contains(body, "ami-gold") {
-						fake.has(body, "Owner.1=self", "kaji-layers")
-					}
-					return 200, `<DescribeImagesResponse><imagesSet>` + tc.images + `</imagesSet></DescribeImagesResponse>`
-				case "RunInstances":
-					run = body
-					return 200, `<RunInstancesResponse/>`
-				}
-				return plain(action, r, body)
-			}
-			e, err := lookup("aws")
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := e.open(c.credentials, &http.Client{Transport: fake})
-			if err != nil {
-				t.Fatal(err)
-			}
-			config := protocol.CloudProviderConfig{}
-			if tc.named {
-				config = protocol.CloudProviderConfig{Image: "gold", Images: map[string]string{"gold": "ami-gold"}}
-			}
-			spec, err := e.complete(protocol.CloudNodeSpec{Provider: "aws", Image: e.defaultImage(config)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			offer, err := p.Offer(t.Context(), spec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.named {
-				offer, err = e.image(t.Context(), p, config, offer)
-			}
-			if tc.disk == "" {
-				if err == nil || !strings.Contains(err.Error(), tc.note) {
-					t.Fatalf("err = %v, want %q", err, tc.note)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := p.Create(t.Context(), Request{NodeID: testNode, Spec: offer.Spec, Arch: offer.Arch, Image: offer.Image, UserData: testUserData}); err != nil {
-				t.Fatal(err)
-			}
-			form, _ := url.ParseQuery(run)
-			device, disk, started := form.Get("BlockDeviceMapping.1.DeviceName"), form.Get("BlockDeviceMapping.1.Ebs.VolumeSize"), form.Get("ImageId")
-			want, wantDevice := "ami-gold", "/dev/xvda"
-			if name == "chosen from none" {
-				want, wantDevice = c.image, "/dev/sda1"
-			}
-			if device != wantDevice || disk != tc.disk || started != want {
-				t.Fatalf("started %s with %s GB on %s", started, disk, device)
-			}
-			if form.Get("CreditSpecification.CpuCredits") != "standard" {
-				t.Error("a burstable machine may bill for more than its price")
-			}
-		})
+	fake := &fakeCloud{t: t}
+	fake.handle = func(action string, _ *http.Request, body string) (int, string) {
+		set := image("ami-own", 30)
+		if !strings.Contains(body, "ami-own") {
+			fake.has(body, "Owner.1=self", "tag-key", awsImageTag)
+			set = image("ami-base", 20) + image("ami-go", 20)
+		}
+		return 200, `<DescribeImagesResponse><imagesSet>` + set + `</imagesSet></DescribeImagesResponse>`
+	}
+	e, err := lookup("aws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.open(c.credentials, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.(Imager).Images(t.Context(), "ap-northeast-1", []string{"ami-go", "ami-own", "kaji-base-{arch}"})
+	if want := []StoredImage{{ID: "ami-base", GB: 20}, {ID: "ami-go", GB: 20}, {ID: "ami-own", GB: 30}}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("images = %v, %v; want %v", got, err, want)
 	}
 }
 

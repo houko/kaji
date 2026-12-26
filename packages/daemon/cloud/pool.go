@@ -252,6 +252,8 @@ func (m *Manager) resume(n *node) bool {
 	}
 	return m.changeLocked(n, func(rec *store.CloudNodeRecord) {
 		rec.Node.Phase, rec.Node.Address, rec.Node.Detail = protocol.CloudNodeBooting, "", "Starting again"
+		// The token works from the old address only.
+		rec.TokenDone = false
 	}) == nil
 }
 
@@ -314,10 +316,24 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	return true, ""
 }
 
+// canSignIn finds out before a machine costs anything whether its agents could be signed in.
+func (m *Manager) canSignIn(ctx context.Context, pool protocol.CloudPool) error {
+	if m.o.Tokens == nil || m.o.Config()[pool.Provider].EveryAPIQuota() == 0 {
+		return nil
+	}
+	if err := m.o.Tokens.Ready(ctx); err != nil {
+		return fmt.Errorf("nodes get EveryAPI tokens from this computer's account, which cannot be used (%w); sign in with `everyapi auth login`", err)
+	}
+	return nil
+}
+
 func (m *Manager) grow(w Want, pool protocol.CloudPool) {
 	ctx, cancel := context.WithTimeout(m.ctx, growTimeout)
 	defer cancel()
-	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Repo: w.Repo, InstanceType: pool.DefaultType}})
+	q, err := protocol.CloudQuote{}, m.canSignIn(ctx, pool)
+	if err == nil {
+		q, err = m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Repo: w.Repo, InstanceType: pool.DefaultType}})
+	}
 	why, wait := "", growBackoff
 	switch {
 	case err != nil:

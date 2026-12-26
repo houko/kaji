@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -58,20 +59,24 @@ type world struct {
 	images     []StoredImage
 	stopped    map[string]bool
 	unready    map[string]string // providers that do not work on a node, with the reason
-	keys       map[string]bool
 	deployKeys map[string]string
 	accessErr  error
 	alerts     int
 	pool       protocol.CloudPoolConfig
 
 	scripts    []string
-	missing    string // printed by the script of the tools
 	runErr     error
 	installErr error
+
+	project string // the folder of the project that nodes are for
+	tokens  map[string]string
+	// tokenErr fails requests for tokens, signInErr the script that uses one.
+	tokenErr  error
+	signInErr error
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30, stopped: map[string]bool{}, unready: map[string]string{}, keys: map[string]bool{}, deployKeys: map[string]string{}}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30, stopped: map[string]bool{}, unready: map[string]string{}, tokens: map[string]string{}, deployKeys: map[string]string{}}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
@@ -179,25 +184,6 @@ func (w *world) ListCloudSpend(since time.Time) ([]store.CloudSpend, error) {
 		}
 	}
 	return out, nil
-}
-
-func (w *world) EveryAPIReady(context.Context) error {
-	defer w.lock()()
-	return w.accessErr
-}
-
-func (w *world) EveryAPIKey(_ context.Context, name string, _ time.Time) (string, error) {
-	defer w.lock()()
-	w.keys[name] = true
-	return `{"relay_key":"sk-` + name + `"}`, w.accessErr
-}
-
-func (w *world) RevokeEveryAPIKey(_ context.Context, name string) error {
-	defer w.lock()()
-	if w.accessErr == nil {
-		delete(w.keys, name)
-	}
-	return w.accessErr
 }
 
 func (w *world) AddDeployKey(_ context.Context, repo, title, publicKey string) error {
@@ -309,6 +295,28 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 	return nil
 }
 
+const testKey = "sk-everyapi-n0de"
+
+func (w *world) Ready(context.Context) error { defer w.lock()(); return w.tokenErr }
+
+func (w *world) Issue(_ context.Context, name, address string, quotaUSD float64) (Token, error) {
+	defer w.lock()()
+	if w.tokenErr != nil {
+		return Token{}, w.tokenErr
+	}
+	w.tokens[name] = fmt.Sprintf("%s %v", address, quotaUSD)
+	return Token{Key: testKey, Gateway: "https://gateway.example"}, nil
+}
+
+func (w *world) Revoke(_ context.Context, name string) error {
+	defer w.lock()()
+	if w.tokenErr != nil {
+		return w.tokenErr
+	}
+	delete(w.tokens, name)
+	return nil
+}
+
 func (w *world) manager(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := NewManager(Options{
@@ -317,6 +325,8 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
 			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
 		},
+		Tokens:      w,
+		Project:     func(string, string) (string, error) { return w.project, nil },
 		Installable: func(string) error { return nil },
 		Install: func(context.Context, sshtunnel.Target, func(string)) error {
 			defer w.lock()()
@@ -325,11 +335,12 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Run: func(_ context.Context, _ sshtunnel.Target, script string) (string, error) {
 			defer w.lock()()
 			w.scripts = append(w.scripts, script)
+			if w.signInErr != nil && strings.Contains(script, "KAJI_TOKEN") {
+				return "", w.signInErr
+			}
 			out := ""
 			if strings.Contains(script, "ssh-keygen") {
 				out = "ssh-ed25519 AAAA node\n"
-			} else if strings.Contains(script, " install go ") {
-				out = w.missing
 			}
 			return out, w.runErr
 		},
@@ -342,7 +353,6 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			return p
 		},
 		Access: w,
-		Layers: func(context.Context, string) ([]string, string) { return []string{"go"}, "found go.mod" },
 		OnAlert: func(protocol.CloudBudget) {
 			defer w.lock()()
 			w.alerts++
@@ -362,6 +372,8 @@ func login(account string) protocol.CloudLoginRequest {
 func order(t *testing.T, m *Manager, spec protocol.CloudNodeSpec, setup string) protocol.CloudNode {
 	t.Helper()
 	spec.Provider = "aws"
+	// Plain Ubuntu keeps the other steps out of tests that are not about them.
+	spec.Image = cmp.Or(spec.Image, protocol.CloudStockImage)
 	if err := m.Login(t.Context(), login("me")); err != nil {
 		t.Fatal(err)
 	}
@@ -425,8 +437,8 @@ func TestNodeComesUpAndIsDestroyedWhenIdle(t *testing.T) {
 		if !slices.Equal(w.cloned, []string{"https://example.com/acme/app.git"}) {
 			t.Fatalf("cloned %v", w.cloned)
 		}
-		// The start, the base tools, the go toolchain, the EveryAPI key and the user's script.
-		if len(w.scripts) != 5 || w.scripts[0] != readyScript || !strings.Contains(w.scripts[1], "install base ") || !strings.Contains(w.scripts[2], "install go ") {
+		// The start and the user's script: plain Ubuntu gets no tools and no token.
+		if len(w.scripts) != 2 || w.scripts[0] != readyScript {
 			t.Fatalf("%d scripts", len(w.scripts))
 		}
 		if _, ok := w.secrets[setupKey(n.ID)]; ok {

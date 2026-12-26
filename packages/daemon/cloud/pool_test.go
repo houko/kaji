@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -45,23 +43,22 @@ func poolNode(t *testing.T, m *Manager) protocol.CloudNode {
 func TestNodeGetsKeysOfItsOwn(t *testing.T) {
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.set(func() {
-			w.missing = "missing: go\n"
 			w.unready[protocol.EveryAPICodexProviderID] = "codex CLI not found on PATH"
 		})
 		n := poolNode(t, m)
 		pass(time.Minute)
 		ready := onlyNode(t, m, protocol.CloudNodeReady)
-		if ready.Spec.Layers != "go" || ready.Spec.Region != "ap-northeast-1" || !strings.Contains(ready.Missing, "go; everyapi-codex (codex CLI") {
+		if ready.Spec.Image != "base" || ready.Spec.Region != "ap-northeast-1" || !strings.HasPrefix(ready.Missing, "everyapi-codex (codex CLI") {
 			t.Fatalf("node = %+v", ready)
 		}
-		if !w.keys[keyName(n.ID)] || w.deployKeys["acme/app "+keyName(n.ID)] != "ssh-ed25519 AAAA node" {
-			t.Fatalf("keys = %v, deploy keys = %v", w.keys, w.deployKeys)
+		if w.tokens[tokenName(n.ID)] == "" || w.deployKeys["acme/app "+tokenName(n.ID)] != "ssh-ed25519 AAAA node" {
+			t.Fatalf("tokens = %v, deploy keys = %v", w.tokens, w.deployKeys)
 		}
 		if strings.Contains(w.userData, "sk-") {
 			t.Fatal("the user data holds a key, which any program on the node can read")
 		}
 		for _, s := range w.scripts {
-			if strings.Contains(s, "sk-"+keyName(n.ID)) {
+			if strings.Contains(s, testKey) {
 				t.Fatal("a script holds the key in clear text")
 			}
 		}
@@ -79,8 +76,8 @@ func TestNodeGetsKeysOfItsOwn(t *testing.T) {
 		}
 		w.set(func() { w.accessErr = nil })
 		pass(destroyRetryMax)
-		if len(nodesOf(t, m)) != 0 || len(w.keys) != 0 || len(w.deployKeys) != 0 {
-			t.Fatalf("left over: %v %v", w.keys, w.deployKeys)
+		if len(nodesOf(t, m)) != 0 || len(w.tokens) != 0 || len(w.deployKeys) != 0 {
+			t.Fatalf("left over: %v %v", w.tokens, w.deployKeys)
 		}
 	})
 }
@@ -94,8 +91,8 @@ func TestNodeWithoutAProviderIsDestroyed(t *testing.T) {
 		})
 		poolNode(t, m)
 		pass(5 * time.Minute)
-		if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, "no agent provider works") || len(w.keys) != 0 || len(w.machines) != 0 {
-			t.Fatalf("node = %+v, keys = %v", n, w.keys)
+		if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, "no agent provider works") || len(w.tokens) != 0 || len(w.machines) != 0 {
+			t.Fatalf("node = %+v, keys = %v", n, w.tokens)
 		}
 		if coming, why := m.Grow(Want{Key: "a"}); coming || !strings.Contains(why, "did not come up") {
 			t.Fatalf("grow after a failure = %v %q", coming, why)
@@ -103,15 +100,14 @@ func TestNodeWithoutAProviderIsDestroyed(t *testing.T) {
 	})
 }
 
-func TestQuoteNeedsAnEveryAPISignIn(t *testing.T) {
+// TestPoolNeedsAnEveryAPISignIn: a machine whose agents cannot be signed in is not paid for.
+func TestPoolNeedsAnEveryAPISignIn(t *testing.T) {
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
-		w.set(func() { w.accessErr = errors.New("not signed in") })
-		if _, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{}); err == nil || !strings.Contains(err.Error(), "everyapi_key_days") {
-			t.Fatalf("err = %v", err)
-		}
-		w.set(func() { w.pool.EveryAPIKeyDays = new(0) })
-		if _, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{}); err != nil {
-			t.Fatal(err)
+		w.set(func() { w.tokenErr = errors.New("not signed in") })
+		m.Grow(Want{Key: "a"})
+		pass(time.Second)
+		if coming, why := m.Grow(Want{Key: "a"}); coming || !strings.Contains(why, "everyapi auth login") || w.creates != 0 {
+			t.Fatalf("coming = %v, why = %q, %d machines", coming, why, w.creates)
 		}
 	})
 }
@@ -192,10 +188,11 @@ func TestDailyCapHolds(t *testing.T) {
 			t.Fatalf("spent %v of 1", b.SpentUSD)
 		}
 		scripts := len(w.scripts)
+		w.set(func() { clear(w.tokens) })
 		pass(2 * time.Hour)
 		onlyNode(t, m, protocol.CloudNodeReady)
-		if len(w.stopped) != 0 || len(w.scripts) != scripts+1 {
-			t.Fatalf("stopped = %v, %d scripts more, want only the wait for the start", w.stopped, len(w.scripts)-scripts)
+		if len(w.stopped) != 0 || len(w.scripts) != scripts+2 || w.tokens[tokenName(n.ID)] == "" {
+			t.Fatalf("stopped = %v, %d scripts more, want the wait for the start and a token for the new address", w.stopped, len(w.scripts)-scripts)
 		}
 		// Without work it is destroyed instead.
 		w.set(func() { w.activity = protocol.CloudActivity{}; w.quiet = 0 })
@@ -286,6 +283,7 @@ func TestExclusiveNodeIsNotPlaceable(t *testing.T) {
 }
 
 func TestPrepareForAnotherProject(t *testing.T) {
+	dir := repository(t, "go.mod")
 	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
 		q, err := m.Quote(t.Context(), protocol.CloudQuoteRequest{})
 		if err != nil {
@@ -296,41 +294,21 @@ func TestPrepareForAnotherProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		pass(time.Minute)
-		if got := onlyNode(t, m, protocol.CloudNodeReady).Spec.Layers; got != "" {
-			t.Fatalf("layers without a project = %q", got)
+		if got := onlyNode(t, m, protocol.CloudNodeReady).Spec.Image; got != "base" {
+			t.Fatalf("image without a project = %q", got)
 		}
+		w.set(func() { w.project = dir })
 		var said []string
 		for range 2 {
 			if err := m.Prepare(t.Context(), n.HostID, testRepo, func(s string) { said = append(said, s) }); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if got := onlyNode(t, m, protocol.CloudNodeReady).Spec.Layers; got != "go" || len(w.deployKeys) != 1 || len(said) != 3 {
+		if got := w.records[n.ID].Layers; got != "go" || len(w.deployKeys) != 1 || len(said) != 2 {
 			t.Fatalf("layers = %q, deploy keys = %v, said %q", got, w.deployKeys, said)
 		}
 		if err := m.Prepare(t.Context(), "other", testRepo, nil); err != nil {
 			t.Fatal(err)
 		}
 	})
-}
-
-func TestBestImage(t *testing.T) {
-	image := func(id, arch, layers, date string) ec2types.Image {
-		return ec2types.Image{ImageId: aws.String(id), Architecture: ec2types.ArchitectureValues(arch), CreationDate: aws.String(date), Tags: []ec2types.Tag{{Key: aws.String(imageLayersTag), Value: aws.String(layers)}}}
-	}
-	images := []ec2types.Image{
-		image("base", "x86_64", "base", "2026-12-20"), image("go-old", "x86_64", "base,go", "2026-12-19"), image("go", "x86_64", "base,go", "2026-12-21"),
-		image("all", "x86_64", "base,go,node,rust", "2026-12-22"), image("arm", "arm64", "base,go", "2026-12-23"),
-	}
-	for want, c := range map[string]struct {
-		arch   string
-		layers []string
-	}{"go": {amd64, []string{"go"}}, "base": {amd64, nil}, "all": {amd64, []string{"go", "node"}}, "arm": {arm64, []string{"rust"}}} {
-		if best, _ := bestImage(images, c.arch, c.layers); aws.ToString(best.ImageId) != want {
-			t.Errorf("image for %v on %s = %s, want %s", c.layers, c.arch, aws.ToString(best.ImageId), want)
-		}
-	}
-	if _, ok := bestImage(nil, amd64, nil); ok {
-		t.Error("found an image among none")
-	}
 }

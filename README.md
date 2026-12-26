@@ -108,16 +108,9 @@ kaji cloud destroy <node>
 - With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS.
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one for yourself. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
-- A node installs the agent CLIs and the toolchains of the repository before it takes work. Kaji finds out whether a project needs `go`, `node`, `rust` or `python` from the files at its root, or reads it from its `kaji.yaml`:
-
-  ```yaml
-  cloud:
-    layers: [go, node]
-  ```
-
-  Install anything else with `--setup setup.sh` or `cloud_pool.setup_file`.
-- Each node gets an EveryAPI key and GitHub deploy keys of its own, which are revoked with it; your own sign-ins stay on your computer. This needs `everyapi`, and for private repositories `gh`, signed in on the daemon's computer. A node with private dependencies needs their repositories in `cloud_pool.projects`.
-- Nodes start faster from an image of your own that has the tools already: see [deploy/node-image](deploy/node-image/README.md).
+- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup` runs your shell script on the node before it takes work. It takes work once at least one of the agents works there.
+- Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
+- A node gets a GitHub deploy key of its own for each repository, which is revoked with it. For this `gh` has to be signed in on the daemon's computer, with the right to administer the repository. A node with private dependencies needs their repositories in `cloud_pool.projects`. When work for a project in another language goes to a shared node, its tools are installed there first.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -129,11 +122,45 @@ Region, machine type, allowed types, budget and images of each provider are set 
 kaji daemon config set cloud.gcp.daily_budget_usd 50
 kaji daemon config set cloud.gcp.region europe-west4                         # default: asia-northeast1
 kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "*" allows every type
-kaji daemon config set cloud.gcp.images '{base: kaji-base, go: "kaji-go-{arch}"}'
-kaji daemon config set cloud.gcp.image base                                  # for nodes created without --image
+kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
+kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # what the EveryAPI token of a node may spend
 ```
 
-An image is a family in your own project or `projects/PROJECT/global/images/[family/]NAME`. Make language images from the base one, on Ubuntu with cloud-init, run `cloud-init clean` before you save them, and leave credentials out. Kaji does not build them. Images of your own work at Google Cloud so far.
+#### Cloud node images
+
+An image is a layer: `base`, or `go`, `node`, `rust` or `python`, which add one language to it. `ubuntu` is plain Ubuntu without any tools. A node gets the first of these that is set:
+
+1. `--image` of `kaji cloud create` and `kaji cloud quote`
+2. `cloud.image` in the project's `kaji.yaml`
+3. `cloud.<provider>.image` in the daemon's `config.yaml`
+4. at AWS and Google Cloud, the language of the project by the files in its root folder, such as `go.mod`, and otherwise `base`; elsewhere `ubuntu`
+
+```yaml
+# kaji.yaml
+cloud:
+  image: go
+```
+
+The project is the one of `--repo`, or the one that `--project` names. The quote shows the image and why it was chosen.
+
+`packages/daemon/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
+
+```sh
+packages/daemon/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1
+KAJI_IMAGE_PROJECT=my-project packages/daemon/cloud/images/build.sh gcp go   # base and go, in asia-northeast1
+packages/daemon/cloud/images/build.sh aws --check                            # only say which are outdated
+```
+
+It skips images that are current and keeps the two newest of each layer. The workflow `cloud-images.yml` runs it every day once its repository variables are set. Nodes start from the newest image called `kaji-<layer>-<arch>`: an image family at Google Cloud, the tag `kaji-image` at AWS, where every region has its own images. **Without such an image a node starts from plain Ubuntu and installs the same tools itself**, which takes some minutes longer. That also works at the other providers when you name a layer.
+
+Use other images by layer, for all regions or for one. `{arch}` becomes `amd64` or `arm64`:
+
+```sh
+kaji daemon config set cloud.aws.images '{go@ap-northeast-1: ami-0123456789abcdef0, cuda: my-cuda-image}'
+kaji daemon config set cloud.gcp.images '{go: "my-go-{arch}", cuda: projects/shared/global/images/family/cuda}'
+```
+
+At AWS an image is an ID or a value of the tag `kaji-image`. At Google Cloud it is a family in your project or `projects/PROJECT/global/images/[family/]NAME`. An image of your own has to be made from Ubuntu with cloud-init. Run `cloud-init clean` before you save it, and leave credentials out. The daemon's AWS credentials need `ec2:DescribeImages`.
 
 ### Automatic placement
 

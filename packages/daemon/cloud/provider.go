@@ -82,14 +82,16 @@ var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-sta
 type catalogEntry struct {
 	protocol.CloudProvider
 	open func(credentials map[string]string, hc *http.Client) (Provider, error)
+	// images is whether the image build in images/ makes images there, so that nodes start from one by default.
+	images bool
 }
 
 var catalog = []catalogEntry{
-	{open: newAWS, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Image: protocol.CloudAutoImage, Fields: []protocol.CloudCredentialField{
+	{open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
-	{open: newGCP, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "asia-northeast1", InstanceType: "e2-standard-2", AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
+	{open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "asia-northeast1", InstanceType: "e2-standard-2", AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
 		{Name: "serviceAccount", Label: "Service account key (JSON)", Env: "GOOGLE_CREDENTIALS"},
 	}}},
 	{open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{
