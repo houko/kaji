@@ -126,6 +126,7 @@ func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
+func TestKajiPictureViewer(t *testing.T)           { chat.PictureViewer(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
@@ -439,7 +440,7 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
-func TestKajiTypingGoesToTheComposer(t *testing.T) { chat.TypingGoesToTheComposer(t) }
+func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }

@@ -390,6 +390,21 @@ func replyImage(cx *core.Scope, app *state.AppState, img textview.Image) core.No
 	return linkedImage(cx, app, img, remote, rel)
 }
 
+// openReplyImage shows a picture of a reply large, with the other pictures of session sessionID.
+func openReplyImage(app *state.AppState, sessionID string, img textview.Image) {
+	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
+}
+
+// openDocumentImage shows a picture of the workspace file doc, whose text is markdown, large, with the document's others.
+func openDocumentImage(app *state.AppState, doc, markdown string, img textview.Image) {
+	cwd := app.PictureDirectory("")
+	var among []state.Picture
+	for _, other := range chatview.Images(markdown) {
+		among = append(among, state.LinkedPicture(other.Src, other.Alt, doc, cwd))
+	}
+	app.OpenPictureAmong(state.LinkedPicture(img.Src, img.Alt, doc, cwd), among)
+}
+
 // documentImage shows an image that the workspace file doc refers to.
 func documentImage(cx *core.Scope, app *state.AppState, doc string, img textview.Image) core.Node {
 	root := ""

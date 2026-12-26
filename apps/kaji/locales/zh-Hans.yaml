@@ -8,6 +8,8 @@ NSSpeechRecognitionUsageDescription:
   message: 把你说的话转成文字。
 NSLocalNetworkUsageDescription:
   message: 连接同一网络中的电脑。
+NSPhotoLibraryAddUsageDescription:
+  message: 把会话中的图片保存到照片。
 languageName:
   message: 简体中文
 language:
@@ -1604,6 +1606,18 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+pictureFit:
+  message: "适合窗口"
+pictureExpand:
+  message: "查看大图"
+pictureNext:
+  message: "下一张图片"
+picturePrevious:
+  message: "上一张图片"
+pictureShare:
+  message: "分享"
+pictureUnreadable:
+  message: "无法显示这张图片"
 markupTitle:
   message: 标注图片
 markupBox:

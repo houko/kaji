@@ -710,11 +710,6 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// IsPicture reports whether att is an image.
-func IsPicture(att protocol.SessionAttachment) bool {
-	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
-}
-
 // pictureName is what assistive technology calls a picture. A client may send one without its name, or its data alone.
 func pictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 	if att.Name == "" && att.Path == "" {

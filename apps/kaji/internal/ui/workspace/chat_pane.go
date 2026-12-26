@@ -362,15 +362,20 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// sentPicture is a picture a sent message carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
-func sentPicture(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
+// sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
+func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
 		LabelFunc: func() string { return pictureName(cx, att) },
-		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
+		OnPress:   func(core.PressEvent) { openSentPicture(app, sessionID, att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
 	}
+}
+
+// openSentPicture shows a picture of a message large, with the other pictures of its session.
+func openSentPicture(app *state.AppState, sessionID string, att protocol.SessionAttachment) {
+	app.OpenConversationPicture(sessionID, state.AttachedPicture(att, app.PictureDirectory(sessionID)))
 }
 
 func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, conv *chat.ConversationState, promptRefs map[int64]*core.Ref) core.Node {
@@ -461,8 +466,8 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 														},
 													}
 												}
-												if IsPicture(att) {
-													return sentPicture(cx, app, att)
+												if state.IsPicture(att) {
+													return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
 												}
 												return motion.Action{
 													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),

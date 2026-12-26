@@ -100,6 +100,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
 						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, workspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+						OnImagePress:    func(img textview.Image) { openReplyImage(app, core.Untracked(cx, sessionID), img) },
 						Extensions:      []textview.Extension{redactedExtension},
 						RenderCustom:    redactedChip,
 					},

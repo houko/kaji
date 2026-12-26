@@ -456,7 +456,7 @@ func (t *phoneThread) bubble(cx *core.Scope, row func() protocol.TimelineRow) co
 	return core.View{Ref: ref, Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
 		t.acting(cx, "user-message", core.Style{MaxWidth: core.Pt(bubbleWidth)}, row, phoneBubble(cx, func() string { return row().Item.Text }, func(cx *core.Scope) core.Node {
 			return core.Each(func() []protocol.SessionAttachment { return row().Item.Attachments }, func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name }, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-				return sentAttachment(cx, t.app, core.Untracked(cx, item))
+				return sentAttachment(cx, t.app, core.Untracked(cx, t.sessionID), core.Untracked(cx, item))
 			})
 		})),
 	}}
@@ -480,10 +480,10 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 }
 
 // sentAttachment is what a sent message carries: a picture, or a line that opens it.
-func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
+func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
-	if att.Type == "image" {
-		return base.Button{TestID: "thread-image", LabelFunc: func() string { return pictureName(cx, att) }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
+	if state.IsPicture(att) {
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return pictureName(cx, att) }, OnPress: func(core.PressEvent) { openSentPicture(app, sessionID, att) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
@@ -517,11 +517,12 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	colors := phone.ColorsOf(cx)
 	return ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
-		Plugins:     rich.Plugins(),
-		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
-		LinkMenu:    webLinkMenu(cx, app),
-		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
-		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
+		Plugins:      rich.Plugins(),
+		OnLinkPress:  func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
+		LinkMenu:     webLinkMenu(cx, app),
+		RenderImage:  func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
+		OnImagePress: func(img textview.Image) { openReplyImage(app, app.SelectedSessionID.GetUntracked(), img) },
+		Extensions:   []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
 		StyleOf:              phoneTextStyle(colors),
 		CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: locales.ActionCopy(cx)}},
 		NoCodeBlockScrollbar: true,

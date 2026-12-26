@@ -444,6 +444,7 @@ type AppState struct {
 	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
 	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
 	LightboxAttachment        *core.Signal[*protocol.SessionAttachment]
+	PictureShow               *core.Signal[*PictureShow] // what the picture viewer shows, nil while it is closed
 	Markup                    *core.Signal[*PictureMarkup]
 	ModelBrowserOpen          *core.Signal[bool]
 	ImportSessionOpen         *core.Signal[bool]
@@ -793,6 +794,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		InspectedToolRow:     core.NewSignal[*protocol.TimelineRow](cx, nil),
 		RewindTargetRow:      core.NewSignal[*protocol.TimelineRow](cx, nil),
 		LightboxAttachment:   core.NewSignal[*protocol.SessionAttachment](cx, nil),
+		PictureShow:          core.NewSignal[*PictureShow](cx, nil),
 		Markup:               core.NewSignal[*PictureMarkup](cx, nil),
 		ModelBrowserOpen:     core.NewSignal(cx, false),
 		ImportSessionOpen:    core.NewSignal(cx, false),

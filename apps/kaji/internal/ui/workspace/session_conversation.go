@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"encoding/base64"
 	"maps"
 	"strconv"
 	"strings"
@@ -611,10 +610,9 @@ func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protoc
 				LabelFunc: func() string { return att.Name },
 				Tooltip:   core.Text{Content: att.Name},
 				OnPress: func(core.PressEvent) {
-					// The lightbox reads in the workspace on screen, which need not be where this picture is.
-					whole := att
-					whole.Data = base64.StdEncoding.EncodeToString(data.GetUntracked())
-					app.LightboxAttachment.Set(&whole)
+					whole := state.AttachedPicture(att, cwd)
+					whole.Data = data.GetUntracked()
+					app.OpenPictures([]state.Picture{whole}, 0)
 				},
 				Children: []core.Node{picture},
 			}
@@ -638,7 +636,7 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
-	if IsPicture(att) {
+	if state.IsPicture(att) {
 		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
 		if cx.Env().CanRenderDrawings() {
 			face := motion.Button{

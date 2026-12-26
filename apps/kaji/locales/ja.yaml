@@ -8,6 +8,8 @@ NSSpeechRecognitionUsageDescription:
   message: 話した内容を文字にします。
 NSLocalNetworkUsageDescription:
   message: 同じネットワーク上のパソコンに接続します。
+NSPhotoLibraryAddUsageDescription:
+  message: セッションの画像を写真に保存します。
 languageName:
   message: 日本語
 language:
@@ -1604,6 +1606,18 @@ providerInstallOutput:
   message: インストールログ
 lightboxTitle:
   message: 添付ファイルプレビュー
+pictureFit:
+  message: "全体を表示"
+pictureExpand:
+  message: "大きく表示"
+pictureNext:
+  message: "次の画像"
+picturePrevious:
+  message: "前の画像"
+pictureShare:
+  message: "共有"
+pictureUnreadable:
+  message: "この画像を表示できません"
 markupTitle:
   message: 画像に書き込む
 markupBox:
