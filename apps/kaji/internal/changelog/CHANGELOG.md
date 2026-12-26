@@ -121,6 +121,7 @@ Agents you manage are now called sessions.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
+- `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 
 ## 0.1.1 - 2026-12-25
 

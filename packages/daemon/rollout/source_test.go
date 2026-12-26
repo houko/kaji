@@ -3,6 +3,7 @@
 package rollout
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
@@ -63,7 +65,7 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	if err := s.Fetch(ctx); err != nil {
 		t.Fatal(err)
 	}
-	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), Platforms)
+	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), "", Platforms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +99,49 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	}
 	if _, err := (Source{URL: origin, Branch: "nope", Dir: s.Dir}).Head(ctx); err == nil {
 		t.Fatal("found a branch that does not exist")
+	}
+}
+
+func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
+	origin, run := newOrigin(t)
+	next, err := os.ReadFile("../../../.github/scripts/next-version.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripts := filepath.Join(origin, ".github", "scripts")
+	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "next-version.sh"), next, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "--quiet", "-m", "three")
+	head := run("rev-parse", "HEAD")
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Key: &backendrelease.SigningKey{}}
+	fetch := func() {
+		t.Helper()
+		if _, err := s.Head(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Fetch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch()
+	b := Build{Commit: head, Version: "0.2.0.101"}
+	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != b.Version || !s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
+	}
+	// The release workflow took the number for an earlier commit, so the build is of no use any more.
+	run("tag", "v0.2.0.101", "HEAD~1")
+	fetch()
+	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != "0.2.0.102" || s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
+	}
+	// Its own release has the tag too.
+	run("tag", "-a", "-m", "release", "v0.2.0.102")
+	fetch()
+	b.Version = "0.2.0.102"
+	if version, err := s.releaseVersion(t.Context(), head); err == nil || !strings.Contains(err.Error(), "already") || !s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
 	}
 }
 
