@@ -8549,6 +8549,10 @@ placementMemory:
   message: "自動タスクなし：メモリが {limit} 超"
 placementDisk:
   message: "自動タスクなし：ディスクの空きが {size} 未満"
+placementTainted:
+  message: "テイント {taints} を許容するタスクのみ"
+placementNoLabel:
+  message: "自動タスクなし：タスクに必要なラベルがありません"
 placementSilent:
   message: "自動タスクなし：応答なし"
 placementUsed:
@@ -8585,6 +8589,14 @@ settingsPlacementMemory:
   message: "メモリの上限"
 settingsPlacementDisk:
   message: "残しておくディスクの空き"
+settingsPlacementLabels:
+  message: "ラベル"
+settingsPlacementLabelsDetail:
+  message: "特定のコンピュータが必要なタスクは、gpu=yes のようなラベルで探します。カンマで区切ります。"
+settingsPlacementTaints:
+  message: "テイント"
+settingsPlacementTaintsDetail:
+  message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
 officeLoading:
