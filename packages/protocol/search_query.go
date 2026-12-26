@@ -1198,6 +1198,16 @@ func SearchSnippet(text string, terms []string, maxRunes int) string {
 	return out.String()
 }
 
+func hasSearchGlobMeta(pattern string) bool {
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '*', '?', '[', '{', '\\':
+			return true
+		}
+	}
+	return false
+}
+
 // MatchSearchPath reports whether a recorded file path matches a file: pattern: the same path, a directory holding it, or a doublestar glob (src/**/*.go). A pattern without a slash also matches the file's base name, so file:manager.go finds pkg/agent/manager.go.
 func MatchSearchPath(pattern, p string) bool {
 	pattern = CleanSearchPath(pattern)
@@ -1205,13 +1215,24 @@ func MatchSearchPath(pattern, p string) bool {
 	if pattern == "" || p == "" {
 		return false
 	}
-	if pattern == p || strings.HasPrefix(p, strings.TrimSuffix(pattern, "/")+"/") {
+	if pattern == "**" && p[0] != '/' {
 		return true
+	}
+	pref := strings.TrimSuffix(pattern, "/")
+	if pattern == p || (len(p) > len(pref) && p[len(pref)] == '/' && strings.HasPrefix(p, pref)) {
+		return true
+	}
+	hasSlash := strings.IndexByte(pattern, '/') >= 0
+	if !hasSearchGlobMeta(pattern) {
+		if hasSlash {
+			return false
+		}
+		return pattern == path.Base(p)
 	}
 	if ok, err := doublestar.Match(pattern, p); err == nil && ok {
 		return true
 	}
-	if !strings.Contains(pattern, "/") {
+	if !hasSlash {
 		base := path.Base(p)
 		if pattern == base {
 			return true
@@ -1238,11 +1259,50 @@ func SearchPathPrefix(pattern string) string {
 	return ""
 }
 
+// isCleanSearchPathFast reports whether p is already in the exact form CleanSearchPath produces,
+// allowing CleanSearchPath to return p with zero allocations.
+func isCleanSearchPathFast(p string) bool {
+	n := len(p)
+	if n == 0 {
+		return false
+	}
+	if p == "/" {
+		return true
+	}
+	if p == "." || p == ".." {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		c := p[i]
+		if c == '\\' {
+			return false
+		}
+		if c == '/' && i+1 < n && p[i+1] == '/' {
+			return false
+		}
+		if c == '.' && (i == 0 || p[i-1] == '/') {
+			if i+1 == n || p[i+1] == '/' {
+				return false
+			}
+			if p[i+1] == '.' && (i+2 == n || p[i+2] == '/') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // CleanSearchPath puts a file path in the slash-separated form the files index stores, without a leading "./".
 func CleanSearchPath(p string) string {
-	p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
+	p = strings.TrimSpace(p)
 	if p == "" {
 		return ""
+	}
+	if isCleanSearchPathFast(p) {
+		return p
+	}
+	if strings.IndexByte(p, '\\') >= 0 {
+		p = strings.ReplaceAll(p, "\\", "/")
 	}
 	trailing := strings.HasSuffix(p, "/") && len(p) > 1
 	p = path.Clean(p)

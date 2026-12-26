@@ -3,7 +3,6 @@
 package agentworker
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -74,17 +73,24 @@ type activity struct{ state, turnID string }
 
 // activityLocked works out what the worker does now. Caller holds c.mu.
 func (c *client) activityLocked() activity {
-	var turns []string
+	minTurn := ""
+	hasTurn := false
 	for id := range c.turns {
-		turns = append(turns, id)
+		if !hasTurn || id < minTurn {
+			minTurn = id
+			hasTurn = true
+		}
 	}
 	// Turns the agent manager has not taken up yet run all the same.
 	for id := range c.unclaimed {
-		turns = append(turns, id)
+		if !hasTurn || id < minTurn {
+			minTurn = id
+			hasTurn = true
+		}
 	}
 	switch {
-	case len(turns) > 0:
-		return activity{protocol.WorkerRunning, slices.Min(turns)}
+	case hasTurn:
+		return activity{protocol.WorkerRunning, minTurn}
 	case c.background > 0 || len(c.subagents) > 0:
 		return activity{state: protocol.WorkerBackground}
 	}

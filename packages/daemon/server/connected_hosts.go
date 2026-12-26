@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,11 +31,14 @@ import (
 // connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, persistent host links with routed sessions, and the TCP network tunnel.
 type connectedHostsState struct {
 	links   *hub.LinkManager
+	fleet   *hub.Fleet
 	net     *nettunnel.Service
 	tailnet *tailnet.Node
 
 	placer     *placement.Placer
 	stopPlacer context.CancelFunc
+	// lastPlaced is the last decision of placeKeyed.
+	lastPlaced atomic.Pointer[protocol.PlacementDecision]
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
@@ -92,9 +96,12 @@ func (d *Daemon) startConnectedHosts() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
 		d.control.hostsChanged()
+		d.conn.fleet.Wake()
 	})
+	d.conn.fleet = d.newFleet()
 	d.startMirrors()
 	d.conn.links.Sync()
+	d.conn.fleet.Start()
 	d.control.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
@@ -148,6 +155,7 @@ func (d *Daemon) stopConnectedHosts() {
 		d.conn.tailnet.Close()
 	}
 	d.mcp.Close()
+	d.conn.fleet.Close()
 	d.conn.links.Close()
 	d.conn.net.Close()
 	d.conn.notifyMu.Lock()
@@ -780,6 +788,16 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgHubUpdateHostResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgHubFleetSyncReq:
+		var req protocol.FleetSync
+		err := json.Unmarshal(sm.Data, &req)
+		var res protocol.FleetSync
+		if err == nil {
+			res, err = d.conn.fleet.Receive(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgHubFleetSyncResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgHubRouteOpenReq:

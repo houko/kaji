@@ -189,6 +189,14 @@ func equalHostWorkspace(a, b state.HostWorkspace) bool {
 		equalWorkspace(a.Workspace, b.Workspace)
 }
 
+func equalHostGroup(a, b state.HostGroup) bool {
+	return a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Color == b.Color &&
+		a.Offline == b.Offline &&
+		slices.EqualFunc(a.Workspaces, b.Workspaces, equalHostWorkspace)
+}
+
 func equalTaskEntry(a, b state.TaskEntry) bool {
 	return a.SessionID == b.SessionID &&
 		a.TranscriptID == b.TranscriptID &&

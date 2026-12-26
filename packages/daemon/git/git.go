@@ -404,28 +404,49 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
-		lines := strings.Split(out, "\x00")
-		for i := 0; i < len(lines); i++ {
-			line := lines[i]
+		for pos := 0; pos < len(out); {
+			var line string
+			if idx := strings.IndexByte(out[pos:], 0); idx >= 0 {
+				line = out[pos : pos+idx]
+				pos += idx + 1
+			} else {
+				line = out[pos:]
+				pos = len(out)
+			}
+			if len(line) < 2 {
+				continue
+			}
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
-				if oid := strings.TrimSpace(strings.TrimPrefix(line, "# branch.oid ")); oid != "(initial)" {
+				if oid := strings.TrimSpace(line[len("# branch.oid "):]); oid != "(initial)" {
 					st.HeadSHA = oid
 				}
 			case strings.HasPrefix(line, "# branch.head "):
-				st.Branch = strings.TrimSpace(strings.TrimPrefix(line, "# branch.head "))
+				st.Branch = strings.TrimSpace(line[len("# branch.head "):])
 			case strings.HasPrefix(line, "# branch.upstream "):
-				st.Upstream = strings.TrimSpace(strings.TrimPrefix(line, "# branch.upstream "))
+				st.Upstream = strings.TrimSpace(line[len("# branch.upstream "):])
 			case strings.HasPrefix(line, "# branch.ab "):
-				parts := strings.Fields(strings.TrimPrefix(line, "# branch.ab "))
-				if len(parts) >= 2 {
-					st.Ahead, _ = strconv.Atoi(strings.TrimPrefix(parts[0], "+"))
-					st.Behind, _ = strconv.Atoi(strings.TrimPrefix(parts[1], "-"))
+				rest := strings.TrimSpace(line[len("# branch.ab "):])
+				if sp := strings.IndexByte(rest, ' '); sp > 0 {
+					aStr := strings.TrimPrefix(rest[:sp], "+")
+					bStr := strings.TrimPrefix(strings.TrimSpace(rest[sp+1:]), "-")
+					if sp2 := strings.IndexByte(bStr, ' '); sp2 >= 0 {
+						bStr = bStr[:sp2]
+					}
+					st.Ahead, _ = strconv.Atoi(aStr)
+					st.Behind, _ = strconv.Atoi(bStr)
 				}
-			case strings.HasPrefix(line, "1 ") || strings.HasPrefix(line, "2 "):
+			case (line[0] == '1' || line[0] == '2') && line[1] == ' ':
 				st.ChangedFiles++
-				fields := strings.Fields(line)
-				if len(fields) >= 2 && len(fields[1]) == 2 {
+				// Format: "1 <XY> ..." or "2 <XY> ..."
+				if len(line) >= 5 && line[4] == ' ' {
+					if line[2] != '.' {
+						st.StagedCount++
+					}
+					if line[3] != '.' {
+						st.ModifiedCount++
+					}
+				} else if fields := strings.Fields(line); len(fields) >= 2 && len(fields[1]) == 2 {
 					xy := fields[1]
 					if xy[0] != '.' {
 						st.StagedCount++
@@ -436,9 +457,13 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 				}
 				if line[0] == '2' {
 					// The old path of a rename is a record of its own.
-					i++
+					if idx := strings.IndexByte(out[pos:], 0); idx >= 0 {
+						pos += idx + 1
+					} else {
+						pos = len(out)
+					}
 				}
-			case strings.HasPrefix(line, "? "):
+			case line[0] == '?' && line[1] == ' ':
 				st.ChangedFiles++
 				st.Untracked++
 				p := line[2:]
@@ -447,11 +472,18 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 				} else if !hasUntrackedDir && layout.dirInRepo == "" {
 					untrackedPaths = append(untrackedPaths, p)
 				}
-			case strings.HasPrefix(line, "u "):
+			case line[0] == 'u' && line[1] == ' ':
 				st.ChangedFiles++
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
-				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
-					st.ConflictFiles = append(st.ConflictFiles, fields[10])
+				spaces := 0
+				for k := 0; k < len(line); k++ {
+					if line[k] == ' ' {
+						spaces++
+						if spaces == 10 {
+							st.ConflictFiles = append(st.ConflictFiles, line[k+1:])
+							break
+						}
+					}
 				}
 			}
 		}
@@ -552,15 +584,49 @@ func countLines(raw []byte) int {
 
 func parseNumstatTotals(out string) (int, int) {
 	var add, del int
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
+	for len(out) > 0 {
+		var line string
+		if nl := strings.IndexByte(out, '\n'); nl >= 0 {
+			line, out = out[:nl], out[nl+1:]
+		} else {
+			line, out = out, ""
+		}
+		// Skip leading whitespace.
+		i := 0
+		n := len(line)
+		for i < n && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+			i++
+		}
+		if i >= n {
 			continue
 		}
-		if a, err := strconv.Atoi(fields[0]); err == nil {
+		f1Start := i
+		for i < n && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' {
+			i++
+		}
+		f1End := i
+		for i < n && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+			i++
+		}
+		if i >= n {
+			continue
+		}
+		f2Start := i
+		for i < n && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' {
+			i++
+		}
+		f2End := i
+		for i < n && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r') {
+			i++
+		}
+		// Require a third field (the path).
+		if i >= n {
+			continue
+		}
+		if a, err := strconv.Atoi(line[f1Start:f1End]); err == nil {
 			add += a
 		}
-		if d, err := strconv.Atoi(fields[1]); err == nil {
+		if d, err := strconv.Atoi(line[f2Start:f2End]); err == nil {
 			del += d
 		}
 	}
@@ -687,18 +753,47 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 		return nil, err
 	}
 	var commits []protocol.GitCommit
-	for _, rec := range strings.Split(out, recSep) {
+	if nRecs := strings.Count(out, recSep); nRecs > 0 {
+		commits = make([]protocol.GitCommit, 0, nRecs)
+	}
+	for rest := out; len(rest) > 0; {
+		var rec string
+		if idx := strings.IndexByte(rest, '\x1e'); idx >= 0 {
+			rec, rest = rest[:idx], rest[idx+1:]
+		} else {
+			rec, rest = rest, ""
+		}
 		rec = strings.TrimSpace(rec)
 		if rec == "" {
 			continue
 		}
-		fields := strings.Split(rec, sep)
-		if len(fields) < 8 {
+		var fields [8]string
+		rem := rec
+		ok := true
+		for fi := range 7 {
+			sepIdx := strings.IndexByte(rem, '\x1f')
+			if sepIdx < 0 {
+				ok = false
+				break
+			}
+			fields[fi] = rem[:sepIdx]
+			rem = rem[sepIdx+1:]
+		}
+		if !ok {
 			continue
 		}
+		if sepIdx := strings.IndexByte(rem, '\x1f'); sepIdx >= 0 {
+			fields[7] = rem[:sepIdx]
+		} else {
+			fields[7] = rem
+		}
 		var parents []string
-		if strings.TrimSpace(fields[2]) != "" {
-			parents = strings.Fields(fields[2])
+		if p := strings.TrimSpace(fields[2]); p != "" {
+			if strings.IndexByte(p, ' ') < 0 && strings.IndexByte(p, '\t') < 0 {
+				parents = []string{p}
+			} else {
+				parents = strings.Fields(p)
+			}
 		}
 		refs, refList := parseDecoration(fields[6])
 		ts, _ := time.Parse(time.RFC3339, strings.TrimSpace(fields[7]))
@@ -719,8 +814,18 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 
 // parseDecoration reads the refs of a commit from git log's %D with full names. short has them the way git shortens them, which clients that do not know list read.
 func parseDecoration(decoration string) (short []string, list []protocol.GitRef) {
+	decoration = strings.TrimSpace(decoration)
+	if decoration == "" {
+		return nil, nil
+	}
 	// A ref name cannot hold a space, but it can hold a comma.
-	for _, r := range strings.Split(strings.TrimSpace(decoration), ", ") {
+	for rest := decoration; len(rest) > 0; {
+		var r string
+		if idx := strings.Index(rest, ", "); idx >= 0 {
+			r, rest = rest[:idx], rest[idx+2:]
+		} else {
+			r, rest = rest, ""
+		}
 		name, current := strings.CutPrefix(r, "HEAD -> ")
 		name, tag := strings.CutPrefix(name, "tag: ")
 		ref := protocol.GitRef{Current: current}
@@ -730,11 +835,11 @@ func parseDecoration(decoration string) (short []string, list []protocol.GitRef)
 		case name == "HEAD":
 			ref.Name, ref.Kind, ref.Current = name, protocol.GitRefHead, true
 		case strings.HasPrefix(name, "refs/heads/"):
-			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/heads/"), protocol.GitRefBranch
+			ref.Name, ref.Kind = name[len("refs/heads/"):], protocol.GitRefBranch
 		case strings.HasPrefix(name, "refs/remotes/"):
-			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/remotes/"), protocol.GitRefRemote
+			ref.Name, ref.Kind = name[len("refs/remotes/"):], protocol.GitRefRemote
 		case strings.HasPrefix(name, "refs/tags/"):
-			ref.Name, ref.Kind = strings.TrimPrefix(name, "refs/tags/"), protocol.GitRefTag
+			ref.Name, ref.Kind = name[len("refs/tags/"):], protocol.GitRefTag
 		default:
 			ref.Name = name
 		}

@@ -6527,6 +6527,10 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopOptions:
+  message: "Picture options"
+remoteDesktopSharp:
+  message: "Stay sharp on a slow connection"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
@@ -9201,6 +9205,8 @@ placementUsed:
   message: "{percent} of its limits"
 placementSessions:
   message: "{running} of {max} sessions"
+placementSlots:
+  message: "Room for {count} more"
 placementQueued:
   message: "{count} queued"
 placementOutdated:

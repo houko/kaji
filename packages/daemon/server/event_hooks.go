@@ -201,7 +201,7 @@ func hookSessionValue(a protocol.SessionSnapshot) protocol.HookSession {
 }
 
 func controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: hookSessionValue(a), State: protocol.SessionHookState(a)}
+	return protocol.ControlSession{HookSession: hookSessionValue(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionNeedsInputSince(a)}
 }
 
 func webhookSession(a protocol.SessionSnapshot) *protocol.HookSession {
@@ -238,12 +238,18 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		return
 	}
 	h.stopIdleLocked(sessionID)
+	next := controlSession(snap)
+	next.State = state
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince}
 	if state == prev {
+		// One request was answered and another is open: only a control center, which counts how long that one waits, has to know.
+		if state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
+			h.sessions[sessionID] = next
+			h.record(ev, false)
+		}
 		return
 	}
-	next := protocol.ControlSession{HookSession: hookSessionValue(snap), State: state}
 	h.sessions[sessionID] = next
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev}
 	h.publish(ev)
 	// A new session that waits for its first message did not become idle.
 	if known && state == protocol.HookStateIdle {
@@ -274,6 +280,10 @@ func (h *eventHooks) hostPressure(p *protocol.HostPressure) {
 	defer h.mu.Unlock()
 	h.load = next
 	h.publish(protocol.HookEvent{Type: protocol.HookHostPressure, Host: next})
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == b || a != nil && b != nil && a.Equal(*b)
 }
 
 func pressureKind(p *protocol.HostPressure) string {

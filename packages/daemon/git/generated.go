@@ -77,13 +77,32 @@ func generatedAttributes(ctx context.Context, cwd string, paths []string) map[st
 // parseCheckAttrZ parses `git check-attr -z` output, "<path>\0<attribute>\0<value>\0" per attribute, into per-path verdicts. linguist-generated wins over linguist-vendored when both are set.
 func parseCheckAttrZ(out string) map[string]linguistAttrs {
 	res := map[string]linguistAttrs{}
-	parts := strings.Split(out, "\x00")
-	for i := 0; i+2 < len(parts); i += 3 {
-		p, attr, value := parts[i], parts[i+1], parts[i+2]
+	for pos := 0; pos < len(out); {
+		i1 := strings.IndexByte(out[pos:], 0)
+		if i1 < 0 {
+			break
+		}
+		p := out[pos : pos+i1]
+		pos += i1 + 1
+		i2 := strings.IndexByte(out[pos:], 0)
+		if i2 < 0 {
+			break
+		}
+		attr := out[pos : pos+i2]
+		pos += i2 + 1
+		var value string
+		if i3 := strings.IndexByte(out[pos:], 0); i3 >= 0 {
+			value = out[pos : pos+i3]
+			pos += i3 + 1
+		} else {
+			value = out[pos:]
+			pos = len(out)
+		}
+		if value == "unspecified" {
+			continue
+		}
 		v := res[p]
 		switch value {
-		case "unspecified":
-			continue
 		case "unset", "false":
 			v.excluded = true
 		default:
@@ -99,22 +118,69 @@ func parseCheckAttrZ(out string) map[string]linguistAttrs {
 	return res
 }
 
+func isGeneratedBaseName(base string) bool {
+	return strings.HasSuffix(base, "_gen.go") ||
+		strings.HasSuffix(base, ".pb.go") ||
+		strings.HasSuffix(base, "_pb2.py") ||
+		strings.HasSuffix(base, ".g.dart") ||
+		strings.HasSuffix(base, ".min.js") ||
+		strings.HasSuffix(base, ".min.css") ||
+		strings.HasPrefix(base, "zz_generated") ||
+		strings.Contains(base, ".generated.")
+}
+
 // generatedByPath classifies a path by its name alone: a known lockfile, a generated-file name pattern, or a vendored or build output folder. It returns "" for a path none of them match.
 func generatedByPath(p string) string {
-	p = strings.ReplaceAll(p, "\\", "/")
-	base := path.Base(p)
+	end := len(p)
+	for end > 0 && (p[end-1] == '/' || p[end-1] == '\\') {
+		end--
+	}
+	if end == 0 {
+		return ""
+	}
+	lastSep := -1
+	for i := end - 1; i >= 0; i-- {
+		if p[i] == '/' || p[i] == '\\' {
+			lastSep = i
+			break
+		}
+	}
+	base := p[lastSep+1 : end]
 	if generatedLockfiles[base] {
 		return protocol.GeneratedReasonLockfile
 	}
-	for _, pattern := range generatedNamePatterns {
-		if ok, _ := path.Match(pattern, base); ok {
-			return protocol.GeneratedReasonPattern
-		}
+	if isGeneratedBaseName(base) {
+		return protocol.GeneratedReasonPattern
 	}
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		if reason, ok := generatedDirs[seg]; ok {
-			return reason
+	// Match path.Dir(p) semantics: when p had trailing slashes, p[:len(p)-1] includes base as a dir segment;
+	// otherwise only segments strictly before lastSep are directory segments.
+	var dir string
+	if end < len(p) {
+		dir = p[:end]
+	} else if lastSep > 0 {
+		dir = p[:lastSep]
+	}
+	for start := 0; start < len(dir); {
+		segEnd := start
+		for segEnd < len(dir) && dir[segEnd] != '/' && dir[segEnd] != '\\' {
+			segEnd++
 		}
+		seg := dir[start:segEnd]
+		switch len(seg) {
+		case 4:
+			if seg == "dist" {
+				return protocol.GeneratedReasonPattern
+			}
+		case 6:
+			if seg == "vendor" {
+				return protocol.GeneratedReasonVendored
+			}
+		case 12:
+			if seg == "node_modules" {
+				return protocol.GeneratedReasonVendored
+			}
+		}
+		start = segEnd + 1
 	}
 	return ""
 }
@@ -192,6 +258,39 @@ func fileHasActiveAttrLines(p string) bool {
 	return hasActive
 }
 
+func containsBytesASCIIFold(b []byte, lower string) bool {
+	n := len(lower)
+	if len(b) < n {
+		return false
+	}
+	first := lower[0]
+	limit := len(b) - n
+	for i := 0; i <= limit; i++ {
+		c := b[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			cj := b[i+j]
+			if cj >= 'A' && cj <= 'Z' {
+				cj += 'a' - 'A'
+			}
+			if cj != lower[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // configMentionsAttributesFile reports whether git config file p exists and mentions attributesfile.
 func configMentionsAttributesFile(p string) bool {
 	meta := fastStat(p)
@@ -211,7 +310,7 @@ func configMentionsAttributesFile(p string) bool {
 	if err != nil {
 		return true
 	}
-	mentions := bytes.Contains(bytes.ToLower(b), []byte("attributesfile"))
+	mentions := containsBytesASCIIFold(b, "attributesfile")
 	cfgAttrCacheMu.Lock()
 	if len(cfgAttrCache) >= 128 {
 		clear(cfgAttrCache)

@@ -186,8 +186,9 @@ type AppState struct {
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
-	InterfaceSize    *core.Persisted[int]
-	CodeSize         *core.Persisted[int]
+	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
+	InterfaceSize *core.Persisted[int]
+	CodeSize      *core.Persisted[int]
 	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
 	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
@@ -622,6 +623,9 @@ type AppState struct {
 	lastSessionUpsert sessionUpsertDelta
 	wsSessionSummary  *core.Memo[*wsSessionSummaryIndex]
 	sessionTree       *core.Memo[*sessionTreeIndex]
+	hostNameIndex     *core.Memo[map[string]hostNameEntry]
+	remoteHostsMemo   *core.Memo[remoteHostsSnapshot]
+	projectNames      *core.Memo[map[string]string]
 	timelineMeta      map[string]*timelineStreamMeta
 	// subagentTimelines holds provider subagent transcripts keyed by parent session and subagent id; created lazily.
 	subagentTimelines map[SubagentRef]*core.Signal[[]protocol.TimelineRow]
@@ -662,7 +666,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
-		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
+		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
@@ -879,7 +883,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 				delta.seq == treeUpsertSeq+1 &&
 				sPtr == treePtr && len(sessions) == treeLen &&
 				sPtr == delta.listPtr && len(sessions) == delta.listLen &&
-				delta.prevWSID == delta.newWSID && delta.prevParentID == delta.newParentID {
+				delta.prevWSID == delta.newWSID && delta.prevParentID == delta.newParentID &&
+				delta.prevSideChatOf == delta.newSideChatOf {
 				treeUpsertSeq = delta.seq
 				tree.sessions = sessions
 				return &tree
@@ -892,6 +897,25 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			return &tree
 		}, nil)
 	}
+	s.hostNameIndex = core.NewMemoFunc(cx, func() map[string]hostNameEntry {
+		return buildHostNameIndex(s.Hosts.Get())
+	}, nil)
+	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
+		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
+	}, nil)
+	s.projectNames = core.NewMemoFunc(cx, func() map[string]string {
+		projects := s.Projects.Get()
+		if len(projects) == 0 {
+			return nil
+		}
+		m := make(map[string]string, len(projects))
+		for i := range projects {
+			if _, exists := m[projects[i].ID]; !exists {
+				m[projects[i].ID] = projects[i].Name
+			}
+		}
+		return m
+	}, nil)
 	s.Browser = newBrowserState(s)
 	s.Browser.watch(cx)
 	s.Chat = newChatUXState(cx, s)
@@ -1852,6 +1876,63 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 		return &cp
 	}
 	return nil
+}
+
+// ProjectName returns the name of project id on the active host, "" for none (tracked).
+func (s *AppState) ProjectName(id string) string {
+	if id == "" {
+		return ""
+	}
+	if s.projectNames != nil {
+		return s.projectNames.Get()[id]
+	}
+	projects := s.Projects.Get()
+	for i := range projects {
+		if projects[i].ID == id {
+			return projects[i].Name
+		}
+	}
+	return ""
+}
+
+// ChildSessionsOf returns the non-archived, non-side-chat sessions whose ParentSessionID equals parentID (tracked).
+func (s *AppState) ChildSessionsOf(parentID string) []protocol.SessionSnapshot {
+	if parentID == "" {
+		return nil
+	}
+	if s.sessionTree != nil {
+		ix := s.sessionTree.Get()
+		sp, ok := ix.childSpan[parentID]
+		if !ok {
+			return nil
+		}
+		var out []protocol.SessionSnapshot
+		for idx := sp.head; idx >= 0; idx = ix.childNext[idx] {
+			a := &ix.sessions[idx]
+			if !a.Archived && a.SideChatOf == "" {
+				out = append(out, *a)
+			}
+		}
+		return out
+	}
+	sessions := s.Sessions.Get()
+	var out []protocol.SessionSnapshot
+	for i := range sessions {
+		a := &sessions[i]
+		if a.ParentSessionID == parentID && !a.Archived && a.SideChatOf == "" {
+			out = append(out, *a)
+		}
+	}
+	return out
+}
+
+// TimelineStreamCounters reports the latest streaming mutation counters for sessionID when rows matches the last applyStreamEvent slice header.
+func (s *AppState) TimelineStreamCounters(sessionID string, rows []protocol.TimelineRow) (applySeq, promptSeq, todoSeq uint64, ok bool) {
+	meta := s.timelineMeta[sessionID]
+	if meta == nil || meta.slicePtr != sliceDataPtr(rows) || meta.sliceLen != len(rows) {
+		return 0, 0, 0, false
+	}
+	return meta.applySeq, meta.promptSeq, meta.todoSeq, true
 }
 
 // ActiveHostName names the active host: a paired or hub host by its name, the local daemon as Local (tracked).
@@ -3675,6 +3756,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		}
 		prevWSID := prev.WorkspaceID
 		prevParentID := prev.ParentSessionID
+		prevSideChatOf := prev.SideChatOf
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3686,6 +3768,8 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newWSID:        a.WorkspaceID,
 			prevParentID:   prevParentID,
 			newParentID:    a.ParentSessionID,
+			prevSideChatOf: prevSideChatOf,
+			newSideChatOf:  a.SideChatOf,
 			prevBadge:      prevBadge,
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,
@@ -3738,6 +3822,8 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			}
 		}
 		affectsCheckpoint := rowAffectsTurnDiff(ev.Row)
+		affectsPrompts := rowAffectsPrompts(ev.Row)
+		affectsTodos := rowAffectsTodos(ev.Row)
 		changed := true
 		rowIdx := idx
 		switch {
@@ -3745,6 +3831,12 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			if idx >= 0 {
 				if rowAffectsTurnDiff(&rows[idx]) {
 					affectsCheckpoint = true
+				}
+				if rowAffectsPrompts(&rows[idx]) {
+					affectsPrompts = true
+				}
+				if rowAffectsTodos(&rows[idx]) {
+					affectsTodos = true
 				}
 				rows = slices.Delete(rows, idx, idx+1)
 				rowIdx = idx
@@ -3754,6 +3846,12 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		case idx >= 0:
 			if rowAffectsTurnDiff(&rows[idx]) {
 				affectsCheckpoint = true
+			}
+			if rowAffectsPrompts(&rows[idx]) {
+				affectsPrompts = true
+			}
+			if rowAffectsTodos(&rows[idx]) {
+				affectsTodos = true
 			}
 			rows[idx] = *ev.Row
 		default:
@@ -3777,6 +3875,12 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			meta.applySeq++
 			if affectsCheckpoint {
 				meta.checkpointSeq++
+			}
+			if affectsPrompts {
+				meta.promptSeq++
+			}
+			if affectsTodos {
+				meta.todoSeq++
 			}
 			meta.slicePtr = sliceDataPtr(rows)
 			meta.sliceLen = len(rows)

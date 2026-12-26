@@ -814,44 +814,98 @@ func phoneSnoozeKey(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 	}}
 }
 
-// phoneOtherHosts lists the workspaces of the other paired computers; choosing one switches to its computer and opens it.
+// phoneOtherHosts lists the workspaces of the other paired computers under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
 func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
-	colors := phone.ColorsOf(cx)
-	rows := func() []state.HostWorkspace { return otherHostRows(app) }
-	return core.Show{When: func() bool { return len(rows()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
+	hosts := func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }
+	return core.Show{When: func() bool { return len(hosts()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
-			phone.SectionHeader(cx, func() string { return locales.HostOtherHosts(cx) }, nil),
-			core.EachFunc(rows, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID }, equalHostWorkspace, func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
-				key := item().HostID + "-" + item().Workspace.ID
-				canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
-				menuOpen := core.NewSignal(cx, false)
-				return core.Group{ui.ContextMenu{
-					Open: func() bool { return menuOpen.Get() && canMirror() }, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
-					Trigger: base.Button{
-						TestID:      "host-ws-row-" + key,
-						LabelFunc:   func() string { return item().Workspace.Title + ", " + item().HostName },
-						OnPress:     func(core.PressEvent) { app.OpenHostWorkspace(item()); onDismiss() },
-						OnLongPress: func(core.PressEvent) { menuOpen.Set(canMirror()) },
-						Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 8}},
-						StyleFunc: func() core.Style {
-							return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
-						},
-						Children: []core.Node{
-							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
-								phone.Label(func() string { return item().Workspace.Title }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Medium, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-								phone.Label(func() string { return item().HostName }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pct(45)}), colors.Faint, 1),
-							}},
-							phone.Label(func() string { return item().Workspace.Branch }, phone.TypeMono.Merge(core.Style{LineHeight: 18}), colors.Faint, 1),
-						},
-					},
-					// A workspace of a host the local daemon is linked to can be mirrored into a checkout on this machine.
-					Children: []core.Node{motion.MenuItem{TestID: "host-ws-mirror-" + key, TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) }, Icon: lucide.FolderSync, OnSelect: func() {
-						w := item()
-						app.Mirror.Open(state.MirrorSource{ServerID: w.ServerID, HostName: w.HostName, Workspace: w.Workspace})
-					}}},
-				}, phoneRule(cx, func() core.Points { return phone.Inset })}
+			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, equalHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
+				id := item().ID
+				return core.View{TestID: "sidebar-host-" + id, Children: []core.Node{
+					phoneHostHead(cx, app, item),
+					core.Show{When: func() bool { return !app.Shell.HostFolded(id) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
+				}}
 			}),
 		}}
+	}}
+}
+
+// phoneHostHead is the header of another computer's group, as phoneHead is of a project's.
+func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGroup) core.Node {
+	colors := phone.ColorsOf(cx)
+	id := item().ID
+	folded := func() bool { return app.Shell.HostFolded(id) }
+	empty := func() bool { return len(item().Workspaces) == 0 }
+	name := func() string { return item().Name }
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: []core.Node{
+		base.Button{
+			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return hostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.ToggleHost(id) },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
+			StyleFunc: func() core.Style {
+				style := core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				if item().Offline {
+					style.Opacity = core.Alpha(.5)
+				}
+				return style
+			},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Width: core.Pt(phoneTile), Height: core.Pt(phoneTile), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(phone.Rounded(7)),
+					StyleFunc: func() core.Style {
+						color := item().Color
+						if color == "" {
+							color = theme.DeriveIdentityName(name())
+						}
+						return core.Style{Background: theme.IdentityFill(color)}
+					},
+					Children: []core.Node{theme.Icon(lucide.Server, 16, func() core.Color { return core.RGB(0xFFFFFF) })},
+				},
+				phone.Label(name, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
+				core.Show{When: func() bool { return !empty() }, Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						phone.Label(func() string { return strconv.Itoa(len(item().Workspaces)) }, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
+						core.Show{When: folded, Then: func(cx *core.Scope) core.Node {
+							return core.Group{theme.Icon(lucide.ChevronRight, 16, colors.Faint), statusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return hostGroupKind(app, item()) }, colors.Faint)}
+						}},
+					}
+				}},
+			},
+		},
+		phone.IconButton{TestID: "sidebar-host-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + name() }, Tint: colors.Muted, Disabled: func() bool { return item().Offline }, OnPress: func() { app.NewWorkspaceOnHost(id) }},
+	}}
+}
+
+// phoneHostRows are the workspaces of another computer.
+func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGroup, onDismiss func()) core.Node {
+	colors := phone.ColorsOf(cx)
+	return core.View{Children: []core.Node{
+		core.EachFunc(func() []state.HostWorkspace { return host().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, equalHostWorkspace, func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
+			key := item().HostID + "-" + item().Workspace.ID
+			canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
+			menuOpen := core.NewSignal(cx, false)
+			return core.Group{ui.ContextMenu{
+				Open: func() bool { return menuOpen.Get() && canMirror() }, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
+				Trigger: base.Button{
+					TestID:      "host-ws-row-" + key,
+					LabelFunc:   func() string { return item().Workspace.Title + ", " + item().HostName },
+					OnPress:     func(core.PressEvent) { app.OpenHostWorkspace(item()); onDismiss() },
+					OnLongPress: func(core.PressEvent) { menuOpen.Set(canMirror()) },
+					Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1, Padding: core.Edges{Top: 8, Left: phone.Inset, Right: phone.Inset, Bottom: 8}},
+					StyleFunc: func() core.Style {
+						return core.Style{Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+					},
+					Children: []core.Node{
+						phone.Label(func() string { return item().Workspace.Title }, phone.TypeLabel.Merge(core.Style{FontWeight: ui.Medium}), colors.Text, 1),
+						phone.Label(func() string { return item().Workspace.Branch }, phone.TypeMono.Merge(core.Style{LineHeight: 18}), colors.Faint, 1),
+					},
+				},
+				// A workspace of a host the local daemon is linked to can be mirrored into a checkout on this machine.
+				Children: []core.Node{motion.MenuItem{TestID: "host-ws-mirror-" + key, TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) }, Icon: lucide.FolderSync, OnSelect: func() {
+					w := item()
+					app.Mirror.Open(state.MirrorSource{ServerID: w.ServerID, HostName: w.HostName, Workspace: w.Workspace})
+				}}},
+			}, phoneRule(cx, func() core.Points { return phone.Inset })}
+		}),
 	}}
 }
 

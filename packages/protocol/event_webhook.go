@@ -19,10 +19,11 @@ const (
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
 	HookSessionState    = "session.state"    // the session's state changed, to idle too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
+	HookPRMerged        = "pr.merged"        // a pull or merge request that a session opened was merged
 )
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = []string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure}
+var EventWebhookTypes = []string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookPRMerged}
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -99,15 +100,19 @@ type HookEvent struct {
 	HostName string `json:"hostName,omitempty"`
 	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
 	Sequence int64 `json:"sequence"`
-	// Session is set on every session event.
+	// Session is set on every session event and on pr.merged.
 	Session *HookSession `json:"session,omitempty"`
-	// Turn is set on session.started, session.finished and session.failed.
+	// Turn is set on session.started, session.finished and session.failed. A failure that the control center only learned from the state of a restarted host has none.
 	Turn *HookTurn `json:"turn,omitempty"`
 	// TaskKey is the task the session is registered for. Only the control center sets it.
 	TaskKey string `json:"taskKey,omitempty"`
-	// State and PreviousState are set on session.state, session.idle and session.question; PreviousState is empty for a new session.
+	// State and PreviousState are set on session.state, session.idle, session.question and session.stuck; PreviousState is empty for a new session.
 	State         string `json:"state,omitempty"`
 	PreviousState string `json:"previousState,omitempty"`
+	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
+	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+	// PullRequest is set on pr.merged; Session is the one that opened it.
+	PullRequest *ChangeRequestRef `json:"pullRequest,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
 	// Error says why a host is offline, when known.

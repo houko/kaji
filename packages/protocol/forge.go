@@ -115,7 +115,7 @@ func ForgeWebHost(forge, host string) string {
 
 // NormalizeForgeHost lowercases host and strips trailing dots.
 func NormalizeForgeHost(host string) string {
-	return strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
+	return lowerASCIIFast(strings.TrimRight(strings.TrimSpace(host), "."))
 }
 
 // ForgeInfo describes the forge that hosts a checkout's origin remote.
@@ -172,57 +172,107 @@ type ForgeRef struct {
 
 // ExtractForgeRefs finds issue and change-request URLs that belong to the forge repository in text, in order of first appearance and without duplicates. Like Paseo's composer auto-attach (packages/app/src/git/forge-refs.ts) it only recognizes pasted web URLs of the current repository, never bare "#N" shorthand.
 func ExtractForgeRefs(text string, forge *ForgeInfo) []ForgeRef {
-	if forge == nil || forge.Host == "" || forge.RepoPath == "" || strings.TrimSpace(text) == "" {
+	if forge == nil || forge.Host == "" || forge.RepoPath == "" || (!strings.Contains(text, "http://") && !strings.Contains(text, "https://")) {
 		return nil
 	}
 	def := LookupForgeDefinition(forge.ID)
-	hosts := map[string]bool{NormalizeForgeHost(forge.Host): true}
+	normHost := NormalizeForgeHost(forge.Host)
+	isCloudHost := false
 	for _, h := range def.CloudHosts {
-		if NormalizeForgeHost(h) == NormalizeForgeHost(forge.Host) {
-			for _, alias := range def.CloudHosts {
-				hosts[NormalizeForgeHost(alias)] = true
-			}
+		if NormalizeForgeHost(h) == normHost {
+			isCloudHost = true
+			break
 		}
 	}
-	paths := []struct{ kind, infix string }{
-		{ForgeItemChangeRequest, def.ChangeRequestPath},
-		{ForgeItemIssue, def.IssuePath},
+	type pathRule struct{ kind, prefix string }
+	var rules [2]pathRule
+	nRules := 0
+	if def.ChangeRequestPath != "" {
+		rules[nRules] = pathRule{ForgeItemChangeRequest, "/" + forge.RepoPath + def.ChangeRequestPath}
+		nRules++
+	}
+	if def.IssuePath != "" {
+		rules[nRules] = pathRule{ForgeItemIssue, "/" + forge.RepoPath + def.IssuePath}
+		nRules++
 	}
 	var refs []ForgeRef
-	seen := map[ForgeRef]bool{}
-	for _, field := range strings.Fields(text) {
+	var seen map[ForgeRef]bool
+	n := len(text)
+	for i := 0; i < n; {
+		if _, sp, sz := nextSpaceOrLen(text, i); sp {
+			i += sz
+			continue
+		}
+		fStart := i
+		for i < n {
+			_, sp, sz := nextSpaceOrLen(text, i)
+			if sp {
+				break
+			}
+			i += sz
+		}
+		field := text[fStart:i]
 		start := strings.Index(field, "http://")
-		if i := strings.Index(field, "https://"); i >= 0 && (start < 0 || i < start) {
-			start = i
+		if idx := strings.Index(field, "https://"); idx >= 0 && (start < 0 || idx < start) {
+			start = idx
 		}
 		if start < 0 {
 			continue
 		}
 		raw := strings.TrimRight(field[start:], ".,;:!)]>\"'`")
 		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !hosts[NormalizeForgeHost(u.Hostname())] {
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			continue
 		}
-		for _, p := range paths {
-			if p.infix == "" {
-				continue
+		uHost := NormalizeForgeHost(u.Hostname())
+		hostOK := uHost == normHost
+		if !hostOK && isCloudHost {
+			for _, alias := range def.CloudHosts {
+				if NormalizeForgeHost(alias) == uHost {
+					hostOK = true
+					break
+				}
 			}
-			prefix := "/" + forge.RepoPath + p.infix
+		}
+		if !hostOK {
+			continue
+		}
+		for r := range nRules {
+			prefix := rules[r].prefix
 			if len(u.Path) <= len(prefix) || !strings.EqualFold(u.Path[:len(prefix)], prefix) {
 				continue
 			}
 			rest := u.Path[len(prefix):]
-			if i := strings.IndexByte(rest, '/'); i >= 0 {
-				rest = rest[:i]
+			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+				rest = rest[:slash]
 			}
-			n, err := strconv.Atoi(rest)
-			if err != nil || n <= 0 {
+			num, err := strconv.Atoi(rest)
+			if err != nil || num <= 0 {
 				continue
 			}
-			ref := ForgeRef{Kind: p.kind, Number: n}
-			if !seen[ref] {
-				seen[ref] = true
-				refs = append(refs, ref)
+			ref := ForgeRef{Kind: rules[r].kind, Number: num}
+			if seen != nil {
+				if !seen[ref] {
+					seen[ref] = true
+					refs = append(refs, ref)
+				}
+			} else {
+				dup := false
+				for j := range refs {
+					if refs[j] == ref {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					refs = append(refs, ref)
+					if len(refs) == 16 {
+						seen = make(map[ForgeRef]bool, 32)
+						for j := range refs {
+							seen[refs[j]] = true
+						}
+					}
+				}
 			}
 			break
 		}

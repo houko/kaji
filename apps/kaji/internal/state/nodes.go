@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -100,7 +99,11 @@ func (r nodeReading) follow(prev nodeReading) nodeReading {
 
 // appendReading adds v to a copy of list, which the charts may still be drawing, and drops the oldest beyond NodeHistory.
 func appendReading(list []float64, v float64) []float64 {
-	return append(slices.Clone(list[max(0, len(list)-NodeHistory+1):]), v)
+	tail := list[max(0, len(list)-NodeHistory+1):]
+	out := make([]float64, len(tail)+1)
+	copy(out, tail)
+	out[len(tail)] = v
+	return out
 }
 
 // nodeFacts is what the app knows of a daemon besides its answer.
@@ -165,8 +168,13 @@ func (n *NodesState) List() []Node {
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
 	conn := s.ConnStatus.Get()
-	var out []Node
-	seen := map[string]bool{}
+	hosts := s.Hosts.Get()
+	hubs := s.HubHosts.Get()
+	out := make([]Node, 0, len(hosts)+len(hubs))
+	var seen map[string]bool
+	if len(hubs) > 0 {
+		seen = make(map[string]bool, len(hosts))
+	}
 	add := func(node Node, f nodeFacts) {
 		r, answered := readings[node.ID]
 		node.Phase, node.Error = nodePhase(f, r, answered)
@@ -179,7 +187,9 @@ func (n *NodesState) List() []Node {
 			}
 		}
 		if node.ServerID != "" {
-			seen[node.ServerID] = true
+			if seen != nil {
+				seen[node.ServerID] = true
+			}
 			if p, ok := placement[node.ServerID]; ok && f.reachable {
 				node.Placement = &p
 			} else if placement != nil && f.reachable && !node.Hub && node.ID != active {
@@ -188,7 +198,8 @@ func (n *NodesState) List() []Node {
 		}
 		out = append(out, node)
 	}
-	for _, h := range s.Hosts.Get() {
+	for i := range hosts {
+		h := hosts[i]
 		node := Node{ID: h.ID, Name: cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)}
 		var f nodeFacts
 		f.updating, f.updateFailed = s.hostUpdateState(h)
@@ -198,8 +209,10 @@ func (n *NodesState) List() []Node {
 				node.ServerID, node.Version = info.ServerID, info.Version
 			}
 		} else {
-			f.reachable = n.remoteReachable(h.ID)
-			node.ServerID = remote[h.ID].ServerID
+			if rh, ok := remote[h.ID]; ok {
+				f.reachable = rh.Status != RemoteOffline
+				node.ServerID = rh.ServerID
+			}
 		}
 		if h.IsLocal {
 			up := s.Lifecycle.Updates.Current.Get()
@@ -208,7 +221,8 @@ func (n *NodesState) List() []Node {
 		}
 		add(node, f)
 	}
-	for _, h := range s.HubHosts.Get() {
+	for i := range hubs {
+		h := &hubs[i]
 		if h.Disabled || (h.ServerID != "" && seen[h.ServerID]) {
 			continue
 		}
@@ -227,8 +241,9 @@ func (n *NodesState) Refresh() {
 	s := n.app
 	var nodes []Node
 	s.Scope.Untrack(func() { nodes = n.List() })
-	reached := map[string]bool{}
-	for _, node := range nodes {
+	reached := make(map[string]bool, len(nodes))
+	for i := range nodes {
+		node := nodes[i]
 		call := n.caller(node)
 		reached[node.ID] = call != nil
 		if call != nil && !n.inFlight[node.ID] {
@@ -237,7 +252,8 @@ func (n *NodesState) Refresh() {
 		}
 	}
 	// A daemon that went out of reach starts over when it is back, so its charts never join two sessions.
-	next := maps.Clone(n.readings.GetUntracked())
+	cur := n.readings.GetUntracked()
+	next := maps.Clone(cur)
 	maps.DeleteFunc(next, func(id string, _ nodeReading) bool { return !reached[id] })
 	n.readings.Set(next)
 	n.refreshPlacement()

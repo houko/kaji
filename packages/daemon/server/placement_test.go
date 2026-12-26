@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -117,6 +119,9 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	if list, _ := here.store.ListWorkspaces(true); len(list) != 0 {
 		t.Errorf("this host has %d workspaces too", len(list))
 	}
+	if !strings.HasPrefix(resp.PlacedBecause, "Build Server at ") || !strings.HasSuffix(resp.PlacedBecause, "(CPU 70%) has no free slot") {
+		t.Errorf("placed because %q", resp.PlacedBecause)
+	}
 	if resp.Session == nil {
 		t.Fatal("no session")
 	}
@@ -129,7 +134,7 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	there.cpu.Store(79)
 	here.conn.placer.Refresh(ctx)
 	again, err := here.cl.CreateWorkspace(ctx, req)
-	if err != nil || again.Workspace.ID != resp.Workspace.ID {
+	if err != nil || again.Workspace.ID != resp.Workspace.ID || again.PlacedBecause != resp.PlacedBecause {
 		t.Errorf("a retry made %q, %v; want %q", again.Workspace.ID, err, resp.Workspace.ID)
 	}
 	if list, _ := there.store.ListWorkspaces(true); len(list) != 1 {
@@ -137,7 +142,7 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	}
 
 	st, err := here.cl.PlacementStatus(ctx)
-	if err != nil || len(st.Hosts) != 2 || st.Hosts[0].ID != "" || st.Hosts[1].Load == nil || st.Hosts[1].Load.Running != 1 {
+	if err != nil || len(st.Hosts) != 2 || st.Hosts[0].ID != "" || st.Hosts[1].Load == nil || st.Hosts[1].Load.Running != 1 || !st.Hosts[0].Next || !strings.Contains(st.Why, "; Build Server at ") || st.Last == nil || st.Last.Host != "Build Server" || st.Last.Why != resp.PlacedBecause {
 		t.Errorf("status %+v, %v", st, err)
 	}
 }
@@ -261,8 +266,38 @@ func TestPlacementSaysWhyAHostCouldNotClone(t *testing.T) {
 	there.cpu.Store(5)
 	here.cpu.Store(70)
 	here.conn.placer.Refresh(ctx)
-	if resp, err := here.cl.CreateWorkspace(ctx, here.request("Hello")); err != nil || resp.Host != nil {
+	resp, err := here.cl.CreateWorkspace(ctx, here.request("Hello"))
+	if err != nil || resp.Host != nil {
 		t.Errorf("placed on %+v, %v; want this host", resp.Host, err)
+	}
+	// The less loaded host did not get it, and the user can see why, now and later.
+	st, err := here.cl.PlacementStatus(ctx)
+	if want := " was passed over: could not clone the project: "; err != nil || !strings.Contains(resp.PlacedBecause, want) || st.Last == nil || st.Last.Why != resp.PlacedBecause || strings.Contains(st.Last.Why, "\n") {
+		t.Errorf("placed because %q; the status has %+v, %v", resp.PlacedBecause, st.Last, err)
+	}
+}
+
+func TestWhyPlaced(t *testing.T) {
+	caps := protocol.PlacementConfig{MaxSessions: 8, MaxCPUPercent: 80, MaxMemoryPercent: 85}
+	host := func(name string, score, cpu, memory float64, slots, running int) placement.Candidate {
+		return placement.Candidate{Host: placement.Host{ID: name, Name: name}, Load: protocol.HostLoad{Cores: 8, Score: score, CPUPercent: &cpu, MemoryPercent: &memory, Slots: &slots, Running: running, Caps: caps}}
+	}
+	oracle, air, pro := host("oracle", .2, 3, 17, 3, 0), host("macbook-air", .6375, 51, 40, 2, 3), host("macbook-pro", .85, 68, 40, 1, 2)
+	pve3 := host("pve3", 2.35, 45, 40, 0, 1)
+	load1 := 47.0
+	pve3.Load.Cores, pve3.Load.Load1 = 20, &load1
+	st := protocol.PlacementStatus{Hosts: []protocol.PlacementHost{{ID: "macbook-pro"}, {ID: "macbook-air"}, {ID: "oracle"}, {ID: "pve3"}, {ID: "nas", Name: "nas", Reason: protocol.PlacementOffline}}}
+	ready := []placement.Candidate{oracle, air, pro, pve3}
+	const busy = "; macbook-pro at 85% of its limits (CPU 68%) is more loaded; pve3 at 235% of its limits (load average 47 on 20 cores) has no free slot; nas takes no work: offline"
+	if got, want := whyPlaced(oracle, ready, st, nil, protocol.HostRules{}), "oracle at 20% of its limits (memory 17%) with 3 free slots; macbook-air at 64% of its limits (CPU 51%) is more loaded"+busy; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	passed := passedOver(st, map[string]string{"oracle": protocol.PlacementNoProject}, map[string]error{"oracle": errors.New("API rate limit\nexceeded")}, protocol.HostRules{})
+	if got, want := whyPlaced(air, ready, st, passed, protocol.HostRules{}), "macbook-air at 64% of its limits (CPU 51%) with 2 free slots; oracle at 20% of its limits (memory 17%) was passed over: could not clone the project: API rate limit exceeded"+busy; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got, want := whyNext(protocol.PlacementStatus{Hosts: st.Hosts[4:]}), "no host takes new work (nas: offline)"; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
 

@@ -4,6 +4,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -73,6 +74,17 @@ func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, err
 		return protocol.ConnectedHost{}, err
 	}
 	h.URL = address
+	h.FromFleet = false
+	if known, ok, err := m.learnedHost(address); err != nil {
+		return protocol.ConnectedHost{}, err
+	} else if ok && strings.TrimSpace(h.ID) == "" {
+		// The user adds a host that another daemon told this one about: it becomes the user's own instead of a second one.
+		h.ID, h.ServerID, h.Version, h.CreatedAt = known.ID, known.ServerID, known.Version, known.CreatedAt
+		h.Name = cmp.Or(strings.TrimSpace(h.Name), known.Name)
+		if err := m.store.JoinFleet(h.ServerID); err != nil {
+			return protocol.ConnectedHost{}, err
+		}
+	}
 	if strings.TrimSpace(h.ID) == "" {
 		h.ID = "host-" + uuid.NewString()[:8]
 	}
@@ -131,6 +143,36 @@ func hostURL(raw string) (string, error) {
 
 func (m *Manager) RemoveHost(id string) error {
 	return m.store.DeleteConnectedHost(id)
+}
+
+// RemoveHostFromFleet removes a host here and, through Fleet, on every daemon of the fleet.
+func (m *Manager) RemoveHostFromFleet(id string) error {
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil {
+		return err
+	}
+	for _, h := range hosts {
+		// Recorded first: a host that is deleted without it would come back with the next exchange.
+		if h.ID == id && h.ServerID != "" && !ownedByOneDaemon(h) {
+			if err := m.store.LeaveFleet(h.ServerID); err != nil {
+				return err
+			}
+		}
+	}
+	return m.store.DeleteConnectedHost(id)
+}
+
+// learnedHost finds the host at url that another daemon told this one about.
+func (m *Manager) learnedHost(url string) (protocol.ConnectedHost, bool, error) {
+	hosts, err := m.store.ListConnectedHosts()
+	if err != nil {
+		return protocol.ConnectedHost{}, false, err
+	}
+	i := slices.IndexFunc(hosts, func(h protocol.ConnectedHost) bool { return h.FromFleet && h.URL == url })
+	if i < 0 {
+		return protocol.ConnectedHost{}, false, nil
+	}
+	return hosts[i], true, nil
 }
 
 // ProbeHosts checks `/health` across all registered hosts concurrently and updates their online/offline status and latency.

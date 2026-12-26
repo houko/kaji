@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 )
@@ -17,20 +16,24 @@ import (
 // heifTimeout bounds how long the system takes to write a photo again.
 const heifTimeout = 30 * time.Second
 
-// heifBrands are the brands of the photos phones take: HEIC, and AVIF, which has the same container.
-var heifBrands = []string{"heic", "heix", "heim", "heis", "mif1", "msf1", "avif", "avis"}
-
 // isHEIF reports whether data starts as a HEIC or AVIF file does.
 func isHEIF(data []byte) bool {
-	return len(data) >= 12 && string(data[4:8]) == "ftyp" && slices.Contains(heifBrands, string(data[8:12]))
-}
-
-func namesHEIF(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".heic", ".heif", ".avif":
+	if len(data) < 12 || data[4] != 'f' || data[5] != 't' || data[6] != 'y' || data[7] != 'p' {
+		return false
+	}
+	switch string(data[8:12]) {
+	case "heic", "heix", "heim", "heis", "mif1", "msf1", "avif", "avis":
 		return true
 	}
 	return false
+}
+
+func namesHEIF(path string) bool {
+	ext := filepath.Ext(path)
+	if len(ext) != 5 {
+		return false
+	}
+	return strings.EqualFold(ext, ".heic") || strings.EqualFold(ext, ".heif") || strings.EqualFold(ext, ".avif")
 }
 
 // heifJPEG is a HEIC or AVIF photo as a JPEG, written by the decoder of this computer: macOS has one, and Linux with the tools of libheif. The daemon brings none of its own, as the video format inside is patented.

@@ -790,6 +790,7 @@ var Parameters = map[string][]string{
 	"PlacementTainted":                  {"taints"},
 	"PlacementUsed":                     {"percent"},
 	"PlacementSessions":                 {"running", "max_"},
+	"PlacementSlots":                    {"count"},
 	"PlacementQueued":                   {"count"},
 	"PlacementLimits":                   {"cpu", "memory", "disk"},
 	"NodeDrainTitle":                    {"pid", "host"},
@@ -1440,6 +1441,7 @@ type Translation struct {
 	PlacementTainted                  func(taints string) string
 	PlacementUsed                     func(percent string) string
 	PlacementSessions                 func(running string, max_ string) string
+	PlacementSlots                    func(count string) string
 	PlacementQueued                   func(count string) string
 	PlacementLimits                   func(cpu string, memory string, disk string) string
 	NodeDrainTitle                    func(pid string, host string) string
@@ -4181,6 +4183,8 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopOptions
+	textRemoteDesktopSharp
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopDismiss
@@ -8142,6 +8146,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopOptions",
+	"remoteDesktopSharp",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopDismiss",
@@ -12101,6 +12107,8 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Picture options
+Stay sharp on a slow connection
 Fit the window in front to this screen
 Keyboard
 Dismiss
@@ -16060,6 +16068,8 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+画面のオプション
+回線が遅くても鮮明さを保つ
 手前のウインドウをこの画面に合わせる
 キーボード
 閉じる
@@ -20019,6 +20029,8 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+画面选项
+网络慢时保持清晰
 让最前面的窗口适应这块屏幕
 键盘
 关闭提示
@@ -21957,6 +21969,7 @@ func init() {
 		i18n.MessageSpec{Key: "placementTainted", Params: []i18n.Param{{Name: "taints", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementUsed", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementSessions", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "placementSlots", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementLimits", Params: []i18n.Param{{Name: "cpu", Kind: i18n.ParamString}, {Name: "memory", Kind: i18n.ParamString}, {Name: "disk", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeDrainTitle", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -23863,6 +23876,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PlacementSessions != nil {
 		s.PlacementSessions = t.PlacementSessions
+	}
+	if t.PlacementSlots != nil {
+		s.PlacementSlots = t.PlacementSlots
 	}
 	if t.PlacementQueued != nil {
 		s.PlacementQueued = t.PlacementQueued
@@ -68882,6 +68898,20 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
 
+// RemoteDesktopOptions says "Picture options"
+// in the language the app shows under cx.
+func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemoteDesktopOptions) }
+
+// RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
+func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopSharp says "Stay sharp on a slow connection"
+// in the language the app shows under cx.
+func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSharp) }
+
+// RemoteDesktopSharp is the package's RemoteDesktopSharp in the language of msgs.
+func (msgs Messages) RemoteDesktopSharp() string { return msgs.text(textRemoteDesktopSharp) }
+
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
 func RemoteDesktopFit(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFit) }
@@ -84903,6 +84933,51 @@ func (msgs Messages) PlacementSessions(running string, max_ string) string {
 			return "セッション " + running + " / " + max_
 		case "zh-Hans":
 			return "会话 " + running + "/" + max_
+		}
+	}
+}
+
+// PlacementSlots says "Room for {count} more"
+// in the language the app shows under cx.
+func PlacementSlots(cx *core.Scope, count string) string { return For(cx).PlacementSlots(count) }
+
+// PlacementSlots is the package's PlacementSlots in the language of msgs.
+func (msgs Messages) PlacementSlots(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementSlots(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Room for " + msgs.arg(count) + " more"
+		case "ja":
+			return "あと " + count + " 件実行可能"
+		case "zh-Hans":
+			return "还可运行 " + count + " 个"
 		}
 	}
 }

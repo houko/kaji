@@ -6402,6 +6402,10 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopOptions:
+  message: "画面选项"
+remoteDesktopSharp:
+  message: "网络慢时保持清晰"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
@@ -9059,6 +9063,8 @@ placementUsed:
   message: "已用上限的 {percent}"
 placementSessions:
   message: "会话 {running}/{max}"
+placementSlots:
+  message: "还可运行 {count} 个"
 placementQueued:
   message: "{count} 个排队中"
 placementOutdated:

@@ -6402,6 +6402,10 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopOptions:
+  message: "画面のオプション"
+remoteDesktopSharp:
+  message: "回線が遅くても鮮明さを保つ"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
@@ -9059,6 +9063,8 @@ placementUsed:
   message: "上限の {percent}"
 placementSessions:
   message: "セッション {running} / {max}"
+placementSlots:
+  message: "あと {count} 件実行可能"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:

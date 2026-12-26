@@ -5,13 +5,18 @@
 Agents you manage are now called sessions.
 
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
+- The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
+- The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
+- A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
 - The recap of a session you come back to begins with what you asked for in the first place.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
+- Automatic placement goes to the least loaded computer that can take the work and says in one line why, a used-up GitHub API quota no longer keeps a computer from cloning the project, and the app shows how many more sessions fit on each computer now, whatever else keeps it busy.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
 - In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
@@ -165,6 +170,8 @@ Agents you manage are now called sessions.
 - The message field and its buttons in a chat, on Home and in the quick task panel now follow the app's language as soon as it is changed.
 - The lists of code and terminal fonts no longer offer fonts without letters, such as emoji fonts.
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
+- On Android a web page that gives one file after another has to ask first, as on other devices.
+- The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 
 ### Connected computers
 
@@ -199,7 +206,7 @@ Agents you manage are now called sessions.
 - Back closes the find bar of a file or a terminal first, and the next file opens without it.
 - The menu of a workspace no longer offers window and tab commands.
 - Screen readers say the folder and state of files, subagents, scripts and folder suggestions, and TalkBack says which workspaces are picked while several are being edited.
-- The settings and their search offer only what a phone has, without the chat display, the chat outline, the interface size and "Press Enter to send".
+- The settings and their search offer only what a phone has, without the chat display, the chat outline and "Press Enter to send".
 - The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
@@ -243,6 +250,7 @@ Agents you manage are now called sessions.
 - A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
+- Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 
 ## 0.1.1 - 2026-12-25
 

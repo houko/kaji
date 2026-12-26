@@ -173,7 +173,7 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 		return startsAtLogin(cx)
 	case "appearance.code-font":
 		return hasCodeFonts(cx)
-	case "general.enter-to-send", "appearance.interface-size", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
+	case "general.enter-to-send", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !settingsOnTouch(cx)
 	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":
 		return settingsLocalDaemon(cx)

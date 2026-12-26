@@ -13,9 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -46,7 +46,12 @@ func IsRegenerableDirName(name string) bool {
 var (
 	disposableFileNameSet  = map[string]struct{}{".DS_Store": {}, "Thumbs.db": {}, "desktop.ini": {}, ".eslintcache": {}}
 	disposableFileSuffixes = []string{".pyc", ".pyo", ".tsbuildinfo", ".log"}
-	envFileRe              = regexp.MustCompile(`(^|/)\.env[^/]*/?$`)
+	hashFileBufPool        = sync.Pool{
+		New: func() any {
+			b := make([]byte, 32*1024)
+			return &b
+		},
+	}
 )
 
 // atRiskBudget bounds one at-risk scan: the deadline covers the git listing and the comparisons, the rest cap listed paths, visited entries and compared bytes (Orca's 8 s, 5,000 paths, 1,000 entries, 32 MB).
@@ -177,19 +182,36 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 
 // inUploads reports whether a path is an attachment directory or inside one. Attachments are copies the user sent to a session, so losing them with a worktree loses no work.
 func inUploads(p string) bool {
-	return strings.Contains("/"+strings.Trim(filepath.ToSlash(p), "/")+"/", "/"+protocol.AttachmentUploadDir+"/")
+	s := strings.Trim(filepath.ToSlash(p), "/")
+	target := protocol.AttachmentUploadDir
+	tlen := len(target)
+	for offset := 0; offset <= len(s)-tlen; {
+		idx := strings.Index(s[offset:], target)
+		if idx < 0 {
+			return false
+		}
+		pos := offset + idx
+		if (pos == 0 || s[pos-1] == '/') && (pos+tlen == len(s) || s[pos+tlen] == '/') {
+			return true
+		}
+		offset = pos + 1
+	}
+	return false
 }
 
 func isRegenerablePath(rel string) bool {
 	isDir := strings.HasSuffix(rel, "/")
-	segments := strings.Split(strings.Trim(rel, "/"), "/")
-	name := segments[len(segments)-1]
-	for _, seg := range segments[:len(segments)-1] {
-		if IsRegenerableDirName(seg) {
+	s := strings.Trim(rel, "/")
+	for {
+		slash := strings.IndexByte(s, '/')
+		if slash < 0 {
+			return isRegenerableEntry(s, isDir)
+		}
+		if IsRegenerableDirName(s[:slash]) {
 			return true
 		}
+		s = s[slash+1:]
 	}
-	return isRegenerableEntry(name, isDir)
 }
 
 func isRegenerableEntry(name string, isDir bool) bool {
@@ -317,23 +339,38 @@ func hashFile(path string) ([sha256.Size]byte, error) {
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	bp := hashFileBufPool.Get().(*[]byte)
+	_, err = io.CopyBuffer(h, f, *bp)
+	hashFileBufPool.Put(bp)
+	if err != nil {
 		return sum, err
 	}
-	copy(sum[:], h.Sum(nil))
+	h.Sum(sum[:0])
 	return sum, nil
+}
+
+// isEnvAtRiskPath matches `(^|/)\.env[^/]*/?$` without regex overhead.
+func isEnvAtRiskPath(p string) bool {
+	if strings.HasSuffix(p, "/") {
+		p = p[:len(p)-1]
+	}
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		p = p[i+1:]
+	}
+	return strings.HasPrefix(p, ".env")
 }
 
 // summarizeAtRisk orders .env files first, then shallower paths, then by name, so a prompt's few samples name the files people care about.
 func summarizeAtRisk(paths []string, complete bool) protocol.AtRiskLocalFiles {
-	rank := func(p string) int {
-		if envFileRe.MatchString(p) {
-			return 0
-		}
-		return 1
-	}
 	slices.SortFunc(paths, func(a, b string) int {
-		if d := rank(a) - rank(b); d != 0 {
+		ra, rb := 1, 1
+		if isEnvAtRiskPath(a) {
+			ra = 0
+		}
+		if isEnvAtRiskPath(b) {
+			rb = 0
+		}
+		if d := ra - rb; d != 0 {
 			return d
 		}
 		if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {

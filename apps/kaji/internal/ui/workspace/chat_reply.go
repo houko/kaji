@@ -195,17 +195,30 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 
 // turnMetrics sums a turn up as its model, its time and the tokens it read and wrote: "gpt-5 · 30m 05s · 123.0k / 7.9k".
 func turnMetrics(it protocol.TimelineItem) string {
-	var parts []string
+	var parts [3]string
+	n := 0
 	if it.TurnModel != "" {
-		parts = append(parts, it.TurnModel)
+		parts[n] = it.TurnModel
+		n++
 	}
 	if it.TurnDurationMs > 0 {
-		parts = append(parts, turnTime(it))
+		parts[n] = turnTime(it)
+		n++
 	}
 	if u := it.TurnUsage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
-		parts = append(parts, compactCount(int(u.InputTokens))+" / "+compactCount(int(u.OutputTokens)))
+		parts[n] = compactCount(int(u.InputTokens)) + " / " + compactCount(int(u.OutputTokens))
+		n++
 	}
-	return strings.Join(parts, " · ")
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	case 2:
+		return parts[0] + " · " + parts[1]
+	default:
+		return parts[0] + " · " + parts[1] + " · " + parts[2]
+	}
 }
 
 // turnTime rounds a turn of less than a second up to one.

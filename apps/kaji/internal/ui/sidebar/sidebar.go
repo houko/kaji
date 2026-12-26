@@ -356,7 +356,10 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 						TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.CreateDemoWorkspace() },
+						// The longest label ends in an ellipsis where larger texts leave the card too narrow for it.
+						Style:     core.Style{MaxWidth: core.Pct(100)},
+						TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						OnPress:   func() { app.CreateDemoWorkspace() },
 					},
 				},
 			},

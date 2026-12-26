@@ -1,9 +1,13 @@
 package phone
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -168,5 +172,90 @@ func TestPass6PhoneParity(t *testing.T) {
 	}
 	if text, mono := permissionText(protocol.SessionPermissionRequest{Description: "Allow read"}); text != "Allow read" || mono {
 		t.Errorf("permissionText(Description) = (%q, %v)", text, mono)
+	}
+}
+
+func BenchmarkWhoLookups_200WS_500Sessions(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.CompactLayout.Set(true)
+	projects := make([]protocol.Project, 20)
+	for i := range projects {
+		projects[i] = protocol.Project{ID: fmt.Sprintf("proj-%02d", i), Name: fmt.Sprintf("Project %d", i)}
+	}
+	workspaces := make([]protocol.Workspace, 200)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%03d", i), ProjectID: projects[i%20].ID, Title: fmt.Sprintf("Workspace %d", i)}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{ID: fmt.Sprintf("se-%03d", i), WorkspaceID: workspaces[i%200].ID, Title: fmt.Sprintf("Session %d", i)}
+	}
+	remotes := make(map[string]state.RemoteHost, 10)
+	for i := range 10 {
+		id := fmt.Sprintf("rem-%02d", i)
+		remotes[id] = state.RemoteHost{ID: id, Name: fmt.Sprintf("Remote %d", i), ServerID: fmt.Sprintf("srv-%02d", i), Status: state.RemoteOnline}
+	}
+	s.Projects.Set(projects)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.RemoteSessions.Set(remotes)
+	_ = s.Control.Rows.Get()
+
+	localRow := state.ControlRow{Workspace: workspaces[190]}
+	remoteRow := state.ControlRow{HostID: "rem-08", Workspace: workspaces[10]}
+	ws := workspaces[190]
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if ProjectName(s, ws.ProjectID) == "" {
+			b.Fatal("empty project")
+		}
+		if RowPlace(s, localRow) == "" || RowPlace(s, remoteRow) == "" {
+			b.Fatal("empty place")
+		}
+		if SpaceName(s, ws) == "" {
+			b.Fatal("empty space")
+		}
+	}
+}
+
+func BenchmarkLoadPoints_60Readings(b *testing.B) {
+	vals := make([]float64, 60)
+	for i := range vals {
+		vals[i] = float64(i) * 1.5
+	}
+	size := core.Size{Width: 358, Height: 96}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		pts := loadPoints(vals, 100, 60, size)
+		if len(pts) != 60 {
+			b.Fatalf("len = %d", len(pts))
+		}
+	}
+}
+
+func TestPass7PhoneParity(t *testing.T) {
+	// 1. containsCommaOption parity vs slices.Contains(strings.Split(csv, ", "), label).
+	for _, csv := range []string{"", "SQLite", "SQLite, PostgreSQL", "A, B, C", "A,B"} {
+		for _, label := range []string{"", "SQLite", "PostgreSQL", "A", "B", "C", "A,B", "SQL"} {
+			want := slices.Contains(strings.Split(csv, ", "), label)
+			if got := containsCommaOption(csv, label); got != want {
+				t.Errorf("containsCommaOption(%q, %q) = %v, want %v", csv, label, got, want)
+			}
+		}
+	}
+
+	// 2. appendLoadPoints matches stack buffer reuse.
+	vals := []float64{10, 25, 50, 75, 100}
+	size := core.Size{Width: 300, Height: 96}
+	var buf [64]core.Point
+	got := appendLoadPoints(buf[:0], vals, 100, 60, size)
+	want := loadPoints(vals, 100, 60, size)
+	if !slices.Equal(got, want) {
+		t.Fatalf("appendLoadPoints mismatch: %v vs %v", got, want)
 	}
 }

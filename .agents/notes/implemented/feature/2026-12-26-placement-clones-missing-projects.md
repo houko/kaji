@@ -11,7 +11,7 @@ Automatic placement and swarms passed over every connected host without a checko
 - **A host that would get the work but lacks the project imports it first**, then is asked for a reservation again. `placeKeyed` does this for `--on auto`, and `makeWorkspace` for the workers of a swarm.
 - **It is the import that `kaji project sync` uses** (`importProjectOn`), as in [the GitHub import](2026-12-26-daemon-imports-projects-from-github.md): the host chooses the folder and uses its own access. Neither a token nor a login in the address goes there. Requests that arrive together share one clone.
 - **Everything that can rule the host out without the project is asked first**: labels, taints, caps and the provider. Nothing is cloned when the base commit is not on origin, since a clone would lack it too.
-- **A failed clone rules the host out for this work only.** The next host gets it, and when none is left, the error says why the clone failed.
+- **A failed clone rules the host out for this work only.** The next host gets it, and when none is left, the error says why the clone failed. When another host takes the work, [the line about the decision](../bug-fix/2026-12-26-placement-counts-the-load-now.md) says it.
 - **The daemon that places the work asks for the clone, not the host inside its reservation.** A reservation is answered within 45 seconds, and hosts of earlier versions can already import.
 - Clients wait `PlacedWorktreeTimeout`, which adds the time of a clone. The 30 seconds that work waits for room do not run during a clone.
 

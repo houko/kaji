@@ -166,10 +166,7 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 			}
 			colors := ui.ColorsOf(cx)
 			for _, t := range app.DiffReview.Turns.Get() {
-				prompt := t.Prompt
-				if r := []rune(prompt); len(r) > 40 {
-					prompt = string(r[:40]) + "…"
-				}
+				prompt := clipEllipsis(t.Prompt, 40)
 				opts = append(opts, ui.Option[string]{
 					Value:    diffScopeTurnPrefix + t.TurnID,
 					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),
@@ -974,25 +971,27 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 							return patchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return uidiff.View{
-								TestID:                "diff-viewer",
-								OldValue:              oldVal,
-								NewValue:              newVal,
-								LanguageFunc:          lang,
-								UnifiedFunc:           app.DiffUnified.Get,
-								Selectable:            true,
-								FontFamily:            app.CodeFamily(),
-								FontSize:              core.Points(app.CodeSize.Get()),
-								Annotations:           annotations,
-								RenderAnnotation:      renderAnnotation,
-								RenderAddAnnotation:   renderAdd,
-								OnLineSelectionChange: selectLines,
-								OnScroll:              onScroll,
-								OnHunkBoundsChange:    onHunks,
-								Ref:                   hunks.view,
-								Style:                 sized,
-								StyleFunc:             styleFunc,
-							}
+							return atCodeSize(app, func(_ *core.Scope, size core.Points) core.Node {
+								return uidiff.View{
+									TestID:                "diff-viewer",
+									OldValue:              oldVal,
+									NewValue:              newVal,
+									LanguageFunc:          lang,
+									UnifiedFunc:           app.DiffUnified.Get,
+									Selectable:            true,
+									FontFamily:            app.CodeFamily(),
+									FontSize:              size,
+									Annotations:           annotations,
+									RenderAnnotation:      renderAnnotation,
+									RenderAddAnnotation:   renderAdd,
+									OnLineSelectionChange: selectLines,
+									OnScroll:              onScroll,
+									OnHunkBoundsChange:    onHunks,
+									Ref:                   hunks.view,
+									Style:                 sized,
+									StyleFunc:             styleFunc,
+								}
+							})
 						},
 					}
 				},

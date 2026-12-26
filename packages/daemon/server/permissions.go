@@ -295,6 +295,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHubProbeReq:     reqTunnelManage,
 	// Routes act on a linked daemon with this daemon's link credential, so they need daemon.manage.
 	protocol.MsgHubUpdateHostReq:       reqTunnelManage,
+	protocol.MsgHubFleetSyncReq:        reqTunnelManage,
 	protocol.MsgHubRouteOpenReq:        reqDaemonManage,
 	protocol.MsgHubRouteFrame:          reqDaemonManage,
 	protocol.MsgHubRouteCloseReq:       reqDaemonManage,
