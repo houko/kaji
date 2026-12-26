@@ -417,6 +417,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDeployLogsReq:         reqWorkspaceWrite,
 	protocol.MsgDeployReadReq:         reqWorkspaceWrite,
 	protocol.MsgDeployCancelReq:       reqWorkspaceWrite,
+	protocol.MsgDeployAppliesReq:      reqWorkspaceWrite,
+	protocol.MsgDeployFollowReq:       reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,

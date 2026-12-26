@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,10 +57,10 @@ func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
 	words := func(remote state.RemoteHost) string {
 		app.Post(func() { s.RemoteSessions.Set(map[string]state.RemoteHost{"a": remote}) })
 		app.Settle()
-		return core.Untracked(s.Scope, func() string { return settingsHostWords(s.Scope, s, host, now) })
+		return core.Untracked(s.Scope, func() string { return hostview.Words(s.Scope, s, host, now) })
 	}
 	since := func(at time.Time) string {
-		return locales.PhSettingsOff(s.Scope, settingsHostSince(s.Scope, at, now))
+		return locales.PhSettingsOff(s.Scope, hostview.Since(s.Scope, at, now))
 	}
 	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed, Lost: lost}); got != since(lost) {
 		t.Errorf("a computer lost at 17:40 is %q", got)

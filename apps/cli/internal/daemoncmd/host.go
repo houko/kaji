@@ -198,10 +198,19 @@ func NewHubCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			st, _ := cl.DaemonStatus(ctx)
-			hosts, _ := cl.ListHubHosts(ctx)
+			st, err := cl.DaemonStatus(ctx)
+			if err != nil {
+				return err
+			}
+			hosts, err := cl.ListHubHosts(ctx)
+			if err != nil {
+				return err
+			}
 			hideHostPasswords(hosts)
-			tuns, _ := cl.TunnelStatus(ctx)
+			tuns, err := cl.TunnelStatus(ctx)
+			if err != nil {
+				return err
+			}
 			out := map[string]any{"daemon": st, "hosts": hosts, "tunnels": tuns}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Server ID: %v · Hosts: %d\n", st["serverId"], len(hosts))
@@ -314,8 +323,15 @@ func NewOnboardCmd() *cobra.Command {
 				}
 				started = &res
 				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
-			} else if _, _, err := ApplyConfig(mgr.HomeDir()); err != nil {
-				return err
+			}
+			var restart []string
+			if started == nil || !started.Spawned {
+				if _, restart, err = ApplyConfig(mgr.HomeDir()); err != nil {
+					return err
+				}
+				if len(restart) > 0 {
+					out["restartRequiredPaths"] = restart
+				}
 			}
 			var link string
 			if started != nil {
@@ -327,11 +343,6 @@ func NewOnboardCmd() *cobra.Command {
 					return err
 				}
 				defer cl.Close()
-				if !started.Spawned {
-					if _, err := cl.ReloadDaemonConfig(ctx); err != nil {
-						return err
-					}
-				}
 				inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
 				if err != nil {
 					return err
@@ -342,6 +353,9 @@ func NewOnboardCmd() *cobra.Command {
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
 				fmt.Printf("Listen: %s\n", saved.ListenAddr)
+				if len(restart) > 0 {
+					fmt.Printf("The running daemon needs a restart for: %s (run: kaji daemon restart)\n", strings.Join(restart, ", "))
+				}
 				if link == "" {
 					return
 				}

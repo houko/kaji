@@ -143,7 +143,7 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 			Style: core.Style{FlexBasis: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(96), AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(4, 1), CornerRadius: 16, BorderWidth: 1, BorderColor: core.Transparent},
 			StyleFunc: func() core.Style {
 				if active() {
-					return core.Style{Background: core.RGB(0x205461), BorderColor: amber()}
+					return core.Style{Background: chosen, BorderColor: amber()}
 				}
 				return core.Style{}
 			},
@@ -169,6 +169,20 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 		return station(state.PaneCanvas, choice{label(), icon, func() { a.OpenPane(state.PaneCanvas) }}, core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(icon, 26, mint)}})
 	}})
 	return core.View{TestID: "atelier-belt", Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Left: j.guideWidth()}} }, Children: tools}
+}
+
+// chosen fills what is open or on in the workspace's banner and tool belt, inside a gold rim. Gold as the fill is for the button to press next.
+var chosen = core.RGB(0x205461)
+
+// panelSwitch is a round button of the banner that shows or hides a panel.
+func panelSwitch(id string, icon func() *core.SVG, name func() string, on bool, flip func()) core.Node {
+	color, bg, rim := ivory, core.RGBA(0x102039, .76), ivory()
+	if on {
+		color, bg, rim = amber, chosen, amber()
+	}
+	return motion.Button{TestID: id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, Selected: func() bool { return on }, OnPress: func(core.PressEvent) { flip() }, Style: core.Style{
+		Width: core.Pt(34), Height: core.Pt(34), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 17, BorderWidth: 2, BorderColor: rim, Background: bg, Hover: &core.Style{Opacity: core.Alpha(.82)},
+	}, Children: []core.Node{theme.Icon(icon, 15, color)}}
 }
 
 func (j *journey) bannerHeight() core.Points {
@@ -253,8 +267,8 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 		var actions []core.Node
 		for i, c := range j.orders(room) {
 			if room.nav == state.NavWorkspace {
-				toggle := func(id string, icon func() *core.SVG, caption func(*core.Scope) string, hot bool, open *core.Signal[bool]) core.Node {
-					return orb("atelier-"+id, icon, func() string { return caption(cx) }, 34, hot, func() { open.Update(func(on bool) bool { return !on }) })
+				toggle := func(id string, icon func() *core.SVG, caption func(*core.Scope) string, on bool, open *core.Signal[bool]) core.Node {
+					return panelSwitch("atelier-"+id, icon, func() string { return caption(cx) }, on, func() { open.Update(func(on bool) bool { return !on }) })
 				}
 				actions = append(actions,
 					toggle("tasks", lucide.UsersRound, locales.NavWorkspaces, k.sidebar, a.SidebarOpen),
@@ -314,7 +328,7 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 				core.Show{When: func() bool { return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040 }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Background: veil, Padding: core.Symmetric(9, 14), CornerRadius: 22}, Children: []core.Node{line(j.progress, mint(), 12)}}
 				}},
-				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, true, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
+				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, false, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
 			}},
 			actions,
 		}},

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -210,6 +211,40 @@ func TestBoardCardErrorTurn(t *testing.T) {
 			t.Fatalf("card never showed the turn error: %+v", res.Cards)
 		case <-time.After(50 * time.Millisecond):
 		}
+	}
+}
+
+// A daemon that was killed cannot tell the board that a card's turn is over, so the next one does.
+func TestBoardCardShowsTheTurnACrashCut(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().Add(-time.Minute).UTC()
+	ws, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-cut", Title: "Cut", Cwd: t.TempDir(), BoardCardID: "card-cut"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "se-cut", WorkspaceID: ws.ID, Cwd: ws.Cwd, Provider: "demo", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-cut", TurnStartedAt: &started}); err != nil {
+		t.Fatal(err)
+	}
+	board, err := st.SaveBoard(protocol.Board{ID: "brd-cut", ProjectID: "proj-cut", Name: "Board"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveBoardCard(protocol.BoardCard{ID: "card-cut", BoardID: board.ID, Title: "Cut", Status: protocol.BoardInProgress, StartedAt: &started, WorkspaceID: ws.ID, SessionID: "se-cut"}); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	d := startTestDaemon(t, home)
+	card, err := d.boards.Card("card-cut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Status != protocol.BoardInProgress || card.Error != protocol.TurnCutByExitText {
+		t.Fatalf("the card is %s with the error %q", card.Status, card.Error)
 	}
 }
 

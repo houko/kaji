@@ -23,3 +23,15 @@ func (m *Manager) broadcastTurnSettled(ev TurnSettled) {
 		fn(ev)
 	}
 }
+
+// TakeCutTurns returns the turns that ended with the previous daemon and are not continued, as failed ones, and forgets them. They were settled while the manager was made, before anyone could listen.
+func (m *Manager) TakeCutTurns() []TurnSettled {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]TurnSettled, len(m.cutTurns))
+	for i, a := range m.cutTurns {
+		out[i] = TurnSettled{Session: a, Failed: true}
+	}
+	m.cutTurns = nil
+	return out
+}

@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -957,13 +956,9 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 			go func(path string) {
 				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
-				cmd := exec.CommandContext(tctx, path, "--version")
-				var buf bytes.Buffer
-				cmd.Stdout = &buf
-				cmd.Stderr = &buf
 				ver := ""
-				if err := cmd.Run(); err == nil {
-					line := strings.TrimSpace(strings.Split(buf.String(), "\n")[0])
+				if out, err := versionOutput(exec.CommandContext(tctx, path, "--version")); err == nil {
+					line := firstLine(out)
 					if len(line) > 48 {
 						line = line[:48]
 					}

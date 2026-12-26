@@ -4,11 +4,13 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -366,7 +368,8 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 		}()
 		go func() {
 			defer wg.Done()
-			spec := narrow(diffSpec{args: []string{"diff"}, oldRef: diffRefIndex, newRef: diffRefWorktree, keepBlobs: true})
+			// The index holds no single version of a conflicted file. --ours compares with the version of this branch, instead of a combined diff of both sides.
+			spec := narrow(diffSpec{args: []string{"diff", "--ours"}, oldRef: diffRefIndex, newRef: diffRefWorktree, keepBlobs: true})
 			unstaged, unstErr = s.trackedDiff(ctx, cwd, spec, ws, unstagedBudget)
 		}()
 		go func() {
@@ -374,11 +377,14 @@ func (s *Service) diffWithOptionsUncached(ctx context.Context, respCwd, cwd stri
 			untracked = s.untrackedFiles(ctx, cwd, opts, untrackedBudget)
 		}()
 		wg.Wait()
-		if stagedErr == nil && len(staged) > 0 {
+		if err := cmp.Or(stagedErr, unstErr); err != nil {
+			return resp, err
+		}
+		if len(staged) > 0 {
 			staged = reconcilePhaseBudget(cwd, staged, false, initCap, stagedBudget, budget)
 			files = append(files, staged...)
 		}
-		if unstErr == nil && len(unstaged) > 0 {
+		if len(unstaged) > 0 {
 			unstaged = reconcilePhaseBudget(cwd, unstaged, true, initCap, unstagedBudget, budget)
 			files = append(files, unstaged...)
 		}
@@ -496,18 +502,25 @@ func (s *Service) mergeBaseCached(ctx context.Context, cwd string, layout repoLa
 					return "", errors.New("no merge base")
 				}
 				mb, err := mergeBase(ctx, cwd, ref)
-				if ctx.Err() == nil {
-					if err == nil && isHexOID(mb) {
-						s.mergeBases.set(layout.commonDir, headOID, refOID, mb, true)
-					} else if err != nil {
-						s.mergeBases.set(layout.commonDir, headOID, refOID, "", false)
-					}
+				if err == nil && isHexOID(mb) {
+					s.mergeBases.set(layout.commonDir, headOID, refOID, mb, true)
+				} else if finalNo(layout, err) {
+					s.mergeBases.set(layout.commonDir, headOID, refOID, "", false)
 				}
 				return mb, err
 			}
 		}
 	}
 	return mergeBase(ctx, cwd, ref)
+}
+
+// finalNo reports whether err is git merge-base saying no for good. Anything else, such as a timeout or a commit that is not here yet, can turn out differently next time, and so can every no of a shallow clone, once more of its history is fetched.
+func finalNo(layout repoLayout, err error) bool {
+	if !isExitCode(err, 1) {
+		return false
+	}
+	_, statErr := os.Stat(filepath.Join(layout.commonDir, "shallow"))
+	return errors.Is(statErr, fs.ErrNotExist)
 }
 
 // mergeBase returns the merge base of ref and HEAD, or an error when they share no history or ref does not exist.
@@ -535,6 +548,9 @@ func (s *Service) headOrEmptyTree(ctx context.Context, cwd string) string {
 	return "HEAD"
 }
 
+// patchFlags keep patches in git's own format, whatever the user has git show them, such as the output of difftastic.
+var patchFlags = []string{"--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"}
+
 func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ignoreWhitespace bool, budget *diffBudget) ([]protocol.CheckoutDiffFile, error) {
 	layout, _ := s.repoLayout(ctx, cwd)
 	withPaths := func(args []string) []string {
@@ -558,6 +574,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 		// Combine --raw, --numstat, and -p into a single git invocation (bounded to maxCombinedDiffBytes).
 		// If the combined output exceeds the cap, fall back cleanly to 2-phase metadata + chunked patches.
 		combPatchArgs := append(append([]string{"--no-optional-locks"}, spec.args...), "--raw", "--numstat", "-p", "--no-abbrev", "-z", "-M")
+		combPatchArgs = append(combPatchArgs, patchFlags...)
 		out, truncated, err := runGitBounded(ctx, cwd, maxCombinedDiffBytes, withPaths(combPatchArgs)...)
 		if err == nil && !truncated {
 			files, stats, preloadedPatches = parseRawNumstatAndPatchZ(out, spec.staged)
@@ -902,7 +919,7 @@ func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protoc
 	if ignoreWhitespace {
 		patchArgs = append(patchArgs, "-w")
 	}
-	patchArgs = append(patchArgs, "-M", "--")
+	patchArgs = append(append(patchArgs, patchFlags...), "-M", "--")
 	if f.OldPath != "" {
 		patchArgs = append(patchArgs, rootPath(f.OldPath))
 	}
@@ -1126,6 +1143,15 @@ func mergeUntrackedIntoAll(tracked, untracked []protocol.CheckoutDiffFile) []pro
 	return out
 }
 
+// appendChange adds f to files. git lists a conflicted file twice, as unmerged and then with its changes, which take the place of the first.
+func appendChange(files []protocol.CheckoutDiffFile, f protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+	if n := len(files); n > 0 && files[n-1].Path == f.Path {
+		files[n-1] = f
+		return files
+	}
+	return append(files, f)
+}
+
 // parseRawNumstatAndPatchZ parses combined `git diff --raw --numstat -p --no-abbrev -z` output
 // in a single pass without splitting the unified patch body on NUL bytes.
 func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffFile, map[string]numstatEntry, map[string]string) {
@@ -1146,6 +1172,7 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 	}
 
 	var files []protocol.CheckoutDiffFile
+	records := 0
 	for pos < len(out) {
 		if out[pos] == 0 {
 			pos++
@@ -1198,11 +1225,12 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 				f.Status = diffStatusModified
 			}
 		}
-		files = append(files, f)
+		files = appendChange(files, f)
+		records++
 	}
 
 	stats := make(map[string]numstatEntry, len(files))
-	for parsed := 0; parsed < len(files) && pos < len(out); {
+	for parsed := 0; parsed < records && pos < len(out); {
 		if out[pos] == 0 {
 			// Empty NUL marks the separator before unified patches.
 			break
@@ -1311,7 +1339,7 @@ func parseRawAndNumstatZ(out string, staged bool) ([]protocol.CheckoutDiffFile, 
 			}
 			i += 2
 		}
-		files = append(files, f)
+		files = appendChange(files, f)
 	}
 	stats := make(map[string]numstatEntry, len(files))
 	for ; i < len(parts); i++ {
@@ -1388,7 +1416,7 @@ func parseRawZ(out string, staged bool) []protocol.CheckoutDiffFile {
 			}
 			i += 2
 		}
-		files = append(files, f)
+		files = appendChange(files, f)
 	}
 	return files
 }

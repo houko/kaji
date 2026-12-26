@@ -81,11 +81,19 @@ func (c *Client) DeployPlan(ctx context.Context, req protocol.DeployPlanRequest)
 	return deployCall[protocol.DeployPlan](ctx, deployCallLimit, c, protocol.MsgDeployPlanReq, req)
 }
 
+// DeployApplies lists the applies under way in a workspace, whoever started them. NewDeployFollowPlan reads one.
+func (c *Client) DeployApplies(ctx context.Context, workspaceID string) ([]protocol.DeployApply, error) {
+	out, err := deployCall[protocol.DeployApplies](ctx, deployCallLimit, c, protocol.MsgDeployAppliesReq, protocol.DeployProjectRequest{WorkspaceID: workspaceID})
+	return out.Applies, err
+}
+
 // deployRun reads a run of the daemon to its end, over as many connections as that takes.
 type deployRun struct {
 	cl      *Client
 	connect GitHostConnect
 	id      string
+	// apply is the run that a stop ends: this one, or the one it follows.
+	apply string
 	// lost is set once there is no connection to be had.
 	lost bool
 	// ended is set once the daemon said how the run ended.
@@ -143,7 +151,7 @@ func (r *deployRun) read(ctx context.Context, part protocol.DeployPart, received
 func (r *deployRun) stop(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deployReachLimit)
 	defer cancel()
-	_, err := r.ask(ctx, deployToldLimit, protocol.MsgDeployCancelReq, protocol.DeployRunID{RunID: r.id})
+	_, err := r.ask(ctx, deployToldLimit, protocol.MsgDeployCancelReq, protocol.DeployRunID{RunID: r.apply})
 	return err
 }
 
@@ -151,12 +159,22 @@ func (r *deployRun) stop(ctx context.Context) error {
 //
 // The daemon goes on when the connection is lost, and the rest is read on the next one that connect finds. Once ctx ends, the daemon stops where it is, and what it did until then is still emitted. This returns once it has stopped, which takes as long as the daemon cannot be reached, or with ErrDeployNotStopped. If connect gives up before, the deploy goes on without a reader, and the error says so.
 func DeployApplyOver(ctx context.Context, connect GitHostConnect, req protocol.DeployApplyRequest, emit func(protocol.DeployEvent)) error {
-	cl, err := connect(ctx, nil)
-	if err != nil {
+	req.RunID = uuid.NewString()
+	return (&deployRun{connect: connect, id: req.RunID, apply: req.RunID}).events(ctx, protocol.MsgDeployApplyReq, req, emit)
+}
+
+// DeployFollowOver is DeployApplyOver for an apply that runs already, as DeployApplies listed it. It emits also what happened before, and ends the apply once ctx ends.
+func DeployFollowOver(ctx context.Context, connect GitHostConnect, workspaceID, applyID string, emit func(protocol.DeployEvent)) error {
+	req := protocol.DeployFollowRequest{WorkspaceID: workspaceID, ApplyID: applyID, RunID: uuid.NewString()}
+	return (&deployRun{connect: connect, id: req.RunID, apply: applyID}).events(ctx, protocol.MsgDeployFollowReq, req, emit)
+}
+
+// events begins the run with req and emits the events until the apply has ended, which it does once ctx ends.
+func (r *deployRun) events(ctx context.Context, msgType string, req any, emit func(protocol.DeployEvent)) error {
+	var err error
+	if r.cl, err = r.connect(ctx, nil); err != nil {
 		return err
 	}
-	req.RunID = uuid.NewString()
-	r := &deployRun{cl: cl, connect: connect, id: req.RunID}
 	take := func(part protocol.DeployPart) bool {
 		for _, e := range part.Events {
 			emit(e)
@@ -164,7 +182,7 @@ func DeployApplyOver(ctx context.Context, connect GitHostConnect, req protocol.D
 		return true
 	}
 	received := 0
-	part, err := r.next(ctx, protocol.MsgDeployApplyReq, req)
+	part, err := r.next(ctx, msgType, req)
 	if err == nil {
 		received, err = r.read(ctx, part, 1, take)
 	}
@@ -284,6 +302,20 @@ func (t *deployTarget) plan(ctx context.Context, req protocol.DeployPlanRequest)
 	if t.target.Destination != "" && p.Destination != t.target.Destination {
 		return nil, fmt.Errorf("%s now deploys to %s and not to %s: open it again", t.target.Name, p.Destination, t.target.Destination)
 	}
+	apply := protocol.DeployApplyRequest{WorkspaceID: req.WorkspaceID, Target: req.Target, PlanID: p.ID}
+	return deployPlan(p, func(ctx context.Context, emit func(protocol.DeployEvent)) error {
+		return DeployApplyOver(ctx, t.connect, apply, emit)
+	}), nil
+}
+
+// NewDeployFollowPlan returns the plan of an apply that DeployApplies listed. Applying it starts nothing: it follows the apply from its beginning, and stops it once its context ends.
+func NewDeployFollowPlan(connect GitHostConnect, workspaceID string, a protocol.DeployApply) *deployer.Plan {
+	return deployPlan(a.Plan, func(ctx context.Context, emit func(protocol.DeployEvent)) error {
+		return DeployFollowOver(ctx, connect, workspaceID, a.RunID, emit)
+	})
+}
+
+func deployPlan(p protocol.DeployPlan, apply func(context.Context, func(protocol.DeployEvent)) error) *deployer.Plan {
 	changes := make([]deployer.Change, 0, len(p.Changes))
 	for _, c := range p.Changes {
 		change := deployer.Change{Action: deployer.Action(c.Action), Resource: c.Resource, Native: json.RawMessage(c.Native)}
@@ -292,12 +324,11 @@ func (t *deployTarget) plan(ctx context.Context, req protocol.DeployPlanRequest)
 		}
 		changes = append(changes, change)
 	}
-	apply := protocol.DeployApplyRequest{WorkspaceID: req.WorkspaceID, Target: req.Target, PlanID: p.ID}
 	return deployer.NewPlan(changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
-		return DeployApplyOver(ctx, t.connect, apply, func(e protocol.DeployEvent) {
+		return apply(ctx, func(e protocol.DeployEvent) {
 			emit(deployer.Event{Time: e.Time, Change: e.Change, Done: e.Done, Undone: e.Undone, Message: e.Message})
 		})
-	}), nil
+	})
 }
 
 func (t *deployTarget) Status(ctx context.Context, app string) (deployer.Status, error) {

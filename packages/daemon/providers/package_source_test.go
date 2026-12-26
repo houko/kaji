@@ -74,7 +74,8 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 	if err := os.Symlink(filepath.Join(pkg, "index.js"), filepath.Join(bin, "gemini")); err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(bin, "npm"), "#!/bin/sh\necho \"npm $*\"\nprintf 0.21.0 > '"+pkg+"/version'\n")
+	npm := filepath.Join(bin, "npm")
+	write(npm, "#!/bin/sh\nexit 3\n")
 
 	program := filepath.Join(bin, "gemini")
 	r := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
@@ -88,13 +89,22 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 	if got := r.SharedProgram("gemini"); len(got) != 2 {
 		t.Errorf("the program is shared by %v", got)
 	}
-	var outdated []string
-	for _, p := range protocol.OutdatedProviders(r.Snapshots(t.Context())) {
-		outdated = append(outdated, p.Provider)
+	outdated := func(when string, want int) {
+		t.Helper()
+		var got []string
+		for _, p := range protocol.OutdatedProviders(r.Snapshots(t.Context())) {
+			got = append(got, p.Provider)
+		}
+		if len(got) != want {
+			t.Errorf("%s the outdated agents are %v, want %d", when, got, want)
+		}
 	}
-	if len(outdated) != 1 {
-		t.Errorf("one program is outdated as %v", outdated)
+	outdated("before the update", 1)
+	if _, err := r.UpdateProvider(t.Context(), "gemini"); err == nil {
+		t.Error("npm failed, the update did not")
 	}
+	outdated("after an update that failed", 1)
+	write(npm, "#!/bin/sh\necho \"npm $*\"\nprintf 0.21.0 > '"+pkg+"/version'\n")
 	res, err := r.UpdateProvider(t.Context(), "gemini")
 	if err != nil || res.Version != "0.21.0" {
 		t.Fatalf("update = %+v, %v", res, err)
@@ -105,4 +115,5 @@ func TestUpdateWithThePackageManager(t *testing.T) {
 	if check, err = r.CheckUpdate(t.Context(), "gemini", false); err != nil || check.Status != "current" {
 		t.Errorf("after the update: %+v, %v", check, err)
 	}
+	outdated("after the update", 0)
 }
